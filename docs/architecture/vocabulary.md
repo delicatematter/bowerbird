@@ -140,7 +140,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Choosing | `choosing` | A Job is choosing for a Part. |
 | Searching | `searching` | A Part is searching. |
 | Missing | `missing` | A Part is missing. |
-| Not out yet | `unreleased` | Everything out is held, and a Part is not out yet. |
+| Not out yet | `unreleased` | Everything out is held, and a Part is not out yet or the show lists no episode yet. |
 | May return | `may_return` | Everything is held, and the Scope is not closed. |
 | Done | `available` | The Scope is closed and every Part that counts is held, whatever its files' quality. A running upgrade shows its word above, and the Want stays done (`WantState::done`). |
 | Canceled | `canceled` | The Scope is empty. |
@@ -379,7 +379,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. |
 | Comb | `Comb`, `pacing::comb_queue`, `pacing::search_groups` | `trackers.comb` | The worker's slow search over everything missing or wanting better. A season search's leftovers are searched alone next. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
-| Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want, or one its Tracker is not used for (Passed over). Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
+| Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want, one its Tracker is not used for (Passed over), or one naming an episode its show does not list (Not listed). Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
 | Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
 | Category | | `categories`, `site_categories`, `every_category` | A site's own word in a Tracker script's header, mapped to a Kind. A Release carries none. |
 
@@ -454,7 +454,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 |---|---|---|
 | Not wanted | `not_wanted` | No Title or no Want has the id, its Want is canceled, the Part is outside the Want's Scope, or the Want looked for nothing better than the file held at their grab. |
 | Not matched | `not_matched` | Its Want waits for a metadata match. |
-| Not listed | `not_listed` | No Part has the episode yet, and the Want's Scope takes it once a refresh lists it. |
+| Not listed | `not_listed` | No Part has the episode yet, and the Want's Scope takes it once a refresh lists it. Also `FeedReject::not_listed`: a Feed Release kept because the source still did not list it after a refresh past the File cache at the poll (`Engine::refresh_not_listed`). |
 | Refused | `refused` | A Refusal names their Release. |
 | Ruled out | `ruled_out` | A Job judged their Release and took another or none, or a Feed showed it and Decide turned it down or passed it over. |
 | Choosing | `choosing` | A Job judged their Release and is still choosing. |
@@ -564,7 +564,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set` | `/metrics` | Metrics read from the store or memory at each scrape. [metrics.md](../metrics.md). |
 | Health probe | | `/livez`, `/health` | Unauthenticated liveness and store checks. |
 | Memory cache | `MemoryCache` | `memory_cache` | Values kept in the process, lost at a restart. |
-| File cache | `FileCache` | `file_cache` | Responses fetched from outside, kept on disk by URL with expiry. |
+| File cache | `FileCache`, `past_the_cache`, `is_past_the_cache` | `file_cache` | Responses fetched from outside, kept on disk by URL with expiry. A Metadata source call inside `past_the_cache` asks the service and caches its answer. |
 | Caches | `Caches` | `cache_stats`, `cache_clear` | Every Memory cache and File cache, by name. |
 | Cache usage, cache kind | `CacheUsage`, `CacheKind` | `caches[]`, `kind` | One cache's row in `cache_stats`; `memory` or `file`. Not a media Kind. |
 | HTTP client | `HttpClient` | `http` | The one outbound client. Not a Download client. |

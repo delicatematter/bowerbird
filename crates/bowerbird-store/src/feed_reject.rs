@@ -33,6 +33,11 @@ pub struct FeedReject {
     /// Its Tracker is not used for the Title: Decide never judged it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub passed_over: bool,
+    /// It names a season or episode the source did not list, even when looked up again at
+    /// the poll (#1770). A later judgment cannot tell, since the source may list it by then.
+    // #1773: compare_list gives it as the reason.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_listed: bool,
 }
 
 impl FeedReject {
@@ -48,6 +53,7 @@ impl FeedReject {
             info_url: release.info_url.clone(),
             seen_at,
             passed_over: false,
+            not_listed: false,
         }
     }
 
@@ -55,6 +61,14 @@ impl FeedReject {
     pub fn passed_over(title_id: &TitleId, release: &Release, seen_at: i64) -> Self {
         Self {
             passed_over: true,
+            ..Self::of(title_id, release, seen_at)
+        }
+    }
+
+    /// A Release for a season or episode the source does not list.
+    pub fn not_listed(title_id: &TitleId, release: &Release, seen_at: i64) -> Self {
+        Self {
+            not_listed: true,
             ..Self::of(title_id, release, seen_at)
         }
     }

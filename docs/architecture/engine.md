@@ -216,6 +216,12 @@
 **Because:** a refresh is idempotent and cheap behind the File cache, and the pacer spreads the post-restart round.
 **Revisit if:** restarts are frequent and libraries large enough that the round after one matters.
 
+### A Feed Release for an unlisted episode looks its show up again, past the File cache ([#1770](https://github.com/delicatematter/bowerbird/issues/1770))
+**Chose:** before a Feed pass judges, each matched show a Release names a season or episode of that its Title lacks, and its Scope would take, is refreshed at once, unless this process refreshed it in the last hour (the same in-memory clock as `title_refresh`'s). The lookup runs inside `past_the_cache`, a task-local the Metadata sources' client reads. It takes no turn from the match pacer. What the source still lacks is kept as a `not_listed` Feed reject, ahead of Decide's own.
+**Over:** waiting for the daily `title_refresh`; a lookup per poll; a `fresh` flag on `MetadataSource::lookup` threaded through every source; a stored lookup time.
+**Because:** a new show's whole first season came out and was taken by Sonarr while the Title listed nothing, so the Want held no Part a Feed Release could match. The File cache keeps a lookup's answer 24 hours, so a cached lookup returns the answer that lacked the season. A task-local reaches the one HTTP client under every source without changing four of them and their fakes. The pacer is skipped because a Feed shows a Release once; the Rate limit still holds, and the hour caps a show at 24 a day. After a restart a show may be looked up once more.
+**Revisit if:** a busy Feed with many such shows makes the lookups show in a source's Rate limit.
+
 ### Download progress lives on the Part rows, written when it changed
 **Chose:** while a Job waits in Fetch, a poll whose figures differ from the stored ones writes the client's Download progress to each of its Parts `downloading`, or `available` under an upgrade (`part.download`, cleared by any other state set, which every Job step makes); `Job::download` reads it back. The client's `queued` stays in that progress, not in a new Part state. `reported_at` is when the client first gave the figures stored.
 **Over:** keeping it in the engine's memory; a `job` column; a `queued` Part state.

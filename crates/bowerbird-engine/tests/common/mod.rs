@@ -15,11 +15,11 @@ use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMetadataSource, FakePlacer,
 };
 use bowerbird_core::id::{
-    IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId,
+    IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId,
 };
 use bowerbird_core::plugin::{
-    DownloadClient, IndexerProtocol, MetadataSource, PartMetadata, ReleaseDates, TitleFacts,
-    TitleMetadata, TitleQuery,
+    DownloadClient, IndexerProtocol, MetadataSource, PartMetadata, ReleaseDates, ShowStatus,
+    TitleFacts, TitleMetadata, TitleQuery,
 };
 use bowerbird_core::{
     DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, OperationError, PartState,
@@ -37,6 +37,7 @@ use bowerbird_settings::{Live, SavedSettings, Settings};
 use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::want::{self, NewWant};
 use bowerbird_wants::{WantSettings, warning};
+use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use tempfile::TempDir;
 use tokio::sync::watch;
@@ -616,5 +617,124 @@ impl MetadataSource for Uncached {
 
     fn requests_sent(&self) -> u64 {
         self.sent.load(Ordering::Relaxed)
+    }
+}
+
+/// Answers each show as last set, and counts the lookups of each by TMDB id.
+#[derive(Default)]
+pub struct ChangingSource {
+    pub titles: std::sync::Mutex<BTreeMap<u64, TitleMetadata>>,
+    pub lookups: std::sync::Mutex<BTreeMap<u64, u32>>,
+    /// Lookups made inside `past_the_cache`.
+    pub past_the_cache: AtomicU64,
+}
+
+impl ChangingSource {
+    pub fn set(&self, metadata: TitleMetadata) {
+        let id = metadata.ids.tmdb_id.unwrap();
+        self.titles.lock().unwrap().insert(id, metadata);
+    }
+
+    pub fn lookups(&self, show: &TitleMetadata) -> u32 {
+        let id = show.ids.tmdb_id.unwrap();
+        self.lookups.lock().unwrap().get(&id).copied().unwrap_or(0)
+    }
+}
+
+impl MetadataSource for ChangingSource {
+    fn search<'a>(
+        &'a self,
+        _query: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        futures::future::ready(Ok(Vec::new())).boxed()
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        _kind: Kind,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        let id = ids.tmdb_id.unwrap();
+        *self.lookups.lock().unwrap().entry(id).or_default() += 1;
+        if bowerbird_core::plugin::is_past_the_cache() {
+            self.past_the_cache.fetch_add(1, Ordering::Relaxed);
+        }
+        let found = self.titles.lock().unwrap().get(&id).cloned().unwrap();
+        futures::future::ready(Ok(found)).boxed()
+    }
+
+    fn requests_sent(&self) -> u64 {
+        0
+    }
+}
+
+/// A show of `episodes` `(season, number, air date)`.
+pub fn show(
+    name: &str,
+    tmdb: u64,
+    status: ShowStatus,
+    episodes: &[(u32, u32, &str)],
+) -> TitleMetadata {
+    TitleMetadata {
+        kind: Kind::Show,
+        status: Some(status),
+        name: name.into(),
+        year: Some(2024),
+        ids: ExternalIds {
+            tmdb_id: Some(tmdb),
+            ..ExternalIds::default()
+        },
+        parts: episodes
+            .iter()
+            .map(|&(season, number, air)| PartMetadata {
+                season: Some(season),
+                number: Some(number),
+                release_dates: ReleaseDates {
+                    air: Some(air.into()),
+                    ..ReleaseDates::default()
+                },
+                ..PartMetadata::default()
+            })
+            .collect(),
+        poster: None,
+        aliases: Vec::new(),
+        original_name: None,
+        overview: None,
+        facts: Default::default(),
+        orders: Vec::new(),
+    }
+}
+
+impl World {
+    /// A Want for `metadata`'s show and its new episodes under `profile`, matched to it.
+    pub async fn wanted_show(&self, metadata: &TitleMetadata, profile: &str) -> TitleId {
+        let (bus, metadata) = (self.bus.clone(), metadata.clone());
+        let profile_id = ProfileId::new(profile);
+        self.store
+            .call(move |c| {
+                let new = NewWant {
+                    kind: Kind::Show,
+                    name: metadata.name.clone(),
+                    year: metadata.year,
+                    ids: metadata.ids.clone(),
+                    scope: Scope::default(),
+                    profile_id,
+                };
+                let want = want::add(c, &bus, new, "local")?;
+                let today = bowerbird_core::date::today();
+                let matched = want::match_title(
+                    c,
+                    &bus,
+                    &want.id,
+                    &metadata,
+                    None,
+                    &today,
+                    &want::adopts_nothing(),
+                    None,
+                )?;
+                Ok(matched.title.id)
+            })
+            .await
+            .unwrap()
     }
 }

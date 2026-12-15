@@ -667,6 +667,7 @@ mod tests {
                 info_url: None,
                 seen_at: at,
                 passed_over: false,
+                not_listed: false,
             }
         };
         let rejects = [seen("Old", now - 15 * DAY), seen("Recent", now - 13 * DAY)];

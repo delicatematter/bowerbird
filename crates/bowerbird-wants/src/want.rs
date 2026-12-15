@@ -5046,11 +5046,13 @@ fn stored_facts(
     let stuck = stuck
         .query_map([&title.id], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
+    let parts = parts(connection, &title.id)?;
     Ok(WantFacts {
         needs_pick: title.needs_pick,
         matched,
         canceled: scope.is_empty(),
-        closed: scope.closed(title.status, &parts(connection, &title.id)?),
+        closed: scope.closed(title.status, &parts),
+        lists_none: parts.is_empty(),
         client_down,
         stalled: stuck.iter().any(|kind| kind == StuckKind::Stalled.as_str()),
         not_started: stuck

@@ -13,7 +13,8 @@ use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
     DownloadClient, DownloadFile, DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName,
     FailingCause, FetchedLink, IndexerProtocol, Placed, PlacementMethod, Processed, RemoveFiles,
-    Retire, SearchQuery, SourcePath, Stuck, StuckKind, Unchecked, Unread, cannot_read, unchecked,
+    Retire, SearchQuery, SourcePath, Stuck, StuckKind, Unchecked, Unread, cannot_read,
+    past_the_cache, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -74,6 +75,11 @@ const RETRY_SECONDS: i64 = 600;
 /// down for minutes fixes itself and needs nobody; an hour spans several Feed polls, so a
 /// person hears of an outage that runs through a night (#1642).
 const UNANSWERED_FOR: i64 = 3600;
+
+/// A show a Feed Release names a Not listed episode of is refreshed past the File cache at
+/// most this often (#1770): Feeds poll every 15 minutes, and a source rarely lists a season
+/// minutes late.
+const REFRESHED_FOR: i64 = 3600;
 
 /// Walks Jobs through the Stages. Cheap to clone.
 #[derive(Clone)]
@@ -1605,6 +1611,21 @@ impl Engine {
             self.refresh_show(title, now).await?;
         }
         Ok(())
+    }
+
+    /// Refreshes the show past the File cache, unless this process refreshed it in the last
+    /// hour; answers whether it did (#1770).
+    pub(crate) async fn refresh_past_the_cache(
+        &self,
+        title: Title,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        let last = self.inner.refreshed.lock().await.get(&title.id).copied();
+        if last.is_some_and(|at| at > now.saturating_sub(REFRESHED_FOR)) {
+            return Ok(false);
+        }
+        past_the_cache(self.refresh_show(title, now)).await?;
+        Ok(true)
     }
 
     /// A failed lookup waits a whole interval too, so a source that is down is not asked

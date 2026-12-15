@@ -1,7 +1,7 @@
 //! Following Feeds: each new Release is parsed once and judged against every Title that
 //! could use it, and a match becomes a Job that judges the Releases the Feed offered.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use bowerbird_core::date;
@@ -9,7 +9,7 @@ use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::reading::Orders;
 use bowerbird_core::title::comparable;
-use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
+use bowerbird_core::{Announced, Event, Kind, Nudge, ParsedRelease, Part, Release, Scope, Title};
 use bowerbird_rules::{Rank, TrackerOrder};
 use bowerbird_store::feed_reject::{self, FeedReject};
 use bowerbird_store::{StoreError, event_log};
@@ -363,6 +363,9 @@ impl Engine {
         if releases.is_empty() {
             return Ok(HashSet::new());
         }
+        if rejects == Rejects::Keep {
+            self.refresh_not_listed(&releases, now).await?;
+        }
         let targets = Targets::new(self.targets().await?);
         let indexers = (self.inner.plugins.indexers)();
         let released = releases.len();
@@ -399,6 +402,81 @@ impl Engine {
             matched.extend(self.offer(target, releases, now, rejects).await?);
         }
         Ok(matched)
+    }
+
+    /// Refreshes each show a Release names a season or episode of that its Title lacks and
+    /// its Want would take, so the Release is judged against the fresh list (#1770). What the
+    /// source still lacks is kept as a `not_listed` Feed reject before Decide keeps its own,
+    /// which would carry no flag.
+    async fn refresh_not_listed(&self, releases: &[Release], now: i64) -> Result<(), StoreError> {
+        let shows = self.inner.store.call(|c| want::refreshed_shows(c)).await?;
+        let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
+        for (index, show) in shows.iter().enumerate() {
+            for name in show.release_names() {
+                by_name.entry(name).or_default().push(index);
+            }
+        }
+        let indexers = (self.inner.plugins.indexers)();
+        let parser = bowerbird_parser::for_kind(Kind::Show);
+        let mut named: BTreeMap<usize, Vec<(&Release, ParsedRelease)>> = BTreeMap::new();
+        for release in releases {
+            let parsed = parser.parse(&release.name);
+            let mut shown: Vec<usize> = (parsed.titles.iter())
+                .flat_map(|name| by_name.get(&comparable(name)).into_iter().flatten())
+                .copied()
+                .collect();
+            shown.sort_unstable();
+            shown.dedup();
+            for index in shown {
+                // A Tracker not used for the show: judge() keeps it as Passed over.
+                let used = indexers.get(&release.indexer_id);
+                if used.is_some_and(|indexer| indexer.used_for(&shows[index])) {
+                    named
+                        .entry(index)
+                        .or_default()
+                        .push((release, parsed.clone()));
+                }
+            }
+        }
+        for (index, found) in named {
+            let title = shows[index].clone();
+            let id = title.id.clone();
+            let title_id = id.clone();
+            let (want, mut parts) = self
+                .inner
+                .store
+                .call(move |c| Ok((want::of_title(c, &title_id)?, want::parts(c, &title_id)?)))
+                .await?;
+            let Some(want) = want else {
+                continue;
+            };
+            let not_listed = |parts: &[Part]| -> Vec<&Release> {
+                (found.iter())
+                    .filter(|(_, parsed)| names_not_listed(parsed, &want.scope, parts))
+                    .map(|(release, _)| *release)
+                    .collect()
+            };
+            if not_listed(&parts).is_empty() {
+                continue;
+            }
+            if self.refresh_past_the_cache(title, now).await? {
+                let title_id = id.clone();
+                parts = self
+                    .inner
+                    .store
+                    .call(move |c| want::parts(c, &title_id))
+                    .await?;
+            }
+            let still: Vec<FeedReject> = (not_listed(&parts).into_iter())
+                .map(|release| FeedReject::not_listed(&id, release, now))
+                .collect();
+            if !still.is_empty() {
+                tracing::info!(title_id = %id, releases = still.len(),
+                    "a Feed named episodes the source does not list");
+            }
+            self.keep_feed_rejects(&id, still).await;
+        }
+        Ok(())
     }
 
     /// Hands the Releases the Target's Profile accepts to its Job, which collects them,
@@ -712,5 +790,85 @@ impl Engine {
             });
         }
         Ok(feeds)
+    }
+}
+
+/// Whether `parsed` names a season or episode `parts` lack that `scope` would take once the
+/// source lists it. A name with only an air date or an Absolute number names neither.
+fn names_not_listed(parsed: &ParsedRelease, scope: &Scope, parts: &[Part]) -> bool {
+    let takes = |season, number| scope.includes_at(Some(season), number, Announced::Later);
+    if parsed.numbers.is_empty() {
+        return (parsed.seasons.iter()).any(|&season| {
+            takes(season, None) && !parts.iter().any(|part| part.season == Some(season))
+        });
+    }
+    let [season] = parsed.seasons[..] else {
+        return false;
+    };
+    parsed.numbers.iter().any(|&number| {
+        takes(season, Some(number))
+            && !(parts.iter())
+                .any(|part| part.season == Some(season) && part.number == Some(number))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use bowerbird_core::id::PartId;
+    use bowerbird_core::plugin::ReleaseDates;
+    use bowerbird_core::{PartState, Selection};
+
+    use super::*;
+
+    fn episode(season: u32, number: u32) -> Part {
+        Part {
+            id: PartId::generate(),
+            title_id: TitleId::generate(),
+            state: PartState::Missing,
+            season: Some(season),
+            number: Some(number),
+            name: None,
+            release_dates: ReleaseDates::default(),
+            absolute: None,
+            tvdb_id: None,
+        }
+    }
+
+    #[test]
+    fn a_name_is_not_listed_when_the_scope_would_take_what_the_title_lacks() {
+        let parse = |name: &str| bowerbird_parser::for_kind(Kind::Show).parse(name);
+        let follows = Scope::default();
+        let whole_only = Scope {
+            future: false,
+            ..Scope::default()
+        };
+        let season_2 = Scope {
+            selection: Selection::Chosen {
+                seasons: [2].into(),
+                parts: Default::default(),
+                seasonless: false,
+            },
+            future: false,
+            specials: false,
+        };
+        let s1 = [episode(1, 1), episode(1, 2)];
+        let cases = [
+            ("Show.S01.1080p-G", &follows, &[][..], true),
+            ("Show.S01.1080p-G", &follows, &s1[..], false),
+            ("Show.S01E02.1080p-G", &follows, &s1[..], false),
+            ("Show.S01E03.1080p-G", &follows, &s1[..], true),
+            ("Show.S02.1080p-G", &follows, &s1[..], true),
+            ("Show.S02.1080p-G", &whole_only, &s1[..], false),
+            ("Show.S02E01.1080p-G", &season_2, &s1[..], true),
+            ("Show.S03E01.1080p-G", &season_2, &s1[..], false),
+            ("Show.2025.03.01.1080p-G", &follows, &[][..], false),
+        ];
+        for (name, scope, parts, not_listed) in cases {
+            assert_eq!(
+                names_not_listed(&parse(name), scope, parts),
+                not_listed,
+                "{name}"
+            );
+        }
     }
 }

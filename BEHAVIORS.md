@@ -136,6 +136,22 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_tracker_with_a_proxy_signs_in_polls_searches_and_fetches_through_it`, `a_proxy_that_is_down_reads_as_not_answering_and_costs_no_sign_in`, `a_proxy_that_refuses_the_host_reads_as_not_answering_and_costs_no_sign_in` (`crates/bowerbird-indexers/tests/proxy.rs`); `no_client_reads_the_proxy_environment`, `an_https_request_tunnels_to_its_host_and_tls_runs_inside`, `a_proxy_down_or_refusing_is_named_and_spends_nothing`, `a_proxied_client_shares_the_rate_limits`; `a_bad_proxy_is_refused_at_save_by_its_field`, `a_proxy_is_http_a_host_and_a_port_and_nothing_else`, `a_tracker_saved_before_proxy_reads_with_none`; `every_tracker_field_has_one_section_on_its_page`
   - Code: `Tracker::proxy`, `Indexers::built_with`; `HttpClient::through`, `client_builder` (`bowerbird-http/src/http_client.rs`); `url_field::check_proxy`
   - Mutated: the proxy ignored in `built_with` failed all three `proxy.rs` tests. `.no_proxy()` dropped failed `no_client_reads_the_proxy_environment`. A connect failure counted as a sent sign-in failed the down and refusing tests. `check_proxy` not called failed `a_bad_proxy_is_refused_at_save_by_its_field`
+- **3.12** A feed may show a release for a season or episode of a wanted show that the show does not list yet. If the request would take it once listed, Bowerbird looks the show up again at once. It judges the release against the new list.
+  - Tests: `a_feed_release_for_a_season_not_listed_yet_looks_the_show_up_and_is_chosen`; `a_name_is_not_listed_when_the_scope_would_take_what_the_title_lacks`
+  - Code: `Engine::refresh_not_listed`, `names_not_listed` (`bowerbird-engine/src/follow.rs`)
+  - Mutated: the lookup not called failed both feed tests; the Scope check dropped failed `a_name_is_not_listed_when_the_scope_would_take_what_the_title_lacks`
+- **3.13** That lookup asks the metadata service itself, not its saved answer.
+  - Tests: `a_release_the_source_still_does_not_list_is_kept_and_costs_one_lookup_an_hour`; `a_get_past_the_cache_asks_again_and_caches_the_answer`
+  - Code: `past_the_cache` (`bowerbird-core/src/plugin/metadata_source.rs`), `MetadataClient::body`
+  - Mutated: the engine's lookup outside `past_the_cache` failed the feed test; the cache read inside it failed `a_get_past_the_cache_asks_again_and_caches_the_answer`
+- **3.14** Bowerbird looks a show up this way at most once an hour.
+  - Tests: `a_release_the_source_still_does_not_list_is_kept_and_costs_one_lookup_an_hour`
+  - Code: `Engine::refresh_past_the_cache`
+  - Mutated: the hour cut to nothing failed it ("once an hour, not once a poll")
+- **3.15** When the show still does not list it, Bowerbird keeps the release as turned down (3.9). It marks the release as naming an episode the source did not list.
+  - Tests: `a_release_the_source_still_does_not_list_is_kept_and_costs_one_lookup_an_hour`
+  - Code: `FeedReject::not_listed` (`bowerbird-store/src/feed_reject.rs`)
+  - Mutated: kept as a plain turned-down release failed it
 
 ## 4. Choosing a release
 
@@ -396,6 +412,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **6.7** A show read from TheTVDB keeps each episode's TheTVDB id, and so does one read from Skyhook. It also keeps the show's other episode orders, like the DVD order, joined to its episodes by those ids (4.13). Agents read them on the show. A show first read from Skyhook gets its ids and orders at its next lookup once the key is set. Its episodes, files and request stay as they were. A wrong key shows as a problem naming TheTVDB. Clearing the key closes it. Neither the key nor its sign-in reaches a log or a page.
   - Tests: `shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_id`; `a_show_lists_every_aired_episode_with_its_tvdb_id`; `a_show_keeps_the_orders_it_has_by_episode_id`; `a_show_read_from_skyhook_gains_episode_ids_and_orders_and_keeps_its_files`; `a_wrong_key_raises_a_warning_naming_thetvdb`; `a_refused_token_signs_in_again`; `an_episode_keeps_its_tvdb_id`; `a_title_and_a_part_stored_before_episode_ids_read`; `a_warning_closes_once_no_call_goes_to_its_source`
   - Mutated: a refresh not copying the episode id onto a Part: `a_show_read_from_skyhook_gains_episode_ids_and_orders_and_keeps_its_files` fails; not spawning `Routing::follow`: `shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_id` fails; `Watched` raising without its routing check: `a_warning_closes_once_no_call_goes_to_its_source` fails
+- **6.8** A request for a show whose source lists no episode yet reads Not out yet (`unreleased`). It never reads done, even if the show has ended.
+  - Tests: `a_show_listing_no_episode_reads_unreleased`; `new_episodes_only_on_a_running_show_is_never_done`; `a_feed_release_for_a_season_not_listed_yet_looks_the_show_up_and_is_chosen`
+  - Code: `WantFacts::lists_none`, `WantState::of` (`bowerbird-core/src/want.rs`)
+  - Mutated: `lists_none` ignored in `WantState::of` failed all three
 
 ## 7. When things go wrong
 

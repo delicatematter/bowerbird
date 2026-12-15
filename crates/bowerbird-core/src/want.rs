@@ -593,6 +593,8 @@ pub struct WantFacts {
     pub canceled: bool,
     /// [`Scope::closed`].
     pub closed: bool,
+    /// Its Title lists no Part: a show whose source lists no episode yet.
+    pub lists_none: bool,
     /// The `client_unavailable` Warning is open.
     pub client_down: bool,
     pub no_tracker: bool,
@@ -644,7 +646,7 @@ text_enum! {
         Choosing = "choosing",
         Searching = "searching",
         Missing = "missing",
-        // Everything out is held, and a Part is not out yet.
+        // Everything out is held, and a Part is not out yet or the show lists none.
         Unreleased = "unreleased",
         // Everything is held, and the Scope can still grow.
         MayReturn = "may_return",
@@ -689,7 +691,8 @@ impl WantState {
             (p.choosing > 0, Self::Choosing),
             (p.searching > 0, Self::Searching),
             (p.missing > 0, Self::Missing),
-            (p.unreleased > 0, Self::Unreleased),
+            // A show listing no episode has nothing out yet, ended or not (#1770).
+            (p.unreleased > 0 || f.lists_none, Self::Unreleased),
             (!f.closed, Self::MayReturn),
         ];
         first
@@ -1035,12 +1038,13 @@ mod tests {
             matched: true,
             closed,
             canceled: scope.is_empty(),
+            lists_none: listed.is_empty(),
             ..WantFacts::default()
         };
         let state = WantState::of(&facts, &progress);
         assert_eq!(
             state == WantState::Available,
-            progress.done(closed) && !scope.is_empty(),
+            progress.done(closed) && !scope.is_empty() && !listed.is_empty(),
             "Done is done(closed)"
         );
         state
@@ -1191,11 +1195,21 @@ mod tests {
         assert_eq!(reads(&future, RUNNING, &held), WantState::MayReturn);
         assert_eq!(
             reads(&future, RUNNING, &[]),
-            WantState::MayReturn,
-            "none yet"
+            WantState::Unreleased,
+            "none listed yet (#1770)"
         );
         let next = [ep(2, 1, Unreleased).later()];
         assert_eq!(reads(&future, RUNNING, &next), WantState::Unreleased);
+    }
+
+    /// #1770: a show whose source lists no episode yet never reads Available.
+    #[test]
+    fn a_show_listing_no_episode_reads_unreleased() {
+        for scope in [whole_show(true), whole_show(false), chosen(&[1], &[], true)] {
+            for status in [RUNNING, ENDED, None] {
+                assert_eq!(reads(&scope, status, &[]), WantState::Unreleased);
+            }
+        }
     }
 
     #[test]

@@ -7,136 +7,23 @@
 
 mod common;
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use bowerbird_core::id::{ProfileId, TitleId};
-use bowerbird_core::plugin::{
-    MetadataSource, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata, TitleQuery,
-};
+use bowerbird_core::id::TitleId;
+use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata, TitleQuery};
 use std::time::Duration;
 
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, ExternalIds, Kind, OperationError, Registry, Scope,
+    CallContext, Caller, ErrorKind, Event, ExternalIds, Kind, OperationError, Registry,
 };
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_wants::want::{self, NewWant};
-use common::{World, now};
+use bowerbird_wants::want;
+use common::{ChangingSource, World, now, show};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 use serde_json::json;
 
 const DAY: i64 = 86_400;
-
-/// Answers each show as last set, and counts the lookups of each by TMDB id.
-#[derive(Default)]
-struct Source {
-    titles: Mutex<BTreeMap<u64, TitleMetadata>>,
-    lookups: Mutex<BTreeMap<u64, u32>>,
-}
-
-impl Source {
-    fn set(&self, metadata: TitleMetadata) {
-        let id = metadata.ids.tmdb_id.unwrap();
-        self.titles.lock().unwrap().insert(id, metadata);
-    }
-
-    fn lookups(&self, show: &TitleMetadata) -> u32 {
-        let id = show.ids.tmdb_id.unwrap();
-        self.lookups.lock().unwrap().get(&id).copied().unwrap_or(0)
-    }
-}
-
-impl MetadataSource for Source {
-    fn search<'a>(
-        &'a self,
-        _query: &'a TitleQuery,
-    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
-        future::ready(Ok(Vec::new())).boxed()
-    }
-
-    fn lookup<'a>(
-        &'a self,
-        _kind: Kind,
-        ids: &'a ExternalIds,
-    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
-        let id = ids.tmdb_id.unwrap();
-        *self.lookups.lock().unwrap().entry(id).or_default() += 1;
-        let found = self.titles.lock().unwrap().get(&id).cloned().unwrap();
-        future::ready(Ok(found)).boxed()
-    }
-
-    fn requests_sent(&self) -> u64 {
-        0
-    }
-}
-
-/// A show of `episodes` `(season, number, air date)`.
-fn show(name: &str, tmdb: u64, status: ShowStatus, episodes: &[(u32, u32, &str)]) -> TitleMetadata {
-    TitleMetadata {
-        kind: Kind::Show,
-        status: Some(status),
-        name: name.into(),
-        year: Some(2024),
-        ids: ExternalIds {
-            tmdb_id: Some(tmdb),
-            ..ExternalIds::default()
-        },
-        parts: episodes
-            .iter()
-            .map(|&(season, number, air)| PartMetadata {
-                season: Some(season),
-                number: Some(number),
-                release_dates: ReleaseDates {
-                    air: Some(air.into()),
-                    ..ReleaseDates::default()
-                },
-                ..PartMetadata::default()
-            })
-            .collect(),
-        poster: None,
-        aliases: Vec::new(),
-        original_name: None,
-        overview: None,
-        facts: Default::default(),
-        orders: Vec::new(),
-    }
-}
-
-/// A Want for `metadata`'s show, matched to it.
-async fn wanted(world: &World, metadata: &TitleMetadata) -> TitleId {
-    let (bus, metadata) = (world.bus.clone(), metadata.clone());
-    world
-        .store
-        .call(move |c| {
-            let new = NewWant {
-                kind: Kind::Show,
-                name: metadata.name.clone(),
-                year: metadata.year,
-                ids: metadata.ids.clone(),
-                scope: Scope {
-                    future: true,
-                    ..Scope::default()
-                },
-                profile_id: ProfileId::new("any"),
-            };
-            let want = want::add(c, &bus, new, "local")?;
-            let today = bowerbird_core::date::today();
-            let matched = want::match_title(
-                c,
-                &bus,
-                &want.id,
-                &metadata,
-                None,
-                &today,
-                &want::adopts_nothing(),
-                None,
-            )?;
-            Ok(matched.title.id)
-        })
-        .await
-        .unwrap()
-}
 
 /// Each episode's `(season, number, air date)`.
 async fn episodes(world: &World, title_id: &TitleId) -> Vec<(u32, u32, String)> {
@@ -163,7 +50,7 @@ async fn run(engine: &Engine, at: i64) {
 #[tokio::test(start_paused = true)]
 async fn each_run_refreshes_a_running_show_and_an_ended_one_weekly() {
     let world = World::new();
-    let source = Arc::new(Source::default());
+    let source = Arc::new(ChangingSource::default());
     let running = show(
         "Paper Lanterns",
         900_101,
@@ -178,8 +65,8 @@ async fn each_run_refreshes_a_running_show_and_an_ended_one_weekly() {
     );
     source.set(running.clone());
     source.set(ended.clone());
-    let running_id = wanted(&world, &running).await;
-    wanted(&world, &ended).await;
+    let running_id = world.wanted_show(&running, "any").await;
+    world.wanted_show(&ended, "any").await;
     let plugins = Plugins {
         metadata_source: source.clone(),
         ..world.plugins()
@@ -237,10 +124,10 @@ async fn each_run_refreshes_a_running_show_and_an_ended_one_weekly() {
     );
 }
 
-/// [`Source`]'s shows, each lookup held until the test lets it go. A show the source no
+/// [`ChangingSource`]'s shows, each lookup held until the test lets it go. A show the source no
 /// longer has is not found.
 struct Gated {
-    source: Arc<Source>,
+    source: Arc<ChangingSource>,
     looking: tokio::sync::Notify,
     gate: tokio::sync::Semaphore,
 }
@@ -279,7 +166,7 @@ impl MetadataSource for Gated {
 #[tokio::test(start_paused = true)]
 async fn refreshing_every_show_answers_at_once_and_its_event_says_how_it_went() {
     let world = World::new();
-    let source = Arc::new(Source::default());
+    let source = Arc::new(ChangingSource::default());
     let running = show(
         "Paper Lanterns",
         900_101,
@@ -294,8 +181,8 @@ async fn refreshing_every_show_answers_at_once_and_its_event_says_how_it_went() 
     );
     source.set(running.clone());
     source.set(dropped.clone());
-    let running_id = wanted(&world, &running).await;
-    wanted(&world, &dropped).await;
+    let running_id = world.wanted_show(&running, "any").await;
+    world.wanted_show(&dropped, "any").await;
     source.titles.lock().unwrap().remove(&900_102);
     source.set(show(
         "Paper Lanterns",

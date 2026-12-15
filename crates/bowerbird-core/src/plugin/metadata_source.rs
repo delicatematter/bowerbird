@@ -44,6 +44,22 @@ pub trait MetadataSource: Send + Sync {
     }
 }
 
+tokio::task_local! {
+    static PAST_THE_CACHE: ();
+}
+
+/// Runs `call` with every Metadata source asking its service, never its File cache; what
+/// comes back is still cached. A task-local, so no trait or layer between carries a flag;
+/// a task spawned inside drops it.
+pub async fn past_the_cache<F: Future>(call: F) -> F::Output {
+    PAST_THE_CACHE.scope((), call).await
+}
+
+/// Whether the running call is inside [`past_the_cache`].
+pub fn is_past_the_cache() -> bool {
+    PAST_THE_CACHE.try_with(|()| ()).is_ok()
+}
+
 text_enum! {
     /// Which service a Metadata source asks.
     pub enum MetadataSourceName ("metadata source") {

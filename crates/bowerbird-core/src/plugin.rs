@@ -27,6 +27,7 @@ pub use indexer_protocol::{
 pub use metadata_source::{
     EpisodeOrder, EpisodeOrderName, MetadataSource, MetadataSourceName, OrderedEpisode,
     PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata, TitleQuery,
+    is_past_the_cache, past_the_cache,
 };
 pub use parser::Parser;
 pub use placer::{

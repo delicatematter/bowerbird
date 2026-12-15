@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bowerbird_cache::{CacheError, Caches, FileCache};
-use bowerbird_core::plugin::MetadataSourceName;
+use bowerbird_core::plugin::{MetadataSourceName, is_past_the_cache};
 use bowerbird_core::{ErrorKind, Frequency, OperationError};
 use reqwest::{Method, RequestBuilder, StatusCode, Url};
 use serde::de::DeserializeOwned;
@@ -107,7 +107,7 @@ impl MetadataClient {
     }
 
     /// Only success bodies are cached; a cache write failure is logged and the body
-    /// still returned.
+    /// still returned. Inside [`bowerbird_core::plugin::past_the_cache`] the cache answers nothing.
     async fn body(
         &self,
         path: &str,
@@ -116,7 +116,12 @@ impl MetadataClient {
     ) -> Result<Vec<u8>, OperationError> {
         let mut url = self.url(path, params)?;
         let cache_key = url.to_string();
-        if let Some(body) = self.cache.get(&cache_key).await {
+        let cached = if is_past_the_cache() {
+            None
+        } else {
+            self.cache.get(&cache_key).await
+        };
+        if let Some(body) = cached {
             metrics::counter!("bowerbird_metadata_requests_total", "source" => self.name.as_str(), "answer" => "cache")
                 .increment(1);
             return Ok(body);
@@ -248,6 +253,43 @@ mod tests {
         assert_eq!(again.requests_sent(), 0);
 
         assert_eq!(hits.load(Ordering::SeqCst), 1, "one network hit in total");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #1770: past the cache, a get asks the service and caches what it answers.
+    #[tokio::test]
+    async fn a_get_past_the_cache_asks_again_and_caches_the_answer() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&hits);
+        let app = Router::new().route(
+            "/thing",
+            get(move || {
+                let hit = counter.fetch_add(1, Ordering::SeqCst);
+                async move { format!("\"answer {hit}\"") }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let dir = std::env::temp_dir().join(format!("bowerbird-past-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let client = MetadataClient::new(
+            MetadataSourceName::Skyhook,
+            HttpClient::new().unwrap(),
+            &Caches::new(dir.clone()),
+            &url,
+            1,
+            RateLimit::INDEXER,
+        )
+        .unwrap();
+
+        let first: String = client.get("/thing", &[], None).await.unwrap();
+        let past = bowerbird_core::plugin::past_the_cache(client.get("/thing", &[], None));
+        let fresh: String = past.await.unwrap();
+        let cached: String = client.get("/thing", &[], None).await.unwrap();
+        assert_eq!((first.as_str(), fresh.as_str()), ("answer 0", "answer 1"));
+        assert_eq!(cached, "answer 1");
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
