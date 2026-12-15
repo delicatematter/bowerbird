@@ -3,7 +3,7 @@
 // once typing pauses, in one list with each title once. A result Bowerbird holds or wants
 // shows its state and opens it; any other opens the add dialog. Every step is an operation
 // an agent calls the same way.
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Dialog } from "./form";
 import { call, type OperationError } from "./api";
 import { MetadataLine } from "./attribution";
@@ -20,7 +20,7 @@ import {
   useChoices,
   useLoad,
 } from "./common";
-import { dailyBox } from "./daily-tag";
+import { numberingBox } from "./numbering-tag";
 import { mediaPathPick } from "./media-path-pick";
 import { ProfileSelect } from "./profile-select";
 import { addedWith, canAdd, pickAtOf, scopeAt, type ReleaseChoice } from "./release-pick";
@@ -45,7 +45,7 @@ import type {
 } from "./types";
 import {
   GONE_LABEL,
-  NUMBERING_TAG_HELP,
+  NUMBERING_TAGS,
   RELEASE_CHOICE_LABEL,
   PART_STATE_LABEL,
   WANT_STATE_LABEL,
@@ -423,7 +423,7 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
 /**
  * Adding a Want: the Profile this person used last (else the Library's default), for a show its
  * episodes (`scope` when opened from a season or episode), and the Media path when there is more
- * than one or it is read-only, and for a show the `daily` Tag, as `title_lookup` offers them.
+ * than one or it is read-only, and for a show its Numbering Tags, as `title_lookup` offers them.
  * Enter adds, Escape cancels; closing returns focus to what opened it.
  */
 export function AddDialog(props: {
@@ -440,7 +440,6 @@ export function AddDialog(props: {
   error?: OperationError;
 }) {
   const { onAdd, onClose, adding, error } = props;
-  // #465: offer `anime` once proved on a real show.
   const { pick } = props;
   const { kind } = pick;
   const show = isShow(kind);
@@ -456,7 +455,7 @@ export function AddDialog(props: {
   const [profile, setProfile] = useState<string | undefined>(props.profileId);
   const [scope, setScope] = useState<Scope>(props.scope ?? { selection: "all", future: true });
   const [media_path, setMediaPath] = useState<string>();
-  const [daily, setDaily] = useState<boolean>();
+  const [numbering, setNumbering] = useState<Record<Tag, boolean>>({});
   const [release, setRelease] = useState<ReleaseChoice>("best");
   // Kept with what it was listed for: another season or Profile lists other Releases.
   const [taken, setTaken] = useState<{ listed: string; name: string }>();
@@ -464,7 +463,11 @@ export function AddDialog(props: {
   const held = props.held ?? [];
   const episodes = episodesOf(looked?.title.parts ?? [], held);
   const { wanted, skipped } = scopeSplit(scope, episodes);
-  const dailyShow = dailyBox(looked, daily);
+  const boxes = Object.entries(NUMBERING_TAGS).map(([tag, words]) => ({
+    tag,
+    ...words,
+    ...numberingBox(tag, looked, numbering[tag]),
+  }));
   const chosen = profile ?? (choices.status === "ready" ? choices.value.new_want_profile_id : undefined);
   const choice = looked?.media_path_choice;
   const offered = looked && choice ? mediaPathPick(looked.media_paths, choice) : undefined;
@@ -484,7 +487,8 @@ export function AddDialog(props: {
   // A pick needs the Title's ids to search for it, and a show one season or one episode.
   const pickAt = ids && looked ? pickAtOf(kind, pickScope, outParts) : undefined;
   const notOut = !!ids && !!looked && !pickAt && scopeAt(kind, pickScope) !== undefined;
-  const tags: Tag[] | undefined = show && dailyShow.checked ? ["daily"] : undefined;
+  const checked: Tag[] = boxes.filter((box) => box.checked).map((box) => box.tag);
+  const tags: Tag[] | undefined = show && checked.length > 0 ? checked : undefined;
   const list = useReleaseList(
     { kind, ids: ids ?? { tmdb_id: null, tvdb_id: null, imdb_id: null }, profile_id: chosen ?? "", tags },
     pickAt,
@@ -589,16 +593,22 @@ export function AddDialog(props: {
           </div>
           {nothing && <span className="muted"> {nothing}</span>}
         </dd>
-        {show && (
-          <>
-            <dt>
-              Daily <Help text={NUMBERING_TAG_HELP.daily} about="Daily" />
-            </dt>
-            <dd>
-              <Switch on={dailyShow.checked} label="Daily" disabled={dailyShow.fixed} onChange={setDaily} />
-            </dd>
-          </>
-        )}
+        {show &&
+          boxes.map(({ tag, label, help, checked, fixed }) => (
+            <Fragment key={tag}>
+              <dt>
+                {label} <Help text={help} about={label} />
+              </dt>
+              <dd>
+                <Switch
+                  on={checked}
+                  label={label}
+                  disabled={fixed}
+                  onChange={(on) => setNumbering((now) => ({ ...now, [tag]: on }))}
+                />
+              </dd>
+            </Fragment>
+          ))}
       </dl>
       {lookup.status === "failed" && <ErrorBox error={lookup.error} />}
       {show && (

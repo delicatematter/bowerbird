@@ -406,6 +406,67 @@ async fn several_episodes_are_one_search_by_name_whichever_way_they_are_named() 
     }
 }
 
+/// #465 as filed, through `want_add` as the add dialog calls it: a show added tagged
+/// `anime`, wanting two episodes of a season but not the one between, finds both in one
+/// search by name and takes neither the unwanted episode nor a pack.
+#[tokio::test(start_paused = true)]
+async fn want_add_tagged_anime_finds_several_missing_episodes_of_a_season() {
+    // Season 1 has three episodes, so 04 is S02E01 and 06 is S02E03.
+    let wanted = [
+        "[Group] Hollow Lantern - 04 (1080p)",
+        "[Group] Hollow Lantern - 06 (1080p)",
+    ];
+    let offered = [
+        wanted[0],
+        "[Group] Hollow Lantern - 05 (1080p)",
+        wanted[1],
+        "[Group] Hollow Lantern (01-06) (1080p) [Batch]",
+    ];
+    let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
+    let indexer = FakeFeed::finding(offered.iter().map(|name| release(name)).collect());
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        metadata_source: Arc::new(FakeMetadataSource {
+            titles: vec![metadata()],
+        }),
+        indexers: common::indexers(vec![("tracker", indexer.clone())]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let registry = world.registry_with(&profiles, &engine);
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let input = json!({
+        "kind": "show", "name": "Hollow Lantern", "year": 2023, "profile_id": "hd",
+        "tags": ["anime"],
+        "scope": {
+            "selection": {"parts": [{"season": 2, "number": 1}, {"season": 2, "number": 3}]},
+            "future": false,
+        },
+    });
+    registry.call(context, "want_add", input).await.unwrap();
+    engine.pace_at(common::now()).await;
+    for _ in 0..6 {
+        engine.tick().await.unwrap();
+    }
+
+    assert_eq!(indexer.searches(), 1, "one search for both episodes");
+    let asked: Vec<_> = (indexer.queries().into_iter())
+        .map(|q| (q.name, q.season, q.number, q.absolute))
+        .collect();
+    assert_eq!(asked, [("Hollow Lantern".to_owned(), None, None, None)]);
+    let mut added: Vec<String> = (world.client.added().into_iter())
+        .map(|release| release.name)
+        .collect();
+    added.sort();
+    assert_eq!(added, wanted);
+}
+
 /// Design #926: the Classifier never adds `anime`; a person or agent does. A show the
 /// source calls Anime, added with no Tag, is searched by season and episode (#1433).
 #[tokio::test]

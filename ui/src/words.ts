@@ -58,10 +58,10 @@ import type { UnmatchedCounts } from "./unmatched-tab";
 
 export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
 
-/** What a Numbering Tag does to a show, behind its question mark. */
-export const NUMBERING_TAG_HELP: Record<string, string> = {
-  daily: "Searched by air date, one episode at a time",
-  anime: "Also searched by its number across all seasons",
+/** The Numbering Tags the add dialog offers; `help` is what one does to a show, behind its question mark. */
+export const NUMBERING_TAGS: Record<string, { label: string; help: string }> = {
+  daily: { label: "Daily", help: "Searched by air date, one episode at a time" },
+  anime: { label: "Anime", help: "Also searched by its number across all seasons" },
 };
 
 /** Pick release's two answers: Bowerbird chooses, or the person does. */

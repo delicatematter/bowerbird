@@ -407,7 +407,7 @@ export function Tags(props: {
   onRemove?: (tag: string) => void;
   pending?: string[];
   fixed?: string[];
-  help?: Record<string, string>;
+  help?: Record<string, { help: string }>;
 }) {
   const { tags, onRemove, pending = [], fixed = [], help = {} } = props;
   if (tags.length === 0) return <p className="muted">No tags.</p>;
@@ -416,7 +416,7 @@ export function Tags(props: {
       {tags.map((tag) => (
         <li key={tag} className={pending.includes(tag) ? "tag pending" : "tag"}>
           {tag}
-          {Object.hasOwn(help, tag) && <Help text={help[tag]} about={tag} />}
+          {Object.hasOwn(help, tag) && <Help text={help[tag].help} about={tag} />}
           {onRemove && !fixed.includes(tag) && (
             <button type="button" className="link" aria-label={`Remove the tag ${tag}`} onClick={() => onRemove(tag)}>
               ×

@@ -80,7 +80,7 @@ import {
   restOf,
   seasonWords,
   GONE_LABEL,
-  NUMBERING_TAG_HELP,
+  NUMBERING_TAGS,
   SHOW_STATUS_LABEL,
   qualityLabel,
   seasonLabel,
@@ -501,7 +501,7 @@ function TagEditor({ title }: { title: Title }) {
   // and the Media path holding it would lose the Title.
   const known = origins.status === "ready";
   const fixed = [title.kind].filter((tag) => !known || derived.has(tag));
-  const help = isShow(title.kind) ? NUMBERING_TAG_HELP : undefined;
+  const help = isShow(title.kind) ? NUMBERING_TAGS : undefined;
   const remove = (tag: string) => {
     setRemoving((before) => [...before, tag]);
     action.run(() => call<Title>("tag_remove", { title_id: title.id, tag }));
