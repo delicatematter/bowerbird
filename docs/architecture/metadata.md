@@ -158,9 +158,9 @@ Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `meta
 | Key | yes | yes, and a PIN for a subscriber key | no | no |
 | Ids | TMDB, IMDb, TVDB | TVDB, plus TMDB and IMDb from `remoteIds` | TVDB, plus TMDB and IMDb when TheTVDB has them | TMDB, IMDb |
 | Look up by | TMDB id; IMDb or TVDB via `find` | TVDB id; TMDB or IMDb via `/search/remoteid` | TVDB id; TMDB or IMDb via a `tmdb:`/`imdb:` search term | TMDB id; IMDb id |
-| Name | yes | the English translation, else its own | English | yes |
+| Name | yes | the English translation not marked `isAlias`, else its own | English | yes |
 | Original name | yes | its own name, when an English one differs | absent | yes |
-| Aliases | alternative titles | `aliases` and the English translation's | `alternativeTitles` (may be `null`) | `AlternativeTitles` |
+| Aliases | alternative titles | `aliases` and the English names marked `isAlias` | `alternativeTitles` (may be `null`) | `AlternativeTitles` |
 | Poster | yes | `image` | TheTVDB artwork URL | TMDB image, sized to `w342` |
 | Overview, genres | yes | yes; English overview where there is one; TheTVDB's genre names | yes; TheTVDB's genre names (`Anime`, `Talk Show`), so genre Tags differ from TMDB's | yes, TMDB's names |
 | Keywords | yes | absent | absent | yes |
@@ -169,7 +169,7 @@ Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `meta
 | Original language | yes | ISO 639-2, mapped to 639-1 | ISO 639-2, either form, mapped to 639-1 in `language.rs` | yes |
 | Show type | TMDB `type` | from genres, as Skyhook | from genres: `Talk Show`, `News`, `Mini-Series`, `Reality`, `Documentary`; scripted is never told | n/a |
 | Episodes | TMDB's numbering | the aired order (`official`), English names, absolute numbers, each episode's id | TheTVDB's aired order, with its absolute numbers and each episode's id | n/a |
-| Episode orders | absent | every other order its seasons name | absent | n/a |
+| Episode orders | absent | every other order its seasons name that lists an episode | absent | n/a |
 | Film dates | earliest per release type, any country | n/a | n/a | the service's `InCinema`, `DigitalRelease`, `PhysicalRelease` |
 | Collection | not read | n/a | n/a | not read |
 

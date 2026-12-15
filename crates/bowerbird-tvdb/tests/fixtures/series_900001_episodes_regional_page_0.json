@@ -1,0 +1,17 @@
+{
+  "status": "success",
+  "data": {
+    "series": {
+      "id": 900001,
+      "name": "Kikō no Akari"
+    },
+    "episodes": []
+  },
+  "links": {
+    "prev": null,
+    "self": null,
+    "next": null,
+    "total_items": 0,
+    "page_size": 500
+  }
+}

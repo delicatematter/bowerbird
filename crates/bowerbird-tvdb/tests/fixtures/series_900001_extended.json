@@ -144,6 +144,17 @@
           "type": "madeup",
           "alternateName": null
         }
+      },
+      {
+        "id": 8,
+        "seriesId": 900001,
+        "number": 0,
+        "type": {
+          "id": 5,
+          "name": "Regional Order",
+          "type": "regional",
+          "alternateName": null
+        }
       }
     ],
     "seasonTypes": [
@@ -171,17 +182,18 @@
     "translations": {
       "nameTranslations": [
         {
-          "language": "eng",
-          "name": "Harbor Lights",
-          "aliases": [
-            "Harbor Lights: The Keeper"
-          ],
-          "isPrimary": false
+          "name": "Kikō no Akari",
+          "language": "jpn",
+          "isPrimary": true
         },
         {
-          "language": "jpn",
-          "name": "Kikō no Akari",
-          "isPrimary": true
+          "name": "Harbor Lights",
+          "language": "eng"
+        },
+        {
+          "name": "Harbor Lights: The Keeper",
+          "isAlias": true,
+          "language": "eng"
         }
       ],
       "overviewTranslations": [
@@ -190,8 +202,9 @@
           "overview": "A lighthouse keeper's town by the sea."
         }
       ],
-      "alias": [
-        "Harbour Lights"
+      "aliases": [
+        "Harbour Lights",
+        "Harbor Lights: The Keeper"
       ]
     }
   }

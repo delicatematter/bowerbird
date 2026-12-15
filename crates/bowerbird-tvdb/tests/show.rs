@@ -108,7 +108,7 @@ async fn a_show_lists_every_aired_episode_with_its_tvdb_id() {
         .lookup(Kind::Show, &by_tvdb_id(900001))
         .await
         .unwrap();
-    assert_eq!(show.name, "Harbor Lights");
+    assert_eq!(show.name, "Harbor Lights", "not the English alias after it");
     assert_eq!(show.year, Some(2019));
     assert_eq!(show.status, Some(ShowStatus::Continuing));
     assert_eq!(show.facts.studios, ["Made-Up Network"]);
@@ -172,7 +172,7 @@ async fn a_show_keeps_the_orders_it_has_by_episode_id() {
     assert_eq!(
         names,
         [EpisodeOrderName::Alternate, EpisodeOrderName::Dvd],
-        "the ones its seasons name, an unknown one left out"
+        "the ones its seasons name; an unknown one and one with no episodes left out"
     );
     let alternate: &EpisodeOrder = &show.orders[0];
     let third = show.parts[3].tvdb_id.unwrap();

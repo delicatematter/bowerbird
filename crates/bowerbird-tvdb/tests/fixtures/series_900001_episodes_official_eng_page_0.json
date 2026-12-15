@@ -1,10 +1,8 @@
 {
   "status": "success",
   "data": {
-    "series": {
-      "id": 900001,
-      "name": "Kikō no Akari"
-    },
+    "id": 900001,
+    "name": "Kikō no Akari",
     "episodes": [
       {
         "id": 9100001,
@@ -22,7 +20,7 @@
       {
         "id": 9100011,
         "seriesId": 900001,
-        "name": "First Light",
+        "name": " First Light",
         "aired": "2019-04-07",
         "runtime": 24,
         "seasonNumber": 1,

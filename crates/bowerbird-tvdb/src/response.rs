@@ -186,8 +186,9 @@ pub struct Translation {
     pub name: Option<String>,
     #[serde(default)]
     pub overview: Option<String>,
-    #[serde(default, deserialize_with = "or_default")]
-    pub aliases: Vec<String>,
+    /// An alias in that language, listed beside the language's name.
+    #[serde(default)]
+    pub is_alias: bool,
 }
 
 /// `GET /series/{id}/episodes/{season-type}`: one page.
@@ -368,7 +369,9 @@ impl Series {
             .map(|episode| PartMetadata {
                 season: episode.season_number,
                 number: episode.number,
-                name: non_empty(episode.name).filter(|name| name != "TBA"),
+                name: non_empty(episode.name)
+                    .map(|name| name.trim().to_owned())
+                    .filter(|name| name != "TBA"),
                 release_dates: ReleaseDates {
                     air: episode.aired.as_deref().and_then(day),
                     ..ReleaseDates::default()
@@ -395,14 +398,20 @@ impl Series {
                     })
                     .collect(),
             })
+            // A season can name an order that lists no episode.
+            .filter(|order| !order.episodes.is_empty())
             .collect();
         let translations = self.translations.unwrap_or_default();
         let mut english_aliases = Vec::new();
         let mut english_name = None;
         for translation in translations.name_translations {
-            if translation.language == ENGLISH {
+            if translation.language != ENGLISH {
+                continue;
+            }
+            if translation.is_alias {
+                english_aliases.extend(translation.name);
+            } else {
                 english_name = translation.name;
-                english_aliases = translation.aliases;
             }
         }
         let english_overview = translations
