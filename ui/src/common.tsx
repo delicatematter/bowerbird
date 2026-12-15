@@ -270,7 +270,7 @@ export function PartPill({ part, download }: { part: DatedPart; download?: Downl
 /** What changes a Profile or which Titles have it. */
 const PROFILE_CHANGES = ["config_applied", "want_added", "want_changed", "title_changed", "title_removed"];
 
-/** The Profiles, which Titles and users have each, and the one the signed-in user's new Want starts on. */
+/** The Profiles, which Titles have each, and the signed-in user's New Want Profile. */
 export function useChoices(): Loaded<ProfileListOutput> {
   return useLoad(
     "profile_list",

@@ -40,7 +40,7 @@ const importGet = (error: object | null) => ({
 const profile = (id: string) => ({ choose_after: "1d", description: null, id, item: {}, levels: [], origin: "builtin", tolerance: "10%" });
 
 const answers = (error: object | null = null): Answers => ({
-  profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [profile("any"), profile("1080p")], titles: {} },
+  profile_list: { new_want_profile_id: "any", profiles: [profile("any"), profile("1080p")], titles: {} },
   import_get: importGet(error),
   media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
   schedule_list: {

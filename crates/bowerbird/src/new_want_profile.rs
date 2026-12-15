@@ -138,25 +138,43 @@ async fn a_deleted_new_want_profile_falls_back_to_4k() {
     );
 }
 
-/// #554: profile_list names, for each Profile, the users whose New Want Profile it is; a
-/// user with none is on the default.
+/// #1803: making a Profile the default sets the caller's own New Want Profile, which a new
+/// Want then takes; another user keeps theirs, and an unknown Profile is refused.
 #[tokio::test]
-async fn profile_list_names_each_profiles_new_want_users() {
+async fn new_want_profile_set_moves_only_the_callers_default() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let ada = first_user(&app).await;
     let carol = user(&app, &ada, "carol@example.com").await;
-    let users =
-        async || call(&app, &ada, "profile_list", json!({})).await["new_want_users"].clone();
+    let set = json!({"profile_id": "4k-bluray"});
+    let answer = call(&app, &ada, "new_want_profile_set", set.clone()).await;
+    assert_eq!(answer["new_want_profile_id"], "4k-bluray");
     assert_eq!(
-        users().await,
-        json!({"4k-preferred": ["ada", "carol@example.com"]})
+        answer["change"],
+        "New Want Profile 4k-preferred → 4k-bluray"
     );
-    add(&app, &carol, "Alien", Some("1080p")).await;
+    let again = call(&app, &ada, "new_want_profile_set", set).await;
+    assert_eq!(again["change"], Value::Null);
+    assert_eq!(preferred(&app, &ada).await, "4k-bluray");
+    assert_eq!(preferred(&app, &carol).await, "4k-preferred");
     assert_eq!(
-        users().await,
-        json!({"1080p": ["carol@example.com"], "4k-preferred": ["ada"]})
+        profile_of(&add(&app, &ada, "Alien", None).await),
+        "4k-bluray"
     );
+
+    let context = CallContext {
+        caller: ada.clone(),
+    };
+    let refused = app
+        .registry
+        .call(
+            context,
+            "new_want_profile_set",
+            json!({"profile_id": "made-up"}),
+        )
+        .await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(preferred(&app, &ada).await, "4k-bluray");
 }
 
 /// #655: profile_list counts the Titles that have each Profile; a removed one is not counted.

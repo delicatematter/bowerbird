@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, Loading, toOperationError, useChoices } from "../common";
-import { navigate } from "../router";
-import type { ProfileCheckOutput, ProfileSummary } from "../types";
-import { countOf, profileWords, qualityLabel } from "../words";
-import { ConfigItemForm, ConfigList, type Seed } from "./SettingsBlocks";
+import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
+import type { InputProps } from "../fields";
+import { AddButton } from "../form";
+import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from "../level-bar";
+import type { LiveMessage } from "../live";
+import { Link, navigate } from "../router";
+import type { ConfigListOutput, Item, NewWantProfileSetOutput, ProfileCheckOutput, ProfileSummary } from "../types";
+import { countOf, qualityLabel } from "../words";
+import { ConfigItemForm, RemoveItem, type Seed } from "./SettingsBlocks";
 
 const PROFILES = "/settings/profiles";
 /** The add page's address; a Profile of that name would hide behind it, so the add form refuses it. */
@@ -13,40 +17,121 @@ const NEW = "new";
 /** A Profile has sections, Levels and the Check: it opens on its own page. */
 export const profilePage = (id?: string) => `${PROFILES}/${encodeURIComponent(id ?? NEW)}`;
 
-const seed = (profile: ProfileSummary): Seed => ({ id: profile.id, label: "Built in", item: profile.item });
+const seed = (profile: ProfileSummary): Seed => ({ id: profile.id, item: profile.item });
 
-/** Each Profile as a row. Saving a built-in one makes a Config Profile of its id. */
+const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
+
+/**
+ * Each Profile as a row: its Levels as bars on one scale, its Titles, and Default on the signed-in user's New Want
+ * Profile. Built-in and Config Profiles look alike; only a Config one has a file to remove. Saving a built-in one
+ * makes a Config Profile of its id.
+ */
 export function Profiles() {
   const loaded = useChoices();
+  const files = useLoad("config_list:profile", () => call<ConfigListOutput>("config_list", { kind: "profile" }), configApplied);
+  const failed = loaded.status === "failed" ? loaded.error : files.status === "failed" ? files.error : undefined;
+  const head = (
+    <div className="page-head">
+      <h1>Profiles</h1>
+      <AddButton thing="Profile" onClick={() => navigate(profilePage())} />
+    </div>
+  );
+  if (failed) {
+    return (
+      <section>
+        {head}
+        <ErrorBox error={failed} />
+      </section>
+    );
+  }
+  if (loaded.status !== "ready" || files.status !== "ready") {
+    return (
+      <section>
+        {head}
+        <Loading />
+      </section>
+    );
+  }
+  const { profiles, titles, new_want_profile_id } = loaded.value;
+  const onDisk = new Map((files.value.kinds[0]?.items ?? []).map((item) => [item.id, item]));
+  const ids = [...new Set([...profiles.map((profile) => profile.id), ...onDisk.keys()])].sort();
+  const scale = scaleOf(profiles.flatMap((profile) => profile.levels.flatMap((level) => Object.values(marksOf(level)))));
   return (
     <section>
-      {loaded.status === "loading" && <Loading />}
-      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
-      {loaded.status === "ready" && (
-        <ConfigList
-          kind="profile"
-          page
-          pageOf={profilePage}
-          seeds={loaded.value.profiles.filter((profile) => profile.origin === "builtin").map(seed)}
-          summary={(id) => {
-            const profile = loaded.value.profiles.find((p) => p.id === id);
-            const users = loaded.value.new_want_users[id];
-            const titles = loaded.value.titles[id];
-            return (
-              profile && (
-                <>
-                  {profileWords(profile)}
-                  {titles && ` · ${countOf(titles, "Title")}`}
-                  {users && ` · new Wants for ${users.join(", ")}`}
-                </>
-              )
-            );
-          }}
-        />
-      )}
+      {head}
+      <table className="list stack profile-rows">
+        <thead>
+          <tr>
+            <th />
+            <th className="level-bar-cell">
+              <div className="level-line">
+                <span />
+                <LevelAxis scale={scale} />
+              </div>
+            </th>
+            <th />
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {ids.map((id) => (
+            <ProfileRow
+              key={id}
+              id={id}
+              profile={profiles.find((profile) => profile.id === id)}
+              file={onDisk.get(id)}
+              titles={titles[id]}
+              isDefault={id === new_want_profile_id}
+              scale={scale}
+            />
+          ))}
+        </tbody>
+      </table>
     </section>
   );
 }
+
+function ProfileRow(props: { id: string; profile?: ProfileSummary; file?: Item; titles?: number; isDefault: boolean; scale: Scale }) {
+  const { id, profile, file } = props;
+  const action = useAction();
+  return (
+    <tr data-item={`profile/${id}`}>
+      <td className="row-name">
+        <span className="profile-name">
+          {id}
+          {props.isDefault && <span className="badge">Default</span>}
+        </span>
+        {file && file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
+      </td>
+      <td className="level-bar-cell">
+        {profile?.levels.map((level, index) => (
+          <LevelLine key={index} level={level} scale={props.scale} />
+        ))}
+      </td>
+      <td className="profile-titles">{props.titles ? countOf(props.titles, "Title") : null}</td>
+      <td className="row-actions">
+        {!props.isDefault && profile && (
+          <button
+            type="button"
+            aria-label={`Make ${id} default`}
+            disabled={action.pending}
+            onClick={() => action.run(() => call<NewWantProfileSetOutput>("new_want_profile_set", { profile_id: id }))}
+          >
+            Make default
+          </button>
+        )}
+        <Link to={profilePage(id)} className="button">
+          Edit
+        </Link>
+        {file && <RemoveItem kind="profile" id={id} />}
+        {action.error && <ErrorBox error={action.error} />}
+      </td>
+    </tr>
+  );
+}
+
+/** The Levels field as bars with handles; every other field as its shape draws it. */
+const levelsInput = (props: InputProps) => (props.field.key === "levels" ? <LevelsInput {...props} /> : undefined);
 
 /** One Profile's page, or the add page at `profilePage()`. */
 export function ProfilePage({ id }: { id: string }) {
@@ -61,6 +146,7 @@ export function ProfilePage({ id }: { id: string }) {
       id={adding ? undefined : id}
       seeds={loaded.value.profiles.filter((profile) => profile.origin === "builtin").map(seed)}
       reserved={[NEW]}
+      input={levelsInput}
       back={{ to: PROFILES, label: "Profiles" }}
       onDone={() => navigate(PROFILES)}
     >

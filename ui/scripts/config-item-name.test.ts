@@ -13,7 +13,7 @@ const { ProfilePage } = await load<{ ProfilePage: ComponentType<{ id: string }> 
 const LEVELS = { key: "levels", shape: "list", nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null } as Field;
 
 const answers = {
-  profile_list: { profiles: [], new_want_users: {}, titles: {} },
+  profile_list: { profiles: [], titles: {} },
   config_schema: { fields: { profile: [LEVELS] } },
   config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "taken-one", errors: [], item: {} }] }] },
   settings_save: { change: null, config: [], errors: [], restarts: [], secrets: [], settings: [] },

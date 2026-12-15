@@ -221,12 +221,17 @@ export type Access = {
   shows?: (field: Field) => boolean;
   /** What an unset group holds instead, such as a Rate limit from elsewhere. */
   inForce?: (field: Field) => ReactNode;
+  /** A page's own input for a Field, such as a Profile's Levels as bars; undefined draws the shape's. */
+  input?: (props: InputProps) => ReactNode;
   disabled?: boolean;
   /** The ids a `media_path` Field picks from: the Library item's Media paths, as edited. */
   media_paths?: string[];
 };
 
-type ErrorLookup = Pick<Access, "errorOf" | "errorsUnder">;
+export type ErrorLookup = Pick<Access, "errorOf" | "errorsUnder">;
+
+/** What a page's own input for a Field is given. */
+export type InputProps = { field: Field; value: unknown; disabled: boolean; errors: ErrorLookup; onChange: (value: unknown) => void };
 
 /** A save's errors, looked up by the key each names in an Access's keys. */
 export function errorLookup(errors: SaveFieldError[]): ErrorLookup {
@@ -272,16 +277,18 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         {off || (lock && (value === null || value === undefined)) ? null : field.locked && lockedText(field, value) !== undefined ? (
           <span className="locked-value">{lockedText(field, value)}</span>
         ) : (
-          <Input
-            field={field}
-            value={value}
-            disabled={disabled}
-            label={field.key}
-            describedBy={described}
-            errors={access}
-            media_paths={access.media_paths}
-            onChange={(v) => access.write(field.key, v)}
-          />
+          (access.input?.({ field, value, disabled, errors: access, onChange: (v) => access.write(field.key, v) }) ?? (
+            <Input
+              field={field}
+              value={value}
+              disabled={disabled}
+              label={field.key}
+              describedBy={described}
+              errors={access}
+              media_paths={access.media_paths}
+              onChange={(v) => access.write(field.key, v)}
+            />
+          ))
         )}
         {!check && simple(field) && !field.locked && (!field.required || field.default != null) && (
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
@@ -419,7 +426,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
 }
 
 /** The input for one value; `label` names it for a screen reader and is its key, which `errors` takes for a map entry's fields. */
-function Input(props: {
+export function Input(props: {
   field: Field;
   value: unknown;
   disabled: boolean;
@@ -845,7 +852,7 @@ function AddBox(props: {
   );
 }
 
-function AddEntryButton(props: { label: string; disabled: boolean; onAdd: () => void }) {
+export function AddEntryButton(props: { label: string; disabled: boolean; onAdd: () => void }) {
   return (
     <button type="button" aria-label={`Add to ${props.label}`} disabled={props.disabled} onClick={props.onAdd}>
       Add
@@ -853,7 +860,7 @@ function AddEntryButton(props: { label: string; disabled: boolean; onAdd: () => 
   );
 }
 
-function RemoveButton(props: { label: string; disabled: boolean; onRemove: () => void }) {
+export function RemoveButton(props: { label: string; disabled: boolean; onRemove: () => void }) {
   return (
     <button type="button" className="remove" title="Remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={props.onRemove}>
       ×

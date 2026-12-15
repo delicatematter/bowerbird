@@ -31,11 +31,7 @@ pub use token::Token;
 pub use user::{Email, User};
 pub use value::TokenValue;
 
-/// Each user's New Want Profile, which the wants crate's want_add and profile_list read and
-/// write.
+/// Each user's New Want Profile, which the wants crate's operations read and write.
 pub mod new_want_profile {
-    pub use crate::user::{
-        UserNewWantProfile, new_want_profile as of, new_want_profiles as every,
-        set_new_want_profile as set,
-    };
+    pub use crate::user::{new_want_profile as of, set_new_want_profile as set};
 }

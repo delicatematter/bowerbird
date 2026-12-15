@@ -330,21 +330,6 @@ fn in_force(stored: Option<ProfileId>, profiles: &Profiles) -> ProfileId {
         .unwrap_or_else(bowerbird_rules::default_profile)
 }
 
-/// Each Profile that is some user's New Want Profile, with their names.
-pub fn new_want_users(
-    connection: &Connection,
-    profiles: &Profiles,
-) -> Result<BTreeMap<ProfileId, Vec<String>>, StoreError> {
-    let mut users: BTreeMap<ProfileId, Vec<String>> = BTreeMap::new();
-    for user in bowerbird_auth::new_want_profile::every(connection)? {
-        (users
-            .entry(in_force(user.profile_id, profiles))
-            .or_default())
-        .push(user.user);
-    }
-    Ok(users)
-}
-
 /// [`add`] in the caller's transaction, for `title_id` when given rather than the Title
 /// `input` names, adding `tags`; publish the Events after commit.
 pub fn add_in(

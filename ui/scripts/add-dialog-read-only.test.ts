@@ -25,7 +25,7 @@ test("the add dialog says no Media path takes new files in words, not a key", as
   await mount(
     () => createElement(AddDialog, { pick: { kind: "film", name: "Quillmere", year: 2019, ids: { tmdb_id: 7, tvdb_id: null, imdb_id: null } }, onAdd: () => {}, onClose: () => {}, adding: false }),
     "/",
-    { title_lookup, profile_list: { profiles: [], new_want_profile_id: "hd", new_want_users: {}, titles: {} } },
+    { title_lookup, profile_list: { profiles: [], new_want_profile_id: "hd", titles: {} } },
   );
   const text = document.body.textContent ?? "";
   assert.match(text, /writable/i, "the dialog says it");

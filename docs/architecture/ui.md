@@ -238,7 +238,7 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 **Revisit if:** people want a Profile per Kind remembered.
 
 ### The New Want Profile is on the user row, read through `profile_list`
-**Chose:** a `user` column the store's `want_add` sets and reads, resolved on the server (deleted means `4k-preferred`) and named by `profile_list`, which every Profile picker already loads.
+**Chose:** a `user` column the store's `want_add` and `new_want_profile_set` set and `want_add` reads, resolved on the server (deleted means `4k-preferred`) and named by `profile_list`, which every Profile picker already loads.
 **Over:** a store table keyed by user (one more place a user's data lives); a field on `/auth/session`'s `user` (read once at sign-in, so stale after the first add, and auth cannot see Profiles to resolve a deleted one); browser storage (per browser, not per person).
 **Because:** one value, one row, one resolver. The cost: the store's SQL reaches the auth area's table, whose tables `testing::store` already creates.
 **Revisit if:** a second per-user preference appears; then auth should own a preferences read.
@@ -284,3 +284,9 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 **Over:** a hand-written DOM; tests of pure functions pulled out of a component; static markup only.
 **Because:** a promised action is only proved by clicking it (#1434). A hand-written DOM copies whatever React touches and has no default actions. The answers come from code, not fixture files: that rule is for outside services, and these are Bowerbird's own operations, kept minimal on purpose.
 **Revisit if:** a test needs layout or focus order, which happy-dom does not compute.
+
+### A Level is a bar on one fixed log scale
+**Chose:** a log scale from 250MB/h to 250GB/h, widened only by a value outside it, shared by every bar on a page. The target's number sits above the bar and the ends' below, pointing apart.
+**Over:** a linear scale; a scale fitted to the page's values; all three numbers under the bar.
+**Because:** linear squeezes a 700MB/h Level into a few pixels beside 200GB/h. A fitted scale moves under a dragged handle and differs page to page. Under the bar, a narrow Level's numbers (11, 16, 28GB/h) overlap on a phone. An arrow key moves a handle one two-digit value, since one step of the 1000 rounds back to where it was.
+**Revisit if:** Levels past 1TB/h become common.

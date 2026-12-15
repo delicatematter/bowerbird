@@ -22,7 +22,7 @@ const CHECKED: ProfileCheckOutput = {
 };
 
 const answers = {
-  profile_list: { profiles: [{ id: "made-up", origin: "config", item: {}, levels: [] }], new_want_users: {}, titles: {} },
+  profile_list: { profiles: [{ id: "made-up", origin: "config", item: {}, levels: [] }], titles: {} },
   config_schema: { fields: { profile: [] } },
   config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: {} }] }] },
   profile_check: CHECKED,

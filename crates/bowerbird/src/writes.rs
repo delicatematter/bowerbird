@@ -3,6 +3,7 @@
 
 const WRITES: &[&str] = &[
     "want_add",
+    "new_want_profile_set",
     "want_rescope",
     "want_set",
     "want_cancel",

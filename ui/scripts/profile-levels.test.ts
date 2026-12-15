@@ -24,7 +24,7 @@ const ITEM = { levels: [{ resolution: "1080p", max: "10GB/h" }, { resolution: "7
 type Refused = { field: string; message: string };
 
 const answers = (refused: Refused[]) => ({
-  profile_list: { profiles: [], new_want_users: {}, titles: {} },
+  profile_list: { profiles: [], titles: {} },
   config_schema: { fields: { profile: [LEVELS] } },
   config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: ITEM }] }] },
   settings_save: { errors: refused.map((error) => ({ kind: "profile", id: "made-up", ...error })) },

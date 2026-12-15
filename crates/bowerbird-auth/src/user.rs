@@ -281,7 +281,7 @@ pub fn password_hash(connection: &Connection, id: &UserId) -> Result<Option<Stri
         .ok_or_else(|| StoreError::NotFound(format!("user {id}")))
 }
 
-/// The Profile the user's last want_add named; `None` for a user no longer there.
+/// The Profile the user last set or named in want_add; `None` for a user no longer there.
 pub fn new_want_profile(
     connection: &Connection,
     id: &UserId,
@@ -297,23 +297,6 @@ pub fn set_new_want_profile(
     update(connection, id, |user| {
         user.new_want_profile_id = Some(profile_id.clone());
     })
-}
-
-pub struct UserNewWantProfile {
-    /// Their name as the UI shows it.
-    pub user: String,
-    pub profile_id: Option<ProfileId>,
-}
-
-/// Every user by name, with the Profile their last want_add named.
-pub fn new_want_profiles(connection: &Connection) -> Result<Vec<UserNewWantProfile>, StoreError> {
-    Ok(records(connection)?
-        .into_iter()
-        .map(|user| UserNewWantProfile {
-            user: user.name(),
-            profile_id: user.new_want_profile_id,
-        })
-        .collect())
 }
 
 /// Its Sessions and Tokens go with it. Logs `user_removed`, naming `by`: once the row is

@@ -7,7 +7,7 @@ import { Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, 
 import { RuleChips, ruleWords } from "../media-path-form";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
-import { Link, navigate, useLocation } from "../router";
+import { useLocation } from "../router";
 import { DraftProvider, FieldEditor, HelpMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
@@ -146,7 +146,7 @@ const idOf = (mediaPath: unknown) => {
 };
 
 /** A built-in item a Config item of the same id would replace, such as a built-in Profile. */
-export type Seed = { id: string; item: unknown; label: string };
+export type Seed = { id: string; item: unknown };
 
 /** A new item of `fields`: each key with a default, or one it needs. */
 function blank(fields: Field[]): Record<string, unknown> {
@@ -287,8 +287,8 @@ function ItemPanel(props: {
  * How a Config item's fields read and write it in the nearest Draft. `item` is as edited; `errors` what the last save
  * refused of it. `seed`: a built-in it would replace.
  */
-export function useItemAccess(props: { kind: string; id: string; file?: Item; seed?: Seed; inForce?: (item: unknown, field: Field) => ReactNode }) {
-  const { kind, id, file, seed, inForce } = props;
+export function useItemAccess(props: { kind: string; id: string; file?: Item; seed?: Seed; inForce?: (item: unknown, field: Field) => ReactNode; input?: Access["input"] }) {
+  const { kind, id, file, seed, inForce, input } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
   // Not on disk: a built-in it would replace, or a new one with nothing to go back to.
@@ -304,6 +304,7 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
     // Each Media path is edited in its own dialog (`MediaPaths`).
     shows: (field) => !(kind === LIBRARY && field.key === "media_paths"),
     inForce: inForce && ((field) => inForce(item, field)),
+    input,
     media_paths: kind === LIBRARY ? (mediaPathList(at(item, "media_paths")) ?? []).map(idOf) : undefined,
   };
   return { access, item, drafted, errors };
@@ -334,7 +335,7 @@ export function ItemErrors({ file, errors, fields }: { file?: Item; errors: Save
 }
 
 /** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
-function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item; seed?: Seed }) {
+function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item; seed?: Seed; input?: Access["input"] }) {
   const { kind, id, fields, file } = props;
   const { access, drafted, errors } = useItemAccess(props);
   return (
@@ -352,27 +353,16 @@ function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: I
   );
 }
 
-/**
- * Every item of `kind` as a row, Add at the head. `summary` goes beside each item's name. `page`: the kind is its
- * page, so its label is the page heading. `pageOf`: the form opens on its own page at `pageOf(id)`, `pageOf()` to add,
- * not in a dialog.
- */
-export function ConfigList(props: { kind: string; page?: boolean; seeds?: Seed[]; summary?: (id: string) => ReactNode; pageOf?: (id?: string) => string }) {
-  const { kind, pageOf } = props;
+/** Every item of `kind` as a row, Add at the head; the form opens in a dialog. */
+export function ConfigList({ kind }: { kind: string }) {
   const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
   const [open, setOpen] = useState<{ id?: string }>();
   const one = configKindOne(kind) ?? kind;
   const many = configKindMany(kind) ?? kind;
-  const add = <AddButton thing={one} onClick={() => (pageOf ? navigate(pageOf()) : setOpen({}))} />;
-  const head = props.page ? (
-    <div className="page-head">
-      <h1>{many}</h1>
-      {add}
-    </div>
-  ) : (
+  const head = (
     <div className="list-head">
       <h2 className="section-title">{many}</h2>
-      {add}
+      <AddButton thing={one} onClick={() => setOpen({})} />
     </div>
   );
   if (list.status !== "ready") {
@@ -385,100 +375,68 @@ export function ConfigList(props: { kind: string; page?: boolean; seeds?: Seed[]
   }
   const found = list.value.kinds[0];
   const folder = found?.folder ?? kind;
-  const onDisk = new Map((found?.items ?? []).map((item) => [item.id, item]));
-  const seeds = new Map((props.seeds ?? []).map((seed) => [seed.id, seed]));
-  const ids = [...new Set([...onDisk.keys(), ...seeds.keys()])];
+  const items = found?.items ?? [];
   return (
     <>
       {head}
-      {ids.length === 0 ? (
+      {items.length === 0 ? (
         <Empty title={`No ${many}`} />
       ) : (
         <table className="list stack config-rows">
           <tbody>
-            {ids.map((id) => (
-              <ConfigRow
-                key={id}
-                kind={kind}
-                id={id}
-                folder={folder}
-                file={onDisk.get(id)}
-                seed={seeds.get(id)}
-                summary={props.summary && (props.summary(id) ?? null)}
-                editTo={pageOf?.(id)}
-                onEdit={() => setOpen({ id })}
-              />
+            {items.map((file) => (
+              <ConfigRow key={file.id} kind={kind} folder={folder} file={file} onEdit={() => setOpen({ id: file.id })} />
             ))}
           </tbody>
         </table>
       )}
-      {open && <ConfigItemForm kind={kind} id={open.id} seeds={props.seeds} onDone={() => setOpen(undefined)} />}
+      {open && <ConfigItemForm kind={kind} id={open.id} onDone={() => setOpen(undefined)} />}
     </>
   );
 }
 
-function ConfigRow(props: {
-  kind: string;
-  id: string;
-  folder: string;
-  file?: Item;
-  seed?: Seed;
-  /** Undefined when the list has no summaries, so no row draws the cell. */
-  summary?: ReactNode;
-  /** Its page's address; without one, Edit opens a dialog through `onEdit`. */
-  editTo?: string;
-  onEdit: () => void;
-}) {
-  const { kind, id, file, seed } = props;
-  const confirm = useConfirm();
-  const action = useAction();
-  const where = file ? (
-    <code>
-      {props.folder}/{id}.yaml
-    </code>
-  ) : (
-    seed?.label
-  );
+function ConfigRow(props: { kind: string; folder: string; file: Item; onEdit: () => void }) {
+  const { kind, file } = props;
+  const id = file.id;
   return (
     <tr data-item={`${kind}/${id}`}>
       <td className="row-name">{id}</td>
-      {props.summary !== undefined && <td>{props.summary}</td>}
       <td className="muted" data-label="File">
-        {where}
-        {file && file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
+        <code>
+          {props.folder}/{id}.yaml
+        </code>
+        {file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
       </td>
       <td className="row-actions">
-        {props.editTo ? (
-          <Link to={props.editTo} className="button">
-            Edit
-          </Link>
-        ) : (
-          <button type="button" aria-label={`Edit ${id}`} onClick={props.onEdit}>
-            Edit
-          </button>
-        )}
-        {/* A built-in has no file to remove. */}
-        {file &&
-          (confirm.asking ? (
-            <Confirm as="span" back="Keep" busy={action.pending} onBack={confirm.back}>
-              Remove {id}?{" "}
-              <button
-                type="button"
-                className="danger"
-                disabled={action.pending}
-                onClick={() => action.run(() => saveItems([{ kind, id, item: null }]), confirm.done)}
-              >
-                Remove
-              </button>
-            </Confirm>
-          ) : (
-            <button ref={confirm.opener} type="button" aria-label={`Remove ${id}`} onClick={() => confirm.ask(true)}>
-              Remove
-            </button>
-          ))}
-        {action.error && <ErrorBox error={action.error} />}
+        <button type="button" aria-label={`Edit ${id}`} onClick={props.onEdit}>
+          Edit
+        </button>
+        <RemoveItem kind={kind} id={id} />
       </td>
     </tr>
+  );
+}
+
+/** Remove, confirmed, for a Config item on disk. */
+export function RemoveItem({ kind, id }: { kind: string; id: string }) {
+  const confirm = useConfirm();
+  const action = useAction();
+  return (
+    <>
+      {confirm.asking ? (
+        <Confirm as="span" back="Keep" busy={action.pending} onBack={confirm.back}>
+          Remove {id}?{" "}
+          <button type="button" className="danger" disabled={action.pending} onClick={() => action.run(() => saveItems([{ kind, id, item: null }]), confirm.done)}>
+            Remove
+          </button>
+        </Confirm>
+      ) : (
+        <button ref={confirm.opener} type="button" aria-label={`Remove ${id}`} onClick={() => confirm.ask(true)}>
+          Remove
+        </button>
+      )}
+      {action.error && <ErrorBox error={action.error} />}
+    </>
   );
 }
 
@@ -493,6 +451,7 @@ export function ConfigItemForm(props: {
   back?: { to: string; label: string };
   /** Words the add form refuses as a name, beside those taken: an address of the kind's pages. */
   reserved?: string[];
+  input?: Access["input"];
   onDone: () => void;
   children?: ReactNode;
 }) {
@@ -545,7 +504,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
           </div>
         </div>
       )}
-      <ItemFields kind={kind} id={id} fields={fields} file={file} seed={seed} />
+      <ItemFields kind={kind} id={id} fields={fields} file={file} seed={seed} input={props.input} />
       {props.children}
     </>
   );
@@ -554,7 +513,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const ready = !!fields && id !== "" && !problem;
   const label = adding ? `Add ${one}` : configItemWords(kind, id) ?? id;
   return back ? (
-    <DraftPage title={adding ? label : id} side={seed && !file && <span className="muted">{seed.label}</span>} back={back} submit={adding ? "Add" : "Save"} ready={ready}>
+    <DraftPage title={adding ? label : id} back={back} submit={adding ? "Add" : "Save"} ready={ready}>
       {body}
     </DraftPage>
   ) : (

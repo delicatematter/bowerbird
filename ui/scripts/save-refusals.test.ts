@@ -25,7 +25,7 @@ const PROFILE = { note: "made-up", limit: { calls: "10/m", burst: 5 }, rules: [{
 /** The Profile page after an edit and a Save that `refused` answers. */
 async function savedProfile(refused: Pick<SaveFieldError, "field" | "message">[]): Promise<Page> {
   const page = await mount(() => createElement(ProfilePage, { id: "made-up" }), "/settings/profiles/made-up", {
-    profile_list: { profiles: [], new_want_users: {}, titles: {} },
+    profile_list: { profiles: [], titles: {} },
     config_schema: { fields: { profile: [NOTE, LIMIT, RULES] } },
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: PROFILE }] }] },
     settings_save: { errors: refused.map((error) => ({ kind: "profile", id: "made-up", ...error })) },

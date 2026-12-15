@@ -3746,6 +3746,13 @@ export type MediaPathListOutput = {
   tags: Tag[];
 };
 
+export type NewWantProfileSetOutput = {
+  /** E.g. `New Want Profile 4k-preferred → 1080p`; null when it already was. */
+  change: string | null;
+  /** The caller's New Want Profile now. */
+  new_want_profile_id: ProfileId;
+};
+
 export type OnboardingGetOutput = {
   /** Media paths the Library has in Config. */
   media_paths: number;
@@ -3797,11 +3804,6 @@ export type ProfileCheckOutput = {
 export type ProfileListOutput = {
   /** The caller's New Want Profile: what want_add uses when given none. */
   new_want_profile_id: ProfileId;
-  /**
-   * Each Profile that is some user's New Want Profile, with their names (display name,
-   * else email).
-   */
-  new_want_users: Record<string, string[]>;
   /** By id. */
   profiles: ProfileSummary[];
   /** Titles (not removed) per Profile; a Profile no Title has is absent. */
@@ -4834,6 +4836,10 @@ export type MatchAttemptListInput = {
 };
 
 export type MediaPathListInput = Record<string, never>;
+
+export type NewWantProfileSetInput = {
+  profile_id: ProfileId;
+};
 
 export type OnboardingGetInput = Record<string, never>;
 

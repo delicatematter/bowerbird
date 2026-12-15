@@ -88,7 +88,7 @@ test("a Jellyfin server's Remove asks first, Keep sends nothing, and a confirmed
 
 test("a Profile's edit waits on its own page until Save", async () => {
   const page = await mount(() => createElement(ProfilePage, { id: "made-up" }), "/settings/profiles/made-up", {
-    profile_list: { profiles: [], new_want_users: {}, titles: {} },
+    profile_list: { profiles: [], titles: {} },
     config_schema: { fields: { profile: [field("note", "text")] }, kinds: {} },
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: { note: "old" } }] }] },
     settings_save: SAVED,

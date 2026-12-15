@@ -50,6 +50,10 @@ pub fn register(
             store: store.clone(),
             profiles: profiles.clone(),
         })?
+        .register(NewWantProfileSet {
+            store: store.clone(),
+            profiles: profiles.clone(),
+        })?
         .register(WantList {
             store: store.clone(),
             served: served.clone(),
@@ -489,9 +493,6 @@ pub struct ProfileListOutput {
     pub profiles: Vec<ProfileSummary>,
     /// The caller's New Want Profile: what want_add uses when given none.
     pub new_want_profile_id: ProfileId,
-    /// Each Profile that is some user's New Want Profile, with their names (display name,
-    /// else email).
-    pub new_want_users: BTreeMap<ProfileId, Vec<String>>,
     /// Titles (not removed) per Profile; a Profile no Title has is absent.
     pub titles: BTreeMap<ProfileId, u32>,
 }
@@ -506,9 +507,9 @@ impl Operation for ProfileList {
     const DESCRIPTION: &'static str = "Every Profile a Want can use, built-in and from Config, \
         with its Levels (best first) as written and what each comes to for a two-hour film, \
         and its choose_after and tolerance. A Config Profile replaces a built-in \
-        one of the same id. new_want_profile_id is the one the caller's last want_add named \
-        while it exists, else 4k-preferred; new_want_users names, for each Profile, the users \
-        whose New Want Profile it is; titles counts the Titles (not removed) that have it.";
+        one of the same id. new_want_profile_id is the caller's New Want Profile: the one \
+        new_want_profile_set or their last want_add named, while it exists, else \
+        4k-preferred; titles counts the Titles (not removed) that have it.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ProfileListOutput;
@@ -519,12 +520,11 @@ impl Operation for ProfileList {
         _: NoInput,
     ) -> Result<ProfileListOutput, OperationError> {
         let profiles = self.profiles.clone();
-        let (new_want_profile_id, new_want_users, titles) = self
+        let (new_want_profile_id, titles) = self
             .store
             .call(move |connection| {
                 Ok((
                     want::new_want_profile(connection, &profiles, &context.caller)?,
-                    want::new_want_users(connection, &profiles)?,
                     want::titles_by_profile(connection)?,
                 ))
             })
@@ -532,8 +532,61 @@ impl Operation for ProfileList {
         Ok(ProfileListOutput {
             profiles: ProfileSummary::all(&self.profiles),
             new_want_profile_id,
-            new_want_users,
             titles,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewWantProfileSetInput {
+    pub profile_id: ProfileId,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct NewWantProfileSetOutput {
+    /// The caller's New Want Profile now.
+    pub new_want_profile_id: ProfileId,
+    /// E.g. `New Want Profile 4k-preferred → 1080p`; null when it already was.
+    pub change: Option<String>,
+}
+
+pub struct NewWantProfileSet {
+    store: Store,
+    profiles: Profiles,
+}
+
+impl Operation for NewWantProfileSet {
+    const NAME: &'static str = "new_want_profile_set";
+    const DESCRIPTION: &'static str = "Make a Profile the caller's New Want Profile: the one \
+        want_add uses when given none, which the web UI calls Default. Other users keep theirs. \
+        want_add naming a Profile sets it too.";
+    type Input = NewWantProfileSetInput;
+    type Output = NewWantProfileSetOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: NewWantProfileSetInput,
+    ) -> Result<NewWantProfileSetOutput, OperationError> {
+        self.profiles.get(&input.profile_id)?;
+        let profiles = self.profiles.clone();
+        let profile_id = input.profile_id.clone();
+        let change = self
+            .store
+            .call(move |connection| {
+                let was = want::new_want_profile(connection, &profiles, &context.caller)?;
+                if was == profile_id {
+                    return Ok(None);
+                }
+                let user = context.caller.user_id();
+                bowerbird_auth::new_want_profile::set(connection, user, &profile_id)?;
+                Ok(Some(format!("New Want Profile {was} → {profile_id}")))
+            })
+            .await?;
+        Ok(NewWantProfileSetOutput {
+            new_want_profile_id: input.profile_id,
+            change,
         })
     }
 }
