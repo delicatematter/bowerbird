@@ -386,7 +386,8 @@ fn judge(
         same_named: &subject.inputs.same_named,
     };
     let parser = bowerbird_parser::for_kind(subject.title.kind);
-    let (judged, best) = decide::decide(parser, profile, &wanted, &order, releases);
+    let used = decide::used(engine.inner.plugins.indexers.as_ref(), &subject.title);
+    let (judged, best) = decide::decide(parser, profile, &wanted, &order, &used, releases);
     let mut sequence: Vec<usize> = (0..judged.len()).collect();
     // Best first, then the rest Decide accepts, then those ruled out, each by Decide's rank.
     sequence.sort_by_key(|&index| {
@@ -450,14 +451,15 @@ fn chosen(
     copies: Vec<Release>,
     name: &str,
 ) -> Result<(Judged, Vec<PartId>), OperationError> {
-    if copies.is_empty() {
+    let job_parts = subject.job_parts(asked);
+    // A copy from a Tracker now off or not used for the Title is left out.
+    let (judged, _) = judge(subject, profile, engine, &job_parts, copies);
+    if judged.is_empty() {
         return Err(OperationError::new(
             ErrorKind::NotFound,
             format!("no Tracker lists {name} for {} now", subject.title.name),
         ));
     }
-    let job_parts = subject.job_parts(asked);
-    let (judged, _) = judge(subject, profile, engine, &job_parts, copies);
     let mut why_not = None;
     for one in judged {
         let parts = pick_parts(subject, &one, &job_parts);

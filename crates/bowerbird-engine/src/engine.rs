@@ -2544,6 +2544,7 @@ impl Engine {
         let fed = running.fed();
         let plugins = &self.inner.plugins;
         let order = decide::tracker_order(plugins.indexers.as_ref(), title);
+        let used = decide::used(plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
         let ranking = Ranking {
             kind: title.kind,
@@ -2695,7 +2696,7 @@ impl Engine {
                 done: inputs.done,
                 same_named: &inputs.same_named,
             };
-            let (judged, best) = decide::decide(parser, &profile, &wanted, &order, releases);
+            let (judged, best) = decide::decide(parser, &profile, &wanted, &order, &used, releases);
             let steps: Vec<NewStepResult> = judged
                 .iter()
                 .map(|judged| judged_step(judged, &profile))
@@ -3395,16 +3396,25 @@ impl Engine {
         if self.turning_down_links(indexer_id).await {
             return None;
         }
-        // Its Secret markers are filled from the Indexer's Config, so without the Indexer
-        // the link cannot be fetched.
-        let indexer = (self.inner.plugins.indexers)().remove(indexer_id);
-        let fetched = match indexer {
-            Some(indexer) => indexer.fetch_link(release).await,
-            None => Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!("its Tracker {indexer_id} is off or no longer in Config"),
-            )),
+        // Without the Indexer's Config the link's Secret markers cannot be filled. Its
+        // Tracker was switched off while the add was held back; no Refusal, so it is taken
+        // once on again.
+        let Some(indexer) = (self.inner.plugins.indexers)().remove(indexer_id) else {
+            let mut step = NewStepResult::new(
+                Stage::Fetch,
+                "tracker",
+                StepOutcome::Failed,
+                "its Tracker is off",
+            );
+            step.release_name = Some(release.name.clone());
+            return Some(ended(
+                Stage::Fetch,
+                JobState::Failed,
+                PartState::Missing,
+                vec![step],
+            ));
         };
+        let fetched = indexer.fetch_link(release).await;
         if let (Some(listed), Ok(FetchedLink::Torrent(file))) = (&release.info_hash, &fetched)
             && TorrentHashes::of(&file.0).is_some_and(|hashes| !hashes.matches(listed))
         {
@@ -3930,6 +3940,7 @@ impl Engine {
             }
         }
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
+        let used = decide::used(self.inner.plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
         let (title, parts, job_parts) = (title.clone(), parts.to_vec(), job_parts.to_vec());
         // Decide parses and judges every Release: CPU work.
@@ -3949,7 +3960,7 @@ impl Engine {
                 same_named: &inputs.same_named,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
-            let (judged, _) = decide::decide(parser, &profile, &wanted, &order, releases);
+            let (judged, _) = decide::decide(parser, &profile, &wanted, &order, &used, releases);
             (judged, profile, order)
         })
         .await

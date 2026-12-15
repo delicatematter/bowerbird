@@ -226,17 +226,31 @@ pub fn tracker_order_of(indexers: Arc<Indexers>) -> TrackerOrderOf {
     Arc::new(move |title| tracker_order(indexers.as_ref(), title))
 }
 
-/// Judges every Release and returns the index of the best accepted by `Rank`, which does
-/// not depend on the order the Releases came in, with the Level it meets.
+/// The Trackers a Release may be chosen from for the Title: in Config and used for it.
+/// Read at each choice: a Tracker may be switched off or narrowed after it listed a Release.
+pub(crate) fn used(indexers: &Indexers, title: &Title) -> HashSet<IndexerId> {
+    (indexers().into_iter())
+        .filter(|(_, indexer)| indexer.used_for(title))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// Judges every Release from a Tracker in `used` and returns the index of the best accepted
+/// by `Rank`, which does not depend on the order the Releases came in, with the Level it
+/// meets. The rest are left out, not refused, so a Tracker switched on again counts.
 pub(crate) fn decide(
     parser: &dyn Parser,
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
     order: &TrackerOrder,
+    used: &HashSet<IndexerId>,
     releases: Vec<Release>,
 ) -> (Vec<Judged>, Option<(usize, Fit)>) {
     let mut judged = Vec::with_capacity(releases.len());
     for release in releases {
+        if !used.contains(&release.indexer_id) {
+            continue;
+        }
         judged.push(judge(parser, profile, wanted, order, release));
     }
     let best = judged
@@ -1049,8 +1063,16 @@ mod tests {
             done: false,
             same_named: &[],
         };
-        let (judged, best) = decide(&FilmParser, profile, &wanted, order, releases);
+        let used = trackers_of(&releases);
+        let (judged, best) = decide(&FilmParser, profile, &wanted, order, &used, releases);
         (judged, best.map(|(index, _)| index))
+    }
+
+    /// Every Tracker that lists one of `releases`, each used.
+    fn trackers_of(releases: &[Release]) -> HashSet<IndexerId> {
+        (releases.iter())
+            .map(|release| release.indexer_id.clone())
+            .collect()
     }
 
     /// Season 4 of a show, both episodes the Job's; the best Release among `names`.
@@ -1059,7 +1081,7 @@ mod tests {
         sharing: &HashMap<PartId, Vec<PartId>>,
         names: &[&str],
     ) -> (Vec<Judged>, Option<usize>) {
-        let releases = names.iter().map(|name| release(name)).collect();
+        let releases: Vec<Release> = names.iter().map(|name| release(name)).collect();
         let state = |id| {
             if on_disk.contains_key(&part_id(id)) {
                 PartState::Available
@@ -1091,8 +1113,15 @@ mod tests {
             done: false,
             same_named: &[],
         };
-        let order = TrackerOrder::default();
-        let (judged, best) = decide(&ShowParser, &by_resolution(), &wanted, &order, releases);
+        let (order, used) = (TrackerOrder::default(), trackers_of(&releases));
+        let (judged, best) = decide(
+            &ShowParser,
+            &by_resolution(),
+            &wanted,
+            &order,
+            &used,
+            releases,
+        );
         (judged, best.map(|(index, _)| index))
     }
 
@@ -1140,8 +1169,9 @@ mod tests {
                 same_named: &[],
             };
             let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
-            let order = TrackerOrder::default();
-            let (mut judged, _) = decide(&ShowParser, &by_resolution(), &wanted, &order, pack);
+            let (order, used) = (TrackerOrder::default(), trackers_of(&pack));
+            let (mut judged, _) =
+                decide(&ShowParser, &by_resolution(), &wanted, &order, &used, pack);
             judged.remove(0)
         };
         let choosing = judge_pack(Holder::Unchosen);

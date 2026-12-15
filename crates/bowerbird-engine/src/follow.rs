@@ -370,10 +370,12 @@ impl Engine {
         for release in releases {
             for index in targets.named_in(&release) {
                 let title = &targets.targets[index].title;
-                // A Tracker removed from Config since the poll: judge its Release as usual.
-                let used = (indexers.get(&release.indexer_id))
-                    .is_none_or(|indexer| indexer.used_for(title));
-                if used {
+                // A Tracker switched off or removed since the poll: its Release is left out, not
+                // passed over, so it counts once the Tracker is on again.
+                let Some(indexer) = indexers.get(&release.indexer_id) else {
+                    continue;
+                };
+                if indexer.used_for(title) {
                     found.entry(index).or_default().push(release.clone());
                 } else {
                     (passed_over.entry(title.id.clone()).or_default())
@@ -548,6 +550,7 @@ impl Engine {
         let parts = target.parts.clone();
         let wanted = target.wanted.clone();
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), &target.title);
+        let used = decide::used(self.inner.plugins.indexers.as_ref(), &target.title);
         let languages = self.languages(&title);
         // Decide parses and judges every Release: CPU work.
         let decided = tokio::task::spawn_blocking(move || {
@@ -566,7 +569,7 @@ impl Engine {
                 same_named: &inputs.same_named,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
-            let decided = decide::decide(parser, &profile, &wanted, &order, releases);
+            let decided = decide::decide(parser, &profile, &wanted, &order, &used, releases);
             (decided, order)
         })
         .await;
