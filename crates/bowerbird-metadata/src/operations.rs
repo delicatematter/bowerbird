@@ -553,7 +553,7 @@ pub struct TitleRefresh {
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes them) and updates changed release dates, leaving existing Parts' states alone. A refresh the store refuses, such as an answer listing no episodes for a show that has them, changes nothing: it is listed under failed, or refused when one Title is asked. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several. With tmdb_id (or tvdb_id or imdb_id) a matched Title is matched to that entry instead: its name, year and ids follow it, its files stay where they are on the Parts of the same season and number, a held Part the entry does not list gets a parts_unlisted Warning, and its Want, Profile, Media path and folder stay. Refused while a Part is being fetched.";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes them) and updates changed release dates, leaving existing Parts' states alone. A refresh the store refuses, such as an answer listing no episodes for a show that has them, changes nothing: it is listed under failed, or refused when one Title is asked. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several, or joins the Title that already is that entry; the answer's title_id then names that Title. With tmdb_id (or tvdb_id or imdb_id) a matched Title is matched to that entry instead: its name, year and ids follow it, its files stay where they are on the Parts of the same season and number, a held Part the entry does not list gets a parts_unlisted Warning, and its Want, Profile, Media path and folder stay. Refused while a Part is being fetched.";
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 
@@ -681,7 +681,7 @@ impl TitleRefresh {
         };
         let today = bowerbird_core::date::today();
         let (bus, id) = (self.bus.clone(), title_id.clone());
-        let added = self
+        let (matched_id, added) = self
             .store
             .call(move |connection| {
                 let before = want::parts(connection, &id)?;
@@ -689,7 +689,7 @@ impl TitleRefresh {
                     metadata,
                     namesakes,
                 } = &found;
-                want::match_adopted(
+                let (matched, joined) = want::match_adopted(
                     connection,
                     &bus,
                     &id,
@@ -698,17 +698,21 @@ impl TitleRefresh {
                     &today,
                     Some(&by),
                 )?;
+                if let Some(added) = joined {
+                    return Ok((matched.id, added));
+                }
                 let after = want::parts(connection, &id)?;
-                Ok(after
+                let added = after
                     .into_iter()
                     .filter(|part| !before.iter().any(|known| known.id == part.id))
                     .map(|part| part.id)
-                    .collect())
+                    .collect();
+                Ok((matched.id, added))
             })
             .await?;
         Ok(TitleRefreshOutput {
             refreshed: vec![RefreshedTitle {
-                title_id: title_id.clone(),
+                title_id: matched_id,
                 added,
                 redated: Vec::new(),
                 unlisted: Vec::new(),

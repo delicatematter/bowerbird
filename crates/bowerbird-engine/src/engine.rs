@@ -1470,7 +1470,7 @@ impl Engine {
                     .inner
                     .store
                     .call(move |c| {
-                        let title =
+                        let (title, _) =
                             want::match_adopted(c, &bus, &id, &metadata, namesakes, &today, None)?;
                         bowerbird_metadata::clear_attempt(c, &id)?;
                         Ok(title)
@@ -1482,7 +1482,7 @@ impl Engine {
                             "matched an adopted Title");
                         return Ok(());
                     }
-                    // Wanted meanwhile, or the same Title under another row.
+                    // Wanted meanwhile, or another Title it cannot merge into.
                     Err(StoreError::Conflict(reason)) => NoMatch {
                         reason,
                         candidates: Vec::new(),

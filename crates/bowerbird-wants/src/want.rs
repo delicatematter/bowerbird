@@ -1272,8 +1272,9 @@ fn refresh_in(
 
 /// Fills a Title a scan adopted, which has no Want, from the metadata source: its name,
 /// year, ids, poster, aliases and Tags, and its Parts as a refresh adds them, so what is not
-/// on disk is `skipped`. Publishes `title_changed`. The same Title under another row is a
-/// conflict: two rows may both hold files, and merging them is a person's call.
+/// on disk is `skipped`. Publishes `title_changed`. When the entry is another Title's, the
+/// adopted one is merged into it, and that Title comes back with the Parts the refresh added;
+/// when merging could lose something, the match is refused.
 pub fn match_adopted(
     connection: &mut Connection,
     bus: &EventBus,
@@ -1282,7 +1283,7 @@ pub fn match_adopted(
     namesakes: Option<Namesakes>,
     today: &str,
     by: Option<&str>,
-) -> Result<Title, StoreError> {
+) -> Result<(Title, Option<Vec<PartId>>), StoreError> {
     let transaction = connection.transaction()?;
     if held_by(&transaction, title_id, None)?.is_some() {
         return Err(StoreError::Conflict(format!(
@@ -1290,7 +1291,13 @@ pub fn match_adopted(
         )));
     }
     let mut record = read_title(&transaction, title_id)?;
-    // #1539: join the named Title under `merge_holders`' rule instead of refusing.
+    if let Some((held, adopted)) = joins(&transaction, &record, metadata, namesakes)? {
+        let (title, added, logged) = join(&transaction, held, &adopted, metadata, today, by)?;
+        transaction.commit()?;
+        publish(bus, logged);
+        return Ok((title, Some(added)));
+    }
+    // #1580: raise the Warning naming both here.
     refuse_match(&transaction, &record, metadata, SameBy::placed(namesakes))?;
     record.year = metadata.year.or(record.year);
     let (_, mut logged) = take_match(&transaction, record, metadata, namesakes, today)?;
@@ -1298,7 +1305,57 @@ pub fn match_adopted(
     logged.push(changed);
     transaction.commit()?;
     publish(bus, logged);
-    Ok(title)
+    Ok((title, None))
+}
+
+/// The Title `metadata` names by id, and `adopted` as matched to it, when `adopted` can be
+/// merged into it under [`can_merge`]'s rule (#1539). Its source may never give the id
+/// `adopted` holds, so no refresh of the other would merge them.
+fn joins(
+    transaction: &Connection,
+    adopted: &TitleRecord,
+    metadata: &TitleMetadata,
+    namesakes: Option<Namesakes>,
+) -> Result<Option<(TitleRecord, TitleRecord)>, StoreError> {
+    if adopted.kind.is_show() != metadata.kind.is_show() {
+        return Ok(None);
+    }
+    let Some(same) = named_holder(transaction, adopted, metadata, SameBy::placed(namesakes))?
+    else {
+        return Ok(None);
+    };
+    let held = read_title(transaction, &same)?;
+    // `refresh_in` refuses a Want not matched yet; `refuse_match` names the Title instead.
+    let unmatched = match held_by(transaction, &held.id, None)? {
+        Some(want_id) => !get(transaction, &want_id)?.matched,
+        None => false,
+    };
+    let mut matched = adopted.clone();
+    fill_in(&mut matched, metadata);
+    // A removed Title's files are left alone; joining would hide these too.
+    let joins = !unmatched && held.removed_at.is_none() && can_merge(transaction, &held, &matched)?;
+    Ok(joins.then_some((held, matched)))
+}
+
+/// Merges `adopted` into `held`, and refreshes `held` from the entry they share. Returns
+/// `held` as it now is, the Parts the refresh added, and the Events to publish after commit.
+fn join(
+    transaction: &Connection,
+    mut held: TitleRecord,
+    adopted: &TitleRecord,
+    metadata: &TitleMetadata,
+    today: &str,
+    by: Option<&str>,
+) -> Result<(Title, Vec<PartId>, Vec<LoggedEvent>), StoreError> {
+    merge(transaction, &mut held, adopted)?;
+    write_title(transaction, &held)?;
+    let (refreshed, mut logged) =
+        refresh_in(transaction, &held.id, metadata, Announced::Later, today)?;
+    logged.extend(fulfill(transaction, &held.id)?);
+    let change = format!("merged {}", name_and_year(&adopted.name, adopted.year));
+    let (title, changed) = log_matched(transaction, &held.id, by, change)?;
+    logged.push(changed);
+    Ok((title, refreshed.added, logged))
 }
 
 /// Matches a matched Title to another entry of the source, as a person picked it: its
@@ -1403,19 +1460,29 @@ fn refuse_match(
             record.id, record.kind, metadata.kind
         )));
     }
-    let named = Named {
-        kind: metadata.kind,
-        name: &metadata.name,
-        year: metadata.year,
-        ids: &metadata.ids,
-    };
-    if let Some(same) = find_title(transaction, &named, Some(&record.id), same_by)? {
+    if let Some(same) = named_holder(transaction, record, metadata, same_by)? {
         return Err(StoreError::Conflict(format!(
             "title {same} is this {} already",
             metadata.kind
         )));
     }
     Ok(())
+}
+
+/// Another Title that already is the entry `metadata` names.
+fn named_holder(
+    transaction: &Connection,
+    record: &TitleRecord,
+    metadata: &TitleMetadata,
+    same_by: SameBy,
+) -> Result<Option<TitleId>, StoreError> {
+    let named = Named {
+        kind: metadata.kind,
+        name: &metadata.name,
+        year: metadata.year,
+        ids: &metadata.ids,
+    };
+    find_title(transaction, &named, Some(&record.id), same_by)
 }
 
 /// The match step [`match_adopted`] and [`rematch`] share, after [`refuse_match`]: gives

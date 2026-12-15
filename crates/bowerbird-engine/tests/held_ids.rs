@@ -1,5 +1,6 @@
-//! A refresh that learns an id another Title holds (#1429): the scan's Title from a folder id
-//! and the Want's Title from TMDB are one show, and only one of them may keep the id.
+//! A refresh that learns an id another Title holds (#1429), or an adopted Title's match that
+//! names another Title (#1539): the scan's Title from a folder id and the Want's Title from
+//! TMDB are one show, and only one of them may keep the id.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -235,4 +236,123 @@ async fn an_episode_only_the_merged_title_has_moves_with_its_part() {
         "{}",
         unlisted[0].message
     );
+}
+
+/// The scan adopts the folder and the Want's Title is matched with no TVDB id. Then the scan's
+/// Title is matched, and the source never gives the TVDB id (#1539): its match names the
+/// Want's Title by TMDB id. `chosen` runs on the scan's Title and the Want's before the match.
+async fn scan_want_match_adopted(
+    world: &World,
+    chosen: impl FnOnce(&rusqlite::Connection, &TitleId, &TitleId) + Send + 'static,
+) -> (TitleId, TitleId) {
+    let plugins = Plugins {
+        metadata_source: Arc::new(Source(show(false))),
+        download_client: Arc::new(|| None),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    engine.scan_library().await.unwrap().unwrap();
+    let wanted = wanted(world).await;
+    let [scanned]: [TitleId; 1] = holders(world).await.try_into().unwrap();
+    let ids = (scanned.clone(), wanted.clone());
+    world
+        .store
+        .call(move |c| {
+            chosen(c, &ids.0, &ids.1);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    engine.match_adopted_at(now()).await.unwrap();
+    (scanned, wanted)
+}
+
+/// Every Title, by id.
+async fn titles(world: &World) -> Vec<TitleId> {
+    world
+        .store
+        .call(|c| {
+            let mut statement = c.prepare("SELECT id FROM title ORDER BY id")?;
+            let rows = statement.query_map([], |row| row.get(0))?;
+            Ok(rows.collect::<Result<Vec<TitleId>, _>>()?)
+        })
+        .await
+        .unwrap()
+}
+
+/// The scan's Title joins the Want's: its file feeds the Want, and its TVDB id comes along.
+#[tokio::test(start_paused = true)]
+async fn an_adopted_title_whose_match_names_a_held_one_joins_it() {
+    let world = World::new();
+    let file = format!("{FOLDER}/Season 01/Tin Orchard - S01E02.mkv");
+    video(&world, &file);
+
+    let (_, wanted) = scan_want_match_adopted(&world, |_, _, _| {}).await;
+
+    assert_eq!(titles(&world).await, std::slice::from_ref(&wanted));
+    let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
+    assert_eq!(
+        (title.id, title.ids.tvdb_id, state),
+        (wanted, Some(TVDB), PartState::Available)
+    );
+    assert!(world.path(&file).exists(), "the file stays where it is");
+}
+
+/// A removed Want's Title keeps the scan's apart: joining would hide its files too.
+#[tokio::test(start_paused = true)]
+async fn an_adopted_title_stays_apart_from_a_removed_one() {
+    let world = World::new();
+    let file = format!("{FOLDER}/Season 01/Tin Orchard - S01E02.mkv");
+    video(&world, &file);
+
+    let (scanned, _) = scan_want_match_adopted(&world, |c, _, wanted| {
+        want::remove_title(c, wanted, "local").unwrap();
+    })
+    .await;
+
+    assert_eq!(titles(&world).await.len(), 2);
+    let (title, _) = holding(&world, file.trim_start_matches("films/")).await;
+    assert_eq!((&title.id, title.ids.tmdb_id), (&scanned, None));
+}
+
+/// Both Titles hold a file for S01E02: they stay two, and the scan's stays unmatched.
+#[tokio::test(start_paused = true)]
+async fn an_adopted_title_stays_apart_when_both_hold_the_same_episode() {
+    let world = World::new();
+    let theirs = format!("{FOLDER}/Season 01/Tin Orchard - S01E02.mkv");
+    let ours = "films/Tin Orchard (2024)/Season 01/Tin Orchard - S01E02.mkv";
+    video(&world, &theirs);
+    video(&world, ours);
+
+    let (scanned, wanted) = scan_want_match_adopted(&world, |_, _, _| {}).await;
+
+    let (title, _) = holding(&world, theirs.trim_start_matches("films/")).await;
+    assert_eq!((&title.id, title.ids.tmdb_id), (&scanned, None));
+    let (title, state) = holding(&world, ours.trim_start_matches("films/")).await;
+    assert_eq!((title.id, state), (wanted, PartState::Available));
+}
+
+/// A person's choice on the scan's Title keeps it apart, though no episode meets.
+#[tokio::test(start_paused = true)]
+async fn an_adopted_title_a_person_chose_for_stays_apart() {
+    let world = World::new();
+    let file = format!("{FOLDER}/Season 01/Tin Orchard - S01E02.mkv");
+    video(&world, &file);
+
+    let (scanned, wanted) = scan_want_match_adopted(&world, |c, id, _| {
+        let change = want::TitleChange {
+            profile_id: None,
+            never_upgrade: Some(true),
+        };
+        want::set_title_in(c, id, &change).unwrap();
+    })
+    .await;
+
+    assert_eq!(titles(&world).await, {
+        let mut both = vec![scanned.clone(), wanted];
+        both.sort();
+        both
+    });
+    let (title, _) = holding(&world, file.trim_start_matches("films/")).await;
+    assert_eq!((&title.id, title.ids.tmdb_id), (&scanned, None));
 }
