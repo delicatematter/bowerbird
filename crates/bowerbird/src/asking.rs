@@ -6,7 +6,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 
-use crate::serve::tests::{mcp_answer, router_with, send, session_of, token_of};
+use crate::serve::tests::{router_with, send, session_of, token_of, tool};
 
 /// The router over default settings, the keyless sources at their recordings, and a
 /// Library of `films`, `more` (films too) and `shows`. Its Session.
@@ -47,20 +47,6 @@ async fn rest(router: &Router, session: &str, name: &str, input: Value) -> Value
     let (status, body) = send(router, request).await;
     assert_eq!(status, StatusCode::OK, "{name}: {body}");
     serde_json::from_str(&body).expect("JSON")
-}
-
-/// A tool over MCP, as an agent calls it: its answer, or the error's text.
-async fn tool(router: &Router, token: &str, name: &str, arguments: Value) -> Result<Value, String> {
-    let params = json!({"name": name, "arguments": arguments});
-    let (_, answer) = mcp_answer(router, token, "tools/call", Some(name), params).await;
-    let text = answer["result"]["content"][0]["text"]
-        .as_str()
-        .unwrap_or_else(|| panic!("{name}: {answer}"))
-        .to_owned();
-    if answer["result"]["isError"] == true {
-        return Err(text);
-    }
-    Ok(serde_json::from_str(&text).expect("JSON"))
 }
 
 /// Statement 1.1 from the web UI: the search finds the film, the preview says where it would

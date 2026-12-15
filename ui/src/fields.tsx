@@ -11,25 +11,10 @@ import { setLeaveGuard } from "./router";
 import { Help } from "./help";
 import { marks } from "./field-marks";
 import { at, withAt } from "./tree";
+import { chosen, defaults, draftItem, draftSetting, lastKey, rowAdded, rowRemoved, rowSet, same, saveInput, fromText, type ItemsDraft, type SettingsDraft } from "./draft";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput } from "./types";
 import { choiceWords, groupWords, isFrequency, percentValue, rateBytes, spanSeconds } from "./words";
 
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
-    );
-  }
-  return value;
-}
-
-/** Equal as values: key order and a missing key against null do not count. */
-export const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
-
-const lastKey = (key: string) => key.slice(key.lastIndexOf(".") + 1);
 
 /** Why a simple field refuses `value`, before any save: what it takes. */
 function invalid(field: Field, value: unknown): string | undefined {
@@ -57,13 +42,9 @@ function invalid(field: Field, value: unknown): string | undefined {
 
 // ---- The Draft: every unsaved edit on a page.
 
-type ItemDraft = { kind: string; id: string; item: unknown };
-
 type Draft = {
-  /** Settings by dotted key; a key's draft covers every key under it. Undefined resets it. */
-  settings: Record<string, unknown>;
-  /** Whole Config items by `kind/id`; null deletes. */
-  items: Record<string, ItemDraft>;
+  settings: SettingsDraft;
+  items: ItemsDraft;
   /** Secret values by name, sent once and never read back. */
   secrets: Record<string, string>;
   errors: SaveFieldError[];
@@ -96,7 +77,7 @@ const LEAVE = "Leave without saving?";
  */
 export function DraftProvider({ children, onSaved }: { children: ReactNode; onSaved?: () => void }) {
   const [settings, setSettings] = useState<Record<string, unknown>>({});
-  const [items, setItems] = useState<Record<string, ItemDraft>>({});
+  const [items, setItems] = useState<ItemsDraft>({});
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [forgotten, setForgotten] = useState<string[]>([]);
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
@@ -125,18 +106,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const near = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
   const setSetting = (key: string, value: unknown, original: unknown) => {
     setErrors((old) => old.filter((error) => error.kind != null || !near(error.field, key)));
-    setSettings((draft) => {
-      const next = { ...draft };
-      const above = Object.keys(next).find((k) => key.startsWith(`${k}.`));
-      if (above) {
-        next[above] = withAt(next[above], key.slice(above.length + 1), value);
-        return next;
-      }
-      for (const k of Object.keys(next)) if (k.startsWith(`${key}.`)) delete next[k];
-      if (value === undefined ? original === undefined : same(value, original)) delete next[key];
-      else next[key] = value;
-      return next;
-    });
+    setSettings((draft) => draftSetting(draft, key, value, original));
   };
 
   const setItem = (kind: string, id: string, item: unknown, original: unknown) => {
@@ -144,13 +114,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     setErrors((old) =>
       old.filter((error) => error.kind !== kind || error.id !== id || (error.field !== "" && same(at(before, error.field), at(item, error.field)))),
     );
-    setItems((draft) => {
-      const next = { ...draft };
-      const name = `${kind}/${id}`;
-      if (original !== undefined && same(item, original)) delete next[name];
-      else next[name] = { kind, id, item };
-      return next;
-    });
+    setItems((draft) => draftItem(draft, kind, id, item, original));
   };
 
   const setSecret = (name: string, value: string | undefined) => {
@@ -180,10 +144,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const save = () => {
     setSaving(true);
     setFailed(undefined);
-    const config = Object.values(items).map(({ kind, id, item }) => ({ kind, id, item }));
-    const values = Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined));
-    const reset = Object.keys(settings).filter((key) => settings[key] === undefined);
-    call<SettingsSaveOutput>("settings_save", { values, reset, config, secrets })
+    call<SettingsSaveOutput>("settings_save", saveInput(settings, items, secrets))
       .then((saved) => {
         setErrors(saved.errors);
         if (saved.errors.length > 0) return;
@@ -441,47 +402,6 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
   );
 }
 
-/** A new value for `field`: its default, else each key's default, else empty. */
-export function defaults(field: Field): unknown {
-  if (field.default !== null && field.default !== undefined) return field.default;
-  switch (field.shape) {
-    case "group": {
-      const out: Record<string, unknown> = {};
-      for (const child of field.fields) {
-        const value = defaults(child);
-        if (value !== null || child.required) out[lastKey(child.key)] = value;
-      }
-      return out;
-    }
-    case "text":
-      return field.nullable ? null : "";
-    case "span":
-      return field.nullable ? null : "0s";
-    case "rate":
-      return field.nullable ? null : "0GB/h";
-    case "percent":
-      return field.nullable ? null : "0%";
-    case "frequency":
-      return field.nullable ? null : "0/m";
-    case "integer":
-    case "number":
-      return field.nullable ? null : (field.minimum ?? 0);
-    case "switch":
-      return field.nullable ? null : false;
-    case "choice":
-      return field.nullable ? null : (field.choices[0] ?? "");
-    case "secret":
-      return null;
-    case "list":
-      return [];
-    case "map":
-      return {};
-    default:
-      return null;
-  }
-}
-
-
 /** The input for one value; `label` names it for a screen reader and is its key, which `errorOf` takes for a map entry's fields. */
 function Input(props: {
   field: Field;
@@ -499,7 +419,7 @@ function Input(props: {
     case "text": {
       const text = typeof value === "string" ? value : "";
       const placeholder = typeof field.default === "string" ? field.default : field.nullable ? "unset" : undefined;
-      const set = (next: string) => onChange(next === "" && field.nullable ? null : next);
+      const set = (next: string) => onChange(fromText(field, next));
       return text.includes("\n") ? (
         <textarea aria-label={label} aria-describedby={describedBy} value={text} disabled={disabled} rows={Math.min(24, text.split("\n").length + 1)} onChange={(e) => set(e.target.value)} />
       ) : (
@@ -524,7 +444,7 @@ function Input(props: {
           value={typeof value === "string" ? value : ""}
           placeholder={placeholder}
           disabled={disabled}
-          onChange={(e) => onChange(e.target.value.trim() === "" && field.nullable ? null : e.target.value.trim())}
+          onChange={(e) => onChange(fromText(field, e.target.value))}
         />
       );
     }
@@ -532,7 +452,7 @@ function Input(props: {
       return <Switch on={value === true} label={label} describedBy={describedBy} disabled={disabled} onChange={onChange} />;
     case "choice":
       return (
-        <select aria-label={label} aria-describedby={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}>
+        <select aria-label={label} aria-describedby={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange(chosen(e.target.value))}>
           {/* With a default, unset is that default: one choice, not two. */}
           {((field.nullable && field.default == null) || typeof value !== "string") && <option value="">{unsetWord(field)}</option>}
           {field.choices.map((choice) => (
@@ -571,14 +491,6 @@ function Input(props: {
   }
 }
 
-/** A number as typed; text that is none stays text, so the field and the save refuse it by its words. */
-function parsed(text: string): unknown {
-  const raw = text.trim();
-  if (raw === "") return null;
-  const number = Number(raw);
-  return Number.isFinite(number) ? number : raw;
-}
-
 function NumberInput(props: {
   field: Field;
   value: unknown;
@@ -591,7 +503,7 @@ function NumberInput(props: {
   const [text, setText] = useState(value == null ? "" : String(value));
   // A value set from outside, by a reset or a reload, replaces what was typed.
   useEffect(() => {
-    if (!same(parsed(text), value)) setText(value == null ? "" : String(value));
+    if (!same(fromText(field, text), value)) setText(value == null ? "" : String(value));
   }, [value]);
   return (
     <span className="number">
@@ -606,7 +518,7 @@ function NumberInput(props: {
         disabled={props.disabled}
         onChange={(event) => {
           setText(event.target.value);
-          onChange(parsed(event.target.value));
+          onChange(fromText(field, event.target.value));
         }}
       />
     </span>
@@ -704,9 +616,9 @@ function ListInput(props: {
   if (!item || !(scalar(item) || (item.shape === "group" && item.fields.every(scalar)))) {
     return <AnyInput value={props.value} disabled={props.disabled} label={props.label} describedBy={props.describedBy} onChange={props.onChange} />;
   }
-  const set = (index: number, next: unknown) => props.onChange(items.map((old, i) => (i === index ? next : old)));
-  const remove = (index: number) => props.onChange(items.filter((_, i) => i !== index));
-  const add = <AddEntryButton label={props.label} disabled={props.disabled} onAdd={() => props.onChange([...items, defaults(item)])} />;
+  const set = (index: number, next: unknown) => props.onChange(rowSet(items, index, next));
+  const remove = (index: number) => props.onChange(rowRemoved(items, index));
+  const add = <AddEntryButton label={props.label} disabled={props.disabled} onAdd={() => props.onChange(rowAdded(items, item))} />;
   if (item.shape === "group") {
     return (
       <div className="table-scroll" role="group" aria-label={props.label} aria-describedby={props.describedBy}>

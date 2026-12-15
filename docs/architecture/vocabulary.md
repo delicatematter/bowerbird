@@ -516,7 +516,7 @@ Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed
 | Live section | `Live`, `Settings::section` | | A Settings section's value in force. A save publishes it unless it changes a Restart key. A section's counterpart to Kind receiver. |
 | Restart key | `SettingsSection::RESTART`, `Field::restarts` | `restarts` | A setting that only a restart of `serve` applies, with why. |
 | Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `locked`, `restarts`, `description`, `x-order` | One key of a settings section or Config kind as an input sees it. |
-| Draft | `DraftProvider`, `useDraft` (UI) | | A Settings subpage's, or one list item's form's, unsaved edits. |
+| Draft | `DraftProvider`, `useDraft`, `ui/src/draft.ts` (UI) | | A Settings subpage's, or one list item's form's, unsaved edits. |
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/profiles/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections; never a form on the list. |
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |
 | Tables | `Tables`, `TABLES`, `Tables::at_open` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. `at_open` then rewrites what an older build stored, in the same transaction. |

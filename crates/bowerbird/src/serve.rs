@@ -1017,4 +1017,252 @@ pub(crate) mod tests {
             "the Live stream ends"
         );
     }
+
+    /// A tool over MCP, as an agent calls it: its answer, or the error's text.
+    pub(crate) async fn tool(
+        router: &Router,
+        token: &str,
+        name: &str,
+        arguments: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let params = json!({"name": name, "arguments": arguments});
+        let (_, answer) = mcp_answer(router, token, "tools/call", Some(name), params).await;
+        let text = answer["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name}: {answer}"))
+            .to_owned();
+        if answer["result"]["isError"] == true {
+            return Err(text);
+        }
+        Ok(serde_json::from_str(&text).expect("JSON"))
+    }
+
+    /// Every key `sent` holds, `listed` holds with the same value; a list holds as many.
+    fn holds(listed: &serde_json::Value, sent: &serde_json::Value) -> bool {
+        use serde_json::Value;
+        match (listed, sent) {
+            (Value::Object(listed), Value::Object(sent)) => sent
+                .iter()
+                .all(|(key, value)| listed.get(key).is_some_and(|got| holds(got, value))),
+            (Value::Array(listed), Value::Array(sent)) => {
+                listed.len() == sent.len() && listed.iter().zip(sent).all(|(a, b)| holds(a, b))
+            }
+            _ => listed == sent,
+        }
+    }
+
+    /// One Config kind as an agent changes it: an item, its Secrets, a good edit, and the
+    /// kind's commonest mistake, the field that names it and the value typed there.
+    struct KindCase {
+        item: serde_json::Value,
+        secrets: serde_json::Value,
+        edit: serde_json::Value,
+        mistake: serde_json::Value,
+        field: &'static str,
+        typed: String,
+    }
+
+    /// Made up; fits a Secret's name and an id, as many real keys do.
+    const TYPED: &str = "made-up-key-5f0c9a17e2";
+
+    fn kind_cases(media: &std::path::Path) -> std::collections::BTreeMap<&'static str, KindCase> {
+        let films = media.join("films");
+        std::fs::create_dir_all(&films).unwrap();
+        let missing = media.join(TYPED).display().to_string();
+        let source = "fn feed_request(feed) { #{ url: url(feed.url, \"rss\") } }\n\
+            fn parse(response) { #{ listings: [] } }\n";
+        let script =
+            json!({"name": "Made Up", "url": "https://tracker.example/", "source": source});
+        let tracker = json!({"script": "tracker_three", "url": "https://tracker.example/", "access": {
+            "username": "tracker.made-up.access.username",
+            "password": "tracker.made-up.access.password",
+        }});
+        let jellyfin =
+            json!({"url": "http://jellyfin.test:8096", "api_key": "jellyfin_sink.made-up.api_key"});
+        let with = |item: &serde_json::Value, key: &str, value: serde_json::Value| {
+            let mut item = item.clone();
+            item[key] = value;
+            item
+        };
+        std::collections::BTreeMap::from([
+            (
+                "jellyfin_sink",
+                KindCase {
+                    edit: with(
+                        &jellyfin,
+                        "path_mappings",
+                        json!([{"local": "/media", "jellyfin": "/data"}]),
+                    ),
+                    mistake: with(
+                        &jellyfin,
+                        "url",
+                        json!(format!("http://jellyfin.test:8096/?api_key={TYPED}")),
+                    ),
+                    item: jellyfin,
+                    secrets: json!({"jellyfin_sink.made-up.api_key": "x"}),
+                    field: "url",
+                    typed: TYPED.to_owned(),
+                },
+            ),
+            (
+                "library",
+                KindCase {
+                    item: json!({"media_paths": [{"id": "films", "path": films}]}),
+                    secrets: json!({}),
+                    edit: json!({"media_paths": [{"id": "films", "path": films, "placement": [{"kind": "film"}]}]}),
+                    mistake: json!({"media_paths": [{"id": "films", "path": missing}]}),
+                    field: "media_paths.films.path",
+                    typed: missing,
+                },
+            ),
+            (
+                "profile",
+                KindCase {
+                    item: json!({"levels": [{"resolution": "1080p", "target": "4GB/h"}]}),
+                    secrets: json!({}),
+                    edit: json!({"levels": [{"resolution": "1080p", "target": "6GB/h"}]}),
+                    // A Rate written as a bare number.
+                    mistake: json!({"levels": [{"resolution": "1080p", "target": 7.25}]}),
+                    field: "levels.0.target",
+                    typed: "7.25".to_owned(),
+                },
+            ),
+            (
+                "tracker",
+                KindCase {
+                    edit: with(&tracker, "max_pages", json!(5)),
+                    // The password typed where the Secret's name goes.
+                    mistake: with(
+                        &tracker,
+                        "access",
+                        json!({
+                            "username": "tracker.made-up.access.username",
+                            "password": TYPED,
+                        }),
+                    ),
+                    item: tracker,
+                    secrets: json!({"tracker.made-up.access.username": "x", "tracker.made-up.access.password": "x"}),
+                    field: "access.password",
+                    typed: TYPED.to_owned(),
+                },
+            ),
+            (
+                "tracker_script",
+                KindCase {
+                    edit: with(&script, "name", json!("Made Up Too")),
+                    mistake: with(&script, "hosts", json!([format!("https://{TYPED}.test/")])),
+                    item: script,
+                    secrets: json!({}),
+                    field: "hosts.0",
+                    typed: TYPED.to_owned(),
+                },
+            ),
+        ])
+    }
+
+    /// #1428, statement 9.4: an agent with a Token changes every Config kind `config_schema`
+    /// names over MCP alone: adds an item, edits it, and removes it. The kind's commonest
+    /// mistake is refused by its field, never echoing the value, and changes nothing.
+    #[tokio::test]
+    async fn an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = tempfile::tempdir().unwrap();
+        let (router, _) = router(&dir);
+        let session = session_of(&router, "ada@example.com").await;
+        let token = token_of(&router, &session).await;
+        let cases = kind_cases(media.path());
+
+        let schema = tool(&router, &token, "config_schema", json!({}))
+            .await
+            .unwrap();
+        let mut kinds: Vec<&str> = schema["kinds"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        kinds.sort_unstable();
+        assert_eq!(
+            kinds,
+            cases.keys().copied().collect::<Vec<_>>(),
+            "each Config kind has a case here"
+        );
+
+        let id = "made-up";
+        for (kind, case) in &cases {
+            let id = if *kind == "library" { "library" } else { id };
+            let save = |item: &serde_json::Value, secrets: &serde_json::Value| json!({"config": [{"kind": kind, "id": id, "item": item}], "secrets": secrets});
+            let listed = || async {
+                let listed = tool(&router, &token, "config_list", json!({"kind": kind}))
+                    .await
+                    .unwrap();
+                let items = listed["kinds"][0]["items"].as_array().unwrap().clone();
+                items.into_iter().find(|entry| entry["id"] == id)
+            };
+            let held = |entry: Option<serde_json::Value>, item: &serde_json::Value| {
+                let entry = entry.unwrap_or_else(|| panic!("{kind}: not listed"));
+                assert_eq!(entry["errors"], json!([]), "{kind}: {entry}");
+                assert!(holds(&entry["item"], item), "{kind}: {entry}");
+            };
+
+            let answer = tool(
+                &router,
+                &token,
+                "settings_save",
+                save(&case.item, &case.secrets),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{kind}: {error}"));
+            assert_eq!(answer["config"][0]["action"], "create", "{kind}: {answer}");
+            held(listed().await, &case.item);
+
+            let answer = tool(
+                &router,
+                &token,
+                "settings_save",
+                save(&case.edit, &json!({})),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{kind}: {error}"));
+            assert_eq!(answer["config"][0]["action"], "update", "{kind}: {answer}");
+            held(listed().await, &case.edit);
+
+            let refused = tool(
+                &router,
+                &token,
+                "settings_save",
+                save(&case.mistake, &json!({})),
+            )
+            .await
+            .expect_err(kind);
+            let answer: serde_json::Value = serde_json::from_str(&refused).unwrap();
+            let fields: Vec<_> = answer["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|refused| (&refused["kind"], &refused["id"], &refused["field"]))
+                .collect();
+            assert_eq!(
+                fields,
+                [(&json!(kind), &json!(id), &json!(case.field))],
+                "{kind}: {answer}"
+            );
+            assert!(
+                !answer.to_string().contains(&case.typed),
+                "{kind}: {answer}"
+            );
+            held(listed().await, &case.edit);
+
+            let answer = tool(
+                &router,
+                &token,
+                "settings_save",
+                save(&json!(null), &json!({})),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{kind}: {error}"));
+            assert_eq!(answer["config"][0]["action"], "delete", "{kind}: {answer}");
+            assert!(listed().await.is_none(), "{kind}: removed");
+        }
+    }
 }

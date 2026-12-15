@@ -297,14 +297,15 @@ A pull request that changes a behavior edits its statement here. Under each stat
 ## 9. Safety and access
 
 - **9.2** Nobody is anonymous. Everyone signs in by email, with a password or through single sign-on. A Bowerbird with no account yet, fresh or emptied, first asks for one. An agent signs in once a signed-in person allows it. It gets a token that lasts 90 days unless you change that, and then it asks again. Changing your password ends your agents' tokens too. A forgotten password is never reset: Bowerbird is wiped and set up again.
-  - Tests: `setup_first_then_sign_in`; `an_oidc_sign_in_adds_its_user_once_and_checks_the_id_token`; `an_agent_logs_in_calls_and_is_refused_after_revoke_or_its_days`; `a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke`; `nobody_resets_another_users_password`
+  - Tests: `setup_first_then_sign_in`; `an_oidc_sign_in_adds_its_user_once_and_checks_the_id_token`; `an_agent_logs_in_calls_and_is_refused_after_revoke_or_its_days`; `a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke`; `a_new_password_ends_every_session_of_its_user_at_once`; `nobody_resets_another_users_password`
   - Mutated: also invariant 3
 - **9.3** Every signed-in person or agent can do everything, except change someone else's password. An agent also cannot add or remove people or change a password. There are no roles.
   - Tests: `nobody_resets_another_users_password`; `a_token_does_not_manage_users`
   - Mutated: no role exists to test
 - **9.4** The library, profiles and trackers are files. Agents change them through one save that checks every change first. You change them on the settings pages. There, adding or editing one opens its own form, and every change waits until you save it. A removal you confirmed, and moving a library folder up or down, save at once.
-  - Tests: `a_save_writes_records_and_notifies`; `a_refused_save_sets_none_of_its_secrets`
-  - Waits on #456: the settings pages and `config_apply` by an agent
+  - Tests: `a_save_writes_records_and_notifies`; `a_refused_save_sets_none_of_its_secrets`; `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`; `settings_save_is_the_one_write_for_settings_config_and_secrets`; `ui/scripts/settings-save.test.ts`
+  - Waits on #1444, because no test renders a page: a form of its own, and a confirmed removal or a move saving at once
+  - Mutated: a URL's refusal quoting the URL failed `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`; a Span sent untrimmed failed `ui/scripts/settings-save.test.ts`
 - **9.5** Bowerbird makes no backups of its own. Whatever backs up the machine copies its state and secrets folders, with Bowerbird stopped or from a filesystem snapshot. The key that opens the secrets is backed up apart from them. Old history is deleted after a while, but never what an open request or question still needs.
   - Tests: `events_before_the_cutoff_go_unless_something_still_needs_them`
 - **9.6** Configuration changes go through Bowerbird's API, which writes the files. Agents never edit them on disk.
@@ -312,7 +313,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `Config::save` (`bowerbird-config/src/config.rs`)
   - Mutated: files not written
 - **9.7** A tracker's key, passkey or password is stored only encrypted and never shown, like every other secret. A release's link keeps a placeholder in its place. Only that tracker's own download request carries the key. Each secret belongs to the one tracker or setting it was saved for. It goes only to that one's address, never on to where that address redirects.
-  - Tests: `every_spelling_is_marked_and_filled_back`; `a_marked_link_is_filled_and_its_redirect_to_a_magnet_followed`; `the_indexers_own_values_are_marked_wherever_they_sit`
+  - Tests: `every_spelling_is_marked_and_filled_back`; `a_marked_link_is_filled_and_its_redirect_to_a_magnet_followed`; `the_indexers_own_values_are_marked_wherever_they_sit`; `a_redirect_to_another_host_carries_no_header_and_no_referer`; `a_redirect_elsewhere_carries_no_secret_there`
   - Code: `DownloadLink::marked`, `IndexerProtocol::fetch_link`, `bowerbird_http::redact`
   - Mutated: not mutated against these tests
 - **9.8** Every setting can also be changed on the settings pages. It takes effect as soon as it is saved. A setting that needs a restart says Restarts beside it, and its question mark says why. Saving it restarts Bowerbird 3 seconds later; the rest apply at once, with no restart. A call already sent to the download client finishes on its old settings. A Token already given keeps its lifetime. The few settings that could lock you out change only in the settings file. Where Bowerbird keeps its data is set only when it starts. Every open page counts the restart down and says when Bowerbird is back.

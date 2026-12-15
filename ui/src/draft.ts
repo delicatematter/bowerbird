@@ -1,0 +1,131 @@
+// A page's unsaved edits, as values, and the one settings_save that sends them. Each input
+// turns what a person types or picks into the value it drafts.
+// node --test runs this file, and node needs the extension on a runtime import.
+import { withAt } from "./tree.ts";
+import type { Field, SettingsSaveInput } from "./types";
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
+    );
+  }
+  return value;
+}
+
+/** Equal as values: key order and a missing key against null do not count. */
+export const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
+
+export const lastKey = (key: string) => key.slice(key.lastIndexOf(".") + 1);
+
+/** A new value for `field`: its default, else each key's default, else empty. */
+export function defaults(field: Field): unknown {
+  if (field.default !== null && field.default !== undefined) return field.default;
+  switch (field.shape) {
+    case "group": {
+      const out: Record<string, unknown> = {};
+      for (const child of field.fields) {
+        const value = defaults(child);
+        if (value !== null || child.required) out[lastKey(child.key)] = value;
+      }
+      return out;
+    }
+    case "text":
+      return field.nullable ? null : "";
+    case "span":
+      return field.nullable ? null : "0s";
+    case "rate":
+      return field.nullable ? null : "0GB/h";
+    case "percent":
+      return field.nullable ? null : "0%";
+    case "frequency":
+      return field.nullable ? null : "0/m";
+    case "integer":
+    case "number":
+      return field.nullable ? null : (field.minimum ?? 0);
+    case "switch":
+      return field.nullable ? null : false;
+    case "choice":
+      return field.nullable ? null : (field.choices[0] ?? "");
+    case "secret":
+      return null;
+    case "list":
+      return [];
+    case "map":
+      return {};
+    default:
+      return null;
+  }
+}
+
+/** What a typed-in field drafts from `text`: a number stays text when it is none, so the save refuses it by its words. */
+export function fromText(field: Field, text: string): unknown {
+  switch (field.shape) {
+    case "integer":
+    case "number": {
+      const raw = text.trim();
+      if (raw === "") return null;
+      const number = Number(raw);
+      return Number.isFinite(number) ? number : raw;
+    }
+    case "span":
+    case "rate":
+    case "percent":
+    case "frequency":
+      return text.trim() === "" && field.nullable ? null : text.trim();
+    default:
+      return text === "" && field.nullable ? null : text;
+  }
+}
+
+/** A choice's option: the empty one is unset. */
+export const chosen = (option: string): string | null => (option === "" ? null : option);
+
+/** A list with row `index` replaced, removed, or a new row of `item` added last. */
+export const rowSet = (rows: unknown[], index: number, next: unknown) => rows.map((old, i) => (i === index ? next : old));
+export const rowRemoved = (rows: unknown[], index: number) => rows.filter((_, i) => i !== index);
+export const rowAdded = (rows: unknown[], item: Field) => [...rows, defaults(item)];
+
+export type ItemDraft = { kind: string; id: string; item: unknown };
+
+/** Settings by dotted key; a key's draft covers every key under it. Undefined resets it. */
+export type SettingsDraft = Record<string, unknown>;
+
+/** Whole Config items by `kind/id`; a null item deletes. */
+export type ItemsDraft = Record<string, ItemDraft>;
+
+/** `settings` with `key` at `value`; one back at `original` drops out, so it is no change. */
+export function draftSetting(settings: SettingsDraft, key: string, value: unknown, original: unknown): SettingsDraft {
+  const next = { ...settings };
+  const above = Object.keys(next).find((k) => key.startsWith(`${k}.`));
+  if (above) {
+    next[above] = withAt(next[above], key.slice(above.length + 1), value);
+    return next;
+  }
+  for (const k of Object.keys(next)) if (k.startsWith(`${key}.`)) delete next[k];
+  if (value === undefined ? original === undefined : same(value, original)) delete next[key];
+  else next[key] = value;
+  return next;
+}
+
+/** `items` with one Config item drafted whole; one back at `original` drops out. */
+export function draftItem(items: ItemsDraft, kind: string, id: string, item: unknown, original: unknown): ItemsDraft {
+  const next = { ...items };
+  const name = `${kind}/${id}`;
+  if (original !== undefined && same(item, original)) delete next[name];
+  else next[name] = { kind, id, item };
+  return next;
+}
+
+/** The one settings_save a Save sends. */
+export function saveInput(settings: SettingsDraft, items: ItemsDraft, secrets: Record<string, string>): Required<SettingsSaveInput> {
+  return {
+    values: Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)),
+    reset: Object.keys(settings).filter((key) => settings[key] === undefined),
+    config: Object.values(items).map(({ kind, id, item }) => ({ kind, id, item })),
+    secrets,
+  };
+}

@@ -1,0 +1,84 @@
+// node --test scripts/
+// #1428, statement 9.4: each kind of field a Settings page edits waits in the Draft, and Save sends it in one
+// settings_save. Keys are real ones; the server side is `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chosen, draftItem, draftSetting, fromText, rowAdded, rowRemoved, rowSet, saveInput, type ItemsDraft, type SettingsDraft } from "../src/draft.ts";
+import { withAt } from "../src/tree.ts";
+import type { Field } from "../src/types.ts";
+
+const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, ...more }) as Field;
+
+const settings = (draft: SettingsDraft) => saveInput(draft, {}, {});
+const items = (draft: ItemsDraft) => saveInput({}, draft, {});
+
+test("an item edit drafts its item whole, and editing it back drafts nothing", () => {
+  const tracker = { url: "https://tracker.example/", script: "made-up", feed: true };
+  const off = draftItem({}, "tracker", "made-up", withAt(tracker, "feed", false), tracker);
+  assert.deepEqual(items(off).config, [{ kind: "tracker", id: "made-up", item: { ...tracker, feed: false } }]);
+  assert.deepEqual(items(draftItem(off, "tracker", "made-up", tracker, tracker)).config, []);
+});
+
+test("a choice drafts the option picked, and the empty option unsets it", () => {
+  const level = field("observability.log_level", "choice", { choices: ["debug", "info", "warn", "error", "fatal"], default: "info" });
+  const picked = draftSetting({}, level.key, chosen("debug"), "info");
+  assert.deepEqual(settings(picked), { values: { "observability.log_level": "debug" }, reset: [], config: [], secrets: {} });
+});
+
+test("a Span is sent as typed, trimmed; typed back to the saved value it is no change, and a reset resets", () => {
+  const jobs = field("retention.jobs", "span", { default: "90d" });
+  const typed = draftSetting({}, jobs.key, fromText(jobs, " 30d "), "90d");
+  assert.deepEqual(settings(typed).values, { "retention.jobs": "30d" });
+  assert.deepEqual(settings(draftSetting(typed, jobs.key, fromText(jobs, "90d"), "90d")).values, {});
+  const reset = draftSetting({}, jobs.key, undefined, "30d");
+  assert.deepEqual(settings(reset), { values: {}, reset: ["retention.jobs"], config: [], secrets: {} });
+});
+
+test("a Frequency is sent as typed; emptied, a nullable one is unset", () => {
+  const comb = field("trackers.comb", "frequency", { default: "4/h" });
+  assert.deepEqual(settings(draftSetting({}, comb.key, fromText(comb, "10/m"), "4/h")).values, { "trackers.comb": "10/m" });
+  const quota = field("tmdb.rate_limit.quota", "frequency", { nullable: true });
+  assert.equal(fromText(quota, " "), null);
+});
+
+test("a size per hour in a new list row drafts the Profile whole", () => {
+  const level = field("", "group", {
+    fields: [field("resolution", "choice", { choices: ["720p", "1080p", "2160p"], required: true }), field("target", "rate", { nullable: true })],
+  });
+  const target = level.fields[1];
+  const profile = { levels: [{ resolution: "720p" }] };
+  const added = rowAdded(profile.levels, level);
+  assert.deepEqual(added, [{ resolution: "720p" }, { resolution: "720p" }]);
+  const levels = rowSet(added, 1, withAt(withAt(added[1], "resolution", chosen("1080p")), "target", fromText(target, "4GB/h")));
+  const drafted = draftItem({}, "profile", "mine", { ...profile, levels }, profile);
+  assert.deepEqual(items(drafted).config, [
+    { kind: "profile", id: "mine", item: { levels: [{ resolution: "720p" }, { resolution: "1080p", target: "4GB/h" }] } },
+  ]);
+});
+
+test("a list row added, filled in and removed again is no change", () => {
+  const mapping = field("", "group", { fields: [field("client", "text", { required: true }), field("local", "text", { required: true })] });
+  const key = "qbittorrent.path_mappings";
+  const added = rowAdded([], mapping);
+  assert.deepEqual(added, [{ client: "", local: "" }]);
+  const filled = rowSet(added, 0, { client: "/downloads", local: "/media/downloads" });
+  const draft = draftSetting({}, key, filled, []);
+  assert.deepEqual(settings(draft).values, { [key]: [{ client: "/downloads", local: "/media/downloads" }] });
+  assert.deepEqual(settings(draftSetting(draft, key, rowRemoved(filled, 0), [])).values, {});
+});
+
+test("a key under a drafted group joins the group, and the group drafted again replaces its keys", () => {
+  const group = draftSetting({}, "tmdb.rate_limit", { calls: "40/m", burst: 20 }, null);
+  const inside = draftSetting(group, "tmdb.rate_limit.burst", 5, 20);
+  assert.deepEqual(settings(inside).values, { "tmdb.rate_limit": { calls: "40/m", burst: 5 } });
+  const keys = draftSetting({}, "tmdb.rate_limit.burst", 5, 20);
+  assert.deepEqual(Object.keys(draftSetting(keys, "tmdb.rate_limit", null, { calls: "40/m", burst: 20 })), ["tmdb.rate_limit"]);
+});
+
+test("a number typed as words stays words", () => {
+  const pages = field("max_pages", "integer", { minimum: 1, default: 3 });
+  assert.equal(fromText(pages, " 5 "), 5);
+  assert.equal(fromText(pages, "five"), "five");
+  assert.equal(fromText(pages, ""), null);
+});
