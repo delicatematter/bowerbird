@@ -58,8 +58,8 @@ use bowerbird_core::{AbsoluteNumbers, Kind, Numbering, Part, Title};
 pub struct FileMatch {
     pub path: PathBuf,
     pub part_id: PartId,
-    /// A film's numbered piece, 1 to n, and what would make its set one film: [`certain`]
-    /// decides once the pieces' lengths are read.
+    /// A numbered piece, 1 to n, and what would make a film's set one film: [`certain`]
+    /// decides once the pieces' lengths are read. Place refuses an episode's pieces.
     pub piece: Option<(Joined, u32)>,
 }
 

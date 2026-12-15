@@ -59,3 +59,9 @@
 **Over:** the largest video as the film; a setting to choose; deleting the pieces already placed.
 **Because:** one disc of two often runs over half the film, so Verify passed half a film and the Want read done. The word kept in the name is the one that joined the set, so the next scan joins the same files under the same rule. Refusing an uncertain set lets the next Release be tried; placing its largest piece would mark a half film or the wrong film done. Recording half a film would retire the whole one it replaces; deleting the placed half would add a delete path into the Library for a rare failure.
 **Revisit if:** sets whose pieces differ in both folder and file name (`CD1/a.avi`, `CD2/b.avi`) show up.
+
+### An episode in numbered pieces is refused
+**Chose:** the episode Matcher runs the same numbered-set rule on the videos that name one episode. Place refuses a set it finds (`no_video`), and the whole Release with it (#1493).
+**Over:** the largest piece as the episode; joining an episode's pieces like a film's.
+**Because:** one piece of two often runs over half the episode, so Verify passed it and the episode read available with half of it. The Library never joins an episode's pieces. Refusing lets the next Release be tried.
+**Revisit if:** episodes in pieces turn up often enough that people miss them.

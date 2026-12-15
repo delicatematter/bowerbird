@@ -216,22 +216,25 @@ fn file_name(path: &Path) -> &str {
         .unwrap_or("")
 }
 
-/// A film's one Part gets the largest video that is not a sample or an extra, or every
-/// piece of the numbered set it is one of, by the scan's rule on file names, or on folder
-/// and file name together.
+/// A film's one Part gets the [`largest_or_pieces`] of its videos that are not samples or
+/// extras.
 pub(crate) fn match_files(parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
     let Some(part) = parts.iter().find(|part| part.season.is_none()) else {
         return Vec::new();
     };
-    let mut films: Vec<&DownloadFile> = files
-        .iter()
-        .filter(|file| is_main_video(&file.path))
-        .collect();
-    films.sort_by_key(|file| std::cmp::Reverse(file.bytes));
-    let names: Vec<&str> = films.iter().map(|file| file_name(&file.path)).collect();
+    let films = files.iter().filter(|file| is_main_video(&file.path));
+    largest_or_pieces(part, films.collect())
+}
+
+/// The largest of `videos` for `part`, or every piece of the numbered set it is one of,
+/// by the scan's rule on file names, or on folder and file name together. Films and
+/// episodes share it.
+pub(crate) fn largest_or_pieces(part: &Part, mut videos: Vec<&DownloadFile>) -> Vec<FileMatch> {
+    videos.sort_by_key(|file| std::cmp::Reverse(file.bytes));
+    let names: Vec<&str> = videos.iter().map(|file| file_name(&file.path)).collect();
     // `CD1/film.avi` and `CD2/film.avi` carry the number in the folder only (#1492).
     // A matching key, so a space: the engine's `folder/name` is display text.
-    let in_folders: Vec<String> = films
+    let in_folders: Vec<String> = videos
         .iter()
         .map(|file| {
             let folder = file.path.parent().map(file_name).unwrap_or("");
@@ -241,14 +244,14 @@ pub(crate) fn match_files(parts: &[Part], files: &[DownloadFile]) -> Vec<FileMat
     let in_folders: Vec<&str> = in_folders.iter().map(String::as_str).collect();
     let (joined, set) = match numbered_set(&names).or_else(|| numbered_set(&in_folders)) {
         Some((joined, set)) => (Some(joined), set),
-        None if films.is_empty() => return Vec::new(),
+        None if videos.is_empty() => return Vec::new(),
         None => (None, vec![0]),
     };
     // `numbered_set` gives the pieces in order, 1 to n with none missing.
     set.into_iter()
         .zip(1..)
         .map(|(index, number)| FileMatch {
-            path: films[index].path.clone(),
+            path: videos[index].path.clone(),
             part_id: part.id.clone(),
             piece: joined.map(|joined| (joined, number)),
         })

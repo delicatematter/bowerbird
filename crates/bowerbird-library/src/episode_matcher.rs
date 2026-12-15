@@ -7,7 +7,7 @@ use bowerbird_core::{AbsoluteNumbers, Numbering, ParsedRelease, Part, PartNumber
 use bowerbird_parser::ShowParser;
 
 use crate::FileMatch;
-use crate::film_matcher::{Unmatchable, is_main_video};
+use crate::film_matcher::{Unmatchable, is_main_video, largest_or_pieces};
 
 /// The Parts a file in a show's Library folder holds, from its parsed name. `season` is
 /// the season folder it sits in; the name's own season wins. Absolute numbers count only
@@ -136,11 +136,11 @@ fn spells(words: &[Vec<char>], found: &[char], first: bool) -> bool {
     (usize::from(first)..=shared).any(|n| spells(rest, &found[n..], false))
 }
 
-/// Gives each Part the largest video whose name holds its season and number, its air
-/// date, or, given `absolutes` (a show tagged `anime`), its Absolute number in a name
-/// with no season and number. A lone video for a lone Part is taken whatever its name
-/// says: a single-episode download often names only the show. [`names_another`] refuses
-/// one whose name says another episode.
+/// Gives each Part the [`largest_or_pieces`] of the videos whose names hold its season
+/// and number, its air date, or, given `absolutes` (a show tagged `anime`), its Absolute
+/// number in a name with no season and number. A lone video for a lone Part is taken
+/// whatever its name says: a single-episode download often names only the show.
+/// [`names_another`] refuses one whose name says another episode.
 pub(crate) fn match_files(
     absolutes: Option<&AbsoluteNumbers>,
     parts: &[Part],
@@ -173,13 +173,8 @@ pub(crate) fn match_files(
                     .is_some_and(|n| parsed.absolute_numbers.contains(&n));
             numbered || aired || absolute
         });
-        if let Some((file, _)) = holding.max_by_key(|(file, _)| file.bytes) {
-            matches.push(FileMatch {
-                path: file.path.clone(),
-                part_id: part.id.clone(),
-                piece: None,
-            });
-        }
+        let holding: Vec<&DownloadFile> = holding.map(|(file, _)| *file).collect();
+        matches.extend(largest_or_pieces(part, holding));
     }
     matches
 }
@@ -278,6 +273,21 @@ mod tests {
             [(2, "/dl/S01/Severance.S01E02.1080p.mkv".to_owned())]
         );
         assert_eq!(matched(&[part(3, 2, 1)], &two), [], "no file holds S02E01");
+    }
+
+    /// #1493: an episode in numbered pieces comes back as its pieces, for Place to refuse.
+    #[test]
+    fn an_episode_in_numbered_pieces_comes_back_as_pieces() {
+        let pieces = [
+            file("/dl/x/Severance.S01E01.part1.avi", 100),
+            file("/dl/x/Severance.S01E01.part2.avi", 90),
+        ];
+        let found = crate::match_files(&title(), &[part(1, 1, 1)], &[part(1, 1, 1)], &pieces);
+        let numbers: Vec<u32> = found
+            .iter()
+            .filter_map(|m| m.piece.map(|(_, n)| n))
+            .collect();
+        assert_eq!(numbers, [1, 2]);
     }
 
     /// #961: an anime batch names its files by Absolute number, counted across seasons.

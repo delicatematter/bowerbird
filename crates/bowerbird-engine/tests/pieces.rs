@@ -29,12 +29,19 @@ const CD2: &str = "Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p] - cd2.avi";
 struct Hunt {
     world: World,
     engine: Engine,
+    /// The one Release the Tracker finds, and its Download's folder.
+    release: &'static str,
 }
 
 fn hunt() -> Hunt {
+    hunt_for(NAME)
+}
+
+fn hunt_for(release: &'static str) -> Hunt {
     let world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let indexers: Arc<Indexers> = Arc::new(move || {
-        let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(vec![release_from("fake", NAME)]);
+        let indexer: Arc<dyn IndexerProtocol> =
+            FakeFeed::finding(vec![release_from("fake", release)]);
         BTreeMap::from([(IndexerId::new("fake"), indexer)])
     });
     let plugins = Plugins {
@@ -53,7 +60,11 @@ fn hunt() -> Hunt {
         ..world.settings()
     };
     let engine = world.engine(settings, plugins);
-    Hunt { world, engine }
+    Hunt {
+        world,
+        engine,
+        release,
+    }
 }
 
 impl Hunt {
@@ -99,7 +110,11 @@ impl Hunt {
         let files = files
             .iter()
             .map(|(relative, bytes)| {
-                let path = self.world.path("downloads").join(NAME).join(relative);
+                let path = self
+                    .world
+                    .path("downloads")
+                    .join(self.release)
+                    .join(relative);
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                 std::fs::write(&path, bytes).unwrap();
                 DownloadFile {
@@ -442,4 +457,95 @@ async fn a_film_placed_without_a_piece_is_not_recorded_and_keeps_the_held_file()
     assert_eq!(h.live().await, [(HELD.to_owned(), None)], "{steps:#?}");
     assert!(held.exists(), "the held film stays");
     assert_ne!(h.want_state().await, WantState::Available);
+}
+
+const EPISODE: &str = "Quiet.Hollow.S01E01.1080p.BluRay.x264-GRAINS";
+const PACK: &str = "Quiet.Hollow.S01.1080p.BluRay.x264-GRAINS";
+
+impl Hunt {
+    /// A Want for the show's 50-minute `episodes`, none held, its Download finished with
+    /// `files`.
+    async fn deliver_show(
+        &self,
+        episodes: &[(u32, u32)],
+        files: &[(&str, Vec<u8>)],
+    ) -> (JobState, Vec<String>) {
+        self.world
+            .matched_show("Quiet Hollow", 2021, "hd", episodes, Some(50))
+            .await;
+        self.complete(files).await
+    }
+}
+
+/// #1493: part1 runs 30 of the episode's 50 minutes, over half, and was placed as the
+/// episode. The Library never joins an episode's pieces.
+#[tokio::test]
+async fn an_episode_in_numbered_pieces_is_refused() {
+    let h = hunt_for(EPISODE);
+    let (state, steps) = h
+        .deliver_show(
+            &[(1, 1)],
+            &[
+                ("Quiet.Hollow.S01E01.part1.avi", avi_running(30, 100)),
+                ("Quiet.Hollow.S01E01.part2.avi", avi_running(20, 0)),
+            ],
+        )
+        .await;
+    assert!(h.files().is_empty(), "{steps:#?}");
+    assert_ne!(state, JobState::Succeeded);
+    assert!(
+        steps.iter().any(|s| s.starts_with("matcher Rejected: ")
+            && s.contains("/Quiet.Hollow.S01E01.part1.avi + ")
+            && s.ends_with("/Quiet.Hollow.S01E01.part2.avi: an episode in numbered pieces")),
+        "{steps:#?}"
+    );
+}
+
+/// A story told over two episodes may name them `Part 1` and `Part 2`: each is whole.
+#[tokio::test]
+async fn two_episodes_named_part_1_and_part_2_are_both_placed() {
+    let h = hunt_for(PACK);
+    let (state, steps) = h
+        .deliver_show(
+            &[(1, 1), (1, 2)],
+            &[
+                (
+                    "Quiet.Hollow.S01E01.The.Flood.Part.1.avi",
+                    avi_running(50, 100),
+                ),
+                (
+                    "Quiet.Hollow.S01E02.The.Flood.Part.2.avi",
+                    avi_running(50, 0),
+                ),
+            ],
+        )
+        .await;
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(h.files().len(), 2, "{steps:#?}");
+}
+
+/// One episode in pieces refuses the pack: the whole episode beside it is not placed.
+#[tokio::test]
+async fn a_pack_with_one_episode_in_pieces_places_nothing() {
+    let h = hunt_for(PACK);
+    let (state, steps) = h
+        .deliver_show(
+            &[(1, 1), (1, 2)],
+            &[
+                ("Quiet.Hollow.S01E01.avi", avi_running(50, 0)),
+                ("Quiet.Hollow.S01E02.cd1.avi", avi_running(30, 100)),
+                ("Quiet.Hollow.S01E02.cd2.avi", avi_running(20, 0)),
+            ],
+        )
+        .await;
+    assert!(h.files().is_empty(), "{steps:#?}");
+    assert_ne!(state, JobState::Succeeded);
+    assert!(
+        steps
+            .iter()
+            .any(|s| s.starts_with("matcher Rejected: S01E02: ")
+                && s.contains("/Quiet.Hollow.S01E02.cd1.avi + ")
+                && s.ends_with("/Quiet.Hollow.S01E02.cd2.avi: an episode in numbered pieces")),
+        "{steps:#?}"
+    );
 }

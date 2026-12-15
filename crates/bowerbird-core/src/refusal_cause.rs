@@ -21,7 +21,7 @@ text_enum! {
         /// running time, meeting no Level of the Profile, or numbered pieces not
         /// certainly one film.
         Verify = "verify",
-        /// No video in it matched the Part.
+        /// No video in it matched the Part, or the episode came in numbered pieces.
         NoVideo = "no_video",
         /// Its video's name says another episode or show.
         WrongVideo = "wrong_video",

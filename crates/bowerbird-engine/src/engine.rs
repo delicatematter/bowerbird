@@ -4811,8 +4811,18 @@ impl Engine {
             };
             let file_name = shown_names.join(" + ");
             let joined = pieces[0].1.map(|(joined, _)| joined);
-            let named = names.iter().find_map(|name| {
-                bowerbird_library::names_another(title, &parts, &release.name, name)
+            // The Library never joins an episode's pieces, and one piece is not the episode.
+            let in_pieces = (title.kind == Kind::Show && joined.is_some()).then(|| {
+                (
+                    RefusalCause::NoVideo,
+                    "an episode in numbered pieces".to_owned(),
+                )
+            });
+            let named = in_pieces.or_else(|| {
+                names.iter().find_map(|name| {
+                    bowerbird_library::names_another(title, &parts, &release.name, name)
+                        .map(|another| (RefusalCause::WrongVideo, another))
+                })
             });
             let shown: Vec<String> = pieces
                 .iter()
@@ -4823,11 +4833,11 @@ impl Engine {
             if wanted.len() > 1 {
                 matched.reason = format!("{}: {}", labels.join(", "), matched.reason);
             }
-            if let Some(another) = named {
+            if let Some((cause, why)) = named {
                 matched.outcome = StepOutcome::Rejected;
-                matched.reason = format!("{}: {another}", matched.reason);
+                matched.reason = format!("{}: {why}", matched.reason);
                 steps.push(matched);
-                let refusal = (RefusalCause::WrongVideo, format!("{file_name}: {another}"));
+                let refusal = (cause, format!("{file_name}: {why}"));
                 return refused(Stage::Place, &wanted, refusal, steps);
             }
             steps.push(matched);
