@@ -1,0 +1,184 @@
+// node --test scripts/
+// #1444, statement 9.4: on a Settings page, adding or editing an item opens its own form and waits for its Save; a
+// removal you confirmed, and a Media path moved up or down, save at once.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { createElement, type ComponentType } from "react";
+import type { Field, User } from "../src/types.ts";
+import { calls, done, load, mount, type Answers, type Page } from "./page.ts";
+
+after(done);
+
+type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
+const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
+const { ProfilePage } = await load<{ ProfilePage: ComponentType<{ id: string }> }>("pages/Profiles.tsx");
+const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
+
+const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+
+const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
+const SAVED = { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] };
+const NO_SETTINGS = { fields: [], values: {}, origins: {} };
+
+const subpage = (page: string) => () => createElement(SettingsSubpage, { page, user: USER, onChanged: () => {} });
+
+const saves = () => calls.filter((call) => call.name === "settings_save").map((call) => call.args.config);
+
+const dialog = () => document.body.querySelector<HTMLElement>("[role=dialog]");
+
+const inDialog = (name: string) => {
+  const found = [...(dialog()?.querySelectorAll<HTMLElement>("button, input") ?? [])].filter(
+    (element) => element.getAttribute("aria-label") === name || element.textContent?.trim() === name,
+  );
+  assert.equal(found.length, 1, `one ${name} in the dialog`);
+  return found[0] as HTMLElement;
+};
+
+const confirmed = (page: Page) => {
+  const found = page.findAll((element) => element.matches(".confirm button.danger"));
+  assert.equal(found.length, 1, "one confirm button");
+  return found[0] as HTMLElement;
+};
+
+// Jellyfin sinks, labeled Jellyfin server: edited in a dialog over the Connections page.
+
+const SINK = { url: "http://jellyfin.example:8096/" };
+const connections = (): Answers => ({
+  config_list: { kinds: [{ kind: "jellyfin_sink", folder: "jellyfin_sinks", items: [{ id: "den", errors: [], item: SINK }] }] },
+  config_schema: { fields: { jellyfin_sink: [field("url", "text", { required: true })] }, kinds: {} },
+  settings_get: NO_SETTINGS,
+  settings_save: SAVED,
+});
+
+test("editing a Jellyfin server opens its own form, and its edit is sent only by that form's Save", async () => {
+  const page = await mount(subpage("connections"), "/settings/connections", connections());
+  assert.equal(dialog(), null);
+  await page.click(page.find("Edit den", "button"));
+  assert.ok(dialog());
+  await page.type(inDialog("url") as HTMLInputElement, "http://jellyfin.example:9000/");
+  assert.deepEqual(saves(), []);
+  await page.click(inDialog("Save"));
+  assert.deepEqual(saves(), [[{ kind: "jellyfin_sink", id: "den", item: { url: "http://jellyfin.example:9000/" } }]]);
+  assert.equal(dialog(), null);
+});
+
+test("adding a Jellyfin server opens its own form, and nothing is sent before its Add", async () => {
+  const page = await mount(subpage("connections"), "/settings/connections", connections());
+  await page.click(page.find("Add Jellyfin server", "button"));
+  await page.type(dialog()?.querySelector<HTMLInputElement>("#jellyfin_sink-new-name") as HTMLInputElement, "attic");
+  await page.type(inDialog("url") as HTMLInputElement, "http://attic.example:8096/");
+  assert.deepEqual(saves(), []);
+  await page.click(inDialog("Add"));
+  assert.deepEqual(saves(), [[{ kind: "jellyfin_sink", id: "attic", item: { url: "http://attic.example:8096/" } }]]);
+});
+
+test("a Jellyfin server's Remove asks first, Keep sends nothing, and a confirmed Remove saves at once", async () => {
+  const page = await mount(subpage("connections"), "/settings/connections", connections());
+  await page.click(page.find("Remove den", "button"));
+  assert.match(page.text(), /Remove den\?/);
+  await page.click(page.find("Keep", "button"));
+  assert.deepEqual(saves(), []);
+  await page.click(page.find("Remove den", "button"));
+  await page.click(confirmed(page));
+  assert.deepEqual(saves(), [[{ kind: "jellyfin_sink", id: "den", item: null }]]);
+});
+
+// A Profile and a Tracker: each on its own page.
+
+test("a Profile's edit waits on its own page until Save", async () => {
+  const page = await mount(() => createElement(ProfilePage, { id: "made-up" }), "/settings/profiles/made-up", {
+    profile_list: { profiles: [], new_want_users: {}, titles: {} },
+    config_schema: { fields: { profile: [field("note", "text")] }, kinds: {} },
+    config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: { note: "old" } }] }] },
+    settings_save: SAVED,
+  });
+  await page.type(page.find<HTMLInputElement>("note", "input"), "new");
+  assert.deepEqual(saves(), []);
+  await page.click(page.find("Save", "button"));
+  assert.deepEqual(saves(), [[{ kind: "profile", id: "made-up", item: { note: "new" } }]]);
+});
+
+const TRACKER = { script: "lanternhall", url: "https://lanternhall.example/" };
+const tracker = (): Answers => ({
+  tracker_list: {
+    scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
+    trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" }],
+  },
+  config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item: TRACKER }] }] },
+  config_schema: { fields: { tracker: [field("url", "text", { required: true })] }, kinds: {} },
+  feed_list: { feeds: [] },
+  media_path_list: { media_paths: [], tags: [] },
+  settings_save: SAVED,
+});
+const LanternHall = () => createElement(TrackerPage, { id: "lanternhall" });
+
+test("a Tracker's edit waits on its own page until Save", async () => {
+  const page = await mount(LanternHall, "/settings/trackers/lanternhall", tracker());
+  await page.type(page.find<HTMLInputElement>("url", "input"), "https://lanternhall.example/new/");
+  assert.deepEqual(saves(), []);
+  await page.click(page.find("Save", "button"));
+  assert.deepEqual(saves(), [[{ kind: "tracker", id: "lanternhall", item: { ...TRACKER, url: "https://lanternhall.example/new/" } }]]);
+});
+
+test("a confirmed Delete tracker saves at once", async () => {
+  const page = await mount(LanternHall, "/settings/trackers/lanternhall", tracker());
+  await page.type(page.find<HTMLInputElement>("url", "input"), "https://lanternhall.example/new/");
+  await page.click(page.find("Delete tracker…", "button"));
+  assert.deepEqual(saves(), []);
+  await page.click(page.find("Delete tracker", "button"));
+  assert.deepEqual(saves(), [[{ kind: "tracker", id: "lanternhall", item: null }]]);
+});
+
+// Media paths: rows on the Library page.
+
+const path = (id: string) => ({ id, path: `/srv/${id}` });
+const status = (id: string) => ({
+  media_path_id: id,
+  path: `/srv/${id}`,
+  placement: [],
+  effective_methods: ["hardlink"],
+  storage: { filesystem: null },
+  probe: null,
+  held: { bytes: 0, files: 0, titles: 0 },
+});
+const library = (): Answers => ({
+  media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: ["films", "shows", "extra"].map(status), tags: [] },
+  config_list: {
+    kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item: { media_paths: ["films", "shows", "extra"].map(path) } }] }],
+  },
+  config_schema: {
+    fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) })] },
+    kinds: {},
+  },
+  settings_get: NO_SETTINGS,
+  settings_save: SAVED,
+});
+
+const orders = () =>
+  saves().map((config) => ((config as { item: { media_paths: { id: string }[] } }[])[0]?.item.media_paths ?? []).map((entry) => entry.id));
+
+const rows = (page: Page) => page.findAll((element) => element.dataset.mediaPath !== undefined).map((row) => row.dataset.mediaPath);
+
+test("moving a Media path up or down saves the new order at once, each move building on the last", async () => {
+  const page = await mount(subpage("library"), "/settings/library", library());
+  await page.click(page.find("Move films down", "button"));
+  assert.deepEqual(orders(), [["shows", "films", "extra"]]);
+  assert.deepEqual(rows(page), ["shows", "films", "extra"]);
+  await page.click(page.find("Move extra up", "button"));
+  assert.deepEqual(orders(), [
+    ["shows", "films", "extra"],
+    ["shows", "extra", "films"],
+  ]);
+});
+
+test("a Media path's Remove asks first, Keep sends nothing, and a confirmed Remove saves at once", async () => {
+  const page = await mount(subpage("library"), "/settings/library", library());
+  await page.click(page.find("Remove Media path shows", "button"));
+  assert.match(page.text(), /Remove shows\?/);
+  await page.click(page.find("Keep", "button"));
+  assert.deepEqual(saves(), []);
+  await page.click(page.find("Remove Media path shows", "button"));
+  await page.click(confirmed(page));
+  assert.deepEqual(orders(), [["films", "extra"]]);
+});
