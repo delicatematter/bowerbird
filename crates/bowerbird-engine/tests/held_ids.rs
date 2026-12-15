@@ -969,3 +969,54 @@ async fn a_merged_file_on_a_part_outside_the_scope_stays_skipped() {
     assert_eq!((title.id, state), (wanted, PartState::Skipped));
     assert!(world.path(&file).exists(), "the file stays where it is");
 }
+
+/// The scan's Title holds S01E02 twice: by number and by air date. The Want's holds nothing.
+fn s01e02_twice(world: &World) {
+    video(world, THEIRS);
+    video(
+        world,
+        &format!("{FOLDER}/Season 01/Tin Orchard - 2024-01-02.mkv"),
+    );
+}
+
+/// #1708: both of the scan's S01E02 files pair with the Want's one S01E02. Joined, that Part
+/// would hold two files: the two stay apart with one Warning.
+#[tokio::test(start_paused = true)]
+async fn an_episode_held_twice_keeps_the_adopted_title_apart() {
+    let world = World::new();
+    s01e02_twice(&world);
+
+    let (scanned, wanted) = scan_want_match_adopted(&world, |_, _, _| {}).await;
+
+    assert_eq!(titles(&world).await.len(), 2, "kept apart");
+    let open = world.open_warnings(WarningKind::NotMerged).await;
+    assert_eq!(open.len(), 1);
+    let named: Vec<&TitleId> = open[0].titles.iter().map(|title| &title.id).collect();
+    assert_eq!(
+        (open[0].title.as_ref().map(|title| &title.id), named),
+        (Some(&scanned), vec![&wanted])
+    );
+    assert_eq!(
+        open[0].reason.as_deref(),
+        Some("Tin Orchard (2024) holds S01E02 twice")
+    );
+}
+
+/// #1708: the refresh that learns the id keeps them apart the same way.
+#[tokio::test(start_paused = true)]
+async fn a_refresh_keeps_a_title_holding_an_episode_twice_apart() {
+    let world = World::new();
+    s01e02_twice(&world);
+
+    let (_engine, wanted) = scan_want_refresh(&world).await;
+
+    assert_eq!(titles(&world).await.len(), 2, "kept apart");
+    let (title, _) = holding(&world, THEIRS.trim_start_matches("films/")).await;
+    assert_ne!(title.id, wanted);
+    let open = world.open_warnings(WarningKind::NotMerged).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(
+        open[0].reason.as_deref(),
+        Some("Tin Orchard (2024) holds S01E02 twice")
+    );
+}

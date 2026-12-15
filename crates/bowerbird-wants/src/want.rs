@@ -1814,16 +1814,8 @@ fn merge_parts(
     for part in &metadata.parts {
         let absolute = absolutes.of(part.season, part.number);
         let same_number = |p: &&Part| (p.season, p.number) == (part.season, part.number);
-        let seasonless = |p: &&Part| {
-            p.season.is_none()
-                && match p.number {
-                    Some(number) => Some(number) == absolute,
-                    None => {
-                        p.release_dates.air.is_some()
-                            && p.release_dates.air == part.release_dates.air
-                    }
-                }
-        };
+        let seasonless =
+            |p: &&Part| p.season.is_none() && seasonless_is(p, absolute, &part.release_dates.air);
         let free = |p: &&Part| !taken.contains(&p.id);
         let same = existing
             .iter()
@@ -4218,22 +4210,29 @@ fn kept_apart_by(
     let own = parts(connection, &record.id)?;
     let theirs = parts(connection, &other.id)?;
     let absolutes = AbsoluteNumbers::from_parts(&[own.as_slice(), &theirs].concat());
+    // Own Parts one of `theirs` already brings files to: a second would double them.
+    let mut taken = HashSet::new();
     for part in &theirs {
         let Some(same) = same_part(record.kind, &own, part, &absolutes) else {
             continue;
         };
-        let meets = fetching.contains(&same.state) || has_rows(connection, &same.id)?;
-        if meets && has_rows(connection, &part.id)? {
-            let what = episode_of(record.kind, same, part);
+        if !has_rows(connection, &part.id)? {
+            continue;
+        }
+        let what = episode_of(record.kind, same, part);
+        if fetching.contains(&same.state) || has_rows(connection, &same.id)? {
             return Ok(Some(format!("both hold or fetch {what}")));
+        }
+        if !taken.insert(&same.id) {
+            return Ok(Some(format!("{name} holds {what} twice")));
         }
     }
     Ok(None)
 }
 
 /// `record`'s Part that `part` of another Title is: a film's one Part, or the same season
-/// and number. Else a seasonless Part paired with a numbered one, like [`merge_parts`]: by
-/// Absolute number or air date, so one episode never ends up on two Parts.
+/// and number. Else a seasonless Part paired with a numbered one by [`seasonless_is`], as
+/// [`merge_parts`] pairs them, so one episode never ends up on two Parts.
 fn same_part<'a>(
     kind: Kind,
     own: &'a [Part],
@@ -4253,21 +4252,26 @@ fn same_part<'a>(
     {
         return Some(same);
     }
-    // A seasonless Part's number is its Absolute number.
-    let absolute = |p: &Part| match p.season {
-        Some(_) => absolutes.of(p.season, p.number),
-        None => p.number,
+    let pairs = |seasonless: &Part, numbered: &Part| {
+        let absolute = absolutes.of(numbered.season, numbered.number);
+        seasonless_is(seasonless, absolute, &numbered.release_dates.air)
     };
-    let air = &part.release_dates.air;
-    own.iter().find(|same| {
-        if numbered(same) == numbered(part) {
-            return false;
-        }
-        match (absolute(same), absolute(part)) {
-            (Some(one), Some(other)) => one == other,
-            _ => air.is_some() && same.release_dates.air == *air,
-        }
-    })
+    own.iter()
+        .find(|same| match (numbered(same), numbered(part)) {
+            (true, false) => pairs(part, same),
+            (false, true) => pairs(same, part),
+            _ => false,
+        })
+}
+
+/// Whether `seasonless` is the numbered episode with Absolute number `absolute` that airs
+/// on `air`: by Absolute number when both have one, else by air date. A seasonless Part's
+/// number is its Absolute number.
+fn seasonless_is(seasonless: &Part, absolute: Option<u32>, air: &Option<String>) -> bool {
+    match (seasonless.number, absolute) {
+        (Some(one), Some(other)) => one == other,
+        _ => air.is_some() && seasonless.release_dates.air == *air,
+    }
 }
 
 /// How a `not_merged` names the episode both Titles hold.
@@ -4294,8 +4298,9 @@ fn has_rows(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
 }
 
 /// Moves `other`'s Parts onto `record`, and drops `other`'s row. A Part `record` has too
-/// gives it its files, and goes; any other moves as it is. Returns the moved Parts and
-/// `record`'s that gained a live file. A person's Tags, and ids `record` lacks, come along.
+/// gives it its files, and goes; [`kept_apart_by`] lets only one bring files. Any other
+/// moves as it is. Returns the moved Parts and `record`'s that gained a live file. A
+/// person's Tags, and ids `record` lacks, come along.
 fn merge(
     transaction: &Connection,
     record: &mut TitleRecord,
@@ -4305,7 +4310,6 @@ fn merge(
     let theirs = parts(transaction, &other.id)?;
     let absolutes = AbsoluteNumbers::from_parts(&[own.as_slice(), &theirs].concat());
     let mut moved = Vec::new();
-    // #1708: two of `theirs` can pair with one own Part; nothing marks it taken.
     for part in theirs {
         let Some(same) = same_part(record.kind, &own, &part, &absolutes) else {
             let mut record_part = read_part(transaction, &part.id)?;
