@@ -1,8 +1,6 @@
 //! Bowerbird's Skyhook client over answers recorded from the real Skyhook.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
-mod replay;
-
 use bowerbird_cache::Caches;
 use bowerbird_core::plugin::{MetadataSource, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind};
@@ -19,7 +17,7 @@ async fn skyhook() -> Running {
     let caches = Caches::new(dir.path().join("cache"));
     let http = HttpClient::new().unwrap();
     let settings = SkyhookSettings {
-        url: replay::serve().await,
+        url: bowerbird_skyhook::testing::serve().await,
         ..SkyhookSettings::default()
     };
     Running {

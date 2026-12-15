@@ -1,5 +1,5 @@
 //! Serves the answers recorded from Radarr's metadata service
-//! (`tests/fixtures/recorded/README.md`).
+//! (`tests/fixtures/recorded/README.md`), for this and other crates' tests.
 
 use std::path::Path;
 
@@ -8,12 +8,17 @@ use axum::response::IntoResponse as _;
 use bowerbird_http::testing::{Answer, Call, replay};
 
 /// Radarr's metadata service at the returned URL.
+#[allow(
+    clippy::expect_used,
+    reason = "for tests: a replay that fails fails one"
+)]
 pub async fn serve() -> String {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recorded");
-    replay(dir, answer).await.unwrap()
+    replay(dir, answer).await.expect("replay")
 }
 
-fn answer(call: &Call) -> Answer {
+/// The recorded answer to `call`, with the status the real service gives.
+pub fn answer(call: &Call) -> Answer {
     let segments: Vec<&str> = call.path.split('/').collect();
     let (name, unknown, status) = match segments.as_slice() {
         ["", "search"] => {
@@ -30,6 +35,7 @@ fn answer(call: &Call) -> Answer {
         }
         ["", "movie", id] if id.parse::<u64>().is_ok() => (
             format!("movie_{id}.json"),
+            // Recorded without an extension: the real 404 has an empty body.
             "movie_unknown",
             StatusCode::NOT_FOUND,
         ),

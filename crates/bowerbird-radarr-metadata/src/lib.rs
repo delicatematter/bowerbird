@@ -7,3 +7,6 @@ mod response;
 
 pub use radarr_metadata::RadarrMetadata;
 pub use radarr_metadata_settings::RadarrMetadataSettings;
+
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;

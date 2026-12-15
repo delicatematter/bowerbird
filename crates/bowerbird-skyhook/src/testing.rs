@@ -1,4 +1,5 @@
-//! Serves the answers recorded from the real Skyhook (`tests/fixtures/recorded/README.md`).
+//! Serves the answers recorded from the real Skyhook (`tests/fixtures/recorded/README.md`),
+//! for this and other crates' tests.
 
 use std::path::Path;
 
@@ -7,12 +8,17 @@ use axum::response::IntoResponse as _;
 use bowerbird_http::testing::{Answer, Call, replay};
 
 /// A Skyhook at the returned URL.
+#[allow(
+    clippy::expect_used,
+    reason = "for tests: a replay that fails fails one"
+)]
 pub async fn serve() -> String {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recorded");
-    replay(dir, answer).await.unwrap()
+    replay(dir, answer).await.expect("replay")
 }
 
-fn answer(call: &Call) -> Answer {
+/// The recorded answer to `call`, with the status the real Skyhook gives.
+pub fn answer(call: &Call) -> Answer {
     let segments: Vec<&str> = call.path.split('/').collect();
     let (name, unknown, status) = match segments.as_slice() {
         ["", "search", _language, ""] => {

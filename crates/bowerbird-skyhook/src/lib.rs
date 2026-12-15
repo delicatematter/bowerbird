@@ -7,3 +7,6 @@ mod skyhook_settings;
 
 pub use skyhook::Skyhook;
 pub use skyhook_settings::SkyhookSettings;
+
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;

@@ -294,7 +294,7 @@ async fn shutdown_signal() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Duration;
 
     use axum::body::Body;
@@ -304,7 +304,7 @@ mod tests {
 
     use super::*;
 
-    async fn send(router: &Router, request: Request<Body>) -> (StatusCode, String) {
+    pub(crate) async fn send(router: &Router, request: Request<Body>) -> (StatusCode, String) {
         let response = router.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
@@ -351,7 +351,7 @@ mod tests {
     }
 
     /// Sets up `email` and returns their Session.
-    async fn session_of(router: &Router, email: &str) -> String {
+    pub(crate) async fn session_of(router: &Router, email: &str) -> String {
         let (status, body) = send(router, setup(email)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let session: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -360,7 +360,7 @@ mod tests {
 
     /// A Token through MCP login: the test plays the agent, serving its metadata document
     /// on loopback, and the person, allowing it with `session`.
-    async fn token_of(router: &Router, session: &str) -> String {
+    pub(crate) async fn token_of(router: &Router, session: &str) -> String {
         use base64::Engine as _;
         use sha2::Digest as _;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -421,7 +421,15 @@ mod tests {
 
     /// A router as `serve` builds it, with MCP login at `http://bowerbird.test`. `/metrics`
     /// is left out: the observability crate's one route, which needs the global recorder.
-    async fn router(dir: &tempfile::TempDir) -> (Router, Arc<Registry>) {
+    fn router(dir: &tempfile::TempDir) -> (Router, Arc<Registry>) {
+        router_with(dir, crate::SourceConstants::default())
+    }
+
+    /// [`router`] with the Metadata sources at `sources`, such as recorded answers.
+    pub(crate) fn router_with(
+        dir: &tempfile::TempDir,
+        sources: crate::SourceConstants,
+    ) -> (Router, Arc<Registry>) {
         let state = dir.path().join("state");
         std::fs::create_dir_all(&state).unwrap();
         std::fs::write(
@@ -436,7 +444,7 @@ mod tests {
             store,
             config_pointers,
             ..
-        } = crate::app_in(dir.path());
+        } = crate::app_with_sources(dir.path(), sources);
         let registry = Arc::new(registry);
         let router = super::router(
             Arc::clone(&registry),
@@ -484,7 +492,7 @@ mod tests {
     #[tokio::test]
     async fn no_operation_is_reachable_without_signing_in() {
         let dir = tempfile::tempdir().unwrap();
-        let (router, registry) = router(&dir).await;
+        let (router, registry) = router(&dir);
         let names: Vec<&str> = registry.iter().map(|spec| spec.name).collect();
         assert!(names.len() > 20, "the registry is empty: {names:?}");
         let mut session = String::new();
@@ -538,7 +546,7 @@ mod tests {
     #[tokio::test]
     async fn api_paths_ask_for_sign_in() {
         let dir = tempfile::tempdir().unwrap();
-        let (router, _) = router(&dir).await;
+        let (router, _) = router(&dir);
         session_of(&router, "ada@example.com").await;
         for path in ["/livez", "/health", "/"] {
             let request = Request::get(path).body(Body::empty()).unwrap();
@@ -592,7 +600,7 @@ mod tests {
         // The 10 s tick, and a second for its check.
         let tick = Duration::from_secs(11);
         let dir = tempfile::tempdir().unwrap();
-        let (router, _) = router(&dir).await;
+        let (router, _) = router(&dir);
         let kept = session_of(&router, "ada@example.com").await;
         let token = token_of(&router, &kept).await;
         let sign_in = json!({"email": "ada@example.com", "password": "media_path"});
@@ -651,7 +659,7 @@ mod tests {
     #[tokio::test]
     async fn a_page_or_mcp_refusal_names_the_next_call() {
         let dir = tempfile::tempdir().unwrap();
-        let (router, _) = router(&dir).await;
+        let (router, _) = router(&dir);
         let page = Request::post("/setup")
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from("{}"))
@@ -677,7 +685,7 @@ mod tests {
     #[tokio::test]
     async fn a_refused_save_is_an_mcp_error_and_another_method_says_post() {
         let dir = tempfile::tempdir().unwrap();
-        let (router, _) = router(&dir).await;
+        let (router, _) = router(&dir);
         let session = session_of(&router, "ada@example.com").await;
         let token = token_of(&router, &session).await;
         let served = bowerbird_mcp::SERVED.to_string();
@@ -728,7 +736,7 @@ mod tests {
     #[tokio::test]
     async fn mcp_serves_one_revision_and_names_it_to_others() {
         let dir = tempfile::tempdir().unwrap();
-        let (router, _) = router(&dir).await;
+        let (router, _) = router(&dir);
         let session = session_of(&router, "ada@example.com").await;
         let token = token_of(&router, &session).await;
         let served = bowerbird_mcp::SERVED.to_string();
@@ -786,7 +794,7 @@ mod tests {
     }
 
     /// A well-formed MCP request in the served revision, its JSON-RPC answer parsed.
-    async fn mcp_answer(
+    pub(crate) async fn mcp_answer(
         router: &Router,
         token: &str,
         method: &str,
@@ -816,7 +824,7 @@ mod tests {
     async fn mcp_lists_tools_within_a_budget_and_answers_once() {
         const BUDGET: usize = 100_000;
         let dir = tempfile::tempdir().unwrap();
-        let (router, _) = router(&dir).await;
+        let (router, _) = router(&dir);
         let session = session_of(&router, "ada@example.com").await;
         let token = token_of(&router, &session).await;
 

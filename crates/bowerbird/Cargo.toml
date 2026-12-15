@@ -53,8 +53,10 @@ zeroize.workspace = true
 [dev-dependencies]
 base64.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
+bowerbird-radarr-metadata = { workspace = true, features = ["testing"] }
 bowerbird-schedules = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
+bowerbird-skyhook = { workspace = true, features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }
 futures.workspace = true
 reqwest.workspace = true

@@ -26,12 +26,12 @@ import { ProfileSelect } from "./profile-select";
 import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf } from "./scope";
 import { scopeCounts } from "./scope-adding";
+import { PAUSE_MS, alternate, knownPath, merge, parse, type Row } from "./search-results";
 import { Switch } from "./switch";
 import type {
   ExternalIds,
   PartNumber,
   Found,
-  Known,
   Kind,
   Scope,
   Tag,
@@ -53,9 +53,6 @@ import {
 } from "./words";
 
 const FOCUS = "bowerbird:focus-search";
-/** #346: the local answer at every key, the metadata source after this pause. */
-const PAUSE_MS = 500;
-const FOUND = 8;
 
 /** Puts the cursor in the search bar, as `/` does. */
 function focusSearch() {
@@ -68,12 +65,6 @@ export function SearchLink({ children }: { children: ReactNode }) {
       {children}
     </button>
   );
-}
-
-/** "dune 2021": the name, and a trailing year to narrow by. */
-function parse(text: string): { name: string; year?: number } {
-  const match = /^(.*\S)\s+((?:19|20)\d\d)$/.exec(text.trim());
-  return match?.[1] && match[2] ? { name: match[1], year: Number(match[2]) } : { name: text.trim() };
 }
 
 /** A search result, a Title's page, or a name typed by hand that waits to be matched. */
@@ -129,62 +120,6 @@ export async function addWant(
   } catch {
     return { want };
   }
-}
-
-/** Near enough to `title::comparable` to tell one title in two answers. */
-function comparable(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/&/g, "and")
-    .replace(/ß/g, "ss")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[^\p{L}\p{N}]/gu, "");
-}
-
-const idKey = (title: TitleMetadata) =>
-  title.ids.tmdb_id != null
-    ? `tmdb:${title.kind}:${title.ids.tmdb_id}`
-    : title.ids.tvdb_id != null
-      ? `tvdb:${title.kind}:${title.ids.tvdb_id}`
-      : undefined;
-const nameKey = (title: TitleMetadata) => `name:${title.kind}:${comparable(title.name)}:${title.year ?? ""}`;
-
-/** A result, under the key it first showed with, and which answers listed it. */
-type Row = { key: string; result: Found; from: "local" | "metadata" | "both" };
-
-/**
- * The local answer in its order, then the metadata source's titles it lacks. A metadata
- * result for a listed title fills that row in where it is, so nothing moves under the
- * pointer. One title: the same TMDB or TVDB id, else Kind, name and year for a Title not matched yet.
- */
-function merge(local: Found[], found: Found[]): Row[] {
-  const rows: Row[] = local.map((result) => ({
-    key: idKey(result.title) ?? result.known?.title_id ?? nameKey(result.title),
-    result,
-    from: "local",
-  }));
-  for (const result of found) {
-    const id = idKey(result.title);
-    const same = rows.find(
-      ({ result: { title } }) =>
-        (id !== undefined && idKey(title) === id) || (idKey(title) === undefined && nameKey(title) === nameKey(result.title)),
-    );
-    if (!same) {
-      rows.push({ key: id ?? nameKey(result.title), result, from: "metadata" });
-    } else if (same.from === "local") {
-      same.result = { title: result.title, known: same.result.known ?? result.known };
-      same.from = "both";
-    }
-  }
-  return rows;
-}
-
-/** Where a result Bowerbird holds or wants opens: the Library's page while held, else its Want. */
-function knownPath(known: Known): string | undefined {
-  if (!known.held && !known.want_id) return undefined;
-  if (!known.held && known.want_id) return `/wants/${known.want_id}`;
-  return `/titles/${known.title_id}`;
 }
 
 export function SearchBar() {
@@ -408,12 +343,7 @@ function useFound(name: string, year?: number): FoundState {
           setState({ status: "failed", error: toOperationError(failed.reason) });
           return;
         }
-        // Each list is best first: take turns, so the best film and the best show lead.
-        const merged: Found[] = [];
-        for (let i = 0; merged.length < FOUND && lists.some((list) => i < list.length); i++) {
-          for (const list of lists) if (list[i] && merged.length < FOUND) merged.push(list[i] as Found);
-        }
-        setState({ status: "ready", value: merged, name, year });
+        setState({ status: "ready", value: alternate(lists), name, year });
       });
     }, PAUSE_MS);
     return () => {
@@ -530,6 +460,7 @@ export function AddDialog(props: {
   const chosen = profile ?? (choices.status === "ready" ? choices.value.new_want_profile_id : undefined);
   const choice = looked?.media_path_choice;
   const offered = looked && choice ? mediaPathPick(looked.media_paths, choice) : undefined;
+  const pickable = offered !== undefined && !offered.fixed && offered.offers.length > 1;
   const filmMinutes = show ? undefined : looked?.title.parts[0]?.running_minutes;
   // Sent only when it differs from title_lookup's choice: left alone, the placement rules choose the Media path.
   const picked = media_path ?? offered?.preselected;
@@ -577,15 +508,13 @@ export function AddDialog(props: {
           <label htmlFor="add-profile">Profile</label>
         </dt>
         <dd>{chosen !== undefined && <ProfileSelect id="add-profile" value={chosen} onChange={setProfile} minutes={filmMinutes} />}</dd>
-        {offered && (offered.offers.length > 1 || offered.preselected !== choice?.media_path_id) && (
+        {offered && (
           <>
-            <dt>
-              <label htmlFor="add-media-path">Media path</label>
-            </dt>
+            <dt>{pickable ? <label htmlFor="add-media-path">Media path</label> : "Media path"}</dt>
             <dd>
-              {!offered.fixed && offered.offers.length > 1 ? (
+              {pickable ? (
                 <select
-                  id="add-media_path"
+                  id="add-media-path"
                   value={picked ?? choice?.media_path_id}
                   disabled={unwritable}
                   onChange={(e) => setMediaPath(e.target.value)}

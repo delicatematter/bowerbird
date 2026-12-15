@@ -1,0 +1,214 @@
+//! #1424: asking for a film or a show end to end, as the web UI asks over REST and an agent
+//! over MCP, with Radarr's metadata service and Skyhook answering from recorded fixtures.
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use serde_json::{Value, json};
+
+use crate::serve::tests::{mcp_answer, router_with, send, session_of, token_of};
+
+/// The router over default settings, the keyless sources at their recordings, and a
+/// Library of `films`, `more` (films too) and `shows`. Its Session.
+async fn started(dir: &tempfile::TempDir) -> (Router, String) {
+    let mut sources = crate::SourceConstants::default();
+    sources.radarr.url = bowerbird_radarr_metadata::testing::serve().await;
+    sources.skyhook.url = bowerbird_skyhook::testing::serve().await;
+    let (router, _) = router_with(dir, sources);
+    let session = session_of(&router, "ada@example.com").await;
+    let folder = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(&path).expect("folder");
+        path
+    };
+    let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
+        {"id": "films", "path": folder("films"), "placement": [{"kind": "film"}]},
+        {"id": "more", "path": folder("more"), "placement": [{"kind": "film"}]},
+        {"id": "shows", "path": folder("shows"), "placement": [{"kind": "show"}]},
+    ]}});
+    let saved = rest(
+        &router,
+        &session,
+        "settings_save",
+        json!({"config": [library]}),
+    )
+    .await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    (router, session)
+}
+
+/// An operation over REST, as the web UI calls it.
+async fn rest(router: &Router, session: &str, name: &str, input: Value) -> Value {
+    let request = Request::post(format!("{}/{name}", bowerbird_rest::OPERATIONS_PATH))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::AUTHORIZATION, format!("Bearer {session}"))
+        .body(Body::from(input.to_string()))
+        .expect("request");
+    let (status, body) = send(router, request).await;
+    assert_eq!(status, StatusCode::OK, "{name}: {body}");
+    serde_json::from_str(&body).expect("JSON")
+}
+
+/// A tool over MCP, as an agent calls it: its answer, or the error's text.
+async fn tool(router: &Router, token: &str, name: &str, arguments: Value) -> Result<Value, String> {
+    let params = json!({"name": name, "arguments": arguments});
+    let (_, answer) = mcp_answer(router, token, "tools/call", Some(name), params).await;
+    let text = answer["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{name}: {answer}"))
+        .to_owned();
+    if answer["result"]["isError"] == true {
+        return Err(text);
+    }
+    Ok(serde_json::from_str(&text).expect("JSON"))
+}
+
+/// Statement 1.1 from the web UI: the search finds the film, the preview says where it would
+/// go and offers the other place that takes films, and the Want takes the Profile and the
+/// place picked. Asked for, it is what the search field finds first (1.9).
+#[tokio::test]
+async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (router, session) = started(&dir).await;
+    let known = json!({"local": true, "name": "Dune", "year": 2021});
+    let nothing = rest(&router, &session, "title_search", known.clone()).await;
+    assert_eq!(nothing["titles"], json!([]), "Bowerbird knows nothing yet");
+    let found = rest(
+        &router,
+        &session,
+        "title_search",
+        json!({"kind": "film", "name": "Dune", "year": 2021}),
+    )
+    .await;
+    let dune = found["titles"][0]["title"].clone();
+    assert_eq!(
+        (&dune["name"], &dune["year"]),
+        (&json!("Dune"), &json!(2021))
+    );
+    assert_eq!(found["titles"][0]["known"], Value::Null);
+    let typed = json!({"local": true, "name": "du"});
+    let remembered = rest(&router, &session, "title_search", typed.clone()).await;
+    assert_eq!(
+        remembered["titles"][0]["title"]["ids"], dune["ids"],
+        "the source's answer is known at the next key: {remembered}"
+    );
+
+    let lookup = json!({"kind": "film", "ids": dune["ids"]});
+    let preview = rest(&router, &session, "title_lookup", lookup.clone()).await;
+    assert_eq!(preview["media_path_choice"]["media_path_id"], "films");
+    assert_eq!(
+        preview["media_paths"],
+        json!([
+            {"media_path_id": "films", "read_only": false},
+            {"media_path_id": "more", "read_only": false},
+        ]),
+        "a show's place is not offered for a film"
+    );
+
+    let input = json!({"kind": "film", "name": "Dune", "year": 2021, "ids": dune["ids"],
+        "profile_id": "1080p", "media_path_id": "more"});
+    let added = rest(&router, &session, "want_add", input).await;
+    let want_id = added["id"].clone();
+    let matched = json!({"want_id": want_id, "tmdb_id": dune["ids"]["tmdb_id"]});
+    let matched = rest(&router, &session, "want_match", matched).await;
+    assert_eq!(matched["want"]["matched"], true, "{matched}");
+
+    let asked = rest(&router, &session, "want_get", json!({"want_id": want_id})).await;
+    assert_eq!(asked["want"]["title"]["profile_id"], "1080p", "{asked}");
+    assert_eq!(
+        asked["seasons"][0]["parts"].as_array().map(Vec::len),
+        Some(1)
+    );
+    let now = rest(&router, &session, "title_lookup", lookup).await;
+    assert_eq!(
+        (
+            &now["media_path_choice"]["media_path_id"],
+            &now["media_path_choice"]["reason"]
+        ),
+        (&json!("more"), &json!("picked")),
+        "{now}"
+    );
+    let first = rest(&router, &session, "title_search", typed).await;
+    let known = &first["titles"][0]["known"];
+    assert_eq!(
+        (&known["want_id"], &known["held"]),
+        (&want_id, &json!(false)),
+        "opens its Want: {first}"
+    );
+    let listed = rest(&router, &session, "profile_list", json!({})).await;
+    assert_eq!(
+        listed["new_want_profile_id"], "1080p",
+        "the next ask starts here"
+    );
+}
+
+/// Statements 1.1 and 1.2 from an agent: a show asked by its id is matched at once; a film
+/// whose name fits two waits for a pick, searches nothing meanwhile, and takes the one the
+/// agent picks.
+#[tokio::test]
+async fn an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (router, session) = started(&dir).await;
+    let token = token_of(&router, &session).await;
+    let call = async |name: &str, input: Value| tool(&router, &token, name, input).await;
+
+    let found = call("title_search", json!({"kind": "show", "name": "Severance"}))
+        .await
+        .expect("found");
+    let show = found["titles"][0]["title"].clone();
+    assert_eq!(show["name"], "Severance", "{found}");
+    let preview = call("title_lookup", json!({"kind": "show", "ids": show["ids"]}))
+        .await
+        .expect("looked up");
+    assert_eq!(preview["media_path_choice"]["media_path_id"], "shows");
+    let input = json!({"kind": "show", "name": show["name"], "year": show["year"],
+        "ids": show["ids"], "profile_id": "4k",
+        "scope": {"selection": {"seasons": [1]}, "future": false}});
+    let added = call("want_add", input).await.expect("added");
+    let matched = json!({"want_id": added["id"], "tvdb_id": show["ids"]["tvdb_id"]});
+    let matched = call("want_match", matched).await.expect("matched");
+    assert_eq!(matched["want"]["matched"], true, "{matched}");
+    assert_eq!(matched["want"]["title"]["profile_id"], "4k");
+
+    let added = call("want_add", json!({"kind": "film", "name": "The Lion King"}))
+        .await
+        .expect("added");
+    let want_id = added["id"].clone();
+    let refused = call("want_match", json!({"want_id": want_id}))
+        .await
+        .expect_err("two films share the name");
+    assert!(refused.contains("The Lion King"), "{refused}");
+    let waiting = call("want_get", json!({"want_id": want_id}))
+        .await
+        .expect("got");
+    assert_eq!(waiting["want"]["matched"], false, "{waiting}");
+    assert_eq!(waiting["want"]["title"]["needs_pick"], true, "{waiting}");
+    assert_eq!(
+        waiting["seasons"],
+        json!([]),
+        "no Part, so nothing to search"
+    );
+
+    let found = call(
+        "title_search",
+        json!({"kind": "film", "name": "The Lion King"}),
+    )
+    .await
+    .expect("found");
+    let first_two = |field: &str| [0, 1].map(|n| found["titles"][n]["title"][field].clone());
+    assert_eq!(
+        first_two("name"),
+        [json!("The Lion King"), json!("The Lion King")]
+    );
+    assert_eq!(first_two("year"), [json!(1994), json!(2019)]);
+    let picked = found["titles"][1]["title"]["ids"]["tmdb_id"].clone();
+    let matched = call("want_match", json!({"want_id": want_id, "tmdb_id": picked}))
+        .await
+        .expect("matched");
+    let title = &matched["want"]["title"];
+    assert_eq!(
+        (&title["year"], &title["needs_pick"]),
+        (&json!(2019), &json!(false)),
+        "{matched}"
+    );
+}

@@ -3,8 +3,6 @@
 //! source does not list.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
-mod replay;
-
 use bowerbird_cache::Caches;
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{MediaFileId, PartId, ProfileId, TitleId};
@@ -30,7 +28,7 @@ async fn world() -> World {
     let caches = Caches::new(dir.path().join("cache"));
     let http = HttpClient::new().unwrap();
     let settings = SkyhookSettings {
-        url: replay::serve().await,
+        url: bowerbird_skyhook::testing::serve().await,
         ..SkyhookSettings::default()
     };
     let store = bowerbird_wants::testing::store(&dir);

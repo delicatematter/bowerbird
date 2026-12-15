@@ -2,8 +2,6 @@
 //! service (`tests/fixtures/recorded/README.md`).
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
-mod replay;
-
 use bowerbird_cache::Caches;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, TitleQuery};
@@ -17,7 +15,7 @@ struct Running {
 }
 
 async fn radarr() -> Running {
-    let url = replay::serve().await;
+    let url = bowerbird_radarr_metadata::testing::serve().await;
     let dir = tempfile::tempdir().unwrap();
     let caches = Caches::new(dir.path().join("cache"));
     let http = HttpClient::new().unwrap();

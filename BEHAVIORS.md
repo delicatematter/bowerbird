@@ -7,12 +7,12 @@ A pull request that changes a behavior edits its statement here. Under each stat
 ## 1. What you ask for
 
 - **1.1** You ask for a film or a show and pick a profile for how good it should be. Before you ask, you see where it would go. You can pick another place that could hold it.
-  - Tests: `a_person_is_offered_the_choice_its_matches_then_the_rest`; `ui/scripts/media-path-pick.test.ts`
-  - Waits on #456: asking from the web UI and through an agent, end to end
+  - Tests: `a_person_is_offered_the_choice_its_matches_then_the_rest`; `a_person_asks_from_the_web_ui_for_a_film_in_another_place`; `an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear`; `ui/scripts/media-path-pick.test.ts`
+  - Code: `title_lookup`; `AddDialog` (`ui/src/search.tsx`)
+  - Mutated: `want_add` dropping `media_path_id`
 - **1.2** Bowerbird first confirms which film or show you mean, and searches nothing until it has. By default it asks Radarr's metadata service for films and Sonarr's Skyhook for shows, which need no key. It can ask TMDB instead. When several share the exact name and year, it takes the one the metadata service lists first. One with exactly the name and year wins over one that only shares an alternative title, or a name with a year or country added. When the name is unclear in any other way, it waits for you or an agent to pick.
-  - Tests: `a_film_with_no_year_waits_for_a_pick_and_takes_one`; `an_exact_tie_takes_the_sources_first`; `an_exact_name_and_year_wins_over_an_alias_or_a_suffix`
-  - Waits on #456: the rest
-  - Mutated: no search before the match holds by shape: an unmatched Want has no Parts
+  - Tests: `an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear`; `a_film_with_no_year_waits_for_a_pick_and_takes_one`; `an_exact_tie_takes_the_sources_first`; `an_exact_name_and_year_wins_over_an_alias_or_a_suffix`; `a_fresh_instance_looks_films_and_shows_up`; `the_source_choice_and_tmdb_apply_at_the_next_call`
+  - Mutated: no search before the match holds by shape: an unmatched Want has no Parts; `want_match` not marking a pick
 - **1.3** For a show, you choose which seasons or episodes you want. Separately, you choose if episodes announced later come too. By default you get everything except the specials, now and later. On the show's page, each season switches on or off. Switching a season on adds it to the request. Switching it off takes out that season and nothing else. Switching off the newest season also stops later episodes.
   - Tests: `all_takes_known_parts_and_future_decides_later_ones`; `specials_join_a_whole_show_only_when_asked_or_chosen`; `a_chosen_season_fetches_its_episode_announced_later`; `a_season_clicked_on_a_done_shows_page_reopens_it_and_off_closes_it`; `ui/scripts/scope-adding.test.ts`
   - Code: `seasonClick` (`ui/src/scope-adding.ts`)
@@ -36,17 +36,16 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `want::fulfill`; Held in `want::titles` (#340)
   - Mutated: audited with 1.6
 - **1.9** One search field on every page finds a film or show by name as you type. It looks first among what Bowerbird already knows, then on the metadata source. One you have or asked for opens its page. Asking for a new one starts on the profile you last asked with, or 4k-preferred if you never asked. Changing the profile of something you already have does not change that starting profile. A film or show shows its year once, on every page, even when the metadata source's name already ends in it.
-  - Tests: `each_user_starts_on_4k_then_their_own_last_pick`; `a_name_and_year_shows_the_year_once`; `ui/scripts/words.test.ts`
-  - Waits on #456: the search field
-  - Code: `SearchBar` (`ui/src/search.tsx`), `title_search` `local`; `withoutYear`, `nameAndYear` (`ui/src/words.ts`)
+  - Tests: `each_user_starts_on_4k_then_their_own_last_pick`; `a_person_asks_from_the_web_ui_for_a_film_in_another_place`; `a_name_and_year_shows_the_year_once`; `ui/scripts/search-results.test.ts`; `ui/scripts/page-frame.test.ts`; `ui/scripts/words.test.ts`
+  - Code: `SearchBar` (`ui/src/search.tsx`), `merge`, `knownPath` (`ui/src/search-results.ts`), `title_search` `local`; `withoutYear`, `nameAndYear` (`ui/src/words.ts`)
 - **1.10** The library shows only films and shows with a file on disk. One you asked for with nothing arrived yet shows only among your requests. It joins the library when its first file arrives, and leaves when its last file is gone.
   - Tests: `titles_filter_page_and_count`
   - Code: `want::IN_LIBRARY` in `want::titles` (#340)
   - Mutated: partly: CI does not run the UI
 - **1.11** You can narrow the library by name, library place, tag and the quality held. You can sort it by name, year, when it arrived or size. A reload keeps that view.
-  - Tests: `a_title_is_under_the_media_path_it_belongs_to` (`crates/bowerbird-engine/tests/library_tabs.rs`)
-  - Waits on #456: the rest
-  - Code: `title_list` (`crates/bowerbird-engine/src/operations.rs`); `Library` (`ui/src/pages/Library.tsx`)
+  - Tests: `the_library_narrows_by_name_place_tag_and_quality_and_sorts_four_ways`; `a_title_is_under_the_media_path_it_belongs_to` (`crates/bowerbird-engine/tests/library_tabs.rs`); `ui/scripts/library-filter.test.ts`
+  - Code: `title_list` (`crates/bowerbird-engine/src/operations.rs`); `filterOf`, `addressOf` (`ui/src/library-filter.ts`)
+  - Mutated: `title_list` dropping `tags`; the address dropping `tag`
 - **1.12** Each request shows one word for where it stands, like needs help, downloading, choosing or missing. The word is the same on every page. The list of requests shows the most urgent first, or what comes out soonest. It leaves out done and cancelled requests unless you ask for them.
   - Tests: `no_tracker_and_no_place_apply_only_with_something_to_search`; `every_operation_serving_a_want_gives_it_the_same_word`; `want_list_hides_done_and_cancelled_unless_named`; `with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_to_search`; `a_want_whose_download_has_no_byte_reads_not_started`; `ui/scripts/words.test.ts`; `ui/scripts/wants-filter.test.ts`
   - Code: `WantState::of`, `WantState::rank` (`bowerbird-core/src/want.rs`); `want_list`'s `states`; `WANT_STATE_LABEL`, `wantLine` (`ui/src/words.ts`)

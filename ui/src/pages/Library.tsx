@@ -19,7 +19,8 @@ import {
 import { liveDownload, onChange, rereadsLibrary, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link, redirect, useLocation } from "../router";
-import type { MediaPathTitles, Resolution, TitleListOutput, TitleSort, TitleSummary } from "../types";
+import type { MediaPathTitles, TitleListOutput, TitleSort, TitleSummary } from "../types";
+import { QUALITIES, SORTS, addressOf, askOf, filterOf, type LibraryFilter } from "../library-filter";
 import { UnmatchedTab, useUnmatched } from "../unmatched";
 import { ONBOARDING_PATH } from "../onboarding";
 import { loadOnboarding, onboardingChanged } from "./Onboarding";
@@ -46,53 +47,6 @@ const TABS = "title_list:media_paths";
 /** The tabs' counts as `title_list` last served them. */
 type Tabs = { all: number; mediaPaths: MediaPathTitles[] };
 
-/** The address's `quality`, and what it asks `title_list` for. */
-const QUALITIES: {
-  label: string;
-  value: string;
-  ask: { min_resolution?: Resolution; below_resolution?: Resolution; resolution_unknown?: boolean };
-}[] = [
-  { label: "Any quality", value: "", ask: {} },
-  { label: "720p or better", value: "720p", ask: { min_resolution: "720p" } },
-  { label: "1080p or better", value: "1080p", ask: { min_resolution: "1080p" } },
-  { label: "2160p", value: "2160p", ask: { min_resolution: "2160p" } },
-  { label: "Below 1080p", value: "below-1080p", ask: { below_resolution: "1080p" } },
-  { label: "Below 2160p", value: "below-2160p", ask: { below_resolution: "2160p" } },
-  { label: "Quality unknown", value: "unknown", ask: { resolution_unknown: true } },
-];
-
-const SORTS: { label: string; value: TitleSort }[] = [
-  { label: "By name", value: "name" },
-  { label: "By year", value: "year" },
-  { label: "Recently added", value: "added" },
-  { label: "Largest", value: "size" },
-];
-
-/** The Library's filters and sort, as its address holds them (`/?media_path=movies&sort=added`). */
-type Filters = { name: string; mediaPath: string; tags: string[]; quality: string; sort: TitleSort };
-
-function filtersOf(query: URLSearchParams): Filters {
-  const quality = query.get("quality") ?? "";
-  return {
-    name: query.get("name") ?? "",
-    mediaPath: query.get("media_path") ?? "",
-    tags: query.getAll("tag"),
-    quality: QUALITIES.some((q) => q.value === quality) ? quality : "",
-    sort: SORTS.find((s) => s.value === query.get("sort"))?.value ?? "name",
-  };
-}
-
-function addressOf(filters: Filters): string {
-  const query = new URLSearchParams();
-  if (filters.name) query.set("name", filters.name);
-  if (filters.mediaPath) query.set("media_path", filters.mediaPath);
-  for (const tag of filters.tags) query.append("tag", tag);
-  if (filters.quality) query.set("quality", filters.quality);
-  if (filters.sort !== "name") query.set("sort", filters.sort);
-  const search = query.toString();
-  return search ? `/?${search}` : "/";
-}
-
 /** `all`: the whole Library's count, read beside a filtered list. */
 type Window = { titles: TitleSummary[]; total: number; all?: number };
 
@@ -103,10 +57,10 @@ type Window = { titles: TitleSummary[]; total: number; all?: number };
 // Not useLoad: 'Show more' grows the list past one read, which useLoad's cache cannot hold.
 export function Library() {
   const { query } = useLocation();
-  const filters = filtersOf(query);
+  const filters = filterOf(query);
   const address = addressOf(filters);
   const filtered = Boolean(filters.name || filters.mediaPath || filters.tags.length || filters.quality);
-  const setFilters = (next: Partial<Filters>) => redirect(addressOf({ ...filters, ...next }));
+  const setFilters = (next: Partial<LibraryFilter>) => redirect(addressOf({ ...filters, ...next }));
   const { typed, setTyped, clear: clearName } = useNameFilter(filters.name, (name) => setFilters({ name }));
 
   const key = `title_list:${address}`;
@@ -120,12 +74,7 @@ export function Library() {
 
   const page = (offset: number, limit: number) =>
     call<TitleListOutput>("title_list", {
-      held: true,
-      media_path_id: filters.mediaPath || undefined,
-      name: filters.name || undefined,
-      tags: filters.tags,
-      ...QUALITIES.find((q) => q.value === filters.quality)?.ask,
-      sort: filters.sort,
+      ...askOf(filters),
       offset,
       limit,
     });
@@ -205,7 +154,7 @@ export function Library() {
   const noMediaPath = onboarding.status === "ready" && onboarding.value.media_paths === 0 && total === 0 && !filtered;
   const clear = () => {
     clearName();
-    redirect(addressOf({ ...filtersOf(new URLSearchParams()), sort: filters.sort }));
+    redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort }));
   };
 
   const unmatched = useUnmatched();

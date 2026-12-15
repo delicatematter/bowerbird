@@ -7,8 +7,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::id::{LibraryId, MediaPathId, ProfileId};
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Library, Scope, Tag, TagOrigin};
+use bowerbird_core::{
+    CallContext, Caller, ExternalIds, FileNumbering, Kind, Library, LibraryPath, PartNumber,
+    Quality, Resolution, Revision, Scope, Tag, TagOrigin,
+};
 use bowerbird_library::LibraryConfig;
+use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_wants::{tag, want};
 use common::World;
 use serde_json::{Value, json};
@@ -179,4 +183,166 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
         ),
         "every Media path counted, whichever is asked for"
     );
+}
+
+/// A held Title with one file of `bytes` at `resolution`.
+struct Held {
+    name: &'static str,
+    kind: Kind,
+    year: u16,
+    tags: &'static [&'static str],
+    media_path: &'static str,
+    bytes: u64,
+    resolution: Option<Resolution>,
+}
+
+/// Statement 1.11: the Library narrows by name, Media path, Tag and the quality held, as the
+/// page asks `title_list`, and sorts by name, year, arrival and size. A Title with no file is
+/// not in it.
+#[tokio::test]
+async fn the_library_narrows_by_name_place_tag_and_quality_and_sorts_four_ways() {
+    let mut world = World::new();
+    let library: Library = serde_json::from_value(json!({"media_paths": [
+        {"id": "films", "path": "/films", "placement": [{"kind": "film"}]},
+        {"id": "shows", "path": "/shows", "placement": [{"kind": "show"}]},
+    ]}))
+    .unwrap();
+    let library = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
+    world.library_config = LibraryConfig::new(watch::channel(library).1);
+    // In the order their files arrive.
+    let held = [
+        Held {
+            name: "Bravo",
+            kind: Kind::Film,
+            year: 1985,
+            tags: &[],
+            media_path: "films",
+            bytes: 50,
+            resolution: Some(Resolution::P1080),
+        },
+        Held {
+            name: "Delta",
+            kind: Kind::Show,
+            year: 2017,
+            tags: &[],
+            media_path: "shows",
+            bytes: 20,
+            resolution: None,
+        },
+        Held {
+            name: "Alpha",
+            kind: Kind::Film,
+            year: 1979,
+            tags: &["horror"],
+            media_path: "films",
+            bytes: 30,
+            resolution: Some(Resolution::P2160),
+        },
+        Held {
+            name: "Charlie",
+            kind: Kind::Film,
+            year: 1997,
+            tags: &["horror"],
+            media_path: "films",
+            bytes: 10,
+            resolution: Some(Resolution::P720),
+        },
+    ];
+    let bus = world.bus.clone();
+    world
+        .store
+        .call(move |c| {
+            for held in held {
+                let ids = ExternalIds::default();
+                let (title, _) =
+                    want::title_for(c, held.kind, held.name, Some(held.year), &ids)?.unwrap();
+                let change = want::TitleChange {
+                    profile_id: Some(ProfileId::new("hd")),
+                    ..want::TitleChange::default()
+                };
+                want::set_title_in(c, &title, &change)?;
+                for name in held.tags {
+                    tag::set(c, &title, &Tag::new(name).unwrap(), TagOrigin::Added)?;
+                }
+                let part_id = match held.kind {
+                    Kind::Film => want::film_part(c, &title)?,
+                    Kind::Show => {
+                        let first = PartNumber {
+                            season: 1,
+                            number: 1,
+                        };
+                        want::show_part(c, &title, &FileNumbering::Numbered(first))?
+                    }
+                };
+                let file = NewMediaFile {
+                    part_id,
+                    media_path_id: MediaPathId::new(held.media_path),
+                    path: LibraryPath::new(format!("{0}/{0}.mkv", held.name)),
+                    bytes: held.bytes,
+                    quality: Quality {
+                        resolution: held.resolution,
+                        ..Quality::default()
+                    },
+                    revision: Revision::default(),
+                    unchecked: None,
+                    judged_bytes: None,
+                    header: Default::default(),
+                };
+                media_file::record(c, &file)?;
+            }
+            let wanted = want::NewWant {
+                kind: Kind::Film,
+                name: "Echo".to_owned(),
+                year: Some(2001),
+                ids: ExternalIds::default(),
+                scope: Scope::default(),
+                profile_id: ProfileId::new("hd"),
+            };
+            want::add(c, &bus, wanted, "local")?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let names = async |input: Value| -> Vec<String> {
+        let listed = call(&world, input).await;
+        (listed["items"].as_array().unwrap().iter())
+            .map(|item| item["title"]["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let every = ["Alpha", "Bravo", "Charlie", "Delta"];
+    assert_eq!(names(json!({})).await, every, "Echo has no file");
+    assert_eq!(names(json!({"name": "RAV"})).await, ["Bravo"]);
+    assert_eq!(names(json!({"media_path_id": "shows"})).await, ["Delta"]);
+    assert_eq!(
+        names(json!({"tags": ["horror"]})).await,
+        ["Alpha", "Charlie"]
+    );
+    let quality = [
+        (json!({"min_resolution": "1080p"}), vec!["Alpha", "Bravo"]),
+        (json!({"min_resolution": "2160p"}), vec!["Alpha"]),
+        (
+            json!({"below_resolution": "1080p"}),
+            vec!["Charlie", "Delta"],
+        ),
+        (json!({"resolution_unknown": true}), vec!["Delta"]),
+    ];
+    for (input, held) in quality {
+        assert_eq!(names(input.clone()).await, held, "{input}");
+    }
+    assert_eq!(
+        names(json!({"tags": ["horror"], "min_resolution": "1080p"})).await,
+        ["Alpha"],
+        "filters narrow together"
+    );
+    let sorts = [
+        ("name", every),
+        ("year", ["Delta", "Charlie", "Bravo", "Alpha"]),
+        // MediaFileId::generate is monotonic within a process, so arrival order is fixed.
+        ("added", ["Charlie", "Alpha", "Delta", "Bravo"]),
+        ("size", ["Bravo", "Alpha", "Delta", "Charlie"]),
+    ];
+    for (sort, sorted) in sorts {
+        assert_eq!(names(json!({"sort": sort})).await, sorted, "{sort}");
+    }
 }
