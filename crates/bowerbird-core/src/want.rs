@@ -581,6 +581,17 @@ pub struct WantFacts {
     pub stalled: bool,
     /// A Download is [`StuckKind::NotStarted`](crate::plugin::StuckKind::NotStarted).
     pub not_started: bool,
+    /// What its held files' running upgrades show.
+    pub upgrades: Upgrades,
+}
+
+/// A running upgrade of a held file. Its Part stays available, so the Want stays done, and
+/// the headline still shows the working word (#1057).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Upgrades {
+    pub queued: bool,
+    pub downloading: bool,
+    pub processing: bool,
 }
 
 text_enum! {
@@ -634,7 +645,10 @@ impl WantState {
             (!f.matched, Self::NotMatched),
             (p.needs_help > 0, Self::NeedsHelp),
             (
-                f.client_down && p.downloading + p.queued > 0,
+                f.client_down
+                    && (p.downloading + p.queued > 0
+                        || f.upgrades.queued
+                        || f.upgrades.downloading),
                 Self::ClientDown,
             ),
             (to_search && f.no_tracker, Self::NoTracker),
@@ -642,10 +656,13 @@ impl WantState {
             (to_search && f.no_place, Self::NoPlace),
             (f.stalled, Self::Stalled),
             (f.not_started, Self::NotStarted),
-            (p.downloading > 0, Self::Downloading),
+            (
+                p.downloading > 0 || f.upgrades.downloading,
+                Self::Downloading,
+            ),
             (p.shadowed > 0, Self::Shadowed),
-            (p.queued > 0, Self::Queued),
-            (p.processing > 0, Self::Processing),
+            (p.queued > 0 || f.upgrades.queued, Self::Queued),
+            (p.processing > 0 || f.upgrades.processing, Self::Processing),
             (p.choosing > 0, Self::Choosing),
             (p.searching > 0, Self::Searching),
             (p.missing > 0, Self::Missing),
@@ -656,6 +673,15 @@ impl WantState {
             .into_iter()
             .find_map(|(holds, state)| holds.then_some(state))
             .unwrap_or(Self::Available)
+    }
+
+    /// Whether the Want is done: Done once a running upgrade's working word is set aside.
+    pub fn done(facts: &WantFacts, progress: &WantProgress) -> bool {
+        let without = WantFacts {
+            upgrades: Upgrades::default(),
+            ..*facts
+        };
+        Self::of(&without, progress) == Self::Available
     }
 
     /// Its place in the order [`WantState::of`] reads them in, Cancelled last: `want_list`
@@ -813,6 +839,57 @@ mod tests {
             step(&mut facts, &mut progress);
             assert_eq!(WantState::of(&facts, &progress), want, "row {}", 20 - row);
         }
+    }
+
+    #[test]
+    fn a_done_wants_upgrade_shows_its_working_word_and_it_stays_done() {
+        let done = WantFacts {
+            matched: true,
+            closed: true,
+            ..WantFacts::default()
+        };
+        let held = of(&[Available]);
+        for (upgrades, word) in [
+            (
+                Upgrades {
+                    queued: true,
+                    ..Upgrades::default()
+                },
+                WantState::Queued,
+            ),
+            (
+                Upgrades {
+                    downloading: true,
+                    ..Upgrades::default()
+                },
+                WantState::Downloading,
+            ),
+            (
+                Upgrades {
+                    processing: true,
+                    ..Upgrades::default()
+                },
+                WantState::Processing,
+            ),
+        ] {
+            let facts = WantFacts { upgrades, ..done };
+            assert_eq!(WantState::of(&facts, &held), word);
+            assert!(WantState::done(&facts, &held), "{word}");
+            let down = WantFacts {
+                client_down: true,
+                ..facts
+            };
+            let read = WantState::of(&down, &held);
+            assert_eq!(
+                read == WantState::ClientDown,
+                !upgrades.processing,
+                "{word}"
+            );
+        }
+        assert!(
+            !WantState::done(&WantFacts::default(), &held),
+            "not matched"
+        );
     }
 
     #[test]

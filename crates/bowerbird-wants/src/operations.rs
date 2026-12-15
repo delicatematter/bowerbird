@@ -389,10 +389,11 @@ impl WantAdd {
             want_id.clone(),
             by.clone(),
         );
-        let (mut want, change) = self
+        // Done is read past a running upgrade's working word, as `fulfill` reads it.
+        let (mut want, change, was_done) = self
             .store
             .call(move |connection| {
-                want::ask_again(
+                let (want, change) = want::ask_again(
                     connection,
                     &bus,
                     &id,
@@ -400,11 +401,12 @@ impl WantAdd {
                     &unplaceable_of,
                     &adopt_kept_of,
                     &asker,
-                )
+                )?;
+                let done = want::reads_done(connection, &want)?;
+                Ok((want, change, done))
             })
             .await?;
         let mut said: Vec<String> = change.into_iter().collect();
-        let was_done = want.state == WantState::Available;
         let asked = match input.scope {
             None if want.scope.is_empty() => Some(Scope::default()),
             asked => asked,
@@ -428,8 +430,13 @@ impl WantAdd {
         };
         // Asking is the sign it is wanted now: a reopened Want's held files its Profile wants
         // better are searched at once (#1365), as a new Profile's are.
-        let reopened =
-            was_done && !matches!(want.state, WantState::Available | WantState::Cancelled);
+        let reopened = was_done && want.state != WantState::Cancelled && {
+            let read = want.clone();
+            !self
+                .store
+                .call(move |connection| want::reads_done(connection, &read))
+                .await?
+        };
         // A Scope with nothing missing fulfills the Want: its Title takes the Profile all the same.
         if new_profile.is_some() || reopened {
             let (set, change) = (self.ask_again_of)(want.id.clone(), new_profile, by).await?;

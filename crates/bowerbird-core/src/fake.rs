@@ -235,6 +235,8 @@ struct FakeDownloads {
     adds_unlisted: bool,
     list_error: Option<OperationError>,
     files_error: Option<OperationError>,
+    /// Every call fails with it: the client does not answer. It keeps its Downloads.
+    down: Option<OperationError>,
     /// How often `downloads` and `list` were called.
     downloads_calls: usize,
     list_calls: usize,
@@ -280,6 +282,11 @@ impl FakeDownloadClient {
     /// Every `files` from now on fails with `error`, or works again with `None`.
     pub fn fail_files(&self, error: Option<OperationError>) {
         lock(&self.downloads).files_error = error;
+    }
+
+    /// The client stops answering every call with `error`, or answers again with `None`.
+    pub fn set_down(&self, error: Option<OperationError>) {
+        lock(&self.downloads).down = error;
     }
 
     /// Keeps its files.
@@ -383,6 +390,9 @@ impl DownloadClient for FakeDownloadClient {
         _: FetchedLink,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         let mut downloads = lock(&self.downloads);
+        if let Some(down) = &downloads.down {
+            return future::ready(Err(down.clone())).boxed();
+        }
         downloads.added.push(release.clone());
         let error = downloads
             .add_error
@@ -422,6 +432,9 @@ impl DownloadClient for FakeDownloadClient {
     ) -> BoxFuture<'a, Result<Vec<ClientDownload>, OperationError>> {
         let mut downloads = lock(&self.downloads);
         downloads.downloads_calls += 1;
+        if let Some(down) = &downloads.down {
+            return future::ready(Err(down.clone())).boxed();
+        }
         let found = ids.iter().filter_map(|id| downloads.listed(id)).collect();
         future::ready(Ok(found)).boxed()
     }
@@ -431,7 +444,7 @@ impl DownloadClient for FakeDownloadClient {
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<Vec<DownloadFile>, OperationError>> {
         let downloads = lock(&self.downloads);
-        if let Some(error) = &downloads.files_error {
+        if let Some(error) = downloads.down.as_ref().or(downloads.files_error.as_ref()) {
             return future::ready(Err(error.clone())).boxed();
         }
         let files = (downloads.statuses.get(id)).map(|download| download.files.clone());
@@ -444,6 +457,9 @@ impl DownloadClient for FakeDownloadClient {
         files: RemoveFiles,
     ) -> BoxFuture<'a, Result<(), OperationError>> {
         let mut downloads = lock(&self.downloads);
+        if let Some(down) = &downloads.down {
+            return future::ready(Err(down.clone())).boxed();
+        }
         let result = match downloads.statuses.remove(id) {
             Some(_) => {
                 downloads.removed.push(id.clone());
@@ -460,7 +476,7 @@ impl DownloadClient for FakeDownloadClient {
     fn list(&self) -> BoxFuture<'_, Result<Vec<ClientDownload>, OperationError>> {
         let mut downloads = lock(&self.downloads);
         downloads.list_calls += 1;
-        if let Some(error) = &downloads.list_error {
+        if let Some(error) = downloads.down.as_ref().or(downloads.list_error.as_ref()) {
             return future::ready(Err(error.clone())).boxed();
         }
         let listed = (1..=downloads.added.len())

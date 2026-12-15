@@ -1674,7 +1674,7 @@ export type PartNumber = {
 
 export type PartState = "unreleased" | "missing" | "searching" | "downloading" | "processing" | "available" | "needs_help" | "skipped";
 
-/** An `available` Part a running Job holds: an upgrade, which no Want shows. */
+/** An `available` Part a running Job holds: an upgrade. */
 export type PartUpgrade = {
   job_id: JobId;
   part_id: PartId;
@@ -3874,7 +3874,7 @@ export type TitleGetOutput = {
    * held yet is only a Want.
    */
   held: boolean;
-  /** Its running Jobs, last changed first: an upgrade's too, which no Want shows. */
+  /** Its running Jobs, last changed first, an upgrade's among them. */
   jobs: Job[];
   /** Live media files of the Parts served, by Part. */
   media_files: TitleFile[];

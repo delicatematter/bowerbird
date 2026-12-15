@@ -106,8 +106,14 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Because:** the wants crate cannot see Trackers, Media paths, Probes or measured files, and threading them through every Want read would reach the engine and the Event log for words only pages need. None of them changes a Part, so a logged word would go stale when Config or a Probe changes. Judging the files costs the Library page: at 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) a held page of 60 takes 83 ms, 75 ms when the files are not judged, with each Profile compiled once a call (`want::JudgedOf` takes every Title at once).
 **Revisit if:** an Event consumer needs the word (a reader of the log saying why nothing happens).
 
+### A running upgrade shows in the word, not in the counts
+**Chose:** a held file's running upgrade reaches `WantState::of` as `WantFacts::upgrades`, read from its Job's Stage. Its Part stays counted as held, so `fulfill` and `want_list`'s filter keep the Want done (#1432).
+**Over:** counting the Part as downloading in `WantProgress`.
+**Because:** the project's ruling on #1057 shows the working word while a done Want's upgrade runs, then Done again. Counting the Part would reopen the Want and log `want_changed` reopened and `want_fulfilled` for every upgrade. `WantProgress` is also stored in Events and served.
+**Revisit if:** a page needs the number of files being upgraded.
+
 ### `want_list` works out every listed Want's state before paging
-**Chose:** read every Want the filter can match, work out each state in Rust, then filter, sort and page. Done and Cancelled ones are read only when `states` names them (`done_at` and the Scope say so in SQL).
+**Chose:** read every Want the filter can match, work out each state in Rust, then filter, sort and page. Done and Cancelled ones are read only when `states` names them (`done_at` and the Scope say so in SQL), or when a running upgrade gives a done one a working word.
 **Over:** a coarse state rank in SQL with `LIMIT`, as before #1064.
 **Because:** the state needs facts SQL cannot see (Trackers, Probes, file quality), and a page sorted or filtered on a guess shows the wrong Wants. Done Wants, most of a library, are skipped by default.
 **Revisit if:** a library with thousands of open Wants makes the Wants page slow.

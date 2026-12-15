@@ -4,12 +4,12 @@
 use std::collections::HashMap;
 
 use bowerbird_core::id::TitleId;
-use bowerbird_core::{Event, Part, Scope, WantState, date};
+use bowerbird_core::{Event, Part, Scope, date};
 use rusqlite::Connection;
 
 use crate::want::{
     Moves, WantRecord, apply_scope, fulfill, get, has_file, held_by, held_scope, let_go, parts,
-    read_title, read_want, write_want,
+    read_title, read_want, reads_done, write_want,
 };
 use bowerbird_store::StoreError;
 use bowerbird_store::event_log;
@@ -93,7 +93,7 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
         } else {
             apply_scope(connection, &title_id, &scope, &date::today(), Moves::Both)?;
         }
-        if get(connection, &want.id)?.state == WantState::Available {
+        if reads_done(connection, &get(connection, &want.id)?)? {
             // No `want_fulfilled`: nothing just came in.
             want.done_at = Some(date::timestamp(date::now_seconds()));
             write_want(connection, &want)?;

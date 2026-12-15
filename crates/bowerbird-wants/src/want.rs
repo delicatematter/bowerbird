@@ -18,8 +18,8 @@ use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, Choosing, CollectedRelease, Event, EventBus, ExternalIds,
     FileNumbering, Judged, Kind, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
     PartChange, PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin,
-    Title, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind, counts_toward_done,
-    date,
+    Title, Upgrades, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind,
+    counts_toward_done, date,
 };
 use bowerbird_rules::{Fit, IndexerPriorities, Profiles, Rank};
 use rusqlite::types::Type;
@@ -1547,7 +1547,7 @@ pub fn give_adopted_profile(
         let mut record = WantRecord::new(id, &scope, Some(now.clone()));
         write_want(transaction, &record)?;
         let mut want = get(transaction, &record.id)?;
-        if want.state == WantState::Available {
+        if reads_done(transaction, &want)? {
             record.done_at = Some(now.clone());
             write_want(transaction, &record)?;
             want = get(transaction, &record.id)?;
@@ -2228,7 +2228,7 @@ pub fn fulfill(
         return Ok(logged);
     };
     let want = get(connection, &id)?;
-    let done = want.state == WantState::Available;
+    let done = reads_done(connection, &want)?;
     let mut record = read_want(connection, &id)?;
     if done == record.done_at.is_some() {
         return Ok(logged);
@@ -2516,11 +2516,15 @@ pub fn list(
     let named = "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')";
     // A state is worked out for every Want listed, so the many done ones are read only
     // when asked for. `fulfill` keeps `done_at` in step with the state, so a Want with it set
-    // reads Done or Cancelled.
+    // reads Done or Cancelled, or the working word of a running upgrade.
     let condition = if shown(states, WantState::Available) || shown(states, WantState::Cancelled) {
         named.to_owned()
     } else {
-        format!("{named} AND {}", open_want!())
+        format!(
+            "{named} AND ({} OR EXISTS (SELECT 1 FROM part {UPGRADE} {WORKING_UPGRADE}
+                 AND part.title_id = want.title_id))",
+            open_want!()
+        )
     };
     let wants = wants_where(connection, &condition, [name.map(like_pattern)])?;
     let mut wants: Vec<WantDetail> = wants.into_iter().map(WantDetail::from).collect();
@@ -3172,7 +3176,7 @@ fn summaries(
     Ok(summaries)
 }
 
-/// An `available` Part a running Job holds: an upgrade, which no Want shows.
+/// An `available` Part a running Job holds: an upgrade.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct PartUpgrade {
     #[serde(skip)]
@@ -3181,21 +3185,18 @@ pub struct PartUpgrade {
     pub job_id: JobId,
 }
 
-/// Every upgrade of the Titles: the one rule behind `upgrading` and `title_get`'s `upgrades`.
+/// Every [`UPGRADE`] of the Titles: the one rule behind `upgrading` and `title_get`'s
+/// `upgrades`. A done Want's working word counts only a [`WORKING_UPGRADE`].
 pub fn upgrades(
     connection: &Connection,
     title_ids: &[TitleId],
 ) -> Result<Vec<PartUpgrade>, StoreError> {
     let ids = serde_json::to_string(&title_ids.iter().map(TitleId::as_str).collect::<Vec<_>>())?;
-    let mut statement = connection.prepare(
-        "SELECT part.title_id, part.id, job.id FROM part
-         JOIN job_part ON job_part.part_id = part.id
-         JOIN job ON job.id = job_part.job_id
-         WHERE part.title_id IN (SELECT value FROM json_each(?1))
-             AND json_extract(part.body, '$.state') = 'available'
-             AND json_extract(job.body, '$.state') = 'running'
-         ORDER BY part.id",
-    )?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT part.title_id, part.id, job.id FROM part {UPGRADE}
+             AND part.title_id IN (SELECT value FROM json_each(?1))
+         ORDER BY part.id"
+    ))?;
     let rows = statement.query_map([ids], |row| {
         Ok(PartUpgrade {
             title_id: row.get(0)?,
@@ -4377,6 +4378,19 @@ impl WantRecord {
     }
 }
 
+/// Whether the Want reads Done once a running upgrade's working word is set aside.
+pub(crate) fn reads_done(connection: &Connection, want: &Want) -> Result<bool, StoreError> {
+    let client_down = client_down(connection)?;
+    let facts = stored_facts(
+        connection,
+        &want.title,
+        &want.scope,
+        want.matched,
+        client_down,
+    )?;
+    Ok(WantState::done(&facts, &want.progress))
+}
+
 /// Whether the download client is down.
 fn client_down(connection: &Connection) -> Result<bool, StoreError> {
     Ok(!warning::open_about(
@@ -4413,9 +4427,45 @@ fn stored_facts(
         not_started: stuck
             .iter()
             .any(|kind| kind == StuckKind::NotStarted.as_str()),
+        upgrades: running_upgrades(connection, &title.id)?,
         ..WantFacts::default()
     })
 }
+
+/// The Title's held files whose upgrade a running Job has taken: queued until the client
+/// starts it, then downloading, then processing.
+fn running_upgrades(connection: &Connection, title_id: &TitleId) -> Result<Upgrades, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT json_extract(job.body, '$.stage'),
+             json_extract(job.body, '$.client_download_id') IS NULL
+                 OR coalesce(json_extract(part.body, '$.download.state') = 'queued', 0)
+         FROM part {UPGRADE} {WORKING_UPGRADE} AND part.title_id = ?1"
+    ))?;
+    let rows = statement.query_map([title_id], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+    })?;
+    let mut upgrades = Upgrades::default();
+    for row in rows {
+        match row? {
+            (stage, true) if stage == "fetch" => upgrades.queued = true,
+            (stage, false) if stage == "fetch" => upgrades.downloading = true,
+            _ => upgrades.processing = true,
+        }
+    }
+    Ok(upgrades)
+}
+
+/// An upgrade, joined from `part`: a running Job on an available Part.
+const UPGRADE: &str = "JOIN job_part ON job_part.part_id = part.id
+    JOIN job ON job.id = job_part.job_id
+    WHERE json_extract(part.body, '$.state') = 'available'
+        AND json_extract(job.body, '$.state') = 'running'";
+
+/// An [`UPGRADE`] that gives a done Want a working word: one past Decide, and not a Shadow pick,
+/// which fetches nothing. Search and Decide may yet find nothing, so the Want reads Done until then.
+const WORKING_UPGRADE: &str =
+    "AND json_extract(job.body, '$.stage') IN ('fetch', 'process', 'place')
+        AND json_extract(job.body, '$.shadowed_at') IS NULL";
 
 /// The one write of a Want.
 pub(crate) fn write_want(connection: &Connection, want: &WantRecord) -> Result<(), StoreError> {

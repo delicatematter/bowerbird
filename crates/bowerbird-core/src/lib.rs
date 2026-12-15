@@ -75,7 +75,7 @@ pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
 pub use torrent_hashes::TorrentHashes;
 pub use want::{
     Announced, Choosing, CollectedRelease, FileNumbering, Judged, NotSearched, PartActivity,
-    PartChange, PartNumber, RunningJob, Scope, Selection, Want, WantDetail, WantFacts,
+    PartChange, PartNumber, RunningJob, Scope, Selection, Upgrades, Want, WantDetail, WantFacts,
     WantProgress, WantState, counts_toward_done,
 };
 pub use warning::{Dismissal, Warning, WarningAnswer, WarningDetail, WarningKind};

@@ -997,7 +997,7 @@ pub struct TitleGetOutput {
     /// The read-only Media path its Want waits on, while the Want's `state` is `read_only`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_only_media_path: Option<MediaPathId>,
-    /// Its running Jobs, last changed first: an upgrade's too, which no Want shows.
+    /// Its running Jobs, last changed first, an upgrade's among them.
     pub jobs: Vec<Job>,
     /// Each served Part a running Job upgrades, with that Job: `upgrading`'s rule, per Part.
     pub upgrades: Vec<want::PartUpgrade>,
