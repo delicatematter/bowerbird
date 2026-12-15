@@ -700,6 +700,23 @@ pub fn titles_at(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// The Titles whose live rows hold the file at `path`, removed ones included.
+pub fn holding_titles_at(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<Vec<TitleId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT part.title_id FROM media_file JOIN part ON part.id = media_file.part_id
+         WHERE media_file.media_path_id = ?1 AND media_file.path = ?2
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL
+         ORDER BY part.title_id",
+    )?;
+    let rows = statement.query_map((media_path_id.as_str(), path.as_str()), |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// Moves the live rows of the file at `path` onto `part_ids`, one row per Part, and marks
 /// each of those Parts `available`. A row is reused where it can be, a missing one copied, a
 /// spare one deleted. Returns the Parts the file left; their states are the caller's.

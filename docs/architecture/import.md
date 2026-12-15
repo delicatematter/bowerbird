@@ -44,10 +44,10 @@
 **Revisit if:** a Media path is legitimately empty while Radarr or Sonarr name files in it. Until then such a Media path opens the Warning at each Shadow Import and a scan closes it; that churn is expected.
 
 ### A run only adds
-**Chose:** a Title's Profile or never-upgrade stays, and its Want only widens; a path the Library has any row for, gone ones too, is left, unless a Title of other ids holds it (see 'The source's ids win over a scan's guess'); a Tag is added only where the Title has no row for it, so one a person removed stays removed; a removed Title is skipped, and so is anything without a TMDB, TVDB or IMDb id. Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
+**Chose:** a Title's Profile or never-upgrade stays, and its Want only widens; a path the Library has any row for, gone ones too, is left, unless a Title of other ids holds it (see 'The source's ids win over a scan's guess'); a Tag is added only where the Title has no row for it, so one a person removed stays removed; a removed Title is skipped, found by its ids or, for a scan's Title with none, by the files it holds. A monitored Title set never to upgrade keeps its files and gets no Want and no Profile. Anything without a TMDB, TVDB or IMDb id is skipped. Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 **Over:** Takeover's re-run changing Wants and Profiles to match the source.
-**Because:** after the import Bowerbird is the source of truth; running it again only finishes a run that stopped, or picks up what the source gained.
-**Revisit if:** someone wants a second run to overwrite.
+**Because:** after the import Bowerbird is the source of truth; running it again only finishes a run that stopped, or picks up what the source gained. The never-upgrade an import gives a held item the source does not monitor stands like a person's, since nothing records who set it. So a run asks nothing for such an item once the source monitors it.
+**Revisit if:** someone wants a second run to overwrite, or Titles held unmonitored at the first run are often monitored later.
 
 ### The source's ids win over a scan's guess
 **Chose:** before naming a Title, an item looks for the Titles that hold its files. One whose ids do not contradict the item's (most often none: the scan could not match it) takes the item's ids, and its name and year while unmatched, and it is matched by those ids. A file held by a Title with other ids moves to the item's Title, with one `title_changed` per Title it left; Parts left with no file go `skipped`, as when a file goes from disk.

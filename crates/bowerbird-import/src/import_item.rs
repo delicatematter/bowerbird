@@ -80,6 +80,9 @@ bowerbird_core::text_enum! {
         /// Monitored with nothing to ask for: a show with no season, episode or new season,
         /// or a film the source has a file of but lists none.
         NothingWanted = "nothing_wanted",
+        /// Monitored, but set never to upgrade here: no Want. The Title still takes the
+        /// item's files and tags.
+        NeverUpgrade = "never_upgrade",
     }
 }
 
@@ -254,12 +257,23 @@ pub fn import_item(
     let monitors = scope.is_some();
     let mut brought = Brought::default();
     let found = want::find(connection, item.kind, &item.name, item.year, ids)?;
+    let same =
+        |holder: &Title| holder.kind.is_show() == item.kind.is_show() && !holder.ids.conflicts(ids);
     let joined = match &found {
         Some(title) if title.removed => return Ok(Brought::skipped(SkipReason::Removed)),
         Some(_) => None,
-        None => holders(connection, files)?.into_iter().find(|holder| {
-            holder.kind.is_show() == item.kind.is_show() && !holder.ids.conflicts(ids)
-        }),
+        None => {
+            let held: Vec<Title> = holders(connection, files)?
+                .into_iter()
+                .filter(same)
+                .collect();
+            match held.iter().find(|holder| !holder.removed) {
+                Some(holder) => Some(holder.clone()),
+                // A scan's Title a person removed has no ids to find it by.
+                None if !held.is_empty() => return Ok(Brought::skipped(SkipReason::Removed)),
+                None => None,
+            }
+        }
     };
     let title_id = if let Some(holder) = joined {
         want::take_import(
@@ -315,6 +329,13 @@ pub fn import_item(
         }
         return Ok(brought);
     };
+    // A person's never-upgrade stands, as a cancel does; the import's own stands too, since
+    // nothing records who set it.
+    if title.never_upgrade {
+        brought.counts.skipped_by = BTreeMap::from([(SkipReason::NeverUpgrade, 1)]);
+        brought.skipped = Some(SkipReason::NeverUpgrade);
+        return Ok(brought);
+    }
     match held {
         // A person's cancel stands.
         Some(held) if held.state == WantState::Cancelled => {}
@@ -350,11 +371,11 @@ pub fn import_item(
     Ok(brought)
 }
 
-/// The Titles holding the files, in the files' order.
+/// The Titles holding the files, removed ones included, in the files' order.
 fn holders(connection: &Connection, files: &[FoundFile]) -> Result<Vec<Title>, StoreError> {
     let mut ids: Vec<TitleId> = Vec::new();
     for file in files {
-        for id in media_file::titles_at(connection, &file.media_path_id, &file.path)? {
+        for id in media_file::holding_titles_at(connection, &file.media_path_id, &file.path)? {
             if !ids.contains(&id) {
                 ids.push(id);
             }
@@ -1070,6 +1091,163 @@ mod tests {
             want::cancel(connection, &bus, &held.id, "local")?;
             run(connection, &items);
             assert_eq!(state(connection, &title.id), WantState::Cancelled);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// The Title a scan made for Copper Street's two episodes.
+    fn scanned(connection: &Connection) -> Result<TitleId, StoreError> {
+        scan(
+            connection,
+            "Copper Street US",
+            &[(EPISODES[0], 1), (EPISODES[1], 2)],
+        );
+        let media_path_id = MediaPathId::new("media");
+        let path = LibraryPath::new(EPISODES[0]);
+        Ok(media_file::titles_at(connection, &media_path_id, &path)?.remove(0))
+    }
+
+    /// A person set a show a scan adopted never to be upgraded; Sonarr monitors it. The
+    /// import leaves the person's choice as it is.
+    #[tokio::test]
+    async fn an_import_keeps_a_persons_never_upgrade() {
+        with_store(|connection| {
+            let title_id = scanned(connection)?;
+            let change = want::TitleChange {
+                never_upgrade: Some(true),
+                ..want::TitleChange::default()
+            };
+            want::set_title_in(connection, &title_id, &change)?;
+            let items = [(copper_street(), copper_street_files())];
+            let first = run(connection, &items);
+            let title = want::title(connection, &title_id)?;
+            let held = want::of_title(connection, &title_id)?;
+            assert!(
+                title.never_upgrade && held.is_none(),
+                "never_upgrade {} profile {:?} want {:?} {first:?}",
+                title.never_upgrade,
+                title.profile_id,
+                held.map(|w| w.state)
+            );
+            assert_eq!(
+                (first.wants_added, first.files_known, &first.skipped_by),
+                (0, 2, &BTreeMap::from([(SkipReason::NeverUpgrade, 1)])),
+                "{first:?}"
+            );
+            assert_eq!(title.ids.tvdb_id, Some(COPPER_STREET), "still named");
+            let again = run(connection, &items);
+            assert_eq!(again.wants_added, 0, "{again:?}");
+            assert!(want::title(connection, &title_id)?.never_upgrade);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A held film the first import set never to upgrade, which the source then monitors:
+    /// the import cannot tell its own never-upgrade from a person's, so both stand.
+    #[tokio::test]
+    async fn an_import_keeps_its_own_never_upgrade_when_the_source_starts_to_monitor() {
+        with_store(|connection| {
+            let file = || vec![found("Gull Harbour (1999)/Gull Harbour (1999).mkv", &[])];
+            let item = film("Gull Harbour", 41, false, Some("x"));
+            run(connection, &[(item.clone(), file())]);
+            let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?;
+            let title = title.unwrap();
+            assert!(title.never_upgrade, "unmonitored and held");
+
+            let monitored = film("Gull Harbour", 41, true, Some("x"));
+            let again = run(connection, &[(monitored, file())]);
+            assert_eq!(
+                (again.wants_added, &again.skipped_by),
+                (0, &BTreeMap::from([(SkipReason::NeverUpgrade, 1)])),
+                "{again:?}"
+            );
+            assert!(want::of_title(connection, &title.id)?.is_none());
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A person gave a show a scan adopted another Profile: the import's Want takes it.
+    #[tokio::test]
+    async fn an_import_keeps_a_profile_a_person_gave_a_scanned_title() {
+        with_store(|connection| {
+            let title_id = scanned(connection)?;
+            let change = want::TitleChange {
+                profile_id: Some(ProfileId::new("any")),
+                ..want::TitleChange::default()
+            };
+            want::set_title_in(connection, &title_id, &change)?;
+            let first = run(connection, &[(copper_street(), copper_street_files())]);
+            assert_eq!(first.wants_added, 1, "{first:?}");
+            let title = want::title(connection, &title_id)?;
+            assert_eq!(title.profile_id, Some(ProfileId::new("any")));
+            assert!(want::of_title(connection, &title_id)?.is_some());
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A person cancelled the Want of a show a scan adopted: it stays cancelled.
+    #[tokio::test]
+    async fn an_import_keeps_a_cancel_on_a_scanned_title() {
+        with_store(|connection| {
+            let title_id = scanned(connection)?;
+            let new = want::NewWant {
+                kind: Kind::Show,
+                name: "Copper Street US".into(),
+                year: None,
+                ids: ExternalIds::default(),
+                scope: Scope::default(),
+                profile_id: ProfileId::new("any"),
+            };
+            let adopts = want::adopts_nothing();
+            let (want_id, _) =
+                want::add_in(connection, new, Some(title_id.clone()), &[], &adopts, None)?;
+            let bus = bowerbird_core::EventBus::default();
+            want::cancel(connection, &bus, &want_id, "local")?;
+            let first = run(connection, &[(copper_street(), copper_street_files())]);
+            assert_eq!(first.wants_added, 0, "{first:?}");
+            assert_eq!(state(connection, &title_id), WantState::Cancelled);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A person took a Tag off a show a scan adopted: the import does not put it back.
+    #[tokio::test]
+    async fn an_import_keeps_a_tag_removed_from_a_scanned_title() {
+        with_store(|connection| {
+            let title_id = scanned(connection)?;
+            let kids = Tag::new("kids").unwrap();
+            tag::set(connection, &title_id, &kids, TagOrigin::Removed)?;
+            let mut item = copper_street();
+            item.tags = vec!["kids".into(), "drama".into()];
+            let first = run(connection, &[(item, copper_street_files())]);
+            assert_eq!(first.tags_added, 1, "{first:?}");
+            let title = want::title(connection, &title_id)?;
+            let tags: Vec<&str> = title.tags.iter().map(Tag::as_str).collect();
+            assert!(
+                tags.contains(&"drama") && !tags.contains(&"kids"),
+                "{tags:?}"
+            );
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A person removed a show a scan adopted; Sonarr monitors it. The import brings no
+    /// second Title for its files and asks for nothing.
+    #[tokio::test]
+    async fn an_import_leaves_a_removed_scanned_title_removed() {
+        with_store(|connection| {
+            let title_id = scanned(connection)?;
+            want::remove_title(connection, &title_id, "local")?;
+            let first = run(connection, &[(copper_street(), copper_street_files())]);
+            assert_eq!((first.titles_added, first.wants_added), (0, 0), "{first:?}");
+            assert_eq!(titles(connection), 1);
+            assert!(want::title(connection, &title_id)?.removed);
             Ok(())
         })
         .await;

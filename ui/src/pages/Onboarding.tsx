@@ -238,6 +238,7 @@ const SKIP_LABEL: Record<SkipReason, string> = {
   files_elsewhere: "Skipped, files elsewhere",
   unmonitored: "Skipped, unmonitored",
   nothing_wanted: "Skipped, nothing wanted",
+  never_upgrade: "Skipped, never upgrade here",
 };
 
 function resultRows(counts: ImportCounts): [string, number][] {
