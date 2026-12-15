@@ -161,7 +161,6 @@ fn radarr_item(tmdb: u64, name: &str) -> SourceItem {
             ..ExternalIds::default()
         },
         monitored: true,
-        has_file: true,
         show: None,
         files: Vec::new(),
         tags: Vec::new(),

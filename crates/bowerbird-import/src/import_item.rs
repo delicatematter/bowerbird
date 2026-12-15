@@ -74,12 +74,11 @@ bowerbird_core::text_enum! {
         NoIds = "no_ids",
         /// Removed from the Library here.
         Removed = "removed",
-        /// Nothing to want, and its files lie under no Media path or are not on disk.
+        /// Nothing to want, and its files lie under no Media path or on one not mounted.
         FilesElsewhere = "files_elsewhere",
         /// Not monitored, and no file of it here.
         Unmonitored = "unmonitored",
-        /// Monitored with nothing to ask for: a show with no season, episode or new season,
-        /// or a film the source has a file of but lists none.
+        /// Monitored with nothing to ask for: a show with no season, episode or new season.
         NothingWanted = "nothing_wanted",
         /// Monitored, but set never to upgrade here: no Want. The Title still takes the
         /// item's files and tags.
@@ -231,7 +230,8 @@ pub fn want_scope(item: &SourceItem, left_out: &[SourceFile], held_inside: bool)
         return None;
     }
     let Some(show) = &item.show else {
-        return (!item.has_file || held_inside).then(Scope::default);
+        // A file not found under a mounted Media path is missing, not held.
+        return (left_out.is_empty() || held_inside).then(Scope::default);
     };
     let left_out = left_out
         .iter()
@@ -290,7 +290,7 @@ pub fn import_item(
         };
         brought.counts.titles_added = u32::from(created);
         title_id
-    } else if !item.files.is_empty() {
+    } else if !left_out.is_empty() {
         return Ok(Brought::skipped(SkipReason::FilesElsewhere));
     } else if !item.monitored {
         return Ok(Brought::skipped(SkipReason::Unmonitored));
@@ -574,7 +574,7 @@ mod tests {
         bowerbird_wants::testing::store(&dir).call(f).await.unwrap()
     }
 
-    fn film(name: &str, tmdb_id: u64, monitored: bool, file: Option<&str>) -> SourceItem {
+    fn film(name: &str, tmdb_id: u64, monitored: bool) -> SourceItem {
         SourceItem {
             kind: Kind::Film,
             name: name.into(),
@@ -584,7 +584,6 @@ mod tests {
                 ..ExternalIds::default()
             },
             monitored,
-            has_file: file.is_some(),
             show: None,
             files: Vec::new(),
             tags: vec!["4K Kids".into()],
@@ -630,7 +629,6 @@ mod tests {
                 ..ExternalIds::default()
             },
             monitored: true,
-            has_file: false,
             show: Some(ShowMonitoring {
                 seasons,
                 follow: true,
@@ -661,7 +659,7 @@ mod tests {
     #[tokio::test]
     async fn an_import_leaves_a_removed_title_removed() {
         with_store(|connection| {
-            let item = film("Gull Harbour", 41, true, None);
+            let item = film("Gull Harbour", 41, true);
             run(connection, &[(item.clone(), Vec::new())]);
             let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?;
             let title_id = title.unwrap().id;
@@ -679,10 +677,10 @@ mod tests {
     #[tokio::test]
     async fn an_import_adds_once_and_a_second_run_changes_nothing() {
         with_store(|connection| {
-            let matrix = film("The Matrix", 603, true, Some("x"));
-            let gump = film("Forrest Gump", 13, false, Some("x"));
-            let up = film("Up", 14160, true, None);
-            let mut idless = film("Home Video", 1, true, None);
+            let matrix = film("The Matrix", 603, true);
+            let gump = film("Forrest Gump", 13, false);
+            let up = film("Up", 14160, true);
+            let mut idless = film("Home Video", 1, true);
             idless.ids = ExternalIds::default();
             let items = vec![
                 (
@@ -821,7 +819,6 @@ mod tests {
                 ..ExternalIds::default()
             },
             monitored: true,
-            has_file: false,
             show: Some(ShowMonitoring {
                 seasons: vec![SeasonMonitoring {
                     number: 1,
@@ -963,7 +960,7 @@ mod tests {
                 Kind::Film,
                 &[part_id],
             )?;
-            let mut keeper = film("Lantern Keeper", 50_001, true, Some("x"));
+            let mut keeper = film("Lantern Keeper", 50_001, true);
             keeper.year = Some(2012);
             let items = [(keeper, vec![found(path.as_str(), &[])])];
             let counts = run(connection, &items);
@@ -1614,13 +1611,13 @@ mod tests {
     async fn an_import_keeps_its_own_never_upgrade_when_the_source_starts_to_monitor() {
         with_store(|connection| {
             let file = || vec![found("Gull Harbour (1999)/Gull Harbour (1999).mkv", &[])];
-            let item = film("Gull Harbour", 41, false, Some("x"));
+            let item = film("Gull Harbour", 41, false);
             run(connection, &[(item.clone(), file())]);
             let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?;
             let title = title.unwrap();
             assert!(title.never_upgrade, "unmonitored and held");
 
-            let monitored = film("Gull Harbour", 41, true, Some("x"));
+            let monitored = film("Gull Harbour", 41, true);
             let again = run(connection, &[(monitored, file())]);
             assert_eq!(
                 (again.wants_added, &again.skipped_by),
@@ -1720,26 +1717,39 @@ mod tests {
     #[tokio::test]
     async fn each_skip_says_why() {
         with_store(|connection| {
-            let mut idless = film("Paper Lanterns", 1, true, None);
+            let mut idless = film("Paper Lanterns", 1, true);
             idless.ids = ExternalIds::default();
-            let unmonitored = film("Quiet Harbour", 2, false, None);
-            let mut elsewhere = film("Far Shore", 3, true, Some("x"));
+            let unmonitored = film("Quiet Harbour", 2, false);
+            let mut elsewhere = film("Far Shore", 3, true);
             elsewhere.files = vec![SourceFile {
                 path: PathBuf::from("/elsewhere/Far Shore.mkv"),
                 episodes: Vec::new(),
             }];
+            // Not on disk under a mounted Media path: missing, not elsewhere.
+            let mut gone = film("Low Tide", 4, false);
+            gone.files = vec![SourceFile {
+                path: PathBuf::from("/srv/media/Low Tide.mkv"),
+                episodes: Vec::new(),
+            }];
+            let left_out = elsewhere.files.clone();
             let items = [
                 (idless, Vec::new()),
                 (unmonitored, Vec::new()),
-                (elsewhere, Vec::new()),
+                (elsewhere, left_out),
+                (gone, Vec::new()),
             ];
-            let counts = run(connection, &items);
+            let mut counts = ImportCounts::default();
+            for (item, left_out) in &items {
+                let profile_id = ProfileId::new("1080p");
+                let brought = import_item(connection, item, &[], left_out, &profile_id, None)?;
+                counts.add(&brought.counts);
+            }
             assert_eq!(
                 counts.skipped_by,
                 BTreeMap::from([
                     (SkipReason::NoIds, 1),
                     (SkipReason::FilesElsewhere, 1),
-                    (SkipReason::Unmonitored, 1),
+                    (SkipReason::Unmonitored, 2),
                 ])
             );
             Ok(())

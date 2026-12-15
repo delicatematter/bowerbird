@@ -72,7 +72,6 @@ fn sonarr_item() -> SourceItem {
             ..ExternalIds::default()
         },
         monitored: true,
-        has_file: false,
         show: Some(ShowMonitoring {
             seasons: vec![season(1), season(2)],
             follow: true,

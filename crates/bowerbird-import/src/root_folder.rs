@@ -140,7 +140,6 @@ pub(crate) mod tests {
                 ..ExternalIds::default()
             },
             monitored: true,
-            has_file: false,
             show: None,
             files: Vec::new(),
             tags: Vec::new(),

@@ -14,8 +14,6 @@ pub struct SourceItem {
     pub year: Option<u16>,
     pub ids: ExternalIds,
     pub monitored: bool,
-    /// A film's: the source has its file, wherever that is.
-    pub has_file: bool,
     /// A show's; `None` for a film.
     pub show: Option<ShowMonitoring>,
     pub files: Vec<SourceFile>,

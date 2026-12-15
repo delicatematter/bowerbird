@@ -266,3 +266,23 @@ async fn a_mounted_media_path_missing_one_file_is_not_unmounted() {
     assert_eq!(state.counts.files_not_found, 1, "{state:?}");
     assert!(world.refused().await.is_empty());
 }
+
+/// A monitored film Radarr says it holds, whose file is gone from a mounted Media path,
+/// is missing here and is asked for, as a show's missing episode is.
+#[tokio::test]
+async fn a_monitored_films_file_gone_from_a_mounted_media_path_is_wanted() {
+    let world = World::new().await;
+    let mut films = named_under(&world.root, "movies");
+    // The second film Radarr lists: monitored and held.
+    films.remove(1);
+    put(&films);
+    put(&named_under(&world.root, "tv"));
+
+    let state = world.import().await;
+    assert_eq!(state.counts.files_not_found, 1, "{state:?}");
+    assert!(world.refused().await.is_empty());
+    assert!(
+        world.wanted(Kind::Film, METROPOLIS).await.is_some(),
+        "the monitored film whose file is gone is asked for: {state:?}"
+    );
+}

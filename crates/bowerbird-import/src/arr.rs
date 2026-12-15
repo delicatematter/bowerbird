@@ -301,7 +301,6 @@ fn film(movie: Movie, tags: Vec<String>) -> SourceItem {
             tvdb_id: None,
         },
         monitored: movie.monitored,
-        has_file: movie.has_file,
         show: None,
         files,
         tags,
@@ -390,7 +389,6 @@ fn show(
             tvdb_id: series.tvdb_id.filter(|id| *id > 0),
         },
         monitored: series.monitored,
-        has_file: false,
         show: Some(ShowMonitoring { seasons, follow }),
         files,
         tags,
@@ -451,8 +449,6 @@ struct Movie {
     tmdb_id: Option<u64>,
     imdb_id: Option<String>,
     monitored: bool,
-    #[serde(default)]
-    has_file: bool,
     movie_file: Option<MovieFile>,
     root_folder_path: Option<String>,
     quality_profile_id: Option<u64>,
@@ -572,9 +568,12 @@ mod tests {
         let listed = radarr.list().await.unwrap();
         assert_eq!(listed.len(), 16);
         let films: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;
-        assert_eq!(count(&films, |f| f.monitored && !f.has_file), 3, "wanted");
+        assert_eq!(
+            count(&films, |f| f.monitored && f.files.is_empty()),
+            3,
+            "wanted"
+        );
         assert_eq!(count(&films, |f| f.files.len() == 1), 11);
-        assert_eq!(count(&films, |f| f.has_file != (f.files.len() == 1)), 0);
         assert_eq!(count(&films, |f| f.year.is_none()), 3, "year 0 is unknown");
         assert_eq!(
             count(&films, |f| f.ids.imdb_id.is_none()),
