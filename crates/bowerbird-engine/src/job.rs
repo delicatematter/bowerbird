@@ -131,6 +131,10 @@ pub(crate) struct JobRecord {
     /// The Job whose search found `offered`; none when a Feed did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found_by: Option<JobId>,
+    /// Releases a Feed brought while it was [`JobRow::unsearched`]: judged with what it
+    /// finds, then forgotten (#1489).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_feed: Vec<Release>,
     /// A person picked its Release (Pick release, [`start_picked`]): nothing replaces it, and
     /// a refusal or a stuck Download ends the Job with its Parts `needs_help`.
     #[serde(default)]
@@ -202,6 +206,7 @@ impl JobRecord {
             release: self.release,
             offered: self.offered,
             found_by: self.found_by,
+            from_feed: self.from_feed,
             replaced: self.replaced,
             replaced_files: self.replaced_files,
             alternatives: self.alternatives,
@@ -404,6 +409,7 @@ pub(crate) struct JobRow {
     /// What a Feed or `found_by` offered it; Search asks the Indexers when empty.
     pub offered: Vec<Release>,
     pub found_by: Option<JobId>,
+    pub from_feed: Vec<Release>,
     /// The media files its placements replaced.
     pub replaced: Vec<MediaFileId>,
     pub replaced_files: Vec<ReplacedFile>,
@@ -626,6 +632,7 @@ pub(crate) fn start_in(
                 release: None,
                 offered: offered.to_vec(),
                 found_by: found_by.cloned(),
+                from_feed: Vec::new(),
                 picked: false,
                 client_download_id: None,
                 seeding_since: None,
@@ -692,6 +699,7 @@ pub(crate) fn start_picked(
             release: Some(release.clone()),
             offered: Vec::new(),
             found_by: None,
+            from_feed: Vec::new(),
             picked: true,
             client_download_id: None,
             seeding_since: None,
@@ -854,6 +862,9 @@ pub(crate) fn apply(
     if let Some(release) = &transition.release {
         record.release = Some(release.clone());
         record.offered.clear();
+    }
+    if searched {
+        record.from_feed.clear();
     }
     // An ended Job keeps its Download's id even when refused: one it placed from may
     // still be removed later.
@@ -1966,17 +1977,26 @@ const UNJUDGED: &str = "json_extract(job.body, '$.state') = 'running'
     AND json_extract(job.body, '$.stage') = 'search'
     AND json_array_length(job.body, '$.offered') > 0";
 
+/// [`JobRow::unsearched`], in SQL over `job`. The last clause is `!fed`.
+const UNSEARCHED: &str = "json_extract(job.body, '$.state') = 'running'
+    AND json_extract(job.body, '$.choose_at') IS NULL
+    AND json_extract(job.body, '$.stage') = 'search'
+    AND (json_array_length(job.body, '$.offered') = 0
+         OR json_extract(job.body, '$.found_by') IS NOT NULL)";
+
 /// [`JobRow::fetching`], in SQL over `job`.
 const FETCHING: &str = "json_extract(job.body, '$.state') = 'running'
     AND json_extract(job.body, '$.stage') = 'fetch'
     AND json_extract(job.body, '$.release') IS NOT NULL";
 
-/// Running Jobs a Feed's Release joins: choosing, [`JobRow::unjudged`] or
-/// [`JobRow::fetching`].
+/// Running Jobs a Feed's Release joins: choosing, [`JobRow::unjudged`],
+/// [`JobRow::unsearched`] or [`JobRow::fetching`].
 pub(crate) fn joinable(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
     rows(
         connection,
-        &format!("WHERE ({CHOOSING}) OR ({UNJUDGED}) OR ({FETCHING}) ORDER BY id"),
+        &format!(
+            "WHERE ({CHOOSING}) OR ({UNJUDGED}) OR ({UNSEARCHED}) OR ({FETCHING}) ORDER BY id"
+        ),
         [],
     )
 }
@@ -1995,6 +2015,14 @@ impl JobRow {
             && self.fed()
     }
 
+    /// At Search, yet to judge, and no Feed started it: a Feed's Releases join `from_feed`.
+    pub(crate) fn unsearched(&self) -> bool {
+        self.job.state == JobState::Running
+            && self.job.stage == Stage::Search
+            && self.job.choose_at.is_none()
+            && !self.fed()
+    }
+
     /// Downloading its Release: a Feed's Releases become its `alternatives`.
     pub(crate) fn fetching(&self) -> bool {
         self.job.state == JobState::Running
@@ -2003,9 +2031,10 @@ impl JobRow {
     }
 }
 
-/// Adds `releases` to what a Feed offered the Job while it is [`JobRow::unjudged`], or to
-/// its `alternatives` while [`JobRow::fetching`]; answers whether it still was either. A
-/// worker that read `offered` before this sees it moved ([`offered_moved`]) and judges again.
+/// Adds `releases` to what a Feed offered the Job while it is [`JobRow::unjudged`], to its
+/// `from_feed` while [`JobRow::unsearched`], or to its `alternatives` while
+/// [`JobRow::fetching`]; answers whether it still was one. A worker that read them before
+/// this sees them moved ([`offered_moved`]) and judges again.
 pub(crate) fn offer(
     connection: &Connection,
     job_id: &JobId,
@@ -2013,10 +2042,13 @@ pub(crate) fn offer(
 ) -> Result<bool, StoreError> {
     let row = get(connection, job_id)?;
     let fetching = row.fetching();
+    let unsearched = row.unsearched();
     let (list, most) = if fetching {
         (row.alternatives, ALTERNATIVES_KEPT)
     } else if row.unjudged() {
         (row.offered, usize::MAX)
+    } else if unsearched {
+        (row.from_feed, usize::MAX)
     } else {
         return Ok(false);
     };
@@ -2030,6 +2062,8 @@ pub(crate) fn offer(
         let mut record = read(connection, job_id)?;
         if fetching {
             record.alternatives = added;
+        } else if unsearched {
+            record.from_feed = added;
         } else {
             record.offered = added;
         }
@@ -2053,16 +2087,19 @@ pub(crate) fn ask(connection: &Connection, job_id: &JobId) -> Result<bool, Store
     Ok(true)
 }
 
-/// Whether what a Feed offered the Job moved since `read_offered`. Read in the writing
-/// transaction.
+/// Whether what a Feed offered the Job, or brought it to judge with its search, moved since
+/// they were read. Read in the writing transaction.
 pub(crate) fn offered_moved(
     connection: &Connection,
     job_id: &JobId,
     read_offered: &[Release],
+    read_from_feed: &[Release],
 ) -> Result<bool, StoreError> {
-    let stored = read(connection, job_id)?.offered;
-    Ok(stored.len() != read_offered.len()
-        || stored.iter().zip(read_offered).any(|(a, b)| a.id != b.id))
+    let stored = read(connection, job_id)?;
+    let moved = |stored: &[Release], read: &[Release]| {
+        stored.len() != read.len() || stored.iter().zip(read).any(|(a, b)| a.id != b.id)
+    };
+    Ok(moved(&stored.offered, read_offered) || moved(&stored.from_feed, read_from_feed))
 }
 
 #[cfg(test)]

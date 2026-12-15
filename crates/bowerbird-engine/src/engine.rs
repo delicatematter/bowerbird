@@ -2345,7 +2345,7 @@ impl Engine {
         );
         let job = job.clone();
         let job_id = job.id.clone();
-        let offered = running.offered.clone();
+        let (offered, from_feed) = (running.offered.clone(), running.from_feed.clone());
         let claims = transition.parts.clone();
         let library_config = self.inner.library_config.clone();
         // The Profile, `choose_at`, what a Feed offered or the Parts another Job holds may
@@ -2357,7 +2357,7 @@ impl Engine {
                 let transaction = c.transaction()?;
                 if let Some(profile_id) = &profile_judged
                     && (job::judged_stale(&transaction, &job, profile_id.as_ref())?
-                        || job::offered_moved(&transaction, &job.id, &offered)?
+                        || job::offered_moved(&transaction, &job.id, &offered, &from_feed)?
                         || job::claim_moved(&transaction, &job, claims.as_deref())?)
                 {
                     return Ok(None);
@@ -2474,6 +2474,14 @@ impl Engine {
                 Ok(release) => releases.push(release),
                 Err(indexer_id) => unsearched.push(indexer_id),
             });
+            if !running.from_feed.is_empty() {
+                steps.push(offered_step(&running.from_feed, None));
+                for release in &running.from_feed {
+                    if !releases.iter().any(|known| known.id == release.id) {
+                        releases.push(release.clone());
+                    }
+                }
+            }
             for kept in collected {
                 if !releases.iter().any(|release| release.id == kept.release.id) {
                     releases.push(kept.release);
@@ -2737,28 +2745,7 @@ impl Engine {
         let indexers = if offered.is_empty() {
             (plugins.indexers)()
         } else {
-            let mut from: Vec<String> = offered
-                .iter()
-                .map(|release| release.indexer_id.to_string())
-                .collect();
-            from.dedup();
-            let (step, reason) = match found_by {
-                Some(job_id) => (
-                    format!("job {job_id}"),
-                    format!("{} Releases another Job found", offered.len()),
-                ),
-                None => (
-                    format!("feed {}", from.join(", ")),
-                    format!("{} Releases from the Feed", offered.len()),
-                ),
-            };
-            let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
-            step.detail = Some(Box::new(StepDetail::Searched {
-                indexer_ids: from.iter().map(|id| IndexerId::new(id.as_str())).collect(),
-                releases: offered.len(),
-                feed: found_by.is_none(),
-            }));
-            steps.push(step);
+            steps.push(offered_step(offered, found_by));
             found.extend(offered.iter().cloned().map(Ok));
             BTreeMap::new()
         };
@@ -5913,6 +5900,33 @@ fn let_go_starts(job_parts: &[PartId], chosen: &Judged, judged: &[Judged]) -> Op
         groups: vec![left],
         offered,
     })
+}
+
+/// The Search step for Releases a Job judges without asking for them: a Feed's, or those
+/// the Job `found_by` names found.
+fn offered_step(offered: &[Release], found_by: Option<&JobId>) -> NewStepResult {
+    let mut from: Vec<String> = offered
+        .iter()
+        .map(|release| release.indexer_id.to_string())
+        .collect();
+    from.dedup();
+    let (step, reason) = match found_by {
+        Some(job_id) => (
+            format!("job {job_id}"),
+            format!("{} Releases another Job found", offered.len()),
+        ),
+        None => (
+            format!("feed {}", from.join(", ")),
+            format!("{} Releases from the Feed", offered.len()),
+        ),
+    };
+    let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
+    step.detail = Some(Box::new(StepDetail::Searched {
+        indexer_ids: from.iter().map(|id| IndexerId::new(id.as_str())).collect(),
+        releases: offered.len(),
+        feed: found_by.is_none(),
+    }));
+    step
 }
 
 /// A show's Part as its Numbering names it in releases: season and number, air date, or

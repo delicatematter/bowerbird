@@ -431,13 +431,6 @@ async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     let changed = life.call("want_add", uhd).await;
     assert_eq!(changed["id"], life.want_id);
     assert_eq!(changed["title"]["profile_id"], "uhd");
-    // #1489: a Feed Release that comes before this search runs is lost.
-    life.tick().await;
-    assert_eq!(
-        life.word().await,
-        "available",
-        "searched at once, nothing found"
-    );
     life.feed(&[&web("S01E01", "2160p")]).await;
     assert_eq!(life.word().await, "queued", "the working word");
     life.downloading().await;
@@ -543,13 +536,6 @@ async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
     let mut uhd = asked.clone();
     uhd["profile_id"] = json!("uhd");
     life.call("want_add", uhd).await;
-    // #1489: a Feed Release that comes before this search runs is lost.
-    life.tick().await;
-    assert_eq!(
-        life.word().await,
-        "available",
-        "searched at once, nothing found"
-    );
     life.feed(&[&heron_at("2160p")]).await;
     assert_eq!(life.word().await, "queued", "the working word");
     life.downloading().await;

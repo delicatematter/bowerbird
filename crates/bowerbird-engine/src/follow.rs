@@ -29,7 +29,7 @@ struct Target {
     parts: Vec<Part>,
     /// The Parts a Release is judged for.
     wanted: Vec<PartId>,
-    /// The Job for `wanted`, as read, choosing, [`JobRow::unjudged`] or
+    /// The Job for `wanted`, as read, choosing, [`JobRow::unjudged`], [`JobRow::unsearched`] or
     /// [`JobRow::fetching`]: what the Feed brings joins it.
     job: Option<JobRow>,
 }
@@ -348,10 +348,11 @@ impl Engine {
 
     /// Hands the Releases the Target's Profile accepts to its Job, which collects them,
     /// keeps them as alternatives while downloading or, not yet judged, judges them with
-    /// what it was offered (#847); without one, starts the Jobs [`decide::jobs`] splits them
-    /// into. Answers those that went to a Job. The Job is written only while its Title's
-    /// Profile, its `choose_at` and its state are as read: otherwise they are judged again
-    /// on a fresh read, so a Profile change that committed meanwhile governs (#674).
+    /// what it was offered (#847) or, yet to search, with what it finds (#1489); without one,
+    /// starts the Jobs [`decide::jobs`] splits them into. Answers those that went to a Job.
+    /// The Job is written only while its Title's Profile, its `choose_at` and its state are
+    /// as read: otherwise they are judged again on a fresh read, so a Profile change that
+    /// committed meanwhile governs (#674).
     async fn offer(
         &self,
         mut target: Target,
@@ -426,7 +427,11 @@ impl Engine {
                 return Ok(ids);
             };
             // A Job that chose or ended meanwhile keeps its choice.
-            if !latest.job.choosing() && !latest.unjudged() && !latest.fetching() {
+            if !latest.job.choosing()
+                && !latest.unjudged()
+                && !latest.unsearched()
+                && !latest.fetching()
+            {
                 tracing::debug!(job_id = %latest.job.id, stage = %latest.job.stage,
                     "a Feed's offer came after the Job chose; dropped");
                 return Ok(Vec::new());

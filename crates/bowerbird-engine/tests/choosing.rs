@@ -1437,6 +1437,43 @@ async fn a_new_profile_wanting_a_higher_level_searches_a_done_wants_file_at_once
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
+/// #1489: a Feed brings a higher Level while the search a new Profile started waits to run.
+/// The Tracker's search does not find it yet. The search Job keeps it, through a restart,
+/// and takes it.
+#[tokio::test]
+async fn a_feed_release_waits_for_the_search_job_that_holds_its_part() {
+    let mut h = Harness::with_profiles(Way::Feed, held_profiles()).await;
+    h.done_720p(4).await;
+    let start = now();
+    h.set_title_profile("q").await;
+    assert_eq!(h.jobs("running").await, 1, "the search waits to run");
+
+    h.tracker.publish(vec![offer("A", "1080p", 8, start)]);
+    h.engine.follow(start).await;
+    assert_eq!(h.jobs("running").await, 1, "no second Job");
+    h.restart();
+    h.tick(start).await;
+    assert_eq!(h.tracker.searches(), 1, "the Job still searched");
+    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
+}
+
+/// #1489: the search Job judges the Feed's Release with what its search finds, and takes
+/// the best of both at once.
+#[tokio::test]
+async fn a_search_job_judges_a_feed_release_with_what_it_finds() {
+    let h = Harness::with_profiles(Way::Feed, held_profiles()).await;
+    h.done_720p(4).await;
+    let start = now();
+    h.tracker.find(vec![offer("B", "1080p", 6, start)]);
+    h.set_title_profile("q").await;
+
+    h.tracker.publish(vec![offer("A", "1080p", 8, start)]);
+    h.engine.follow(start).await;
+    h.tick(start).await;
+    assert_eq!(h.tracker.searches(), 1, "searched, not only the Feed's");
+    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"], "the larger");
+}
+
 /// Asking again for a done Want reopens it, and that searches at once for its held file its
 /// Profile wants better (#1365).
 #[tokio::test]
