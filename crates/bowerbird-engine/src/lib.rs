@@ -25,7 +25,7 @@ mod verify;
 
 pub use decide::indexer_priorities_of;
 pub use download_settings::DownloadSettings;
-pub use engine::{Engine, MissingSearch, judged_of};
+pub use engine::{Engine, MissingSearch, judged_of, looks_for_better};
 pub use engine_settings::EngineSettings;
 pub use feed::Feed;
 pub use follow::Polls;

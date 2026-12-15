@@ -11,7 +11,8 @@ use bowerbird_core::{
     Span, date,
 };
 use bowerbird_import::ImportSource;
-use bowerbird_rules::{ReleaseExplain, ReleaseExplainInput, ReleaseInput};
+use bowerbird_library::media_file;
+use bowerbird_rules::{Profiles, ReleaseExplain, ReleaseExplainInput, ReleaseInput};
 use bowerbird_settings::Live;
 use bowerbird_store::feed_reject::{self, FeedReject};
 use bowerbird_store::{Store, StoreError, record};
@@ -64,11 +65,13 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// Why Bowerbird picked nothing where they grabbed: the first that holds, read now.
+/// Why Bowerbird picked nothing where they grabbed: the first that holds, read now, but
+/// for the file held at their grab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(tag = "cause", rename_all = "snake_case")]
 pub enum CompareMissCause {
-    /// No Title has the id, its Want is cancelled, or the Part is outside the Want's Scope.
+    /// No Title has the id, its Want is cancelled, the Part is outside the Want's Scope, or
+    /// the Want looked for nothing better than the file held at their grab.
     NotWanted,
     /// Its Want waits for a metadata match.
     NotMatched,
@@ -242,10 +245,11 @@ impl Operation for CompareList {
         .into_iter()
         .filter_map(|(on, source)| on.then_some(source))
         .collect();
+        let profiles = self.explain.profiles().clone();
         let (found, warnings) = self
             .store
             .call(move |connection| {
-                let found = compare(connection, since, &sources)?;
+                let found = compare(connection, &profiles, since, &sources)?;
                 let warnings: u32 =
                     connection.query_row("SELECT count(*) FROM warning", [], |row| row.get(0))?;
                 Ok((found, warnings))
@@ -475,6 +479,7 @@ impl Joined {
 /// the records of `sources`.
 fn compare(
     connection: &Connection,
+    profiles: &Profiles,
     since: i64,
     sources: &[ImportSource],
 ) -> Result<Vec<(CompareRow, Option<ReleaseExplainInput>)>, StoreError> {
@@ -561,7 +566,7 @@ fn compare(
     let missed: Vec<(&Key, &Joined)> = (joined.iter())
         .filter(|(_, entry)| entry.outcome() == Some(CompareOutcome::Missed))
         .collect();
-    let mut why = why_missed(connection, &missed)?;
+    let mut why = why_missed(connection, profiles, &missed)?;
     // Consecutive episodes whose sides name the same Releases fold into one row.
     let mut groups: Vec<Group> = Vec::new();
     for (key, entry) in joined {
@@ -841,9 +846,11 @@ struct LookedUp<'a> {
 
 /// Each Missed key's cause: one read of Wants, Parts, Refusals and the Jobs' judgments
 /// each, for all keys together, then one of Feed rejects for each Title still unexplained.
+/// The file held at each grab is read per key.
 /// A Feed's cause comes with its Part's running time, which folding does not compare.
 fn why_missed(
     connection: &Connection,
+    profiles: &Profiles,
     missed: &[(&Key, &Joined)],
 ) -> Result<HashMap<Key, (Missed, Option<u32>)>, StoreError> {
     let title_ids: Vec<&TitleId> = (missed.iter())
@@ -878,7 +885,27 @@ fn why_missed(
             Some(part) if part.state == PartState::Skipped => Some(CompareMissCause::NotWanted),
             Some(_) => None,
         });
-        match (cause, part, entry.grabs().max_by_key(|(at, _)| *at)) {
+        let grab = entry.grabs().max_by_key(|(at, _)| *at);
+        let cause = match (cause, part, grab) {
+            (None, Some(part), Some((at, _))) => {
+                let held = media_file::on_disk_at(connection, &part.part_id, &date::timestamp(at))?;
+                match held {
+                    Some(file)
+                        if !bowerbird_engine::looks_for_better(
+                            connection,
+                            profiles,
+                            &part.part_id,
+                            &file,
+                        )? =>
+                    {
+                        Some(CompareMissCause::NotWanted)
+                    }
+                    _ => None,
+                }
+            }
+            (cause, _, _) => cause,
+        };
+        match (cause, part, grab) {
             (Some(cause), _, _) => {
                 known(key, cause);
             }
@@ -920,7 +947,6 @@ fn why_missed(
                     Missed::Feed(Box::new(reject.clone())),
                     it.part.running_minutes,
                 ),
-                // #1468: a held Part Bowerbird wanted nothing better for is not wanted.
                 None => (Missed::Known(CompareMissCause::NotSeen), None),
             }
         };

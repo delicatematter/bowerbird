@@ -2,15 +2,18 @@
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
 use bowerbird_compare::{CompareRecord, CompareSettings, ComparedPart, Connection, RecordKind};
-use bowerbird_core::id::{EventId, IndexerId, JobId, ProfileId, ReleaseId, StepResultId};
+use bowerbird_core::id::{
+    EventId, IndexerId, JobId, MediaPathId, ProfileId, ReleaseId, StepResultId,
+};
 use bowerbird_core::plugin::PartMetadata;
 use bowerbird_core::want::Announced;
 use bowerbird_core::{
-    Access, CallContext, Caller, DownloadLink, Event, EventBus, ExternalIds, Kind, Part, Quality,
-    Registry, Release, Scope, Title, date,
+    Access, CallContext, Caller, DownloadLink, Event, EventBus, ExternalIds, Kind, LibraryPath,
+    Part, Quality, Registry, Release, Resolution, Revision, Scope, Title, date,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_import::ImportSource;
+use bowerbird_library::media_file::{self, Header, NewMediaFile};
 use bowerbird_secrets::SecretName;
 use bowerbird_store::Store;
 use bowerbird_store::feed_reject::{self, FeedReject};
@@ -283,6 +286,60 @@ impl World {
                 "INSERT INTO refusal (id, part_id, job_id, body)
                  VALUES ('refusal_1', ?1, ?2, json_object('release_name', ?3))",
                 (&part.id, &job, release),
+            )
+            .unwrap();
+        })
+        .await;
+    }
+
+    /// A two-hour `resolution` file of `gb` GB for `part`, recorded `hours` ago, as a scan
+    /// adopts it.
+    async fn file(&self, part: &Part, resolution: Resolution, gb: u64, hours: f64) {
+        let file = NewMediaFile {
+            part_id: part.id.clone(),
+            media_path_id: MediaPathId::new("films"),
+            path: LibraryPath::new(format!("{}.mkv", part.id)),
+            bytes: gb * 1_000_000_000,
+            quality: Quality {
+                resolution: Some(resolution),
+                ..Quality::default()
+            },
+            revision: Revision::default(),
+            unchecked: None,
+            judged_bytes: None,
+            header: Header {
+                running_seconds: Some(7200),
+                ..Header::default()
+            },
+            piece: None,
+        };
+        let at = date::timestamp(self.ago(hours));
+        let part_id = part.id.clone();
+        self.with(move |c| {
+            held(c, &part_id);
+            let id = media_file::record(c, &file).unwrap();
+            c.execute(
+                "UPDATE media_file SET body = json_set(body, '$.added_at', ?2) WHERE id = ?1",
+                (&id, at),
+            )
+            .unwrap();
+        })
+        .await;
+    }
+
+    /// A scan found `part`'s files gone `hours` ago.
+    async fn gone(&self, part: &Part, hours: f64) {
+        let at = date::timestamp(self.ago(hours));
+        let part_id = part.id.clone();
+        self.with(move |c| {
+            c.execute(
+                "UPDATE media_file SET body = json_set(body, '$.gone_at', ?2) WHERE part_id = ?1",
+                (&part_id, at),
+            )
+            .unwrap();
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.state', 'missing') WHERE id = ?1",
+                [&part_id],
             )
             .unwrap();
         })
@@ -799,10 +856,19 @@ async fn with_no_connection_stored_every_row_is_ours() {
 }
 
 /// Sets the Part `available`, as a scan does when it finds the file.
-fn held(c: &mut rusqlite::Connection, part: &Part) {
+fn held(c: &mut rusqlite::Connection, part: &bowerbird_core::id::PartId) {
     c.execute(
         "UPDATE part SET body = json_set(body, '$.state', 'available') WHERE id = ?1",
-        [&part.id],
+        [part],
+    )
+    .unwrap();
+}
+
+fn done(c: &mut rusqlite::Connection, title: &Title) {
+    c.execute(
+        "UPDATE want SET body = json_set(body, '$.done_at', '2026-01-02T00:00:00Z')
+         WHERE title_id = ?1",
+        [&title.id],
     )
     .unwrap();
 }
@@ -834,7 +900,7 @@ async fn a_grab_for_a_cancelled_held_film_reads_not_wanted() {
     let (title, part) = world.film("Quiet Ember", 21).await;
     world
         .with(move |c| {
-            held(c, &part);
+            held(c, &part.id);
             cancel(c, &title);
         })
         .await;
@@ -852,8 +918,10 @@ async fn a_grab_for_a_cancelled_held_film_reads_not_wanted() {
 
 /// Not wanted only where Bowerbird looks for nothing: a cancelled show's held episodes, a
 /// Want cancelled before its match, a Title removed, one set never to upgrade, an episode
-/// narrowed out of the Scope. An open Want's held film and a Want asked for again are
-/// looked for.
+/// narrowed out of the Scope, a file held at their grab that the Want looked for nothing
+/// better than, a picked file. An open Want's held film, a Want asked for again, a file
+/// that wants better, a file adopted after their grab and one gone before it are looked
+/// for.
 #[tokio::test]
 async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     let world = World::new(true);
@@ -861,7 +929,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     let (show, parts) = world.show("Iron Lake", 80, 2).await;
     world
         .with(move |c| {
-            parts.iter().for_each(|part| held(c, part));
+            parts.iter().for_each(|part| held(c, &part.id));
             cancel(c, &show);
         })
         .await;
@@ -897,7 +965,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     let (never, part) = world.film("Glass Orchard", 83).await;
     world
         .with(move |c| {
-            held(c, &part);
+            held(c, &part.id);
             let change = want::TitleChange {
                 never_upgrade: Some(true),
                 ..want::TitleChange::default()
@@ -914,7 +982,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     let (narrowed, parts) = world.show("Amber Coast", 84, 1).await;
     world
         .with(move |c| {
-            held(c, &parts[0]);
+            held(c, &parts[0].id);
             let selection = bowerbird_core::want::Selection::Chosen {
                 seasons: [3].into(),
                 parts: Default::default(),
@@ -933,7 +1001,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
         .await;
     // Near-miss: an open Want's held film, upgraded on their side.
     let (_, part) = world.film("Paper Lanterns", 85).await;
-    world.with(move |c| held(c, &part)).await;
+    world.with(move |c| held(c, &part.id)).await;
     world
         .grab(4.0, film(85), "Paper.Lanterns.2024.2160p-GRP")
         .await;
@@ -941,18 +1009,62 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     let (again, part) = world.film("Long Tide", 86).await;
     world
         .with(move |c| {
-            held(c, &part);
+            held(c, &part.id);
             cancel(c, &again);
             rescope(c, &again, Scope::default());
         })
         .await;
     world.grab(3.0, film(86), "Long.Tide.2024.2160p-GRP").await;
+    // An open Want's file at the top Level, on target, held at their grab (#1468).
+    let (_, part) = world.film("Velvet Harbor", 87).await;
+    world.file(&part, Resolution::P1080, 10, 30.0).await;
+    world
+        .grab(2.75, film(87), "Velvet.Harbor.2024.2160p-GRP")
+        .await;
+    // A done Want's file at the top Level, off target: only a higher Level is looked for.
+    let (finished, part) = world.film("Hollow Pines", 88).await;
+    world.file(&part, Resolution::P1080, 4, 30.0).await;
+    world.with(move |c| done(c, &finished)).await;
+    world
+        .grab(2.5, film(88), "Hollow.Pines.2024.1080p-GRP")
+        .await;
+    // A picked file that wants better is still never bettered.
+    let (_, part) = world.film("Crimson Weir", 89).await;
+    world.file(&part, Resolution::P720, 4, 30.0).await;
+    let picked = part.id.clone();
+    world
+        .with(move |c| want::set_picked(c, &[picked], true).unwrap())
+        .await;
+    world
+        .grab(2.0, film(89), "Crimson.Weir.2024.1080p-GRP")
+        .await;
+    // Near-miss: an open Want's file below the top Level wants better.
+    let (_, part) = world.film("Tin Meadow", 90).await;
+    world.file(&part, Resolution::P720, 4, 30.0).await;
+    world.grab(1.5, film(90), "Tin.Meadow.2024.1080p-GRP").await;
+    // Near-miss: they grabbed a missing film and the scan adopted their file after.
+    let (_, part) = world.film("Night Ferry", 91).await;
+    world.file(&part, Resolution::P1080, 10, 0.75).await;
+    world
+        .grab(1.0, film(91), "Night.Ferry.2024.1080p-GRP")
+        .await;
+    // Near-miss: a good file gone before their grab.
+    let (_, part) = world.film("Ash Garden", 92).await;
+    world.file(&part, Resolution::P1080, 10, 30.0).await;
+    world.gone(&part, 20.0).await;
+    world.grab(0.5, film(92), "Ash.Garden.2024.1080p-GRP").await;
 
     let list = world.list(json!({"outcome": "missed"})).await;
 
     assert_eq!(
         causes(&list),
         [
+            "not_seen",
+            "not_seen",
+            "not_seen",
+            "not_wanted",
+            "not_wanted",
+            "not_wanted",
             "not_seen",
             "not_seen",
             "not_wanted",
@@ -963,8 +1075,8 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
         ],
         "{list}"
     );
-    assert_eq!(list["items"][4]["name"], Value::Null, "{list}");
-    assert_eq!(list["counts"]["missed_by"]["not_wanted"], 5, "{list}");
+    assert_eq!(list["items"][10]["name"], Value::Null, "{list}");
+    assert_eq!(list["counts"]["missed_by"]["not_wanted"], 8, "{list}");
 }
 
 /// The latest pick on each side decides: a re-grab of our pick is Same, their later upgrade

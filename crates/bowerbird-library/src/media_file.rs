@@ -1384,17 +1384,43 @@ pub fn live(connection: &Connection, part_id: &PartId) -> Result<Vec<MediaFile>,
 /// The Part's file as Decide weighs it: the newest live one, or a film stored in pieces
 /// as one file, their sizes summed.
 pub fn on_disk(connection: &Connection, part_id: &PartId) -> Result<Option<MediaFile>, StoreError> {
-    let files = live(connection, part_id)?;
-    let Some(mut file) = files.first().cloned() else {
-        return Ok(None);
-    };
+    Ok(weighed(&live(connection, part_id)?))
+}
+
+/// [`on_disk`] at `at`, RFC 3339: the files recorded by then that no scan had found gone
+/// and no upgrade had replaced. A replaced file ends at its replacement's `added_at`. A
+/// file recorded again at its path keeps only its newest record, so before that it reads
+/// as none.
+pub fn on_disk_at(
+    connection: &Connection,
+    part_id: &PartId,
+    at: &str,
+) -> Result<Option<MediaFile>, StoreError> {
+    let files = read(
+        connection,
+        "SELECT held.id, held.body FROM media_file AS held
+             LEFT JOIN media_file AS replacement
+                 ON replacement.id = json_extract(held.body, '$.replaced_by')
+         WHERE held.part_id = ?1 AND json_extract(held.body, '$.added_at') <= ?2
+             AND coalesce(json_extract(held.body, '$.gone_at') > ?2, 1)
+             AND (json_extract(held.body, '$.replaced_by') IS NULL
+                 OR json_extract(replacement.body, '$.added_at') > ?2)
+         ORDER BY held.id DESC",
+        (part_id, at),
+    )?;
+    Ok(weighed(&files))
+}
+
+/// The newest of a Part's files, `files` newest first, with a film's pieces summed.
+fn weighed(files: &[MediaFile]) -> Option<MediaFile> {
+    let mut file = files.first().cloned()?;
     if file.piece.is_some() {
         file.bytes = files
             .iter()
             .filter(|other| other.piece.is_some())
             .fold(0, |sum, other| sum.saturating_add(other.bytes));
     }
-    Ok(Some(file))
+    Some(file)
 }
 
 /// The live media files of every Part of the Title, by Part.

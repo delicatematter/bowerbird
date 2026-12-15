@@ -347,7 +347,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Where a Profile is defined: `builtin` or `config`. Not a setting's Origin. |
 | Profiles | `Profiles`, `CompiledProfile` | | Every Profile by id, compiled. |
 | Profile check | `ProfileCheck`, `LevelCheck` | `profile_check`, `release_name`, `part_count`, `lacked`, `why` | Judging a release name or Quality against a Profile, Level by Level. |
-| Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_level`, `Upgrade`, `Upgrades`, `WantFacts::upgrades`, `WantState::done` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `unmet` | A Release that replaces a media file of a Want: while it is open, a higher Level, on target where the file is not, or any Level for a file meeting none; once done, only a higher Level, or any for a file meeting none, from a Feed. A Title with no Want, or a cancelled one, is never upgraded. A Title is `upgrading` from Search on; a done Want takes a working word only past Decide and never for a Shadow pick, since until then nothing may come. |
+| Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_level`, `Upgrade`, `Upgrades`, `WantFacts::upgrades`, `WantState::done` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `looks_for_better`, `unmet` | A Release that replaces a media file of a Want: while it is open, a higher Level, on target where the file is not, or any Level for a file meeting none; once done, only a higher Level, or any for a file meeting none, from a Feed. A Title with no Want, or a cancelled one, is never upgraded. A Title is `upgrading` from Search on; a done Want takes a working word only past Decide and never for a Shadow pick, since until then nothing may come. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A download client's own id for a Download. |
 | Info hash | `InfoHash`, `Release::info_hash`, `TorrentHashes` | `info_hash`, `info_hashes` | A torrent's v1 id, lowercase hex; for v2 or hybrid, the SHA-256 one cut to 20 bytes (#457). A hybrid has both; `TorrentHashes` is the hashes a torrent file carries. |
 | Download figures | `DownloadFigures` | `reported_state`, `bytes`, `bytes_done`, `bytes_per_second`, `upload_bytes_per_second`, `seconds_left`, `seeders`, `leechers`, `bytes_downloaded`, `bytes_uploaded`, `ratio` | What a client reports of a Download beyond state and progress. |
@@ -423,7 +423,7 @@ Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed
 | Read point | `compare_record::read_to` | `compare_read`, `read_to` | How far a source's history is read: its newest record, or when reading began. |
 | Compare row | `CompareRow`, `CompareFirst`, `OurLine`, `TheirLine` | `compare_list`, `first` | One film, or a run of episodes, joined by TMDB id or by TVDB id with season and episode. `first`: which side picked first, and by how long. |
 | Compare outcome | `CompareOutcome`, `CompareCounts` | `outcome`, `same`, `different`, `missed`, `ours` | A Compare row's one word, below. |
-| Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird picked nothing where they grabbed, read at the time of the call. The first that holds, below. |
+| Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird picked nothing where they grabbed, read at the time of the call, but for the file held at their grab. The first that holds, below. |
 | Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out Release: a Job, or a Feed whose reject `release_explain` judges again now. Not the Rules' `RuledOut`. |
 
 | Outcome | snake_case | When |
@@ -435,7 +435,7 @@ Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed
 
 | Why missed | snake_case | When |
 |---|---|---|
-| Not wanted | `not_wanted` | No Title or no Want has the id, its Want is cancelled, or the Part is outside the Want's Scope. |
+| Not wanted | `not_wanted` | No Title or no Want has the id, its Want is cancelled, the Part is outside the Want's Scope, or the Want looked for nothing better than the file held at their grab. |
 | Not matched | `not_matched` | Its Want waits for a metadata match. |
 | Refused | `refused` | A Refusal names their Release. |
 | Ruled out | `ruled_out` | A Job judged their Release and took another or none, or a Feed showed it and Decide turned it down. |

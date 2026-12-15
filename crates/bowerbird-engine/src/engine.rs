@@ -6383,30 +6383,20 @@ fn search_now(
         .collect();
     let mut missing = Vec::new();
     let mut upgrades = Vec::new();
-    let mut compiled = HashMap::new();
-    let open = want::is_open(connection, &title.id)?;
-    let done = want::is_done(connection, &title.id)?;
     for part in &parts {
         if job::held_elsewhere(connection, None, &part.id)?.is_some() {
             continue;
         }
-        match (part.state, &title.profile_id) {
+        match part.state {
             // No Want check, unlike the comb's `want::missing`: `let_go` skips a gone Want's
             // unavailable Parts, so a Missing one always has a Want.
-            (PartState::Missing, _) if searched.contains(&part.id) => {
+            PartState::Missing if searched.contains(&part.id) => {
                 missing.push(part.id.clone());
             }
-            (PartState::Available, Some(profile_id)) if (open || done) && !title.removed => {
-                let wanted = WantedPart {
-                    profile_id: profile_id.clone(),
-                    part: part.clone(),
-                };
-                let better = if open {
-                    wants_better(connection, profiles, &mut compiled, &wanted)?
-                } else {
-                    wants_higher_level(connection, profiles, &mut compiled, &wanted)?
-                };
-                if better {
+            PartState::Available => {
+                if let Some(file) = media_file::on_disk(connection, &part.id)?
+                    && looks_for_better(connection, profiles, &part.id, &file)?
+                {
                     upgrades.push(vec![part.id.clone()]);
                 }
             }
@@ -6416,6 +6406,40 @@ fn search_now(
     let mut groups = pacing::search_groups(title.numbering(), &parts, &missing);
     groups.extend(upgrades);
     Ok(groups)
+}
+
+/// Whether the Part's Want looks for better than `file`, a file the Part held: while open,
+/// what its Profile wants better; once done, only a higher Level. A pick still held, or a
+/// Profile gone, looks for nothing. The store's thread only.
+pub fn looks_for_better(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    part_id: &PartId,
+    file: &media_file::MediaFile,
+) -> Result<bool, StoreError> {
+    let part = want::part(connection, part_id)?;
+    let title = want::title(connection, &part.title_id)?;
+    let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) else {
+        return Ok(false);
+    };
+    let open = want::is_open(connection, &title.id)?;
+    if !open && !want::is_done(connection, &title.id)? {
+        return Ok(false);
+    }
+    let still_held = file.replaced_by.is_none() && file.gone_at.is_none();
+    if still_held && want::is_picked(connection, part_id)? {
+        return Ok(false);
+    }
+    let Ok(profile) = profiles.compiled(profile_id) else {
+        return Ok(false);
+    };
+    let running = want::running_minutes(connection, &title.id)?;
+    let held = held_on_disk(connection, &part, file, title.kind, &running)?;
+    Ok(if open {
+        profile.wants_better(&held.quality, held.measured)
+    } else {
+        profile.wants_higher_level(&held.quality, held.measured)
+    })
 }
 
 /// What `title_set` changed besides the Profile: `never upgrade on`.

@@ -7,8 +7,10 @@ publish.workspace = true
 
 [dependencies]
 bowerbird-core.workspace = true
+bowerbird-engine.workspace = true
 bowerbird-http.workspace = true
 bowerbird-import.workspace = true
+bowerbird-library.workspace = true
 bowerbird-rules.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true
@@ -24,7 +26,6 @@ tracing.workspace = true
 [dev-dependencies]
 axum.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
-bowerbird-library.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }

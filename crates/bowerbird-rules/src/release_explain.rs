@@ -104,6 +104,10 @@ impl ReleaseExplain {
     pub fn new(profiles: Profiles) -> Self {
         Self { profiles }
     }
+
+    pub fn profiles(&self) -> &Profiles {
+        &self.profiles
+    }
 }
 
 impl Operation for ReleaseExplain {

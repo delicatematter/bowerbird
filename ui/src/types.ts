@@ -159,7 +159,10 @@ export type CompareFirst = {
   side: CompareSide;
 };
 
-/** Why Bowerbird picked nothing where they grabbed: the first that holds, read now. */
+/**
+ * Why Bowerbird picked nothing where they grabbed: the first that holds, read now, but
+ * for the file held at their grab.
+ */
 export type CompareMissCause = {
   cause: "not_wanted";
 } | {

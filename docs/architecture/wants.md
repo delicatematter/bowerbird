@@ -57,7 +57,7 @@
 ### Compare reads other areas' tables
 **Chose:** `compare_list` reads `want`, `part`, `title`, `refusal`, `job`, `job_part` and `step_result` directly. It depends on these engine fields: a Job's `state`, `stage`, `choose_at` and `release.name`, and a step's `step = 'rule chain'`, `outcome`, `reason` and `release_name`.
 **Over:** a reader exported by the engine or by this crate.
-**Because:** it reads each table once for all rows, and `bowerbird-compare` does not depend on the engine.
+**Because:** it reads each table once for all rows. The one engine reader it calls is `looks_for_better`, for the held-file rule it must not restate (compare.md).
 **Revisit if:** those Job or step fields change shape.
 
 ### Retention runs apart from the Engine
