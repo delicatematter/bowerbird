@@ -4,7 +4,7 @@ Each direct dependency and what we would lose without it. The gotchas for each o
 
 The rule: do not rebuild what a clean, well-kept library does. Drop what is unused, what duplicates std or another dependency, and what is not core.
 
-`cargo machete` finds dependencies that no code uses. CI does not run it yet (#1341).
+`cargo machete` finds dependencies that no code uses. CI runs it.
 
 ## Every direct dependency
 

@@ -848,6 +848,15 @@ pub(crate) mod tests {
             input.is_some_and(|input| input.contains("config_schema describes kind `tracker`")),
             "{list}"
         );
+        let served = list.to_string();
+        for removed in [
+            "narrowest",
+            "default Media path",
+            "default_media_path",
+            "`holds`",
+        ] {
+            assert!(!served.contains(removed), "tools/list still says {removed}");
+        }
         let arguments =
             json!({"name": "config_list", "arguments": {"kind": "tracker", "color": 1}});
         let (_, call) = mcp_answer(

@@ -489,7 +489,7 @@ async fn call(registry: &Registry, name: &str, input: Value) -> Result<Value, Op
 }
 
 /// #773: Die Hard's file was in writable `extra`; wanting it again must not send it to
-/// the read-only default Media path.
+/// read-only `films`.
 #[tokio::test]
 async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one() {
     let world = World::with_media_paths(|dir| {

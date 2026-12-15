@@ -4851,9 +4851,9 @@ export type WantAddInput = {
   /** `film` or `show`. */
   kind: Kind;
   /**
-   * The Media path its files go to: any Media path, usually one of title_lookup's `media_paths`. Default: the one
-   * holding its narrowest Tag, else the default Media path. Files already in a Media path keep it
-   * there.
+   * The Media path its files go to: any Media path, usually one of title_lookup's `media_paths`.
+   * Default: the first Media path with a placement rule the Title matches. Files already in a
+   * Media path stay there.
    */
   media_path_id?: MediaPathId | null;
   /** The Title's name as you would search for it, e.g. "Dune". */

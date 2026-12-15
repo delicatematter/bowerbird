@@ -180,9 +180,10 @@ pub struct TagAdd(SetTag);
 impl Operation for TagAdd {
     const NAME: &'static str = "tag_add";
     const DESCRIPTION: &'static str = "Add a Tag to a Title. It stays through every refresh, \
-        and a Media path holding it is chosen from the Title's next placement on; files already \
-        placed do not move, and the Title stays in the Media path they are in. On a Title \
-        that has it already, `change` is null.";
+        and from the Title's next placement on its files go to the first Media path with a \
+        placement rule the Title matches, Tags included; files \
+        already placed do not move, and the Title stays in the Media path they are in. On a \
+        Title that has it already, `change` is null.";
     type Input = TagInput;
     type Output = TagOutput;
 

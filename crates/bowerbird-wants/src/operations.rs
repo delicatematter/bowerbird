@@ -104,9 +104,9 @@ pub struct WantAddInput {
     /// its own. Naming one makes it the New Want Profile of the caller's user, if any.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// The Media path its files go to: any Media path, usually one of title_lookup's `media_paths`. Default: the one
-    /// holding its narrowest Tag, else the default Media path. Files already in a Media path keep it
-    /// there.
+    /// The Media path its files go to: any Media path, usually one of title_lookup's `media_paths`.
+    /// Default: the first Media path with a placement rule the Title matches. Files already in a
+    /// Media path stay there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
     /// Tags to add, as tag_add would; none the Title has is removed. A show tagged `daily`
@@ -153,8 +153,8 @@ impl Operation for WantAdd {
         the two, which reopens a done or cancelled one (a cancelled one asked with no `scope` \
         takes the default), logged as want_rescoped; `profile_id` changes its Profile as \
         want_set does. `change` says what changed, null when nothing did, and then nothing is \
-        logged. Its files go to the Media path holding its \
-        narrowest Tag unless media_path_id names another; nothing is added while that Media \
+        logged. Its files go to the first Media path with a placement rule the Title \
+        matches, unless media_path_id names another; nothing is added while that Media \
         path is read-only (a conflict naming it and the next step). It answers at once: a Title not matched yet carries only what was given, and \
         gets its year, ids and Parts with want_matched when the worker matches it, one Want a \
         minute, so Wants added together wait their turn: `match_at` says when its turn is \
