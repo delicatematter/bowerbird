@@ -1173,6 +1173,7 @@ const STEP_WORDS: Record<string, string> = {
 export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   parts: "more episodes",
   level: "higher level",
+  language: "earlier language",
   preferred: "preferred tracker",
   on_target: "on target",
   distance: "closer to target",

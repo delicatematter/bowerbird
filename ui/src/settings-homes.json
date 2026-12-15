@@ -3,7 +3,7 @@
     "settings": ["engine.delete_removed_files", "engine.place_unchecked"],
     "config": ["library"]
   },
-  "profiles": { "settings": [], "config": ["profile"] },
+  "profiles": { "settings": ["engine.languages"], "config": ["profile"] },
   "trackers": { "settings": [], "config": ["tracker", "tracker_script"] },
   "downloads": {
     "settings": ["qbittorrent", "downloads"],

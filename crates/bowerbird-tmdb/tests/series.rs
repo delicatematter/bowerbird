@@ -236,6 +236,7 @@ fn registry(
         },
         &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
             as bowerbird_wants::want::TrackerOrderOf),
+        &bowerbird_wants::testing::default_languages(),
         &bowerbird_wants::testing::no_ask_again(),
         &bowerbird_wants::testing::no_match_at(),
         &bowerbird_wants::want::adopts_nothing(),

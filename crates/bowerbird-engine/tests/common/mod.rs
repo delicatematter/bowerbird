@@ -235,6 +235,7 @@ impl World {
             },
             &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
                 as want::TrackerOrderOf),
+            &bowerbird_wants::testing::default_languages(),
             ask_again_of,
             match_at_of,
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),

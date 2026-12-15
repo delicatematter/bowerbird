@@ -16,10 +16,10 @@ use bowerbird_core::tag::classify;
 use bowerbird_core::title::{comparable, name_and_year};
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, Choosing, CollectedRelease, Event, EventBus, ExternalIds,
-    FileNumbering, Judged, Kind, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
-    PartChange, PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin,
-    Title, Upgrades, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind,
-    counts_toward_done, date,
+    FileNumbering, Judged, Kind, Language, Languages, LoggedEvent, Missed, Namesakes, NotSearched,
+    Part, PartActivity, PartChange, PartNumber, PartState, Resolution, RunningJob, Scope,
+    Selection, Tag, TagOrigin, Title, Upgrades, Want, WantDetail, WantFacts, WantProgress,
+    WantState, WarningKind, counts_toward_done, date,
 };
 use bowerbird_rules::{Fit, Profiles, Rank, TrackerOrder};
 use rusqlite::types::Type;
@@ -902,6 +902,7 @@ pub fn with_missed(connection: &Connection, wants: &mut [WantDetail]) -> Result<
 pub fn with_choosing(
     connection: &Connection,
     order_of: &TrackerOrderOf,
+    languages: &[Language],
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
     let mut jobs = connection.prepare(
@@ -927,6 +928,7 @@ pub fn with_choosing(
     )?;
     for want in wants {
         let order = order_of(&want.want.title);
+        let title_languages = Languages::new(languages, &want.want.title);
         let found = jobs
             .query_map([&want.want.title.id], |row| {
                 Ok((row.get::<_, JobId>(0)?, row.get::<_, String>(1)?))
@@ -953,6 +955,7 @@ pub fn with_choosing(
                     let seeders: Option<i64> = row.get(9)?;
                     let rank = Rank::collected(
                         want.want.title.kind,
+                        &title_languages,
                         &name,
                         fit,
                         seeders.and_then(|s| u32::try_from(s).ok()),

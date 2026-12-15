@@ -34,6 +34,11 @@ pub fn no_ask_again() -> crate::want::AskAgainOf {
     })
 }
 
+/// `engine.languages` at its default: for a test with no engine, whose setting it is.
+pub fn default_languages() -> bowerbird_rules::LanguagesOf {
+    Arc::new(|| vec![bowerbird_core::Language::Original])
+}
+
 /// Serves no `match_at`: for a test with no engine, whose match pacer it is.
 pub fn no_match_at() -> crate::want::MatchAtOf {
     Arc::new(|| Box::pin(async { Ok(std::collections::HashMap::new()) }))

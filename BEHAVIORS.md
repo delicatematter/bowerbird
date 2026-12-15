@@ -128,9 +128,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
 ## 4. Choosing a release
 
-- **4.1** Every release is checked against a fixed set of rules (right film or show, seeders, dubs, burned-in subtitles) and against the profile's levels. The record keeps why each one lost. A release is a dub when its name lists audio languages and none is the film's own language or English. So a Korean film's `KOREAN` release is not a dub, and its `GERMAN` release is. A name with no language, `MULTi` or `DUAL` carries the original. If the metadata service gives no original language, a release naming one other language is a dub.
-  - Tests: `one_reject_rejects_and_every_rule_runs`; `ranks_by_level_and_says_why_each_lost`; `a_release_in_the_films_own_language_is_not_a_dub`; `the_titles_own_language_is_kept_and_others_alone_are_dubs`; `without_an_original_language_a_lone_foreign_language_is_a_dub`
-  - Mutated: the Title's own language not kept
+- **4.1** Every release is checked against a fixed set of rules (right film or show, seeders, language, burned-in subtitles) and against the profile's levels. The record keeps why each one lost.
+  - Tests: `one_reject_rejects_and_every_rule_runs`; `ranks_by_level_and_says_why_each_lost`
 - **4.2** A release must name the film or show. It may use the main title, an alternative title, or a name the metadata service has since replaced. A film's release must have the right year. The metadata service may add a year or country in brackets, and a release may leave that out. But a year or country the release gives must match. Where the tracker gives an id, the id decides instead. Two films or two shows can share a name. A release that could be either is taken for neither, and its reason says so: "fits 2 films of this name". The tracker's id or a year in its name settles it. One download is never placed as two titles. Two releases can carry one download. While another title's job still works on that download, the second release waits. It is refused once that job placed from the download. It is taken once that job lets go of the download with nothing placed.
   - Tests: `a_release_matches_by_name_alias_or_id`; `a_release_naming_no_year_is_refused_beside_a_same_named_film`; `an_episode_fitting_two_shows_of_one_name_is_refused`; `a_release_naming_no_year_is_not_taken_for_two_same_named_films`; `one_download_is_never_placed_as_two_titles`; `a_download_another_titles_job_lets_go_of_is_taken_after_the_wait`; `a_download_placed_for_another_title_and_removed_is_refused_after_the_wait`
   - Code: `Engine::fetch`, `job::other_title_holder` (`bowerbird-engine`)
@@ -138,16 +137,17 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **4.3** Among acceptable releases, Bowerbird takes the one that comes first on this list. Each line decides only when all lines above it are tied.
   1. It covers the most wanted episodes.
   2. It is in the highest level.
-  3. It comes from a tracker preferred for this film or show (4.11).
-  4. It is close to its target size.
-  5. It is closest to the target size.
-  6. It is larger, at equal distance or in a level with no target size.
-  7. It is a corrected re-release (proper or repack).
-  8. It is clearly better seeded.
-  9. It comes from the tracker with the lower priority.
-  - Tests: `each_rung_decides_only_when_those_above_are_equal`; `without_a_target_the_larger_wins`; `without_a_target_the_largest_in_range_wins`; `with_a_target_the_closest_still_wins`; `without_a_target_the_largest_in_range_is_taken`; `among_equals_a_preferred_tracker_a_proper_then_seeders_then_the_indexer_decide`; `a_pack_beats_singles_of_a_higher_level`; `a_season_s_missing_episodes_are_one_search`
+  3. Its language comes earlier in `engine.languages` (4.12).
+  4. It comes from a tracker preferred for this film or show (4.11).
+  5. It is close to its target size.
+  6. It is closest to the target size.
+  7. It is larger, at equal distance or in a level with no target size.
+  8. It is a corrected re-release (proper or repack).
+  9. It is clearly better seeded.
+  10. It comes from the tracker with the lower priority.
+  - Tests: `each_rung_decides_only_when_those_above_are_equal`; `an_earlier_language_wins_inside_a_level`; `the_level_outranks_the_language`; `without_a_target_the_larger_wins`; `without_a_target_the_largest_in_range_wins`; `with_a_target_the_closest_still_wins`; `without_a_target_the_largest_in_range_is_taken`; `among_equals_a_preferred_tracker_a_proper_then_seeders_then_the_indexer_decide`; `a_pack_beats_singles_of_a_higher_level`; `a_season_s_missing_episodes_are_one_search`
   - Code: `Rank` Parts rung (`bowerbird-rules/src/rank.rs`), `pacing.rs` season grouping
-  - Mutated: Parts rung made equal; size rung counted only with a target
+  - Mutated: Parts rung made equal; size rung counted only with a target; language rung made equal: `an_earlier_language_wins_inside_a_level` fails
 - **4.4** A season pack that holds an episode you left out is passed over, and single episodes are fetched instead. This holds even when the pack is all there is. An episode that does not keep a request open (1.6) is the exception (4.5).
   - Tests: `a_release_holds_the_parts_it_names`; `a_pack_holding_an_episode_left_out_is_never_taken`
   - Mutated: skipped Parts allowed in a pack
@@ -164,7 +164,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `let_go_starts` (`bowerbird-engine/src/engine.rs`)
   - Mutated: no Jobs started for the episodes the chosen release leaves out
 
-- **4.8** A release you pick is taken even when the profile rules it out, for its level, its size, too few seeders, a dub or burned-in subtitles. A pick never overrules four things: a release for another film or show, one holding episodes you did not ask for, one refused before, and one replacing a file shared with an episode you left out. The file is still checked when it arrives. A pick takes the answers of its list for 30 minutes, with no second search. After that, or after a restart, it searches once more, and a name no tracker lists any more is refused before anything starts. A release a pick may not take is refused before the request is added. A pick takes what it holds from a search that has not chosen yet. A pick for a held film, season or episode replaces the held file, as an upgrade does, even with a lower level. The old file goes only after the new one passes its check. A pick that fails keeps the old file, and the part stays held. A pick is a request: it reopens the title's one request, or makes it. A title set never to upgrade stays so. Its list is judged under your profile for new requests.
+- **4.8** A release you pick is taken even when the profile rules it out, for its level, its size, too few seeders, its language or burned-in subtitles. A pick never overrules four things: a release for another film or show, one holding episodes you did not ask for, one refused before, and one replacing a file shared with an episode you left out. The file is still checked when it arrives. A pick takes the answers of its list for 30 minutes, with no second search. After that, or after a restart, it searches once more, and a name no tracker lists any more is refused before anything starts. A release a pick may not take is refused before the request is added. A pick takes what it holds from a search that has not chosen yet. A pick for a held film, season or episode replaces the held file, as an upgrade does, even with a lower level. The old file goes only after the new one passes its check. A pick that fails keeps the old file, and the part stays held. A pick is a request: it reopens the title's one request, or makes it. A title set never to upgrade stays so. Its list is judged under your profile for new requests.
   - Tests: `a_ruled_out_release_picked_on_add_is_fetched_from_the_list_and_placed`; `a_release_for_another_film_cannot_be_picked`; `a_pick_wins_over_the_search_its_add_started`; `the_only_release_a_full_season_is_said_and_taken_by_hand`; `a_lower_release_picked_for_a_held_film_replaces_it_and_stays_until_asked`, `a_pick_that_fails_verify_keeps_the_held_file`, `a_pick_whose_download_fails_keeps_the_held_file`, `a_pick_on_a_title_with_no_want_makes_one_and_it_stays_never_upgrade` (`crates/bowerbird-engine/tests/held_picks.rs`)
   - Code: `not_pickable`, `KEPT_FOR`, `Engine::pick`, `Engine::profile_of` (`bowerbird-engine/src/pick.rs`); `want::ask_pick` (`bowerbird-wants/src/want.rs`); `process_and_place` checks a picked file with no profile and retires the held one
   - Mutated: the kept list ignored, two searches; the profile passed to the check, the file refused; `title_match` made pickable; Place taking a file the check refuses, the held file lost; `job::settle` ignoring the live file, the part at needs help; `ask_pick` making no request; retiring only under a profile, the held file kept
@@ -180,6 +180,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_preferred_trackers_release_wins_inside_a_level`; `a_higher_level_beats_a_preferred_tracker`; `preferred_for_needs_the_rules_tags` (`crates/bowerbird-engine/tests/tracker_rules.rs`); `a_preferred_trackers_release_wins_inside_its_level_only`
   - Code: `Rank` Preferred rung (`bowerbird-rules/src/rank.rs`); `decide::tracker_order`
   - Mutated: the Preferred rung made equal: the two inside-a-level tests fail; moved above Level: `a_higher_level_beats_a_preferred_tracker` fails
+- **4.12** One setting, `engine.languages`, lists the audio languages to take, best first. The default is `original`, the film's or show's own language. A release has one language: the first its name states. A release that states none is in the original. So is one that states the film's own language. `HUN.ENG` is Hungarian. Bowerbird takes only a release whose language is on the list. The setting applies to every profile.
+  - Tests: `by_default_only_the_original_is_taken`; `multi_beside_a_language_is_that_language`; `a_release_in_the_films_own_language_is_the_original`; `the_titles_own_language_includes_its_regional_variants`; `only_a_release_in_a_listed_language_is_taken`; `the_titles_own_language_is_the_original`; `a_lone_hun_is_hungarian_only`; `languages_must_list_one_and_each_once`
+  - Code: `Languages` (`bowerbird-core/src/language.rs`), the Rule `languages` (`bowerbird-rules/src/builtin.rs`)
+  - Mutated: `Languages::of` made to skip the Title's own language: `a_release_in_the_films_own_language_is_the_original` fails
 
 ## 5. Downloading and placing files
 

@@ -10,8 +10,8 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::{
-    ErrorKind, Event, Kind, LoggedEvent, Missed, OperationError, PartState, Quality, Release,
-    ReplacedFile, date, text_enum,
+    ErrorKind, Event, Kind, Languages, LoggedEvent, Missed, OperationError, PartState, Quality,
+    Release, ReplacedFile, date, text_enum,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
@@ -303,7 +303,7 @@ pub enum StepDetail {
         ruled_out: Option<RuledOut>,
         /// Every Rule's Decision, rejects included.
         rules: Vec<RuleDecision>,
-        /// Why it was ruled out, in words: `too few seeders and dubbed only`; absent when
+        /// Why it was ruled out, in words: `too few seeders and in other languages`; absent when
         /// accepted.
         // Rewritten on every read, so older steps get it.
         #[serde(default, skip_deserializing)]
@@ -457,6 +457,7 @@ pub(crate) struct Collected {
 pub(crate) struct Ranking {
     /// Which parser reads a PROPER or REPACK from the name.
     pub kind: Kind,
+    pub languages: Languages,
     pub order: TrackerOrder,
 }
 
@@ -471,6 +472,7 @@ impl Ranking {
         };
         Rank::collected(
             self.kind,
+            &self.languages,
             &release.name,
             fit,
             release.seeders,
@@ -2205,6 +2207,7 @@ mod tests {
     fn ranking() -> Ranking {
         Ranking {
             kind: Kind::Film,
+            languages: Languages::default(),
             order: TrackerOrder::default(),
         }
     }
@@ -2422,6 +2425,8 @@ mod tests {
                         unmet: None,
                         lacked: None,
                         revision: 1,
+                        language: bowerbird_core::Language::Original,
+                        language_place: Some(0),
                         quality: Quality::default(),
                         measured: bowerbird_rules::Measured {
                             bytes: None,

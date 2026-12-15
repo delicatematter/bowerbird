@@ -1,5 +1,8 @@
-use bowerbird_core::{Frequency, Span};
-use bowerbird_settings::SettingsSection;
+use std::sync::Arc;
+
+use bowerbird_core::{Frequency, Language, Span, ValidationError};
+use bowerbird_rules::LanguagesOf;
+use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +38,11 @@ pub struct EngineSettings {
     /// Disc images (ISO, `VIDEO_TS`, `BDMV`), WMV or FLV, judged by size alone. When off, such
     /// releases are refused.
     pub place_unchecked: bool,
+    /// Audio languages to take, best first.
+    ///
+    /// `original` is the film's or show's own. A release is in the first language its name
+    /// states, or in `original` when it states none. Inside one Level, earlier wins.
+    pub languages: Vec<Language>,
 }
 
 impl Default for EngineSettings {
@@ -47,6 +55,7 @@ impl Default for EngineSettings {
             adopted_calls: Frequency::new(100, Span::minutes(1)),
             delete_removed_files: false,
             place_unchecked: false,
+            languages: vec![Language::Original],
         }
     }
 }
@@ -83,6 +92,51 @@ fn backoff(first_minutes: u64, max_minutes: u64) -> Backoff {
     }
 }
 
+/// `languages` as saved now, for the areas that rank Releases outside the engine.
+pub fn languages_of(settings: Live<EngineSettings>) -> LanguagesOf {
+    Arc::new(move || settings.get().languages.clone())
+}
+
 impl SettingsSection for EngineSettings {
     const KEY: &'static str = "engine";
+
+    fn validate(&self) -> Vec<ValidationError> {
+        let key = format!("{}.languages", Self::KEY);
+        let mut errors = Vec::new();
+        if self.languages.is_empty() {
+            errors.push(ValidationError::new(
+                &key,
+                "must list at least one language",
+            ));
+        }
+        for (index, language) in self.languages.iter().enumerate() {
+            if self.languages[..index].contains(language) {
+                errors.push(ValidationError::new(
+                    format!("{key}.{index}"),
+                    format!("{language} is listed twice"),
+                ));
+            }
+        }
+        errors
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn languages_must_list_one_and_each_once() {
+        let with = |languages: Vec<Language>| EngineSettings {
+            languages,
+            ..EngineSettings::default()
+        };
+        let fields = |settings: EngineSettings| -> Vec<String> {
+            settings.validate().into_iter().map(|e| e.field).collect()
+        };
+        assert!(fields(EngineSettings::default()).is_empty());
+        assert_eq!(fields(with(Vec::new())), ["engine.languages"]);
+        let twice = vec![Language::Original, Language::Hungarian, Language::Original];
+        assert_eq!(fields(with(twice)), ["engine.languages.2"]);
+    }
 }

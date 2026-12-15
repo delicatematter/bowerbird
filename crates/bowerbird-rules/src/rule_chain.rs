@@ -2,7 +2,7 @@ use bowerbird_core::plugin::{Candidate, Decision, Verdict};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::builtin::{min_seeders, reject_dub_only, reject_hardcoded_subs, title_match};
+use crate::builtin::{languages, min_seeders, reject_hardcoded_subs, title_match};
 
 type Rule = fn(&Candidate<'_>) -> Decision;
 
@@ -10,7 +10,7 @@ type Rule = fn(&Candidate<'_>) -> Decision;
 pub const RULE_CHAIN: [(&str, Rule); 4] = [
     ("title_match", title_match),
     ("min_seeders", min_seeders),
-    ("reject_dub_only", reject_dub_only),
+    ("languages", languages),
     ("reject_hardcoded_subs", reject_hardcoded_subs),
 ];
 
@@ -58,7 +58,7 @@ impl ChainDecision {
 mod tests {
     use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
     use bowerbird_core::plugin::Parser;
-    use bowerbird_core::{DownloadLink, ExternalIds, Kind, Release, Title};
+    use bowerbird_core::{DownloadLink, ExternalIds, Kind, Language, Languages, Release, Title};
     use bowerbird_parser::FilmParser;
 
     use super::*;
@@ -100,6 +100,7 @@ mod tests {
             parsed: &parsed,
             title: &title,
             same_named: &[],
+            languages: &Languages::new(&[Language::Original], &title),
         })
     }
 

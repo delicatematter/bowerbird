@@ -115,7 +115,7 @@ impl RuledOut {
             Self::Rules => match rule {
                 Some("title_match") => "another title",
                 Some("min_seeders") => "too few seeders",
-                Some("reject_dub_only") => "dubbed only",
+                Some("languages") => "in other languages",
                 Some("reject_hardcoded_subs") => "hardcoded subtitles",
                 _ => "turned down by a Rule",
             },

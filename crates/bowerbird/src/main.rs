@@ -189,7 +189,8 @@ fn app(
         bowerbird_library::LibraryConfig::new(libraries.clone()).with_own_folders(own_folders);
     let profiles = Profiles::new(config.kind()?);
     let wants = settings.section::<bowerbird_wants::WantSettings>()?;
-    bowerbird_rules::register(&mut registry, &profiles)?;
+    let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
+    bowerbird_rules::register(&mut registry, &profiles, languages_of.clone())?;
     let indexer_settings = settings.section::<bowerbird_engine::TrackerSettings>()?;
     let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_import::register(&mut registry, &importer)?;
@@ -201,6 +202,7 @@ fn app(
         &secrets,
         &store,
         &profiles,
+        languages_of.clone(),
     )?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
@@ -273,6 +275,7 @@ fn app(
         &libraries,
         &served,
         &bowerbird_engine::tracker_order_of(Arc::clone(&indexers)),
+        &languages_of,
         &engine.ask_again_of(),
         &engine.match_at_of(),
         &bowerbird_library::media_file::adopt_kept_of(library_config.clone()),

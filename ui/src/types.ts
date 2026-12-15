@@ -293,7 +293,7 @@ export type DatedPart = {
 };
 
 /** The first rung of the ranking on which the chosen Release beat the next best. */
-export type DecidedBy = "only" | "parts" | "level" | "preferred" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
+export type DecidedBy = "only" | "parts" | "level" | "language" | "preferred" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
 /** Who hid a Warning from the top of the Library, and when. Not an answer. */
 export type Dismissal = {
@@ -2542,7 +2542,7 @@ export type StepDetail = {
   /** Absent when accepted. */
   ruled_out: RuledOut | null;
   /**
-   * Why it was ruled out, in words: `too few seeders and dubbed only`; absent when
+   * Why it was ruled out, in words: `too few seeders and in other languages`; absent when
    * accepted.
    */
   ruled_out_words: string | null;

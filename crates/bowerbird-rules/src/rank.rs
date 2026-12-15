@@ -6,7 +6,7 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{HashMap, HashSet};
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::{Kind, text_enum};
+use bowerbird_core::{Kind, Languages, text_enum};
 
 use crate::compiled_profile::Fit;
 
@@ -19,6 +19,8 @@ text_enum! {
         Parts = "parts",
         /// A better Level of the Profile.
         Level = "level",
+        /// In a language earlier on `engine.languages`.
+        Language = "language",
         /// From a Tracker preferred for the Title.
         Preferred = "preferred",
         /// On target where the other is not.
@@ -64,6 +66,8 @@ pub struct Rank {
     pub parts: usize,
     /// The Level it meets.
     pub fit: Option<Fit>,
+    /// Its language's place on `engine.languages`, 0 first; `None` when not on it.
+    pub language: Option<usize>,
     /// From a Tracker preferred for the Title.
     pub preferred: bool,
     /// Higher for a PROPER or REPACK.
@@ -79,8 +83,13 @@ pub struct Rank {
 impl Rank {
     /// A Release a choosing Job kept, named `name`. Kept per Part, so the Parts rung
     /// ties at 0.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a stored row's columns and the Title's two orders"
+    )]
     pub fn collected(
         kind: Kind,
+        languages: &Languages,
         name: &str,
         fit: Fit,
         seeders: Option<u32>,
@@ -88,14 +97,13 @@ impl Rank {
         order: &TrackerOrder,
         release_id: ReleaseId,
     ) -> Rank {
+        let parsed = bowerbird_parser::for_kind(kind).parse(name);
         Rank {
             parts: 0,
             fit: Some(fit),
+            language: languages.place(languages.of(&parsed)),
             preferred: order.preferred(indexer_id),
-            revision: bowerbird_parser::for_kind(kind)
-                .parse(name)
-                .revision
-                .version,
+            revision: parsed.revision.version,
             seeders,
             indexer_priority: order.priority(indexer_id),
             release_id,
@@ -113,6 +121,10 @@ impl Rank {
         let rungs = [
             (self.parts.cmp(&other.parts), DecidedBy::Parts),
             (level(mine).cmp(&level(theirs)), DecidedBy::Level),
+            (
+                lower_first(self.language).cmp(&lower_first(other.language)),
+                DecidedBy::Language,
+            ),
             (self.preferred.cmp(&other.preferred), DecidedBy::Preferred),
             (on_target(mine).cmp(&on_target(theirs)), DecidedBy::OnTarget),
             (
@@ -200,6 +212,7 @@ mod tests {
                 distance: Some(5 * GB),
                 bytes_per_hour: Some(15 * GB),
             }),
+            language: Some(1),
             preferred: false,
             revision: 1,
             seeders: Some(50),
@@ -221,6 +234,7 @@ mod tests {
         let cases: &[(Change, DecidedBy)] = &[
             (|r| r.parts = 2, DecidedBy::Parts),
             (|r| fit(r).level = 0, DecidedBy::Level),
+            (|r| r.language = Some(0), DecidedBy::Language),
             (|r| r.preferred = true, DecidedBy::Preferred),
             (|r| fit(r).on_target = true, DecidedBy::OnTarget),
             (|r| fit(r).distance = Some(GB), DecidedBy::Distance),

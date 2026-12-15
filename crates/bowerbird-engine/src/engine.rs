@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{
     SourcePath, Stuck, StuckKind, Unchecked, Unread, cannot_read, unchecked,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Library, LibraryPath, Mode,
+    ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Languages, Library, LibraryPath, Mode,
     NotSearched, Nudge, Numbering, OperationError, Part, PartState, Quality, RefusalCause, Release,
     SeedingRule, Size, Title, TorrentHashes, Want, WarningKind, date,
 };
@@ -2162,6 +2162,10 @@ impl Engine {
         Ok((want, changed))
     }
 
+    pub(crate) fn languages(&self, title: &Title) -> Languages {
+        Languages::new(&self.inner.settings.get().languages, title)
+    }
+
     /// [`Engine::set_profile`], or with no Profile [`Engine::search_title`], for a repeated
     /// want_add, which the store area registers.
     pub fn ask_again_of(&self) -> want::AskAgainOf {
@@ -2421,8 +2425,10 @@ impl Engine {
         let fed = running.fed();
         let plugins = &self.inner.plugins;
         let order = decide::tracker_order(plugins.indexers.as_ref(), title);
+        let languages = self.languages(title);
         let ranking = Ranking {
             kind: title.kind,
+            languages: languages.clone(),
             order: order.clone(),
         };
         let mut steps = Vec::new();
@@ -2552,6 +2558,7 @@ impl Engine {
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &decide_title,
+                languages: &languages,
                 job_parts: &job_parts,
                 parts: &parts,
                 on_disk: &inputs.on_disk,
@@ -2581,10 +2588,12 @@ impl Engine {
                     let (decided_by, acceptable) = decide::decided_by(&judged, best, &order);
                     let distinct = decide::distinct(&judged);
                     let others = decide::best_first(judged.clone(), &order);
+                    let level =
+                        decide::chosen_words(&profile, &fit, &languages, judged[best].language);
                     Choice::Chosen {
                         alternatives: alternatives(&others, Some(&judged[best].release)),
                         best,
-                        level: decide::fit_words(&profile, &fit),
+                        level,
                         distinct,
                         acceptable,
                         detail: StepDetail::Chosen {
@@ -3709,11 +3718,13 @@ impl Engine {
             }
         }
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
+        let languages = self.languages(title);
         let (title, parts, job_parts) = (title.clone(), parts.to_vec(), job_parts.to_vec());
         // Decide parses and judges every Release: CPU work.
         tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &title,
+                languages: &languages,
                 job_parts: &job_parts,
                 parts: &parts,
                 on_disk: &inputs.on_disk,

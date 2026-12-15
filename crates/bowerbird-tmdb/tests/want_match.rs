@@ -90,6 +90,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         },
         &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
             as bowerbird_wants::want::TrackerOrderOf),
+        &bowerbird_wants::testing::default_languages(),
         &bowerbird_wants::testing::no_ask_again(),
         &bowerbird_wants::testing::no_match_at(),
         &bowerbird_wants::want::adopts_nothing(),

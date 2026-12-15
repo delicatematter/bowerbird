@@ -59,23 +59,11 @@
 **Because:** a wrong film placed in silence is the worst choosing fault, and both Wants then read done. Running time cannot settle it: Verify refuses only a file under half the listed running time, so a 2-hour film passes as a 137-minute one, and a remake often runs as long as the original. Publish date cannot either: a Title keeps only a year, and a Feed's Releases are all new. The fetch check is the second line: two Releases naming different years can carry one torrent, and the client answers both adds with one Download. A running holder only puts the Release off, because a Refusal is for good and that Job may yet refuse the Download as the wrong film (#1528).
 **Revisit if:** Trackers often strip the year of films that have a known same-named Title, so they are never taken.
 
-### Dub-only keeps the Title's own language and English
-**Chose:** `reject_dub_only` keeps `original`, `english` and the Title's own language (#1449). The own language is any Language word among the Title's Tags; the Classifier tags it from the metadata's original language. A regional variant counts as its language: `PT-BR` for a `portuguese` film. Without such a Tag, a lone non-English language is a dub.
-**Over:** a new stored field for the original language; reading ISO codes among the Tags.
-**Because:** a matched Title already carries the Tag, so the store needs no new field. Country Tags are ISO codes (`de`), so a code Tag would read Germany as German. With no original language known, a lone language tag is far more often a dub than an original.
-**Revisit if:** a person's added language Tag lets a dub through, or a foreign film without a language Tag goes unfilled.
-
-### `MULTi` and `DUAL` mean the original is there
-**Chose:** the parser reads `MULTi`, `DUAL` and `Dual-Audio` as `original`, so `MULTi.VFF` passes `reject_dub_only` (#1137).
-**Over:** reading only the languages a name spells out.
-**Because:** scene naming writes `MULTi` for several audio tracks, which almost always include the original, and often names only the dub beside it.
-**Revisit if:** a `MULTi` release with only dubs gets taken.
-
-### A lone `HUN` keeps the original in HD only
-**Chose:** a name whose only language tag is `HUN` or `Hungarian`, at 720p or above, also reads as `original`. Below 720p, with no resolution, or tagged `HUNDUB`, it stays a dub (#1374).
-**Over:** reading the audio from the Tracker; taking every lone `HUN` as a dub.
-**Because:** Tracker Three's `_hun` category says nothing of the original, and only the uploader's text or the NFO (one more request per Release) does. Its upload rules ask HD Hungarian films to carry the original as a second track. In NFOs checked, HD films named `HUN` alone carried English too; one SD rip carried Hungarian only.
-**Revisit if:** an HD release named `HUN` alone gets taken with Hungarian audio only.
+### A Release has one language, and one list says which are taken
+**Chose:** the Rule `languages` takes a Release whose language is on `engine.languages` (default `[original]`). A Release is in the first language its name states. It is in `original` when it states none, or states the Title's own language Tag. Inside one Level, an earlier language on the list ranks first (#1516). A bare `MULTi` or `DUAL` (no language named) is `original`; beside a named language it adds nothing, since the first stated language decides. A Title with no language Tag has no own language, so a Release that states `ENGLISH` is English, not `original`. A regional variant counts as its language: `PT-BR` for a `portuguese` film (#1449).
+**Over:** guessing a second track: `MULTi.VFF` or a lone HD `HUN` read as carrying the original too (#1137, #1374); a dual-audio setting; a list per Profile.
+**Because:** a product decision. A name cannot show a second track. A person who accepts a dub lists its language.
+**Revisit if:** a Tracker states its Releases' audio tracks.
 
 ### Built-in Profiles are embedded; Config wins
 **Chose:** `4k-preferred`, `4k`, `4k-bluray`, `1080p` and `any` as YAML compiled into the binary, used when Config has no Profile with that id.

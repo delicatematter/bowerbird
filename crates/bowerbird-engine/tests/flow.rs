@@ -2593,6 +2593,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             },
             &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
                 as bowerbird_wants::want::TrackerOrderOf),
+            &bowerbird_wants::testing::default_languages(),
             &bowerbird_wants::testing::no_ask_again(),
             &bowerbird_wants::testing::no_match_at(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
@@ -2696,6 +2697,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
             h.library_config.config(),
             &engine.served(),
             &bowerbird_engine::tracker_order_of(indexers.clone()),
+            &bowerbird_wants::testing::default_languages(),
             &engine.ask_again_of(),
             &engine.match_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),

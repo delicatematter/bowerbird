@@ -320,6 +320,7 @@ impl Harness {
             self.library_config.config(),
             &self.engine.served(),
             &bowerbird_engine::tracker_order_of(self.indexers.clone()),
+            &bowerbird_wants::testing::default_languages(),
             &self.engine.ask_again_of(),
             &self.engine.match_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
@@ -435,7 +436,8 @@ impl Harness {
         self.store
             .call(move |c| {
                 let mut want = WantDetail::from(want::of_title(c, &title_id)?.unwrap());
-                want::with_choosing(c, &order_of, std::slice::from_mut(&mut want))?;
+                let languages = [bowerbird_core::Language::Original];
+                want::with_choosing(c, &order_of, &languages, std::slice::from_mut(&mut want))?;
                 Ok(want)
             })
             .await

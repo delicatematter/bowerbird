@@ -1,8 +1,10 @@
 use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Candidate, Verdict};
+use std::sync::Arc;
+
 use bowerbird_core::{
-    CallContext, DownloadLink, ErrorKind, ExternalIds, Kind, Operation, OperationError,
-    ParsedRelease, Quality, Release, Title,
+    CallContext, DownloadLink, ErrorKind, ExternalIds, Kind, Language, Languages, Operation,
+    OperationError, ParsedRelease, Quality, Release, Title, language_words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -96,16 +98,25 @@ pub struct ExplainedRelease {
     #[serde(skip)]
     level_name: String,
     #[serde(skip)]
+    language: Language,
+    #[serde(skip)]
     ranked: Rank,
 }
 
+/// `engine.languages` as saved now; a closure because the engine depends on this crate.
+pub type LanguagesOf = Arc<dyn Fn() -> Vec<Language> + Send + Sync>;
+
 pub struct ReleaseExplain {
     profiles: Profiles,
+    languages: LanguagesOf,
 }
 
 impl ReleaseExplain {
-    pub fn new(profiles: Profiles) -> Self {
-        Self { profiles }
+    pub fn new(profiles: Profiles, languages: LanguagesOf) -> Self {
+        Self {
+            profiles,
+            languages,
+        }
     }
 
     pub fn profiles(&self) -> &Profiles {
@@ -129,9 +140,10 @@ impl Operation for ReleaseExplain {
         input: ReleaseExplainInput,
     ) -> Result<ReleaseExplainOutput, OperationError> {
         let compiled = self.profiles.compiled(&input.profile_id)?;
+        let languages = (self.languages)();
         // Parses and judges every Release: CPU work.
         tokio::task::spawn_blocking(move || {
-            let releases = explain(&compiled, &input)?;
+            let releases = explain(&compiled, &languages, &input)?;
             Ok(ReleaseExplainOutput {
                 profile_id: input.profile_id,
                 releases,
@@ -144,6 +156,7 @@ impl Operation for ReleaseExplain {
 
 fn explain(
     profile: &CompiledProfile,
+    languages: &[Language],
     input: &ReleaseExplainInput,
 ) -> Result<Vec<ExplainedRelease>, OperationError> {
     let kind = input.kind.unwrap_or(Kind::Film);
@@ -167,11 +180,13 @@ fn explain(
         never_upgrade: false,
         removed: false,
         needs_pick: false,
+        // #1565: the Title's own language goes here.
         tags: Vec::new(),
         show_type: None,
         status: None,
         namesakes: None,
     };
+    let languages = Languages::new(languages, &title);
     let on_disk = input.on_disk_name.as_deref().map(|name| {
         let quality = parser.parse(name).quality.with_size(input.on_disk_bytes);
         let measured = Measured {
@@ -210,9 +225,11 @@ fn explain(
             running: running(part_count),
         };
         let fit = profile.fit(&quality, measured);
+        let language = languages.of(&parsed);
         let ranked = Rank {
             parts: part_count,
             fit: fit.ok(),
+            language: languages.place(language),
             preferred: given.preferred,
             revision: parsed.revision.version,
             seeders: release.seeders,
@@ -224,6 +241,7 @@ fn explain(
             parsed: &parsed,
             title: &title,
             same_named: &[],
+            languages: &languages,
         });
         let upgrade = on_disk
             .as_ref()
@@ -248,6 +266,7 @@ fn explain(
                 .ok()
                 .map(|fit| fit_words(profile, &fit))
                 .unwrap_or_default(),
+            language,
             ranked,
         });
     }
@@ -284,20 +303,21 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
         [best, next, ..] if best.takeable() && next.takeable() => {
             let largest = (best.ranked.fit).is_some_and(|fit| takes_largest(fit.level));
             match best.ranked.decided_by(&next.ranked) {
-                DecidedBy::Distance | DecidedBy::Size if largest => ", the largest",
-                DecidedBy::Parts => ", holds more Parts",
-                DecidedBy::Preferred => ", preferred",
-                DecidedBy::Distance => ", closer to the target",
-                DecidedBy::Size => ", as close to the target and larger",
-                DecidedBy::Seeders => ", more seeders",
-                DecidedBy::Indexer => ", from the Tracker with the lower priority",
-                DecidedBy::Tie => ", equal on every count: the lower Release id",
+                DecidedBy::Distance | DecidedBy::Size if largest => ", the largest".into(),
+                DecidedBy::Parts => ", holds more Parts".into(),
+                DecidedBy::Language => format!(", {} audio", language_words(best.language)),
+                DecidedBy::Preferred => ", preferred".into(),
+                DecidedBy::Distance => ", closer to the target".into(),
+                DecidedBy::Size => ", as close to the target and larger".into(),
+                DecidedBy::Seeders => ", more seeders".into(),
+                DecidedBy::Indexer => ", from the Tracker with the lower priority".into(),
+                DecidedBy::Tie => ", equal on every count: the lower Release id".into(),
                 DecidedBy::Only | DecidedBy::Level | DecidedBy::OnTarget | DecidedBy::Revision => {
-                    ""
+                    String::new()
                 }
             }
         }
-        _ => "",
+        _ => String::new(),
     };
     for (index, release) in releases.iter_mut().enumerate() {
         release.rank = index + 1;
@@ -365,7 +385,7 @@ mod tests {
             on_disk_name: on_disk.map(|(name, _)| name.to_owned()),
             on_disk_bytes: on_disk.map(|(_, bytes)| bytes),
         };
-        explain(&compiled, &input).unwrap()
+        explain(&compiled, &[Language::Original], &input).unwrap()
     }
 
     fn names(ranked: &[ExplainedRelease]) -> Vec<&str> {
@@ -453,7 +473,7 @@ mod tests {
                 on_disk_name: None,
                 on_disk_bytes: None,
             };
-            explain(&compiled, &input).unwrap()
+            explain(&compiled, &[Language::Original], &input).unwrap()
         };
         let (on_target, off_target) = (
             "Glass.Orchard.2019.2160p.WEB-DL.x265-A",

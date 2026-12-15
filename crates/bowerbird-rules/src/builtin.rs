@@ -3,7 +3,7 @@
 
 use bowerbird_core::plugin::{Candidate, Decision};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{ExternalIds, HardcodedSubs, Language, ParsedRelease, Title};
+use bowerbird_core::{ExternalIds, HardcodedSubs, ParsedRelease, Title, language_words};
 
 /// Ids the Indexer attaches decide when they agree with the Title's or contradict them.
 /// Otherwise the name must be one of `Title::release_names` and the year one the Title has.
@@ -101,55 +101,14 @@ pub(crate) fn min_seeders(candidate: &Candidate<'_>) -> Decision {
     }
 }
 
-/// A name that tags languages but neither the Title's own nor English is a dub. Its own is
-/// `original` or a language its Tags name, as the Classifier tags the metadata's original
-/// language. A name with no language tag is taken to carry the original audio.
-pub(crate) fn reject_dub_only(candidate: &Candidate<'_>) -> Decision {
-    let languages = &candidate.parsed.languages;
-    if languages.is_empty() {
-        return Decision::accept("no language tagged");
+/// Only a Release in a language on `engine.languages` is taken.
+pub(crate) fn languages(candidate: &Candidate<'_>) -> Decision {
+    let language = candidate.languages.of(candidate.parsed);
+    let words = language_words(language);
+    match candidate.languages.place(language) {
+        Some(_) => Decision::accept(format!("{words} audio")),
+        None => Decision::reject(format!("{words} audio, not in languages")),
     }
-    let own = own_languages(candidate.title);
-    let kept = |language: &Language| {
-        matches!(language, Language::Original | Language::English) || own.contains(&base(*language))
-    };
-    let names: Vec<String> = languages.iter().map(|l| language_words(*l)).collect();
-    let names = names.join(", ");
-    if languages.iter().any(kept) {
-        Decision::accept(format!("audio: {names}"))
-    } else {
-        Decision::reject(format!("dubbed only, in {names}"))
-    }
-}
-
-/// Country Tags are ISO codes (`de`), so only a Tag spelled as a Language's word counts.
-fn own_languages(title: &Title) -> Vec<Language> {
-    title
-        .tags
-        .iter()
-        .filter_map(|tag| tag.as_str().parse::<Language>().ok())
-        .filter(|language| *language != Language::Original)
-        .map(base)
-        .collect()
-}
-
-/// The metadata's original language has no region: a Brazilian film is `portuguese`.
-fn base(language: Language) -> Language {
-    match language {
-        Language::PortugueseBr => Language::Portuguese,
-        Language::SpanishLatino => Language::Spanish,
-        Language::Flemish => Language::Dutch,
-        other => other,
-    }
-}
-
-/// `portuguese_br` reads `Portuguese br`: good enough for a reason, and no table to keep.
-fn language_words(language: Language) -> String {
-    let words = language.as_str().replace('_', " ");
-    let mut chars = words.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
 }
 
 pub(crate) fn reject_hardcoded_subs(candidate: &Candidate<'_>) -> Decision {
@@ -166,7 +125,7 @@ pub(crate) fn reject_hardcoded_subs(candidate: &Candidate<'_>) -> Decision {
 mod tests {
     use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
     use bowerbird_core::plugin::Verdict;
-    use bowerbird_core::{DownloadLink, Kind, Release};
+    use bowerbird_core::{DownloadLink, Kind, Language, Languages, Release};
 
     use super::*;
     use crate::ChainDecision;
@@ -209,14 +168,24 @@ mod tests {
         }
     }
 
-    /// `rule`'s verdict and reason.
+    /// `rule`'s verdict and reason, with `engine.languages` at its default.
     fn verdict(rule: &str, title: &Title, release: &Release) -> (Verdict, String) {
+        verdict_in(&[Language::Original], rule, title, release)
+    }
+
+    fn verdict_in(
+        order: &[Language],
+        rule: &str,
+        title: &Title,
+        release: &Release,
+    ) -> (Verdict, String) {
         let parsed = bowerbird_parser::for_kind(title.kind).parse(&release.name);
         let decision = ChainDecision::of(&Candidate {
             release,
             parsed: &parsed,
             title,
             same_named: &[],
+            languages: &Languages::new(order, title),
         });
         let rule = decision.rules.iter().find(|r| r.rule == rule).unwrap();
         (rule.decision.verdict, rule.decision.reason.clone())
@@ -316,36 +285,71 @@ mod tests {
                 .filter_map(|t| bowerbird_core::Tag::new(t))
                 .collect();
             let release = release(name, GIB, none.clone());
-            let (verdict, reason) = verdict("reject_dub_only", &film, &release);
+            let (verdict, reason) = verdict("languages", &film, &release);
             assert_eq!(verdict, want, "{name}: {reason}");
         }
     }
 
-    /// #1374: a lone `HUN` on an HD release passes; on an SD one it is still a dub.
+    /// #1516: a Release has the first language it states, and only the list's are taken.
+    /// A lone `HUN` on an HD Release is Hungarian too.
     #[test]
-    fn a_lone_hun_passes_in_hd_and_is_a_dub_in_sd() {
+    fn only_a_release_in_a_listed_language_is_taken() {
+        use Language::{Hungarian, Original};
         use Verdict::{Accept, Reject};
         let none = ExternalIds::default();
         let film = title(Kind::Film, "Made Up Film", 2023, &[], none.clone());
-        for (name, want, why) in [
+        let plain = "Made.Up.Film.2023.1080p.BluRay.x264-GRP";
+        let hun = "Made.Up.Film.2023.1080p.BluRay.x264.HuN-GRP";
+        let hun_eng = "Made.Up.Film.2023.720p.BluRay.x264.HUN.ENG-GRP";
+        let multi = "Made.Up.Film.2023.MULTi.VFF.1080p.BluRay.x264-GRP";
+        for (order, name, want, why) in [
+            (&[Original][..], plain, Accept, "Original audio"),
             (
-                "Made.Up.Film.2023.1080p.BluRay.x264.HuN-GRP",
-                Accept,
-                "audio: Hungarian, Original",
+                &[Original],
+                hun,
+                Reject,
+                "Hungarian audio, not in languages",
             ),
             (
-                "Made.Up.Film.2023.BDRip.x264.HuN-GRP",
+                &[Original],
+                hun_eng,
                 Reject,
-                "dubbed only, in Hungarian",
+                "Hungarian audio, not in languages",
+            ),
+            (&[Original], multi, Reject, "French audio, not in languages"),
+            (&[Original, Hungarian], hun_eng, Accept, "Hungarian audio"),
+            (
+                &[Hungarian],
+                plain,
+                Reject,
+                "Original audio, not in languages",
             ),
         ] {
             let release = release(name, GIB, none.clone());
             assert_eq!(
-                verdict("reject_dub_only", &film, &release),
+                verdict_in(order, "languages", &film, &release),
                 (want, why.to_owned()),
-                "{name}"
+                "{order:?} {name}"
             );
         }
+    }
+
+    /// A Release in the Title's own language is in the original (#1449).
+    #[test]
+    fn the_titles_own_language_is_the_original() {
+        let mut film = title(
+            Kind::Film,
+            "Quiet Harbor",
+            2019,
+            &[],
+            ExternalIds::default(),
+        );
+        film.tags = bowerbird_core::Tag::new("korean").into_iter().collect();
+        let named = |name: &str| release(name, GIB, ExternalIds::default());
+        let korean = named("Quiet.Harbor.2019.KOREAN.1080p.BluRay.x264-GRP");
+        let german = named("Quiet.Harbor.2019.GERMAN.1080p.BluRay.x264-GRP");
+        assert_eq!(verdict("languages", &film, &korean).0, Verdict::Accept);
+        assert_eq!(verdict("languages", &film, &german).0, Verdict::Reject);
     }
 
     /// #1082: a release may leave out the year or country a source adds in brackets, but
@@ -457,6 +461,7 @@ mod tests {
                 parsed: &parsed,
                 title: wanted,
                 same_named: std::slice::from_ref(*other),
+                languages: &Languages::default(),
             });
             assert_eq!(
                 (decision.verdict, decision.reason.as_str()),
@@ -481,6 +486,7 @@ mod tests {
                 parsed: &parsed,
                 title: &remake,
                 same_named: std::slice::from_ref(&undated),
+                languages: &Languages::default(),
             });
             assert_eq!(decision.verdict, expected, "{name}: {}", decision.reason);
         }

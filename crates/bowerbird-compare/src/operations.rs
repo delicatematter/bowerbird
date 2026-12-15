@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, RegistryError};
 use bowerbird_http::HttpClient;
 use bowerbird_import::{ApiKey, Arr, ArrAccess, ImportSource, Reached};
-use bowerbird_rules::{Profiles, ReleaseExplain};
+use bowerbird_rules::{LanguagesOf, Profiles, ReleaseExplain};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
 use schemars::JsonSchema;
@@ -21,11 +21,12 @@ pub fn register(
     secrets: &Secrets,
     store: &Store,
     profiles: &Profiles,
+    languages: LanguagesOf,
 ) -> Result<(), RegistryError> {
     registry.register(CompareList {
         settings: settings.clone(),
         store: store.clone(),
-        explain: ReleaseExplain::new(profiles.clone()),
+        explain: ReleaseExplain::new(profiles.clone(), languages),
     })?;
     registry.register(CompareTest(Arc::new(Shared {
         settings,
@@ -147,7 +148,17 @@ mod tests {
         let store_dir = tempfile::tempdir().expect("dir");
         let store = bowerbird_wants::testing::store(&store_dir);
         let profiles = Profiles::builtin();
-        register(&mut registry, settings, &http, secrets, &store, &profiles).expect("registers");
+        let languages = bowerbird_wants::testing::default_languages();
+        register(
+            &mut registry,
+            settings,
+            &http,
+            secrets,
+            &store,
+            &profiles,
+            languages,
+        )
+        .expect("registers");
         registry
     }
 

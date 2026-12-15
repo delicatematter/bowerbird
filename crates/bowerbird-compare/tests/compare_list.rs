@@ -48,8 +48,17 @@ impl World {
         let mut registry = Registry::default();
         let http = HttpClient::new().unwrap();
         let profiles = bowerbird_rules::Profiles::builtin();
-        bowerbird_compare::register(&mut registry, live, &http, &secrets, &store, &profiles)
-            .unwrap();
+        let languages = std::sync::Arc::new(|| vec![bowerbird_core::Language::Original]);
+        bowerbird_compare::register(
+            &mut registry,
+            live,
+            &http,
+            &secrets,
+            &store,
+            &profiles,
+            languages,
+        )
+        .unwrap();
         Self {
             _dirs: (store_dir, secrets_dir, settings_dir),
             store,

@@ -1463,6 +1463,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ),
         ("engine.delete_removed_files", json!(true)),
         ("engine.place_unchecked", json!(true)),
+        ("engine.languages", json!(["original", "hungarian"])),
         ("downloads.replace_not_started_after", json!("2d")),
         ("downloads.replace_stalled_after", json!("1d")),
         ("trackers.comb", json!("60/h")),

@@ -48,7 +48,7 @@ pub use event::{Event, ReplacedFile};
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
-pub use language::Language;
+pub use language::{Language, Languages, language_words};
 pub use library::{Library, LibraryPath, MediaPath, PlacementRule};
 pub use missed::{BestMissed, MissCause, Missed, RuledOut};
 pub use mode::Mode;

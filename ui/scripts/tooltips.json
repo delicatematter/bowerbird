@@ -47,6 +47,7 @@
   "settings: downloads.replace_not_started_after": "How long with no byte before looking for another release.",
   "settings: downloads.replace_stalled_after": "How long stalled before looking for another release.",
   "settings: engine.delete_removed_files": "Also delete the video files when removing a film or show.",
+  "settings: engine.languages": "Audio languages to take, best first.",
   "settings: engine.place_unchecked": "Also take videos it cannot look inside, like ISOs.",
   "settings: local": "The same place as Bowerbird sees it, like `/data/torrents`.",
   "settings: metadata.films": "Where to look up films.",

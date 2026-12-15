@@ -445,6 +445,7 @@ impl Engine {
                 };
                 let ranking = Ranking {
                     kind: target.title.kind,
+                    languages: self.languages(&target.title),
                     order,
                 };
                 decide::collect(&judged, published, choose_after, now, ranking)
@@ -530,10 +531,12 @@ impl Engine {
         let parts = target.parts.clone();
         let wanted = target.wanted.clone();
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), &target.title);
+        let languages = self.languages(&title);
         // Decide parses and judges every Release: CPU work.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &title,
+                languages: &languages,
                 job_parts: &wanted,
                 parts: &parts,
                 on_disk: &inputs.on_disk,

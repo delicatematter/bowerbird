@@ -151,7 +151,7 @@ fn named(facts: &TitleFacts, words: &[&str]) -> bool {
 }
 
 /// ISO 639-1 codes TMDB gives as `original_language`. The Tag is the Language's word, which
-/// `reject_dub_only` reads as the Title's own audio.
+/// `Languages` reads as the Title's own audio.
 fn language_name(code: &str) -> Option<&'static str> {
     use Language as L;
     let language = match code {

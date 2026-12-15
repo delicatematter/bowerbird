@@ -10,7 +10,7 @@ use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::PartMetadata;
 use bowerbird_core::{
     Caller, ErrorKind, ExternalIds, Kind, OperationError, Part, PartState, Quality, Release, Size,
-    Tag, Title, date,
+    Tag, Title, date, language_words,
 };
 use bowerbird_library::media_file;
 use bowerbird_rules::{CompiledProfile, Unmet};
@@ -329,7 +329,7 @@ fn ruled_out_words(judged: &Judged) -> Option<String> {
             match rule {
                 Some(TITLE_MATCH) => "Other title",
                 Some("min_seeders") => "Few seeders",
-                Some("reject_dub_only") => "Dubbed only",
+                Some("languages") => return Some(language_words(judged.language)),
                 Some("reject_hardcoded_subs") => "Burned-in subs",
                 _ => "Ruled out",
             }
@@ -355,8 +355,10 @@ fn judge(
     releases: Vec<Release>,
 ) -> (Vec<Judged>, Option<usize>) {
     let order = decide::tracker_order(engine.inner.plugins.indexers.as_ref(), &subject.title);
+    let languages = engine.languages(&subject.title);
     let wanted = Wanted {
         title: &subject.title,
+        languages: &languages,
         job_parts,
         parts: &subject.parts,
         on_disk: &subject.inputs.on_disk,

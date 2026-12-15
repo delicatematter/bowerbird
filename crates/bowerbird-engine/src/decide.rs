@@ -8,8 +8,8 @@ use std::sync::Arc;
 use bowerbird_core::id::{IndexerId, JobId, PartId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
 use bowerbird_core::{
-    AbsoluteNumbers, BestMissed, Kind, MissCause, Missed, ParsedRelease, Part, PartState, Quality,
-    Release, Title,
+    AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
+    PartState, Quality, Release, Title, language_words,
 };
 use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Rank, Running, TrackerOrder, Unmet,
@@ -44,6 +44,9 @@ pub(crate) struct Judged {
     pub lacked: Option<String>,
     /// From the name: 2 and up for a PROPER or REPACK.
     pub revision: u8,
+    pub language: Language,
+    /// `language`'s place on `engine.languages`.
+    pub language_place: Option<usize>,
     /// Size per Part it holds; with none held, the whole Release.
     pub quality: Quality,
     /// Its whole size against the running time of every Part it holds.
@@ -63,6 +66,7 @@ impl Judged {
         Rank {
             parts: self.held.len(),
             fit: self.fit,
+            language: self.language_place,
             preferred: order.preferred(indexer_id),
             revision: self.revision,
             seeders: self.release.seeders,
@@ -99,6 +103,7 @@ pub(crate) struct Held {
 /// Release may hold too.
 pub(crate) struct Wanted<'a> {
     pub title: &'a Title,
+    pub languages: &'a Languages,
     pub job_parts: &'a [PartId],
     pub parts: &'a [Part],
     /// The newest live media file of each `available` Part.
@@ -408,6 +413,20 @@ pub(crate) fn fit_words(profile: &CompiledProfile, fit: &Fit) -> String {
     words
 }
 
+/// [`fit_words`], then the Release's language when the list holds several.
+pub(crate) fn chosen_words(
+    profile: &CompiledProfile,
+    fit: &Fit,
+    languages: &Languages,
+    language: Language,
+) -> String {
+    let mut words = fit_words(profile, fit);
+    if languages.several() {
+        words.push_str(&format!(", {}", language_words(language)));
+    }
+    words
+}
+
 fn judge(
     parser: &dyn Parser,
     profile: &CompiledProfile,
@@ -415,6 +434,8 @@ fn judge(
     release: Release,
 ) -> Judged {
     let parsed = parser.parse(&release.name);
+    let language = wanted.languages.of(&parsed);
+    let language_place = wanted.languages.place(language);
     let refused = |release: Release, reason: String, ruled_out, held, quality, measured| Judged {
         release,
         outcome: StepOutcome::Rejected,
@@ -426,6 +447,8 @@ fn judge(
         unmet: None,
         lacked: None,
         revision: parsed.revision.version,
+        language,
+        language_place,
         quality,
         measured,
     };
@@ -472,6 +495,7 @@ fn judge(
         parsed: &parsed,
         title: wanted.title,
         same_named: wanted.same_named,
+        languages: wanted.languages,
     };
     let revision = parsed.revision.version;
     let judged = |outcome, reason, ruled_out, decision, held| Judged {
@@ -487,6 +511,8 @@ fn judge(
             .err()
             .map(|unmet: Unmet| profile.unmet_words(unmet, measured)),
         revision,
+        language,
+        language_place,
         quality,
         measured,
     };
@@ -522,7 +548,7 @@ fn judge(
             held,
         );
     }
-    let mut reason = fit_words(profile, &fit);
+    let mut reason = chosen_words(profile, &fit, wanted.languages, language);
     if revision > 1 {
         reason.push_str(&format!(", revision {revision}"));
     }
@@ -720,6 +746,7 @@ fn upgrade(
 
 /// Whether `fit` betters the file held. Placement asks this too, so a file is let in only
 /// as Decide would have taken it (#1210). A done Want takes only a higher Level.
+// #1565: a same-Level upgrade into a later language goes here.
 pub(crate) fn betters(profile: &CompiledProfile, done: bool, held: &Held, fit: &Fit) -> Upgrade {
     if done {
         profile.upgrade_level(&held.quality, held.measured, fit)
@@ -964,6 +991,7 @@ mod tests {
         let running = HashMap::from([(film.id.clone(), 120)]);
         let wanted = Wanted {
             title: &title(),
+            languages: &Languages::default(),
             job_parts: std::slice::from_ref(&film.id),
             parts: std::slice::from_ref(&film),
             on_disk,
@@ -1005,6 +1033,7 @@ mod tests {
         };
         let wanted = Wanted {
             title: &show,
+            languages: &Languages::default(),
             job_parts: &[part_id(9), part_id(10)],
             parts: &parts,
             on_disk,
@@ -1052,6 +1081,7 @@ mod tests {
         let judge_pack = |holder: Holder| {
             let wanted = Wanted {
                 title: &show,
+                languages: &Languages::default(),
                 job_parts: &[part_id(9)],
                 parts: &parts,
                 on_disk: &HashMap::new(),

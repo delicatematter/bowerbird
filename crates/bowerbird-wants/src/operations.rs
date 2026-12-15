@@ -7,7 +7,7 @@ use bowerbird_core::{
     PartState, Registry, RegistryError, Scope, Tag, Want, WantDetail, WantState, Warning,
     WarningDetail, WarningKind, date,
 };
-use bowerbird_rules::{ProfileSummary, Profiles};
+use bowerbird_rules::{LanguagesOf, ProfileSummary, Profiles};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,7 @@ pub fn register(
     libraries: &KindReceiver<Library>,
     served: &want::Served,
     order_of: &want::TrackerOrderOf,
+    languages_of: &LanguagesOf,
     ask_again_of: &want::AskAgainOf,
     match_at_of: &want::MatchAtOf,
     adopt_kept_of: &want::AdoptKeptOf,
@@ -53,12 +54,14 @@ pub fn register(
             store: store.clone(),
             served: served.clone(),
             order_of: order_of.clone(),
+            languages_of: languages_of.clone(),
             match_at_of: match_at_of.clone(),
         })?
         .register(WantGet {
             store: store.clone(),
             served: served.clone(),
             order_of: order_of.clone(),
+            languages_of: languages_of.clone(),
             match_at_of: match_at_of.clone(),
         })?
         .register(WantRescope {
@@ -557,6 +560,7 @@ pub struct WantList {
     store: Store,
     served: want::Served,
     order_of: want::TrackerOrderOf,
+    languages_of: LanguagesOf,
     match_at_of: want::MatchAtOf,
 }
 
@@ -582,6 +586,7 @@ impl Operation for WantList {
         let name = input.name.filter(|name| !name.trim().is_empty());
         let served = self.served.clone();
         let order_of = self.order_of.clone();
+        let languages = (self.languages_of)();
         let (mut wants, total) = self
             .store
             .call(move |connection| {
@@ -600,7 +605,7 @@ impl Operation for WantList {
                 want::with_missed(connection, &mut wants)?;
                 want::with_refusals(connection, &mut wants)?;
                 want::with_picked(connection, &mut wants)?;
-                want::with_choosing(connection, &order_of, &mut wants)?;
+                want::with_choosing(connection, &order_of, &languages, &mut wants)?;
                 Ok((wants, total))
             })
             .await?;
@@ -699,6 +704,7 @@ pub struct WantGet {
     store: Store,
     served: want::Served,
     order_of: want::TrackerOrderOf,
+    languages_of: LanguagesOf,
     match_at_of: want::MatchAtOf,
 }
 
@@ -725,6 +731,7 @@ impl Operation for WantGet {
     ) -> Result<WantGetOutput, OperationError> {
         let served = self.served.clone();
         let order_of = self.order_of.clone();
+        let languages = (self.languages_of)();
         let mut output = self
             .store
             .call(move |connection| {
@@ -742,7 +749,12 @@ impl Operation for WantGet {
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
                 want::with_refusals(connection, std::slice::from_mut(&mut want))?;
                 want::with_picked(connection, std::slice::from_mut(&mut want))?;
-                want::with_choosing(connection, &order_of, std::slice::from_mut(&mut want))?;
+                want::with_choosing(
+                    connection,
+                    &order_of,
+                    &languages,
+                    std::slice::from_mut(&mut want),
+                )?;
                 want::with_out_date(connection, std::slice::from_mut(&mut want))?;
                 let title_id = &want.want.title.id;
                 let mut parts = want::parts(connection, title_id)?;
