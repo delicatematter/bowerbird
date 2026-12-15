@@ -158,7 +158,7 @@ pub(crate) const FAILURES: &[Failure] = &[
     Failure {
         name: "site_said",
         when: "The site answered with an error of its own: down for maintenance, a call limit, a refusal that is not about who is asking.",
-        reads: "The call fails `unavailable` with the message as the Feed's `error`, as a site down does; the next poll or search tries again. The Tracker is not failing. From `parse` on a 4xx page the status decides: 401 and 403 read as `signed_out`; any other but 408 and 429 makes the Tracker failing (`changed`).",
+        reads: "The call fails `unavailable` with the message as the Feed's `error`, as a site down does; the next poll or search tries again. The Tracker is not failing. From `parse` or `login` on a 4xx page the status decides: 401 and 403 read as `signed_out` (held, from `login`); any other but 408 and 429 makes the Tracker failing (`changed`).",
     },
     Failure {
         name: "changed",

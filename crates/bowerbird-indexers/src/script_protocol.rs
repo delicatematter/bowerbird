@@ -622,6 +622,7 @@ impl ScriptIndexer {
     async fn sign_in(&self) -> Result<Jar, SignInFailed> {
         let mut jar = Jar::default();
         let mut response = None;
+        let mut status = None;
         let mut access_sent = false;
         // One more `login` than requests: it reads the last request's answer.
         for step in 0..=SIGN_IN_STEPS {
@@ -633,7 +634,7 @@ impl ScriptIndexer {
             let called = self.call_raw::<Option<SiteRequest>>("login", input).await;
             let next = match called.map_err(|error| SignInFailed::new(error, access_sent))? {
                 Ok(next) => next,
-                Err(error) => return Err(self.sign_in_failure(error, access_sent)),
+                Err(error) => return Err(self.sign_in_failure(error, access_sent, status)),
             };
             if step == SIGN_IN_STEPS && next.is_some() {
                 break;
@@ -673,6 +674,7 @@ impl ScriptIndexer {
             let sent = sent.map_err(|failed| SignInFailed::new(failed.error, access_sent))?;
             self.responses
                 .keep(&self.indexer_id, "login", &request, &sent);
+            status = Some(sent.status);
             response = Some(sent);
         }
         Err(SignInFailed::new(
@@ -694,40 +696,44 @@ impl ScriptIndexer {
     }
 
     /// A refused sign-in or a challenge is held: trying again would only count against
-    /// the account.
-    fn sign_in_failure(&self, error: ScriptError, access_sent: bool) -> SignInFailed {
-        let message = error
-            .thrown
-            .as_ref()
-            .and_then(|thrown| thrown.get("message")?.as_str())
-            .unwrap_or("")
-            .to_owned();
-        match thrown(&error) {
-            Some("signed_out") => SignInFailed {
-                error: OperationError::new(
-                    ErrorKind::Forbidden,
-                    format!("signed out: sign-in refused: {message}"),
-                )
-                .with_hint("check the user name and password in the Tracker's access"),
-                access_sent,
-                refused: true,
-            },
-            Some("challenge") => SignInFailed {
-                error: challenged(&message),
-                access_sent,
-                refused: true,
-            },
-            typed => {
-                let untyped = typed.is_none();
-                let mut error = self.script_failure("login", error, true);
-                // A sign-in reading a 503 page throws untyped too: not failing, and once
-                // the password was sent `session` makes it `refused`.
-                // #1656: a sign-in step's 4xx reads by its status here, as `signed_out` does.
-                if untyped {
-                    error.indexer_failing = None;
-                }
-                SignInFailed::new(error, access_sent)
+    /// the account. `status` is that of the page `login` threw on, read as a Feed page's
+    /// is (#1656).
+    fn sign_in_failure(
+        &self,
+        error: ScriptError,
+        access_sent: bool,
+        status: Option<u16>,
+    ) -> SignInFailed {
+        let refused = |message: &str| SignInFailed {
+            error: OperationError::new(
+                ErrorKind::Forbidden,
+                format!("signed out: sign-in refused: {message}"),
+            )
+            .with_hint("check the user name and password in the Tracker's access"),
+            access_sent,
+            refused: true,
+        };
+        let message = thrown_message(&error);
+        let page = status.filter(|status| !(200..300).contains(status));
+        match (thrown(&error), page) {
+            // #1688: a Cloudflare challenge 403 reads as `challenge` before this status rule.
+            (None | Some("site_said"), Some(status))
+                if StatusCode::from_u16(status).is_ok_and(refuses_the_key) =>
+            {
+                refused(&said(status, message))
             }
+            // A 404 is `changed`; a 503 is no answer, which `session` holds once the
+            // password was sent.
+            (None | Some("site_said"), Some(status)) => {
+                SignInFailed::new(error_page(status, message), access_sent)
+            }
+            (Some("signed_out"), _) => refused(message.unwrap_or("")),
+            (Some("challenge"), _) => SignInFailed {
+                error: challenged(message.unwrap_or("")),
+                access_sent,
+                refused: true,
+            },
+            _ => SignInFailed::new(self.script_failure("login", error, true), access_sent),
         }
     }
 

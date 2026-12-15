@@ -56,7 +56,7 @@ async fn site() -> (String, Asked, Arrived) {
         .route("/token", get(token_form).post(token_sign_in))
         .route("/busy", get(busy))
         .route("/down", get(down).post(down))
-        .route("/status/{code}", get(status))
+        .route("/status/{code}", get(status).post(status))
         .with_state(Arc::clone(&asked))
         .layer(middleware::from_fn_with_state(Arc::clone(&arrived), arrive));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -748,6 +748,75 @@ async fn a_4xx_page_is_an_answer() {
             assert_eq!(other["standing"], standing, "{case}");
         }
     }
+}
+
+/// #1656: a sign-in step's error page reads as a Feed page's does. A 401 or 403 is a
+/// refused sign-in, held. Any other 4xx but 408 means the script is out of step. A 408 or
+/// a 5xx went unanswered. Once the password was sent, every failure is held.
+#[tokio::test]
+async fn a_sign_in_steps_4xx_page_is_an_answer() {
+    use ErrorKind::{Forbidden, Unavailable};
+    let (changed, refused) = (Some(FailingCause::Changed), Some(FailingCause::Refused));
+    let password = r#"#{ pass: access("password") }"#;
+    for (code, form, kind, cause, held) in [
+        (401, "#{}", Forbidden, None, true),
+        (403, "#{}", Forbidden, None, true),
+        (403, password, Forbidden, None, true),
+        (400, "#{}", Unavailable, changed, false),
+        (404, "#{}", Unavailable, changed, false),
+        (410, "#{}", Unavailable, changed, false),
+        (404, password, Unavailable, changed, true),
+        (408, "#{}", Unavailable, None, false),
+        (500, "#{}", Unavailable, None, false),
+        (503, "#{}", Unavailable, None, false),
+        (503, password, Unavailable, refused, true),
+    ] {
+        // As the built-in scripts do, and as a script reading JSON off an HTML page does.
+        for check in [
+            r#"if sign_in.response.status != 200 { throw site_said("HTTP " + sign_in.response.status); }"#,
+            "sign_in.response.json()",
+        ] {
+            let script = format!(
+                r#"
+sign_in: [form]
+source: |
+  fn login(sign_in) {{
+      if sign_in.response == () {{ return #{{ method: "POST", url: url(sign_in.url, "status/{code}"), form: {form} }}; }}
+      {check}
+  }}
+  fn feed_request(feed) {{ #{{ url: url(feed.url, "signed") }} }}
+  fn parse(response) {{ #{{ listings: [] }} }}
+"#
+            );
+            let run = Run::new(&[("other", &script)]).await;
+            let error = run.indexer("challenged").feed_page(None).await.unwrap_err();
+            let case = format!("{code}, {form}, {check}: {error:?}");
+            assert_eq!((error.kind, error.indexer_failing), (kind, cause), "{case}");
+            assert!(error.message.contains(&format!("HTTP {code}")), "{case}");
+            let _ = run.indexer("challenged").feed_page(None).await;
+            let tries = run.arrived.load(Ordering::SeqCst);
+            assert_eq!(tries, if held { 1 } else { 2 }, "{case}");
+        }
+    }
+}
+
+/// #1656: an untyped `login` error with no error page to read is the script's own bug.
+#[tokio::test]
+async fn an_untyped_login_error_before_any_page_is_changed() {
+    let script = r#"
+sign_in: [form]
+source: |
+  fn login(sign_in) { throw "boom"; }
+  fn feed_request(feed) { #{ url: url(feed.url, "signed") } }
+  fn parse(response) { #{ listings: [] } }
+"#;
+    let run = Run::new(&[("other", script)]).await;
+    let error = run.indexer("challenged").feed_page(None).await.unwrap_err();
+    assert_eq!(
+        (error.kind, error.indexer_failing),
+        (ErrorKind::Unavailable, Some(FailingCause::Changed)),
+        "{error:?}"
+    );
 }
 
 /// Posts back the form's hidden token, which the script sees only as a marker.
