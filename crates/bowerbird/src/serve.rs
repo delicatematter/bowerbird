@@ -303,7 +303,9 @@ pub(crate) mod tests {
     use tower::ServiceExt as _;
 
     use super::*;
-    use crate::test_router::{mcp, mcp_answer, send, session_of, setup, token_of, tool};
+    use crate::test_router::{
+        mcp, mcp_answer, router_with, send, session_of, setup, token_of, tool,
+    };
 
     fn operation(name: &str, bearer: Option<&str>) -> Request<Body> {
         let mut request = Request::post(format!("{}/{name}", bowerbird_rest::OPERATIONS_PATH))
@@ -332,21 +334,6 @@ pub(crate) mod tests {
     /// A router with MCP login at `http://bowerbird.test`.
     fn router(dir: &tempfile::TempDir) -> (Router, Arc<Registry>) {
         router_with(dir, crate::SourceConstants::default())
-    }
-
-    /// [`router`] with the Metadata sources at `sources`, such as recorded answers.
-    pub(crate) fn router_with(
-        dir: &tempfile::TempDir,
-        sources: crate::SourceConstants,
-    ) -> (Router, Arc<Registry>) {
-        let state = dir.path().join("state");
-        std::fs::create_dir_all(&state).unwrap();
-        std::fs::write(
-            state.join(bowerbird_settings::SETTINGS_FILE),
-            crate::test_router::PUBLIC_URL_SETTING,
-        )
-        .unwrap();
-        crate::test_router::router_of(crate::app_with_sources(dir.path(), sources))
     }
 
     /// Setup is the one write anyone may make. A new route here is a decision for

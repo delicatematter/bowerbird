@@ -37,6 +37,22 @@ pub(crate) fn router_of(app: crate::App) -> (Router, Arc<Registry>) {
     (router, registry)
 }
 
+/// A router with MCP login at `http://bowerbird.test` and the Metadata sources at
+/// `sources`, such as recorded answers.
+pub(crate) fn router_with(
+    dir: &tempfile::TempDir,
+    sources: crate::SourceConstants,
+) -> (Router, Arc<Registry>) {
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(
+        state.join(bowerbird_settings::SETTINGS_FILE),
+        PUBLIC_URL_SETTING,
+    )
+    .unwrap();
+    router_of(crate::app_with_sources(dir.path(), sources))
+}
+
 /// The status and body `router` answers `request` with.
 pub(crate) async fn send(router: &Router, request: Request<Body>) -> (StatusCode, String) {
     let response = router.clone().oneshot(request).await.unwrap();
