@@ -302,12 +302,18 @@ textarea:hover {
   border-color: var(--seam);
 }
 
+/* Red is for errors only: a focused field is not one (#1802). */
 input:focus,
 select:focus,
 textarea:focus {
   outline: none;
+  border-color: var(--dim);
+  box-shadow: 0 0 0 3px rgb(163 165 173 / 0.18);
+}
+
+input[aria-invalid="true"],
+select[aria-invalid="true"] {
   border-color: var(--red);
-  box-shadow: 0 0 0 3px rgb(208 32 47 / 0.22);
 }
 
 input:disabled,

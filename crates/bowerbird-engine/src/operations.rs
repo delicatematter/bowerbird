@@ -814,11 +814,13 @@ impl Operation for WarningAnswerOp {
 #[serde(deny_unknown_fields)]
 pub struct TitleSetInput {
     pub title_id: TitleId,
-    /// The Profile upgrades and new episodes are looked for with.
+    /// The Profile upgrades and new episodes are looked for with. A Title with no Want
+    /// gets one over the Parts it holds, as the Library's `adopted_profile` gives it.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// True: no Profile on purpose, so it is never upgraded and no scan gives it the
-    /// Library's `adopted_profile`. False clears that. Not with `profile_id`.
+    /// True: its held files are never replaced, while its Want's missing Parts are still
+    /// fetched under its Profile, which it keeps; no scan gives it the Library's
+    /// `adopted_profile`. False clears that. An Import then leaves it as set here.
     #[serde(default)]
     pub never_upgrade: Option<bool>,
 }
@@ -836,8 +838,8 @@ pub struct TitleSet {
 
 impl Operation for TitleSet {
     const NAME: &'static str = "title_set";
-    const DESCRIPTION: &'static str = "Change the Profile of a Title in the Library, or set it \
-        to never upgrade. A new Profile is in effect at once, as with want_set: a choice being \
+    const DESCRIPTION: &'static str = "Change the Profile of a Title in the Library, its never \
+        upgrade, or both; each leaves the other as it is. A new Profile is in effect at once, as with want_set: a choice being \
         collected for is judged again under it, and missing Parts and each held file it wants \
         better than are searched for now. Leave out what stays. Answers the Title with what it \
         did as want_changed (with a Want) or title_changed says it (`change`, null when \
@@ -851,12 +853,6 @@ impl Operation for TitleSet {
         context: CallContext,
         input: TitleSetInput,
     ) -> Result<TitleSetOutput, OperationError> {
-        if input.profile_id.is_some() && input.never_upgrade == Some(true) {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                "give a Profile or never_upgrade, not both",
-            ));
-        }
         let change = want::TitleChange {
             profile_id: input.profile_id,
             never_upgrade: input.never_upgrade,

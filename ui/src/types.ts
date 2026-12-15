@@ -5133,11 +5133,15 @@ export type TitleSearchInput = {
 
 export type TitleSetInput = {
   /**
-   * True: no Profile on purpose, so it is never upgraded and no scan gives it the
-   * Library's `adopted_profile`. False clears that. Not with `profile_id`.
+   * True: its held files are never replaced, while its Want's missing Parts are still
+   * fetched under its Profile, which it keeps; no scan gives it the Library's
+   * `adopted_profile`. False clears that. An Import then leaves it as set here.
    */
   never_upgrade?: boolean | null;
-  /** The Profile upgrades and new episodes are looked for with. */
+  /**
+   * The Profile upgrades and new episodes are looked for with. A Title with no Want
+   * gets one over the Parts it holds, as the Library's `adopted_profile` gives it.
+   */
   profile_id?: ProfileId | null;
   title_id: TitleId;
 };

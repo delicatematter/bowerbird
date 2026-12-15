@@ -387,7 +387,7 @@ async fn want_get_of_a_deleted_want_answers_its_last_snapshot() {
 }
 
 #[tokio::test]
-async fn title_set_refuses_a_profile_for_a_title_with_no_want() {
+async fn title_set_refuses_a_profile_for_a_title_with_no_want_and_no_file() {
     let world = World::new();
     let (_engine, registry) = shows(&world);
     let title_id = world

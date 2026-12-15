@@ -97,7 +97,7 @@ import {
 } from "../words";
 import type { PickAt } from "../release-pick";
 import { ReleasePicker, nothingWords, useReleaseList } from "../release-picker";
-import { ProfileSetting } from "../profile-select";
+import { NeverUpgrade, ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
 import { AttemptPick, TitleSearch, picksChanged } from "../unmatched";
 import { isWantable, offersRematch, rematchInput } from "../rematch";
@@ -651,11 +651,17 @@ function Facts(props: {
       <dt>Profile</dt>
       <dd>
         <ProfileSetting
-          current={title.never_upgrade ? null : (title.profile_id ?? "")}
-          onChoose={want ? (profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id }) : undefined}
-          onNever={() => call<TitleSetOutput>("title_set", { title_id: title.id, never_upgrade: true })}
+          current={title.profile_id}
+          onChoose={(profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id })}
           minutes={spanMinutes(part?.running)}
           beside={held && <UpgradePill file={held} profiled={!title.never_upgrade && title.profile_id != null} />}
+        />
+      </dd>
+      <dt>Never upgrade</dt>
+      <dd>
+        <NeverUpgrade
+          on={title.never_upgrade}
+          onSet={(never_upgrade) => call<TitleSetOutput>("title_set", { title_id: title.id, never_upgrade })}
         />
       </dd>
       {show && (

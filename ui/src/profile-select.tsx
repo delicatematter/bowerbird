@@ -1,19 +1,13 @@
 // The one Profile control.
 import { type ReactNode, useEffect, useState } from "react";
-import { ErrorBox, Loading, useAction, useChoices } from "./common";
+import { ErrorBox, ErrorWords, Loading, useAction, useChoices } from "./common";
 import { Link } from "./router";
+import { Switch } from "./switch";
 import { profileWords } from "./words";
-
-/** Stands for "never upgrade" among the Profile ids, which are config ids and cannot hold a space. */
-const NEVER = "never upgrade";
 
 export function ProfileSelect(props: {
   value: string;
   onChange: (profileId: string) => void;
-  /** Offers "never upgrade", for a Title. */
-  never?: boolean;
-  /** Offers no other Profile than `value`. */
-  fixed?: boolean;
   disabled?: boolean;
   id?: string;
   label?: string;
@@ -23,26 +17,42 @@ export function ProfileSelect(props: {
   /** A film's running time: its Levels read in GB. */
   minutes?: number | null;
 }) {
-  const { value, onChange, never, fixed, disabled, id, label = "Profile", describedBy, beside, minutes } = props;
+  const { value, onChange, disabled, id, label = "Profile", describedBy, beside, minutes } = props;
   const choices = useChoices();
   if (choices.status === "loading") return <Loading />;
-  if (choices.status === "failed") return <ErrorBox error={choices.error} />;
-  const { profiles } = choices.value;
+  const profiles = choices.status === "ready" ? choices.value.profiles : [];
+  // The current one stays listed when Config no longer has it, or the list did not load.
+  const ids = profiles.map((p) => p.id);
+  if (value !== "" && !ids.includes(value)) ids.unshift(value);
   // The name alone in the box, so a phone shows it whole; its Levels go below.
   const chosen = profiles.find((p) => p.id === value);
+  const failed = choices.status === "failed";
   return (
     <span className="profile-select">
       <span className="profile-pick-line">
-        <select id={id} aria-label={label} aria-describedby={describedBy} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-          {value === "" && <option value="">No Profile</option>}
-          {profiles.filter((p) => !fixed || p.id === value).map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.id}
+        <select
+          id={id}
+          aria-label={label}
+          aria-describedby={describedBy}
+          aria-invalid={failed || undefined}
+          value={value}
+          disabled={disabled || failed}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          {value === "" && <option value="">None</option>}
+          {ids.map((profileId) => (
+            <option key={profileId} value={profileId}>
+              {profileId}
             </option>
           ))}
-          {never && <option value={NEVER}>{NEVER}</option>}
         </select>
-        {beside}
+        {failed ? (
+          <span className="trouble">
+            <ErrorWords error={choices.error} />
+          </span>
+        ) : (
+          beside
+        )}
         <Link to="/settings/profiles">Profiles</Link>
       </span>
       {chosen && <span className="profile-levels muted">{profileWords(chosen, minutes)}</span>}
@@ -50,28 +60,43 @@ export function ProfileSelect(props: {
   );
 }
 
-/** A Profile saved as soon as it is picked; `current` null is "never upgrade". Without
- * `onChoose`, only "never upgrade" can be picked. */
+/** A Profile saved as soon as it is picked; `current` null is none yet. */
 export function ProfileSetting(props: {
   current: string | null;
-  onChoose?: (profileId: string) => Promise<unknown>;
-  onNever?: () => Promise<unknown>;
+  onChoose: (profileId: string) => Promise<unknown>;
   beside?: ReactNode;
   minutes?: number | null;
 }) {
-  const { onChoose, onNever, beside, minutes } = props;
-  const current = props.current ?? (onNever ? NEVER : "");
+  const { onChoose, beside, minutes } = props;
+  const current = props.current ?? "";
   const action = useAction();
   const [picked, setPicked] = useState<string>();
   // The pick shows at once; the server's value replaces it once it answers or refuses.
   useEffect(() => setPicked(undefined), [current, action.error]);
   const choose = (id: string) => {
     setPicked(id);
-    action.run(() => (id === NEVER && onNever ? onNever() : (onChoose?.(id) ?? Promise.resolve())));
+    action.run(() => onChoose(id));
   };
   return (
     <>
-      <ProfileSelect value={picked ?? current} onChange={choose} never={!!onNever} fixed={!onChoose} disabled={action.pending} beside={beside} minutes={minutes} />
+      <ProfileSelect value={picked ?? current} onChange={choose} disabled={action.pending} beside={beside} minutes={minutes} />
+      {action.error && <ErrorBox error={action.error} />}
+    </>
+  );
+}
+
+/** A Title's never upgrade, saved as soon as it is flipped. */
+export function NeverUpgrade(props: { on: boolean; onSet: (on: boolean) => Promise<unknown> }) {
+  const action = useAction();
+  const [flipped, setFlipped] = useState<boolean>();
+  useEffect(() => setFlipped(undefined), [props.on, action.error]);
+  const set = (on: boolean) => {
+    setFlipped(on);
+    action.run(() => props.onSet(on));
+  };
+  return (
+    <>
+      <Switch on={flipped ?? props.on} label="Never upgrade" disabled={action.pending} onChange={set} />
       {action.error && <ErrorBox error={action.error} />}
     </>
   );

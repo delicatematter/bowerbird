@@ -1698,36 +1698,50 @@ pub fn give_adopted_profile(
         let rows = statement.query_map([], |row| row.get(0))?;
         rows.collect::<Result<Vec<TitleId>, _>>()?
     };
-    let now = date::timestamp(date::now_seconds());
     let mut logged = Vec::with_capacity(ids.len());
     for id in ids {
-        let mut title = read_title(transaction, &id)?;
-        let held = parts_where(
-            transaction,
-            "title_id = ?1 AND json_extract(body, '$.state') = ?2",
-            params![id, PartState::Available.as_str()],
-        )?;
-        let scope = held_scope(title.kind, &held, follow);
-        // Only files with no season and number: an empty Scope would read Canceled.
-        if scope.is_empty() {
-            continue;
-        }
-        title.profile_id = Some(profile_id.clone());
-        write_title(transaction, &title)?;
-        let mut record = WantRecord::new(id, &scope, Some(now.clone()));
-        write_want(transaction, &record)?;
-        let mut want = get(transaction, &record.id)?;
-        if reads_done(transaction, &want)? {
-            record.done_at = Some(now.clone());
-            write_want(transaction, &record)?;
-            want = get(transaction, &record.id)?;
-        }
-        logged.push(event_log::append(
-            transaction,
-            &Event::WantAdded { by: None, want },
-        )?);
+        logged.extend(ask_held_in(transaction, &id, profile_id, follow, None)?);
     }
     Ok(logged)
+}
+
+/// Gives a Title with no Want its one Want over the Parts it holds, under `profile_id`; a
+/// show's `future` is `follow`. Its `want_added` is to publish after commit. `None` when it
+/// holds nothing, or only files with no season and number: a film's Scope covers it whole,
+/// which with nothing held would be an ask, and an empty Scope would read Canceled.
+pub fn ask_held_in(
+    transaction: &Connection,
+    id: &TitleId,
+    profile_id: &ProfileId,
+    follow: bool,
+    by: Option<String>,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let now = date::timestamp(date::now_seconds());
+    let mut title = read_title(transaction, id)?;
+    let held = parts_where(
+        transaction,
+        "title_id = ?1 AND json_extract(body, '$.state') = ?2",
+        params![id, PartState::Available.as_str()],
+    )?;
+    if held.is_empty() {
+        return Ok(None);
+    }
+    let scope = held_scope(title.kind, &held, follow);
+    if scope.is_empty() {
+        return Ok(None);
+    }
+    title.profile_id = Some(profile_id.clone());
+    write_title(transaction, &title)?;
+    let mut record = WantRecord::new(id.clone(), &scope, Some(now.clone()));
+    write_want(transaction, &record)?;
+    let mut want = get(transaction, &record.id)?;
+    if reads_done(transaction, &want)? {
+        record.done_at = Some(now);
+        write_want(transaction, &record)?;
+        want = get(transaction, &record.id)?;
+    }
+    let logged = event_log::append(transaction, &Event::WantAdded { by, want })?;
+    Ok(Some(logged))
 }
 
 /// A Scope of the `held` Parts and no others, which a show's new episodes join when `future`.
@@ -2608,12 +2622,13 @@ pub(crate) fn cancel_in(
 #[derive(Debug, Clone, Default)]
 pub struct TitleChange {
     pub profile_id: Option<ProfileId>,
-    /// `Some(true)` drops the Profile; a `profile_id` clears it too.
+    /// Keeps the Profile, under which the Want's missing Parts are still fetched.
     pub never_upgrade: Option<bool>,
 }
 
-/// Changes a Title's Profile, in the caller's transaction, logging nothing: the caller
-/// logs `title_changed`. Its Want, if any, looks with that Profile.
+/// Changes a Title's Profile or never-upgrade, each apart, in the caller's transaction,
+/// logging nothing: the caller logs `title_changed`. Its Want, if any, looks with that
+/// Profile. A never-upgrade set here is a person's, which an Import leaves alone.
 pub fn set_title_in(
     transaction: &Connection,
     id: &TitleId,
@@ -2626,26 +2641,7 @@ pub fn set_title_in(
             title.name
         )));
     }
-    let never_upgrade = match (&change.profile_id, change.never_upgrade) {
-        (Some(_), _) => false,
-        (None, Some(never)) => never,
-        (None, None) => title.never_upgrade,
-    };
-    let profile_id = if change.never_upgrade == Some(true) && change.profile_id.is_none() {
-        if held_by(transaction, id, None)?
-            .map(|want| read_want(transaction, &want))
-            .transpose()?
-            .is_some_and(|want| !want.scope().is_empty())
-        {
-            return Err(StoreError::Conflict(format!(
-                "{} has a Want, which looks with its Profile; want_cancel it first",
-                title.name
-            )));
-        }
-        None
-    } else {
-        change.profile_id.clone().or(title.profile_id.clone())
-    };
+    let profile_id = change.profile_id.clone().or(title.profile_id.clone());
     if profile_id.is_none() && change.never_upgrade.is_none() {
         return Err(StoreError::Conflict(format!(
             "{} has no Profile; give profile_id",
@@ -2654,9 +2650,17 @@ pub fn set_title_in(
     }
     let mut record = read_title(transaction, id)?;
     record.profile_id = profile_id;
-    record.never_upgrade = never_upgrade;
+    if let Some(never_upgrade) = change.never_upgrade {
+        record.never_upgrade = never_upgrade;
+        record.never_upgrade_chosen = true;
+    }
     write_title(transaction, &record)?;
     Ok(record.title())
+}
+
+/// Whether a person set the Title's never-upgrade ([`set_title_in`]).
+pub fn never_upgrade_chosen(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
+    Ok(read_title(connection, id)?.never_upgrade_chosen)
 }
 
 /// Sets the Title's never-upgrade and keeps its Profile, in the caller's transaction,
@@ -4046,6 +4050,7 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         status: None,
         profile_id: None,
         never_upgrade: false,
+        never_upgrade_chosen: false,
         picked_media_path_id: None,
         removed_at: None,
         needs_pick: false,
@@ -4726,9 +4731,12 @@ pub(crate) struct TitleRecord {
     pub status: Option<ShowStatus>,
     /// Set by a Want and kept after it; `None` for a Title only adopted from disk.
     pub profile_id: Option<ProfileId>,
-    /// Its held files are never replaced, and a scan's adopted_profile passes it by. With
-    /// a Profile only from an Import ([`set_never_upgrade_in`]).
+    /// Its held files are never replaced, and a scan's adopted_profile passes it by.
     pub never_upgrade: bool,
+    /// A person set `never_upgrade`, on or off ([`set_title_in`]): an Import no longer
+    /// follows its source's upgrades switch for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub never_upgrade_chosen: bool,
     /// The Media path a person picked at want_add; files already in a Media path win over it.
     pub picked_media_path_id: Option<MediaPathId>,
     /// Taken out of the Library; a scan does not take its files in again.
@@ -5265,6 +5273,7 @@ mod tests {
             status: None,
             profile_id: None,
             never_upgrade: false,
+            never_upgrade_chosen: false,
             picked_media_path_id: None,
             removed_at: None,
             needs_pick: false,
@@ -7106,6 +7115,7 @@ mod tests {
             status: None,
             profile_id: None,
             never_upgrade: false,
+            never_upgrade_chosen: false,
             picked_media_path_id: None,
             removed_at: None,
             needs_pick: false,

@@ -114,6 +114,7 @@ mod tests {
             status: None,
             profile_id: None,
             never_upgrade: false,
+            never_upgrade_chosen: false,
             picked_media_path_id: None,
             removed_at: None,
             needs_pick: false,

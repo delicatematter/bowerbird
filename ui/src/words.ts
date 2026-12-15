@@ -454,7 +454,7 @@ export function containerLabel(path: string): string | undefined {
 
 /**
  * A held file as its Title's Profile judges it (`title_get`): Upgrade while a better one is looked
- * for, Top at the Profile's best. None without a Profile (the Profile select says never upgrade),
+ * for, Top at the Profile's best. None without a Profile, set never to upgrade,
  * or with nothing looked for (a canceled Want).
  */
 export function upgradeWord(file: TitleFile, profiled: boolean): { word: string } | undefined {

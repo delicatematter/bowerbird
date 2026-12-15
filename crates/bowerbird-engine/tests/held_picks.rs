@@ -537,3 +537,41 @@ async fn a_cancel_while_the_pick_places_leaves_its_file_not_picked() {
     assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);
     assert!(!lib.picked().await, "the pick was canceled");
 }
+
+/// #1802: a Profile picked for a held film with no Want asks for what it holds, a Want done
+/// at once; never upgrade stays as it was.
+/// Mutation: `set_title` refuses a Title with no Want: the call fails.
+#[tokio::test]
+async fn a_profile_for_a_held_film_with_no_want_asks_for_it() {
+    let lib = lib(false).await;
+    let set = json!({"title_id": lib.title, "profile_id": "up"});
+    let answer = lib.call("title_set", set).await.unwrap();
+    assert_eq!(answer["change"], "profile none → up", "{answer:#}");
+    let got = lib
+        .call("title_get", json!({ "title_id": lib.title }))
+        .await
+        .unwrap();
+    assert_eq!(got["title"]["profile_id"], "up", "{got:#}");
+    assert_eq!(got["title"]["never_upgrade"], true);
+    assert_eq!(got["want"]["state"], "available", "{got:#}");
+    assert_eq!(lib.events("want_added").await, 1);
+}
+
+/// #1802: never upgrade is a switch beside the Profile: on and off, the Profile and the
+/// Want stay.
+/// Mutation: `set_title_in` drops the Profile with never upgrade: `profile_id` is null.
+#[tokio::test]
+async fn never_upgrade_keeps_the_profile_and_the_want() {
+    let lib = lib(true).await;
+    for on in [true, false] {
+        let set = json!({"title_id": lib.title, "never_upgrade": on});
+        lib.call("title_set", set).await.unwrap();
+        let got = lib
+            .call("title_get", json!({ "title_id": lib.title }))
+            .await
+            .unwrap();
+        assert_eq!(got["title"]["never_upgrade"], on, "{got:#}");
+        assert_eq!(got["title"]["profile_id"], "up", "{got:#}");
+        assert!(got["want"].is_object(), "{got:#}");
+    }
+}

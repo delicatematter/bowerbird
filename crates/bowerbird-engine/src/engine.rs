@@ -2129,20 +2129,44 @@ impl Engine {
         change: TitleChange,
         by: String,
     ) -> Result<(Title, Changed), OperationError> {
-        if let Some(profile_id) = &change.profile_id {
-            bowerbird_wants::check_profile(&self.inner.plugins.profiles, profile_id)?;
-            // The Profile is the Want's: only a Want looks for better.
+        if let Some(profile_id) = change.profile_id.clone() {
+            bowerbird_wants::check_profile(&self.inner.plugins.profiles, &profile_id)?;
+            // The Profile is the Want's: only a Want looks for better. A Title with none
+            // gets one over what it holds, as a scan's adopted Profile gives it.
             let id = title_id.clone();
-            self.inner
+            let (change, by) = (change.clone(), by.clone());
+            let adopted = self
+                .inner
                 .store
-                .call(move |c| match want::of_title(c, &id)? {
-                    Some(_) => Ok(()),
-                    None => Err(StoreError::Conflict(format!(
-                        "{} has no Want: ask for it with want_add",
-                        want::title(c, &id)?.name
-                    ))),
+                .call(move |c| {
+                    let transaction = c.transaction()?;
+                    if want::of_title(&transaction, &id)?.is_some() {
+                        return Ok(None);
+                    }
+                    let before = want::title(&transaction, &id)?;
+                    let added = want::ask_held_in(&transaction, &id, &profile_id, false, Some(by))?;
+                    let Some(added) = added else {
+                        return Err(StoreError::Conflict(format!(
+                            "{} holds no file a Want could cover: ask for it with want_add",
+                            before.name
+                        )));
+                    };
+                    let title = want::set_title_in(&transaction, &id, &change)?;
+                    transaction.commit()?;
+                    let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
+                    let mut said = vec![format!("profile {from} → {profile_id}")];
+                    said.extend(settings_words(&before, &title));
+                    Ok(Some((title, added, said.join(" · "))))
                 })
                 .await?;
+            if let Some((title, added, said)) = adopted {
+                self.inner.bus.publish(added);
+                let changed = Changed {
+                    change: Some(said),
+                    ..Changed::default()
+                };
+                return Ok((title, changed));
+            }
         }
         loop {
             let set = self.try_set_title(title_id.clone(), change.clone(), by.clone());

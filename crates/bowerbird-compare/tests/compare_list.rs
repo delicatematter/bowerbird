@@ -1213,7 +1213,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     world
         .grab(7.0, film(82), "Brass.Avenue.2024.1080p-GRP")
         .await;
-    // Never upgrade: the store allows it only once the Want is canceled.
+    // Never upgrade, its Want canceled.
     let (never, part) = world.film("Glass Orchard", 83).await;
     world
         .with(move |c| {
@@ -1222,7 +1222,6 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
                 never_upgrade: Some(true),
                 ..want::TitleChange::default()
             };
-            assert!(want::set_title_in(c, &never.id, &change).is_err());
             cancel(c, &never);
             want::set_title_in(c, &never.id, &change).unwrap();
         })

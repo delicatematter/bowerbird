@@ -78,7 +78,7 @@
 **Revisit if:** people ask for specials on most shows.
 
 ### "Never upgrade" is a flag beside the Profile
-**Chose:** `title.never_upgrade`: its held files are never replaced. `title_set` sets it and drops the Profile, and any Profile given clears it. An Import sets it with no Profile for what Radarr or Sonarr hold unmonitored, and beside the mapped Profile for a quality profile with upgrades off, so missing Parts are still fetched ([import.md](import.md)).
+**Chose:** `title.never_upgrade`: its held files are never replaced. `title_set` sets the Profile and never-upgrade apart, each leaving the other, so the Title page shows them as two controls (#1802); `title.never_upgrade_chosen` marks one a person set, which an Import then leaves alone. `want_add` clears it. An Import sets it with no Profile for what Radarr or Sonarr hold unmonitored, and beside the mapped Profile for a quality profile with upgrades off, so missing Parts are still fetched ([import.md](import.md)).
 **Over:** a `profile_decided` flag that also marks a chosen Profile; a reserved Profile id meaning none.
 **Because:** a Title with a Profile is already safe from the adopted one, so the only state missing was "none, on purpose". A reserved id would leak into every place that compiles or lists Profiles. A Profile says what to fetch; never-upgrade says to keep what is held, and an Import needs both (#1780).
 **Revisit if:** something must tell a Profile a person chose from one a scan gave.

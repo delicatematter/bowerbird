@@ -341,13 +341,13 @@ pub fn import_item(
         // Never-upgrade stands for good, so only what the source wants decides it. A Scope
         // left empty by files this run cannot see stays undecided until a run that can.
         let wants_nothing = want_scope(item, &[], true).is_none();
-        if wants_nothing && held.is_none() && untouched(&title) && holds_any(connection, &title_id)?
+        if wants_nothing
+            && held.is_none()
+            && untouched(&title)
+            && !want::never_upgrade_chosen(connection, &title_id)?
+            && holds_any(connection, &title_id)?
         {
-            let change = want::TitleChange {
-                never_upgrade: Some(true),
-                ..want::TitleChange::default()
-            };
-            want::set_title_in(connection, &title_id, &change)?;
+            want::set_never_upgrade_in(connection, &title_id, true)?;
             brought.counts.never_upgrade = 1;
         }
         return Ok(brought);
@@ -412,8 +412,8 @@ pub struct Mapped<'a> {
 
 /// Gives the Title the source's upgrades switch: off, never upgrade beside its Profile, so
 /// its missing Parts are still fetched under it; back on, upgrades again. A Profile other
-/// than the mapped one is someone's choice, and stays upgraded. Only an Import keeps a
-/// Profile and never-upgrade both, so the pair is always its own to undo.
+/// than the mapped one is someone's choice, and stays upgraded; so does a never-upgrade a
+/// person set, either way.
 fn follow_upgrades(
     connection: &Connection,
     title_id: &TitleId,
@@ -422,6 +422,9 @@ fn follow_upgrades(
     by: Option<&str>,
     brought: &mut Brought,
 ) -> Result<(), StoreError> {
+    if want::never_upgrade_chosen(connection, title_id)? {
+        return Ok(());
+    }
     let title = want::title(connection, title_id)?;
     let never_upgrade = match (&title.profile_id, mapped.upgrades) {
         (Some(_), Upgrades::On) if title.never_upgrade => false,
@@ -2046,6 +2049,54 @@ mod tests {
             let (title, counts) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
             assert!(!title.never_upgrade, "{counts:?}");
             assert_eq!(title.profile_id, Some(ProfileId::new("4k")));
+            Ok(())
+        })
+        .await;
+    }
+
+    /// #1802: never upgrade a person set, on or off, stands against the source's switch,
+    /// under the mapped Profile too.
+    /// Mutation: `follow_upgrades` without its `never_upgrade_chosen` check: both flip.
+    #[tokio::test]
+    async fn a_persons_never_upgrade_stands_against_the_sources_switch() {
+        with_store(|connection| {
+            let item = film("Tide Mill", 77, true);
+            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
+            let set = |never_upgrade| want::TitleChange {
+                never_upgrade: Some(never_upgrade),
+                ..want::TitleChange::default()
+            };
+            want::set_title_in(connection, &title.id, &set(true))?;
+            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
+            assert!(title.never_upgrade, "on stands");
+            assert_eq!(title.profile_id, Some(ProfileId::new("1080p")), "kept");
+            want::set_title_in(connection, &title.id, &set(false))?;
+            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
+            assert!(!title.never_upgrade, "off stands");
+            Ok(())
+        })
+        .await;
+    }
+
+    /// #1802: an unmonitored held film the import set never to upgrade; the person turns it
+    /// off, and the next import leaves it off.
+    /// Mutation: the no-Scope arm without its `never_upgrade_chosen` check: it turns back on.
+    #[tokio::test]
+    async fn a_persons_off_stands_for_an_unmonitored_held_film() {
+        with_store(|connection| {
+            let file = || vec![found("Gull Harbour (1999)/Gull Harbour (1999).mkv", &[])];
+            let item = film("Gull Harbour", 41, false);
+            run(connection, &[(item.clone(), file())]);
+            let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?;
+            let title = title.unwrap();
+            assert!(title.never_upgrade, "unmonitored and held");
+            let change = want::TitleChange {
+                never_upgrade: Some(false),
+                ..want::TitleChange::default()
+            };
+            want::set_title_in(connection, &title.id, &change)?;
+            run(connection, &[(item, file())]);
+            assert!(!want::title(connection, &title.id)?.never_upgrade);
             Ok(())
         })
         .await;

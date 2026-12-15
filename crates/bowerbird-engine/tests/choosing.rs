@@ -1350,7 +1350,7 @@ async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
     h.cancel_want().await;
     let never = json!({ "title_id": h.title_id, "never_upgrade": true });
     h.call("title_set", never).await.unwrap();
-    assert_eq!(judged().await, (Value::Null, json!(false)), "no Profile");
+    assert_eq!(judged().await, (json!(2), json!(false)), "never upgrade");
 }
 
 /// #868: a held file that meets no Level says why, not only `level: null`.
