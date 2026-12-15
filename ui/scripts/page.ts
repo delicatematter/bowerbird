@@ -1,0 +1,135 @@
+// A page drawn by React in node on happy-dom, for tests that click: the operations answered
+// from a table, and every call kept (docs/architecture/ui.md).
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { act, createElement, type ComponentType } from "react";
+import { createRoot } from "react-dom/client";
+import { createServer, type ViteDevServer } from "vite";
+
+GlobalRegistrator.register({ url: "http://127.0.0.1/" });
+const happyDOM = (globalThis as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM;
+
+/** One operation call the page made. */
+export type Call = { name: string; args: Record<string, unknown> };
+
+/** By operation name, or by path for the rest (`/auth/session`): a value, or a function of the arguments. */
+export type Answers = Record<string, unknown | ((args: Record<string, unknown>) => unknown)>;
+
+let answers: Answers = {};
+export const calls: Call[] = [];
+
+const respond = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+Object.assign(globalThis, {
+  IS_REACT_ACT_ENVIRONMENT: true,
+  // The stream never answers: a test sends its Events and Nudges through `emit`.
+  fetch: async (input: string, init?: { body?: string }) => {
+    const path = String(input);
+    const operation = /\/api\/v1\/operations\/([^/?]+)/.exec(path)?.[1];
+    if (!operation) return path in answers ? respond(answers[path]) : new Promise(() => {});
+    const name = decodeURIComponent(operation);
+    const args = init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+    calls.push({ name, args });
+    if (!(name in answers)) return respond({ error: { kind: "not_found", message: `no answer for ${name}` } }, 404);
+    const answer = answers[name];
+    return respond(typeof answer === "function" ? (answer as (args: Record<string, unknown>) => unknown)(args) : answer);
+  },
+});
+
+let vite: ViteDevServer | undefined;
+
+/** A module of `src/`, from the one module graph every load in this test shares. */
+export async function load<T>(path: string): Promise<T> {
+  vite ??= await createServer({
+    configFile: false,
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "silent",
+    server: { middlewareMode: true, hmr: false, ws: false },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  return (await vite.ssrLoadModule(`/src/${path}`)) as T;
+}
+
+/** Lets the page's calls answer and React draw what they bring. */
+export async function settle() {
+  await act(async () => {
+    for (let round = 0; round < 5; round++) await new Promise((done) => setTimeout(done, 0));
+  });
+}
+
+/** Every element under `element` that `keep` takes, in document order. */
+export const all = (element: Element, keep: (element: HTMLElement) => boolean) =>
+  [...element.querySelectorAll<HTMLElement>("*")].filter(keep);
+
+/** Its text, runs of space made one. */
+export const words = (element: Node) => (element.textContent ?? "").replace(/\s+/g, " ").trim();
+
+export type Page = {
+  text: () => string;
+  /** The innermost element whose text or aria-label is `name`, with `tag` if given. */
+  find: <E extends HTMLElement = HTMLElement>(name: string | RegExp, tag?: string) => E;
+  findAll: (keep: (element: HTMLElement) => boolean) => HTMLElement[];
+  click: (element: HTMLElement) => Promise<void>;
+  choose: (select: HTMLSelectElement, value: string) => Promise<void>;
+  /** Path and query. */
+  address: () => string;
+};
+
+const named = (element: HTMLElement, name: string | RegExp) =>
+  [element.getAttribute("aria-label") ?? "", words(element)].some((said) =>
+    typeof name === "string" ? said === name : name.test(said),
+  );
+
+// The page still drawn: a failed test leaves it, and its ticking clock would keep node running.
+let drawn: (() => Promise<void>) | undefined;
+
+/** Draws `component` at `address` in place of the page before; `calls` starts empty. */
+export async function mount(component: ComponentType, address: string, given: Answers): Promise<Page> {
+  await drawn?.();
+  const common = await load<{ forgetLoaded: () => void }>("common.tsx");
+  common.forgetLoaded();
+  answers = given;
+  calls.length = 0;
+  happyDOM.setURL(new URL(address, location.href).href);
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const react = createRoot(root);
+  await act(async () => react.render(createElement(component)));
+  const unmount = async () => {
+    if (drawn !== unmount) return;
+    drawn = undefined;
+    await act(async () => react.unmount());
+    root.remove();
+  };
+  drawn = unmount;
+  await settle();
+  const findAll = (keep: (element: HTMLElement) => boolean) => all(root, keep);
+  return {
+    text: () => words(root),
+    findAll,
+    find<E extends HTMLElement>(name: string | RegExp, tag?: string) {
+      const found = findAll((element) => (!tag || element.tagName === tag.toUpperCase()) && named(element, name));
+      if (found.length === 0) throw new Error(`nothing named ${name} on the page: ${root.textContent}`);
+      return found[found.length - 1] as E;
+    },
+    async click(element) {
+      await act(async () => element.click());
+      await settle();
+    },
+    async choose(select, value) {
+      select.value = value;
+      await act(async () => select.dispatchEvent(new Event("change", { bubbles: true })));
+      await settle();
+    },
+    address: () => location.pathname + location.search,
+  };
+}
+
+/** Stops the module server and the window, so the test process can end. */
+export async function done() {
+  await drawn?.();
+  await vite?.close();
+  vite = undefined;
+  await GlobalRegistrator.unregister();
+}

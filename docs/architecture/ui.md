@@ -278,3 +278,9 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 **Over:** listing it with a neutral "No Feed" and its search Schedule.
 **Because:** #829: its row could never change, and `missing_search` searches it instead ([Feed](vocabulary.md)); whether it is failing shows on the Trackers page.
 **Revisit if:** someone looks for a Tracker on Activity and cannot find it.
+
+### A page test draws the real page in node, on happy-dom
+**Chose:** `ui/scripts/page.ts` loads `ui/src` through Vite, draws a page with React on happy-dom, and answers each operation from a table the test gives. A test clicks and chooses as a person does, then reads the page and the calls it made.
+**Over:** a hand-written DOM; tests of pure functions pulled out of a component; static markup only.
+**Because:** a promised action is only proved by clicking it (#1434). A hand-written DOM copies whatever React touches and has no default actions. The answers come from code, not fixture files: that rule is for outside services, and these are Bowerbird's own operations, kept minimal on purpose.
+**Revisit if:** a test needs layout or focus order, which happy-dom does not compute.

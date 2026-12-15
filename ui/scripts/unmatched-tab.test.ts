@@ -1,4 +1,5 @@
 // node --test scripts/
+// The tab's pure helpers; unmatched-page.test.ts draws and clicks the tab itself.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { unmatchedAddress } from "../src/unmatched-tab.ts";

@@ -120,7 +120,7 @@ function Filters() {
     <>
       {(places.length > 1 || !!place) && (
         <select aria-label="Place" value={place} onChange={(e) => filter("place", e.target.value)}>
-          <option value="">Every place</option>
+          <option value="">Every place ({counts.value.total})</option>
           {places.map((id) => (
             <option key={id} value={id}>
               {id} ({media_paths[id] ?? 0})
@@ -130,7 +130,7 @@ function Filters() {
       )}
       {(counted.length > 1 || !!reason) && (
         <select aria-label="Reason" value={reason} onChange={(e) => filter("reason", e.target.value)}>
-          <option value="">Every reason</option>
+          <option value="">Every reason ({counts.value.total})</option>
           {counted.map((r) => (
             <option key={r} value={r}>
               {UNMATCHABLE_SHORT[r]} ({reasons[r] ?? 0})

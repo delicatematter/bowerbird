@@ -629,6 +629,11 @@ main {
   white-space: nowrap;
 }
 
+/* The Unmatched tab's head holds only Scan; out of the flow so no gap, yet still a live region. */
+.library-scan-state:empty {
+  position: absolute;
+}
+
 .library-scan .confirm {
   flex-basis: 100%;
   justify-content: flex-end;
