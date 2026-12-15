@@ -137,12 +137,12 @@ function TrackerRow({ file, listed, feed, scripts }: { file: Item; listed?: List
   );
 }
 
-const TONE: Partial<Record<TrackerState, Tone>> = { off: "off", sign_in_held: "trouble", failing: "trouble" };
+const TONE: Partial<Record<TrackerState, Tone>> = { off: "off", sign_in_held: "trouble", refused: "trouble", failing: "trouble" };
 
 /** The state word, and why behind a question mark. */
 export function StateWord({ listed, feed }: { listed: ListedTracker | undefined; feed: Feed | undefined }) {
   const state = trackerState(listed, feed);
-  const why = state === "sign_in_held" ? listed?.sign_in_hold?.message : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
+  const why = state === "sign_in_held" ? listed?.sign_in_hold?.message : state === "failing" ? feed?.failing : state === "down" || state === "refused" ? feed?.error : null;
   return (
     <>
       <span className={pillClass(TONE[state])}>{TRACKER_STATE_WORDS[state]}</span>

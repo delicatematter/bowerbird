@@ -41,7 +41,7 @@ const script = (id: string, origin: ListedScript["origin"], by?: string): Listed
 const SCRIPTS = [script("lanternhall", "builtin"), script("quietarchive", "added", "agent-one"), script("paperdocks", "replaces_builtin", "Ada")];
 const trackerList: TrackerListOutput = {
   scripts: SCRIPTS,
-  trackers: SCRIPTS.map((s) => ({ id: s.id, rate_limit: s.rate_limit, seeding: { managed: false }, signed_in: false })),
+  trackers: SCRIPTS.map((s) => ({ id: s.id, rate_limit: s.rate_limit, seeding: { managed: false }, standing: "none" })),
 };
 const configList = (kind: string, ids: string[]): ConfigListOutput => ({
   kinds: [{ kind, folder: `${kind}s`, items: ids.map((id) => ({ id, errors: [], item: kind === "tracker" ? { script: id } : { source: "" } })) }],

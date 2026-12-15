@@ -73,7 +73,7 @@
 **Revisit if:** restarts become frequent enough that the sign-ins they cost matter to a site's limits, or a site emails the account on every new sign-in.
 
 ### A Tracker's state is read from what Bowerbird holds, never from the site ([#552](https://github.com/delicatematter/bowerbird/issues/552))
-**Chose:** `tracker_list` serves `signed_in`, `sign_in_hold` and `refused_until` from the Site session, its stored hold and the Rate limit; Settings adds the Feed's `failing` and `error` and picks one word (vocabulary: Tracker state). A session made with an older Access, or locked by a sign-in under way, counts as none.
+**Chose:** `tracker_list` serves `standing`, `sign_in_hold` and `refused_until` from the Site session, its stored hold, the site's last answer to a key Tracker ([#1522](https://github.com/delicatematter/bowerbird/issues/1522)) and the Rate limit; Settings adds the Feed's `failing` and `error` and picks one word (vocabulary: Tracker state). A session made with an older Access, or locked by a sign-in under way, counts as none.
 **Over:** a test call per Tracker; one state computed in `bowerbird-indexers`; waiting on the session's lock.
 **Because:** a call to show a page spends the quota and can lock an account. The Feed lives in the Engine, which the indexers crate cannot name. A sign-in holds the lock across Site requests and Rate limit waits, so waiting could stall the page for minutes; while it runs the Tracker can still be searched, which `ready` says.
 **Revisit if:** a state needs a fact only a call to the site gives.

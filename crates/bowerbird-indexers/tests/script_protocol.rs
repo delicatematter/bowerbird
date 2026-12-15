@@ -638,7 +638,7 @@ async fn tracker_list_says_signed_in_refused_and_paused() {
     };
     let before = list().await;
     for id in ["public", "challenged", "tokened", "keyed"] {
-        assert_eq!(before[id]["signed_in"], false, "{id}: {before:?}");
+        assert_eq!(before[id]["standing"], "none", "{id}: {before:?}");
         assert!(before[id].get("sign_in_hold").is_none(), "{id}: {before:?}");
         assert!(
             before[id].get("refused_until").is_none(),
@@ -650,7 +650,12 @@ async fn tracker_list_says_signed_in_refused_and_paused() {
         let _ = run.indexer(id).feed_page(None).await;
     }
     let after = list().await;
-    assert_eq!(after["tokened"]["signed_in"], true, "{after:?}");
+    assert_eq!(after["tokened"]["standing"], "signed_in", "{after:?}");
+    assert_eq!(after["challenged"]["standing"], "sign_in_held", "{after:?}");
+    assert_eq!(
+        after["keyed"]["standing"], "none",
+        "a 429 says nothing of the key"
+    );
     assert!(
         (after["challenged"]["sign_in_hold"]["message"]
             .as_str()
@@ -667,6 +672,26 @@ async fn tracker_list_says_signed_in_refused_and_paused() {
         "the site's Retry-After: {paused}"
     );
     assert!(after["public"].get("refused_until").is_none(), "{after:?}");
+}
+
+/// #1522: a Tracker with no form sign-in reads as the site last answered its key.
+#[tokio::test]
+async fn tracker_list_says_a_key_works_or_is_refused() {
+    let run = Run::new(&[("keyed", KEYED), ("other", SIGNED_OUT)]).await;
+    run.indexer("keyed").feed_page(None).await.unwrap();
+    let refused = run.indexer("other").feed_page(None).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Forbidden, "{refused:?}");
+
+    let answer = run.call("tracker_list", json!({})).await.unwrap();
+    let standing: BTreeMap<&str, &str> = (answer["trackers"].as_array().unwrap().iter())
+        .map(|listed| {
+            let id = listed["id"].as_str().unwrap();
+            (id, listed["standing"].as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(standing["keyed"], "working", "{answer}");
+    assert_eq!(standing["other"], "refused", "{answer}");
+    assert_eq!(standing["public"], "none", "not called: {answer}");
 }
 
 /// Posts back the form's hidden token, which the script sees only as a marker.

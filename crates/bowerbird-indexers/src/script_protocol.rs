@@ -23,7 +23,7 @@ use url::Url;
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage};
 use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
 use crate::recent_responses::RecentResponses;
-use crate::sign_in::{Jar, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions};
+use crate::sign_in::{Jar, KeyAnswer, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions};
 use crate::sign_in_hold::{Hold, HoldWhy};
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 use crate::tracker::Tracker;
@@ -244,6 +244,17 @@ impl ScriptIndexer {
             break (response.status, parsed, used.is_some());
         };
         let ok = (200..300).contains(&status);
+        if !self.signs_in {
+            // Anything else (a 503, a script fault) says nothing of the key.
+            let answer = match &parsed {
+                Err(error) if thrown(error) == Some("signed_out") => Some(KeyAnswer::SignedOut),
+                Ok(_) if ok => Some(KeyAnswer::Page),
+                _ => None,
+            };
+            if let Some(answer) = answer {
+                (self.sessions).key_answered(&self.indexer_id, &self.access, answer);
+            }
+        }
         // Never the request: its URL, query and headers may hold the Access.
         tracing::debug!(
             indexer_id = %self.indexer_id,

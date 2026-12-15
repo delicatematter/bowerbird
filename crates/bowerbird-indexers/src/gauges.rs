@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bowerbird_http::RateLimitKey;
 
 use crate::indexers::Indexers;
-use crate::sign_in::Standing;
+use crate::sign_in::StandingDetail;
 
 impl Indexers {
     /// Sets these gauges into `recorder`: only Indexers in Config get a series.
@@ -17,7 +17,7 @@ impl Indexers {
         for (id, item) in items.iter() {
             let key = RateLimitKey::Indexer(id.clone());
             let left = http.quota(&key).await.map(|quota| quota.left());
-            let held = matches!(self.standing(id, item).await, Standing::Held(_));
+            let held = matches!(self.standing(id, item).await, StandingDetail::Held(_));
             indexers.push((id.to_string(), left, held));
         }
         let mut paused = Vec::new();

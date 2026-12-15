@@ -13,7 +13,7 @@ use bowerbird_store::Store;
 
 use crate::recent_responses::RecentResponses;
 use crate::script_protocol::{ScriptIndexer, WithAccess, config_access};
-use crate::sign_in::{SiteSessions, Standing};
+use crate::sign_in::{SiteSessions, StandingDetail};
 use crate::tracker::Tracker;
 use crate::tracker_script::{IndexerScripts, TrackerScript, check_source};
 
@@ -157,17 +157,22 @@ impl Indexers {
 
     /// Its Site session, without calling the site. Settles it as a poll would, which may
     /// delete a stored hold made with another Access.
-    pub(crate) async fn standing(&self, id: &IndexerId, indexer: &Tracker) -> Standing {
-        if self.scripts.get(&indexer.script).is_none() {
-            return Standing::NoSession;
-        }
+    pub(crate) async fn standing(&self, id: &IndexerId, indexer: &Tracker) -> StandingDetail {
+        let Some(script) = self.scripts.get(&indexer.script) else {
+            return StandingDetail::None;
+        };
         let Some(values) = (indexer.access.iter())
             .map(|(access, name)| Some((access.clone(), self.secrets.get(name)?)))
             .collect::<Option<BTreeMap<String, Plaintext>>>()
         else {
-            return Standing::NoSession;
+            return StandingDetail::None;
         };
-        self.sessions.standing(id, &config_access(&values)).await
+        let access = config_access(&values);
+        if script.signs_in() {
+            self.sessions.standing(id, &access).await
+        } else {
+            self.sessions.key_standing(id, &access)
+        }
     }
 
     pub(crate) fn sessions(&self) -> &SiteSessions {

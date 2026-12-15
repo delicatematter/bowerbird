@@ -2,7 +2,7 @@
 //! its Sign-in hold, stored too.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::{Access, Caller, ErrorKind, Event, LoggedEvent, OperationError};
@@ -29,6 +29,7 @@ pub struct SiteSessions {
     /// Apart from the sessions: a sign-in holds its session's lock across Site requests,
     /// each of which learns Link Access.
     links: LinkAccess,
+    keys: Arc<Mutex<HashMap<IndexerId, (Access, KeyAnswer)>>>,
     store: Store,
 }
 
@@ -37,6 +38,7 @@ impl SiteSessions {
         Self {
             sessions: Arc::default(),
             links: LinkAccess::default(),
+            keys: Arc::default(),
             store,
         }
     }
@@ -47,21 +49,40 @@ impl SiteSessions {
 
     /// The Indexer's Site session as made with `access`. One a sign-in under way holds is
     /// none.
-    pub(crate) async fn standing(&self, indexer_id: &IndexerId, access: &Access) -> Standing {
+    pub(crate) async fn standing(&self, indexer_id: &IndexerId, access: &Access) -> StandingDetail {
         let session = self.of(indexer_id);
         let Ok(mut session) = session.try_lock() else {
-            return Standing::NoSession;
+            return StandingDetail::None;
         };
         if let Err(error) = self.settle(indexer_id, &mut session, access).await {
             tracing::warn!(indexer_id = %indexer_id, %error, "reading a Sign-in hold failed");
-            return Standing::NoSession;
+            return StandingDetail::None;
         }
         if !session.cookies.is_empty() {
-            return Standing::SignedIn;
+            return StandingDetail::SignedIn;
         }
         match &session.held {
-            Some(hold) => Standing::Held(hold.clone()),
-            None => Standing::NoSession,
+            Some(hold) => StandingDetail::Held(hold.clone()),
+            None => StandingDetail::None,
+        }
+    }
+
+    /// Keeps the site's answer to a Tracker with no form sign-in.
+    pub(crate) fn key_answered(&self, indexer_id: &IndexerId, access: &Access, answer: KeyAnswer) {
+        let answer = (access.clone(), answer);
+        (self.keys.lock().unwrap_or_else(PoisonError::into_inner))
+            .insert(indexer_id.clone(), answer);
+    }
+
+    /// The site's last answer to a Tracker with no form sign-in, made with `access`.
+    pub(crate) fn key_standing(&self, indexer_id: &IndexerId, access: &Access) -> StandingDetail {
+        let keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
+        match keys.get(indexer_id) {
+            Some((made_with, KeyAnswer::Page)) if made_with == access => StandingDetail::Working,
+            Some((made_with, KeyAnswer::SignedOut)) if made_with == access => {
+                StandingDetail::Refused
+            }
+            _ => StandingDetail::None,
         }
     }
 
@@ -175,12 +196,48 @@ impl SiteSessions {
     }
 }
 
-/// An Indexer's Site session as `tracker_list` reports it.
-pub(crate) enum Standing {
-    NoSession,
-    /// A form sign-in's cookies are held.
+/// A Standing with its hold, so `SignInHeld` cannot go without one.
+#[derive(Clone)]
+pub(crate) enum StandingDetail {
+    None,
     SignedIn,
+    Working,
+    Refused,
     Held(Hold),
+}
+
+bowerbird_core::text_enum! {
+    /// What Bowerbird holds of a Tracker's Access as it is now, without calling the site.
+    pub enum Standing ("standing") {
+        /// No Site session, hold or key answer held.
+        None = "none",
+        /// A form sign-in's cookies are held.
+        SignedIn = "signed_in",
+        /// No form sign-in, and the site's last answer was a page.
+        Working = "working",
+        /// No form sign-in, and the site's last answer was `signed_out`.
+        Refused = "refused",
+        /// A Sign-in hold: no form sign-in is tried.
+        SignInHeld = "sign_in_held",
+    }
+}
+
+impl From<&StandingDetail> for Standing {
+    fn from(detail: &StandingDetail) -> Self {
+        match detail {
+            StandingDetail::None => Self::None,
+            StandingDetail::SignedIn => Self::SignedIn,
+            StandingDetail::Working => Self::Working,
+            StandingDetail::Refused => Self::Refused,
+            StandingDetail::Held(_) => Self::SignInHeld,
+        }
+    }
+}
+
+/// The site's last answer to a Tracker with no form sign-in.
+pub(crate) enum KeyAnswer {
+    Page,
+    SignedOut,
 }
 
 #[derive(Default)]

@@ -418,7 +418,7 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
     let listed = call(&app, "tracker_list", json!({})).await;
     let ok = &listed["trackers"][0];
     assert_eq!(ok["id"], "ok", "{listed}");
-    assert_eq!(ok["signed_in"], false, "{listed}");
+    assert_eq!(ok["standing"], "none", "{listed}");
     assert!(
         ok.get("sign_in_hold").is_none() && ok.get("refused_until").is_none(),
         "{listed}"

@@ -229,18 +229,20 @@ test("what a person sets up reads Tracker, never Indexer (#1225)", () => {
   assert.equal(WARNING_KIND_LABEL.indexer_failing, "Failing");
 });
 
-test("a Tracker's state: off unlisted, then sign-in held, paused, failing, down, signed in, ready", () => {
+test("a Tracker's state: off unlisted, then sign-in held, refused, paused, failing, down, signed in, working, ready", () => {
   const listed = (more: Partial<ListedTracker> = {}) =>
-    ({ id: "td", rate_limit: { calls: "10/m", burst: 5 }, signed_in: false, ...more }) as ListedTracker;
+    ({ id: "td", rate_limit: { calls: "10/m", burst: 5 }, standing: "none", ...more }) as ListedTracker;
   const feed = (more: Partial<Feed>) => ({ polled_at: "2026-12-13T04:00:00Z", error: null, failing: null, ...more }) as Feed;
   const paused = { refused_until: "2026-12-13T05:00:00Z" };
   assert.equal(trackerState(undefined, undefined), "off");
   const hold = { since: "2026-12-13T03:00:00Z", why: "unanswered", message: "x" } as const;
-  assert.equal(trackerState(listed({ sign_in_hold: hold, ...paused }), feed({ failing: "x" })), "sign_in_held");
+  assert.equal(trackerState(listed({ standing: "sign_in_held", sign_in_hold: hold, ...paused }), feed({ failing: "x" })), "sign_in_held");
+  assert.equal(trackerState(listed({ standing: "refused", ...paused }), feed({ failing: "x" })), "refused");
   assert.equal(trackerState(listed(paused), feed({ failing: "x" })), "paused");
   assert.equal(trackerState(listed(), feed({ failing: "x", error: "y" })), "failing");
-  assert.equal(trackerState(listed({ signed_in: true }), feed({ error: "y" })), "down");
-  assert.equal(trackerState(listed({ signed_in: true }), feed({})), "signed_in");
+  assert.equal(trackerState(listed({ standing: "signed_in" }), feed({ error: "y" })), "down");
+  assert.equal(trackerState(listed({ standing: "signed_in" }), feed({})), "signed_in");
+  assert.equal(trackerState(listed({ standing: "working" }), feed({})), "working");
   assert.equal(trackerState(listed(), undefined), "ready");
 });
 

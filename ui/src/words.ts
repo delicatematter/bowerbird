@@ -866,30 +866,35 @@ export function warningWord(warning: Pick<Warning, "kind" | "client">): string {
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
 
-export type TrackerState = "off" | "sign_in_held" | "paused" | "failing" | "down" | "signed_in" | "ready";
+export type TrackerState = "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "signed_in" | "working" | "ready";
 
-/** `off` and `down` say what `CLIENT_STATE_WORDS` says. */
+/** `off`, `down` and `refused` say what `CLIENT_STATE_WORDS` says. */
 export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
   off: "Not set up",
   sign_in_held: "Sign-in held",
+  refused: "Refused",
   paused: "Paused",
   failing: "Failing",
   down: "Not answering",
   signed_in: "Signed in",
+  working: "Working",
   ready: "Ready",
 };
 
 /**
  * Off when `tracker_list` lacks it (not saved, or Config ignores it); else the first that holds: a Sign-in hold,
- * the Rate limit refusing calls, the Feed's failing cause or failed last poll, a Site session.
+ * a key the site refused, the Rate limit refusing calls, the Feed's failing cause or failed last poll, a Site
+ * session, a key the site answered.
  */
 export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined): TrackerState {
   if (!listed) return "off";
-  if (listed.sign_in_hold) return "sign_in_held";
+  if (listed.standing === "sign_in_held") return "sign_in_held";
+  if (listed.standing === "refused") return "refused";
   if (listed.refused_until) return "paused";
   if (feed?.failing) return "failing";
   if (feed?.polled_at && feed.error) return "down";
-  return listed.signed_in ? "signed_in" : "ready";
+  if (listed.standing === "signed_in" || listed.standing === "working") return listed.standing;
+  return "ready";
 }
 
 /** Bowerbird calls it: off, sign_in_held and paused it does not. */

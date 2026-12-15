@@ -35,7 +35,7 @@ pub use operations::{
 pub use recent_responses::{RecentResponse, RecentResponses};
 pub use recorded::{RecordedResponse, RequestFunction, TestedResponse, Yield, run_recorded};
 pub use script_protocol::ScriptIndexer;
-pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions};
+pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions, Standing};
 pub use sign_in_hold::{HoldWhy, SignInHold};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{StoredRateLimits, TABLES};

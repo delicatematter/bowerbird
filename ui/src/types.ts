@@ -932,8 +932,11 @@ export type ListedTracker = {
   seeding: SeedingRule;
   /** No form sign-in is tried until `sign_in_hold_clear` or its Access changes. */
   sign_in_hold?: SignInHold | null;
-  /** A form sign-in's Site session is held, made with its Access as it is now. */
-  signed_in: boolean;
+  /**
+   * Made with its Access as it is now: a form sign-in's Site session or hold, else the
+   * site's last answer to its key.
+   */
+  standing: Standing;
 };
 
 /**
@@ -2495,6 +2498,9 @@ export type SourceFound = {
 export type Span = string;
 
 export type Stage = "search" | "decide" | "fetch" | "process" | "place";
+
+/** What Bowerbird holds of a Tracker's Access as it is now, without calling the site. */
+export type Standing = "none" | "signed_in" | "working" | "refused" | "sign_in_held";
 
 /**
  * The facts of a Search or Decide Step, so a reader can group Releases and say why one
