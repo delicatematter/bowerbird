@@ -823,6 +823,9 @@ fn upgrade(
     if on_disk.picked {
         return Err(named("its file was picked by hand".into()));
     }
+    if wanted.title.never_upgrade {
+        return Err(named("its Title is never upgraded".into()));
+    }
     let upgrade = betters(profile, wanted.done, (on_disk, wanted.languages), offered);
     if let Some(refusal) = upgrade.refusal() {
         return Err(named(refusal));

@@ -91,6 +91,7 @@ impl Listed {
                     titles: titles.get(&profile.id).copied().unwrap_or_default(),
                     profile_id,
                     unlike,
+                    upgrades: profile.upgrade_allowed,
                 };
                 (profile.id, mapped)
             })
@@ -533,7 +534,7 @@ mod tests {
     use bowerbird_core::id::{MediaPathId, ProfileId};
 
     use super::*;
-    use crate::import_item::{FoundFile, ImportCounts, MediaPaths};
+    use crate::import_item::{FoundFile, ImportCounts, Mapped, MediaPaths, Upgrades};
     use crate::root_folder::RootFolders;
     use axum::http::StatusCode;
     use axum::response::IntoResponse as _;
@@ -700,7 +701,10 @@ mod tests {
                         item,
                         &[],
                         &[],
-                        &profile,
+                        Mapped {
+                            profile_id: &profile,
+                            upgrades: Upgrades::On,
+                        },
                         Some("local"),
                     )?;
                     transaction.commit()?;
@@ -839,14 +843,15 @@ mod tests {
         );
     }
 
-    /// `name titles profile[: unlike]` per source profile in use.
+    /// `name titles profile[: unlike][, upgrades off]` per source profile in use.
     fn profiles_in_use(listed: &Listed) -> Vec<String> {
         let profiles = listed.profiles().into_values().filter(|p| p.titles > 0);
         profiles
             .map(|p| {
                 let id = p.profile_id.as_ref().map_or("none", ProfileId::as_str);
                 let unlike = p.unlike.map(|u| format!(": {u}")).unwrap_or_default();
-                format!("{} {} {id}{unlike}", p.name, p.titles)
+                let off = if p.upgrades { "" } else { ", upgrades off" };
+                format!("{} {} {id}{unlike}{off}", p.name, p.titles)
             })
             .collect()
     }
@@ -858,7 +863,7 @@ mod tests {
         assert_eq!(
             profiles_in_use(&listed),
             [
-                "Example Anything 3 any",
+                "Example Anything 3 any, upgrades off",
                 "Example Full HD 4 1080p: 1080p also takes 720p",
                 "Example Ultra Discs 2 4k",
                 "Example Ultra or Full 6 4k-preferred",
@@ -872,7 +877,7 @@ mod tests {
         assert_eq!(
             profiles_in_use(&listed),
             [
-                "Example Anything 1 any",
+                "Example Anything 1 any, upgrades off",
                 "Example HD 5 1080p",
                 "Example Ultra 2 4k",
             ]
@@ -915,7 +920,10 @@ mod tests {
                 item,
                 &found,
                 &outside,
-                &profile,
+                Mapped {
+                    profile_id: &profile,
+                    upgrades: Upgrades::On,
+                },
                 Some("local"),
             )?;
             transaction.commit()?;

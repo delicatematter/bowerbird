@@ -15,4 +15,13 @@ impl ImportSource {
             Self::Sonarr => "Sonarr",
         }
     }
+
+    /// The source that lists films or shows of this kind.
+    pub fn for_kind(kind: bowerbird_core::Kind) -> Self {
+        if kind.is_show() {
+            Self::Sonarr
+        } else {
+            Self::Radarr
+        }
+    }
 }

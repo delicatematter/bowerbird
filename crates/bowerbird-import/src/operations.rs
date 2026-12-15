@@ -19,7 +19,7 @@ use tokio::sync::Mutex;
 
 use crate::arr::{ApiKey, Arr, ArrAccess, Listed};
 use crate::import_item::{
-    ImportCounts, MediaPaths, SkippedItem, find_files, import_item, want_scope,
+    ImportCounts, Mapped, MediaPaths, SkippedItem, Upgrades, find_files, import_item, want_scope,
 };
 use crate::import_source::ImportSource;
 use crate::monitored::{FileCutoff, SourceFile, SourceItem};
@@ -353,11 +353,18 @@ impl Shared {
                     Ok(mut item) => {
                         cutoffs.extend(FileCutoff::of(&item));
                         root_folders.pick_for(&mut item);
-                        let mapped = item.quality_profile.and_then(|id| profiles.get(&id));
-                        let profile_id = mapped
-                            .and_then(|mapped| mapped.profile_id.as_ref())
-                            .unwrap_or(profile_id);
-                        let brought = self.bring(item, media_paths, &absent, profile_id, by);
+                        let source = item.quality_profile.and_then(|id| profiles.get(&id));
+                        let upgrades = match source {
+                            Some(source) if !source.upgrades => Upgrades::Off,
+                            _ => Upgrades::On,
+                        };
+                        let mapped = Mapped {
+                            profile_id: source
+                                .and_then(|source| source.profile_id.as_ref())
+                                .unwrap_or(profile_id),
+                            upgrades,
+                        };
+                        let brought = self.bring(item, media_paths, &absent, mapped, by);
                         brought.await.map(|held| {
                             for media_path_id in held {
                                 *held_absent.entry(media_path_id).or_default() += 1;
@@ -380,7 +387,7 @@ impl Shared {
         item: SourceItem,
         media_paths: &MediaPaths,
         absent: &BTreeSet<MediaPathId>,
-        profile_id: &ProfileId,
+        mapped: Mapped<'_>,
         by: Option<&str>,
     ) -> Result<Vec<MediaPathId>, OperationError> {
         let (media_paths, files) = (media_paths.clone(), item.files.clone());
@@ -392,7 +399,8 @@ impl Shared {
         let left_out = located.left_out();
         let (found, outside) = (located.found, located.outside);
         let held_absent: Vec<MediaPathId> = located.absent.into_iter().map(|(id, _)| id).collect();
-        let (profile_id, by) = (profile_id.clone(), by.map(str::to_owned));
+        let (profile_id, upgrades) = (mapped.profile_id.clone(), mapped.upgrades);
+        let by = by.map(str::to_owned);
         let (kind, name, year) = (item.kind, item.name.clone(), item.year);
         let paths = outside.iter().take(LISTED);
         let paths: Vec<String> = paths.map(|f| f.path.display().to_string()).collect();
@@ -406,7 +414,10 @@ impl Shared {
                     &item,
                     &found,
                     &left_out,
-                    &profile_id,
+                    Mapped {
+                        profile_id: &profile_id,
+                        upgrades,
+                    },
                     by.as_deref(),
                 )?;
                 transaction.commit()?;
@@ -492,7 +503,8 @@ impl Operation for ImportCheck {
     const DESCRIPTION: &'static str = "Read a Radarr, a Sonarr or both and count what an \
         import would find: films or shows, files, those monitored that get a Want, \
         files under no Media path of the Library, each root folder with the Media path it matches, \
-        and each quality profile in use with the Profile its items take and how they differ. \
+        and each quality profile in use with the Profile its items take, how they differ, and \
+        whether the source upgrades them. \
         Changes nothing anywhere; the API key is used for this call only and never kept.";
     const READ_ONLY: bool = true;
     type Input = ImportInput;
@@ -569,7 +581,9 @@ impl Operation for ImportRun {
         become Tags, its root folder's Media path becomes its pick unless it has one, and \
         each monitored film or show gets its one Want, its Scope what the source monitors, \
         under the Profile its quality profile maps to (profile_id when it has none, or one \
-        that allows nothing with a resolution); a Title with a Want widens it, a canceled \
+        that allows nothing with a resolution); a quality profile with upgrades off sets it \
+        never to upgrade beside that Profile, so only what is missing is fetched, and back on \
+        clears that; a Title with a Want widens it, a canceled \
         one stays canceled; unmonitored and held, never upgrade. A Title a scan made for the \
         same files takes the ids rather than a second being made; a file a scan put on a Title of other ids moves to the right \
         one (files_moved). Nothing is written to Radarr or Sonarr. Answers at once; import_get \

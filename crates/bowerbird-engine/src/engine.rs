@@ -2157,6 +2157,7 @@ impl Engine {
             None => None,
             Some(_) => self.not_searched(&title_id).await?,
         };
+        // #1790: upgrades switched back on under the same Profile search nothing here yet.
         let search = new_profile.is_some() && unsearched.is_none();
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
@@ -2386,10 +2387,10 @@ impl Engine {
             .filter(|part| job.part_ids.contains(&part.id))
             .cloned()
             .collect();
-        // Its Parts stay available during an upgrade, so `stop_reason` would never fire.
+        // Its Parts stay available during an upgrade: `stop_reason` misses a removal.
         let stop = if title.removed {
             Some(Stopping::Ended("its Title was removed from the Library"))
-        } else if let Some(reason) = stop_reason(&held) {
+        } else if let Some(reason) = stop_reason(job, &title, &held) {
             Some(Stopping::Ended(reason))
         } else {
             match (&running.cancel, &running.release) {
@@ -7287,8 +7288,8 @@ fn search_now(
 
 /// Whether the Part's Want looks for better than `file`, a file the Part held: while open,
 /// what its Profile wants better; once done, only a higher Level or an earlier language. A
-/// pick still held, or a Profile gone, looks for nothing. `order` is `engine.languages`.
-/// The store's thread only.
+/// pick still held, a Title never upgraded, or a Profile gone, looks for nothing. `order` is
+/// `engine.languages`. The store's thread only.
 pub fn looks_for_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -7298,7 +7299,9 @@ pub fn looks_for_better(
 ) -> Result<bool, StoreError> {
     let part = want::part(connection, part_id)?;
     let title = want::title(connection, &part.title_id)?;
-    let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) else {
+    let Some(profile_id) =
+        (title.profile_id.as_ref()).filter(|_| !title.removed && !title.never_upgrade)
+    else {
         return Ok(false);
     };
     let open = want::is_open(connection, &title.id)?;
@@ -7399,10 +7402,13 @@ fn held_on_disk(
 }
 
 /// Why a running Job stops at this Step boundary, if it does: it goes on while any Part
-/// it holds is still wanted. A canceled Want leaves its Parts `skipped`.
-fn stop_reason(held: &[Part]) -> Option<&'static str> {
+/// it holds is still wanted. A canceled Want leaves its Parts `skipped`; a Title never
+/// upgraded wants no better file, unless a person picked one.
+fn stop_reason(job: &Job, title: &Title, held: &[Part]) -> Option<&'static str> {
+    let kept =
+        |part: &Part| title.never_upgrade && !job.picked && part.state == PartState::Available;
     held.iter()
-        .all(|part| part.state == PartState::Skipped)
+        .all(|part| part.state == PartState::Skipped || kept(part))
         .then_some("no Part it holds is wanted any more")
 }
 

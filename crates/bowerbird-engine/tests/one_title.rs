@@ -8,7 +8,7 @@ mod common;
 
 use bowerbird_core::id::{MediaPathId, ProfileId, UserId};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, LibraryPath, Registry};
-use bowerbird_import::{FoundFile, SourceItem, import_item};
+use bowerbird_import::{FoundFile, Mapped, SourceItem, Upgrades, import_item};
 use common::World;
 use futures::future::join_all;
 use serde_json::{Value, json};
@@ -125,7 +125,10 @@ async fn an_import_racing_a_want_add_makes_one_title() {
                 &item,
                 &found,
                 &[],
-                &ProfileId::new("hd"),
+                Mapped {
+                    profile_id: &ProfileId::new("hd"),
+                    upgrades: Upgrades::On,
+                },
                 Some("local"),
             )?;
             transaction.commit()?;

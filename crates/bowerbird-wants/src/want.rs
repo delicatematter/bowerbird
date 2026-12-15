@@ -2313,6 +2313,17 @@ macro_rules! picked {
     };
 }
 
+/// A Part whose file nothing betters: a person picked it, or its Title is never upgraded.
+macro_rules! kept_as_is {
+    () => {
+        concat!(
+            "(",
+            picked!(),
+            " OR coalesce(json_extract(title.body, '$.never_upgrade'), 0))"
+        )
+    };
+}
+
 /// Marks the Parts [`PartRecord::picked`] or not.
 pub fn set_picked(connection: &Connection, ids: &[PartId], picked: bool) -> Result<(), StoreError> {
     for id in ids {
@@ -2620,7 +2631,7 @@ pub fn set_title_in(
         (None, Some(never)) => never,
         (None, None) => title.never_upgrade,
     };
-    let profile_id = if never_upgrade {
+    let profile_id = if change.never_upgrade == Some(true) && change.profile_id.is_none() {
         if held_by(transaction, id, None)?
             .map(|want| read_want(transaction, &want))
             .transpose()?
@@ -2645,6 +2656,20 @@ pub fn set_title_in(
     record.profile_id = profile_id;
     record.never_upgrade = never_upgrade;
     write_title(transaction, &record)?;
+    Ok(record.title())
+}
+
+/// Sets the Title's never-upgrade and keeps its Profile, in the caller's transaction,
+/// logging nothing: an Import following its source's upgrades switch. Its held files are
+/// then never replaced, while its missing Parts are still fetched under the Profile.
+pub fn set_never_upgrade_in(
+    connection: &Connection,
+    id: &TitleId,
+    never_upgrade: bool,
+) -> Result<Title, StoreError> {
+    let mut record = read_title(connection, id)?;
+    record.never_upgrade = never_upgrade;
+    write_title(connection, &record)?;
     Ok(record.title())
 }
 
@@ -3682,7 +3707,7 @@ pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError>
              AND NOT EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id
                  AND json_extract(warning.body, '$.kind') = 'file_gone')
              AND NOT ",
-            picked!()
+            kept_as_is!()
         ),
     )
 }
@@ -3699,7 +3724,7 @@ pub fn available_done(connection: &Connection) -> Result<Vec<WantedPart>, StoreE
             done_want!(),
             ")
              AND NOT ",
-            picked!()
+            kept_as_is!()
         ),
     )
 }
@@ -4701,7 +4726,8 @@ pub(crate) struct TitleRecord {
     pub status: Option<ShowStatus>,
     /// Set by a Want and kept after it; `None` for a Title only adopted from disk.
     pub profile_id: Option<ProfileId>,
-    /// No Profile on purpose: a scan's adopted_profile passes it by. Never with a Profile.
+    /// Its held files are never replaced, and a scan's adopted_profile passes it by. With
+    /// a Profile only from an Import ([`set_never_upgrade_in`]).
     pub never_upgrade: bool,
     /// The Media path a person picked at want_add; files already in a Media path win over it.
     pub picked_media_path_id: Option<MediaPathId>,
@@ -4780,12 +4806,6 @@ pub fn title_and_orders(
 
 /// The one write of a Title.
 pub(crate) fn write_title(connection: &Connection, title: &TitleRecord) -> Result<(), StoreError> {
-    if title.never_upgrade && title.profile_id.is_some() {
-        return Err(StoreError::Conflict(format!(
-            "title {} cannot both have a Profile and never upgrade",
-            title.id
-        )));
-    }
     connection.execute(
         "INSERT INTO title (id, body) VALUES (?1, ?2)
          ON CONFLICT (id) DO UPDATE SET body = excluded.body",
@@ -7656,19 +7676,6 @@ mod tests {
                     ),
                 ),
                 (
-                    "a Title with a Profile that never upgrades",
-                    write_title(
-                        connection,
-                        &TitleRecord {
-                            profile_id: Some(ProfileId::new("hd")),
-                            never_upgrade: true,
-                            ..other_title.clone()
-                        },
-                    )
-                    .map_err(|error| error.to_string())
-                    .unwrap_err(),
-                ),
-                (
                     "a body that is not JSON",
                     refused(
                         "INSERT INTO title (id, body) VALUES (?1, 'not json')",
@@ -7718,7 +7725,6 @@ mod tests {
             "FOREIGN KEY constraint failed",
             "FOREIGN KEY constraint failed",
             "FOREIGN KEY constraint failed",
-            "cannot both have a Profile and never upgrade",
             "CHECK constraint failed",
             "FOREIGN KEY constraint failed",
             "FOREIGN KEY constraint failed",

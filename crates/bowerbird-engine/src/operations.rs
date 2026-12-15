@@ -854,7 +854,7 @@ impl Operation for TitleSet {
         if input.profile_id.is_some() && input.never_upgrade == Some(true) {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "never_upgrade means no Profile; give one or the other",
+                "give a Profile or never_upgrade, not both",
             ));
         }
         let change = want::TitleChange {

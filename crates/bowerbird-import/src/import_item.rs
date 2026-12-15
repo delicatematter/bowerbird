@@ -19,6 +19,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::import_source::ImportSource;
 use crate::monitored::{SourceFile, SourceItem};
 
 /// What a run did, or has done so far.
@@ -247,9 +248,10 @@ pub fn import_item(
     item: &SourceItem,
     files: &[FoundFile],
     left_out: &[SourceFile],
-    profile_id: &ProfileId,
+    mapped: Mapped<'_>,
     by: Option<&str>,
 ) -> Result<Brought, StoreError> {
+    let profile_id = mapped.profile_id;
     let ids = &item.ids;
     if ids.is_empty() {
         return Ok(Brought::skipped(SkipReason::NoIds));
@@ -350,9 +352,9 @@ pub fn import_item(
         }
         return Ok(brought);
     };
-    // A person's never-upgrade stands, as a cancel does; the import's own stands too, since
-    // nothing records who set it.
-    if title.never_upgrade {
+    // A never-upgrade with no Profile stands, as a cancel does: a person's, or the import's
+    // for a held item the source did not monitor, which nothing tells apart.
+    if title.never_upgrade && title.profile_id.is_none() {
         brought.counts.skipped_by = BTreeMap::from([(SkipReason::NeverUpgrade, 1)]);
         brought.skipped = Some(SkipReason::NeverUpgrade);
         return Ok(brought);
@@ -378,7 +380,7 @@ pub fn import_item(
             let (_, logged) = want::add_in(
                 connection,
                 new,
-                Some(title_id),
+                Some(title_id.clone()),
                 &[],
                 // An import never brings a removed Title back (`SkipReason::Removed`): nothing
                 // kept to adopt.
@@ -389,7 +391,58 @@ pub fn import_item(
             brought.counts.wants_added = 1;
         }
     }
+    let source = ImportSource::for_kind(item.kind);
+    follow_upgrades(connection, &title_id, source, mapped, by, &mut brought)?;
     Ok(brought)
+}
+
+/// Whether the source upgrades a file it holds under its quality profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Upgrades {
+    On,
+    Off,
+}
+
+/// What an item's quality profile maps to: the Profile it takes, and the source's upgrades.
+#[derive(Debug, Clone, Copy)]
+pub struct Mapped<'a> {
+    pub profile_id: &'a ProfileId,
+    pub upgrades: Upgrades,
+}
+
+/// Gives the Title the source's upgrades switch: off, never upgrade beside its Profile, so
+/// its missing Parts are still fetched under it; back on, upgrades again. A Profile other
+/// than the mapped one is someone's choice, and stays upgraded. Only an Import keeps a
+/// Profile and never-upgrade both, so the pair is always its own to undo.
+fn follow_upgrades(
+    connection: &Connection,
+    title_id: &TitleId,
+    source: ImportSource,
+    mapped: Mapped<'_>,
+    by: Option<&str>,
+    brought: &mut Brought,
+) -> Result<(), StoreError> {
+    let title = want::title(connection, title_id)?;
+    let never_upgrade = match (&title.profile_id, mapped.upgrades) {
+        (Some(_), Upgrades::On) if title.never_upgrade => false,
+        (Some(own), Upgrades::Off) if !title.never_upgrade && own == mapped.profile_id => true,
+        _ => return Ok(()),
+    };
+    let title = want::set_never_upgrade_in(connection, title_id, never_upgrade)?;
+    brought.counts.never_upgrade = u32::from(never_upgrade);
+    let source = source.display_name();
+    let change = if never_upgrade {
+        format!("never upgrade on: {source} does not upgrade it")
+    } else {
+        format!("never upgrade off: {source} upgrades it")
+    };
+    let event = Event::TitleChanged {
+        by: by.map(str::to_owned),
+        title,
+        change,
+    };
+    brought.logged.push(event_log::append(connection, &event)?);
+    Ok(())
 }
 
 /// The Titles holding the files, removed ones included, in the files' order.
@@ -650,8 +703,18 @@ mod tests {
         for (item, files) in items {
             let transaction = connection.transaction().unwrap();
             let profile_id = ProfileId::new("1080p");
-            let brought =
-                import_item(&transaction, item, files, &[], &profile_id, Some("local")).unwrap();
+            let brought = import_item(
+                &transaction,
+                item,
+                files,
+                &[],
+                Mapped {
+                    profile_id: &profile_id,
+                    upgrades: Upgrades::On,
+                },
+                Some("local"),
+            )
+            .unwrap();
             transaction.commit().unwrap();
             total.add(&brought.counts);
         }
@@ -1658,7 +1721,17 @@ mod tests {
                 .collect();
             let profile_id = ProfileId::new("1080p");
             let transaction = connection.transaction()?;
-            let absent = import_item(&transaction, &item, &[], &item.files, &profile_id, None)?;
+            let absent = import_item(
+                &transaction,
+                &item,
+                &[],
+                &item.files,
+                Mapped {
+                    profile_id: &profile_id,
+                    upgrades: Upgrades::On,
+                },
+                None,
+            )?;
             transaction.commit()?;
             let title = want::find(
                 connection,
@@ -1857,7 +1930,17 @@ mod tests {
             let mut counts = ImportCounts::default();
             for (item, left_out) in &items {
                 let profile_id = ProfileId::new("1080p");
-                let brought = import_item(connection, item, &[], left_out, &profile_id, None)?;
+                let brought = import_item(
+                    connection,
+                    item,
+                    &[],
+                    left_out,
+                    Mapped {
+                        profile_id: &profile_id,
+                        upgrades: Upgrades::On,
+                    },
+                    None,
+                )?;
                 counts.add(&brought.counts);
             }
             assert_eq!(
@@ -1868,6 +1951,101 @@ mod tests {
                     (SkipReason::Unmonitored, 2),
                 ])
             );
+            Ok(())
+        })
+        .await;
+    }
+
+    /// One run of `item`, held at `path`, under `1080p`, its source's upgrades `upgrades`.
+    fn run_upgrading(
+        connection: &mut Connection,
+        item: &SourceItem,
+        path: &str,
+        upgrades: Upgrades,
+    ) -> Result<(Title, ImportCounts), StoreError> {
+        let transaction = connection.transaction()?;
+        let profile_id = ProfileId::new("1080p");
+        let files = [found(path, &[])];
+        let mapped = Mapped {
+            profile_id: &profile_id,
+            upgrades,
+        };
+        let brought = import_item(&transaction, item, &files, &[], mapped, None)?;
+        transaction.commit()?;
+        let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?;
+        Ok((title.expect("imported"), brought.counts))
+    }
+
+    const TIDE_MILL: &str = "Tide Mill (1999)/Tide Mill (1999).mkv";
+
+    /// #1780: a held film whose source has upgrades off gets its Want under the mapped
+    /// Profile, set never to upgrade. A second run changes nothing.
+    /// Mutation: `follow_upgrades` returning at once: the film is upgraded.
+    #[tokio::test]
+    async fn a_film_its_source_does_not_upgrade_is_never_upgraded_under_its_profile() {
+        with_store(|connection| {
+            let item = film("Tide Mill", 77, true);
+            let (title, first) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
+            assert!(title.never_upgrade, "{first:?}");
+            assert_eq!(title.profile_id, Some(ProfileId::new("1080p")));
+            assert_eq!((first.wants_added, first.never_upgrade), (1, 1));
+            let set = ["never upgrade on: Radarr does not upgrade it"];
+            assert_eq!(changes(connection), set);
+            let (title, again) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
+            assert!(title.never_upgrade);
+            assert_eq!(
+                (again.wants_added, again.never_upgrade),
+                (0, 0),
+                "{again:?}"
+            );
+            assert_eq!(changes(connection), set, "nothing new");
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A film imported while its source upgraded follows the switch at each later run: off,
+    /// never upgrade beside its Profile; on again, upgraded.
+    /// Mutation: the arm that turns it back on dropped: the film stays never upgrade.
+    #[tokio::test]
+    async fn an_imported_film_follows_its_sources_upgrades_switch() {
+        with_store(|connection| {
+            let item = film("Tide Mill", 77, true);
+            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
+            assert!(!title.never_upgrade);
+            let (title, off) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
+            assert!(title.never_upgrade, "{off:?}");
+            assert_eq!(title.profile_id, Some(ProfileId::new("1080p")), "kept");
+            assert_eq!(off.never_upgrade, 1);
+            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
+            assert!(!title.never_upgrade);
+            assert_eq!(
+                changes(connection),
+                [
+                    "never upgrade on: Radarr does not upgrade it",
+                    "never upgrade off: Radarr upgrades it"
+                ]
+            );
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A Profile other than the mapped one is someone's choice: it stays upgraded.
+    /// Mutation: `follow_upgrades` without its Profile check: the film is set never upgrade.
+    #[tokio::test]
+    async fn a_profile_other_than_the_mapped_one_stays_upgraded() {
+        with_store(|connection| {
+            let item = film("Tide Mill", 77, true);
+            let (title, _) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::On)?;
+            let change = want::TitleChange {
+                profile_id: Some(ProfileId::new("4k")),
+                ..want::TitleChange::default()
+            };
+            want::set_title_in(connection, &title.id, &change)?;
+            let (title, counts) = run_upgrading(connection, &item, TIDE_MILL, Upgrades::Off)?;
+            assert!(!title.never_upgrade, "{counts:?}");
+            assert_eq!(title.profile_id, Some(ProfileId::new("4k")));
             Ok(())
         })
         .await;

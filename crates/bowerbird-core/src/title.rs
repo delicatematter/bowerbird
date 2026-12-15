@@ -70,8 +70,9 @@ pub struct Title {
     /// What it is looked for and upgraded with. A Want sets it and it stays after the Want
     /// is gone; `None` for a Title only adopted from disk, which is never upgraded.
     pub profile_id: Option<ProfileId>,
-    /// No Profile on purpose, set by a person or an Import: the Library's
-    /// `adopted_profile` passes it by.
+    /// Its held files are never replaced, and the Library's `adopted_profile` passes it by.
+    /// A person's has no Profile; an Import's keeps one when the source holds the item but
+    /// does not upgrade it, so its missing Parts are still fetched.
     pub never_upgrade: bool,
     /// Taken out of the Library: hidden from lists, and a scan does not take its files in.
     pub removed: bool,

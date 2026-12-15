@@ -1885,6 +1885,8 @@ export type ProfileMapped = {
   titles: number;
   /** How the Profile differs from it, when it does. */
   unlike: string | null;
+  /** The source upgrades a file it holds. Off: its items are never upgraded here. */
+  upgrades: boolean;
 };
 
 export type ProfileOrigin = "builtin" | "config";
@@ -2822,8 +2824,9 @@ export type Title = {
    */
   needs_pick: boolean;
   /**
-   * No Profile on purpose, set by a person or an Import: the Library's
-   * `adopted_profile` passes it by.
+   * Its held files are never replaced, and the Library's `adopted_profile` passes it by.
+   * A person's has no Profile; an Import's keeps one when the source holds the item but
+   * does not upgrade it, so its missing Parts are still fetched.
    */
   never_upgrade: boolean;
   /** An image URL from the metadata source. */
@@ -3968,8 +3971,9 @@ export type TagAddOutput = {
    */
   needs_pick: boolean;
   /**
-   * No Profile on purpose, set by a person or an Import: the Library's
-   * `adopted_profile` passes it by.
+   * Its held files are never replaced, and the Library's `adopted_profile` passes it by.
+   * A person's has no Profile; an Import's keeps one when the source holds the item but
+   * does not upgrade it, so its missing Parts are still fetched.
    */
   never_upgrade: boolean;
   /** An image URL from the metadata source. */
@@ -4022,8 +4026,9 @@ export type TagRemoveOutput = {
    */
   needs_pick: boolean;
   /**
-   * No Profile on purpose, set by a person or an Import: the Library's
-   * `adopted_profile` passes it by.
+   * Its held files are never replaced, and the Library's `adopted_profile` passes it by.
+   * A person's has no Profile; an Import's keeps one when the source holds the item but
+   * does not upgrade it, so its missing Parts are still fetched.
    */
   never_upgrade: boolean;
   /** An image URL from the metadata source. */

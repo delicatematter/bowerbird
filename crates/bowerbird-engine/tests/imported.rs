@@ -14,7 +14,8 @@ use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetada
 use bowerbird_core::{ExternalIds, Kind, LibraryPath, PartNumber, WantState};
 use bowerbird_engine::Plugins;
 use bowerbird_import::{
-    EpisodeMonitoring, FoundFile, SeasonMonitoring, ShowMonitoring, SourceItem, import_item,
+    EpisodeMonitoring, FoundFile, Mapped, SeasonMonitoring, ShowMonitoring, SourceItem, Upgrades,
+    import_item,
 };
 use bowerbird_wants::want;
 use common::World;
@@ -114,7 +115,10 @@ async fn an_imported_ended_complete_show_reads_done_after_its_match() {
                 &sonarr_item(),
                 &found,
                 &[],
-                &profile_id,
+                Mapped {
+                    profile_id: &profile_id,
+                    upgrades: Upgrades::On,
+                },
                 Some("local"),
             )?;
             transaction.commit()?;

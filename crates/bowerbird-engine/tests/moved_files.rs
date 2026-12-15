@@ -740,7 +740,7 @@ async fn an_imported_upgrade_does_not_excuse_an_emptied_media_path() {
 /// and adopted for the film's Part.
 async fn import_upgrade(lib: &Lib) {
     use bowerbird_core::{ExternalIds, Kind};
-    use bowerbird_import::{FoundFile, SourceFile, SourceItem};
+    use bowerbird_import::{FoundFile, Mapped, SourceFile, SourceItem, Upgrades};
     lib.write("films", UPGRADE, &video(100.0, 999));
     let bytes = std::fs::metadata(lib.path("films").join(UPGRADE))
         .unwrap()
@@ -781,7 +781,10 @@ async fn import_upgrade(lib: &Lib) {
                 &item,
                 &[file],
                 &[],
-                &bowerbird_core::id::ProfileId::new("hd"),
+                Mapped {
+                    profile_id: &bowerbird_core::id::ProfileId::new("hd"),
+                    upgrades: Upgrades::On,
+                },
                 None,
             )?;
             tx.commit()?;
