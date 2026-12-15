@@ -2,8 +2,11 @@
 //! operation its step names, against a site of the test's own, so the page cannot drift
 //! from what Bowerbird does.
 
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
 use axum::Router;
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::routing::get;
 use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
@@ -58,31 +61,6 @@ async fn call(app: &crate::App, name: &str, input: Value) -> Value {
     }
 }
 
-/// The page's site: step 3's Feed page for the key step 4 sets, 401 for any other.
-async fn site(body: String, key: String) -> String {
-    let torrents = move |headers: HeaderMap| async move {
-        if headers.get("x-api-key").and_then(|v| v.to_str().ok()) != Some(key.as_str()) {
-            return (
-                StatusCode::UNAUTHORIZED,
-                [(header::CONTENT_TYPE, "text/plain")],
-                String::new(),
-            );
-        }
-        (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, "application/json")],
-            body.clone(),
-        )
-    };
-    let app = Router::new().route("/api/torrents", get(torrents));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a port");
-    let url = format!("http://{}/", listener.local_addr().expect("its address"));
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    url
-}
-
 #[tokio::test]
 async fn the_page_adds_a_working_tracker() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -124,7 +102,7 @@ async fn the_page_adds_a_working_tracker() {
     let key = secrets["secrets"]["tracker.example.access.api_key"]
         .as_str()
         .expect("the key");
-    let url = site(body.to_owned(), key.to_owned()).await;
+    let (url, _) = stand_in(body.to_owned(), key.to_owned()).await;
     let live = call(
         &app,
         "indexer_test",
@@ -196,4 +174,156 @@ async fn the_pages_login_throws_challenge_on_a_captcha() {
         json!({"failure": "challenge"})
     );
     assert_eq!(tested["responses"][1]["yields"], json!({"request": null}));
+}
+
+/// The page's site: step 3's Feed page for the key step 4 sets, 401 for any other. It keeps
+/// the query of every call it answers.
+async fn stand_in(body: String, key: String) -> (String, Arc<Mutex<Vec<String>>>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&asked);
+    let torrents = move |headers: HeaderMap, uri: Uri| async move {
+        if headers.get("x-api-key").and_then(|v| v.to_str().ok()) != Some(key.as_str()) {
+            return (StatusCode::UNAUTHORIZED, String::new());
+        }
+        let query = uri.query().unwrap_or_default().to_owned();
+        kept.lock().expect("not poisoned").push(query);
+        (StatusCode::OK, body.clone())
+    };
+    let app = Router::new().route("/api/torrents", get(torrents));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a port");
+    let url = format!("http://{}/", listener.local_addr().expect("its address"));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (url, asked)
+}
+
+/// Polls `check` until it answers, failing after 30 seconds.
+async fn until<T>(what: &str, mut check: impl AsyncFnMut() -> Option<T>) -> T {
+    let mut every = tokio::time::interval(Duration::from_millis(50));
+    let found = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            every.tick().await;
+            if let Some(done) = check().await {
+                return done;
+            }
+        }
+    });
+    found.await.unwrap_or_else(|_| panic!("{what}"))
+}
+
+/// #917's "Done when": an agent with only a Token adds a Tracker for a site Bowerbird ships
+/// no script for, through MCP alone, and a Want is searched on it.
+#[tokio::test]
+async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
+    use crate::serve::tests::tool;
+    use crate::test_router::{AGENT, PUBLIC_URL_SETTING, router_of, session_of, token_of};
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).expect("state folder");
+    std::fs::write(
+        state.join(bowerbird_settings::SETTINGS_FILE),
+        PUBLIC_URL_SETTING,
+    )
+    .expect("settings");
+    // Radarr knows the film; its title search (search_unknown.json) finds nothing.
+    let recorded = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../bowerbird-radarr-metadata/tests/fixtures/recorded");
+    let radarr = bowerbird_http::testing::replay(recorded, |call| {
+        let file = if call.path.ends_with("/search") {
+            "search_unknown.json"
+        } else {
+            "movie_438631.json"
+        };
+        bowerbird_http::testing::Answer::Recorded(file.to_owned(), StatusCode::OK)
+    });
+    let mut sources = crate::SourceConstants::default();
+    sources.radarr.url = radarr.await.expect("replay");
+    let app = crate::app_with_sources(dir.path(), sources);
+    let engine = app.engine.clone();
+    let (router, _) = router_of(app);
+    let session = session_of(&router, "ada@example.com").await;
+    let token = token_of(&router, &session).await;
+    let mcp = async |name: &str, arguments: Value| {
+        tool(&router, &token, name, arguments).await.expect(name)
+    };
+
+    // The contract, then the script tested on a recorded answer and live on the site.
+    let contract = mcp("tracker_script_contract", json!({})).await;
+    let functions = contract["functions"].to_string();
+    for function in ["feed_request", "search_request", "parse"] {
+        assert!(functions.contains(function), "{function}: {functions}");
+    }
+    let script: Value = serde_saphyr::from_str(block("script")).expect("the script is YAML");
+    let recorded = input("indexer_test recorded", &script, SITE);
+    let tested = mcp("indexer_test", recorded.clone()).await;
+    let shown = input("indexer_test recorded answer", &script, SITE);
+    assert!(holds(&tested, &shown), "{tested:#}");
+    let secrets = input("settings_save secrets", &script, SITE);
+    let saved = mcp("settings_save", secrets.clone()).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let body = recorded["responses"][0]["response"]["body"].as_str();
+    let key = secrets["secrets"]["tracker.example.access.api_key"].as_str();
+    let (url, asked) = stand_in(
+        body.expect("a body").to_owned(),
+        key.expect("the key").to_owned(),
+    )
+    .await;
+    let live = mcp("indexer_test", input("indexer_test live", &script, &url)).await;
+    assert_eq!(live["releases"].as_array().map(Vec::len), Some(2), "{live}");
+
+    // Saved, and listed as added by the agent.
+    let saved = mcp("settings_save", input("settings_save", &script, &url)).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let listed = mcp("tracker_list", json!({})).await;
+    let added = (listed["scripts"].as_array().expect("scripts").iter())
+        .find(|s| s["id"] == "example")
+        .expect("the script is listed");
+    assert_eq!(added["origin"], "added", "{added}");
+    assert_eq!(added["by"], json!({"name": AGENT, "removed": false}));
+    let trackers = listed["trackers"].as_array().expect("trackers");
+    assert!(trackers.iter().any(|t| t["id"] == "example"), "{listed}");
+
+    // A Want for a film, placeable, and matched by its TMDB id.
+    let films = dir.path().join("films");
+    std::fs::create_dir_all(&films).expect("films folder");
+    let library =
+        json!({"media_paths": [{"id": "films", "path": films, "placement": [{"kind": "film"}]}]});
+    let saved = mcp(
+        "settings_save",
+        json!({"config": [{"kind": "library", "id": "library", "item": library}]}),
+    )
+    .await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let want = mcp(
+        "want_add",
+        json!({"kind": "film", "name": "Made Up Film", "ids": {"tmdb_id": 438631}}),
+    )
+    .await;
+    let want_id = want["id"].clone();
+    let matched = mcp("want_match", json!({"want_id": want_id, "tmdb_id": 438631})).await;
+    let imdb_id = matched["want"]["title"]["ids"]["imdb_id"].as_str();
+    let searched_for = format!("imdb={}&page=1", imdb_id.expect("an IMDb id"));
+
+    // Searched on the site, under the Job the search started.
+    engine.start();
+    let searched = mcp("want_search", json!({ "want_id": want_id })).await;
+    let job_id = searched["jobs"][0]["id"].clone();
+    assert!(job_id.is_string(), "{searched}");
+    until("the site is searched for the Want", async || {
+        let asked = asked.lock().expect("not poisoned");
+        asked.contains(&searched_for).then_some(())
+    })
+    .await;
+    let step = until("the Job has read the site", async || {
+        let job = mcp("job_get", json!({ "job_id": job_id })).await;
+        let steps = job["steps"].as_array()?.clone();
+        steps
+            .into_iter()
+            .find(|step| step["detail"]["name"] == "searched")
+    })
+    .await;
+    assert_eq!(step["detail"]["indexer_ids"], json!(["example"]), "{step}");
+    assert_eq!(step["detail"]["releases"], 2, "{step}");
 }

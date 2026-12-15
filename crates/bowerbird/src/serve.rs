@@ -150,7 +150,7 @@ async fn count_down(nudge: impl Fn(Nudge), at: Instant) {
 
 /// Every route `serve` answers. Outside sign-in only the probes, `metrics`, the sign-in
 /// routes and the UI's files: a scraper and the kubelet have no credentials.
-fn router(
+pub(crate) fn router(
     registry: Arc<Registry>,
     config_pointers: &ConfigPointers,
     auth: Auth,
@@ -303,15 +303,7 @@ pub(crate) mod tests {
     use tower::ServiceExt as _;
 
     use super::*;
-
-    pub(crate) async fn send(router: &Router, request: Request<Body>) -> (StatusCode, String) {
-        let response = router.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        (status, String::from_utf8_lossy(&body).into_owned())
-    }
+    use crate::test_router::{send, session_of, setup, token_of};
 
     fn operation(name: &str, bearer: Option<&str>) -> Request<Body> {
         let mut request = Request::post(format!("{}/{name}", bowerbird_rest::OPERATIONS_PATH))
@@ -350,77 +342,7 @@ pub(crate) mod tests {
         request.body(Body::from(body.to_string())).unwrap()
     }
 
-    /// Sets up `email` and returns their Session.
-    pub(crate) async fn session_of(router: &Router, email: &str) -> String {
-        let (status, body) = send(router, setup(email)).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let session: serde_json::Value = serde_json::from_str(&body).unwrap();
-        session["session"].as_str().unwrap().to_owned()
-    }
-
-    /// A Token through MCP login: the test plays the agent, serving its metadata document
-    /// on loopback, and the person, allowing it with `session`.
-    pub(crate) async fn token_of(router: &Router, session: &str) -> String {
-        use base64::Engine as _;
-        use sha2::Digest as _;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let client_id = format!("http://{}/client.json", listener.local_addr().unwrap());
-        let document = json!({
-            "client_id": client_id,
-            "client_name": "agent",
-            "redirect_uris": ["http://127.0.0.1/callback"],
-        });
-        let routes = Router::new().route(
-            "/client.json",
-            get(move || async move { axum::Json(document) }),
-        );
-        tokio::spawn(async move { axum::serve(listener, routes).await });
-        let verifier = "a-verifier-of-forty-three-or-more-characters-long";
-        let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(sha2::Sha256::digest(verifier.as_bytes()));
-        let redirect = "http://127.0.0.1:4567/callback";
-        let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("response_type", "code")
-            .append_pair("client_id", &client_id)
-            .append_pair("redirect_uri", redirect)
-            .append_pair("code_challenge", &challenge)
-            .append_pair("code_challenge_method", "S256")
-            .finish();
-        let consent = Request::post("/auth/consent")
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::AUTHORIZATION, format!("Bearer {session}"))
-            .body(Body::from(
-                json!({"request": query, "allow": true}).to_string(),
-            ))
-            .unwrap();
-        let (status, body) = send(router, consent).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
-        let back = url::Url::parse(answer["redirect"].as_str().unwrap()).unwrap();
-        let code = back
-            .query_pairs()
-            .find(|(name, _)| name == "code")
-            .unwrap()
-            .1;
-        let form = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("grant_type", "authorization_code")
-            .append_pair("code", &code)
-            .append_pair("client_id", &client_id)
-            .append_pair("redirect_uri", redirect)
-            .append_pair("code_verifier", verifier)
-            .finish();
-        let exchange = Request::post("/auth/token")
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(Body::from(form))
-            .unwrap();
-        let (status, body) = send(router, exchange).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let issued: serde_json::Value = serde_json::from_str(&body).unwrap();
-        issued["access_token"].as_str().unwrap().to_owned()
-    }
-
-    /// A router as `serve` builds it, with MCP login at `http://bowerbird.test`. `/metrics`
-    /// is left out: the observability crate's one route, which needs the global recorder.
+    /// A router with MCP login at `http://bowerbird.test`.
     fn router(dir: &tempfile::TempDir) -> (Router, Arc<Registry>) {
         router_with(dir, crate::SourceConstants::default())
     }
@@ -434,35 +356,10 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&state).unwrap();
         std::fs::write(
             state.join(bowerbird_settings::SETTINGS_FILE),
-            "auth: {public_url: 'http://bowerbird.test'}\n",
+            crate::test_router::PUBLIC_URL_SETTING,
         )
         .unwrap();
-        let crate::App {
-            registry,
-            auth,
-            outlets,
-            store,
-            config_pointers,
-            ..
-        } = crate::app_with_sources(dir.path(), sources);
-        let registry = Arc::new(registry);
-        let router = super::router(
-            Arc::clone(&registry),
-            &config_pointers,
-            auth,
-            &outlets,
-            store,
-            Router::new(),
-        );
-        (router, registry)
-    }
-
-    fn setup(email: &str) -> Request<Body> {
-        let input = json!({"email": email, "password": "media_path"});
-        Request::post(bowerbird_auth::SETUP_PATH)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(input.to_string()))
-            .unwrap()
+        crate::test_router::router_of(crate::app_with_sources(dir.path(), sources))
     }
 
     /// Setup is the one write anyone may make. A new route here is a decision for
@@ -688,25 +585,8 @@ pub(crate) mod tests {
         let (router, _) = router(&dir);
         let session = session_of(&router, "ada@example.com").await;
         let token = token_of(&router, &session).await;
-        let served = bowerbird_mcp::SERVED.to_string();
         let save = |values: serde_json::Value| {
-            let call = json!({
-                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                "params": {"name": "settings_save", "arguments": {"values": values}, "_meta": {
-                    "io.modelcontextprotocol/protocolVersion": served,
-                    "io.modelcontextprotocol/clientCapabilities": {},
-                }},
-            });
-            Request::post("/mcp")
-                .header(header::HOST, "localhost")
-                .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                .header(header::CONTENT_TYPE, "application/json")
-                .header(header::ACCEPT, "application/json, text/event-stream")
-                .header("mcp-protocol-version", served.as_str())
-                .header("mcp-method", "tools/call")
-                .header("mcp-name", "settings_save")
-                .body(Body::from(call.to_string()))
-                .unwrap()
+            crate::test_router::tool_call(&token, "settings_save", json!({ "values": values }))
         };
         let (status, body) = send(&router, save(json!({"library.media_paths": {}}))).await;
         assert_eq!(status, StatusCode::OK, "{body}");

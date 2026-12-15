@@ -439,7 +439,7 @@ test("a Tracker not set up or not answering reads as the download client does (#
 test("an added Tracker script says who saved it and when; a built-in one does not (#923)", () => {
   const now = new Date(2026, 11, 13, 9, 0).getTime();
   const savedAt = new Date(2026, 11, 13, 8, 15).toISOString();
-  assert.equal(scriptSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada, 08:15");
+  assert.equal(scriptSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada · 08:15");
   assert.equal(scriptSavedWords({}, now), null);
 });
 

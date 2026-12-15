@@ -901,7 +901,7 @@ export const SCRIPT_ORIGIN_WORDS: Record<ScriptOrigin, string> = {
 /** Who saved a Config script and when; null for a built-in one, or once its Event is pruned. */
 export function scriptSavedWords(script: Pick<ListedScript, "by" | "saved_at">, now: number): string | null {
   if (!script.by || !script.saved_at) return null;
-  return `${script.by.name}, ${shortTimeLabel(script.saved_at, now)}`;
+  return `${script.by.name} · ${shortTimeLabel(script.saved_at, now)}`;
 }
 
 /**

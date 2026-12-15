@@ -36,6 +36,8 @@ mod settings_homes;
 #[cfg(test)]
 mod settings_save;
 mod system;
+#[cfg(test)]
+mod test_router;
 mod tracker_rename;
 #[cfg(test)]
 mod ui_types;
