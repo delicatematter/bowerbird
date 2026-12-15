@@ -216,8 +216,7 @@ async fn until<T>(what: &str, mut check: impl AsyncFnMut() -> Option<T>) -> T {
 /// no script for, through MCP alone, and a Want is searched on it.
 #[tokio::test]
 async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
-    use crate::serve::tests::tool;
-    use crate::test_router::{AGENT, PUBLIC_URL_SETTING, router_of, session_of, token_of};
+    use crate::test_router::{AGENT, PUBLIC_URL_SETTING, router_of, session_of, token_of, tool};
 
     let dir = tempfile::tempdir().expect("temp dir");
     let state = dir.path().join("state");

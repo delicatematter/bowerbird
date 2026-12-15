@@ -303,7 +303,7 @@ pub(crate) mod tests {
     use tower::ServiceExt as _;
 
     use super::*;
-    use crate::test_router::{send, session_of, setup, token_of};
+    use crate::test_router::{mcp, mcp_answer, send, session_of, setup, token_of, tool};
 
     fn operation(name: &str, bearer: Option<&str>) -> Request<Body> {
         let mut request = Request::post(format!("{}/{name}", bowerbird_rest::OPERATIONS_PATH))
@@ -327,19 +327,6 @@ pub(crate) mod tests {
             request = request.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
         }
         request.body(Body::from(call.to_string())).unwrap()
-    }
-
-    /// A POST to `/mcp` with `token`, plus `headers`.
-    fn mcp(token: &str, body: serde_json::Value, headers: &[(&str, &str)]) -> Request<Body> {
-        let mut request = Request::post("/mcp")
-            .header(header::HOST, "localhost")
-            .header(header::AUTHORIZATION, format!("Bearer {token}"))
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::ACCEPT, "application/json, text/event-stream");
-        for (name, value) in headers {
-            request = request.header(*name, *value);
-        }
-        request.body(Body::from(body.to_string())).unwrap()
     }
 
     /// A router with MCP login at `http://bowerbird.test`.
@@ -585,23 +572,25 @@ pub(crate) mod tests {
         let (router, _) = router(&dir);
         let session = session_of(&router, "ada@example.com").await;
         let token = token_of(&router, &session).await;
-        let save = |values: serde_json::Value| {
-            crate::test_router::tool_call(&token, "settings_save", json!({ "values": values }))
-        };
-        let (status, body) = send(&router, save(json!({"library.media_paths": {}}))).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(body["result"]["isError"], true, "{body}");
-        let answer: serde_json::Value =
-            serde_json::from_str(body["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let refused = tool(
+            &router,
+            &token,
+            "settings_save",
+            json!({"values": {"library.media_paths": {}}}),
+        )
+        .await
+        .unwrap_err();
+        let answer: serde_json::Value = serde_json::from_str(&refused).unwrap();
         assert_eq!(
             answer["errors"][0]["message"],
             "no such setting: library is a Config item, sent whole in config (config_schema \
              describes it)",
-            "{body}"
+            "{refused}"
         );
-        let (_, body) = send(&router, save(json!({"retention.jobs": "4d"}))).await;
-        assert!(body.contains(r#""isError":false"#), "{body}");
+        let values = json!({"values": {"retention.jobs": "4d"}});
+        tool(&router, &token, "settings_save", values)
+            .await
+            .unwrap();
 
         let put = Request::put(format!("{}/title_list", bowerbird_rest::OPERATIONS_PATH))
             .header(header::AUTHORIZATION, format!("Bearer {token}"))
@@ -671,30 +660,6 @@ pub(crate) mod tests {
         );
         let (_, discover) = mcp_answer(&router, &token, "server/discover", None, json!({})).await;
         assert!(discover["result"]["instructions"].is_string(), "{discover}");
-    }
-
-    /// A well-formed MCP request in the served revision, its JSON-RPC answer parsed.
-    pub(crate) async fn mcp_answer(
-        router: &Router,
-        token: &str,
-        method: &str,
-        name: Option<&str>,
-        mut params: serde_json::Value,
-    ) -> (usize, serde_json::Value) {
-        let served = bowerbird_mcp::SERVED.to_string();
-        params["_meta"] = json!({
-            "io.modelcontextprotocol/protocolVersion": served,
-            "io.modelcontextprotocol/clientCapabilities": {},
-        });
-        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        let mut headers = vec![
-            ("mcp-protocol-version", served.as_str()),
-            ("mcp-method", method),
-        ];
-        headers.extend(name.map(|name| ("mcp-name", name)));
-        let (status, body) = send(router, mcp(token, body, &headers)).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        (body.len(), serde_json::from_str(&body).unwrap())
     }
 
     /// An agent loads `tools/list` before anything else, so it stays small: names,
@@ -896,25 +861,6 @@ pub(crate) mod tests {
             ends_within(&mut stream, second).await,
             "the Live stream ends"
         );
-    }
-
-    /// A tool over MCP, as an agent calls it: its answer, or the error's text.
-    pub(crate) async fn tool(
-        router: &Router,
-        token: &str,
-        name: &str,
-        arguments: serde_json::Value,
-    ) -> Result<serde_json::Value, String> {
-        let params = json!({"name": name, "arguments": arguments});
-        let (_, answer) = mcp_answer(router, token, "tools/call", Some(name), params).await;
-        let text = answer["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{name}: {answer}"))
-            .to_owned();
-        if answer["result"]["isError"] == true {
-            return Err(text);
-        }
-        Ok(serde_json::from_str(&text).expect("JSON"))
     }
 
     /// Every key `sent` holds, `listed` holds with the same value; a list holds as many.

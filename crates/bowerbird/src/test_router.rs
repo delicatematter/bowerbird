@@ -1,5 +1,5 @@
 //! The router as `serve` builds it, and the calls a person and an agent make to it: setup,
-//! a Session, a Token through MCP login, and an MCP tool call request.
+//! a Session, a Token through MCP login, and MCP calls.
 
 use std::sync::Arc;
 
@@ -128,24 +128,58 @@ pub(crate) async fn token_of(router: &Router, session: &str) -> String {
     issued["access_token"].as_str().unwrap().to_owned()
 }
 
-/// The MCP `tools/call` of `name` with `token`, at the served revision.
-pub(crate) fn tool_call(token: &str, name: &str, arguments: Value) -> Request<Body> {
-    let served = bowerbird_mcp::SERVED.to_string();
-    let call = json!({
-        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": name, "arguments": arguments, "_meta": {
-            "io.modelcontextprotocol/protocolVersion": served,
-            "io.modelcontextprotocol/clientCapabilities": {},
-        }},
-    });
-    Request::post("/mcp")
+/// A POST to `/mcp` with `token`, plus `headers`.
+pub(crate) fn mcp(token: &str, body: Value, headers: &[(&str, &str)]) -> Request<Body> {
+    let mut request = Request::post("/mcp")
         .header(header::HOST, "localhost")
         .header(header::AUTHORIZATION, format!("Bearer {token}"))
         .header(header::CONTENT_TYPE, "application/json")
-        .header(header::ACCEPT, "application/json, text/event-stream")
-        .header("mcp-protocol-version", served.as_str())
-        .header("mcp-method", "tools/call")
-        .header("mcp-name", name)
-        .body(Body::from(call.to_string()))
-        .unwrap()
+        .header(header::ACCEPT, "application/json, text/event-stream");
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    request.body(Body::from(body.to_string())).unwrap()
+}
+
+/// A well-formed MCP request in the served revision, its JSON-RPC answer parsed.
+pub(crate) async fn mcp_answer(
+    router: &Router,
+    token: &str,
+    method: &str,
+    name: Option<&str>,
+    mut params: Value,
+) -> (usize, Value) {
+    let served = bowerbird_mcp::SERVED.to_string();
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": served,
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    let mut headers = vec![
+        ("mcp-protocol-version", served.as_str()),
+        ("mcp-method", method),
+    ];
+    headers.extend(name.map(|name| ("mcp-name", name)));
+    let (status, body) = send(router, mcp(token, body, &headers)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    (body.len(), serde_json::from_str(&body).unwrap())
+}
+
+/// A tool over MCP, as an agent calls it: its answer, or the error's text.
+pub(crate) async fn tool(
+    router: &Router,
+    token: &str,
+    name: &str,
+    arguments: Value,
+) -> Result<Value, String> {
+    let params = json!({"name": name, "arguments": arguments});
+    let (_, answer) = mcp_answer(router, token, "tools/call", Some(name), params).await;
+    let text = answer["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{name}: {answer}"))
+        .to_owned();
+    if answer["result"]["isError"] == true {
+        return Err(text);
+    }
+    Ok(serde_json::from_str(&text).expect("JSON"))
 }
