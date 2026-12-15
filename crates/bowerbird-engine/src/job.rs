@@ -766,8 +766,8 @@ pub(crate) fn holders(
     })?;
     let mut holders = HashMap::new();
     for row in rows {
-        let (part_id, choosing) = row?;
-        let holder = if choosing {
+        let (part_id, unchosen) = row?;
+        let holder = if unchosen {
             Holder::Unchosen
         } else {
             Holder::Chosen
