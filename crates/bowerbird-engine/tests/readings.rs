@@ -975,17 +975,139 @@ async fn a_part_with_only_unsure_releases_reads_unsure() {
     assert_eq!(unsure, [(3, "missing"), (4, "missing")], "{title:#}");
 }
 
+/// A Want of `selection` of `metadata`, searched on a [`TagSearch`] offering `packs`.
+async fn searched_packs(
+    metadata: TitleMetadata,
+    selection: Selection,
+    packs: Vec<Pack>,
+    loose: bool,
+) -> Lib {
+    let found = packs.iter().map(|pack| release(pack.name)).collect();
+    let (feed, site) = TagSearch::offering(found, loose);
+    let mut videos = HashMap::new();
+    for pack in packs {
+        if pack.torrent {
+            let file = torrent(pack.name, &pack.videos);
+            (feed.torrents.lock().unwrap()).insert(pack.name.to_owned(), file);
+        }
+        videos.insert(pack.name.to_owned(), pack.videos);
+    }
+    Lib::wanting(metadata, selection, feed, site, videos).await
+}
+
 /// Aired S3 is streaming numbering's S1: the season is asked as `S03`, then as `S01`, which
-/// finds the pack. #1743: Decide reads a pack by its aired numbers, so it is not taken yet.
+/// finds the pack. Its aired S1 holds none of the Job's episodes, and `alternate`'s S1 holds
+/// them all, so Decide lets it through. Its torrent file lists ten files, which aired S1
+/// lacks: they are placed under aired S3's numbers.
+///
+/// Mutation: `held` reading a pack by its aired season alone: nothing is added.
 #[tokio::test]
 async fn a_season_is_asked_by_another_orders_season_after_the_aired_one() {
-    let lib = searched(
-        estate_kings(),
-        season(3),
-        &["Estate.Kings.S01.720p.WEB-DL-GRP"],
-    )
-    .await;
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=10, true);
+    let lib = searched_packs(estate_kings(), season(3), vec![pack], false).await;
     assert_eq!(asked(&lib), ["S03", "S01"]);
+    assert_eq!(lib.placed().await, placed_season(3, 1..=10, name));
+    let paths = lib.paths().await;
+    let seventh = "Estate Kings (2019)/Season 03/Estate Kings - S03E07 [WEBDL-720p].mkv";
+    assert!(paths.contains(&seventh.to_owned()), "{paths:?}");
+    // Searches, links fetched, adds, then the client's reads.
+    assert_eq!(calls(&lib)[..3], [2, 1, 1]);
+}
+
+/// The same name, but its four files are aired S1's own: the list does not rule the aired
+/// reading out, so nothing is placed on the name's numbers. One torrent file is fetched and
+/// nothing is added. The Refusal keeps a later search from fetching it again.
+///
+/// Mutation: `file_list` reading `Aired` as the Job's for such a pack: the four files are
+/// placed, or refused at Place, after an add.
+#[tokio::test]
+async fn a_pack_let_through_whose_files_are_its_aired_season_is_refused_once() {
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=4, true);
+    let mut lib = searched_packs(estate_kings(), season(3), vec![pack], false).await;
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+    assert!(lib.placed().await.is_empty());
+    let reasons = lib.reasons(name).await;
+    let refused = "its files are S01E01 to S01E04".to_owned();
+    assert!(reasons.contains(&refused), "{reasons:?}");
+    assert_eq!(calls(&lib)[1], 1, "one torrent file fetched");
+
+    let input = json!({"title_id": lib.title});
+    lib.call("want_search", input).await.unwrap();
+    lib.settle().await;
+    assert_eq!(calls(&lib)[1], 1, "not fetched again");
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+}
+
+/// Files that carry no episode numbers place nothing: the pack is refused.
+///
+/// Mutation: `file_list` reading `Aired` as the Job's for such a pack: it is added.
+#[tokio::test]
+async fn a_pack_let_through_whose_files_name_no_episode_is_refused() {
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let pack = Pack {
+        name,
+        videos: vec!["Estate.Kings.Making.Of.720p.WEB-DL-GRP".to_owned()],
+        torrent: true,
+    };
+    let lib = searched_packs(estate_kings(), season(3), vec![pack], false).await;
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+    let reasons = lib.reasons(name).await;
+    let refused = "its files name no episode".to_owned();
+    assert!(reasons.contains(&refused), "{reasons:?}");
+}
+
+/// A magnet's list is known only once it downloads: the pack is Unsure, nothing is added,
+/// and the episode's list offers it to pick. A pick downloads it, and its files are placed
+/// under aired S3's numbers.
+///
+/// Mutation: the magnet check at Fetch removed: the pack is added without a pick.
+#[tokio::test]
+async fn a_magnet_let_through_waits_for_a_pick() {
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=10, false);
+    // Loose: the episode's list asks by aired numbers alone (#1753).
+    let mut lib = searched_packs(estate_kings(), season(3), vec![pack], true).await;
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+    let row = lib.listed(3, 1, name).await;
+    assert_eq!(row["ruled_out"], "Unsure", "{row:#}");
+    assert_eq!(row["pickable"], true, "{row:#}");
+
+    let input = json!({"title_id": lib.title, "release_name": name});
+    lib.call("want_search", input).await.unwrap();
+    lib.settle().await;
+    assert_eq!(lib.placed().await, placed_season(3, 1..=10, name));
+}
+
+/// Estate Kings with a `dvd` order whose S1 is aired S1, S2 and S3E01 to E02: an aired S2
+/// Want lets the aired S1 pack through, as `dvd`'s S1. Its four files are aired S1's: the
+/// Release is refused, and aired S2's own pack is taken.
+///
+/// Mutation: `file_list` taking an aired list as the Job's for such a pack: aired S1 is added.
+#[tokio::test]
+async fn a_disc_season_spanning_aired_seasons_costs_one_torrent_file() {
+    let aired_one = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let aired_two = "Estate.Kings.S02.720p.WEB-DL-GRP";
+    let mut videos = HashMap::new();
+    let mut found = Vec::new();
+    for (name, seeders) in [(aired_one, 500), (aired_two, 5)] {
+        let pack = Pack::new(name, 1..=4, true);
+        videos.insert(name.to_owned(), pack.videos);
+        // Better seeded: the aired S1 pack is fetched first.
+        found.push(Release {
+            seeders: Some(seeders),
+            ..release(name)
+        });
+    }
+    let (feed, site) = TagSearch::offering(found, true);
+    for (name, pack) in &videos {
+        (feed.torrents.lock().unwrap()).insert(name.clone(), torrent(name, pack));
+    }
+    let lib = Lib::wanting(estate_kings_with_dvd(), season(2), feed, site, videos).await;
+    assert_eq!(lib.placed().await, placed_season(2, 1..=4, aired_two));
+    assert_eq!(lib.added(), [aired_two]);
+    assert_eq!(calls(&lib)[1], 2, "one torrent file each");
 }
 
 /// Estate Kings with a `dvd` order whose S1 is aired S1, S2 and S3E01 to E02: ten

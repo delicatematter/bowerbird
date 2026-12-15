@@ -881,6 +881,16 @@ pub(crate) fn held(
     }
     let mut held = match named {
         Named::Parts(held) => held.clone(),
+        // The aired reading first: another order's season only when it holds none of the
+        // Job's. Fetch then places it by its file list alone (`Engine::file_list`).
+        Named::Pack { aired, other } => {
+            let own = |part: &&Part| job_parts.contains(&part.id);
+            if aired.iter().any(own) {
+                aired.clone()
+            } else {
+                other.iter().copied().filter(own).collect()
+            }
+        }
         Named::NoPart => return Err(not_held("names no Part: no aired season has it".into())),
         Named::Unsure(readings) => {
             let own =
@@ -933,6 +943,12 @@ pub(crate) fn named<'a>(
     orders: &Orders<'a>,
     settle: &[PartId],
 ) -> Named<'a> {
+    if parsed.is_season_pack() {
+        return Named::Pack {
+            aired: episodes_named(parsed, parts),
+            other: orders.season_parts(&parsed.seasons),
+        };
+    }
     let evidence = Evidence::of(parsed, published_at);
     (orders.read_name(parts, parsed, evidence, settle))
         .unwrap_or_else(|| Named::Parts(episodes_named(parsed, parts)))

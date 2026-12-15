@@ -231,4 +231,16 @@ The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15. Fetch and Place both r
 | An Unsure pack is a Refusal with `unsure` set, for the Job's Parts. Decide reads it as Unsure, and a pick may take it, like a Blocked Release | Decide reads no file list. Without the mark it would fetch the same torrent file every round |
 | A pick settles an Unsure pack as the one reading that holds every picked episode, else the one that holds any | the episode list shows a pack under its aired reading's episodes, which another reading may hold only in part |
 
-**Known gap:** Decide reads a pack by its aired numbers. A pack whose aired reading holds none of a Job's Parts never reaches Fetch (#1743).
+### A pack under another order's season, settled in #1743
+
+| Settled | Why |
+|---|---|
+| Decide judges a pack by its aired season first. Only when that holds none of the Job's Parts does it take the Job's Parts another order's season of that number holds | a show whose disc order differs while its Releases follow the aired order is judged as before |
+| Fetch knows such a pack from its name and the Job's Parts: no aired season of the name is the Job's. Nothing is stored | the Job's Parts and the name say it at Fetch, at completion and at Place alike |
+| A list read as the aired season refuses it, and so does one whose files name no episode. It is never placed on the name's numbers | the name's numbers are not the Job's Parts; only the files say which these are |
+| A magnet is Unsure before the add, unless picked | its list is known only after the whole season downloads |
+
+| Cost | |
+|---|---|
+| A pack let through and refused at Fetch | one torrent file fetched, no download. Its Refusal stops a later round fetching it again |
+| A disc season that spans aired seasons | every aired pack of its number is let through for the later seasons' Jobs: one torrent file each, once |

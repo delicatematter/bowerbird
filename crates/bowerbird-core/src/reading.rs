@@ -70,6 +70,12 @@ pub enum Named<'a> {
     /// The readings of every number the evidence left unsettled.
     Unsure(Vec<Reading<'a>>),
     NoPart,
+    /// A season pack: its aired seasons' Parts, and those another order's seasons of the same
+    /// numbers hold. Its file list settles which it is (#1743).
+    Pack {
+        aired: Vec<&'a Part>,
+        other: Vec<&'a Part>,
+    },
 }
 
 /// What a Release says besides its numbers.
@@ -311,6 +317,24 @@ impl<'a> Orders<'a> {
             );
         }
         numbers
+    }
+
+    /// The Parts another order puts in `seasons`, each once, in the orders' stored order.
+    pub fn season_parts(&self, seasons: &[u32]) -> Vec<&'a Part> {
+        let mut found: Vec<&'a Part> = Vec::new();
+        for (_, own) in &self.by_order {
+            let mut in_seasons: Vec<(&(u32, u32), &'a Part)> = (own.iter())
+                .filter(|((season, _), _)| seasons.contains(season))
+                .filter_map(|(at, reading)| Some((at, reading.part()?)))
+                .collect();
+            in_seasons.sort_unstable_by_key(|(at, _)| **at);
+            for (_, part) in in_seasons {
+                if !found.iter().any(|known| known.id == part.id) {
+                    found.push(part);
+                }
+            }
+        }
+        found
     }
 
     /// `None` for a name that is not one season and its episode numbers: a pack, an air

@@ -3500,6 +3500,21 @@ impl Engine {
                 )
                 .await;
         }
+        // A whole download to learn the list: a pick may still take it.
+        if matches!(fetched, Ok(FetchedLink::Magnet(_)))
+            && !job.picked
+            && under_another_order(title, release, held)
+        {
+            self.indexer_worked(indexer_id, Worked::Link).await;
+            let reason = "unsure: a magnet, its files unlisted";
+            let refusing = refusing(
+                Stage::Fetch,
+                held,
+                (RefusalCause::Unsure, reason.to_owned()),
+                Vec::new(),
+            );
+            return self.refuse(job, title, held, release, refusing).await;
+        }
         // A magnet's list is read once the Download completes (`watch`).
         let listed = match &fetched {
             Ok(FetchedLink::Torrent(file)) => torrent_files(&file.0),
@@ -3680,6 +3695,7 @@ impl Engine {
                 return None;
             }
         };
+        let another = under_another_order(title, release, held);
         if orders.is_empty() {
             return Some(FileList::Holds);
         }
@@ -3698,6 +3714,26 @@ impl Engine {
         let refused =
             |cause, reason| Box::new(refusing(Stage::Fetch, held, (cause, reason), Vec::new()));
         Some(match read {
+            // Never placed on the name's numbers: they are not the Job's.
+            PackRead::Aired if another => {
+                let mut aired: Vec<String> = (numbers.iter())
+                    .filter(|at| parsed.seasons.contains(&at.season))
+                    .filter_map(|at| {
+                        (parts.iter()).find(|part| {
+                            part.season == Some(at.season) && part.number == Some(at.number)
+                        })
+                    })
+                    .map(decide::label)
+                    .collect();
+                aired.sort_unstable();
+                aired.dedup();
+                let reason = if aired.is_empty() {
+                    "its files name no episode".to_owned()
+                } else {
+                    format!("its files are {}", decide::span_words(aired))
+                };
+                FileList::Refused(refused(RefusalCause::WrongVideo, reason))
+            }
             PackRead::Aired => FileList::Holds,
             PackRead::NoPart => FileList::Refused(refused(
                 RefusalCause::WrongVideo,
@@ -6632,6 +6668,19 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
             .filter(|_| numbering == Numbering::Absolute)
             .and_then(|part| decide::absolute_number(part, parts)),
     }
+}
+
+/// A season pack Decide took under another Episode order's season (#1743): its aired
+/// seasons hold none of the Job's Parts, so only its file list may place it.
+fn under_another_order(title: &Title, release: &Release, held: &[Part]) -> bool {
+    if title.kind != Kind::Show {
+        return false;
+    }
+    let parsed = bowerbird_parser::for_kind(title.kind).parse(&release.name);
+    let in_pack = |part: &Part| part.season.is_some_and(|s| parsed.seasons.contains(&s));
+    parsed.is_season_pack()
+        && held.iter().any(|part| part.season.is_some())
+        && !held.iter().any(in_pack)
 }
 
 /// The Parts of `job_parts` the Release's name gives under another Episode order than the

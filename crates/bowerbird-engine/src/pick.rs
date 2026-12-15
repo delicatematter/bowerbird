@@ -301,6 +301,8 @@ fn named(
             Named::Parts(named) => named,
             Named::Unsure(readings) => readings.iter().filter_map(Reading::part).collect(),
             Named::NoPart => Vec::new(),
+            // #1754: a pack let through under another order's season is asked by its aired season.
+            Named::Pack { aired, .. } => aired,
         };
         named.into_iter().map(|part| part.id.clone()).collect()
     };
@@ -589,6 +591,7 @@ impl Engine {
         let (releases, unsearched) = match answers {
             Some(answers) => answers,
             None => {
+                // #1753: asked by aired numbers alone, not another order's season.
                 let (releases, unsearched) = self.ask_trackers(&subject, &asked).await?;
                 self.inner.pick_lists.lock().await.keep(Kept {
                     at: Instant::now(),
