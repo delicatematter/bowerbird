@@ -4200,8 +4200,8 @@ impl Engine {
     }
 
     /// The name and year of another Title whose Job runs with the Download or placed from
-    /// it. A torrent client answers an add of a torrent it holds with that Download's id, so
-    /// one wrongly named Release would be placed as two Titles.
+    /// it, placed first. A torrent client answers an add of a torrent it holds, or held,
+    /// with that Download's id, so one wrongly named Release would be placed as two Titles.
     async fn held_for_another(
         &self,
         id: &ClientDownloadId,
@@ -4212,8 +4212,12 @@ impl Engine {
             .inner
             .store
             .call(move |c| {
-                job::other_title_holder(c, &id, &title_id)?
-                    .map(|(other, holds)| Ok((want::title(c, &other)?, holds)))
+                job::download_holders(c, &id)?
+                    .into_iter()
+                    .filter(|holder| holder.title_id != title_id)
+                    .filter_map(|holder| Some((holder.placed_as()?, holder.title_id)))
+                    .min_by_key(|(holds, _)| *holds)
+                    .map(|(holds, other)| Ok((want::title(c, &other)?, holds)))
                     .transpose()
             })
             .await?;
@@ -4281,13 +4285,17 @@ impl Engine {
         id: &ClientDownloadId,
     ) -> Result<Option<(StepOutcome, String)>, OperationError> {
         let (job_id, hold) = letting_go;
-        let (job_id, held_id) = (job_id.clone(), id.clone());
+        let held_id = id.clone();
         let held = self
             .inner
             .store
-            .call(move |c| job::download_holders(c, &held_id, (&job_id, hold)))
+            .call(move |c| job::download_holders(c, &held_id))
             .await
-            .map(|holders| !holders.is_empty());
+            .map(|holders| {
+                holders.iter().any(|holder| {
+                    holder.in_client() && !(holder.job_id == *job_id && holder.hold == hold)
+                })
+            });
         Ok(match (held, (self.inner.plugins.download_client)()) {
             (Ok(true), _) => Some((StepOutcome::Ok, "kept: a Job still holds it".into())),
             (Ok(false), Some(client)) => {

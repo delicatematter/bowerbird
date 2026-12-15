@@ -162,6 +162,12 @@
 **Because:** a full download removed early is a hit-and-run on a private tracker. Trackers count a snatch when a download completes, and an incomplete torrent cannot seed what it lacks. The cost is disk: under Unmanaged, a refused sample stays until the client's own limits or a person remove it, as Unmanaged says. The client keeps one Download per info hash, so a refused Job that takes the same torrent from another Tracker gets the same Download back. Each hold keeps its own Tracker's rule, and the last rule met removes the Download. So no Tracker sees a hit-and-run.
 **Revisit if:** a site counts a partial download as a snatch.
 
+### One query for who holds a Download; removal and placed-as read it apart ([#1581](https://github.com/delicatematter/bowerbird/issues/1581))
+**Chose:** one query, `job::download_holders`; removal reads `in_client`, placed-as reads `placed_as`.
+**Over:** two queries, one per caller.
+**Because:** the two rules answer different questions. Removal asks whether a copy in the client is still needed. Placed-as asks which Title the files went to, and a torrent client answers a later add of the same torrent with the same id, so it must outlive the copy. A seeding-out entry placed nothing (#1528). One query keeps the set of holds in one place.
+**Revisit if:** a third rule needs a hold the query leaves out.
+
 ### A Job that needs help or fails seeds its Download out, and waits for the answer ([#1464](https://github.com/delicatematter/bowerbird/issues/1464))
 **Chose:** a Job that ends at needs help, or fails reading its Download, with nothing placed, puts the Download in its `seeding_out` without asking the client, so it counts as complete. That includes a Fetch-stage failure on an unfinished Download, which under Managed keeps downloading until its seed time removes it. A seeding out of a Job that left a Part `needs_help` waits while one of its Parts still is (`job::Seeding::needs_help`), even under `0s`; a failed one under `0s` goes at the next round, not at once. Seed time counts from the Job's end, not the answer.
 **Over:** removing at once, as for an incomplete Download; counting from the answer; also waiting until the next search has chosen.
