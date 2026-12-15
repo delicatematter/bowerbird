@@ -7,9 +7,11 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::EventId;
+use bowerbird_core::id::{EventId, UserId};
 use bowerbird_core::plugin::{ClientState, IndexerProtocol};
-use bowerbird_core::{ErrorKind, Event, OperationError, PartState, Release, WarningKind};
+use bowerbird_core::{
+    CallContext, Caller, ErrorKind, Event, OperationError, PartState, Release, WarningKind,
+};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::event_log;
 use bowerbird_wants::warning;
@@ -215,4 +217,75 @@ async fn a_refused_login_rewords_the_open_warning() {
     assert_eq!(open[0].id, raised[0].id, "the same Warning");
     assert_eq!(open[0].client, Some(ClientState::Refused));
     assert_eq!(open[0].reason.as_deref(), Some("wrong password"));
+}
+
+/// The ids `warning_list` serves with `dismissed: false`, as the Library's top asks.
+async fn shown(world: &World) -> Vec<String> {
+    let input = json!({ "dismissed": false, "newest_first": true });
+    let listed = call(world, "warning_list", input).await;
+    let items = listed["items"].as_array().unwrap().iter();
+    items
+        .map(|w| w["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+async fn call(world: &World, operation: &str, input: serde_json::Value) -> serde_json::Value {
+    let registry = world.registry(&common::profiles(json!({})));
+    let context = CallContext {
+        caller: Caller::User(UserId::generate()),
+    };
+    registry.call(context, operation, input).await.unwrap()
+}
+
+/// BEHAVIORS.md 7.6: a dismissed Warning leaves the Library's top but stays open. The same
+/// problem again keeps it dismissed; a changed one shows it again; once closed, the problem
+/// coming back shows a new one.
+#[tokio::test]
+async fn a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed, true);
+    let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
+    world.client.fail_lists(Some(down.clone()));
+    engine.tick().await.unwrap();
+    let raised = world.open_warnings(WarningKind::ClientUnavailable).await;
+    let id = raised[0].id.to_string();
+    assert_eq!(shown(&world).await, std::slice::from_ref(&id));
+
+    let dismiss = || call(&world, "warning_dismiss", json!({ "warning_id": id }));
+    dismiss().await;
+    assert_eq!(shown(&world).await, Vec::<String>::new(), "dismissed");
+    let open = world.open_warnings(WarningKind::ClientUnavailable).await;
+    assert_eq!(open[0].id.to_string(), id, "still open, not answered");
+    engine.tick().await.unwrap();
+    assert_eq!(
+        shown(&world).await,
+        Vec::<String>::new(),
+        "the same problem"
+    );
+
+    let refused = OperationError::new(ErrorKind::Unavailable, "wrong password")
+        .client_state(ClientState::Refused);
+    world.client.fail_lists(Some(refused));
+    engine.tick().await.unwrap();
+    assert_eq!(
+        shown(&world).await,
+        std::slice::from_ref(&id),
+        "a changed problem"
+    );
+
+    dismiss().await;
+    world.client.fail_lists(None);
+    engine.tick().await.unwrap();
+    assert!(
+        world
+            .open_warnings(WarningKind::ClientUnavailable)
+            .await
+            .is_empty()
+    );
+    world.client.fail_lists(Some(down));
+    engine.tick().await.unwrap();
+    let back = world.open_warnings(WarningKind::ClientUnavailable).await;
+    assert_ne!(back[0].id.to_string(), id);
+    assert_eq!(shown(&world).await, [back[0].id.to_string()], "back again");
 }

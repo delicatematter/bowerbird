@@ -568,6 +568,60 @@ async fn a_job_whose_placing_failed_reads_needs_help() {
     assert_eq!(job["needs_help"], true, "{job}");
 }
 
+/// BEHAVIORS.md 7.1: a film it could not place waits for a person: no search of its own.
+/// Told to try again as the film page does, `refusal_clear` keep then `want_search`, it
+/// searches again and places the film.
+#[tokio::test]
+async fn a_film_it_could_not_place_is_searched_again_once_told_to_try_again() {
+    let h = harness(false);
+    let (want, part_id) = (h.world)
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    let feed = FakeFeed::finding(vec![release("Dune.2021.1080p.WEB-DL")]);
+    let media_path = h.path("not-mounted");
+    let engine = h.world.engine_in(
+        h.settings.clone(),
+        Plugins {
+            indexers: common::indexers(vec![("fake", feed.clone())]),
+            ..h.plugins.clone()
+        },
+        common::library_config(&[("films", media_path.clone())]),
+    );
+    engine.search(want.id.clone()).await.unwrap();
+    engine.tick().await.unwrap();
+    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
+    engine.tick().await.unwrap();
+    assert_eq!(h.part_state(want.id.clone()).await, PartState::NeedsHelp);
+
+    let searched = feed.searches();
+    let later = common::now() + 60;
+    engine.search_missing(later, true).await.unwrap();
+    engine.pace_at(later + 60).await;
+    engine.tick().await.unwrap();
+    assert_eq!(feed.searches(), searched, "not searched on its own");
+
+    std::fs::create_dir_all(&media_path).unwrap();
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
+    let call = |operation: &'static str, input: serde_json::Value| {
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        registry.call(context, operation, input)
+    };
+    let input = serde_json::json!({ "part_id": part_id, "keep": true });
+    let cleared = call("refusal_clear", input).await.unwrap();
+    assert_eq!(cleared["part"]["state"], "missing", "{cleared}");
+    let input = serde_json::json!({ "want_id": want.id });
+    let started = call("want_search", input).await.unwrap();
+    assert_eq!(started["jobs"].as_array().unwrap().len(), 1, "{started}");
+    engine.tick().await.unwrap();
+    assert_eq!(feed.searches(), searched + 1, "searched again");
+    h.client.complete(&ClientDownloadId::new("fake-2"), movie());
+    engine.tick().await.unwrap();
+    assert_eq!(h.part_state(want.id).await, PartState::Available);
+}
+
 #[tokio::test]
 async fn nothing_acceptable_sends_the_part_back_to_missing() {
     let h = harness(false);
@@ -2440,6 +2494,57 @@ async fn a_miss_says_how_many_indexers_were_asked() {
         let choose = steps.iter().rfind(|step| step.step == "choose").unwrap();
         assert_eq!(choose.reason, words);
     }
+}
+
+/// BEHAVIORS.md 7.3: a search that takes nothing leaves the film missing, and `want_get`
+/// says how many Releases there were, why they were turned down, and what the best lacked.
+#[tokio::test]
+async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
+    let world = World::new();
+    let found = ["Dune.2021.720p.WEB-DL-B", "Dune.2021.1080p.WEB-DL-B"];
+    let feed = FakeFeed::finding(found.iter().map(|name| release(name)).collect());
+    let profiles = common::profiles(serde_json::json!({ "uhd": {
+        "levels": [{ "resolution": "2160p" }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", feed)]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, part_id) = world
+        .matched_film("Dune", 2021, "uhd", PartState::Missing, None)
+        .await;
+    engine.search(want.id.clone()).await.unwrap();
+    engine.tick().await.unwrap();
+
+    let part = world.store.call(move |c| want::part(c, &part_id));
+    assert_eq!(
+        part.await.unwrap().state,
+        PartState::Missing,
+        "still looked for"
+    );
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let input = serde_json::json!({ "want_id": want.id });
+    let answer = (world.registry(&profiles).call(context, "want_get", input))
+        .await
+        .unwrap();
+    assert_eq!(answer["want"]["state"], "missing", "{answer}");
+    let missed = &answer["want"]["missed"][0];
+    assert_eq!(missed["releases"], 2, "{answer}");
+    assert_eq!(
+        missed["causes"],
+        serde_json::json!([{ "ruled_out": "no_level", "rule": null, "releases": 2 }])
+    );
+    assert_eq!(missed["best"]["release_name"], found[1], "{missed}");
+    assert_eq!(missed["best"]["lacked"], "no level for 1080p", "{missed}");
+    assert_eq!(
+        missed["words"], "No release fits uhd · closest WEB-DL 1080p no level for 1080p",
+        "{missed}"
+    );
 }
 
 /// #861: with no Indexer, `want_search` starts no Job and says why, and `want_add`,

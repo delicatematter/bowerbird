@@ -204,26 +204,27 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `an_episode_is_out_the_day_after_it_airs`
   - Mutated: the day added dropped
 - **6.3** Bowerbird looks shows up again regularly for new episodes and changed air dates, and ended shows less often. An episode the source stops listing is no longer searched for. An answer that lists none of a show's episodes changes nothing.
-  - Tests: `a_closed_want_waiting_on_an_unreleased_episode_is_still_refreshed`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`
-  - Waits on #456: the rest
-  - Code: `want::refreshed_shows`
+  - Tests: `each_run_refreshes_a_running_show_and_an_ended_one_weekly`; `a_closed_want_waiting_on_an_unreleased_episode_is_still_refreshed`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`; `an_ended_show_is_done_without_a_dropped_or_undated_episode`; `a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it`; `an_empty_refresh_drops_no_episode`; `an_answer_with_no_episodes_changes_nothing`
+  - Code: `want::refreshed_shows`, `pacing::refresh_due_at`
+  - Mutated: an ended show's week of rest set to none
 - **6.4** Newly announced episodes are taken or left, as you chose for future episodes.
   - Tests: `a_new_episode_joins_the_one_want_and_without_one_is_skipped`; `a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones`; `the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it`
 - **6.5** Switching to another metadata source keeps each film and show and its files. An episode on disk that the new source does not list stays, and you are asked about it once.
-  - Tests: `switching_friends_between_sources_keeps_its_title_and_says_what_it_cannot_keep`
+  - Tests: `switching_friends_between_sources_keeps_its_title_and_says_what_it_cannot_keep`; `switching_a_film_between_sources_keeps_its_title_and_file`
 
 ## 7. When things go wrong
 
 - **7.1** Bad releases alone never stop Bowerbird. It asks for help only for what a person must fix, like a file it cannot name or place. It says what failed, and searches again once you tell it to try again. The film or show page lists every release given up on, and why.
-  - Tests: `ten_refusals_in_a_row_and_the_eleventh_is_taken`; `a_part_an_old_build_stopped_after_refusals_goes_back_to_work`
+  - Tests: `ten_refusals_in_a_row_and_the_eleventh_is_taken`; `a_part_an_old_build_stopped_after_refusals_goes_back_to_work`; `a_job_whose_placing_failed_reads_needs_help`; `a_film_it_could_not_place_is_searched_again_once_told_to_try_again`
   - Code: `refusal::back_to_work`, `refusal_clear { keep }`
-  - Mutated: no limit: an eleventh refused too
+  - Mutated: no limit: an eleventh refused too; `refusal_clear` leaving the Part in needs help
 - **7.2** A failed upgrade never costs you the file you already have.
   - Tests: `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `an_upgrade_under_the_same_name_whose_rename_fails_keeps_the_old_file`; `a_failed_upgrade_under_the_same_name_keeps_the_held_file` (`crates/bowerbird-placer/src/placement.rs`); `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_restart_while_collecting_chooses_on_time`
 - **7.3** A request for which nothing acceptable is ever found stays active and keeps being looked for. It says why its last search took nothing: how many releases there were, why they were turned down, and the best of them with what it lacked.
-  - Tests: `nothing_acceptable_sends_the_part_back_to_missing`
+  - Tests: `nothing_acceptable_sends_the_part_back_to_missing`; `a_miss_says_how_many_releases_why_and_what_the_best_lacked`
+  - Mutated: what the best lacked left out of the words
 - **7.4** Bowerbird calls each tracker and metadata source at a limited pace. It calls a tracker no more times a day than you allow, and a restart does not reset that count. When qBittorrent, a tracker or a metadata source is down, refuses the key, or asks Bowerbird to slow down, Bowerbird waits and tries again later. A tracker shows as a problem when it refuses its key, or its script no longer understands its site. qBittorrent shows as a problem when it is not set up, stops answering, refuses its login, or fails at its own work, like a full disk. A problem says which it is, and shows until things work again. After a restart, work in progress picks up where it stopped.
-  - Tests: the rate limiter's, as for invariant 4 in [docs/invariants-tests.md](docs/invariants-tests.md); `a_restart_resumes_a_download`; `a_script_error_is_failing`; `a_failing_indexer_leaves_the_others_working`; `a_page_failing_the_contract_fails_closed_with_its_reason`; `an_unavailable_client_raises_one_warning_its_next_answer_closes`; `a_release_waits_out_a_client_that_does_not_answer`
+  - Tests: the rate limiter's, as for invariant 4 in [docs/invariants-tests.md](docs/invariants-tests.md); `a_restart_resumes_a_download`; `a_script_error_is_failing`; `a_failing_indexer_leaves_the_others_working`; `a_page_failing_the_contract_fails_closed_with_its_reason`; `an_unavailable_client_raises_one_warning_its_next_answer_closes`; `a_release_waits_out_a_client_that_does_not_answer`; `no_client_configured_is_a_warning_at_start_until_one_answers`; `a_refused_login_rewords_the_open_warning`; `a_download_the_client_stops_on_its_own_error_waits`; `a_turned_down_link_marks_the_indexer_failing_not_the_release`; `a_refusing_source_raises_one_warning_that_its_next_answer_closes`
   - Code: `Engine::indexer_failed`, `Engine::indexer_worked`; Fetch's `Unavailable` arm waits
   - Mutated: also invariant 4; a failed poll dropping the round's other Feeds; an unanswered add refusing the Release; `mostly_dropped` read as `changed`
 - **7.5** When nothing has been found long after a film or episode came out, Bowerbird asks if it is still wanted. It keeps looking until you answer. The question goes away by itself if it turns up.
@@ -231,9 +232,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `warning::ask_still_wanted` (`bowerbird-wants/src/warning.rs`); Decide sends the Part back to missing
   - Mutated: out-date compared to today, not the cutoff: survived until a case was added
 - **7.6** Open questions show at the top of the library. You can set one aside without answering it. It shows again when its problem comes back or grows.
-  - Tests: `a_restart_keeps_the_open_warning_until_the_client_answers`
-  - Waits on #456: a question set aside shows again
+  - Tests: `a_restart_keeps_the_open_warning_until_the_client_answers`; `a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back`; `a_dismissed_file_gone_shows_again_when_another_file_goes`
+  - Waits on #1445: the Library page showing them at its top
   - Code: `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-wants/src/warning.rs`)
+  - Mutated: a reworded Warning keeping its dismissal; a new one of the same kind and subject keeping the open one's
 
 ## 8. Your existing library
 

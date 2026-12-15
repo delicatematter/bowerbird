@@ -467,6 +467,49 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
     assert_eq!(h.indexer.searches(), 1);
 }
 
+/// BEHAVIORS.md 7.6: a dismissed `file_gone` shows again at the Library's top when another
+/// file of the show goes. Two show: the second file's new Warning, and the first raised
+/// again, which `warning::raise` un-dismisses.
+#[tokio::test(start_paused = true)]
+async fn a_dismissed_file_gone_shows_again_when_another_file_goes() {
+    let h = Harness::new();
+    let want = h
+        .world
+        .matched_show("Copper Street", 2019, "two", &[(1, 1), (1, 2)], Some(60))
+        .await;
+    let title_id = want.title.id.clone();
+    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
+    let parts = parts.await.unwrap();
+    let first = "Copper Street (2019)/Season 01/Copper Street - S01E01 2160p WEB-DL.mkv";
+    let second = "Copper Street (2019)/Season 01/Copper Street - S01E02 2160p WEB-DL.mkv";
+    h.hold(parts[0].id.clone(), first, "2160p").await;
+    h.hold(parts[1].id.clone(), second, "2160p").await;
+    let shown = || async {
+        let input = json!({ "dismissed": false, "newest_first": true });
+        let listed = h.call("warning_list", input).await;
+        let items = listed["items"].as_array().unwrap().iter();
+        let ids: Vec<String> = items
+            .map(|w| w["id"].as_str().unwrap().to_owned())
+            .collect();
+        ids
+    };
+
+    h.delete(first);
+    h.scan().await;
+    let gone = h.world.open_warnings(WarningKind::FileGone).await;
+    let id = gone[0].id.to_string();
+    h.call("warning_dismiss", json!({ "warning_id": id })).await;
+    assert_eq!(shown().await, Vec::<String>::new(), "dismissed");
+    h.scan().await;
+    assert_eq!(shown().await, Vec::<String>::new(), "nothing more gone");
+
+    h.delete(second);
+    h.scan().await;
+    let shown = shown().await;
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown.contains(&id), "the dismissed one shows again");
+}
+
 /// #1222: a scan refused `too_many_gone` marks each missing file not found, counted beside
 /// its film or show, and nothing else moves: Parts, Wants, Warnings and searches. The next
 /// scan not refused clears every mark, whether the file is back, moved or gone.

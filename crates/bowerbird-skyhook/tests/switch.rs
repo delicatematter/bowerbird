@@ -252,6 +252,84 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
     );
 }
 
+/// BEHAVIORS.md 6.5 for a film: another source's answer for the same ids keeps the one
+/// Title, its Want and its file's Part.
+#[tokio::test]
+async fn switching_a_film_between_sources_keeps_its_title_and_file() {
+    let world = world().await;
+    let film = |name: &str| TitleMetadata {
+        kind: Kind::Film,
+        status: None,
+        name: name.into(),
+        year: Some(2019),
+        ids: ExternalIds {
+            tmdb_id: Some(900_201),
+            imdb_id: Some("tt9002010".into()),
+            ..ExternalIds::default()
+        },
+        parts: vec![bowerbird_core::plugin::PartMetadata::default()],
+        poster: None,
+        aliases: Vec::new(),
+        original_name: None,
+        overview: None,
+        facts: Default::default(),
+    };
+    let (bus, metadata) = (world.bus.clone(), film("Arrow Lake"));
+    let wanted = world
+        .store
+        .call(move |connection| {
+            let want = want::add(
+                connection,
+                &bus,
+                NewWant {
+                    kind: Kind::Film,
+                    name: "Arrow Lake".into(),
+                    year: Some(2019),
+                    ids: metadata.ids.clone(),
+                    scope: Scope::default(),
+                    profile_id: ProfileId::new("any"),
+                },
+                "local",
+            )?;
+            want::match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                "2026-12-12",
+                &want::adopts_nothing(),
+                None,
+            )
+        })
+        .await
+        .unwrap();
+    let title_id = wanted.title.id.clone();
+    let held = parts(&world.store, &title_id).await[0].id.clone();
+    hold(&world.store, &held).await;
+
+    let other = FakeMetadataSource {
+        titles: vec![film("The Arrow Lake")],
+    };
+    bowerbird_metadata::refresh(&other, &world.store, &world.bus, Some(title_id.clone()))
+        .await
+        .unwrap();
+    let after = parts(&world.store, &title_id).await;
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].id, held, "the file stays on its Part");
+    let titles = world
+        .store
+        .call(|c| Ok(want::known_titles(c)?.len()))
+        .await
+        .unwrap();
+    assert_eq!(titles, 1, "one Arrow Lake");
+    let want_id = wanted.id.clone();
+    let still = world.store.call(move |c| want::get(c, &want_id));
+    let still = still.await.unwrap();
+    assert_eq!(still.title.id, title_id, "the Want keeps its Title");
+    assert_eq!(still.title.name, "The Arrow Lake");
+}
+
 fn aired_count(title: &TitleMetadata) -> usize {
     title.parts.iter().filter(|p| p.season != Some(0)).count()
 }
