@@ -13,10 +13,12 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId};
 use bowerbird_core::plugin::TitleFacts;
-use bowerbird_core::{CallContext, Caller, Language, PartState, Release, WantState};
+use bowerbird_core::{
+    CallContext, Caller, Language, PartState, Release, Tag, TagOrigin, WantState,
+};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_rules::Profiles;
-use bowerbird_wants::want;
+use bowerbird_wants::{tag, want};
 use common::{World, now};
 use serde_json::json;
 
@@ -318,4 +320,38 @@ async fn a_held_episode_whose_title_names_a_language_is_good_enough() {
     assert!(!h.wants_better(&title_id).await);
     h.comb_a_day(start).await;
     assert_eq!(h.indexer.searches(), 0);
+}
+
+/// #1663: a language beside a subtitle word names subtitles, not the audio. `KOR` alone is
+/// the Korean film's own language. `Subbed` is left out: it means hardcoded subtitles, which
+/// their own Rule refuses.
+#[tokio::test(start_paused = true)]
+async fn subtitles_are_not_audio() {
+    let mut refused = Vec::new();
+    for name in [
+        "Arrow.Lake.2019.2160p.WEB-DL-GROUP",
+        "Arrow.Lake.2019.2160p.WEB-DL.KOR-GROUP",
+        "Arrow.Lake.2019.2160p.WEB-DL.ENG.SUB-GROUP",
+        "Arrow.Lake.2019.2160p.WEB-DL.English.Subs-GROUP",
+        "Arrow.Lake.2019.2160p.WEB-DL.SPA.SUBTITLES-GROUP",
+    ] {
+        let h = Harness::new(&[Language::Original]);
+        let start = now();
+        h.engine.follow(start).await;
+        let (want, _) = h
+            .world
+            .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
+            .await;
+        let id = want.title.id.clone();
+        h.world
+            .store
+            .call(move |c| tag::set(c, &id, &Tag::new("korean").unwrap(), TagOrigin::Added))
+            .await
+            .unwrap();
+        h.feed(start, vec![release(name)]).await;
+        if h.taken().is_empty() {
+            refused.push(name);
+        }
+    }
+    assert!(refused.is_empty(), "refused: {refused:?}");
 }

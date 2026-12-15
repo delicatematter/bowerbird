@@ -86,3 +86,9 @@
 **Chose:** `profile_check` warns of a Level that an earlier one takes everything from: the same resolution, or `any`, and a range around it.
 **Over:** refusing such a Profile.
 **Because:** it is legal, only surprising: the later Level is never met.
+
+### A language beside a subtitle word is not the audio
+**Chose:** a language word next to `sub`, `subs`, `subbed` or `subtitles` names no audio (`ENG.SUB`, `SUBS.ENG`). The word before `Multi-Sub` or `Dual.Sub` is still the audio. A dub word (`HUNDUB`, `2xUkr`) stays audio beside one. `Subbed` alone stays hardcoded subtitles.
+**Over:** the issue's reading of `Ger Ita Multi Subs` as subtitle languages; reading `ESP.Subbed` as a soft subtitle.
+**Because:** `FRENCH.Multi-Subs` is a French dub with many subtitles, and the two names differ only in how many languages lead. Scene rules and Radarr read `SUBBED` as burned in (#1663).
+**Revisit if:** recorded names show a list of languages before `Multi Subs` is common.
