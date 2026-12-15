@@ -428,7 +428,7 @@ pub fn ask_in(
     // Before its Want is written, so the Want is judged with its files.
     bring_back(transaction, adopt_kept_of, &mut title)?;
     // Asked (again), perhaps with ids now: the worker tries once more, even on a Title an
-    // earlier match left waiting for a pick.
+    // earlier match left needing a match.
     title.needs_pick = false;
     write_title(transaction, &title)?;
     match held_by(transaction, &title_id, None)? {
@@ -779,7 +779,7 @@ pub fn match_title(
     Ok(want)
 }
 
-/// Marks an unmatched Want as needing a pick and publishes `want_changed`, unless it
+/// Marks an unmatched Want as needing a match and publishes `want_changed`, unless it
 /// already was, or is gone or matched by now.
 pub fn mark_needs_pick(
     connection: &mut Connection,
@@ -803,7 +803,7 @@ pub fn mark_needs_pick(
         &Event::WantChanged {
             by: by.map(str::to_owned),
             want,
-            change: "needs a pick".into(),
+            change: "needs a match".into(),
         },
     )?;
     transaction.commit()?;
@@ -1084,12 +1084,12 @@ pub fn activity(
     Ok(activity)
 }
 
-/// A running Job with a Shadow pick, joined to its Parts; `activity` and `shadowed` add the Part.
+/// A running Job with a Shadow choice, joined to its Parts; `activity` and `shadowed` add the Part.
 const SHADOWED_JOB: &str = "SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
     WHERE json_extract(job.body, '$.state') = 'running'
     AND json_extract(job.body, '$.shadowed_at') IS NOT NULL";
 
-/// A running Job holds the Part with a Shadow pick. Such a Part counts as found: in Active
+/// A running Job holds the Part with a Shadow choice. Such a Part counts as found: in Active
 /// it would be downloading.
 pub fn shadowed(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
@@ -1579,7 +1579,7 @@ fn matched_change(namesakes: Option<Namesakes>) -> String {
     }
 }
 
-/// Marks a Title a scan adopted as needing a pick, in the caller's transaction, and logs
+/// Marks a Title a scan adopted as needing a match, in the caller's transaction, and logs
 /// `title_changed` to publish after commit; nothing when it already was or has a Want by
 /// now.
 pub fn mark_adopted_needs_pick_in(
@@ -1601,7 +1601,7 @@ pub fn mark_adopted_needs_pick_in(
         &Event::TitleChanged {
             by: by.map(str::to_owned),
             title,
-            change: "needs a pick".into(),
+            change: "needs a match".into(),
         },
     )?))
 }
@@ -1729,7 +1729,7 @@ pub(crate) fn held_scope(kind: Kind, held: &[Part], future: bool) -> Scope {
 }
 
 /// [`ADOPTED_UNMATCHED`] Titles the worker matches on its own, oldest adopted first: not
-/// waiting for a pick.
+/// needing a match.
 pub fn adopted_to_match(connection: &Connection) -> Result<Vec<Title>, StoreError> {
     titles_where(
         connection,
@@ -1773,7 +1773,7 @@ pub fn adopted_progress(connection: &Connection) -> Result<AdoptedProgress, Stor
     )?)
 }
 
-/// Whether the Title is one [`adopted_to_match`] could return, needing a pick or not.
+/// Whether the Title is one [`adopted_to_match`] could return, needing a match or not.
 pub fn is_adopted_unmatched(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         &format!("SELECT EXISTS (SELECT 1 FROM title WHERE title.id = ?1 AND {ADOPTED_UNMATCHED})"),
@@ -3585,7 +3585,7 @@ fn part_counts(
     Ok(counts)
 }
 
-/// Unmatched Wants the worker tries on its own: not waiting for a pick or canceled, oldest first.
+/// Unmatched Wants the worker tries on its own: not needing a match or canceled, oldest first.
 pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
     wants_where(
         connection,
@@ -3851,7 +3851,7 @@ fn take_pick(connection: &Connection, id: &TitleId, named: &Named<'_>) -> Result
 }
 
 /// The import names the Title a scan adopted its files into: as [`take_pick`], and while no
-/// metadata source has named it, its name and year too, and it no longer waits for a pick.
+/// metadata source has named it, its name and year too, and it no longer needs a match.
 pub fn take_import(
     connection: &Connection,
     id: &TitleId,
@@ -4981,7 +4981,7 @@ const UPGRADE: &str = "JOIN job_part ON job_part.part_id = part.id
     WHERE json_extract(part.body, '$.state') = 'available'
         AND json_extract(job.body, '$.state') = 'running'";
 
-/// An [`UPGRADE`] that gives a done Want a working word: one past Decide, and not a Shadow pick,
+/// An [`UPGRADE`] that gives a done Want a working word: one past Decide, and not a Shadow choice,
 /// which fetches nothing. Search and Decide may yet find nothing, so the Want reads Done until then.
 const WORKING_UPGRADE: &str =
     "AND json_extract(job.body, '$.stage') IN ('fetch', 'process', 'place')

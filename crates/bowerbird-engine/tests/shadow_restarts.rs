@@ -152,11 +152,11 @@ impl Harness {
             .collect()
     }
 
-    /// Each picked release's name, oldest first.
-    async fn picks(&self) -> Vec<String> {
+    /// Each Shadow choice's Release name, oldest first.
+    async fn choices(&self) -> Vec<String> {
         let shadowed = self.shadowed().await;
         (shadowed.iter())
-            .map(|(_, pick)| pick["release_name"].as_str().unwrap().to_owned())
+            .map(|(_, choice)| choice["release_name"].as_str().unwrap().to_owned())
             .collect()
     }
 
@@ -223,7 +223,7 @@ const ARRIVAL_HD: &str = "Arrival.2016.1080p.WEB-DL-GROUP";
 const TENET_HD: &str = "Tenet.2020.1080p.WEB-DL-GROUP";
 
 #[tokio::test(start_paused = true)]
-async fn waiting_picks_survive_a_restart_once_each_and_a_better_one_is_still_a_pick() {
+async fn waiting_choices_survive_a_restart_once_each_and_a_better_one_is_still_a_choice() {
     let mut h = Harness::started(Mode::Shadow);
     let start = now();
     let mut wants = Vec::new();
@@ -234,7 +234,7 @@ async fn waiting_picks_survive_a_restart_once_each_and_a_better_one_is_still_a_p
     h.run(start + 15 * MINUTE).await;
     h.run(start + 16 * MINUTE).await;
     let (shadowed, jobs) = (h.shadowed().await, h.jobs().await);
-    assert_eq!(h.picks().await.len(), 3, "{shadowed:?}");
+    assert_eq!(h.choices().await.len(), 3, "{shadowed:?}");
     for job in &jobs {
         assert_eq!((&job[1], &job[2]), (&json!("fetch"), &json!("running")));
         assert!(job[4].is_string(), "{job}");
@@ -242,8 +242,8 @@ async fn waiting_picks_survive_a_restart_once_each_and_a_better_one_is_still_a_p
 
     h.restart(Mode::Shadow).await;
     h.many_rounds(start).await;
-    assert_eq!(h.shadowed().await, shadowed, "no pick recorded again");
-    assert_eq!(h.jobs().await, jobs, "every pick still waits");
+    assert_eq!(h.shadowed().await, shadowed, "no choice recorded again");
+    assert_eq!(h.jobs().await, jobs, "every choice still waits");
     for want_id in &wants {
         assert_eq!(h.state(want_id).await, "shadowed");
     }
@@ -265,10 +265,10 @@ async fn waiting_picks_survive_a_restart_once_each_and_a_better_one_is_still_a_p
     assert_eq!(h.added(), Vec::<String>::new());
 }
 
-/// Killed after Decide chose, its pick not yet recorded; or just after the pick and its Job
+/// Killed after Decide chose, its choice not yet recorded; or just after the choice and its Job
 /// were written, which is one transaction.
 #[tokio::test(start_paused = true)]
-async fn a_restart_mid_round_records_the_pick_exactly_once() {
+async fn a_restart_mid_round_records_the_choice_exactly_once() {
     for killed_after in ["release_chosen", "release_shadowed"] {
         let mut h = Harness::started(Mode::Shadow);
         let start = now();
@@ -283,7 +283,7 @@ async fn a_restart_mid_round_records_the_pick_exactly_once() {
         assert_eq!((&job[1], &job[3]), (&json!("fetch"), &json!(DUNE_HD)));
         let recorded = killed_after == "release_shadowed";
         assert_eq!(
-            h.picks().await.len(),
+            h.choices().await.len(),
             usize::from(recorded),
             "{killed_after}"
         );
@@ -291,16 +291,16 @@ async fn a_restart_mid_round_records_the_pick_exactly_once() {
 
         h.restart(Mode::Shadow).await;
         h.many_rounds(start).await;
-        assert_eq!(h.picks().await, [DUNE_HD], "{killed_after}");
+        assert_eq!(h.choices().await, [DUNE_HD], "{killed_after}");
         assert_eq!(h.state(&want_id).await, "shadowed", "{killed_after}");
         assert_eq!(h.fetched(), Vec::<String>::new());
     }
 }
 
-/// Design #1234's switch table, Shadow to Active to Shadow: a waiting pick is decided afresh
-/// in Active; back in Shadow, a download added in Active finishes as in Active, a Job that
-/// chose but could not add has its pick recorded, and one collecting chooses on time and is
-/// recorded. Every Event and step written before stays.
+/// Design #1234's switch table, Shadow to Active to Shadow: a waiting Shadow choice is
+/// decided afresh in Active; back in Shadow, a download added in Active finishes as in
+/// Active, a Job that chose but could not add has its choice recorded, and one collecting
+/// chooses on time and is recorded. Every Event and step written before stays.
 #[tokio::test(start_paused = true)]
 async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
     let mut h = Harness::started(Mode::Shadow);
@@ -356,11 +356,11 @@ async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
         got["want"]["progress"]["available"], 1,
         "Dune placed: {got}"
     );
-    assert_eq!(h.picks().await, [DUNE_HD, ARRIVAL_HD, TENET_HD]);
+    assert_eq!(h.choices().await, [DUNE_HD, ARRIVAL_HD, TENET_HD]);
     assert_eq!(
         h.shadowed().await[0],
         first[0],
-        "the first Shadow's pick is kept"
+        "the first Shadow's choice is kept"
     );
     for want_id in [&arrival, &tenet] {
         assert_eq!(h.state(want_id).await, "shadowed");

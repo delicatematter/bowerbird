@@ -1,4 +1,4 @@
-//! `compare_list`: Bowerbird's Shadow picks beside Sonarr's and Radarr's records, one row
+//! `compare_list`: Bowerbird's Shadow choices beside Sonarr's and Radarr's records, one row
 //! per film or episode, joined by the ids both sides hold.
 
 use std::collections::hash_map::Entry;
@@ -25,8 +25,8 @@ use crate::{CompareRecord, CompareSettings, ComparedPart, RecordKind};
 
 const WEEK: i64 = 7 * 86_400;
 
-/// Lines are read from this long before `since`, so a pick just before the window still
-/// counts against the other side's pick inside it.
+/// Lines are read from this long before `since`, so a choice just before the window still
+/// counts against the other side's choice inside it.
 const LOOKBACK: i64 = 86_400;
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -45,15 +45,15 @@ pub struct CompareListInput {
 }
 
 bowerbird_core::text_enum! {
-    /// How the two sides' picks compare.
+    /// How the two sides' choices compare.
     pub enum CompareOutcome ("outcome") {
-        /// The latest picks have the same name, case aside.
+        /// The latest choices have the same name, case aside.
         Same = "same",
-        /// The latest picks differ.
+        /// The latest choices differ.
         Different = "different",
         /// Only they grabbed.
         Missed = "missed",
-        /// Only Bowerbird picked.
+        /// Only Bowerbird chose.
         Ours = "ours",
     }
 }
@@ -66,7 +66,7 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// Why Bowerbird picked nothing where they grabbed: the first that holds, read now, but
+/// Why Bowerbird chose nothing where they grabbed: the first that holds, read now, but
 /// for the file held at their grab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(tag = "cause", rename_all = "snake_case")]
@@ -142,11 +142,11 @@ pub struct CompareConnected {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct CompareFirst {
     pub side: CompareSide,
-    /// How long before the other side's first pick.
+    /// How long before the other side's first choice.
     pub by: Span,
 }
 
-/// One pick of Bowerbird's, from its `release_shadowed`.
+/// One Shadow choice of Bowerbird's, from its `release_shadowed`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct OurLine {
     pub release: String,
@@ -239,9 +239,9 @@ pub struct CompareRow {
     pub outcome: CompareOutcome,
     /// Only for `missed`.
     pub missed: Option<CompareMissCause>,
-    /// Who picked first and by how long; only when both picked.
+    /// Who chose first and by how long; only when both chose.
     pub first: Option<CompareFirst>,
-    /// Bowerbird's picks, oldest first.
+    /// Bowerbird's choices, oldest first.
     pub ours: Vec<OurLine>,
     /// Their records, oldest first.
     pub theirs: Vec<TheirLine>,
@@ -267,7 +267,7 @@ pub(crate) struct CompareList {
 
 impl Operation for CompareList {
     const NAME: &'static str = "compare_list";
-    const DESCRIPTION: &'static str = "Shadow's comparison: Bowerbird's picks beside Sonarr's \
+    const DESCRIPTION: &'static str = "Shadow's comparison: Bowerbird's choices beside Sonarr's \
         and Radarr's grabs, by film or episode. `job_get` takes a row's `job_id`.";
     const READ_ONLY: bool = true;
     type Input = CompareListInput;
@@ -439,12 +439,12 @@ struct RowTitle {
 struct Joined {
     ours: Vec<(i64, OurLine)>,
     theirs: Vec<(i64, TheirLine)>,
-    /// From a pick's Event, for a Title found by no id.
+    /// From a choice's Event, for a Title found by no id.
     title: Option<RowTitle>,
 }
 
 impl Joined {
-    fn picks(&self) -> impl Iterator<Item = (i64, &str)> {
+    fn choices(&self) -> impl Iterator<Item = (i64, &str)> {
         self.ours
             .iter()
             .map(|(at, line)| (*at, line.release.as_str()))
@@ -457,7 +457,7 @@ impl Joined {
     }
 
     fn outcome(&self) -> Option<CompareOutcome> {
-        let ours = self.picks().max_by_key(|(at, _)| *at);
+        let ours = self.choices().max_by_key(|(at, _)| *at);
         let theirs = self.grabs().max_by_key(|(at, _)| *at);
         Some(match (ours, theirs) {
             (Some((_, ours)), Some((_, theirs))) if ours.eq_ignore_ascii_case(&theirs.release) => {
@@ -471,7 +471,7 @@ impl Joined {
     }
 
     fn first(&self) -> Option<CompareFirst> {
-        let ours = self.picks().map(|(at, _)| at).min()?;
+        let ours = self.choices().map(|(at, _)| at).min()?;
         let (theirs, line) = self.grabs().min_by_key(|(at, _)| *at)?;
         let side = if ours <= theirs {
             CompareSide::Bowerbird
@@ -487,18 +487,18 @@ impl Joined {
         })
     }
 
-    /// The newest pick on either side.
+    /// The newest choice on either side.
     fn latest(&self) -> i64 {
         let grabs = self.grabs().map(|(at, _)| at);
-        self.picks()
+        self.choices()
             .map(|(at, _)| at)
             .chain(grabs)
             .max()
             .unwrap_or(0)
     }
 
-    fn picked_since(&self, since: i64) -> bool {
-        self.picks().any(|(at, _)| at >= since) || self.grabs().any(|(at, _)| at >= since)
+    fn chose_since(&self, since: i64) -> bool {
+        self.choices().any(|(at, _)| at >= since) || self.grabs().any(|(at, _)| at >= since)
     }
 
     /// Adds `other`'s lines, each once: a season pack is one line on every episode.
@@ -532,7 +532,7 @@ impl Joined {
     }
 }
 
-/// Every row whose film or episode either side picked since `since`, newest first, from
+/// Every row whose film or episode either side chose since `since`, newest first, from
 /// the records of `sources`.
 fn compare(
     connection: &Connection,
@@ -542,7 +542,7 @@ fn compare(
 ) -> Result<Vec<(CompareRow, Option<ReleaseExplainInput>)>, StoreError> {
     let from = date::timestamp(since - LOOKBACK);
     let mut joined: BTreeMap<Key, Joined> = BTreeMap::new();
-    for (at, event) in shadow_picks(connection, &from)? {
+    for (at, event) in shadow_choices(connection, &from)? {
         let Event::ReleaseShadowed {
             job_id,
             title,
@@ -615,7 +615,7 @@ fn compare(
                 },
             ));
     }
-    joined.retain(|_, entry| entry.picked_since(since));
+    joined.retain(|_, entry| entry.chose_since(since));
     let titles = titles(connection, joined.keys())?;
     for (key, entry) in &mut joined {
         let found = match key {
@@ -800,7 +800,7 @@ fn episode_span(season: u32, first: u32, last: u32) -> String {
 }
 
 /// Every `release_shadowed` from `from` on, with its time.
-fn shadow_picks(connection: &Connection, from: &str) -> Result<Vec<(i64, Event)>, StoreError> {
+fn shadow_choices(connection: &Connection, from: &str) -> Result<Vec<(i64, Event)>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, happened_at, payload FROM event
          WHERE name = 'release_shadowed' AND happened_at >= ?1 ORDER BY seq",

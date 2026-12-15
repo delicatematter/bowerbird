@@ -1,4 +1,4 @@
-// Shadow's Compare: Bowerbird's picks beside Sonarr's and Radarr's records, a row per film or episode.
+// Shadow's Compare: Bowerbird's choices beside Sonarr's and Radarr's records, a row per film or episode.
 import { useState, type CSSProperties } from "react";
 import { call } from "../api";
 import { Empty, ErrorBox, Loading, Pager, useLoad, usePage } from "../common";
@@ -27,7 +27,7 @@ import {
   BOWERBIRD,
   COMPARE_OUTCOME_HELP,
   COMPARE_OUTCOME_WORDS,
-  PICKED,
+  CHOSE,
   RECORD_KIND_WORDS,
   compareMissWords,
   pillClass,
@@ -113,7 +113,7 @@ function Listed(props: {
         </Link>
       </div>
       {list.total === 0 ? (
-        <Empty title={filter.outcome ? "Nothing matches" : "Nothing picked"} />
+        <Empty title={filter.outcome ? "Nothing matches" : "Nothing chosen"} />
       ) : (
         <div className="compare-rows">
           <div className="compare-row compare-heads" aria-hidden="true">
@@ -201,7 +201,7 @@ function Ours({ line, now }: { line: OurLine; now: number }) {
   return (
     <>
       <span className="compare-release">
-        <span className="muted">{PICKED}</span> <code>{line.release}</code>
+        <span className="muted">{CHOSE}</span> <code>{line.release}</code>
       </span>
       <span className="muted compare-detail">
         {[line.level, shortTimeLabel(line.at, now)].filter(Boolean).join(" · ")}

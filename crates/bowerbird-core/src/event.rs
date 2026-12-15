@@ -54,7 +54,7 @@ pub enum Event {
         unskipped: Vec<PartChange>,
         skipped: Vec<PartChange>,
     },
-    /// The Want changed: its Profile (and with it its Title's), or needs a pick.
+    /// The Want changed: its Profile (and with it its Title's), or needs a match.
     WantChanged {
         /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
@@ -231,7 +231,7 @@ pub enum Event {
         quality: Quality,
         /// The Release's bytes, when the Tracker said.
         size: Option<u64>,
-        /// The name of the same Job's earlier pick, which this better one replaces.
+        /// The name of the same Job's earlier Shadow choice, which this better one replaces.
         replaces: Option<String>,
     },
     /// Fetch handed the Release to the download client.

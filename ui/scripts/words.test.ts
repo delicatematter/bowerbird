@@ -267,7 +267,7 @@ test("a Part reads as its Want counts it: Choosing while its Job collects, Queue
   assert.equal(partWord({ state: "searching", choosing: false, queued: false }), "Searching");
 });
 
-test("a Shadow pick reads Shadowed on its Part and its Job, never Queued or Downloading (#1236)", () => {
+test("a Shadow choice reads Shadowed on its Part and its Job, never Queued or Downloading (#1236)", () => {
   assert.equal(partWord({ state: "searching", choosing: false, queued: false, shadowed: true }), "Shadowed");
   const job = { state: "running", stage: "fetch", shadowed_at: "2026-12-14T10:00:00Z" } as const;
   assert.equal(jobWord(job, false).word, "Shadowed");

@@ -57,7 +57,7 @@ pub struct WantDetail {
     /// pick leaves them `needs_help`, until the person asks again.
     pub picked: Vec<PartId>,
     /// RFC 3339, UTC: when the worker's match of a pending Want is due. Absent once matched
-    /// and while it waits for a pick.
+    /// and while it needs a match.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub match_at: Option<String>,
 }
@@ -447,7 +447,7 @@ pub struct WantProgress {
     /// Its Release taken, its Download not started: not sent yet, or waiting in the client's
     /// queue.
     pub queued: u32,
-    /// Its Release picked in Shadow and never fetched.
+    /// Its Release recorded as a Shadow choice and never fetched.
     #[serde(default)]
     pub shadowed: u32,
     pub processing: u32,
@@ -477,7 +477,7 @@ pub struct PartActivity {
     pub choosing: bool,
     /// Its Release taken and its Download not started.
     pub queued: bool,
-    /// Searching, its Job holding a Shadow pick.
+    /// Searching, its Job holding a Shadow choice.
     pub shadowed: bool,
     /// Its file, when `state` is `available`.
     pub judged: Judged,
@@ -497,7 +497,7 @@ pub struct RunningJob {
     pub taken: bool,
     /// Its Download waits in the client's queue.
     pub in_queue: bool,
-    /// Its running Job holds a Release picked in Shadow (`shadowed_at`).
+    /// Its running Job holds a Shadow choice (`shadowed_at`).
     pub shadowed: bool,
 }
 
@@ -613,7 +613,7 @@ text_enum! {
         Stalled = "stalled",
         NotStarted = "not_started",
         Downloading = "downloading",
-        // A Part's Release picked in Shadow, nothing fetched.
+        // A Part's Shadow choice, nothing fetched.
         Shadowed = "shadowed",
         // No Part downloading, and one or more whose Release is taken and Download not started.
         Queued = "queued",

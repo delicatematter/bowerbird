@@ -112,10 +112,10 @@ export function theirSides(row: CompareRow): string {
 export const namedWords = (line: TheirLine) =>
   line.named_differs && line.named ? `named ${line.named}` : undefined;
 
-/** "Bowerbird 38m": who picked first, and by how much. */
+/** "Bowerbird 38m": who chose first, and by how much. */
 export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.side]} ${first.by}`;
 
-/** What opening a row shows: the Job behind the cause of a miss, else behind Bowerbird's latest pick. */
+/** What opening a row shows: the Job behind the cause of a miss, else behind Bowerbird's latest choice. */
 export function openedJob(row: CompareRow): string | undefined {
   const missed = row.missed;
   if (missed?.cause === "choosing") return missed.job_id;

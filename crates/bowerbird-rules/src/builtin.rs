@@ -23,7 +23,7 @@ pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
 /// could be either, and is taken for neither (#1459). A pick names the Title, so it
 /// overrules this Rule and not `title_match` (#1564). A Title with no year contests no
 /// Release that names one: it would block every Release of its same-named Titles while it
-/// waits for a pick.
+/// needs a match.
 pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
     let title = candidate.title;
     if compare_ids(&candidate.release.ids, &title.ids).is_some() {

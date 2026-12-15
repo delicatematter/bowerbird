@@ -13,7 +13,7 @@ test("a matched film or show offers Change match, with or without a Want", () =>
   assert.equal(offersRematch(title(), { matched: true }), true);
 });
 
-test("one still matching, waiting for a pick, or with no id has no match to change", () => {
+test("one still matching, needing a match, or with no id has no match to change", () => {
   assert.equal(offersRematch(title(), { matched: false }), false);
   assert.equal(offersRematch(title({ needs_pick: true }), null), false);
   assert.equal(offersRematch(title({ ids: {} } as Partial<Title>), null), false);

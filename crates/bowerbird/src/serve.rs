@@ -32,7 +32,7 @@ use tokio::time::Instant;
 pub struct ServeSettings {
     /// The address and port to serve pages, REST and MCP on.
     pub listen: SocketAddr,
-    /// Shadow picks Releases, fetches nothing.
+    /// Shadow chooses Releases, fetches nothing.
     pub mode: Mode,
 }
 

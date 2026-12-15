@@ -39,7 +39,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | On target | `Fit::on_target` | `on_target` | Within the Profile's `tolerance` of its Level's target; a file on target is never replaced within its Level. |
 | Choose after | `Profile::choose_after`, `CompiledProfile::choose_after_seconds` | `choose_after` | How long after the first better release a Feed brought was published Bowerbird collects before it chooses. A search chooses at once. |
 | Choosing | `Job::choosing`, `Job::choose_at`, `job::Collected`, `WantDetail::choosing`, `Choosing`, `CollectedRelease`, `StepDetail::Choosing` | `choosing`, `choose_at`, `collected_release`, `collected`, `indexers`, `rate` | A Job whose Feed brought something better than what is held (`JobRow::fed`). It collects Releases until `choose_at`, then picks one. The stored step detail keeps its old name, `collecting`; a stored collected Release keeps `bytes_per_hour`. |
-| Unchosen, Chosen | `decide::Holder`, `job::holders`, `job::take_from` | `step aside` | How a running Job holds a Part. Unchosen: at Search or Decide, Choosing or not; another Job's season pack or pick takes the Part. Chosen: past Decide, a Shadow pick too; the Part stays. |
+| Unchosen, Chosen | `decide::Holder`, `job::holders`, `job::take_from` | `step aside` | How a running Job holds a Part. Unchosen: at Search or Decide, Choosing or not; another Job's season pack or a Pick release takes the Part. Chosen: past Decide, a Shadow choice too; the Part stays. |
 | Running time | `Running`, `PartMetadata::running_minutes`, `Measured` | `running`, `running_minutes` | A Part's length, or a held file's own as its container gives it; sizes are measured per hour of it. Served as a Span, `running`; a stored record keeps `running_minutes` (settings.md). |
 | Tolerance | `Profile::tolerance` | `tolerance` | How far from the target still counts as On target. |
 | Library | `Library`, `LibraryId` | `library` | The one catalog of everything Bowerbird holds (invariant 1), and its Config item `config/library/library.yaml`. |
@@ -92,7 +92,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 | Ask | `want_add`, Event `want_added`: the Title's first ask makes its Want. |
 | Widen | `want::widen`, `Scope::widened`: asking again for a Title with a Want, or clicking a season on its page, makes its Scope the union of the old and the asked, which reopens it. A Profile named replaces the Title's. |
 | Matched | `Want::matched`: a Metadata source confirmed the Title and added its Parts. |
-| Needs a pick | `Title::needs_pick`: several of the source's Titles fit its name, or a Near match its files contradict, and nothing settles it; an id resolves it. |
+| Needs a match | `Title::needs_pick`: several of the source's Titles fit its name, or a Near match its files contradict, and nothing settles it; an id resolves it. |
 | Near match | `Pick::Near`: the only search result agreeing with a Title's name, and only by a stripped suffix, an alias or a year off. |
 | Namesakes | `Title::namesakes`, `Namesakes`: where the source placed the Title among those sharing its Kind, name and year. Any but the first gets its id in a folder Bowerbird makes. |
 | Same-named | `want::same_named`, `Candidate::same_named`, the Rule `same_named`: the other Titles of a Title's Kind, not removed, that share one of its release names, whatever their year. A Release that fits one of them too is taken for neither, unless a person picks it. |
@@ -114,7 +114,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 | Local search | crate `bowerbird-metadata`, module `local` | `title_search` with `local: true` | What Bowerbird already knows by a name, without asking the source. |
 | Searched cache | Memory cache `searched_titles` | | The source's search answers, kept for Local search. |
 | Folder id | `bowerbird_library::folder_id` | | An id in a folder's name, as `[tmdbid-1]`: names the Title outright. |
-| Match attempt | `MatchAttempt` | `match_attempt`, `match_attempt_list`, `not_found`, `refused_until` | The last failed try to match a Title, with the candidates to pick from. |
+| Match attempt | `MatchAttempt` | `match_attempt`, `match_attempt_list`, `not_found`, `refused_until` | The last failed try to match a Title, with the candidates to match it to. |
 | Refresh | `want::refresh_title` | `title_refresh` | Asking the source again for a matched Title: new Parts, changed dates and a new name. |
 | Merge | `want::merge_holders`, `want::match_adopted`, `want::settle_moved` | `merged` (a `title_changed`) | A match or Refresh moving the Parts and files of another Title with one of its ids onto its Title, and dropping the other's row. An adopted Title whose match names another Title merges into that one. When a Refresh could lose something by merging, the id stays with the other, and the refreshed Title gets a `not_merged` Warning naming both. An adopted Title kept apart stays unmatched and gets the same Warning. A moved Part takes the Want's Scope. |
 
@@ -124,7 +124,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 | State | snake_case | When |
 |---|---|---|
-| Needs a pick | `needs_pick` | See Needs a pick under Domain. |
+| Needs a match | `needs_pick` | See Needs a match under Domain. |
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
 | Needs help | `needs_help` | A Part is `needs_help`, or is `skipped` in the Scope with its file gone and named by an open `file_gone` (`PartActivity::gone`). |
 | Client down | `client_down` | A Part, or a held file's upgrade, is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. |
@@ -134,7 +134,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Stalled | `stalled` | A downloading Part's Download is Stuck, stalled. |
 | Not started | `not_started` | A downloading Part's Download is Stuck, not started. |
 | Downloading | `downloading` | A Part, or a held file's upgrade (`Upgrades`), is downloading. |
-| Shadowed | `shadowed` | A Part's running Job holds a Shadow pick. |
+| Shadowed | `shadowed` | A Part's running Job holds a Shadow choice. |
 | Queued | `queued` | No Part downloading, and one whose Release, or upgrade, is taken but not yet downloading. |
 | Processing | `processing` | A Part, or a held file's upgrade, is processing. |
 | Choosing | `choosing` | A Job is choosing for a Part. |
@@ -187,7 +187,7 @@ Rust `JobState`, column `state`.
 
 | Job | Word |
 |---|---|
-| `running` | Its Stage's Want state: Searching, Choosing, Downloading (Queued while its Download waits, Shadowed while it holds a Shadow pick), Processing |
+| `running` | Its Stage's Want state: Searching, Choosing, Downloading (Queued while its Download waits, Shadowed while it holds a Shadow choice), Processing |
 | `succeeded` | In library |
 | `failed`, `needs_help` | Needs help |
 | `failed`, otherwise | Failed |
@@ -215,11 +215,11 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Worker round | `Engine::round_at`, `Engine::pace`, `pacing` (`Pacer`, `Backoff`) | `bowerbird_worker_rounds_total` | One pass of the worker's Jobs loop, every 30 s or when an operation wakes it. Its timing is "pace", never "schedule". |
 | File work | `FileWork` | | One Job's Process and Place, run apart from the Worker round; one Job's at a time. A cancel read after it placed files ends the Job `succeeded`. |
 | Plugins | `Plugins` | | The plugins Jobs run over, chosen once in `main.rs`. |
-| Mode: Active, Shadow | `bowerbird_core::Mode`, `Mode::is_shadow`, `ServeSettings::mode` | `serve.mode`, `active`, `shadow`, `mode` (`system_info`) | The run mode, which is not `CollectMode`. Active downloads what it picks. Shadow picks and records, and fetches and adds nothing. Read once at start (invariant 7). |
+| Mode: Active, Shadow | `bowerbird_core::Mode`, `Mode::is_shadow`, `ServeSettings::mode` | `serve.mode`, `active`, `shadow`, `mode` (`system_info`) | The run mode, which is not `CollectMode`. Active downloads what it chooses. Shadow chooses and records, and fetches and adds nothing. Read once at start (invariant 7). |
 | Indexers | `Indexers` | | One Indexer per Tracker in Config, asked at every Search. |
 | Stuck: not started, stalled | `Stuck`, `StuckKind`, `stall::Limits` | `stuck`, `not_started`, `stalled`, `since` | A running Download with no byte yet, or no new one since some. Only time the client says `downloading` counts. Pages show it with how long. |
 | Replace a stuck Download | `DownloadSettings::replace_not_started_after`, `replace_stalled_after` | `downloads.replace_not_started_after`, `downloads.replace_stalled_after` | Past its limit, a stuck Download is removed and its Release refused only once another fitting Release is found, which starts at once. |
-| Alternatives | `JobRecord::alternatives`, `Alternatives`, `JudgedAlternatives` | `alternatives` | Other fitting Releases a Job knows once it has chosen (`JobRow::chosen`: Fetch, Process or Place), from its Decide and later Feeds; looked at first when its Download is stuck, and judged every round while it waits on a Shadow pick. `Alternatives::Drop` removes the judged ones. A Job that places keeps them until they are judged as a Feed's Releases against its file (`job::left_alternatives`). |
+| Alternatives | `JobRecord::alternatives`, `Alternatives`, `JudgedAlternatives` | `alternatives` | Other fitting Releases a Job knows once it has chosen (`JobRow::chosen`: Fetch, Process or Place), from its Decide and later Feeds; looked at first when its Download is stuck, and judged every round while it waits on a Shadow choice. `Alternatives::Drop` removes the judged ones. A Job that places keeps them until they are judged as a Feed's Releases against its file (`job::left_alternatives`). |
 | Seeding | `job::Seeding` (`job::Hold::Own`) | `job.seeding_since`, `job.placed` | A Download whose files are placed, kept to seed until its Tracker's Seeding rule removes it. |
 | Seeding rule | `SeedingRule`, `Tracker::seeding_rule` | `seeding` | A Tracker's Unmanaged or Managed, with its conditions. Only the Tracker states one; none is Unmanaged. |
 | Unmanaged | `SeedingRule::UNMANAGED` | `managed: false` | Bowerbird never removes a complete download of this Tracker, placed or let go of; the client's own limits apply. |
@@ -272,7 +272,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | File numbering | `FileNumbering` | | Which Part of a show a file names: a Part number, an Air date or an Absolute number. |
 | Scan refusal | `ScanRefusal`, `ScanRefusalCause`, `GoneCounts` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path but not-found marks; `too_many_gone` and `empty` carry the gone counts. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |
-| Unmatched tab | `UnmatchedTab`, `useUnmatched` | `/?unmatched` | The Library's last tab: Titles taken in from disk to pick or not found, and files no Title holds; shown only when it has something. Not the Unmatchable reason. |
+| Unmatched tab | `UnmatchedTab`, `useUnmatched` | `/?unmatched` | The Library's last tab: Titles taken in from disk that need a match or were not found, and files no Title holds; shown only when it has something. Not the Unmatchable reason. |
 
 ## Plugin points
 
@@ -355,7 +355,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Where a Profile is defined: `builtin` or `config`. Not a setting's Origin. |
 | Profiles | `Profiles`, `CompiledProfile` | | Every Profile by id, compiled. |
 | Profile check | `ProfileCheck`, `LevelCheck` | `profile_check`, `release_name`, `part_count`, `lacked`, `why` | Judging a release name or Quality against a Profile, Level by Level. |
-| Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_level`, `Upgrade`, `Upgrades`, `WantFacts::upgrades`, `WantState::done` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `looks_for_better`, `unmet` | A Release that replaces a media file of a Want: while it is open, a higher Level, on target where the file is not, or any Level for a file meeting none; once done, only a higher Level, or any for a file meeting none, from a Feed. A Title with no Want, or a canceled one, is never upgraded. A Title is `upgrading` from Search on; a done Want takes a working word only past Decide and never for a Shadow pick, since until then nothing may come. |
+| Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_level`, `Upgrade`, `Upgrades`, `WantFacts::upgrades`, `WantState::done` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `looks_for_better`, `unmet` | A Release that replaces a media file of a Want: while it is open, a higher Level, on target where the file is not, or any Level for a file meeting none; once done, only a higher Level, or any for a file meeting none, from a Feed. A Title with no Want, or a canceled one, is never upgraded. A Title is `upgrading` from Search on; a done Want takes a working word only past Decide and never for a Shadow choice, since until then nothing may come. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A download client's own id for a Download. |
 | Info hash | `InfoHash`, `Release::info_hash`, `TorrentHashes` | `info_hash`, `info_hashes` | A torrent's v1 id, lowercase hex; for v2 or hybrid, the SHA-256 one cut to 20 bytes (#457). A hybrid has both; `TorrentHashes` is the hashes a torrent file carries. |
 | Download figures | `DownloadFigures` | `reported_state`, `bytes`, `bytes_done`, `bytes_per_second`, `upload_bytes_per_second`, `seconds_left`, `seeders`, `leechers`, `bytes_downloaded`, `bytes_uploaded`, `ratio` | What a client reports of a Download beyond state and progress. |
@@ -420,28 +420,28 @@ Bringing over what a person's Radarr and Sonarr hold: once, or every hour in Sha
 
 ## Compare
 
-Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed. Crate `bowerbird-compare`; the engine never calls it. [compare.md](compare.md).
+Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radarr grabbed. Crate `bowerbird-compare`; the engine never calls it. [compare.md](compare.md).
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Compare connection | `CompareSettings`, `Connection` | `compare` (the settings section), `compare.sonarr.url`, `compare.sonarr.api_key`, `compare.radarr.url`, `compare.radarr.api_key` | A stored Sonarr or Radarr: its address in settings, its key a Secret under `compare.`. On Settings > Connections; setup's Start in Shadow saves it with `serve.mode`. |
 | Compare test | `Arr::reach`, `Reached` | `compare_test`, `ready`, `down`, `refused`, `wrong_app` | One call to a stored connection's `/api/v3/system/status`, answered in the Client state's words; `wrong_app`: something else answered. |
 | Compare poller | `Poller`, `POLL_EVERY`, `IMPORT_EVERY`, `Nudge::Compare` | `compare` | Shadow's own loop: reads each stored connection's history every 15 minutes and runs the Import again every hour. Not a Schedule. Nudges `compare` when it keeps new records. |
-| Compare page | `Compare`, `pairLines`, `showsCompare` | `/compare` | The page over `compare_list`, in Activity's place in the header while in Shadow. A pick and a grab within an hour share a line. |
+| Compare page | `Compare`, `pairLines`, `showsCompare` | `/compare` | The page over `compare_list`, in Activity's place in the header while in Shadow. A Shadow choice and a grab within an hour share a line. |
 | Compare record | `CompareRecord`, `RecordKind`, `ComparedPart` | `compare_record`, `grabbed`, `imported`, `failed`, `deleted` | One record of their history the comparison reads, keyed by source and their record id; `deleted`: their file replaced by an upgrade. |
 | Read point | `compare_record::read_to` | `compare_read`, `read_to` | How far a source's history is read: its newest record, or when reading began. |
-| Compare row | `CompareRow`, `CompareFirst`, `OurLine`, `TheirLine` | `compare_list`, `first` | One film, or a run of episodes, joined by TMDB id or by TVDB id with season and episode. `first`: which side picked first, and by how long. |
+| Compare row | `CompareRow`, `CompareFirst`, `OurLine`, `TheirLine` | `compare_list`, `first` | One film, or a run of episodes, joined by TMDB id or by TVDB id with season and episode. `first`: which side chose first, and by how long. |
 | Named (Compare) | `NamedNumbers`, `namedWords` | `named`, `named_differs` | What the Release name of their grab numbers, as its Kind's Parser reads it. `named_differs`: its season and episode are none of the row's, the scene numbering gap (#1518). |
 | Compare outcome | `CompareOutcome`, `CompareCounts` | `outcome`, `same`, `different`, `missed`, `ours` | A Compare row's one word, below. |
-| Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird picked nothing where they grabbed, read at the time of the call, but for the file held at their grab. The first that holds, below. |
+| Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird chose nothing where they grabbed, read at the time of the call, but for the file held at their grab. The first that holds, below. |
 | Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out Release: a Job, or a Feed whose reject `release_explain` judges again now unless Passed over. Not the Rules' `RuledOut`. |
 
 | Outcome | snake_case | When |
 |---|---|---|
-| Same | `same` | Both picked, and their latest picks have the same name, case aside. |
-| Different | `different` | Both picked, and their latest picks differ. |
-| Missed | `missed` | They grabbed, and Bowerbird picked nothing. Not Decide's Missed. |
-| Ours | `ours` | Bowerbird picked, and they grabbed nothing. |
+| Same | `same` | Both chose, and their latest choices have the same name, case aside. |
+| Different | `different` | Both chose, and their latest choices differ. |
+| Missed | `missed` | They grabbed, and Bowerbird chose nothing. Not Decide's Missed. |
+| Ours | `ours` | Bowerbird chose, and they grabbed nothing. |
 
 | Why missed | snake_case | When |
 |---|---|---|
@@ -492,8 +492,8 @@ Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed
 | Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place. |
 | Tracker failing | `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause` | A Tracker that needs a person: refused, or its script out of step with its site or failing on its own. Not a Refusal. |
 | Release refused | `Event::ReleaseRefused` | `release_refused` | A Refusal. |
-| Shadow pick | `Event::ReleaseShadowed`, `Job::shadowed_at`, `JobRecord::shadowed_over` | `release_shadowed`, `shadowed_at`, `replaces`, `shadowed_over` | In Shadow, the Release a Job would fetch, recorded instead; the Job waits at Fetch. A Release `CompiledProfile::upgrade` counts better than the pick (not an Upgrade: no media file is replaced) becomes a new pick that `replaces` it. A new file for each of its Parts ends the wait, "on disk". `shadowed_over` holds the files there at Decide, taken in either mode. A start in Active drops it and the Job searches again. |
-| Download replaced | `Event::DownloadReplaced` | `download_replaced`, `replacement` | A stuck Download removed, its Release refused, and the other Release started (in Shadow, recorded as a Shadow pick instead), in one Event. |
+| Shadow choice | `Event::ReleaseShadowed`, `Job::shadowed_at`, `JobRecord::shadowed_over` | `release_shadowed`, `shadowed_at`, `replaces`, `shadowed_over` | In Shadow, the Release a Job would fetch, recorded instead; the Job waits at Fetch. A Release `CompiledProfile::upgrade` counts better than the choice (not an Upgrade: no media file is replaced) becomes a new choice that `replaces` it. Not Pick release: a person's pick in Shadow is recorded as a Shadow choice too. A new file for each of its Parts ends the wait, "on disk". `shadowed_over` holds the files there at Decide, taken in either mode. A start in Active drops it and the Job searches again. |
+| Download replaced | `Event::DownloadReplaced` | `download_replaced`, `replacement` | A stuck Download removed, its Release refused, and the other Release started (in Shadow, recorded as a Shadow choice instead), in one Event. |
 | Part needs help | `Event::PartNeedsHelp` | `part_needs_help` | Logged before #1055, when too many Refusals in a row stopped a Part. No longer logged. |
 | Event log | | `event_log` | The `event` table: append-only but for Retention and the #1344 spelling rewrite at open. |
 | Retention | `retention`, `Retention`, `Pruned`, `RetentionSettings`, `Event::HistoryPruned` | `retention.events`, `retention.jobs`, `history_pruned`, `oldest_at` | Deleting old Events and finished Jobs. [wants.md](wants.md). |

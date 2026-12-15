@@ -440,7 +440,7 @@ async fn a_pack_while_a_single_downloads_leaves_it_and_fills_the_rest() {
 /// Search, where the Feed's pick differs: an episode the comb looks for alone, whose only
 /// Release is the pack, says why, and a person can take the pack by name.
 #[tokio::test]
-async fn the_only_release_a_full_season_is_said_and_taken_by_hand() {
+async fn the_only_release_a_full_season_is_said_and_a_pick_takes_it() {
     let mut run = Script {
         episodes: 5,
         held: &[1, 2, 3, 4],

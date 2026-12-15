@@ -102,18 +102,18 @@ const section = (page: Page, heading: string) => {
 const sent = (name: string) => calls.filter((call) => call.name === name).map((call) => call.args);
 
 test("the head counts each section, and their sum is the Unmatched tab's count", async () => {
-  // "Library  1 to pick · 1 not found · 7 not recognised ... [Unmatched 9]"
+  // "Library  1 to match · 1 not found · 7 not recognised ... [Unmatched 9]"
   const page = await mount(Library, "/?unmatched", answers());
-  assert.match(page.text(), /^Library1 to pick · 1 not found · 3 not recognized/);
+  assert.match(page.text(), /^Library1 to match · 1 not found · 3 not recognized/);
   const tab = page.find(/^Unmatched/, "button");
   assert.equal(words(tab), "Unmatched5");
   assert.equal(tab.getAttribute("aria-pressed"), "true");
 });
 
-test("To pick lists each Title with what it was read as, its candidates and a search", async () => {
-  // "To pick 1 / The Kid (1921)  movies · read as The Kid (1921) · Film  [Search for another…] / [The Kid (1921)] [The Kid (1910)] ..."
+test("Needs a match lists each Title with what it was read as, its candidates and a search", async () => {
+  // "Needs a match 1 / The Kid (1921)  movies · read as The Kid (1921) · Film  [Search for another…] / [The Kid (1921)] [The Kid (1910)] ..."
   const page = await mount(Library, "/?unmatched", answers());
-  const picks = section(page, "To pick");
+  const picks = section(page, "Needs a match");
   assert.equal(picks?.count, "1");
   const [row] = picks?.rows ?? [];
   assert.match(words(row!), /^Lantern Bay \(1931\)movies · read as Lantern Bay \(1931\) · FilmSearch for another…/);
@@ -146,12 +146,12 @@ test("Not recognized lists each file with its place and reason; only a video can
 test("a section with nothing is not drawn", async () => {
   // "A section with nothing is not drawn."
   const page = await mount(Library, "/?unmatched", answers(FILES, [], []));
-  assert.equal(section(page, "To pick"), undefined);
+  assert.equal(section(page, "Needs a match"), undefined);
   assert.equal(section(page, "Not found"), undefined);
   assert.ok(section(page, "Not recognized"));
   const none = await mount(Library, "/?unmatched", answers([], [PICK], []));
   assert.equal(section(none, "Not recognized"), undefined);
-  assert.ok(section(none, "To pick"));
+  assert.ok(section(none, "Needs a match"));
 });
 
 test("Place and Reason show only with more than one option, each counted", async () => {
@@ -208,7 +208,7 @@ test("Say what it is… searches by the file's name, and a pick adopts the file 
   ]);
 });
 
-test("a candidate picked under To pick fills in that Title from it", async () => {
+test("a candidate picked under Needs a match fills in that Title from it", async () => {
   const page = await mount(Library, "/?unmatched", answers());
   await page.click(page.find("Lantern BayLantern Bay (1958) Film", "button"));
   assert.deepEqual(sent("title_refresh"), [{ title_id: "title_pick", imdb_id: null, tmdb_id: 102, tvdb_id: null }]);
@@ -223,7 +223,7 @@ test("Search… under Not found searches by the name read, and a pick fills in t
 });
 
 test("Scan on the Unmatched tab scans every Media path", async () => {
-  // "Library  1 to pick · 1 not found · 7 not recognised   [Scan]"
+  // "Library  1 to match · 1 not found · 7 not recognised   [Scan]"
   const page = await mount(Library, "/?unmatched", answers());
   await page.click(page.find("Scan", "button"));
   assert.deepEqual(sent("library_scan"), [{}]);

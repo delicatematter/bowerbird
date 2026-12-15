@@ -24,7 +24,7 @@ test("a first scan's matches fold into one line, with the needs-a-pick lines amo
   const events: { name: string; id: string; change: string }[] = [];
   for (let n = 0; n < 485; n++) {
     events.push({ name: "title_changed", id: `title_${n}`, change: "matched" });
-    if (n % 40 === 0) events.push({ name: "title_changed", id: `pick_${n}`, change: "needs a pick" });
+    if (n % 40 === 0) events.push({ name: "title_changed", id: `pick_${n}`, change: "needs a match" });
   }
   const runs = runsOf(events, (event) => event.name, 3);
   assert.equal(runs.length, 1);

@@ -1,4 +1,4 @@
-// A Job's step results as tables: what was seen, ruled out and picked, then the steps after.
+// A Job's step results as tables: what was seen, ruled out and chosen, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
 import { ChoosingTable } from "./choosing";
 import { TrackerNames, useNames } from "./tracker-names";
@@ -146,7 +146,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
       )}
       {chosenStep?.release_name && chosen && (
         <>
-          <h4>Picked</h4>
+          <h4>Chosen</h4>
           <div className="table-scroll">
             <table className="data stack">
               <thead>

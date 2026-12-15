@@ -1,4 +1,4 @@
-//! `compare_list` over made-up picks and records, one case per word and cause.
+//! `compare_list` over made-up choices and records, one case per word and cause.
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
 use bowerbird_compare::{CompareRecord, CompareSettings, ComparedPart, Connection, RecordKind};
@@ -145,7 +145,7 @@ impl World {
     }
 
     /// Bowerbird's `release_shadowed` `hours` ago.
-    async fn pick(&self, hours: f64, title: &Title, parts: &[Part], release: &str) -> JobId {
+    async fn choose(&self, hours: f64, title: &Title, parts: &[Part], release: &str) -> JobId {
         let job_id = JobId::generate();
         let indexer_id = IndexerId::new("tracker");
         let event = Event::ReleaseShadowed {
@@ -445,14 +445,14 @@ async fn each_word_is_counted_newest_first() {
     let world = World::new(true);
     let (same, part) = world.film("Paper Lanterns", 1).await;
     world
-        .pick(4.0, &same, &[part], "Paper.Lanterns.2024.1080p-GRP")
+        .choose(4.0, &same, &[part], "Paper.Lanterns.2024.1080p-GRP")
         .await;
     world
         .grab(4.0, film(1), "paper.lanterns.2024.1080p-grp")
         .await;
     let (different, part) = world.film("Copper Fields", 2).await;
     world
-        .pick(3.0, &different, &[part], "Copper.Fields.2024.2160p-GRP")
+        .choose(3.0, &different, &[part], "Copper.Fields.2024.2160p-GRP")
         .await;
     world
         .grab(3.0, film(2), "Copper.Fields.2024.1080p-OTHER")
@@ -460,7 +460,7 @@ async fn each_word_is_counted_newest_first() {
     world.grab(2.0, film(3), "Long.Tide.2024.720p-GRP").await;
     let (ours, part) = world.film("Quiet Harbor", 4).await;
     world
-        .pick(1.0, &ours, &[part], "Quiet.Harbor.2024.1080p-GRP")
+        .choose(1.0, &ours, &[part], "Quiet.Harbor.2024.1080p-GRP")
         .await;
     world
         .with(|c| {
@@ -507,11 +507,11 @@ async fn each_word_is_counted_newest_first() {
 }
 
 #[tokio::test]
-async fn first_says_bowerbird_by_38m_when_its_pick_came_38_minutes_before_the_grab() {
+async fn first_says_bowerbird_by_38m_when_its_choice_came_38_minutes_before_the_grab() {
     let world = World::new(true);
     let (title, part) = world.film("Paper Lanterns", 1).await;
     let job_id = world
-        .pick(2.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
+        .choose(2.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
         .await;
     world
         .grab(2.0 - 38.0 / 60.0, film(1), "Paper.Lanterns.2024.1080p-GRP")
@@ -539,11 +539,11 @@ async fn first_says_bowerbird_by_38m_when_its_pick_came_38_minutes_before_the_gr
 }
 
 #[tokio::test]
-async fn a_season_pick_against_ten_single_grabs_of_the_same_pack_is_one_row() {
+async fn a_season_choice_against_ten_single_grabs_of_the_same_pack_is_one_row() {
     let world = World::new(true);
     let (show, parts) = world.show("Quiet Harbor", 70, 10).await;
     world
-        .pick(5.0, &show, &parts, "Quiet.Harbor.S02.1080p-GRP")
+        .choose(5.0, &show, &parts, "Quiet.Harbor.S02.1080p-GRP")
         .await;
     for number in 1..=10 {
         world
@@ -690,7 +690,7 @@ async fn missed_says_why_and_each_cause_is_counted() {
     world
         .grab(4.0, film(15), "Glass.Orchard.2024.1080p-GRP")
         .await;
-    // Ruled out: a Shadow pick held at Fetch keeps its `choose_at`.
+    // Ruled out: a Shadow choice held at Fetch keeps its `choose_at`.
     let (_, part) = world.film("Amber Coast", 17).await;
     let held = world
         .judged(
@@ -952,7 +952,7 @@ async fn outcome_and_since_leave_rows_out() {
     let world = World::new(true);
     let (title, part) = world.film("Paper Lanterns", 1).await;
     world
-        .pick(1.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
+        .choose(1.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
         .await;
     world
         .grab(2.0, film(2), "Copper.Fields.2024.1080p-GRP")
@@ -983,7 +983,7 @@ async fn with_no_connection_stored_every_row_is_ours() {
     let world = World::new(false);
     let (title, part) = world.film("Paper Lanterns", 1).await;
     world
-        .pick(1.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
+        .choose(1.0, &title, &[part], "Paper.Lanterns.2024.1080p-GRP")
         .await;
     world
         .grab(1.0, film(1), "Paper.Lanterns.2024.1080p-GRP")
@@ -1223,14 +1223,14 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     assert_eq!(list["counts"]["missed_by"]["not_wanted"], 8, "{list}");
 }
 
-/// The latest pick on each side decides: a re-grab of our pick is Same, their later upgrade
-/// is Different, and our pick of their upgrade is Same again.
+/// The latest choice on each side decides: a re-grab of our choice is Same, their later upgrade
+/// is Different, and our choice of their upgrade is Same again.
 #[tokio::test]
-async fn a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_picks() {
+async fn a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_choices() {
     let world = World::new(true);
     let (regrab, part) = world.film("Paper Lanterns", 90).await;
     world
-        .pick(6.0, &regrab, &[part], "Paper.Lanterns.2024.1080p-GRP")
+        .choose(6.0, &regrab, &[part], "Paper.Lanterns.2024.1080p-GRP")
         .await;
     world
         .grab(6.0, film(90), "Paper.Lanterns.2024.1080p-GRP")
@@ -1240,7 +1240,7 @@ async fn a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_picks() {
         .await;
     let (upgraded, part) = world.film("Copper Fields", 91).await;
     world
-        .pick(4.0, &upgraded, &[part], "Copper.Fields.2024.1080p-GRP")
+        .choose(4.0, &upgraded, &[part], "Copper.Fields.2024.1080p-GRP")
         .await;
     world
         .grab(4.0, film(91), "Copper.Fields.2024.1080p-GRP")
@@ -1252,7 +1252,7 @@ async fn a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_picks() {
     world.grab(2.5, film(92), "Long.Tide.2024.1080p-GRP").await;
     world.grab(2.0, film(92), "Long.Tide.2024.2160p-GRP").await;
     world
-        .pick(1.0, &followed, &[part], "Long.Tide.2024.2160p-GRP")
+        .choose(1.0, &followed, &[part], "Long.Tide.2024.2160p-GRP")
         .await;
 
     let list = world.list(json!({})).await;
@@ -1269,14 +1269,14 @@ async fn a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_picks() {
 }
 
 /// Our season pack beside their single episodes of other names is a row per episode: each
-/// pair names different Releases. An episode only we picked is Ours; one only they grabbed
+/// pair names different Releases. An episode only we chose is Ours; one only they grabbed
 /// is Missed.
 #[tokio::test]
-async fn a_season_pick_beside_single_episodes_is_a_row_each() {
+async fn a_season_choice_beside_single_episodes_is_a_row_each() {
     let world = World::new(true);
     let (show, parts) = world.show("Quiet Harbor", 93, 4).await;
     world
-        .pick(5.0, &show, &parts[..3], "Quiet.Harbor.S02.1080p-GRP")
+        .choose(5.0, &show, &parts[..3], "Quiet.Harbor.S02.1080p-GRP")
         .await;
     for number in [1, 2, 4] {
         let hours = if number == 4 { 3.0 } else { 4.0 };

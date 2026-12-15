@@ -154,13 +154,13 @@ export type CompareCounts = {
 };
 
 export type CompareFirst = {
-  /** How long before the other side's first pick. */
+  /** How long before the other side's first choice. */
   by: Span;
   side: CompareSide;
 };
 
 /**
- * Why Bowerbird picked nothing where they grabbed: the first that holds, read now, but
+ * Why Bowerbird chose nothing where they grabbed: the first that holds, read now, but
  * for the file held at their grab.
  */
 export type CompareMissCause = {
@@ -201,11 +201,11 @@ export type CompareMissCounts = {
   ruled_out: number;
 };
 
-/** How the two sides' picks compare. */
+/** How the two sides' choices compare. */
 export type CompareOutcome = "same" | "different" | "missed" | "ours";
 
 export type CompareRow = {
-  /** Who picked first and by how long; only when both picked. */
+  /** Who chose first and by how long; only when both chose. */
   first: CompareFirst | null;
   /** The film's or first episode's ids; absent for a Title Bowerbird has no such ids for. */
   ids: ComparedPart | null;
@@ -213,7 +213,7 @@ export type CompareRow = {
   missed: CompareMissCause | null;
   /** Bowerbird's name for it; absent when it has no Title. */
   name: string | null;
-  /** Bowerbird's picks, oldest first. */
+  /** Bowerbird's choices, oldest first. */
   ours: OurLine[];
   outcome: CompareOutcome;
   /** The episodes it covers, `S02E01–E10`; absent for a film. */
@@ -286,7 +286,7 @@ export type DatedPart = {
    * air date or Absolute number before any match.
    */
   season: number | null;
-  /** Its Release picked in Shadow: its Want counts it `shadowed`. */
+  /** Its Release is a Shadow choice: its Want counts it `shadowed`. */
   shadowed: boolean;
   state: PartState;
   title_id: TitleId;
@@ -660,8 +660,8 @@ export type Job = {
    */
   searches: number;
   /**
-   * RFC 3339, UTC: when its Release was picked in Shadow and recorded, not fetched. A
-   * running Job at Fetch with this set waits.
+   * RFC 3339, UTC: when its Shadow choice was recorded, not fetched. A running Job at
+   * Fetch with this set waits.
    */
   shadowed_at: string | null;
   /** The Stage it is in, or ended in. */
@@ -738,8 +738,8 @@ export type JobSummary = {
    */
   searches: number;
   /**
-   * RFC 3339, UTC: when its Release was picked in Shadow and recorded, not fetched. A
-   * running Job at Fetch with this set waits.
+   * RFC 3339, UTC: when its Shadow choice was recorded, not fetched. A running Job at
+   * Fetch with this set waits.
    */
   shadowed_at: string | null;
   /** The Stage it is in, or ended in. */
@@ -1176,7 +1176,7 @@ export type LoggedEvent = {
   quality: Quality;
   release_id: ReleaseId;
   release_name: string;
-  /** The name of the same Job's earlier pick, which this better one replaces. */
+  /** The name of the same Job's earlier Shadow choice, which this better one replaces. */
   replaces: string | null;
   /** The Release's bytes, when the Tracker said. */
   size: number | null;
@@ -1591,7 +1591,7 @@ export type OperationError = {
   message: string;
 };
 
-/** One pick of Bowerbird's, from its `release_shadowed`. */
+/** One Shadow choice of Bowerbird's, from its `release_shadowed`. */
 export type OurLine = {
   /** RFC 3339. */
   at: string;
@@ -3161,7 +3161,7 @@ export type WantDetail = {
   id: WantId;
   /**
    * RFC 3339, UTC: when the worker's match of a pending Want is due. Absent once matched
-   * and while it waits for a pick.
+   * and while it needs a match.
    */
   match_at?: string | null;
   /** False until a metadata source matches the Title; the Parts come with the match. */
@@ -3217,7 +3217,7 @@ export type WantProgress = {
    */
   queued: number;
   searching: number;
-  /** Its Release picked in Shadow and never fetched. */
+  /** Its Release recorded as a Shadow choice and never fetched. */
   shadowed: number;
   unreleased: number;
   /**
@@ -5089,7 +5089,7 @@ export type WantMatchInput = {
    * The Title to match, from title_search. Without it the Title's own ids are looked
    * up, as the worker does; failing those its name and year are searched, and only the
    * one result with that name (case and punctuation aside) and year is taken. Several
-   * leave the Want needing a pick.
+   * leave the Want needing a match.
    */
   tmdb_id?: number | null;
   /** Instead of tmdb_id, as the source for shows may know a show only by it. */

@@ -73,7 +73,7 @@ export function useUnmatched(): UnmatchedCounts {
   return { files, picks: pickCount, notFound: notFoundCount, total: ready ? files + pickCount + notFoundCount : undefined };
 }
 
-/** The Library's Unmatched tab: its row of tabs and filters, then To pick, Not found and Not recognized. */
+/** The Library's Unmatched tab: its row of tabs and filters, then Needs a match, Not found and Not recognized. */
 export function UnmatchedTab({ tabs }: { tabs: ReactNode }) {
   return (
     <>
@@ -218,7 +218,7 @@ function Picks() {
   return (
     <div className="panel">
       <div className="panel-head">
-        <h2>To pick</h2>
+        <h2>Needs a match</h2>
         <span className="muted">{total}</span>
       </div>
       <ul className="disk-files picks">

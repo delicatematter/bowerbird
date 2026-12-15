@@ -105,6 +105,6 @@ No field holds a Secret or a link with a credential in it. Errors are redacted w
 
 ## DEBUG lines
 
-At `debug`, Bowerbird also writes why it did what it did: each Job step, Decide's pick and what ruled the rest out, the pacers and Schedules starting work, each call to a Tracker, each poll of the download client, each placement, and the races it lost and retried.
+At `debug`, Bowerbird also writes why it did what it did: each Job step, Decide's choice and what ruled the rest out, the pacers and Schedules starting work, each call to a Tracker, each poll of the download client, each placement, and the races it lost and retried.
 To follow one Want, find its lines by `want_id`, read the `job_id` they name, then filter by that `job_id` too.
 No line holds a Secret, a cookie or a link's query: a Tracker's line names the call, the status and the time it took, never the request.

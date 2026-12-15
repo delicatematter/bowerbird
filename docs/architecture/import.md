@@ -70,5 +70,5 @@
 ### Import before the first scan
 **Chose:** setup's steps are Media paths, Import, First scan.
 **Over:** scanning first.
-**Because:** the import adopts what Radarr and Sonarr know with their ids; the scan then finds those files known and adopts the rest by name. The other way round, each such Title is matched by name first, at the metadata source's pace, some waiting for a pick.
+**Because:** the import adopts what Radarr and Sonarr know with their ids; the scan then finds those files known and adopts the rest by name. The other way round, each such Title is matched by name first, at the metadata source's pace, some needing a match.
 **Revisit if:** the scan learns to read Radarr's and Sonarr's own files (`.nfo`) as well as the import does.

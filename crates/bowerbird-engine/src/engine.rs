@@ -1308,7 +1308,7 @@ impl Engine {
     }
 
     /// Only what [`bowerbird_metadata::find`] takes; the rest is left for `want_match` with
-    /// the candidates recorded. Several fitting results mark the Title as needing a pick,
+    /// the candidates recorded. Several fitting results mark the Title as needing a match,
     /// and it is not tried again.
     async fn match_want(&self, want: Want, now: i64) -> Result<(), StoreError> {
         let source = self.inner.plugins.metadata_source.as_ref();
@@ -2341,7 +2341,7 @@ impl Engine {
                         Some(transition)
                     }
                 } else if job.shadowed_at.is_some() {
-                    Some(shadow_pick_dropped())
+                    Some(shadow_choice_dropped())
                 } else {
                     self.fetch(job, &title, &held, release, now).await
                 }
@@ -3044,7 +3044,7 @@ impl Engine {
         }
     }
 
-    /// The pick recorded as `release_shadowed`; the Job stays at Fetch, waiting.
+    /// The Shadow choice, recorded as `release_shadowed`; the Job stays at Fetch, waiting.
     async fn shadow(
         &self,
         job: &Job,
@@ -3069,8 +3069,8 @@ impl Engine {
         ))
     }
 
-    /// A waiting Shadow pick: it ends `canceled` once every Part it holds has a file that
-    /// appeared since the pick, and gives way to an alternative the Profile counts as better
+    /// A waiting Shadow choice: it ends `canceled` once every Part it holds has a file that
+    /// appeared since the choice, and gives way to an alternative the Profile counts as better
     /// than it. `None` while neither holds.
     async fn shadow_waits(
         &self,
@@ -3119,8 +3119,8 @@ impl Engine {
             .map(|known| known.id.clone())
             .collect();
         let better =
-            (self.better_pick(running, title, parts, release).await).inspect_err(|error| {
-                tracing::warn!(job_id = %job.id, %error, "judging a Shadow pick's alternatives");
+            (self.better_choice(running, title, parts, release).await).inspect_err(|error| {
+                tracing::warn!(job_id = %job.id, %error, "judging a Shadow choice's alternatives");
             });
         // Dropped on an error too, so the same warning does not repeat every round.
         let Ok(Some((best, judged_step, reason))) = better else {
@@ -3152,42 +3152,42 @@ impl Engine {
         }))
     }
 
-    /// The best of the Job's `alternatives` that holds every Part the pick holds and that
-    /// [`CompiledProfile::upgrade`] counts as better than the pick, with its `rule chain` step
+    /// The best of the Job's `alternatives` that holds every Part the choice holds and that
+    /// [`CompiledProfile::upgrade`] counts as better than the choice, with its `rule chain` step
     /// and why it is better.
-    async fn better_pick(
+    async fn better_choice(
         &self,
         running: &JobRow,
         title: &Title,
         parts: &[Part],
-        pick: &Release,
+        choice: &Release,
     ) -> Result<Option<(Release, NewStepResult, String)>, String> {
-        let mut releases = vec![pick.clone()];
+        let mut releases = vec![choice.clone()];
         releases.extend(
             (running.alternatives.iter())
-                .filter(|known| known.id != pick.id)
+                .filter(|known| known.id != choice.id)
                 .cloned(),
         );
         let (judged, profile, order) = self
             .judge_kept(title, parts, &running.job.part_ids, None, releases)
             .await?;
         let languages = self.languages(title);
-        let (picked, others): (Vec<Judged>, Vec<Judged>) = judged
+        let (chosen, others): (Vec<Judged>, Vec<Judged>) = judged
             .into_iter()
-            .partition(|judged| judged.release.id == pick.id);
-        let Some(picked) = picked.into_iter().next() else {
+            .partition(|judged| judged.release.id == choice.id);
+        let Some(chosen) = chosen.into_iter().next() else {
             return Ok(None);
         };
         Ok(decide::best_first(others, &order)
             .into_iter()
             .find_map(|candidate| {
                 let fit = candidate.fit?;
-                let covers = (picked.held.iter()).all(|part| candidate.held.contains(part));
+                let covers = (chosen.held.iter()).all(|part| candidate.held.contains(part));
                 let upgrade = profile.upgrade(
                     (
-                        &picked.quality,
-                        picked.measured,
-                        languages.spoken(picked.language),
+                        &chosen.quality,
+                        chosen.measured,
+                        languages.spoken(chosen.language),
                     ),
                     (&fit, languages.spoken(candidate.language)),
                 );
@@ -6835,7 +6835,7 @@ fn refusing(
 }
 
 /// `release` recorded as `release_shadowed` after `steps`; the Job stays at Fetch, waiting.
-/// `judged` is the pick's `rule chain` detail, for its Level and size.
+/// `judged` is the Shadow choice's `rule chain` detail, for its Level and size.
 fn shadowed(
     job: &Job,
     title: &Title,
@@ -6884,9 +6884,9 @@ fn shadowed(
     }
 }
 
-/// Started in Active after a Shadow run: nothing turns a Shadow pick into a download, so
+/// Started in Active after a Shadow run: nothing turns a Shadow choice into a download, so
 /// its Parts are decided afresh.
-fn shadow_pick_dropped() -> Transition {
+fn shadow_choice_dropped() -> Transition {
     Transition {
         alternatives: Alternatives::Set(Vec::new()),
         ..ended(
@@ -6897,6 +6897,7 @@ fn shadow_pick_dropped() -> Transition {
                 Stage::Fetch,
                 SHADOW_STEP,
                 StepOutcome::Ok,
+                // Stored step words, read back by the kept-state tests: they keep "pick".
                 "Shadow pick dropped",
             )],
         )

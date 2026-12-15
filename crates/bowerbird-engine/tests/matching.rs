@@ -143,7 +143,7 @@ fn catalog() -> Catalog {
     ])
 }
 
-/// Each folder, a file in it, and the TMDB id it must match (`None`: waits for a pick).
+/// Each folder, a file in it, and the TMDB id it must match (`None`: needs a match).
 const LIBRARY: &[(&str, &[&str], Option<u64>)] = &[
     (
         "Copper Street",

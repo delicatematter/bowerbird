@@ -626,7 +626,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "release_shadowed":
       return (
         <>
-          Picked <code>{event.release_name}</code> for <TitleName title={event.title} />
+          Shadow chose <code>{event.release_name}</code> for <TitleName title={event.title} />
           {partsOf(event.parts)}
           {event.level_name && <> · {event.level_name}</>}
         </>

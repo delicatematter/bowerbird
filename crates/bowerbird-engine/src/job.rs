@@ -113,8 +113,8 @@ pub struct Job {
     /// better than what is held appeared. A running Job in Search or Decide with this set
     /// is choosing.
     pub choose_at: Option<String>,
-    /// RFC 3339, UTC: when its Release was picked in Shadow and recorded, not fetched. A
-    /// running Job at Fetch with this set waits.
+    /// RFC 3339, UTC: when its Shadow choice was recorded, not fetched. A running Job at
+    /// Fetch with this set waits.
     pub shadowed_at: Option<String>,
     /// A person picked its Release (Pick release): nothing replaces it, and a refusal or a
     /// Download stuck past its limit ends the Job with its Parts `needs_help`.
@@ -186,7 +186,7 @@ pub(crate) struct JobRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadowed_at: Option<String>,
     /// Its Parts' live files at Decide: a file not among them appeared since. An older
-    /// build wrote none at Decide, and none for a Shadow pick over no file.
+    /// build wrote none at Decide, and none for a Shadow choice over no file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadowed_over: Option<Vec<MediaFileId>>,
     /// A person asked to cancel its Download; the worker does it at its next round.
@@ -550,7 +550,7 @@ pub(crate) struct Transition {
     pub starts: Option<Starts>,
     /// Raised with the rest: a `file_incomplete` for the refused Release.
     pub warning: Option<NewWarning>,
-    /// Its Release is picked in Shadow: sets `shadowed_at`. A Job leaving Fetch forgets it.
+    /// Its Release is a Shadow choice: sets `shadowed_at`. A Job leaving Fetch forgets it.
     pub shadowed: bool,
 }
 
@@ -592,7 +592,7 @@ pub(crate) const REFUSE_STEP: &str = "refuse";
 /// The Step that replaces a stuck Download with another Release.
 pub(crate) const REPLACE_STEP: &str = "replace";
 
-/// The Step that records a Shadow pick, or drops one in Active.
+/// The Step that records a Shadow choice, or drops one in Active.
 pub(crate) const SHADOW_STEP: &str = "shadow";
 
 /// The Step that records a Part gone `needs_help`.
@@ -2437,10 +2437,10 @@ mod tests {
         );
     }
 
-    /// A Shadow pick's `shadowed_at` and `shadowed_over` read back; a record written before
+    /// A Shadow choice's `shadowed_at` and `shadowed_over` read back; a record written before
     /// Shadow has neither (#1292). One decided over no file says so (#1315).
     #[tokio::test]
-    async fn a_shadow_pick_reads_back_and_an_older_record_has_none() {
+    async fn a_shadow_choice_reads_back_and_an_older_record_has_none() {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let (older, shadowed, decided) = store

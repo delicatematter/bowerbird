@@ -164,7 +164,7 @@ test("the Library link counts what waits on the Unmatched tab", async () => {
   const link = page.find(/^Library/, "A");
   const count = all(link, (element) => element.className === "nav-count")[0];
   assert.equal(count?.textContent, "6");
-  assert.equal(count?.getAttribute("aria-label"), "2 to pick, 1 not found, 3 not recognized");
+  assert.equal(count?.getAttribute("aria-label"), "2 to match, 1 not found, 3 not recognized");
 });
 
 test("the Library link shows no count with nothing unmatched", async () => {

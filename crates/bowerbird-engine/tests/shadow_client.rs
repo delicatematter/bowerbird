@@ -160,8 +160,8 @@ impl Harness {
             .unwrap()
     }
 
-    /// Each recorded Shadow pick's Release name, oldest first.
-    async fn picks(&self) -> Vec<String> {
+    /// Each recorded Shadow choice's Release name, oldest first.
+    async fn choices(&self) -> Vec<String> {
         self.logged("release_shadowed", "release_name").await
     }
 
@@ -185,7 +185,7 @@ impl Harness {
 /// another Release is known, as in Active. The stuck one is removed and refused; its
 /// replacement is recorded and never added. Back in Active the replacement is added once.
 #[tokio::test(start_paused = true)]
-async fn a_stuck_download_from_active_is_replaced_in_shadow_by_a_recorded_pick() {
+async fn a_stuck_download_from_active_is_replaced_in_shadow_by_a_recorded_choice() {
     let unmanaged = common::fixed(SeedingRule::UNMANAGED);
     let mut h = Harness::downloading(unmanaged).await;
     h.downloading_at(0);
@@ -208,13 +208,13 @@ async fn a_stuck_download_from_active_is_replaced_in_shadow_by_a_recorded_pick()
         "replaced under the same rule"
     );
     assert_eq!(h.world.client.removed(), [fake(1)], "the stuck one goes");
-    assert_eq!(h.picks().await, [SECOND], "the replacement is recorded");
+    assert_eq!(h.choices().await, [SECOND], "the replacement is recorded");
     assert_eq!(h.added(), [FIRST], "nothing added in Shadow");
     assert_eq!(h.fetched(), [FIRST], "nothing fetched in Shadow");
     assert_eq!(h.state().await, "shadowed");
     h.after(DAY).await;
     h.rounds(10).await;
-    assert_eq!(h.picks().await, [SECOND], "recorded once");
+    assert_eq!(h.choices().await, [SECOND], "recorded once");
     assert_eq!(h.added(), [FIRST]);
 
     h.restart(Mode::Active);
@@ -238,24 +238,24 @@ async fn a_download_from_active_that_vanishes_in_shadow_has_its_next_try_recorde
     h.world.client.forget(&fake(1));
     h.rounds(4).await;
     assert_eq!(h.logged("release_refused", "release_name").await, [FIRST]);
-    assert_eq!(h.picks().await, [SECOND]);
+    assert_eq!(h.choices().await, [SECOND]);
     assert_eq!(h.added(), [FIRST]);
     assert_eq!(h.fetched(), [FIRST]);
     assert_eq!(h.state().await, "shadowed");
 }
 
-/// Canceling a Want in Shadow: a Shadow pick has no download, so the client is not asked;
+/// Canceling a Want in Shadow: a Shadow choice has no download, so the client is not asked;
 /// a download added while Active is removed at once, unfinished, as in Active.
 #[tokio::test(start_paused = true)]
 async fn a_cancel_in_shadow_removes_only_a_download_added_while_active() {
     let unmanaged = || common::fixed(SeedingRule::UNMANAGED);
-    let mut picked = Harness::wanted(Mode::Shadow, &[FIRST, SECOND], unmanaged()).await;
-    assert_eq!(picked.picks().await, [FIRST]);
+    let mut chosen = Harness::wanted(Mode::Shadow, &[FIRST, SECOND], unmanaged()).await;
+    assert_eq!(chosen.choices().await, [FIRST]);
     let mut downloading = Harness::downloading(unmanaged()).await;
     downloading.restart(Mode::Shadow);
 
     let cases = [
-        (&mut picked, vec![], vec![]),
+        (&mut chosen, vec![], vec![]),
         (&mut downloading, vec![FIRST], vec![fake(1)]),
     ];
     for (h, added, removed) in cases {
@@ -292,15 +292,15 @@ async fn a_download_from_active_seeds_out_in_shadow_and_its_file_stays() {
     assert_eq!(h.added(), [FIRST]);
 }
 
-/// A Release a person takes by hand in Shadow is recorded, as any pick.
+/// A Release a person picks in Shadow is recorded as a Shadow choice.
 #[tokio::test(start_paused = true)]
-async fn a_release_taken_by_hand_in_shadow_is_recorded() {
+async fn a_release_picked_in_shadow_is_recorded_as_a_shadow_choice() {
     let mut h = Harness::wanted(Mode::Shadow, &[], common::fixed(SeedingRule::UNMANAGED)).await;
     h.feed.find(releases(&[FIRST, SECOND]));
     let input = json!({ "want_id": h.want_id, "release_name": SECOND });
     h.call("want_search", input).await;
     h.rounds(3).await;
-    assert_eq!(h.picks().await, [SECOND]);
+    assert_eq!(h.choices().await, [SECOND]);
     assert_eq!(h.added(), Vec::<String>::new());
     assert_eq!(h.fetched(), Vec::<String>::new());
 }
@@ -309,13 +309,13 @@ async fn a_release_taken_by_hand_in_shadow_is_recorded() {
 #[tokio::test(start_paused = true)]
 async fn the_missing_search_in_shadow_records_what_it_finds() {
     let mut h = Harness::wanted(Mode::Shadow, &[], common::fixed(SeedingRule::UNMANAGED)).await;
-    assert_eq!(h.picks().await, Vec::<String>::new());
+    assert_eq!(h.choices().await, Vec::<String>::new());
     h.feed.find(releases(&[FIRST, SECOND]));
     h.after(DAY).await;
     let since = h.start + h.at;
     h.engine.search_missing(since, true).await.unwrap();
     h.rounds(3).await;
-    assert_eq!(h.picks().await, [FIRST]);
+    assert_eq!(h.choices().await, [FIRST]);
     assert_eq!(h.added(), Vec::<String>::new());
     assert_eq!(h.fetched(), Vec::<String>::new());
 }

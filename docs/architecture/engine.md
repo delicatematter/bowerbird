@@ -187,7 +187,7 @@
 **Revisit if:** a Tracker's answers to the first search hold the episode only as a pack that loses to a single.
 
 ### A full season wins, but never for one missing episode
-**Chose:** a season pack is taken only when the episodes it fills or betters number more than one. It takes every missing episode and, of those with a file, only what it upgrades. It counts and takes them whichever Job holds them while that Job has not chosen (Search or Decide), whoever found the pack. That Job loses them in the same write (`job::apply`), with a `step aside` step, and ends `canceled` when it has none left. An episode whose Job has chosen a Release (Fetch on, a Shadow pick too) stays with it and is not counted. With one left the pack is ruled out and that episode's own Release is waited for, unless a person takes it by hand. A Job whose Parts moved, or whose claim meets a Job that chose meanwhile, judges again rather than write (`job::claim_moved`).
+**Chose:** a season pack is taken only when the episodes it fills or betters number more than one. It takes every missing episode and, of those with a file, only what it upgrades. It counts and takes them whichever Job holds them while that Job has not chosen (Search or Decide), whoever found the pack. That Job loses them in the same write (`job::apply`), with a `step aside` step, and ends `canceled` when it has none left. An episode whose Job has chosen a Release (Fetch on, a Shadow choice too) stays with it and is not counted. With one left the pack is ruled out and that episode's own Release is waited for, unless a person takes it by hand. A Job whose Parts moved, or whose claim meets a Job that chose meanwhile, judges again rather than write (`job::claim_moved`).
 **Over:** leaving the episode to a Job that has not chosen, which had every upgrade Job pick the pack and each write refused forever (#1446), and a waiting single beat the pack it collected (#1458); one Job per season for every ask.
 **Because:** the project's ruling (#325): a full season wins, but a season's download for one episode is not worth it. One Job per Part holds, so a pack is downloaded once. A Job that has not chosen has fetched nothing, so taking its episode costs nothing; a chosen one may be nearly done, and leaving it costs only the overlap. A file the pack does not better would be a near-identical download.
 **Revisit if:** packs often arrive while singles download; or a pack that betters the season's files with one episode missing should be taken.
@@ -210,16 +210,16 @@
 **Because:** `searching` gates the readers that ask whether a Part still waits on a search (Warnings' `still_wanted`, a pack's `searched_elsewhere`); moving it earlier changes them for a window of one tick. The cost: a Job waiting in Fetch on a read-only Media path reads `queued`, not `read_only`.
 **Revisit if:** the read-only case is seen, or the Part needs the word stored.
 
-### A Shadow pick is a running Job held at Fetch ([#1234](https://github.com/delicatematter/bowerbird/issues/1234))
-**Chose:** in Shadow the Fetch arm records `release_shadowed` once, sets `shadowed_at` and waits. A start in Active sends such a Job back to Search. Leaving Fetch for Search forgets `choose_at`, so it searches rather than choose from what it collected and has since forgotten; a Refusal goes the same way. The Event's Level is read from the Job's `rule chain` step for the pick.
-**Over:** a terminal `shadowed` Job state; re-judging the pick at Fetch for its Level.
-**Because:** a running Job already holds its Parts against the comb, Decide and the Feed. Decide writes that step for every pick it makes. The cost: a stuck Download's replacement that a Feed offered later was never judged in a step, so its Event carries no Level.
-**Revisit if:** the Compare page needs the Level of every pick.
+### A Shadow choice is a running Job held at Fetch ([#1234](https://github.com/delicatematter/bowerbird/issues/1234))
+**Chose:** in Shadow the Fetch arm records `release_shadowed` once, sets `shadowed_at` and waits. A start in Active sends such a Job back to Search. Leaving Fetch for Search forgets `choose_at`, so it searches rather than choose from what it collected and has since forgotten; a Refusal goes the same way. The Event's Level is read from the Job's `rule chain` step for the choice.
+**Over:** a terminal `shadowed` Job state; re-judging the choice at Fetch for its Level.
+**Because:** a running Job already holds its Parts against the comb, Decide and the Feed. Decide writes that step for every choice it makes. The cost: a stuck Download's replacement that a Feed offered later was never judged in a step, so its Event carries no Level.
+**Revisit if:** the Compare page needs the Level of every Shadow choice.
 
-### A waiting Shadow pick takes a better Release and ends on a new file ([#1237](https://github.com/delicatematter/bowerbird/issues/1237))
-**Chose:** a better alternative becomes the pick at once; the Job ends only on a file that was not there when it decided.
-**Over:** waiting `choose_after_hours` for a better pick; ending on any live file.
-**Because:** a pick is not a download, so a wait would only delay the Compare line. An upgrade pick holds a file from the start, so only a new file can end it. Dropping judged alternatives keeps the 20 kept for a later Release. The cost: one stored list per decided Job, Active ones included, and a Part with a file stays held until the Job's other Parts get theirs. A file replaced at its own path counts as new only when its size changed (library.md).
+### A waiting Shadow choice takes a better Release and ends on a new file ([#1237](https://github.com/delicatematter/bowerbird/issues/1237))
+**Chose:** a better alternative becomes the choice at once; the Job ends only on a file that was not there when it decided.
+**Over:** waiting `choose_after_hours` for a better choice; ending on any live file.
+**Because:** a Shadow choice is not a download, so a wait would only delay the Compare line. An upgrade Shadow choice holds a file from the start, so only a new file can end it. Dropping judged alternatives keeps the 20 kept for a later Release. The cost: one stored list per decided Job, Active ones included, and a Part with a file stays held until the Job's other Parts get theirs. A file replaced at its own path counts as new only when its size changed (library.md).
 **Revisit if:** a waiting season pack should let go of each episode as its file appears.
 
 ### A refused Release sends the Job back to Search

@@ -132,7 +132,7 @@ pub(crate) struct Wanted<'a> {
 pub(crate) enum Holder {
     /// At Search or Decide: a season pack another Job chooses takes the Part from it.
     Unchosen,
-    /// Its Release is chosen, a Shadow pick too: the Part stays with it.
+    /// Its Release is chosen, a Shadow choice too: the Part stays with it.
     Chosen,
 }
 
@@ -1076,7 +1076,7 @@ mod tests {
         }
     }
 
-    /// An episode another Job chose a Release for, a Shadow pick too, is found: one missing
+    /// An episode another Job chose a Release for, a Shadow choice too, is found: one missing
     /// episode alone takes no pack (#1236). One whose Job has not chosen is the pack's to
     /// take (#1458).
     #[test]

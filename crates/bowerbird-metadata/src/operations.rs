@@ -397,7 +397,7 @@ pub struct WantMatchInput {
     /// The Title to match, from title_search. Without it the Title's own ids are looked
     /// up, as the worker does; failing those its name and year are searched, and only the
     /// one result with that name (case and punctuation aside) and year is taken. Several
-    /// leave the Want needing a pick.
+    /// leave the Want needing a match.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
     /// Instead of tmdb_id, as the source for shows may know a show only by it.
@@ -637,7 +637,7 @@ impl TitleRefresh {
     }
 
     /// The worker's rule, unless `tmdb_id` picks. Several fitting results mark the Title as
-    /// needing a pick before the error, as the worker would.
+    /// needing a match before the error, as the worker would.
     async fn match_adopted(
         &self,
         title_id: &TitleId,

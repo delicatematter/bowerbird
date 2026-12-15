@@ -63,7 +63,7 @@
   "settings: retention.events": "How long to keep Activity, or 0s to keep it forever.",
   "settings: retention.jobs": "How long to keep finished Jobs, or 0s to keep them forever.",
   "settings: serve.listen": "The address and port to serve pages, REST and MCP on.",
-  "settings: serve.mode": "Shadow picks Releases, fetches nothing.",
+  "settings: serve.mode": "Shadow chooses Releases, fetches nothing.",
   "settings: tmdb.api_key": "Your TMDB API key, from your TMDB account settings.",
   "settings: tmdb.rate_limit": "How often to ask TMDB.",
   "settings: tmdb.rate_limit.burst": "How many calls may go at once after a quiet spell.",

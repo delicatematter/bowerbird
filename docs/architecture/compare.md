@@ -37,15 +37,15 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Revisit if:** people cancel a Want often after the other side grabbed it.
 
 ### A held file is judged as it was at their grab
-**Chose:** a Part that held a file at their grab reads Not wanted when the Want looked for nothing better than it. The rule is `search_now`'s, from `bowerbird_engine::looks_for_better`: an open Want takes what its Profile wants better; a done one only a higher Level. The file is the one recorded by then that no scan had found gone and no upgrade had replaced. The Want's state and a pick are read now. This check comes before Refused, so a refused Release over a good-enough file reads Not wanted.
+**Chose:** a Part that held a file at their grab reads Not wanted when the Want looked for nothing better than it. The rule is `search_now`'s, from `bowerbird_engine::looks_for_better`: an open Want takes what its Profile wants better; a done one only a higher Level. The file is the one recorded by then that no scan had found gone and no upgrade had replaced. The Want's state and a Pick release are read now. This check comes before Refused, so a refused Release over a good-enough file reads Not wanted.
 **Over:** a cause of its own (`good_enough`); judging the file held now.
 **Because:** the most common Missed row is a film they grabbed while it was missing. The scan adopts their file after, so the file held now would read Not wanted, though Bowerbird was looking. The costs: a file recorded again at its own path keeps only its newest record, so before that it reads as no file, and the grab reads Not seen. A file that went missing before their grab and came back after loses its `gone_at`, so it reads as held at the grab.
 **Revisit if:** Radarr or Sonarr often upgrade a file in place under the same name.
 
-### A pick just before the window still counts
-**Chose:** `compare_list` reads both sides from a day before `since`. A row needs a pick inside the window.
+### A Shadow choice just before the window still counts
+**Chose:** `compare_list` reads both sides from a day before `since`. A row needs a Shadow choice or a grab inside the window.
 **Over:** reading only the window.
-**Because:** a Bowerbird pick at 23:50 and a grab at 00:10 would read Missed in a window that starts at midnight.
+**Because:** a Shadow choice at 23:50 and a grab at 00:10 would read Missed in a window that starts at midnight.
 **Revisit if:** the two sides often pick more than a day apart.
 
 ### A name differs only by season and episode

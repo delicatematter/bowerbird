@@ -668,7 +668,7 @@ pub struct DatedPart {
     pub choosing: bool,
     /// Its Release taken, its Download not started: its Want counts it `queued`.
     pub queued: bool,
-    /// Its Release picked in Shadow: its Want counts it `shadowed`.
+    /// Its Release is a Shadow choice: its Want counts it `shadowed`.
     pub shadowed: bool,
 }
 

@@ -290,11 +290,11 @@ async fn an_upgrade_of_a_film_in_pieces_replaces_every_piece() {
 }
 
 /// #1328: an upgrade deletes the old file, and its row keeps the path. A file put back
-/// there is new: a scan adopts it under a new id, and it ends a Shadow pick waiting for
+/// there is new: a scan adopts it under a new id, and it ends a Shadow choice waiting for
 /// the Part.
 #[tokio::test]
 async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
-    for pick_waits in [false, true] {
+    for choice_waits in [false, true] {
         let lib = lib(|_| Vec::new(), false);
         let (title, part) = lib.film("Dune", 2021).await;
         lib.write(&format!("films/{OLD_PATH}"), OLD);
@@ -307,8 +307,8 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
         assert!(!lib.path(format!("films/{OLD_PATH}")).exists());
 
         // Shadow, under a Profile that wants more than the 1080p file placed: the Feed's
-        // 2160p Release is the pick.
-        let shadow = if pick_waits {
+        // 2160p Release is the Shadow choice.
+        let shadow = if choice_waits {
             let feed = FakeFeed::new(true);
             feed.publish([release_from("fake", "Dune.2021.2160p.WEB-DL-GROUP")]);
             let plugins = Plugins {
@@ -325,8 +325,8 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
             engine.follow(now).await;
             engine.tick_at(now).await.unwrap();
             engine.tick_at(now + 60).await.unwrap();
-            let (picks, state) = newest_job(&lib).await;
-            assert_eq!((picks, state.as_str()), (1, "running"));
+            let (choices, state) = newest_job(&lib).await;
+            assert_eq!((choices, state.as_str()), (1, "running"));
             Some(engine)
         } else {
             None
@@ -338,7 +338,7 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
         assert_eq!(
             lib.live().await,
             [format!("films:{NEW_PATH}"), format!("films:{OLD_PATH}")],
-            "pick_waits {pick_waits}"
+            "choice_waits {choice_waits}"
         );
         let at_old: Vec<MediaFileId> = lib
             .store
@@ -627,11 +627,11 @@ fn held(number: u32, path: &str) -> (u32, String) {
     (number, path.to_string())
 }
 
-/// How many Shadow picks were recorded, and the newest Job's state.
+/// How many Shadow choices were recorded, and the newest Job's state.
 async fn newest_job(lib: &Lib) -> (i64, String) {
     lib.store
         .call(|c| {
-            let picks = c.query_row(
+            let choices = c.query_row(
                 "SELECT count(*) FROM event WHERE name = 'release_shadowed'",
                 [],
                 |r| r.get(0),
@@ -641,7 +641,7 @@ async fn newest_job(lib: &Lib) -> (i64, String) {
                 [],
                 |r| r.get(0),
             )?;
-            Ok((picks, state))
+            Ok((choices, state))
         })
         .await
         .unwrap()

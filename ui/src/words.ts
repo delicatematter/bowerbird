@@ -148,7 +148,7 @@ export function notFoundLabel(kind: Kind, n: number): string | undefined {
 
 /** A Want's one word; the server's `state` decides which, in this order. */
 export const WANT_STATE_LABEL: Record<WantState, string> = {
-  needs_pick: "Needs a pick",
+  needs_pick: "Needs a match",
   not_matched: "Not matched",
   needs_help: "Needs help",
   client_down: "Client down",
@@ -172,7 +172,7 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
 
 /** Each Want state's one line behind its question mark. */
 export const WANT_STATE_HELP: Record<WantState, string> = {
-  needs_pick: "Several matches for its name: pick one",
+  needs_pick: "Several matches for its name",
   not_matched: "Not found in the metadata source yet",
   needs_help: "File gone, or a Processor, Placer or Guard stopped it",
   client_down: "No answer from the download client",
@@ -182,10 +182,10 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   stalled: "A download stopped moving",
   not_started: "A download has had no data yet",
   downloading: "In the download client",
-  shadowed: "Bowerbird picked a release and downloaded nothing",
+  shadowed: "Bowerbird chose a release and downloaded nothing",
   queued: "Release taken, waiting for the download client",
   processing: "Unpacking, checking or moving into the Library",
-  choosing: "Collecting releases to pick the best",
+  choosing: "Collecting releases to choose the best",
   searching: "Asking the Trackers now",
   missing: "Out but not in the Library",
   unreleased: "All out so far here, more to come",
@@ -646,9 +646,9 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
 
 const notRecognized = (files: number) => `${files} not recognized`;
 
-/** `1 to pick · 1 not found · 7 not recognized`, zeros left out. */
+/** `1 to match · 1 not found · 7 not recognized`, zeros left out. */
 export function unmatchedWords({ files, picks, notFound }: UnmatchedCounts): string[] {
-  return [picks > 0 && `${picks} to pick`, notFound > 0 && `${notFound} not found`, files > 0 && notRecognized(files)].filter(
+  return [picks > 0 && `${picks} to match`, notFound > 0 && `${notFound} not found`, files > 0 && notRecognized(files)].filter(
     (words): words is string => !!words,
   );
 }
@@ -1248,13 +1248,13 @@ export const COMPARE_OUTCOME_WORDS: Record<CompareOutcome, string> = {
 };
 
 export const COMPARE_OUTCOME_HELP: Record<CompareOutcome, string> = {
-  same: "Both picked the same release",
-  different: "Both picked, and the latest picks differ",
-  missed: "They grabbed, and Bowerbird picked nothing",
-  ours: "Bowerbird picked, and they grabbed nothing",
+  same: "Both chose the same release",
+  different: "Both chose, and the latest choices differ",
+  missed: "They grabbed, and Bowerbird chose nothing",
+  ours: "Bowerbird chose, and they grabbed nothing",
 };
 
-/** Why Bowerbird picked nothing on a Missed row. */
+/** Why Bowerbird chose nothing on a Missed row. */
 export const COMPARE_MISS_WORDS: Record<CompareMissCause["cause"], string> = {
   not_wanted: "Not wanted",
   not_matched: WANT_STATE_LABEL.not_matched,
@@ -1288,4 +1288,4 @@ export const RECORD_KIND_WORDS: Record<RecordKind, string> = {
 };
 
 /** What a line of Bowerbird's records. */
-export const PICKED = "picked";
+export const CHOSE = "chose";

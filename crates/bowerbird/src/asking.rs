@@ -129,7 +129,7 @@ async fn a_person_asks_from_the_web_ui_for_a_film_in_another_place() {
 }
 
 /// Statements 1.1 and 1.2 from an agent: a show asked by its id is matched at once; a film
-/// whose name fits two waits for a pick, searches nothing meanwhile, and takes the one the
+/// whose name fits two is left needing a match, searches nothing meanwhile, and takes the one the
 /// agent picks.
 #[tokio::test]
 async fn an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear() {

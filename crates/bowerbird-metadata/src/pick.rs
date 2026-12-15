@@ -18,7 +18,7 @@ pub enum Pick<'a> {
     /// show with no year, exactly its name. Unless the files on disk narrow them, the first
     /// is taken (#1042).
     Tie(Vec<&'a TitleMetadata>),
-    /// These do, in the source's order, and nothing narrows them: the Want needs a pick.
+    /// These do, in the source's order, and nothing narrows them: the Want needs a match.
     Several {
         agree: Vec<&'a TitleMetadata>,
         reason: String,

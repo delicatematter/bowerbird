@@ -1,6 +1,6 @@
-//! Shadow's one stop point (invariant 7, #1236): a pick is recorded, nothing is fetched or
-//! added, and a restart in Active decides afresh. A waiting pick takes a better Release, and
-//! ends when a file appears on disk (#1237).
+//! Shadow's one stop point (invariant 7, #1236): a Shadow choice is recorded, nothing is
+//! fetched or added, and a restart in Active decides afresh. A waiting Shadow choice takes a
+//! better Release, and ends when a file appears on disk (#1237).
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -161,28 +161,28 @@ async fn wanted(h: &Harness, start: i64) -> (WantId, TitleId) {
     (want.id, want.title.id)
 }
 
-const PICK: &str = "Dune.2021.2160p.WEB-DL-GROUP";
+const CHOSEN: &str = "Dune.2021.2160p.WEB-DL-GROUP";
 
 #[tokio::test(start_paused = true)]
-async fn a_feed_pick_is_recorded_once_and_nothing_is_fetched_or_added() {
+async fn a_feed_choice_is_recorded_once_and_nothing_is_fetched_or_added() {
     for client in [false, true] {
         let h = Harness::shadow(client);
         let start = now();
         let (want_id, _) = wanted(&h, start).await;
-        h.publish(&[PICK, "Dune.2021.1080p.WEB-DL-OTHER"]);
+        h.publish(&[CHOSEN, "Dune.2021.1080p.WEB-DL-OTHER"]);
         h.run(start + 15 * MINUTE).await;
         assert!(h.shadowed().await.is_empty(), "still choosing");
 
         h.run(start + 15 * MINUTE + HOUR + MINUTE).await;
         let shadowed = h.shadowed().await;
-        let [pick] = shadowed.as_slice() else {
+        let [choice] = shadowed.as_slice() else {
             panic!("client {client}: {shadowed:?}");
         };
-        assert_eq!(pick["release_name"], PICK);
-        assert_eq!(pick["indexer_id"], "tracker");
-        assert_eq!(pick["level_name"], "level 1, any");
-        assert_eq!(pick["quality"]["resolution"], "2160p");
-        assert_eq!(pick["replaces"], Value::Null);
+        assert_eq!(choice["release_name"], CHOSEN);
+        assert_eq!(choice["indexer_id"], "tracker");
+        assert_eq!(choice["level_name"], "level 1, any");
+        assert_eq!(choice["quality"]["resolution"], "2160p");
+        assert_eq!(choice["replaces"], Value::Null);
         assert_eq!(h.fetched(), Vec::<String>::new(), "client {client}");
         assert_eq!(h.added(), Vec::<String>::new(), "client {client}");
         let got = h.call("want_get", json!({ "want_id": want_id })).await;
@@ -219,10 +219,10 @@ async fn a_feed_pick_is_recorded_once_and_nothing_is_fetched_or_added() {
     }
 }
 
-/// A held 1080p film whose Profile wants 2160p: the 2160p Release is the pick, and the
+/// A held 1080p film whose Profile wants 2160p: the 2160p Release is the Shadow choice, and the
 /// file stays.
 #[tokio::test(start_paused = true)]
-async fn an_upgrade_pick_is_recorded_and_the_held_file_stays() {
+async fn an_upgrade_choice_is_recorded_and_the_held_file_stays() {
     let h = Harness::shadow(false);
     let (want, part_id) = h
         .matched_film("Dune", 2021, "uhd", PartState::Available, None)
@@ -245,28 +245,28 @@ async fn an_upgrade_pick_is_recorded_and_the_held_file_stays() {
     h.run(start).await;
     let held = h.live().await;
 
-    h.publish(&[PICK]);
+    h.publish(&[CHOSEN]);
     h.run(start + 15 * MINUTE).await;
     h.run(start + 16 * MINUTE).await;
     let shadowed = h.shadowed().await;
-    let [pick] = shadowed.as_slice() else {
+    let [choice] = shadowed.as_slice() else {
         panic!("{shadowed:?}");
     };
-    assert_eq!(pick["release_name"], PICK);
-    assert_eq!(pick["level_name"], "level 1, 2160p");
+    assert_eq!(choice["release_name"], CHOSEN);
+    assert_eq!(choice["level_name"], "level 1, 2160p");
     assert_eq!(h.live().await, held, "the file stays");
     assert_eq!(h.fetched(), Vec::<String>::new());
     let got = h.call("want_get", json!({ "want_id": want.id })).await;
     assert_eq!(got["want"]["progress"]["available"], 1, "{got}");
 }
 
-/// A Shadow pick is found: no `still_wanted` asks about it, however long it waits.
+/// A Shadow choice is found: no `still_wanted` asks about it, however long it waits.
 #[tokio::test(start_paused = true)]
-async fn a_shadow_pick_is_not_asked_about_as_still_wanted() {
+async fn a_shadow_choice_is_not_asked_about_as_still_wanted() {
     let h = Harness::shadow(false);
     let start = now();
     wanted(&h, start).await;
-    h.publish(&[PICK]);
+    h.publish(&[CHOSEN]);
     h.run(start + 15 * MINUTE).await;
     h.run(start + 15 * MINUTE + HOUR + MINUTE).await;
     assert_eq!(h.shadowed().await.len(), 1);
@@ -285,14 +285,14 @@ async fn a_shadow_pick_is_not_asked_about_as_still_wanted() {
     assert_eq!(asked, 0);
 }
 
-/// After a restart in Active, a Shadow pick goes back to Search and is decided afresh:
+/// After a restart in Active, a Shadow choice goes back to Search and is decided afresh:
 /// the next rounds add a download.
 #[tokio::test(start_paused = true)]
 async fn a_restart_in_active_decides_afresh_and_adds() {
     let mut h = Harness::shadow(false);
     let start = now();
     let (want_id, _) = wanted(&h, start).await;
-    h.publish(&[PICK]);
+    h.publish(&[CHOSEN]);
     h.run(start + 15 * MINUTE).await;
     h.run(start + 15 * MINUTE + HOUR + MINUTE).await;
     assert_eq!(h.shadowed().await.len(), 1);
@@ -311,7 +311,7 @@ async fn a_restart_in_active_decides_afresh_and_adds() {
     for round in 1..=4 {
         h.run(after + round * HOUR).await;
     }
-    assert_eq!(h.added(), [PICK], "{}", h.only_job().await);
+    assert_eq!(h.added(), [CHOSEN], "{}", h.only_job().await);
     let got = h.call("want_get", json!({ "want_id": want_id })).await;
     assert_ne!(got["want"]["state"], "shadowed", "{got}");
 }
@@ -330,7 +330,7 @@ impl Harness {
         self.engine.scan_library().await.unwrap().unwrap();
     }
 
-    /// The Feed brings `names`; two rounds, so the Job it starts also picks.
+    /// The Feed brings `names`; two rounds, so the Job it starts also chooses.
     async fn feed(&self, names: &[&str], at: i64) {
         self.publish(names);
         self.run(at).await;
@@ -338,8 +338,8 @@ impl Harness {
     }
 }
 
-/// A missing film under `uhd`, picked from the Feed's [`HD`].
-async fn picked_hd(h: &Harness, start: i64) -> WantId {
+/// A missing film under `uhd`, chosen from the Feed's [`HD`].
+async fn chosen_hd(h: &Harness, start: i64) -> WantId {
     let (want, _) = h
         .matched_film("Dune", 2021, "uhd", PartState::Missing, None)
         .await;
@@ -347,31 +347,31 @@ async fn picked_hd(h: &Harness, start: i64) -> WantId {
     h.feed(&[HD], start + 15 * MINUTE).await;
     let shadowed = h.shadowed().await;
     assert_eq!(shadowed.len(), 1, "{shadowed:?}");
-    assert_eq!(shadowed[0]["release_name"], HD, "the first pick");
+    assert_eq!(shadowed[0]["release_name"], HD, "the first choice");
     want.id
 }
 
 const FILM_HD: &str = "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";
 
 #[tokio::test(start_paused = true)]
-async fn a_better_release_is_a_new_pick_and_a_worse_one_is_not() {
+async fn a_better_release_is_a_new_choice_and_a_worse_one_is_not() {
     let h = Harness::shadow(false);
     let start = now();
-    picked_hd(&h, start).await;
+    chosen_hd(&h, start).await;
     let first = h.shadowed().await[0]["job_id"].clone();
 
-    h.feed(&[PICK], start + 30 * MINUTE).await;
+    h.feed(&[CHOSEN], start + 30 * MINUTE).await;
     let shadowed = h.shadowed().await;
     let [_, better] = shadowed.as_slice() else {
         panic!("{shadowed:?}");
     };
-    assert_eq!(better["release_name"], PICK);
+    assert_eq!(better["release_name"], CHOSEN);
     assert_eq!(better["replaces"], HD);
     assert_eq!(better["job_id"], first, "the same Job");
     assert_eq!(better["level_name"], "level 1, 2160p");
     assert_eq!(better["quality"]["resolution"], "2160p");
     let job = h.only_job().await;
-    assert_eq!(job["job"]["release_name"], PICK, "{job}");
+    assert_eq!(job["job"]["release_name"], CHOSEN, "{job}");
     assert_eq!(job["job"]["stage"], "fetch");
 
     h.feed(&["Dune.2021.1080p.WEB-DL-OTHER"], start + 45 * MINUTE)
@@ -380,16 +380,16 @@ async fn a_better_release_is_a_new_pick_and_a_worse_one_is_not() {
         h.run(start + HOUR + round * MINUTE).await;
     }
     assert_eq!(h.shadowed().await.len(), 2, "a worse one is not recorded");
-    assert_eq!(h.only_job().await["job"]["release_name"], PICK);
+    assert_eq!(h.only_job().await["job"]["release_name"], CHOSEN);
     assert_eq!(h.fetched(), Vec::<String>::new());
     assert_eq!(h.added(), Vec::<String>::new());
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_file_on_disk_ends_the_wait_and_a_later_upgrade_is_a_pick() {
+async fn a_file_on_disk_ends_the_wait_and_a_later_upgrade_is_a_choice() {
     let h = Harness::shadow(false);
     let start = now();
-    let want_id = picked_hd(&h, start).await;
+    let want_id = chosen_hd(&h, start).await;
     let first = h.shadowed().await[0]["job_id"].clone();
 
     h.placed_by_arr(&[FILM_HD.into()], 2).await;
@@ -408,27 +408,27 @@ async fn a_file_on_disk_ends_the_wait_and_a_later_upgrade_is_a_pick() {
     assert_eq!(got["want"]["progress"]["shadowed"], 0);
     assert_eq!(got["want"]["progress"]["available"], 1);
 
-    h.feed(&[PICK], start + 30 * MINUTE).await;
+    h.feed(&[CHOSEN], start + 30 * MINUTE).await;
     let shadowed = h.shadowed().await;
     let [_, upgrade] = shadowed.as_slice() else {
         panic!("{shadowed:?}");
     };
-    assert_eq!(upgrade["release_name"], PICK);
+    assert_eq!(upgrade["release_name"], CHOSEN);
     assert_ne!(upgrade["job_id"], first, "a Job of its own");
     assert_eq!(upgrade["replaces"], Value::Null);
     assert_eq!(h.fetched(), Vec::<String>::new());
 }
 
-/// The file was there at the pick: only one that appears since ends the wait.
+/// The file was there at the choice: only one that appears since ends the wait.
 #[tokio::test(start_paused = true)]
-async fn an_upgrade_pick_waits_beside_the_file_it_would_replace() {
+async fn an_upgrade_choice_waits_beside_the_file_it_would_replace() {
     let h = Harness::shadow(false);
     h.matched_film("Dune", 2021, "uhd", PartState::Missing, None)
         .await;
     h.placed_by_arr(&[FILM_HD.into()], 2).await;
     let start = now();
     h.run(start).await;
-    h.feed(&[PICK], start + 15 * MINUTE).await;
+    h.feed(&[CHOSEN], start + 15 * MINUTE).await;
     assert_eq!(h.shadowed().await.len(), 1);
     for round in 0..5 {
         h.run(start + HOUR + round * MINUTE).await;
@@ -454,7 +454,7 @@ async fn a_file_replaced_at_the_same_path_ends_the_wait() {
     h.placed_by_arr(&[FILM_HD.into()], 2).await;
     let start = now();
     h.run(start).await;
-    h.feed(&[PICK], start + 15 * MINUTE).await;
+    h.feed(&[CHOSEN], start + 15 * MINUTE).await;
     assert_eq!(h.shadowed().await.len(), 1);
 
     h.placed_by_arr(&[FILM_HD.into()], 3).await;
@@ -465,7 +465,7 @@ async fn a_file_replaced_at_the_same_path_ends_the_wait() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_season_pick_waits_for_the_episodes_still_without_a_file() {
+async fn a_season_choice_waits_for_the_episodes_still_without_a_file() {
     let h = Harness::shadow(false);
     let episodes: Vec<(u32, u32)> = (1..=10).map(|number| (1, number)).collect();
     let want = h
@@ -479,10 +479,10 @@ async fn a_season_pick_waits_for_the_episodes_still_without_a_file() {
     )
     .await;
     let shadowed = h.shadowed().await;
-    let [pick] = shadowed.as_slice() else {
+    let [choice] = shadowed.as_slice() else {
         panic!("{shadowed:?}");
     };
-    assert_eq!(pick["parts"].as_array().unwrap().len(), 10);
+    assert_eq!(choice["parts"].as_array().unwrap().len(), 10);
 
     let file = |number: u32| {
         format!("Quiet Harbour (2025)/Season 01/Quiet Harbour - S01E{number:02} [WEBDL-1080p].mkv")
@@ -504,7 +504,7 @@ async fn a_season_pick_waits_for_the_episodes_still_without_a_file() {
     assert_eq!(h.fetched(), Vec::<String>::new());
 }
 
-/// #1315: a file adopted between Decide and the first Shadow round was not there at the pick,
+/// #1315: a file adopted between Decide and the first Shadow round was not there at the choice,
 /// so it ends the wait. A new Profile decides outside the worker's round.
 #[tokio::test(start_paused = true)]
 async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
