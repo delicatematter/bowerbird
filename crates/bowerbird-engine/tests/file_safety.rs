@@ -529,6 +529,104 @@ async fn a_new_file_is_recorded_only_for_what_holds_nothing() {
     assert_eq!(lib.state(&part).await, PartState::Available);
 }
 
+/// #1569: a double episode recorded only for E02, because E01 held its own file then, is
+/// recorded for E01 too by the scan that finds E01's own file gone.
+#[tokio::test]
+async fn a_double_episode_takes_the_episode_whose_own_file_went() {
+    let lib = lib(|_| Vec::new(), false);
+    let parts = double_beside_own(&lib).await;
+    assert_eq!(
+        lib.holding().await,
+        [held(1, OWN_E01), held(2, DOUBLE_E01_E02)]
+    );
+    lib.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(
+        lib.holding().await,
+        [held(1, OWN_E01), held(2, DOUBLE_E01_E02)],
+        "a rescan leaves E01 with its own file"
+    );
+
+    std::fs::remove_file(lib.path(format!("films/{OWN_E01}"))).unwrap();
+    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
+    let films = &scanned.media_paths[&MediaPathId::new("films")];
+    assert_eq!((films.adopted, films.gone), (1, 1), "{scanned:#?}");
+    assert_eq!(
+        lib.holding().await,
+        [held(1, DOUBLE_E01_E02), held(2, DOUBLE_E01_E02)]
+    );
+    assert_eq!(lib.state(&parts[0]).await, PartState::Available);
+    assert!(lib.open_warnings(WarningKind::FileGone).await.is_empty());
+}
+
+/// #1569's neighbor: E01's own file put back after the double took E01 is listed, as a new
+/// second copy is (#1480), so E01 holds one file.
+#[tokio::test]
+async fn an_episodes_own_file_put_back_after_its_double_took_it_is_listed() {
+    let lib = lib(|_| Vec::new(), false);
+    double_beside_own(&lib).await;
+    std::fs::remove_file(lib.path(format!("films/{OWN_E01}"))).unwrap();
+    lib.engine.scan_library().await.unwrap().unwrap();
+
+    lib.write(&format!("films/{OWN_E01}"), OLD);
+    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
+    let films = &scanned.media_paths[&MediaPathId::new("films")];
+    assert_eq!(
+        lib.holding().await,
+        [held(1, DOUBLE_E01_E02), held(2, DOUBLE_E01_E02)]
+    );
+    let listed: Vec<(&str, &str)> = (films.first_unmatched.iter())
+        .map(|u| (u.path.as_str(), u.reason.as_str()))
+        .collect();
+    assert_eq!(listed, [(OWN_E01, "extra_video")], "{scanned:#?}");
+}
+
+const OWN_E01: &str = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01 720p WEB-DL.mkv";
+const DOUBLE_E01_E02: &str = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01E02.mkv";
+
+/// A show with E01 holding its own file, then a double E01E02 file scanned beside it: the
+/// episodes' Parts.
+async fn double_beside_own(lib: &Lib) -> Vec<PartId> {
+    let want = lib
+        .matched_show("Quiet Harbor", 2019, "up", &[(1, 1), (1, 2)], None)
+        .await;
+    lib.write(&format!("films/{OWN_E01}"), OLD);
+    lib.engine.scan_library().await.unwrap().unwrap();
+    lib.write(
+        &format!("films/{DOUBLE_E01_E02}"),
+        b"both episodes, larger than the first",
+    );
+    lib.engine.scan_library().await.unwrap().unwrap();
+    let title = want.title.id;
+    lib.store
+        .call(move |c| Ok(want::parts(c, &title)?.into_iter().map(|p| p.id).collect()))
+        .await
+        .unwrap()
+}
+
+impl Lib {
+    /// Each episode's live files: its number and path.
+    async fn holding(&self) -> Vec<(u32, String)> {
+        self.store
+            .call(|c| {
+                let mut statement = c.prepare(
+                    "SELECT json_extract(part.body, '$.number'), media_file.path
+                     FROM media_file JOIN part ON part.id = media_file.part_id
+                     WHERE json_extract(media_file.body, '$.replaced_by') IS NULL
+                         AND json_extract(media_file.body, '$.gone_at') IS NULL
+                     ORDER BY 1, 2",
+                )?;
+                let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap()
+    }
+}
+
+fn held(number: u32, path: &str) -> (u32, String) {
+    (number, path.to_string())
+}
+
 /// How many Shadow picks were recorded, and the newest Job's state.
 async fn newest_job(lib: &Lib) -> (i64, String) {
     lib.store

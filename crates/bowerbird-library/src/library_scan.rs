@@ -5082,6 +5082,38 @@ mod tests {
         assert!(again.adopted.is_empty(), "{:?}", again.adopted);
     }
 
+    /// #1569's neighbor: a gone file comes back only to a Part that holds no other, but the
+    /// pieces of a film are one file and come back together.
+    #[tokio::test]
+    async fn a_film_in_pieces_that_went_comes_back_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("films");
+        let pieces = [
+            "Heat (1995)/Heat (1995) cd1.avi",
+            "Heat (1995)/Heat (1995) cd2.avi",
+        ];
+        touch(&media_path, pieces[0], 700);
+        touch(&media_path, pieces[1], 690);
+        let store = bowerbird_wants::testing::store(&dir);
+        let bus = EventBus::default();
+        scan(&store, &bus, &media_path).await;
+        let aside = dir.path().join("aside");
+        std::fs::rename(media_path.join("Heat (1995)"), &aside).unwrap();
+        touch(&media_path, "Arrival (2016)/Arrival (2016).mkv", 10);
+        scan(&store, &bus, &media_path).await;
+
+        std::fs::rename(&aside, media_path.join("Heat (1995)")).unwrap();
+        let (back, unmatched) = scan(&store, &bus, &media_path).await;
+
+        let paths: Vec<&str> = back.adopted.iter().map(|a| a.path.as_str()).collect();
+        assert_eq!(paths, pieces, "{unmatched:?}");
+        let live = store
+            .call(|c| media_file::live_paths(c, &MediaPathId::new("films")))
+            .await
+            .unwrap();
+        assert_eq!(live.len(), 3, "{live:?}");
+    }
+
     /// #269: two films numbered `Part 1`, `Part 2` with no lengths read are not one; a
     /// Title the old rule joined them under is split at the next scan and keeps its Profile.
     #[tokio::test]

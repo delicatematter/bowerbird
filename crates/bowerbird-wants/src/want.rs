@@ -4144,8 +4144,39 @@ pub fn show_part(
     title_id: &TitleId,
     numbering: &FileNumbering,
 ) -> Result<PartId, StoreError> {
+    if let Some(id) = find_show_part(connection, title_id, numbering)? {
+        return Ok(id);
+    }
+    let (season, number, air) = match numbering {
+        FileNumbering::Numbered(at) => (Some(at.season), Some(at.number), None),
+        FileNumbering::Aired(date) => (None, None, Some(date.clone())),
+        FileNumbering::Absolute(absolute) => (None, Some(*absolute), None),
+    };
+    let part = PartRecord::new(Part {
+        id: PartId::generate(),
+        title_id: title_id.clone(),
+        state: PartState::Missing,
+        season,
+        number,
+        name: None,
+        release_dates: ReleaseDates {
+            air,
+            ..ReleaseDates::default()
+        },
+        absolute: None,
+    });
+    write_part(connection, &part)?;
+    Ok(part.part.id)
+}
+
+/// [`show_part`] without creating one.
+pub fn find_show_part(
+    connection: &Connection,
+    title_id: &TitleId,
+    numbering: &FileNumbering,
+) -> Result<Option<PartId>, StoreError> {
     let title = &title_id;
-    let existing: Option<PartId> = match numbering {
+    Ok(match numbering {
         FileNumbering::Numbered(at) => connection
             .query_row(
                 "SELECT id FROM part WHERE title_id = ?1 AND json_extract(body, '$.season') = ?2
@@ -4185,30 +4216,7 @@ pub fn show_part(
                 })
                 .map(|p| p.id.clone())
         }
-    };
-    if let Some(id) = existing {
-        return Ok(id);
-    }
-    let (season, number, air) = match numbering {
-        FileNumbering::Numbered(at) => (Some(at.season), Some(at.number), None),
-        FileNumbering::Aired(date) => (None, None, Some(date.clone())),
-        FileNumbering::Absolute(absolute) => (None, Some(*absolute), None),
-    };
-    let part = PartRecord::new(Part {
-        id: PartId::generate(),
-        title_id: title_id.clone(),
-        state: PartState::Missing,
-        season,
-        number,
-        name: None,
-        release_dates: ReleaseDates {
-            air,
-            ..ReleaseDates::default()
-        },
-        absolute: None,
-    });
-    write_part(connection, &part)?;
-    Ok(part.part.id)
+    })
 }
 
 /// Any state but `downloading` forgets the Download progress: a Job settles its held Parts

@@ -122,7 +122,10 @@ pub fn adopt(
 ) -> Result<Adoption, StoreError> {
     let mut adoption = Adoption::default();
     for file in films {
-        if adoption.revive(connection, media_path_id, &file.path)? {
+        if adoption.revive(connection, media_path_id, &file.path, gone)? {
+            for piece in file.pieces.iter().flatten() {
+                adoption.revive(connection, media_path_id, &piece.path, gone)?;
+            }
             continue;
         }
         if gone_from_removed(connection, media_path_id, &file.path)? {
@@ -201,7 +204,8 @@ pub fn adopt(
                 adoption.leave(episode.path, Unmatchable::Removed);
                 continue;
             }
-            if adoption.revive(connection, media_path_id, &episode.path)? {
+            if adoption.revive(connection, media_path_id, &episode.path, gone)? {
+                adoption.fill_freed(connection, media_path_id, &episode, gone)?;
                 continue;
             }
             if gone_from_removed(connection, media_path_id, &episode.path)? {
@@ -210,6 +214,7 @@ pub fn adopt(
             }
             if is_known(connection, media_path_id, &episode.path)? {
                 adoption.known += 1;
+                adoption.fill_freed(connection, media_path_id, &episode, gone)?;
                 continue;
             }
             if !auto_adopt {
@@ -344,10 +349,7 @@ fn holds(
     path: &LibraryPath,
     gone: &[LibraryPath],
 ) -> Result<bool, StoreError> {
-    let held = live(connection, part_id)?
-        .into_iter()
-        .any(|file| file.media_path_id != *media_path_id || !gone.contains(&file.path));
-    Ok(held
+    Ok(holds_other(connection, media_path_id, part_id, None, gone)?
         && !ever_at(
             connection,
             media_path_id,
@@ -356,19 +358,103 @@ fn holds(
         )?)
 }
 
+/// Whether the Part holds a live file this scan did not find missing. With `piece`, another
+/// piece of the same film does not count: a film's pieces come back one by one.
+fn holds_other(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    part_id: &PartId,
+    piece: Option<u32>,
+    gone: &[LibraryPath],
+) -> Result<bool, StoreError> {
+    Ok(live(connection, part_id)?.into_iter().any(|held| {
+        (held.media_path_id != *media_path_id || !gone.contains(&held.path))
+            && (held.piece.is_none() || piece.is_none())
+    }))
+}
+
+/// Whether the Part's own file went: a row of it is marked gone, or this scan found one
+/// missing.
+fn lost_own(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    part_id: &PartId,
+    gone: &[LibraryPath],
+) -> Result<bool, StoreError> {
+    let marked: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM media_file
+             WHERE part_id = ?1 AND json_extract(body, '$.gone_at') IS NOT NULL)",
+        [part_id],
+        |row| row.get(0),
+    )?;
+    Ok(marked
+        || live(connection, part_id)?
+            .iter()
+            .any(|file| file.media_path_id == *media_path_id && gone.contains(&file.path)))
+}
+
 impl Adoption {
     fn leave(&mut self, path: LibraryPath, reason: Unmatchable) {
         self.unmatched.push(Unmatched { path, reason });
     }
 
+    /// Records a known multi-episode file for each of its episodes whose own file went and
+    /// that holds nothing now (#1569). Not where a person said which episodes it is, nor for
+    /// an episode that never lost a file: Radarr or Sonarr may have said the file is not
+    /// that episode's (`relink`). Unlike [`holds`], with no put-back exception: an upgrade
+    /// that retired an episode's row here moved it off this file.
+    fn fill_freed(
+        &mut self,
+        connection: &Connection,
+        media_path_id: &MediaPathId,
+        episode: &FoundEpisode,
+        gone: &[LibraryPath],
+    ) -> Result<(), StoreError> {
+        if episode.parts.len() < 2 || by_hand(connection, media_path_id, &episode.path)? {
+            return Ok(());
+        }
+        let [title_id] = &titles_at(connection, media_path_id, &episode.path)?[..] else {
+            return Ok(());
+        };
+        let Some(model) = live_rows_at(connection, media_path_id, &episode.path)?
+            .into_iter()
+            .next()
+        else {
+            return Ok(());
+        };
+        for numbering in &episode.parts {
+            let Some(part_id) = want::find_show_part(connection, title_id, numbering)? else {
+                continue;
+            };
+            if holds_other(connection, media_path_id, &part_id, None, gone)?
+                || !lost_own(connection, media_path_id, &part_id, gone)?
+            {
+                continue;
+            }
+            want::set_part_state(connection, &part_id, PartState::Available)?;
+            let media_file_id = copy_to(connection, &model, &part_id)?;
+            self.adopted.push(Adopted {
+                path: episode.path.clone(),
+                media_file_id,
+                title_id: title_id.clone(),
+                title_name: want::title(connection, title_id)?.name,
+                part_id,
+                title_created: false,
+            });
+        }
+        Ok(())
+    }
+
     /// A file marked gone that is back: its rows are live again and each Part it holds
-    /// that is not `available` meanwhile is. `false` when no row at `path` is gone, or its
-    /// Title was removed: a removed Title's files never come back.
+    /// that is not `available` meanwhile is. A row whose Part holds another file now stays
+    /// gone and the file is listed `extra_video`, as a second copy is (#1480). `false` when no
+    /// row at `path` is gone, or its Title was removed: a removed Title's files never come back.
     fn revive(
         &mut self,
         connection: &Connection,
         media_path_id: &MediaPathId,
         path: &LibraryPath,
+        gone: &[LibraryPath],
     ) -> Result<bool, StoreError> {
         let mut statement = connection.prepare(
             "SELECT media_file.id, media_file.body, part.title_id,
@@ -388,9 +474,15 @@ impl Adoption {
                 row.get::<_, String>(3)?,
             ))
         })?;
-        let revived = rows.collect::<Result<Vec<_>, _>>()?;
-        for (id, body, title_id, title_name) in &revived {
-            let file = make_live(connection, decode("media_file", id, body)?)?;
+        let found = rows.collect::<Result<Vec<_>, _>>()?;
+        let mut revived = false;
+        for (id, body, title_id, title_name) in &found {
+            let file: MediaFile = decode("media_file", id, body)?;
+            if holds_other(connection, media_path_id, &file.part_id, file.piece, gone)? {
+                continue;
+            }
+            let file = make_live(connection, file)?;
+            revived = true;
             self.adopted.push(Adopted {
                 path: path.clone(),
                 media_file_id: file.id,
@@ -400,7 +492,10 @@ impl Adoption {
                 title_created: false,
             });
         }
-        Ok(!revived.is_empty())
+        if !found.is_empty() && !revived {
+            self.leave(path.clone(), Unmatchable::ExtraVideo);
+        }
+        Ok(!found.is_empty())
     }
 }
 
@@ -790,14 +885,7 @@ pub fn relink(
     path: &LibraryPath,
     part_ids: &[PartId],
 ) -> Result<Vec<PartId>, StoreError> {
-    let rows = read(
-        connection,
-        "SELECT id, body FROM media_file
-         WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
-             AND json_extract(body, '$.gone_at') IS NULL
-         ORDER BY id",
-        (media_path_id.as_str(), path.as_str()),
-    )?;
+    let rows = live_rows_at(connection, media_path_id, path)?;
     let Some(model) = rows.first().cloned() else {
         return Ok(Vec::new());
     };
@@ -812,27 +900,18 @@ pub fn relink(
         if held.contains(part_id) {
             continue;
         }
-        // A gone or replaced row of this file on the Part would break the path's uniqueness.
-        connection.execute(
-            "DELETE FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3",
-            (media_path_id.as_str(), path.as_str(), part_id),
-        )?;
         match spare.pop() {
             Some(mut row) => {
+                clear_retired(connection, media_path_id, path, part_id)?;
                 row.part_id = part_id.clone();
                 connection.execute(
                     "UPDATE media_file SET part_id = ?2, body = ?3 WHERE id = ?1",
                     (&row.id, part_id, encode(&row)?),
                 )?;
             }
-            None => write(
-                connection,
-                &MediaFile {
-                    id: MediaFileId::generate(),
-                    part_id: part_id.clone(),
-                    ..model.clone()
-                },
-            )?,
+            None => {
+                copy_to(connection, &model, part_id)?;
+            }
         }
     }
     for row in spare {
@@ -841,6 +920,56 @@ pub fn relink(
     left.sort();
     left.dedup();
     Ok(left)
+}
+
+/// The live rows of the file at `path`, oldest id first.
+fn live_rows_at(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<Vec<MediaFile>, StoreError> {
+    read(
+        connection,
+        "SELECT id, body FROM media_file
+         WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
+         ORDER BY id",
+        (media_path_id.as_str(), path.as_str()),
+    )
+}
+
+/// A copy of the live row `model` for `part_id`: the same file, held by one more Part.
+fn copy_to(
+    connection: &Connection,
+    model: &MediaFile,
+    part_id: &PartId,
+) -> Result<MediaFileId, StoreError> {
+    clear_retired(connection, &model.media_path_id, &model.path, part_id)?;
+    let id = MediaFileId::generate();
+    write(
+        connection,
+        &MediaFile {
+            id: id.clone(),
+            part_id: part_id.clone(),
+            ..model.clone()
+        },
+    )?;
+    Ok(id)
+}
+
+/// Deletes the Part's gone or replaced rows at `path`: they would break the path's
+/// uniqueness for the Part's new live row.
+fn clear_retired(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    part_id: &PartId,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "DELETE FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3",
+        (media_path_id.as_str(), path.as_str(), part_id),
+    )?;
+    Ok(())
 }
 
 /// Every path the Media path has a row for, gone ones too. A path only replaced rows hold

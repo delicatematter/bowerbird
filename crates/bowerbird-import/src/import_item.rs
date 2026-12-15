@@ -1127,6 +1127,61 @@ mod tests {
         .await;
     }
 
+    /// #1569's neighbor: a double episode Sonarr names for E01 only is not given back to E02
+    /// by the next scan.
+    #[tokio::test]
+    async fn a_rescan_keeps_sonarrs_word_on_a_double_episode() {
+        with_store(|connection| {
+            run(connection, &[(copper_street(), Vec::new())]);
+            let title = by_tvdb(connection, COPPER_STREET);
+            let double = "Copper Street US/Season 01/Copper.Street.S01E01E02.mkv";
+            let scan = |connection: &Connection| {
+                let show = media_file::FoundShow {
+                    folder: LibraryPath::new("Copper Street US"),
+                    numbering: Numbering::Seasons,
+                    name: "Copper Street".into(),
+                    year: Some(2009),
+                    folder_ids: None,
+                    episodes: vec![media_file::FoundEpisode {
+                        path: LibraryPath::new(double),
+                        bytes: 1000,
+                        parts: [1, 2]
+                            .map(|number| FileNumbering::Numbered(PartNumber { season: 1, number }))
+                            .to_vec(),
+                        quality: Default::default(),
+                        revision: Default::default(),
+                    }],
+                };
+                let media_path_id = MediaPathId::new("media");
+                media_file::adopt(
+                    connection,
+                    &media_path_id,
+                    Vec::new(),
+                    vec![show],
+                    true,
+                    &[],
+                )
+                .unwrap();
+            };
+            scan(connection);
+            assert_eq!(
+                held(connection, &title.id),
+                [(double.into(), 1), (double.into(), 2)]
+            );
+
+            run(
+                connection,
+                &[(copper_street(), vec![found(double, &[(1, 1)])])],
+            );
+            scan(connection);
+            assert_eq!(held(connection, &title.id), [(double.into(), 1)]);
+            let second = part_at(connection, &title.id, 2);
+            assert_eq!(want::part(connection, &second)?.state, PartState::Skipped);
+            Ok(())
+        })
+        .await;
+    }
+
     fn changes(connection: &Connection) -> Vec<String> {
         let sql = "SELECT json_extract(payload, '$.change') FROM event \
                    WHERE name = 'title_changed' ORDER BY seq";
