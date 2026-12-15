@@ -34,7 +34,8 @@ pub struct ImportCounts {
     pub files_adopted: u32,
     /// Already in the Library.
     pub files_known: u32,
-    /// Held by a Title of other ids, as a scan matched them: moved to this one.
+    /// On another Title, or other episodes, than the source names, as a scan guessed them:
+    /// moved there.
     pub files_moved: u32,
     /// Under no Media path: counted, never moved.
     pub files_outside: u32,
@@ -296,17 +297,28 @@ pub fn import_item(
     } else {
         return Ok(Brought::skipped(SkipReason::NothingWanted));
     };
-    let moved = adopt(connection, item, files, &title_id, &mut brought.counts)?;
+    let (moved, renumbered) = adopt(connection, item, files, &title_id, &mut brought.counts)?;
     brought.counts.tags_added = add_tags(connection, &title_id, &item.tags)?;
     if let Some(media_path_id) = &item.media_path_id {
         want::pick_media_path_unless_picked(connection, &title_id, media_path_id)?;
     }
-    for (from, files) in moved {
-        let change = format!(
-            "{files} {} moved here from {}",
-            if files == 1 { "file" } else { "files" },
-            described(&from)
-        );
+    let plural = |n: u32| if n == 1 { "file" } else { "files" };
+    let mut changes: Vec<String> = moved
+        .iter()
+        .map(|(from, n)| format!("{n} {} moved here from {}", plural(*n), described(from)))
+        .collect();
+    if renumbered > 0 {
+        changes.push(format!(
+            "{renumbered} {} moved to the {} Sonarr names",
+            plural(renumbered),
+            if renumbered == 1 {
+                "episode"
+            } else {
+                "episodes"
+            }
+        ));
+    }
+    for change in changes {
         brought.logged.push(event_log::append(
             connection,
             &Event::TitleChanged {
@@ -315,6 +327,11 @@ pub fn import_item(
                 change,
             },
         )?);
+    }
+    let counts = &brought.counts;
+    if counts.files_adopted + counts.files_moved > 0 {
+        // A Part these made `available` may finish the Want.
+        brought.logged.extend(want::fulfill(connection, &title_id)?);
     }
     let title = want::title(connection, &title_id)?;
     let held = want::of_title(connection, &title_id)?;
@@ -414,16 +431,18 @@ fn holds_any(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreE
     Ok(parts.iter().any(|part| part.state == PartState::Available))
 }
 
-/// Adopts the files the Library has no row for, and moves to the Title those another Title
-/// holds. Returns each Title files left, with how many.
+/// Adopts the files the Library has no row for, and moves to the Parts the source names
+/// those a scan put on other Parts or another Title. A file a person placed by hand stays.
+/// Returns each Title files left, with how many, and how many moved within this one.
 fn adopt(
     connection: &Connection,
     item: &SourceItem,
     files: &[FoundFile],
     title_id: &TitleId,
     counts: &mut ImportCounts,
-) -> Result<Vec<(Title, u32)>, StoreError> {
+) -> Result<(Vec<(Title, u32)>, u32), StoreError> {
     let mut moved: Vec<(Title, u32)> = Vec::new();
+    let mut renumbered = 0;
     for file in files {
         let part_ids = if item.kind.is_show() {
             let mut part_ids = Vec::new();
@@ -437,16 +456,26 @@ fn adopt(
         };
         let holders = media_file::titles_at(connection, &file.media_path_id, &file.path)?;
         let others: Vec<TitleId> = holders.into_iter().filter(|id| id != title_id).collect();
-        if !others.is_empty() {
+        let mut held = media_file::live_at(connection, &file.media_path_id, &file.path)?;
+        held.sort();
+        let mut named = part_ids.clone();
+        named.sort();
+        let elsewhere = !held.is_empty() && held != named;
+        // A person's word outranks the source's.
+        if elsewhere && !media_file::by_hand(connection, &file.media_path_id, &file.path)? {
             let left = media_file::relink(connection, &file.media_path_id, &file.path, &part_ids)?;
             for part_id in left {
                 let part = want::part(connection, &part_id)?;
-                // As when its file goes from disk: nothing asks for it again on its own.
+                // As when its file goes from disk; the Want's widen below asks again for one
+                // in its Scope. #1496: an emptied seasonless Part stays on the Title.
                 if part.state == PartState::Available
                     && media_file::live(connection, &part_id)?.is_empty()
                 {
                     want::set_part_state(connection, &part_id, PartState::Skipped)?;
                 }
+            }
+            if others.is_empty() {
+                renumbered += 1;
             }
             for other in others {
                 match moved.iter_mut().find(|(title, _)| title.id == other) {
@@ -471,7 +500,7 @@ fn adopt(
             counts.files_known += 1;
         }
     }
-    Ok(moved)
+    Ok((moved, renumbered))
 }
 
 /// The labels that make a Tag and the Title has no row for: one a person removed stays
@@ -499,6 +528,7 @@ fn add_tags(
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::id::PartId;
     use bowerbird_core::{ExternalIds, Kind, Numbering};
 
     use super::*;
@@ -1008,6 +1038,234 @@ mod tests {
                 ..ImportCounts::default()
             };
             assert_eq!(again, unchanged, "a second run changes nothing");
+            Ok(())
+        })
+        .await;
+    }
+
+    /// The scan read a file's name as S01E01 on the right show; Sonarr says it is S01E02 (its
+    /// scene numbering). What Sonarr says the file is wins.
+    #[tokio::test]
+    async fn sonarrs_episode_wins_over_the_scans_on_the_same_show() {
+        with_store(|connection| {
+            let items = [(copper_street(), Vec::new())];
+            run(connection, &items);
+            let title = by_tvdb(connection, COPPER_STREET);
+            // The scan adopts the file onto the imported Title, read by its name as S01E01.
+            let media_path_id = MediaPathId::new("media");
+            let show = media_file::FoundShow {
+                folder: LibraryPath::new("Copper Street US"),
+                numbering: Numbering::Seasons,
+                name: "Copper Street".into(),
+                year: Some(2009),
+                folder_ids: None,
+                episodes: vec![media_file::FoundEpisode {
+                    path: LibraryPath::new(EPISODES[0]),
+                    bytes: 1000,
+                    parts: vec![FileNumbering::Numbered(PartNumber {
+                        season: 1,
+                        number: 1,
+                    })],
+                    quality: Default::default(),
+                    revision: Default::default(),
+                }],
+            };
+            media_file::adopt(connection, &media_path_id, Vec::new(), vec![show], true).unwrap();
+            assert_eq!(files_of(connection, &title.id), [EPISODES[0]]);
+
+            // Sonarr says the file is S01E02.
+            let items = [(copper_street(), vec![found(EPISODES[0], &[(1, 2)])])];
+            let second = run(connection, &items);
+            let files = media_file::live_of_title(connection, &title.id)?;
+            let parts: Vec<(Option<u32>, Option<u32>)> = files
+                .iter()
+                .map(|file| {
+                    let part = want::part(connection, &file.part_id).unwrap();
+                    (part.season, part.number)
+                })
+                .collect();
+            assert_eq!(parts, [(Some(1), Some(2))], "{second:?}");
+            assert_eq!(
+                changes(connection),
+                ["1 file moved to the episode Sonarr names"]
+            );
+            let first = part_at(connection, &title.id, 1);
+            assert_eq!(want::part(connection, &first)?.state, PartState::Skipped);
+
+            let again = run(connection, &items);
+            let unchanged = ImportCounts {
+                files_known: 1,
+                ..ImportCounts::default()
+            };
+            assert_eq!(again, unchanged, "a second run changes nothing");
+            assert_eq!(changes(connection).len(), 1);
+            Ok(())
+        })
+        .await;
+    }
+
+    fn changes(connection: &Connection) -> Vec<String> {
+        let sql = "SELECT json_extract(payload, '$.change') FROM event \
+                   WHERE name = 'title_changed' ORDER BY seq";
+        let mut statement = connection.prepare(sql).unwrap();
+        let rows = statement.query_map([], |row| row.get(0)).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    }
+
+    fn part_at(connection: &Connection, title_id: &TitleId, number: u32) -> PartId {
+        let at = FileNumbering::Numbered(PartNumber { season: 1, number });
+        want::show_part(connection, title_id, &at).unwrap()
+    }
+
+    /// Each file with the season-1 episode its live rows hold.
+    fn held(connection: &Connection, title_id: &TitleId) -> Vec<(String, u32)> {
+        let files = media_file::live_of_title(connection, title_id).unwrap();
+        let mut held: Vec<(String, u32)> = files
+            .iter()
+            .map(|file| {
+                let part = want::part(connection, &file.part_id).unwrap();
+                (file.path.to_string(), part.number.unwrap())
+            })
+            .collect();
+        held.sort();
+        held
+    }
+
+    /// The scan read the names one way, Sonarr's numbering swaps them: each file goes to the
+    /// episode Sonarr names, and neither a second import nor a scan after it moves them back.
+    #[tokio::test]
+    async fn two_files_the_scan_read_swapped_take_sonarrs_episodes() {
+        with_store(|connection| {
+            run(connection, &[(copper_street(), Vec::new())]);
+            let title = by_tvdb(connection, COPPER_STREET);
+            ended(connection, &title.id)?;
+            scan(
+                connection,
+                "Copper Street",
+                &[(EPISODES[0], 1), (EPISODES[1], 2)],
+            );
+
+            let sonarr = vec![found(EPISODES[0], &[(1, 2)]), found(EPISODES[1], &[(1, 1)])];
+            let items = [(copper_street(), sonarr)];
+            let first = run(connection, &items);
+            assert_eq!(first.files_moved, 2, "{first:?}");
+            let swapped = [(EPISODES[0].to_owned(), 2), (EPISODES[1].to_owned(), 1)];
+            assert_eq!(held(connection, &title.id), swapped);
+            assert_eq!(
+                changes(connection),
+                ["2 files moved to the episodes Sonarr names"]
+            );
+
+            let again = run(connection, &items);
+            assert_eq!(again.files_known, 2, "{again:?}");
+            scan(
+                connection,
+                "Copper Street",
+                &[(EPISODES[0], 1), (EPISODES[1], 2)],
+            );
+            assert_eq!(
+                held(connection, &title.id),
+                swapped,
+                "a later scan keeps them"
+            );
+            assert_eq!(changes(connection).len(), 1);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// Sonarr monitors only S01E02, and its file the scan read as S01E01: once the file is
+    /// on S01E02, the Want is done.
+    #[tokio::test]
+    async fn a_want_the_move_completes_is_done() {
+        with_store(|connection| {
+            let mut item = copper_street();
+            let show = item.show.as_mut().unwrap();
+            show.seasons[0].episodes[0].monitored = false;
+            show.seasons[0].episodes[0].has_file = false;
+            run(connection, &[(item.clone(), Vec::new())]);
+            let title = by_tvdb(connection, COPPER_STREET);
+            ended(connection, &title.id)?;
+            scan(connection, "Copper Street", &[(EPISODES[0], 1)]);
+            assert_eq!(state(connection, &title.id), WantState::Missing);
+
+            run(connection, &[(item, vec![found(EPISODES[0], &[(1, 2)])])]);
+            assert_eq!(state(connection, &title.id), WantState::Available);
+            let fulfilled: u32 = connection.query_row(
+                "SELECT count(*) FROM event WHERE name = 'want_fulfilled'",
+                [],
+                |row| row.get(0),
+            )?;
+            assert_eq!(fulfilled, 1);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// The episode the scan wrongly held, which Sonarr has no file of, reads missing.
+    #[tokio::test]
+    async fn the_episode_a_scan_wrongly_held_reads_missing() {
+        with_store(|connection| {
+            let mut item = copper_street();
+            item.show.as_mut().unwrap().seasons[0].episodes[0].has_file = false;
+            run(connection, &[(item.clone(), Vec::new())]);
+            let title = by_tvdb(connection, COPPER_STREET);
+            ended(connection, &title.id)?;
+            scan(connection, "Copper Street", &[(EPISODES[0], 1)]);
+
+            run(connection, &[(item, vec![found(EPISODES[0], &[(1, 2)])])]);
+            let state_of = |number| {
+                let part = part_at(connection, &title.id, number);
+                want::part(connection, &part).unwrap().state
+            };
+            assert_eq!(state_of(1), PartState::Missing);
+            assert_eq!(state_of(2), PartState::Available);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A person said which episode one file is and which show another is: the import
+    /// leaves both where they put them.
+    #[tokio::test]
+    async fn an_import_leaves_a_file_a_person_placed_by_hand() {
+        with_store(|connection| {
+            run(connection, &[(copper_street(), Vec::new())]);
+            let title = by_tvdb(connection, COPPER_STREET);
+            let wrong_ids = ExternalIds {
+                tvdb_id: Some(99),
+                ..ExternalIds::default()
+            };
+            let other = want::title_for(connection, Kind::Show, "Copper Lane", None, &wrong_ids)?
+                .unwrap()
+                .0;
+            let by_hand = |title_id: &TitleId, path: &str| {
+                let new = media_file::NewMediaFile {
+                    part_id: part_at(connection, title_id, 1),
+                    media_path_id: MediaPathId::new("media"),
+                    path: LibraryPath::new(path),
+                    bytes: 1000,
+                    quality: Default::default(),
+                    revision: Default::default(),
+                    unchecked: None,
+                    judged_bytes: None,
+                    header: Default::default(),
+                };
+                media_file::record_by_hand(connection, &new).unwrap();
+            };
+            by_hand(&title.id, EPISODES[0]);
+            by_hand(&other, EPISODES[1]);
+
+            let sonarr = vec![found(EPISODES[0], &[(1, 2)]), found(EPISODES[1], &[(1, 2)])];
+            let counts = run(connection, &[(copper_street(), sonarr)]);
+            assert_eq!(
+                (counts.files_known, counts.files_moved),
+                (2, 0),
+                "{counts:?}"
+            );
+            assert_eq!(held(connection, &title.id), [(EPISODES[0].to_owned(), 1)]);
+            assert_eq!(held(connection, &other), [(EPISODES[1].to_owned(), 1)]);
+            assert!(changes(connection).is_empty());
             Ok(())
         })
         .await;

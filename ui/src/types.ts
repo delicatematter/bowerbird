@@ -578,7 +578,10 @@ export type ImportCounts = {
   files_adopted: number;
   /** Already in the Library. */
   files_known: number;
-  /** Held by a Title of other ids, as a scan matched them: moved to this one. */
+  /**
+   * On another Title, or other episodes, than the source names, as a scan guessed them:
+   * moved there.
+   */
   files_moved: number;
   /** Recorded by the source, not on disk. */
   files_not_found: number;

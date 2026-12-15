@@ -50,9 +50,9 @@
 **Revisit if:** someone wants a second run to overwrite, or Titles held unmonitored at the first run are often monitored later.
 
 ### The source's ids win over a scan's guess
-**Chose:** before naming a Title, an item looks for the Titles that hold its files. One whose ids do not contradict the item's (most often none: the scan could not match it) takes the item's ids, and its name and year while unmatched, and it is matched by those ids. A file held by a Title with other ids moves to the item's Title, with one `title_changed` per Title it left; Parts left with no file go `skipped`, as when a file goes from disk.
+**Chose:** before naming a Title, an item looks for the Titles that hold its files. One whose ids do not contradict the item's (most often none: the scan could not match it) takes the item's ids, and its name and year while unmatched, and it is matched by those ids. A file held by a Title with other ids, or on other episodes of the same show than Sonarr names, moves to the Parts the source names. One `title_changed` is logged per Title it left, and one for the moves within the Title. Parts left with no file go `skipped`, as when a file goes from disk; the Want's widen then asks again for those in its Scope. A file a person adopted by hand (`MediaFile::by_hand`) stays where they put it.
 **Over:** finding the Title by name and year alone, which made an empty second Title whenever the scan's folder name differed from the source's, and kept a scan's wrong match.
-**Because:** Radarr and Sonarr know each file's film or show for certain; a scan only reads names. A Title holding the files is the one a person already sees.
+**Because:** Radarr and Sonarr know each file's film or show for certain; a scan only reads names. A Title holding the files is the one a person already sees. Scene numbering (anime and some other shows) names episodes differently from TheTVDB, which Sonarr maps to; left on the scan's guess, the real episode read missing and was searched for, in Shadow beside a copy Sonarr holds (#1453). A person's adoption is a decision, as a cancel is.
 **Revisit if:** the scan learns ids for certain too (`.nfo`), so a scan and an import can disagree with both sure.
 
 ### Each item commits alone; the run's state is in memory

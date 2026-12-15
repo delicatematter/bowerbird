@@ -4632,6 +4632,69 @@ mod tests {
         assert_eq!(again.known, 1, "the adopted file");
     }
 
+    /// #1453: a show adopted without its episode keeps the name's guess, which an Import
+    /// may correct; only an episode the person named is theirs.
+    #[tokio::test]
+    async fn only_an_episode_a_person_names_is_by_hand() {
+        use crate::unmatched::{LibraryAdopt, LibraryAdoptInput};
+        use bowerbird_core::{CallContext, Caller};
+
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        touch(&media_path, "Serien/copper.street.s01e01.mkv", 2000);
+        touch(&media_path, "Serien/copper.street.folge.zwei.mkv", 2000);
+        let store = store_in(dir.path());
+        let scanner = scanner(&store, &[("media", media_path)], Tagged(BTreeMap::new()));
+        let media = MediaPathId::new("media");
+        let adopt = LibraryAdopt {
+            store: store.clone(),
+            bus: EventBus::default(),
+            library_config: scanner.library_config.clone(),
+        };
+        for (path, episode) in [
+            ("Serien/copper.street.s01e01.mkv", None),
+            (
+                "Serien/copper.street.folge.zwei.mkv",
+                Some(PartNumber {
+                    season: 1,
+                    number: 2,
+                }),
+            ),
+        ] {
+            adopt
+                .call(
+                    CallContext {
+                        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+                    },
+                    LibraryAdoptInput {
+                        media_path_id: media.clone(),
+                        path: LibraryPath::new(path),
+                        kind: Kind::Show,
+                        name: "Copper Street".into(),
+                        year: Some(2009),
+                        ids: ExternalIds::default(),
+                        episode,
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        let by_hand = |path: &str| {
+            let path = LibraryPath::new(path);
+            let media = media.clone();
+            store.call(move |connection| media_file::by_hand(connection, &media, &path))
+        };
+        assert!(
+            !by_hand("Serien/copper.street.s01e01.mkv").await.unwrap(),
+            "the episode came from the name"
+        );
+        assert!(
+            by_hand("Serien/copper.street.folge.zwei.mkv")
+                .await
+                .unwrap()
+        );
+    }
+
     /// #865: ignoring again changes and logs nothing; what is ignored is listed and taken
     /// back, and the next scan lists it again.
     #[tokio::test]

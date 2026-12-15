@@ -250,6 +250,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Not found (media file) | `MediaFile::not_found`, `media_file::set_not_found` | `not_found` | A media file a refused scan found missing from its path, until a scan finds it moved or marks it gone; counted beside its Title. Not the metadata source's `not_found`; the same sense as Removed's `files_not_found`. |
 | Moved (media file) | `media_file::follow` | `moved` | A media file a scan found at another path, by its size and header: its record moves with it. |
 | Adopt | `Adopted`, `media_file::adopt_kept`, `want::AdoptKeptOf` | `adopted`, `library_adopt`, `library_adopted` | Recording a file already in a Media path as a media file. |
+| Adopted by hand | `MediaFile::by_hand`, `media_file::record_by_hand` | `by_hand` | A media file a person said the film or episode of with `library_adopt`. An Import does not move it. |
 | Ignored | `Ignored` | `library_ignore`, `library_ignored`, `library_unignored`, `undo`, `ignored` | A path a person said is not media; no scan lists it again. |
 | Library scan | `LibraryScan`, `MediaPathScan` | `library_scan`, `library_scanned`, `moved`, `first_adopted`, `first_unmatched`, `first_gone` | Walking the Media paths: follow what moved, adopt what is new, mark what is gone. |
 | Clues | `Clues`, `recognize` | | What a film file says about itself beyond its name: container tags or an `.nfo`. |

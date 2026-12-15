@@ -216,10 +216,16 @@ impl Operation for LibraryAdopt {
                 } else {
                     vec![want::film_part(&transaction, &title_id)?]
                 };
+                // A show's episode read from the file name is a guess, as a scan's is.
+                let record = if !input.kind.is_show() || input.episode.is_some() {
+                    media_file::record_by_hand
+                } else {
+                    media_file::record
+                };
                 let mut adopted = Vec::new();
                 for part_id in part_ids {
                     want::set_part_state(&transaction, &part_id, PartState::Available)?;
-                    let media_file_id = media_file::record(
+                    let media_file_id = record(
                         &transaction,
                         &NewMediaFile {
                             part_id: part_id.clone(),

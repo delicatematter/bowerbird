@@ -171,6 +171,7 @@ pub fn adopt(
                     header: Header::default(),
                 },
                 number,
+                false,
             )?;
             adoption.adopted.push(Adopted {
                 path: piece.path,
@@ -500,6 +501,8 @@ pub fn replace_in_place(
             judged_bytes: None,
             declared_bytes: None,
             not_found: false,
+            // Another file: a person's word was about the one before.
+            by_hand: false,
             ..old.clone()
         };
         connection.execute(
@@ -715,6 +718,22 @@ pub fn holding_titles_at(
     )?;
     let rows = statement.query_map((media_path_id.as_str(), path.as_str()), |row| row.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Whether a person said which film or episode the live file at `path` is.
+pub fn by_hand(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM media_file
+             WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.by_hand')
+                 AND json_extract(body, '$.replaced_by') IS NULL
+                 AND json_extract(body, '$.gone_at') IS NULL)",
+        (media_path_id.as_str(), path.as_str()),
+        |row| row.get(0),
+    )?)
 }
 
 /// Moves the live rows of the file at `path` onto `part_ids`, one row per Part, and marks
@@ -1186,6 +1205,11 @@ pub struct MediaFile {
     /// or marked it gone. No Warning, search or Part state reads it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub not_found: bool,
+    /// A person said which film or episode it is (`library_adopt`), so an Import leaves it
+    /// where they put it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(skip)]
+    pub by_hand: bool,
 }
 
 /// An adopted file is never verified; this records only whether its container is one
@@ -1198,13 +1222,22 @@ pub(crate) fn unchecked_on_disk(path: &LibraryPath) -> Option<Unchecked> {
 /// replaced row there gives way to a new id instead. A multi-episode file is recorded once
 /// for each Part it holds.
 pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileId, StoreError> {
-    record_piece(connection, file, None)
+    record_piece(connection, file, None, false)
+}
+
+/// [`record`] for a file a person said the film or episode of.
+pub fn record_by_hand(
+    connection: &Connection,
+    file: &NewMediaFile,
+) -> Result<MediaFileId, StoreError> {
+    record_piece(connection, file, None, true)
 }
 
 fn record_piece(
     connection: &Connection,
     file: &NewMediaFile,
     piece: Option<u32>,
+    by_hand: bool,
 ) -> Result<MediaFileId, StoreError> {
     make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
     let taken_over: Option<MediaFileId> = connection
@@ -1235,6 +1268,7 @@ fn record_piece(
         judged_bytes: file.judged_bytes,
         declared_bytes: None,
         not_found: false,
+        by_hand,
     };
     write(connection, &recorded)?;
     Ok(recorded.id)
@@ -1607,6 +1641,10 @@ mod tests {
             "unchecked":null,"added_at":"2026-12-13T20:45:35Z","piece":null}"#;
         let file: MediaFile = decode("media_file", "media_file_a", body).unwrap();
         assert!(!file.not_found);
+        assert!(
+            !file.by_hand,
+            "a row stored before by_hand reads as a scan's or a Job's"
+        );
     }
 
     #[tokio::test]
