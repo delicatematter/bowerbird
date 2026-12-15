@@ -116,7 +116,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 | Folder id | `bowerbird_library::folder_id` | | An id in a folder's name, as `[tmdbid-1]`: names the Title outright. |
 | Match attempt | `MatchAttempt` | `match_attempt`, `match_attempt_list`, `not_found`, `refused_until` | The last failed try to match a Title, with the candidates to pick from. |
 | Refresh | `want::refresh_title` | `title_refresh` | Asking the source again for a matched Title: new Parts, changed dates and a new name. |
-| Merge | `want::merge_holders`, `want::match_adopted` | `merged` (a `title_changed`) | A match or Refresh moving the Parts and files of another Title with one of its ids onto its Title, and dropping the other's row. An adopted Title whose match names another Title merges into that one. When a Refresh could lose something by merging, the id stays with the other, and the refreshed Title gets a `not_merged` Warning naming both. |
+| Merge | `want::merge_holders`, `want::match_adopted`, `want::settle_moved` | `merged` (a `title_changed`) | A match or Refresh moving the Parts and files of another Title with one of its ids onto its Title, and dropping the other's row. An adopted Title whose match names another Title merges into that one. When a Refresh could lose something by merging, the id stays with the other, and the refreshed Title gets a `not_merged` Warning naming both. A moved Part takes the Want's Scope. |
 
 ## Want states
 

@@ -91,7 +91,14 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
         if canceled {
             let_go(connection, &want.id, &title_id)?;
         } else {
-            apply_scope(connection, &title_id, &scope, &date::today(), Moves::Both)?;
+            apply_scope(
+                connection,
+                &title_id,
+                &scope,
+                &date::today(),
+                Moves::Both,
+                &[],
+            )?;
         }
         if reads_done(connection, &get(connection, &want.id)?)? {
             // No `want_fulfilled`: nothing just came in.

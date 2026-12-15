@@ -12,14 +12,19 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bowerbird_core::id::{ProfileId, TitleId};
+use bowerbird_core::id::{ProfileId, TitleId, UserId};
 use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata, TitleQuery,
 };
-use bowerbird_core::{ExternalIds, Kind, OperationError, PartState, Scope, Title, WarningKind};
+use bowerbird_core::{
+    CallContext, Caller, ExternalIds, Kind, OperationError, PartState, Percent, Scope, Selection,
+    Title, WarningKind,
+};
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_library::LibraryConfig;
 use bowerbird_wants::want::{self, Commit, NewWant};
 use common::{World, now};
 use futures::FutureExt as _;
@@ -55,17 +60,22 @@ impl MetadataSource for Source {
 
 /// The show with episodes S01E01 to S01E03, by TMDB id, and by TVDB id when `tvdb`.
 fn show(tvdb: bool) -> TitleMetadata {
+    listing(3, Some(TMDB), tvdb.then_some(TVDB))
+}
+
+/// The show with aired episodes S01E01 to S01E`episodes`, by the ids given.
+fn listing(episodes: u32, tmdb: Option<u64>, tvdb: Option<u64>) -> TitleMetadata {
     TitleMetadata {
         kind: Kind::Show,
         status: Some(ShowStatus::Continuing),
         name: "Tin Orchard".into(),
         year: Some(2024),
         ids: ExternalIds {
-            tmdb_id: Some(TMDB),
-            tvdb_id: tvdb.then_some(TVDB),
+            tmdb_id: tmdb,
+            tvdb_id: tvdb,
             ..ExternalIds::default()
         },
-        parts: (1..=3)
+        parts: (1..=episodes)
             .map(|number| PartMetadata {
                 season: Some(1),
                 number: Some(number),
@@ -93,6 +103,11 @@ fn video(world: &World, path: &str) {
 
 /// A Want for every episode of the show, matched from TMDB with no TVDB id.
 async fn wanted(world: &World) -> TitleId {
+    wanted_in(world, Scope::default()).await
+}
+
+/// [`wanted`] under `scope`.
+async fn wanted_in(world: &World, scope: Scope) -> TitleId {
     let bus = world.bus.clone();
     world
         .store
@@ -103,7 +118,7 @@ async fn wanted(world: &World) -> TitleId {
                 name: metadata.name.clone(),
                 year: metadata.year,
                 ids: metadata.ids.clone(),
-                scope: Scope::default(),
+                scope,
                 profile_id: ProfileId::new("any"),
             };
             let want = want::add(c, &bus, new, "local")?;
@@ -159,19 +174,50 @@ async fn holding(world: &World, path: &str) -> (Title, PartState) {
 
 /// The scan adopts the folder, then the Want's Title is matched and the engine refreshes it.
 async fn scan_want_refresh(world: &World) -> (Engine, TitleId) {
+    let engine = refreshing(world, show(true));
+    engine.scan_library().await.unwrap().unwrap();
+    let wanted = wanted(world).await;
+    refresh(world, &engine).await;
+    (engine, wanted)
+}
+
+/// An Engine whose metadata source answers `refreshed`.
+fn refreshing(world: &World, refreshed: TitleMetadata) -> Engine {
     let plugins = Plugins {
-        metadata_source: Arc::new(Source(show(true))),
+        metadata_source: Arc::new(Source(refreshed)),
         download_client: Arc::new(|| None),
         ..world.plugins()
     };
-    let engine = world.engine(world.settings(), plugins);
-    engine.scan_library().await.unwrap().unwrap();
-    let wanted = wanted(world).await;
+    world.engine(world.settings(), plugins)
+}
+
+/// The engine refreshes the Want's show and learns the TVDB id.
+async fn refresh(world: &World, engine: &Engine) {
     assert_eq!(holders(world).await.len(), 1, "only the scan's Title");
     let at = now();
     engine.refresh_shows_since(at).await.unwrap();
     engine.pace_at(at).await;
-    (engine, wanted)
+}
+
+async fn state_of(world: &World, title: &TitleId, season: u32, number: u32) -> PartState {
+    let title = title.clone();
+    let parts = world
+        .store
+        .call(move |c| want::parts(c, &title))
+        .await
+        .unwrap();
+    let part = parts
+        .iter()
+        .find(|part| (part.season, part.number) == (Some(season), Some(number)));
+    part.unwrap_or_else(|| panic!("no S{season:02}E{number:02} in {parts:#?}"))
+        .state
+}
+
+/// The scan's Title, by its TVDB id.
+async fn scanned(world: &World) -> TitleId {
+    let held = holders(world).await;
+    assert_eq!(held.len(), 1, "{held:#?}");
+    held[0].clone()
 }
 
 /// The issue's four steps: the refreshed Title takes the scan's in, with its file, and the
@@ -405,6 +451,32 @@ async fn an_adopted_title_whose_match_names_a_held_one_joins_it() {
     assert!(world.path(&file).exists(), "the file stays where it is");
 }
 
+/// #1575: a Want for season 1 takes the joining Title's S02E01 as `skipped`.
+#[tokio::test(start_paused = true)]
+async fn an_adopted_titles_episode_outside_the_wants_scope_is_skipped() {
+    let world = World::new();
+    let file = format!("{FOLDER}/Season 02/Tin Orchard - S02E01.mkv");
+    video(&world, &file);
+    let engine = refreshing(&world, show(false));
+    engine.scan_library().await.unwrap().unwrap();
+    let season_one = Scope {
+        selection: Selection::Chosen {
+            seasons: BTreeSet::from([1]),
+            parts: BTreeSet::new(),
+            seasonless: false,
+        },
+        future: false,
+        specials: false,
+    };
+    let wanted = wanted_in(&world, season_one).await;
+
+    engine.match_adopted_at(now()).await.unwrap();
+
+    assert_eq!(titles(&world).await, std::slice::from_ref(&wanted));
+    let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
+    assert_eq!((title.id, state), (wanted, PartState::Skipped));
+}
+
 /// A removed Want's Title keeps the scan's apart: joining would hide its files too.
 #[tokio::test(start_paused = true)]
 async fn an_adopted_title_stays_apart_from_a_removed_one() {
@@ -462,4 +534,128 @@ async fn an_adopted_title_a_person_chose_for_stays_apart() {
     });
     let (title, _) = holding(&world, file.trim_start_matches("films/")).await;
     assert_eq!((&title.id, title.ids.tmdb_id), (&scanned, None));
+}
+
+/// #1575: a Want for season 1 takes the scan's S02E01 as `skipped`, so nothing upgrades it,
+/// and its file stays.
+#[tokio::test(start_paused = true)]
+async fn a_moved_episode_outside_the_wants_scope_is_skipped_with_its_file_kept() {
+    let world = World::new();
+    let file = format!("{FOLDER}/Season 02/Tin Orchard - S02E01.mkv");
+    video(&world, &file);
+    let engine = refreshing(&world, show(true));
+    engine.scan_library().await.unwrap().unwrap();
+    let season_one = Scope {
+        selection: Selection::Chosen {
+            seasons: BTreeSet::from([1]),
+            parts: BTreeSet::new(),
+            seasonless: false,
+        },
+        future: false,
+        specials: false,
+    };
+    let wanted = wanted_in(&world, season_one).await;
+
+    refresh(&world, &engine).await;
+
+    assert_eq!(holders(&world).await, std::slice::from_ref(&wanted));
+    let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
+    assert_eq!((title.id, state), (wanted, PartState::Skipped));
+    assert!(world.path(&file).exists(), "the file stays where it is");
+}
+
+/// #1575: a moved Part was known before, so a Want for every episode but no later ones
+/// takes the scan's S02E01 as `available`.
+#[tokio::test(start_paused = true)]
+async fn a_moved_episode_counts_as_known_before_the_want() {
+    let world = World::new();
+    video(
+        &world,
+        &format!("{FOLDER}/Season 02/Tin Orchard - S02E01.mkv"),
+    );
+    let engine = refreshing(&world, show(true));
+    engine.scan_library().await.unwrap().unwrap();
+    let every_episode = Scope {
+        selection: Selection::All,
+        future: false,
+        specials: false,
+    };
+    let wanted = wanted_in(&world, every_episode).await;
+
+    refresh(&world, &engine).await;
+
+    assert_eq!(state_of(&world, &wanted, 2, 1).await, PartState::Available);
+}
+
+/// #1575: the matched scan's Title holds an aired S01E04 with no file, `skipped` since
+/// nobody asked for it. A Want that takes later episodes takes it as `missing`. S01E05,
+/// which the refresh does not list, stays `skipped`: an unlisted episode is not searched.
+#[tokio::test(start_paused = true)]
+async fn a_moved_episode_the_want_takes_is_missing_and_an_unlisted_one_stays_skipped() {
+    let world = World::new();
+    video(
+        &world,
+        &format!("{FOLDER}/Season 01/Tin Orchard - S01E02.mkv"),
+    );
+    let engine = refreshing(&world, listing(4, Some(TMDB), Some(TVDB)));
+    engine.scan_library().await.unwrap().unwrap();
+    let scanned = scanned(&world).await;
+    let (bus, id) = (world.bus.clone(), scanned.clone());
+    world
+        .store
+        .call(move |c| {
+            let metadata = listing(5, None, Some(TVDB));
+            let today = bowerbird_core::date::today();
+            want::match_adopted(c, &bus, &id, &metadata, None, &today, None)
+        })
+        .await
+        .unwrap();
+    assert_eq!(state_of(&world, &scanned, 1, 4).await, PartState::Skipped);
+    let wanted = wanted(&world).await;
+
+    refresh(&world, &engine).await;
+
+    assert_eq!(holders(&world).await, std::slice::from_ref(&wanted));
+    assert_eq!(state_of(&world, &wanted, 1, 4).await, PartState::Missing);
+    assert_eq!(state_of(&world, &wanted, 1, 5).await, PartState::Skipped);
+}
+
+/// #1575: the scan's S01E04 file is gone and a person answered `remove`. A Want for everything
+/// leaves it `skipped`: nothing a person let go turns back on.
+#[tokio::test(start_paused = true)]
+async fn a_moved_episode_whose_file_a_person_let_go_stays_skipped() {
+    let mut world = World::new();
+    let mut libraries = (*common::library(&[("films", world.path("films"))])).clone();
+    for library in libraries.values_mut() {
+        library.max_gone = Percent::whole(100);
+    }
+    world.library_config = LibraryConfig::new(tokio::sync::watch::channel(Arc::new(libraries)).1);
+    let gone = format!("{FOLDER}/Season 01/Tin Orchard - S01E04.mkv");
+    video(
+        &world,
+        &format!("{FOLDER}/Season 01/Tin Orchard - S01E02.mkv"),
+    );
+    video(&world, &gone);
+    let engine = refreshing(&world, listing(4, Some(TMDB), Some(TVDB)));
+    engine.scan_library().await.unwrap().unwrap();
+    std::fs::remove_file(world.path(&gone)).unwrap();
+    engine.scan_library().await.unwrap().unwrap();
+    let warnings = world.open_warnings(WarningKind::FileGone).await;
+    assert_eq!(warnings.len(), 1, "{warnings:#?}");
+    let registry = world.registry_with(&common::profiles(serde_json::json!({})), &engine);
+    let context = CallContext {
+        caller: Caller::User(UserId::generate()),
+    };
+    let input = serde_json::json!({ "warning_id": warnings[0].id, "answer": "remove" });
+    let answered = registry
+        .call(context, "warning_answer", input)
+        .await
+        .unwrap();
+    assert_eq!(answered["title_removed"], false, "S01E02 keeps it");
+    let wanted = wanted(&world).await;
+
+    refresh(&world, &engine).await;
+
+    assert_eq!(holders(&world).await, std::slice::from_ref(&wanted));
+    assert_eq!(state_of(&world, &wanted, 1, 4).await, PartState::Skipped);
 }

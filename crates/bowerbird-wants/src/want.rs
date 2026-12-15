@@ -735,7 +735,7 @@ pub fn match_title(
     title.namesakes = namesakes;
     let before = title.ids.clone();
     fill_in(&mut title, metadata);
-    let merged_titles = merge_holders(&transaction, &mut title, &before)?;
+    let (merged_titles, moved) = merge_holders(&transaction, &mut title, &before)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
     // Parts, skipped under its Scope rather than this one's.
     let merged = merge_parts(
@@ -747,13 +747,18 @@ pub fn match_title(
         today,
     )?;
     let unlisted = warn_unlisted(&transaction, &want.title.id, Some(id), &merged.unlisted)?;
+    // Moved Parts may have a person's `file_gone` answer to keep; settle_moved decides them.
     apply_scope(
         &transaction,
         &want.title.id,
         &want.scope,
         today,
         Moves::Both,
+        &moved,
     )?;
+    if !want.scope.is_empty() {
+        settle_moved(&transaction, &moved, &want.scope, metadata, today)?;
+    }
     let mut record = read_want(&transaction, id)?;
     record.matched_at = Some(date::timestamp(date::now_seconds()));
     write_want(&transaction, &record)?;
@@ -1169,7 +1174,8 @@ pub struct Refreshed {
 /// Brings a matched Title's name and Parts up to date with its metadata. A renamed Title
 /// keeps its old name as an alias and publishes `title_changed`. A Part the metadata has
 /// and the Title lacks (by season and number) is added as [`Announced::Later`]: its Want's
-/// Scope decides, and without a Want it is `skipped`. An existing Part only
+/// Scope decides, and without a Want it is `skipped`. A Part merged in from another Title
+/// gets its state as [`settle_moved`] says. An existing Part only
 /// gets its new release dates, never a new state, since it may be mid-Job or in the
 /// Library. Parts the metadata dropped stay: a file may hold one.
 ///
@@ -1236,7 +1242,7 @@ fn refresh_in(
         &record.name,
         metadata.aliases.iter().cloned().chain(earlier),
     );
-    let mut logged = merge_holders(transaction, &mut record, &before)?;
+    let (mut logged, moved) = merge_holders(transaction, &mut record, &before)?;
     if let Some(old) = renamed_from {
         logged.push(event_log::append(
             transaction,
@@ -1259,6 +1265,10 @@ fn refresh_in(
     };
     let scope = want.as_ref().map_or(&unwanted, |want| &want.scope);
     let refreshed = merge_parts(transaction, title_id, scope, metadata, announced, today)?;
+    // A canceled Want leaves moved Parts as they are.
+    if let Some(want) = want.as_ref().filter(|want| !want.scope.is_empty()) {
+        settle_moved(transaction, &moved, &want.scope, metadata, today)?;
+    }
     let want_id = want.as_ref().map(|want| &want.id);
     logged.extend(warn_unlisted(
         transaction,
@@ -1349,11 +1359,17 @@ fn join(
     by: Option<&str>,
 ) -> Result<(Title, Vec<PartId>, Vec<LoggedEvent>), StoreError> {
     let mut logged = warning::close_not_merged_of(transaction, &adopted.id)?;
-    merge(transaction, &mut held, adopted)?;
+    let moved = merge(transaction, &mut held, adopted)?;
     write_title(transaction, &held)?;
     let (refreshed, refresh_logged) =
         refresh_in(transaction, &held.id, metadata, Announced::Later, today)?;
     logged.extend(refresh_logged);
+    if let Some(want_id) = held_by(transaction, &held.id, None)? {
+        let want = get(transaction, &want_id)?;
+        if !want.scope.is_empty() {
+            settle_moved(transaction, &moved, &want.scope, metadata, today)?;
+        }
+    }
     logged.extend(fulfill(transaction, &held.id)?);
     let change = format!("merged {}", name_and_year(&adopted.name, adopted.year));
     let (title, changed) = log_matched(transaction, &held.id, by, change)?;
@@ -2220,7 +2236,7 @@ fn set_scope(
     if want.matched_at.is_none() {
         return Ok((Vec::new(), Vec::new()));
     }
-    let moved = apply_scope(connection, &want.title_id, scope, today, moves)?;
+    let moved = apply_scope(connection, &want.title_id, scope, today, moves, &[])?;
     for change in &moved.0 {
         if change.to == PartState::Missing {
             set_asked(connection, &change.part.id, true)?;
@@ -2294,17 +2310,21 @@ pub fn asked(connection: &Connection, ids: &[PartId]) -> Result<HashSet<PartId>,
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Moves the Title's Parts into or out of `skipped` under `scope`, every Part counting as
-/// [`Announced::Before`]. Returns the moves: unskipped, then skipped.
+/// Moves the Title's Parts but `except` into or out of `skipped` under `scope`, every Part
+/// counting as [`Announced::Before`]. Returns the moves: unskipped, then skipped.
 pub(crate) fn apply_scope(
     connection: &Connection,
     title_id: &TitleId,
     scope: &Scope,
     today: &str,
     moves: Moves,
+    except: &[PartId],
 ) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
     let (mut unskipped, mut skipped) = (Vec::new(), Vec::new());
     for part in parts(connection, title_id)? {
+        if except.contains(&part.id) {
+            continue;
+        }
         let has_file = part.state == PartState::Skipped && has_file(connection, &part.id)?;
         let to = scope.resolve(&part, Announced::Before, has_file, today);
         if to == part.state || (to == PartState::Skipped && moves == Moves::Unskip) {
@@ -2319,6 +2339,35 @@ pub(crate) fn apply_scope(
         }
     }
     Ok((unskipped, skipped))
+}
+
+/// Gives Parts a [`merge`] moved onto a Want's Title their state under its `scope` (#1575).
+fn settle_moved(
+    connection: &Connection,
+    moved: &[PartId],
+    scope: &Scope,
+    metadata: &TitleMetadata,
+    today: &str,
+) -> Result<(), StoreError> {
+    for id in moved {
+        let part = part(connection, id)?;
+        let live = has_file(connection, id)?;
+        let listed = metadata.parts.iter().any(|listed| {
+            part.season.is_some() && (listed.season, listed.number) == (part.season, part.number)
+        });
+        // Any file row means a person answered `file_gone`: `kept_apart_by` refuses a
+        // Title with a Warning other than `not_merged`.
+        let stays_skipped =
+            part.state == PartState::Skipped && !live && (!listed || has_rows(connection, id)?);
+        if stays_skipped {
+            continue;
+        }
+        let to = scope.resolve(&part, Announced::Before, live, today);
+        if to != part.state {
+            set_part_state(connection, id, to)?;
+        }
+    }
+    Ok(())
 }
 
 /// The Title's Want, if it has one other than `except`.
@@ -3973,13 +4022,14 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
 /// into it when nothing would be lost. Otherwise `record` goes back to `before` for each id
 /// they share, so the other keeps it alone, and `record` gets a `not_merged` Warning naming
 /// the other, unless that one was removed. Call after [`fill_in`]; writes `record`, and logs
-/// one `title_changed` per Title merged, to publish after commit.
+/// one `title_changed` per Title merged, to publish after commit. Returns those Events and
+/// the Parts that moved, for [`settle_moved`].
 fn merge_holders(
     transaction: &Connection,
     record: &mut TitleRecord,
     before: &ExternalIds,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut logged = Vec::new();
+) -> Result<(Vec<LoggedEvent>, Vec<PartId>), StoreError> {
+    let (mut logged, mut moved) = (Vec::new(), Vec::new());
     let mut apart = Vec::new();
     for other in id_holders(transaction, record)? {
         if let Some(reason) = kept_apart_by(transaction, record, &other)? {
@@ -3999,7 +4049,7 @@ fn merge_holders(
             continue;
         }
         logged.extend(warning::close_not_merged_of(transaction, &other.id)?);
-        merge(transaction, record, &other)?;
+        moved.extend(merge(transaction, record, &other)?);
         logged.push(event_log::append(
             transaction,
             &Event::TitleChanged {
@@ -4030,7 +4080,7 @@ fn merge_holders(
             message,
         )?);
     }
-    Ok(logged)
+    Ok((logged, moved))
 }
 
 /// The other Titles of `record`'s film or show side holding one of its ids.
@@ -4155,19 +4205,21 @@ fn has_rows(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
 }
 
 /// Moves `other`'s Parts onto `record`, and drops `other`'s row. A Part `record` has too
-/// gives it its files, and goes; any other moves as it is. A person's Tags, and ids `record`
-/// lacks, come along.
+/// gives it its files, and goes; any other moves as it is, and is returned. A person's Tags,
+/// and ids `record` lacks, come along.
 fn merge(
     transaction: &Connection,
     record: &mut TitleRecord,
     other: &TitleRecord,
-) -> Result<(), StoreError> {
+) -> Result<Vec<PartId>, StoreError> {
     let own = parts(transaction, &record.id)?;
+    let mut moved = Vec::new();
     for part in parts(transaction, &other.id)? {
         let Some(same) = same_part(record.kind, &own, &part) else {
-            let mut moved = read_part(transaction, &part.id)?;
-            moved.part.title_id = record.id.clone();
-            write_part(transaction, &moved)?;
+            let mut record_part = read_part(transaction, &part.id)?;
+            record_part.part.title_id = record.id.clone();
+            write_part(transaction, &record_part)?;
+            moved.push(part.id);
             continue;
         };
         // Writes the library area's `media_file` table: bowerbird-library depends on this
@@ -4199,7 +4251,7 @@ fn merge(
         ids.imdb_id.clone_from(&other.ids.imdb_id);
     }
     transaction.execute("DELETE FROM title WHERE id = ?1", [&other.id])?;
-    Ok(())
+    Ok(moved)
 }
 
 /// A film's one Part, with no season or number; created `missing` if the Title has none.

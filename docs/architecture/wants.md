@@ -117,3 +117,9 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Over:** a coarse state rank in SQL with `LIMIT`, as before #1064.
 **Because:** the state needs facts SQL cannot see (Trackers, Probes, file quality), and a page sorted or filtered on a guess shows the wrong Wants. Done Wants, most of a library, are skipped by default.
 **Revisit if:** a library with thousands of open Wants makes the Wants page slow.
+
+### A merged-in Part takes the Want's Scope, but never back on
+**Chose:** a Part a match or Refresh merges in from another Title (#1575) resolves under the Want's Scope as an existing Part, counted `Before`. A held one outside the Scope reads `skipped`, its file kept. A `skipped` one with no live file stays `skipped` when its file is gone or the source does not list it.
+**Over:** keeping the moved Part's state; resolving every moved Part, as `apply_scope` does.
+**Because:** a kept state left the Want blind to episodes it asked for, and upgraded held ones it did not. A file that is gone had its `file_gone` answered, or the merge would have been refused, so `missing` would undo a person's answer. An unlisted episode is never searched (BEHAVIORS 6.3).
+**Revisit if:** a person can skip a single Part by hand; that would need a stored mark, not the file rows.
