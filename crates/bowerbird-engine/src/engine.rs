@@ -1668,7 +1668,8 @@ impl Engine {
     }
 
     /// One search per comb spacing over what is missing or wanting better, oldest
-    /// searched first; faster while a gap is open.
+    /// searched first; faster while a gap is open. Each Part a season search left wanting
+    /// goes first, alone (BEHAVIORS.md 3.4).
     async fn comb(&self, now: i64) -> Result<(), StoreError> {
         let settings = self.inner.indexer_settings.get();
         let catch_up = self.catch_up(now).await?;
@@ -1703,31 +1704,46 @@ impl Engine {
             })
             .collect();
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
+        let min_interval = settings.comb_min_interval();
+        let left = comb.next_alone(now, min_interval, |id| {
+            (wanted.iter().any(|w| w.part.id == *id)).then(|| searched(id))
+        });
         let queue = pacing::comb_queue(
             now,
             wanted.iter().map(|w| (w, searched(&w.part.id))),
-            settings.comb_min_interval(),
+            min_interval,
             catch_up,
         );
-        let Some(first) = queue.first() else {
-            return Ok(());
-        };
-        // With the rest of its Title in the queue, so a season's missing episodes are one search.
-        let same: Vec<WantedPart> = queue
-            .iter()
-            .filter(|w| w.part.title_id == first.part.title_id)
-            .map(|w| (*w).clone())
-            .collect();
-        let Some(start) = job_starts(&same, &titles).into_iter().next() else {
-            return Ok(());
+        let start = match (left.as_ref()).and_then(|id| wanted.iter().find(|w| w.part.id == *id)) {
+            Some(left) => (left.part.title_id.clone(), vec![left.part.id.clone()]),
+            None => {
+                let Some(first) = queue.first() else {
+                    return Ok(());
+                };
+                // With the rest of its Title in the queue, so a season's due episodes are
+                // one search.
+                let same: Vec<WantedPart> = queue
+                    .iter()
+                    .filter(|w| w.part.title_id == first.part.title_id)
+                    .map(|w| (*w).clone())
+                    .collect();
+                let Some(start) = job_starts(&same, &titles).into_iter().next() else {
+                    return Ok(());
+                };
+                start
+            }
         };
         if !comb.take(now, spacing) {
             return Ok(());
+        }
+        if start.1.len() > 1 {
+            comb.searched_season(now, &start.1);
         }
         drop(comb);
         tracing::debug!(
             title_id = %start.0,
             queue = queue.len(),
+            alone = left.is_some(),
             catch_up,
             spacing,
             "comb's pick"
@@ -6251,36 +6267,33 @@ async fn any_held(title: &Title, held: &[Part], parts: &[Part], releases: &[Rele
     })
 }
 
-/// Due Parts as Jobs to start, in queue order: a Title's missing Parts grouped by
-/// `pacing::search_groups`, the rest alone.
+/// Due Parts as Jobs to start, in queue order, each Title's grouped by
+/// `pacing::search_groups`.
 fn job_starts(
     due: &[WantedPart],
     titles: &HashMap<TitleId, (Numbering, Vec<Part>)>,
 ) -> Vec<(TitleId, Vec<PartId>)> {
-    type Key = (TitleId, PartState);
-    let key = |wanted: &WantedPart| (wanted.part.title_id.clone(), wanted.part.state);
-    let mut buckets: Vec<(Key, Vec<PartId>)> = Vec::new();
+    let mut buckets: Vec<(TitleId, Vec<PartId>)> = Vec::new();
     for wanted in due {
-        match buckets.iter_mut().find(|(k, _)| *k == key(wanted)) {
+        let title_id = &wanted.part.title_id;
+        match buckets.iter_mut().find(|(id, _)| id == title_id) {
             Some((_, ids)) => ids.push(wanted.part.id.clone()),
-            None => buckets.push((key(wanted), vec![wanted.part.id.clone()])),
+            None => buckets.push((title_id.clone(), vec![wanted.part.id.clone()])),
         }
     }
-    let grouped: Vec<(Key, Vec<Vec<PartId>>)> = buckets
+    let grouped: Vec<(TitleId, Vec<Vec<PartId>>)> = buckets
         .into_iter()
-        .map(|((title_id, state), ids)| {
+        .map(|(title_id, ids)| {
             let groups = match titles.get(&title_id) {
-                Some((numbering, parts)) if state == PartState::Missing => {
-                    pacing::search_groups(*numbering, parts, &ids)
-                }
-                _ => ids.iter().map(|id| vec![id.clone()]).collect(),
+                Some((numbering, parts)) => pacing::search_groups(*numbering, parts, &ids),
+                None => ids.iter().map(|id| vec![id.clone()]).collect(),
             };
-            ((title_id, state), groups)
+            (title_id, groups)
         })
         .collect();
     let mut starts: Vec<(TitleId, Vec<PartId>)> = Vec::new();
     for wanted in due {
-        let Some((_, groups)) = grouped.iter().find(|(k, _)| *k == key(wanted)) else {
+        let Some((_, groups)) = grouped.iter().find(|(id, _)| *id == wanted.part.title_id) else {
             continue;
         };
         let group = groups.iter().find(|group| group.contains(&wanted.part.id));

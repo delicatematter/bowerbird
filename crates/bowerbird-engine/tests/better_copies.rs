@@ -477,7 +477,8 @@ async fn a_canceled_wants_file_meeting_no_level_is_never_replaced() {
 }
 
 /// The comb's pace is unchanged by upgrades: 200 held episodes wanting better across ten
-/// seasons cost at most 96 searches in a day (4 an hour), and no episode is searched twice.
+/// seasons cost at most 96 searches in a day (4 an hour). An episode is searched at most
+/// twice: with its season, then alone when that search found nothing for it (#1641).
 #[tokio::test(start_paused = true)]
 async fn two_hundred_episodes_wanting_better_keep_the_combs_pace() {
     let h = Harness::new();
@@ -514,5 +515,5 @@ async fn two_hundred_episodes_wanting_better_keep_the_combs_pace() {
         })
         .await
         .unwrap();
-    assert_eq!(most, 1, "no episode searched twice in a day");
+    assert!(most <= 2, "with its season, then alone: {most}");
 }

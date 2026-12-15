@@ -371,7 +371,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Feed | `Feed`, `IndexerProtocol::feed_page` | `feed`, `feed_list`, `feed_poll` | An Indexer's list of its newest Releases, polled by the `feed_poll` Schedule. |
 | Cursor | `Cursor` | `cursor` | The newest Release a Feed's last complete poll processed. |
 | Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. |
-| Comb | | `trackers.comb` | The worker's slow search over everything missing or wanting better. |
+| Comb | `Comb`, `pacing::comb_queue`, `pacing::search_groups` | `trackers.comb` | The worker's slow search over everything missing or wanting better. A season search's leftovers are searched alone next. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
 | Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want, or one its Tracker is not used for (Passed over). Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
 | Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |

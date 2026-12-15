@@ -3,7 +3,7 @@
 
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::ShowStatus;
-use bowerbird_core::{Frequency, Numbering, Part, PartState};
+use bowerbird_core::{Frequency, Numbering, Part};
 
 use crate::job::JobState;
 
@@ -95,9 +95,36 @@ pub(crate) fn comb_queue<T>(
 #[derive(Debug, Default)]
 pub(crate) struct Comb {
     last: Option<i64>,
+    /// The Parts each season search asked for, and when. Kept in memory: after a restart
+    /// the comb asks for the season again, one more search per Tracker.
+    after_season: Vec<(PartId, i64)>,
 }
 
 impl Comb {
+    /// Remembers that one search at `now` asked for the season of `parts`.
+    pub fn searched_season(&mut self, now: i64, parts: &[PartId]) {
+        self.after_season.retain(|(id, _)| !parts.contains(id));
+        self.after_season
+            .extend(parts.iter().map(|id| (id.clone(), now)));
+    }
+
+    /// The first Part a season search left wanting, which the comb searches alone before
+    /// its queue. `searched` is None for a Part that no longer wants anything. Forgets
+    /// those, and those asked for `min_interval` ago or more: by then the queue asks for
+    /// their season again.
+    pub fn next_alone(
+        &mut self,
+        now: i64,
+        min_interval: i64,
+        searched: impl Fn(&PartId) -> Option<Searched>,
+    ) -> Option<PartId> {
+        self.after_season
+            .retain(|(id, at)| at.saturating_add(min_interval) > now && searched(id).is_some());
+        let at = (self.after_season.iter())
+            .position(|(id, _)| searched(id).is_some_and(|s| s != Searched::Running))?;
+        Some(self.after_season.remove(at).0)
+    }
+
     pub fn ready(&self, now: i64, spacing: i64) -> bool {
         self.last
             .is_none_or(|last| now >= last.saturating_add(spacing))
@@ -151,9 +178,10 @@ pub(crate) fn due<T>(now: i64, items: impl IntoIterator<Item = (T, Option<i64>)>
 }
 
 /// The Parts each Job searches for, in the order of `due`, a Title's Parts due now. A
-/// season's missing, due Parts are one Job when there is more than one, so Search asks
-/// for the season and a pack can fill them; any other Part is a Job of its own. Never
-/// specials, and never a show numbered by air date, whose releases name the day.
+/// season's due Parts in one state, missing or held and wanting better, are one Job when
+/// there is more than one, so Search asks for the season and a pack can fill or better
+/// them; any other Part is a Job of its own. Never specials, and never a show numbered by
+/// air date, whose releases name the day.
 pub(crate) fn search_groups(
     numbering: Numbering,
     parts: &[Part],
@@ -165,20 +193,17 @@ pub(crate) fn search_groups(
         if groups.iter().any(|group| group.contains(id)) {
             continue;
         }
-        let season = parts
-            .iter()
-            .find(|part| part.id == *id)
-            .and_then(|part| part.season)
-            .filter(|season| packs && *season > 0);
-        let of_season: Option<Vec<PartId>> = season.and_then(|season| {
-            let missing: Vec<PartId> = parts
+        let part = parts.iter().find(|part| part.id == *id);
+        let season = part
+            .and_then(|part| part.season.map(|season| (season, part.state)))
+            .filter(|(season, _)| packs && *season > 0);
+        let of_season: Option<Vec<PartId>> = season.and_then(|(season, state)| {
+            let alike: Vec<PartId> = parts
                 .iter()
-                .filter(|p| {
-                    p.season == Some(season) && p.state == PartState::Missing && due.contains(&p.id)
-                })
+                .filter(|p| p.season == Some(season) && p.state == state && due.contains(&p.id))
                 .map(|p| p.id.clone())
                 .collect();
-            (missing.len() > 1).then_some(missing)
+            (alike.len() > 1).then_some(alike)
         });
         groups.push(of_season.unwrap_or_else(|| vec![id.clone()]));
     }
@@ -300,6 +325,7 @@ impl CallBudget {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::PartState;
     use bowerbird_core::id::TitleId;
 
     use super::*;
@@ -309,6 +335,7 @@ mod tests {
     }
 
     const HOUR: i64 = 3600;
+    const DAY: i64 = 24 * HOUR;
     const BACKOFF: Backoff = Backoff {
         first: 6 * HOUR,
         max: 48 * HOUR,
@@ -434,6 +461,57 @@ mod tests {
         assert_eq!(search_groups(Numbering::Seasons, &parts, &due), groups);
         let alone: Vec<Vec<PartId>> = due.iter().map(|id| vec![id.clone()]).collect();
         assert_eq!(search_groups(Numbering::AirDate, &parts, &due), alone);
+    }
+
+    #[test]
+    fn a_season_s_held_episodes_are_one_search_apart_from_its_missing() {
+        use PartState::{Available, Missing};
+        let episode = |id, number, state| Part {
+            id: part_id(id),
+            title_id: TitleId::generate(),
+            state,
+            season: Some(1),
+            number: Some(number),
+            name: None,
+            release_dates: Default::default(),
+            absolute: None,
+        };
+        let parts = [
+            episode(1, 1, Available),
+            episode(2, 2, Missing),
+            episode(3, 3, Available),
+            episode(4, 4, Missing),
+            episode(5, 5, Available),
+        ];
+        let ids = |ids: &[i64]| ids.iter().map(|id| part_id(*id)).collect::<Vec<_>>();
+        let due = ids(&[1, 2, 3, 4, 5]);
+        let groups: Vec<Vec<PartId>> = [&[1, 3, 5][..], &[2, 4]].into_iter().map(ids).collect();
+        assert_eq!(search_groups(Numbering::Seasons, &parts, &due), groups);
+    }
+
+    #[test]
+    fn what_a_season_search_left_is_searched_alone_once_until_the_queue_comes_round() {
+        let mut comb = Comb::default();
+        comb.searched_season(0, &[part_id(1), part_id(2), part_id(3)]);
+        let stands = |id: &PartId| match id {
+            id if *id == part_id(1) => None,
+            id if *id == part_id(2) => Some(Searched::Running),
+            _ => Some(Searched::At(0)),
+        };
+        assert_eq!(comb.next_alone(HOUR, DAY, stands), Some(part_id(3)));
+        assert_eq!(comb.next_alone(HOUR, DAY, stands), None, "each once");
+        let back = |_: &PartId| Some(Searched::At(HOUR));
+        assert_eq!(
+            comb.next_alone(HOUR, DAY, back),
+            Some(part_id(2)),
+            "its Job let it go"
+        );
+        comb.searched_season(0, &[part_id(4), part_id(5)]);
+        assert_eq!(
+            comb.next_alone(DAY, DAY, back),
+            None,
+            "by then the queue asks for the season"
+        );
     }
 
     #[test]

@@ -1,0 +1,197 @@
+//! Held episodes of one season that want better (#1641): the comb asks for the season once,
+//! as it does for missing episodes (BEHAVIORS.md 3.4). It then asks alone, at its own pace,
+//! for each episode that season search left unsettled.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+
+mod common;
+
+use std::sync::Arc;
+
+use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::id::PartId;
+use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
+use bowerbird_core::{OperationError, PartState, Release, Title};
+use bowerbird_engine::{Engine, Plugins};
+use bowerbird_wants::want;
+use common::{World, now};
+use futures::future::BoxFuture;
+use serde_json::json;
+
+const MINUTE: i64 = 60;
+const HOUR: i64 = 60 * MINUTE;
+const EPISODES: u32 = 10;
+
+/// A Tracker whose season search finds `season` and whose episode search finds nothing,
+/// as a site that lists a season pack under the season alone.
+struct PacksOnly {
+    feed: Arc<FakeFeed>,
+}
+
+impl PacksOnly {
+    /// `(season, number)` of each search, in order.
+    fn asked(&self) -> Vec<(Option<u32>, Option<u32>)> {
+        (self.feed.queries().into_iter())
+            .map(|query| (query.season, query.number))
+            .collect()
+    }
+}
+
+impl IndexerProtocol for PacksOnly {
+    fn search<'a>(
+        &'a self,
+        query: &'a SearchQuery,
+    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
+        let episode = query.number.is_some();
+        let search = self.feed.search(query);
+        Box::pin(async move {
+            let found = search.await?;
+            Ok(if episode { Vec::new() } else { found })
+        })
+    }
+
+    fn has_feed(&self) -> bool {
+        false
+    }
+
+    fn priority(&self) -> Option<u32> {
+        None
+    }
+
+    fn used_for(&self, _: &Title) -> bool {
+        true
+    }
+
+    fn preferred_for(&self, _: &Title) -> bool {
+        false
+    }
+
+    fn feed_page<'a>(
+        &'a self,
+        next: Option<&'a PageToken>,
+    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
+        self.feed.feed_page(next)
+    }
+
+    fn fetch_link<'a>(
+        &'a self,
+        release: &'a Release,
+    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
+        self.feed.fetch_link(release)
+    }
+}
+
+struct Harness {
+    world: World,
+    tracker: Arc<PacksOnly>,
+    engine: Engine,
+    parts: Vec<PartId>,
+}
+
+impl Harness {
+    /// Season 1 of a show, its ten episodes held at 1080p under a Profile that wants
+    /// 2160p; the Tracker's season search finds `pack`.
+    async fn new(pack: &str) -> Self {
+        let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
+        let found = vec![Release {
+            bytes: None,
+            ..common::release_from("tracker", pack)
+        }];
+        let tracker = Arc::new(PacksOnly {
+            feed: FakeFeed::finding(found),
+        });
+        let plugins = Plugins {
+            indexers: common::indexers(vec![("tracker", tracker.clone())]),
+            profiles: common::profiles(json!({"uhd": {
+                "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
+                "choose_after": "0s",
+            }})),
+            ..world.plugins()
+        };
+        let engine = world.engine(world.settings(), plugins);
+        let episodes: Vec<(u32, u32)> = (1..=EPISODES).map(|number| (1, number)).collect();
+        let shown = world
+            .matched_show("Quiet Harbor", 2024, "uhd", &episodes, Some(60))
+            .await;
+        let title_id = shown.title.id.clone();
+        let parts = world
+            .store
+            .call(move |c| {
+                let parts = want::parts(c, &title_id)?;
+                for part in &parts {
+                    want::set_part_state(c, &part.id, PartState::Available)?;
+                    let number = part.number.unwrap();
+                    let path = format!("Quiet Harbor (2024)/Season 01/S01E{number:02}.mkv");
+                    let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
+                    common::hold(c, &part.id, "shows", &path, 1000, quality)?;
+                }
+                Ok(parts.into_iter().map(|part| part.id).collect())
+            })
+            .await
+            .unwrap();
+        Self {
+            world,
+            tracker,
+            engine,
+            parts,
+        }
+    }
+
+    /// The comb at its own spacing for `hours`, from `start`.
+    async fn comb(&self, start: i64, hours: i64) {
+        for at in (0..hours * HOUR).step_by(15 * 60) {
+            self.engine.pace_at(start + at).await;
+            self.engine.tick_at(start + at).await.unwrap();
+        }
+    }
+
+    fn taken(&self) -> Vec<String> {
+        let added = self.world.client.added().into_iter();
+        added.map(|release| release.name).collect()
+    }
+
+    /// The Parts the Job that took `release` holds.
+    async fn held_by(&self, release: &str) -> Vec<PartId> {
+        let release = release.to_owned();
+        let mut held: Vec<PartId> = self
+            .world
+            .store
+            .call(move |c| {
+                let mut statement = c.prepare(
+                    "SELECT job_part.part_id FROM job_part JOIN job ON job.id = job_part.job_id
+                     WHERE json_extract(job.body, '$.release.name') = ?1",
+                )?;
+                let rows = statement.query_map([release], |r| r.get::<_, PartId>(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap();
+        held.sort();
+        held
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn ten_held_episodes_wanting_better_are_one_season_search() {
+    let pack = "Quiet.Harbor.S01.2160p.WEB-DL-X";
+    let h = Harness::new(pack).await;
+    h.comb(now(), 6).await;
+    assert_eq!(h.tracker.asked(), [(Some(1), None)], "one season search");
+    assert_eq!(h.taken(), [pack], "one pick");
+    let mut all = h.parts.clone();
+    all.sort();
+    assert_eq!(h.held_by(pack).await, all, "for all ten");
+}
+
+#[tokio::test(start_paused = true)]
+async fn episodes_the_season_search_leaves_are_then_searched_alone() {
+    let pack = "Quiet.Harbor.S01E01-08.2160p.WEB-DL-X";
+    let h = Harness::new(pack).await;
+    h.comb(now(), 6).await;
+    let asked = [(Some(1), None), (Some(1), Some(9)), (Some(1), Some(10))];
+    assert_eq!(h.tracker.asked(), asked, "the season, then the two it left");
+    assert_eq!(h.taken(), [pack]);
+    assert_eq!(h.held_by(pack).await.len(), 8);
+}
