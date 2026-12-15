@@ -896,6 +896,57 @@ async fn a_profile_change_while_choosing_takes_the_best_at_once() {
     assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
 }
 
+/// A Profile change before the Feed's Job first judges its Release takes the best at once
+/// (#1670).
+#[tokio::test]
+async fn a_profile_change_before_the_feeds_job_judges_takes_the_best_at_once() {
+    let profiles = json!({ "p": profile(json!([uhd()]), "1h"), "q": lean() });
+    let h = Harness::with_profiles(Way::Feed, profiles).await;
+    let start = now();
+    h.tracker.publish(vec![offer("A", "2160p", 30, start)]);
+    h.engine.follow(start).await;
+    assert_eq!(h.jobs("running").await, 1, "the Feed's Job, not yet judged");
+    h.set_profile("q").await;
+    assert_eq!(
+        h.last_change().await,
+        "profile p → q · taking Dune.S01E01.2160p.BluRay.x265-A"
+    );
+    h.tick(start).await;
+    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
+}
+
+/// The Feed's Job not yet judged judges all it was offered under the new Profile: `q`'s
+/// target takes A, where `p`'s would have taken B.
+#[tokio::test]
+async fn a_profile_change_before_the_feeds_job_judges_ranks_by_the_new_profile() {
+    let profiles = json!({ "p": profile(json!([uhd()]), "1h"), "q": lean() });
+    let h = Harness::with_profiles(Way::Feed, profiles).await;
+    let start = now();
+    h.tracker.publish(vec![
+        offer("A", "2160p", 30, start),
+        offer("B", "2160p", 40, start),
+    ]);
+    h.engine.follow(start).await;
+    h.set_profile("q").await;
+    h.tick(start).await;
+    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
+}
+
+/// A new Profile that refuses what the Feed offered takes nothing, then or later.
+#[tokio::test]
+async fn a_profile_change_before_the_feeds_job_judges_takes_nothing_the_new_profile_refuses() {
+    let hd = json!([{"resolution": "1080p", "min": "1GB/h", "max": "10GB/h"}]);
+    let profiles = json!({ "p": profile(json!([uhd()]), "1h"), "hd": profile(hd, "1h") });
+    let h = Harness::with_profiles(Way::Feed, profiles).await;
+    let start = now();
+    h.tracker.publish(vec![offer("A", "2160p", 40, start)]);
+    h.engine.follow(start).await;
+    h.set_profile("hd").await;
+    h.tick(start).await;
+    h.tick(start + 2 * HOUR).await;
+    assert!(h.taken().is_empty());
+}
+
 /// A choosing Job's Part reads `choosing` in `want_get` and `title_get`, as its Want
 /// counts it (#827).
 #[tokio::test]

@@ -374,8 +374,8 @@ enum Judging {
     Search,
     /// A Feed's `choose_at` has come: chooses from what was collected.
     Choose,
-    /// The Profile changed while choosing: judges what was collected under the new one and
-    /// chooses at once.
+    /// The Profile changed while choosing, or before a Feed's Job first judged: judges what
+    /// was collected, or what the Feed offered, under the new one and chooses at once.
     NewProfile,
 }
 
@@ -2002,11 +2002,12 @@ impl Engine {
     }
 
     /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect
-    /// at once (BEHAVIORS.md 2.8): a Job choosing for the Title is judged again under it and
-    /// chooses at once, and what [`search_now`] gives is searched like any
-    /// search, through the Indexers' rate limits, not when the comb reaches it. `want_changed`
-    /// says what it did when the Title has a Want, `title_changed` otherwise; a call that
-    /// changes nothing logs nothing. A running Download is left to finish.
+    /// at once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet
+    /// judged, is judged again under it and chooses at once, and what [`search_now`] gives is
+    /// searched like any search, through the Indexers' rate limits, not when the comb reaches
+    /// it. `want_changed` says what it did when the Title has a Want, `title_changed`
+    /// otherwise; a call that changes nothing logs nothing. A running Download is left to
+    /// finish.
     pub async fn set_title(
         &self,
         title_id: TitleId,
@@ -2037,8 +2038,9 @@ impl Engine {
         }
     }
 
-    /// [`Engine::set_title`], or `None` with nothing written when a choosing Job it judged
-    /// again changed before its write: a Feed collected for it, or its Profile moved (#674).
+    /// [`Engine::set_title`], or `None` with nothing written when a Job it judged again
+    /// (choosing, or a Feed's Job not yet judged) changed before its write: a Feed collected
+    /// or offered more for it, or its Profile moved (#674).
     async fn try_set_title(
         &self,
         title_id: TitleId,
@@ -2047,18 +2049,18 @@ impl Engine {
     ) -> Result<Option<(Title, Changed)>, OperationError> {
         let now = date::now_seconds();
         let id = title_id.clone();
-        let (before, parts, choosing) = self
+        let (before, parts, rejudge) = self
             .inner
             .store
             .call(move |c| {
-                let mut choosing = Vec::new();
-                for row in job::choosing(c)? {
+                let mut rejudge = Vec::new();
+                for row in job::choosing_or_unjudged(c)? {
                     if row.job.title_id == id {
                         let seen = job::collected_ids(c, &row.job.part_ids)?;
-                        choosing.push((row, seen));
+                        rejudge.push((row, seen));
                     }
                 }
-                Ok((want::title(c, &id)?, want::parts(c, &id)?, choosing))
+                Ok((want::title(c, &id)?, want::parts(c, &id)?, rejudge))
             })
             .await?;
         let new_profile = change
@@ -2069,7 +2071,7 @@ impl Engine {
         if let Some(profile_id) = &new_profile {
             let mut judging = before.clone();
             judging.profile_id = Some(profile_id.clone());
-            for (running, seen) in choosing {
+            for (running, seen) in rejudge {
                 let held: Vec<Part> = parts
                     .iter()
                     .filter(|part| running.job.part_ids.contains(&part.id))
@@ -2102,12 +2104,18 @@ impl Engine {
                 let transaction = c.transaction()?;
                 for (running, seen, _) in &rejudged {
                     // One that chose meanwhile keeps its choice, below.
-                    if job::get(&transaction, &running.job.id)?.job.choosing()
+                    if job::get(&transaction, &running.job.id)?.rejudged_by_new_profile()
                         && (job::judged_stale(
                             &transaction,
                             &running.job,
                             before.profile_id.as_ref(),
-                        )? || job::collected_ids(&transaction, &running.job.part_ids)? != *seen)
+                        )? || job::collected_ids(&transaction, &running.job.part_ids)? != *seen
+                            || job::offered_moved(
+                                &transaction,
+                                &running.job.id,
+                                &running.offered,
+                                &running.from_feed,
+                            )?)
                     {
                         return Ok(None);
                     }
@@ -2137,7 +2145,8 @@ impl Engine {
                     // The worker may have chosen meanwhile; its choice stands. One whose
                     // Parts a Job judged here took, or that would take a Part a Job chose
                     // for, is left to the worker, which judges it again at `choose_at`.
-                    if !job::get(&transaction, &running.job.id)?.job.choosing()
+                    // Read again: an apply earlier in this loop may have moved it.
+                    if !job::get(&transaction, &running.job.id)?.rejudged_by_new_profile()
                         || job::claim_moved(
                             &transaction,
                             &running.job,
@@ -2562,7 +2571,13 @@ impl Engine {
             .iter()
             .map(|kept| (kept.release.id.clone(), kept.published_at))
             .collect();
-        if judging != Judging::Search {
+        // A Feed's Job not yet judged has collected nothing: it judges what was offered.
+        let from_collected = match judging {
+            Judging::Search => false,
+            Judging::Choose => true,
+            Judging::NewProfile => !running.unjudged(),
+        };
+        if from_collected {
             steps.push(NewStepResult::new(
                 Stage::Search,
                 "collected",

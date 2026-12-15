@@ -2082,9 +2082,13 @@ pub(crate) fn forget_stale_collected(connection: &Connection) -> Result<usize, S
     )?)
 }
 
-/// Running Jobs that are choosing.
-pub(crate) fn choosing(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
-    rows(connection, &format!("WHERE {CHOOSING} ORDER BY id"), [])
+/// Running Jobs [`JobRow::rejudged_by_new_profile`].
+pub(crate) fn choosing_or_unjudged(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
+    rows(
+        connection,
+        &format!("WHERE ({CHOOSING}) OR ({UNJUDGED}) ORDER BY id"),
+        [],
+    )
 }
 
 /// [`JobRow::unjudged`], in SQL over `job`.
@@ -2127,6 +2131,11 @@ impl JobRow {
             && self.job.stage == Stage::Search
             && self.job.choose_at.is_none()
             && self.fed()
+    }
+
+    /// Choosing or [`JobRow::unjudged`]: what a new Profile judges again at once.
+    pub(crate) fn rejudged_by_new_profile(&self) -> bool {
+        self.job.choosing() || self.unjudged()
     }
 
     /// At Search, yet to judge, and no Feed started it: a Feed's Releases join `from_feed`.
@@ -2732,7 +2741,12 @@ mod tests {
         drop(store);
 
         let (jobs, collected) = testing::store(&dir)
-            .call(move |c| Ok((choosing(c)?, collected(c, &[part_id], &ranking())?)))
+            .call(move |c| {
+                Ok((
+                    choosing_or_unjudged(c)?,
+                    collected(c, &[part_id], &ranking())?,
+                ))
+            })
             .await
             .unwrap();
         assert_eq!(jobs.len(), 1);
