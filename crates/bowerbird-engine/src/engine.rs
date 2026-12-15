@@ -13,7 +13,7 @@ use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath, DownloadClient,
     DownloadFile, DownloadProgress, DownloadState, FailingCause, FetchedLink, IndexerProtocol,
     Placed, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath, Stuck,
-    StuckKind, Unchecked, unchecked,
+    StuckKind, Unchecked, Unread, unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Library, LibraryPath, Mode,
@@ -23,8 +23,8 @@ use bowerbird_core::{
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
 use bowerbird_library::{
-    FEATURE_LENGTH, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
-    MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, in_flight, media_file,
+    FEATURE_LENGTH, FileMatch, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput,
+    MediaFile, MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, in_flight, media_file,
     media_path_storage, missing_from_disk, naming,
 };
 use bowerbird_metadata::{Matched, NoMatch};
@@ -4302,6 +4302,7 @@ impl Engine {
             .as_ref()
             .filter(|processor| files.iter().any(|file| processor.takes(file)))
             .map(|processor| (processor, media_path.path.join(unpack_folder_name(job_id))));
+        let mut unread = Vec::new();
         let files = if let Some((processor, dir)) = &unpacked {
             // A run a restart cut short left files there, and placing never replaces one.
             remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
@@ -4309,7 +4310,7 @@ impl Engine {
                 files.into_iter().partition(|file| processor.takes(file));
             let step = "processor";
             match processor.process(&taken, dir).await {
-                Ok(Processed::Done(made)) => {
+                Ok(Processed::Done { made, unread: left }) => {
                     if let Some(empty) = unpacked_empty(&made).await {
                         let name = empty.path.file_name().unwrap_or_default().to_string_lossy();
                         let why = Incomplete::UnpackFailed;
@@ -4331,12 +4332,15 @@ impl Engine {
                         }
                         return refusing;
                     }
-                    steps.push(NewStepResult::new(
-                        Stage::Process,
-                        step,
-                        StepOutcome::Ok,
-                        "done",
-                    ));
+                    if left.is_empty() {
+                        steps.push(NewStepResult::new(
+                            Stage::Process,
+                            step,
+                            StepOutcome::Ok,
+                            "done",
+                        ));
+                    }
+                    unread = left;
                     loose.into_iter().chain(made).collect()
                 }
                 Ok(Processed::Refused { reason }) => {
@@ -4404,6 +4408,31 @@ impl Engine {
             matched = matches.len(),
             "matched the Download's files to Parts"
         );
+        if !unread.is_empty() {
+            let step = "processor";
+            if let Some(needed) = needed_unread(&unread, &wanted, &matches, &files) {
+                let reason = needed.reason.clone();
+                steps.push(NewStepResult::new(
+                    Stage::Process,
+                    step,
+                    StepOutcome::Rejected,
+                    reason.clone(),
+                ));
+                return refused(
+                    Stage::Process,
+                    &wanted,
+                    (RefusalCause::Processor, reason),
+                    steps,
+                );
+            }
+            let reasons: Vec<&str> = unread.iter().map(|u| u.reason.as_str()).collect();
+            steps.push(NewStepResult::new(
+                Stage::Process,
+                step,
+                StepOutcome::Ok,
+                format!("done; unread, not needed: {}", reasons.join("; ")),
+            ));
+        }
         // One video per path, with every Part it holds, in the Parts' order.
         let mut videos: Vec<(PathBuf, Vec<&Part>)> = Vec::new();
         for part in &wanted {
@@ -6078,6 +6107,30 @@ async fn unpacked_empty(made: &[DownloadFile]) -> Option<&DownloadFile> {
         }
     }
     None
+}
+
+/// An archive is needed when it may hold a wanted video: a wanted Part found none, or it is
+/// at least a tenth of the smallest video found. Why: docs/architecture/process.md.
+fn needed_unread<'a>(
+    unread: &'a [Unread],
+    wanted: &[Part],
+    matches: &[FileMatch],
+    files: &[DownloadFile],
+) -> Option<&'a Unread> {
+    let unmatched = wanted
+        .iter()
+        .any(|part| !matches.iter().any(|m| m.part_id == part.id));
+    if unmatched {
+        return unread.first();
+    }
+    let smallest = matches
+        .iter()
+        .filter_map(|m| files.iter().find(|file| file.path == m.path))
+        .map(|file| file.bytes)
+        .min()?;
+    unread
+        .iter()
+        .find(|archive| archive.bytes.saturating_mul(10) >= smallest)
 }
 
 /// The Release cannot give its Parts what it claimed: refused for every Part still wanted.

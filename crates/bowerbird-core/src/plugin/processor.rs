@@ -14,7 +14,7 @@ pub trait Processor: Send + Sync {
     fn takes(&self, file: &DownloadFile) -> bool;
 
     /// Reads `taken` and writes what it makes below `into`, the Job's Unpack folder,
-    /// which it creates.
+    /// which it creates when it writes there.
     fn process<'a>(
         &'a self,
         taken: &'a [DownloadFile],
@@ -24,9 +24,22 @@ pub trait Processor: Send + Sync {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Processed {
-    /// The files it made, below the Unpack folder.
-    Done(Vec<DownloadFile>),
-    /// The Release cannot give the Parts what it claimed, e.g. an encrypted archive. The
-    /// reason is for a person.
+    Done {
+        /// The files it made, below the Unpack folder.
+        made: Vec<DownloadFile>,
+        /// Archives it could not read, for a reason that is the Release's. The engine
+        /// refuses the Release for one only when it may hold a wanted video.
+        unread: Vec<Unread>,
+    },
+    /// The Release cannot give the Parts what it claimed. The reason is for a person.
     Refused { reason: String },
+}
+
+/// An archive a Processor could not read: damaged, encrypted, or in a form it does not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unread {
+    /// The whole archive's, every volume of a set.
+    pub bytes: u64,
+    /// Names the archive, for a person; the Release's refusal reason when it is needed.
+    pub reason: String,
 }

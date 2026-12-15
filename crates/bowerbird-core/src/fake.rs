@@ -515,7 +515,10 @@ impl Processor for FakeProcessor {
             (None, Some(reason)) => Ok(Processed::Refused {
                 reason: reason.clone(),
             }),
-            (None, None) => Ok(Processed::Done(taken.to_vec())),
+            (None, None) => Ok(Processed::Done {
+                made: taken.to_vec(),
+                unread: Vec::new(),
+            }),
         };
         future::ready(result).boxed()
     }

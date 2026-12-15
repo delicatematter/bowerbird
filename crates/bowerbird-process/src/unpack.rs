@@ -3,7 +3,7 @@ use std::io::{self, BufReader, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::confined;
-use bowerbird_core::plugin::{DownloadFile, Processed, Processor};
+use bowerbird_core::plugin::{DownloadFile, Processed, Processor, Unread};
 use bowerbird_core::{ErrorKind, OperationError, Size};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -13,7 +13,7 @@ use futures::future::BoxFuture;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Unpack;
 
-/// Room left beside what unpacking needs, so the Media path's filesystem never fills.
+/// The most spare left beside what is written, so the Media path's filesystem never fills.
 const HEADROOM: u64 = 1 << 30;
 
 impl Processor for Unpack {
@@ -27,17 +27,15 @@ impl Processor for Unpack {
         into: &'a Path,
     ) -> BoxFuture<'a, Result<Processed, OperationError>> {
         let dir = into.to_path_buf();
-        let archives: Vec<PathBuf> = taken.iter().map(|file| file.path.clone()).collect();
+        let archives = taken.to_vec();
         async move {
-            let unpacked = tokio::task::spawn_blocking(move || unpack(&dir, &archives))
-                .await
-                .map_err(|error| {
-                    OperationError::new(ErrorKind::Internal, format!("unpacking: {error}"))
-                })?;
-            match unpacked? {
-                Ok(files) => Ok(Processed::Done(files)),
-                Err(reason) => Ok(Processed::Refused { reason }),
-            }
+            let Unpacked { made, unread } =
+                tokio::task::spawn_blocking(move || unpack(&dir, &archives))
+                    .await
+                    .map_err(|error| {
+                        OperationError::new(ErrorKind::Internal, format!("unpacking: {error}"))
+                    })??;
+            Ok(Processed::Done { made, unread })
         }
         .boxed()
     }
@@ -75,84 +73,105 @@ fn wanted(name: &str) -> bool {
         || matches!(archive(path), Some(Archive::Rar | Archive::Zip))
 }
 
-/// The outer `Err` is the Unpack folder's fault (I/O, space); the inner `Err` is why the
-/// Release is refused.
-type Unpacked = Result<Result<Vec<DownloadFile>, String>, OperationError>;
+/// What a run wrote, and the archives it left unread.
+struct Unpacked {
+    made: Vec<DownloadFile>,
+    unread: Vec<Unread>,
+}
 
-fn unpack(dir: &Path, archives: &[PathBuf]) -> Unpacked {
-    let extracted = match unpack_level(dir, archives)? {
-        Ok(files) => files,
-        Err(reason) => return Ok(Err(reason)),
-    };
-    let (nested, mut videos): (Vec<DownloadFile>, Vec<DownloadFile>) = extracted
+fn unpack(dir: &Path, archives: &[DownloadFile]) -> Result<Unpacked, OperationError> {
+    let outer = unpack_level(dir, archives)?;
+    let (nested, mut videos): (Vec<DownloadFile>, Vec<DownloadFile>) = outer
+        .made
         .into_iter()
         .partition(|file| archive(&file.path).is_some());
+    let mut unread = outer.unread;
     if nested.is_empty() {
-        return Ok(Ok(videos));
+        return Ok(Unpacked {
+            made: videos,
+            unread,
+        });
     }
-    let nested_paths: Vec<PathBuf> = nested.iter().map(|file| file.path.clone()).collect();
-    let inner = match unpack_level(dir, &nested_paths)? {
-        Ok(files) => files,
-        Err(reason) => return Ok(Err(reason)),
-    };
-    for path in &nested_paths {
-        if let Err(error) = confined::remove_file(dir, path) {
-            tracing::warn!(path = %path.display(), %error, "removing a nested archive");
-        }
-    }
+    let inner = unpack_level(dir, &nested)?;
+    remove(dir, nested.iter().map(|file| &file.path));
     // One level only: an archive in a nested archive is left out.
     videos.extend(
         inner
+            .made
             .into_iter()
             .filter(|file| archive(&file.path).is_none()),
     );
-    Ok(Ok(videos))
+    unread.extend(inner.unread);
+    Ok(Unpacked {
+        made: videos,
+        unread,
+    })
 }
 
-/// Opens every set first, so nothing is written unless all of them can be unpacked and
-/// the Media path has room for all of them.
-fn unpack_level(dir: &Path, archives: &[PathBuf]) -> Unpacked {
+/// Opens every set first, so nothing is written unless the Media path has room for all
+/// of them. A set that cannot be opened or extracted is left unread and nothing of it is
+/// kept: whether the Release needs it is the engine's call, after matching. An `Err` is
+/// the Unpack folder's fault (I/O, space), never the Release's.
+fn unpack_level(dir: &Path, archives: &[DownloadFile]) -> Result<Unpacked, OperationError> {
     let mut sets = Vec::new();
-    let mut later_volume = None;
-    for path in archives {
+    let mut unread = Vec::new();
+    let mut with_first = Vec::new();
+    let mut later_volumes = Vec::new();
+    for file in archives {
+        let path = &file.path;
         let name = file_name(path);
-        let set = match archive(path) {
+        let opened = match archive(path) {
             Some(Archive::Rar) => match open_rar(path) {
-                Ok(Some(set)) => set,
+                Ok(Some(set)) => Ok(set),
                 Ok(None) => {
-                    later_volume.get_or_insert(name);
+                    later_volumes.push(path);
                     continue;
                 }
-                Err(reason) if reason == ENCRYPTED => return Ok(Err(reason)),
-                Err(reason) => return Ok(Err(format!("{name}: {reason}"))),
+                Err(reason) => Err(format!("{name}: {reason}")),
             },
-            Some(Archive::Zip) => match open_zip(path) {
-                Ok(set) => set,
-                Err(reason) => return Ok(Err(format!("{name}: {reason}"))),
-            },
-            Some(Archive::SevenZip) => {
-                return Ok(Err(format!("{name}: 7z archive, not unpacked")));
-            }
+            Some(Archive::Zip) => open_zip(path).map_err(|reason| format!("{name}: {reason}")),
+            Some(Archive::SevenZip) => Err(format!("{name}: 7z archive, not unpacked")),
             None => continue,
         };
-        if set.members.iter().any(|m| m.encrypted) {
-            return Ok(Err(ENCRYPTED.to_owned()));
+        let opened = opened.and_then(|set| {
+            if set.members.iter().any(|m| m.encrypted) {
+                Err(format!("{name}: {ENCRYPTED}"))
+            } else {
+                Ok(set)
+            }
+        });
+        let key = set_key(path);
+        let bytes = set_bytes(archives, &key);
+        match opened {
+            Ok(set) => sets.push((path, name, bytes, set)),
+            Err(reason) => unread.push(Unread { bytes, reason }),
         }
-        sets.push((path, name, set));
+        with_first.push(key);
     }
-    if sets.is_empty()
-        && let Some(name) = later_volume
-    {
-        return Ok(Err(format!("{name}: first volume missing")));
+    for path in later_volumes {
+        let key = set_key(path);
+        if !with_first.contains(&key) {
+            unread.push(Unread {
+                bytes: set_bytes(archives, &key),
+                reason: format!("{}: first volume missing", file_name(path)),
+            });
+            with_first.push(key);
+        }
     }
     let needed: u64 = sets
         .iter()
-        .flat_map(|(_, _, set)| &set.members)
+        .flat_map(|(_, _, _, set)| &set.members)
         .map(|member| member.bytes)
         .sum();
+    if sets.iter().all(|(.., set)| set.members.is_empty()) {
+        return Ok(Unpacked {
+            made: Vec::new(),
+            unread,
+        });
+    }
     std::fs::create_dir_all(dir).map_err(|error| unavailable("creating", dir, &error))?;
     let free = free_bytes(dir)?;
-    if free < needed.saturating_add(HEADROOM) {
+    if let Some(spare) = short_of_room(free, needed) {
         return Err(OperationError::new(
             ErrorKind::Unavailable,
             format!(
@@ -160,39 +179,103 @@ fn unpack_level(dir: &Path, archives: &[PathBuf]) -> Unpacked {
                 dir.display(),
                 Size::measured(free),
                 Size::measured(needed),
-                Size::measured(HEADROOM)
+                Size::measured(spare)
             ),
         )
         .with_hint("free space on the Media path's disk, then search again"));
     }
-    let mut extracted = Vec::new();
-    for (path, name, mut set) in sets {
+    let mut made = Vec::new();
+    'sets: for (path, name, bytes, mut set) in sets {
+        let mut written: Vec<DownloadFile> = Vec::new();
         for member in std::mem::take(&mut set.members) {
             let target = dir.join(&member.path);
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)
                     .map_err(|error| unavailable("creating", parent, &error))?;
             }
-            let out =
-                File::create(&target).map_err(|error| unavailable("creating", &target, &error))?;
-            let mut out = BufWriter::new(out);
-            match set.reader.extract(member.index, &mut out) {
-                Ok(()) => {}
-                Err(Extract::Refused(reason)) => {
-                    return Ok(Err(format!("{name}: {}: {reason}", member.name)));
+            let failed = match File::create_new(&target) {
+                // Another set's file: never overwritten, and never removed with this set.
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    Some(("another archive holds a file of that name".to_owned(), None))
                 }
-                Err(Extract::Io(error)) => return Err(unavailable("writing", &target, &error)),
+                Err(error) => return Err(unavailable("creating", &target, &error)),
+                Ok(out) => {
+                    let mut out = BufWriter::new(out);
+                    match set.reader.extract(member.index, &mut out) {
+                        Ok(()) => {
+                            out.flush()
+                                .map_err(|error| unavailable("writing", &target, &error))?;
+                            None
+                        }
+                        Err(Extract::Refused(reason)) => Some((reason, Some(&target))),
+                        Err(Extract::Io(error)) => {
+                            return Err(unavailable("writing", &target, &error));
+                        }
+                    }
+                }
+            };
+            if let Some((reason, partial)) = failed {
+                remove(dir, written.iter().map(|file| &file.path).chain(partial));
+                unread.push(Unread {
+                    bytes,
+                    reason: format!("{name}: {}: {reason}", member.name),
+                });
+                continue 'sets;
             }
-            out.flush()
-                .map_err(|error| unavailable("writing", &target, &error))?;
             tracing::info!(archive = %path.display(), member = %member.name, "unpacked");
-            extracted.push(DownloadFile {
+            written.push(DownloadFile {
                 path: target,
                 bytes: member.bytes,
             });
         }
+        made.append(&mut written);
     }
-    Ok(Ok(extracted))
+    Ok(Unpacked { made, unread })
+}
+
+/// The spare to leave when `free` is too little to write `needed`: as much again, up to
+/// [`HEADROOM`], so a few KB of nested subtitles never ask for a GiB.
+fn short_of_room(free: u64, needed: u64) -> Option<u64> {
+    let spare = needed.min(HEADROOM);
+    (free < needed.saturating_add(spare)).then_some(spare)
+}
+
+/// Which set a volume belongs to: its folder and its name without the volume part, so
+/// `a.rar`, `a.r00` and `a.part2.rar` are one set. A zip or 7z is a set of its own.
+fn set_key(path: &Path) -> (Option<&Path>, String) {
+    let folder = path.parent();
+    let lower = file_name(path).to_ascii_lowercase();
+    if archive(path) != Some(Archive::Rar) {
+        return (folder, lower);
+    }
+    let stem = lower
+        .rsplit_once('.')
+        .map_or(lower.as_str(), |(stem, _)| stem);
+    let stem = match stem.rsplit_once(".part") {
+        Some((set, number)) if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) => {
+            set
+        }
+        _ => stem,
+    };
+    (folder, stem.to_owned())
+}
+
+/// Every volume of the set `key` in `archives`, so a damaged set's size is its whole.
+fn set_bytes(archives: &[DownloadFile], key: &(Option<&Path>, String)) -> u64 {
+    archives
+        .iter()
+        .filter(|file| archive(&file.path).is_some() && set_key(&file.path) == *key)
+        .map(|file| file.bytes)
+        .sum()
+}
+
+/// What a run wrote and no longer wants; a file left behind goes with the Unpack folder.
+fn remove<'a>(dir: &Path, paths: impl IntoIterator<Item = &'a PathBuf>) {
+    for path in paths {
+        if let Err(error) = confined::remove_file(dir, path) {
+            tracing::warn!(path = %path.display(), %error, "removing from the Unpack folder");
+        }
+    }
 }
 
 /// An opened archive and the members to extract from it.
@@ -331,8 +414,7 @@ fn open_zip(path: &Path) -> Result<Set, String> {
     })
 }
 
-/// The same words for every encrypted archive, without its name or the Release's, so a
-/// Job's give-ups for it group as one reason.
+/// The same words for every encrypted archive, after its name.
 const ENCRYPTED: &str = "encrypted archive";
 
 /// Words a person can act on; the crate's own say what is wrong but not what follows.
@@ -383,12 +465,6 @@ mod tests {
         include_bytes!("../tests/fixtures/rar/volumes/3.rar"),
     ];
 
-    fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
-        let path = dir.join(name);
-        std::fs::write(&path, bytes).unwrap();
-        path
-    }
-
     fn zip_of(members: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = io::Cursor::new(Vec::new());
         let mut writer = zip::ZipWriter::new(&mut out);
@@ -405,41 +481,93 @@ mod tests {
     /// File names and bytes, as the Download holds them.
     type Download = Vec<(String, Vec<u8>)>;
 
-    /// Lays out what the Download holds, unpacks it, and gives what Unpack said plus the
-    /// names and bytes it left in the Unpack folder.
-    fn run(download: Download) -> (Result<Vec<String>, String>, Vec<Vec<u8>>) {
+    /// What a run gave: the files made and the reasons of the archives left unread.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Ran {
+        made: Vec<String>,
+        unread: Vec<String>,
+    }
+
+    fn ran(made: &[&str], unread: &[&str]) -> Ran {
+        Ran {
+            made: made.iter().map(|name| (*name).to_owned()).collect(),
+            unread: unread.iter().map(|reason| (*reason).to_owned()).collect(),
+        }
+    }
+
+    fn lay_out(dir: &Path, download: &Download) -> Vec<DownloadFile> {
+        download
+            .iter()
+            .map(|(name, bytes)| {
+                let path = dir.join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(&path, bytes).unwrap();
+                DownloadFile {
+                    path,
+                    bytes: bytes.len() as u64,
+                }
+            })
+            .collect()
+    }
+
+    /// Every file below `dir`, by name.
+    fn files_below(dir: &Path) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        let mut names = Vec::new();
+        for entry in entries {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                names.extend(files_below(&path));
+            } else {
+                names.push(file_name(&path));
+            }
+        }
+        names.sort();
+        names
+    }
+
+    /// Lays out what the Download holds and unpacks it. Checks that no seeding file
+    /// changed, that the Unpack folder holds only what was made, and that every made
+    /// video is [`VIDEO`].
+    fn run(download: Download) -> (Ran, Vec<Unread>) {
         let seeding = tempfile::tempdir().unwrap();
         let unpacked_into = tempfile::tempdir().unwrap();
-        let paths: Vec<PathBuf> = download
+        let files = lay_out(seeding.path(), &download);
+        let unpacked = unpack(unpacked_into.path(), &files).unwrap();
+        let mut made: Vec<String> = unpacked
+            .made
             .iter()
-            .map(|(name, bytes)| write(seeding.path(), name, bytes))
+            .map(|file| file_name(&file.path))
             .collect();
-        let unpacked = unpack(unpacked_into.path(), &paths).unwrap();
-        let unpacked = unpacked.map(|files| {
-            let mut names: Vec<String> = files.iter().map(|file| file_name(&file.path)).collect();
-            names.sort();
-            names
-        });
-        let contents = match &unpacked {
-            Ok(names) => names
-                .iter()
-                .map(|name| std::fs::read(unpacked_into.path().join(name)).unwrap())
-                .collect(),
-            Err(_) => Vec::new(),
-        };
-        for (path, (_, bytes)) in paths.iter().zip(&download) {
+        made.sort();
+        assert_eq!(
+            files_below(unpacked_into.path()),
+            made,
+            "left in the folder"
+        );
+        for file in &unpacked.made {
             assert_eq!(
-                &std::fs::read(path).unwrap(),
+                std::fs::read(&file.path).unwrap(),
+                VIDEO,
+                "the video's bytes"
+            );
+        }
+        for (file, (_, bytes)) in files.iter().zip(&download) {
+            assert_eq!(
+                &std::fs::read(&file.path).unwrap(),
                 bytes,
                 "a seeding file changed"
             );
         }
-        (unpacked, contents)
+        let unread = unpacked.unread.iter().map(|u| u.reason.clone()).collect();
+        (Ran { made, unread }, unpacked.unread)
     }
 
     #[test]
     fn unpack_table() {
-        let old_naming: Vec<(String, Vec<u8>)> = VOLUMES
+        let old_naming: Download = VOLUMES
             .iter()
             .enumerate()
             .map(|(i, bytes)| {
@@ -450,7 +578,7 @@ mod tests {
                 (name, bytes.to_vec())
             })
             .collect();
-        let part_naming: Vec<(String, Vec<u8>)> = VOLUMES
+        let part_naming: Download = VOLUMES
             .iter()
             .enumerate()
             .map(|(i, bytes)| (format!("film.part{}.rar", i + 1), bytes.to_vec()))
@@ -462,73 +590,209 @@ mod tests {
         let middle = corrupt.len() / 2;
         corrupt[middle] ^= 0xff;
         let nested = zip_of(&[("inner/film.rar", RAR)]);
-        let missing: Vec<(String, Vec<u8>)> = old_naming
+        let missing: Download = old_naming
             .iter()
             .filter(|(name, _)| name != "film.r00")
             .cloned()
             .collect();
-
-        let no_first: Vec<(String, Vec<u8>)> = old_naming
+        let no_first: Download = old_naming
             .iter()
             .filter(|(name, _)| name != "film.rar")
             .cloned()
             .collect();
+        let with = |mut set: Download, more: &[(&str, &[u8])]| {
+            set.extend(
+                more.iter()
+                    .map(|(name, bytes)| ((*name).to_owned(), bytes.to_vec())),
+            );
+            set
+        };
+        let subs = zip_of(&[("film.idx", b"subtitles"), ("film.srt", b"subtitles")]);
+        let damaged = "film.rar: Film.2021.mkv: damaged: checksum mismatch in extracted data";
 
-        let video = Ok(vec!["Film.2021.mkv".to_owned()]);
-        type Case<'a> = (&'a str, Download, Result<Vec<String>, String>);
-        let cases: Vec<Case<'_>> = vec![
-            ("stored RAR, .r00 volumes", old_naming, video.clone()),
-            ("stored RAR, .partN volumes", part_naming, video.clone()),
+        let video = ["Film.2021.mkv"];
+        let cases: Vec<(&str, Download, Ran)> = vec![
+            (
+                "stored RAR, .r00 volumes",
+                old_naming.clone(),
+                ran(&video, &[]),
+            ),
+            (
+                "stored RAR, .partN volumes",
+                part_naming.clone(),
+                ran(&video, &[]),
+            ),
             (
                 "only the video",
                 vec![("film.rar".to_owned(), sample_and_nfo)],
-                video.clone(),
+                ran(&video, &[]),
             ),
             (
                 "zip",
                 vec![("film.zip".to_owned(), zip_of(&[("Film.2021.mkv", VIDEO)]))],
-                video.clone(),
+                ran(&video, &[]),
             ),
             (
                 "a RAR in a zip",
                 vec![("film.zip".to_owned(), nested)],
-                video.clone(),
+                ran(&video, &[]),
             ),
             (
                 "encrypted",
                 vec![("film.rar".to_owned(), encrypted)],
-                Err(ENCRYPTED.to_owned()),
+                ran(&[], &["film.rar: encrypted archive"]),
             ),
             (
                 "a missing volume",
                 missing,
-                Err("film.rar: volume 2 of the set is missing".to_owned()),
+                ran(&[], &["film.rar: volume 2 of the set is missing"]),
             ),
             (
                 "the first volume missing",
                 no_first,
-                Err("film.r00: first volume missing".to_owned()),
+                ran(&[], &["film.r00: first volume missing"]),
             ),
             (
                 "damaged",
-                vec![("film.rar".to_owned(), corrupt)],
-                Err(
-                    "film.rar: Film.2021.mkv: damaged: checksum mismatch in extracted data"
-                        .to_owned(),
-                ),
+                vec![("film.rar".to_owned(), corrupt.clone())],
+                ran(&[], &[damaged]),
             ),
             (
                 "7z",
                 vec![("film.7z".to_owned(), b"7z".to_vec())],
-                Err("film.7z: 7z archive, not unpacked".to_owned()),
+                ran(&[], &["film.7z: 7z archive, not unpacked"]),
+            ),
+            (
+                "subtitles only",
+                vec![("Subs/film-subs.zip".to_owned(), subs.clone())],
+                ran(&[], &[]),
+            ),
+            (
+                "a damaged subtitle archive beside the video set",
+                with(
+                    old_naming.clone(),
+                    &[("Subs/film-subs.zip", &subs[..subs.len() / 2])],
+                ),
+                ran(
+                    &video,
+                    &["film-subs.zip: invalid Zip archive: Could not find EOCD"],
+                ),
+            ),
+            (
+                "a damaged RAR inside a subtitle archive",
+                vec![
+                    ("other.zip".to_owned(), zip_of(&[("Other.2021.mkv", VIDEO)])),
+                    (
+                        "Subs/film-subs.zip".to_owned(),
+                        zip_of(&[("film-subs.rar", &corrupt)]),
+                    ),
+                ],
+                ran(
+                    &["Other.2021.mkv"],
+                    &["film-subs.rar: Film.2021.mkv: damaged: checksum mismatch in extracted data"],
+                ),
+            ),
+            (
+                "a damaged set beside a good one keeps only the good one's",
+                with(
+                    vec![("other.zip".to_owned(), zip_of(&[("Other.2021.mkv", VIDEO)]))],
+                    &[("Other/film.rar", &corrupt)],
+                ),
+                ran(&["Other.2021.mkv"], &[damaged]),
+            ),
+            (
+                "a second set with a file of the same name neither overwrites nor removes it",
+                with(
+                    vec![("film.zip".to_owned(), zip_of(&[("Film.2021.mkv", VIDEO)]))],
+                    &[("Other/film.rar", RAR)],
+                ),
+                ran(
+                    &video,
+                    &["film.rar: Film.2021.mkv: another archive holds a file of that name"],
+                ),
             ),
         ];
         for (name, download, want) in cases {
-            let (got, contents) = run(download);
-            assert_eq!(got, want, "{name}");
-            if got.is_ok() {
-                assert_eq!(contents, [VIDEO], "{name}: the video's bytes");
-            }
+            assert_eq!(run(download).0, want, "{name}");
+        }
+    }
+
+    /// The engine weighs an unread set by every volume the Download holds of it.
+    #[test]
+    fn an_unread_set_counts_every_volume() {
+        let mut volumes: Download = VOLUMES
+            .iter()
+            .enumerate()
+            .map(|(i, bytes)| (format!("film.part{}.rar", i + 1), bytes.to_vec()))
+            .collect();
+        let whole: usize = volumes.iter().map(|(_, bytes)| bytes.len()).sum();
+        let first = volumes.remove(0);
+        let (_, unread) = run(volumes.clone());
+        assert_eq!(
+            unread,
+            [Unread {
+                bytes: (whole - first.1.len()) as u64,
+                reason: "film.part2.rar: first volume missing".to_owned(),
+            }]
+        );
+    }
+
+    #[test]
+    fn sets_by_name() {
+        let key = |name: &str| set_key(Path::new(name)).1;
+        for (name, set) in [
+            ("a/Film.rar", "film"),
+            ("a/film.r00", "film"),
+            ("a/film.part02.rar", "film"),
+            ("a/film.part.rar", "film.part"),
+            ("a/film.zip", "film.zip"),
+        ] {
+            assert_eq!(key(name), set, "{name}");
+        }
+        assert_ne!(
+            set_key(Path::new("a/film.rar")),
+            set_key(Path::new("b/film.r00"))
+        );
+    }
+
+    /// An archive with nothing to extract asks for no room: the Unpack folder cannot even
+    /// be made here, under a file.
+    #[test]
+    fn nothing_to_write_asks_for_no_room() {
+        let seeding = tempfile::tempdir().unwrap();
+        let files = lay_out(
+            seeding.path(),
+            &vec![
+                (
+                    "Subs/film-subs.zip".to_owned(),
+                    zip_of(&[("film.srt", b"subtitles")]),
+                ),
+                ("film.7z".to_owned(), b"7z".to_vec()),
+            ],
+        );
+        let into = files[0].path.join("unpack");
+        let unpacked = unpack(&into, &files).unwrap();
+        assert!(unpacked.made.is_empty());
+        assert_eq!(unpacked.unread.len(), 1);
+    }
+
+    #[test]
+    fn room_is_what_is_written_and_as_much_again_up_to_a_gib() {
+        const KB: u64 = 1 << 10;
+        const MIB: u64 = 1 << 20;
+        for (free, needed, short) in [
+            (10 * MIB, 4 * KB, None),
+            (8 * KB, 4 * KB, None),
+            (7 * KB, 4 * KB, Some(4 * KB)),
+            (2 * HEADROOM, HEADROOM, None),
+            (5 * HEADROOM, 4 * HEADROOM, None),
+            (5 * HEADROOM - 1, 4 * HEADROOM, Some(HEADROOM)),
+        ] {
+            assert_eq!(
+                short_of_room(free, needed),
+                short,
+                "{free} free, {needed} needed"
+            );
         }
     }
 

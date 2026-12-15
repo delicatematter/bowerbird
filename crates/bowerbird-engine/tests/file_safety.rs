@@ -1811,6 +1811,116 @@ async fn a_failed_unpack_leaves_nothing_behind() {
     );
 }
 
+/// A subtitle zip, as a scene Download ships it beside the video set.
+fn subs_zip() -> Vec<u8> {
+    use std::io::Write as _;
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut writer = zip::ZipWriter::new(&mut out);
+    writer
+        .start_file("dune-subs.srt", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    writer
+        .write_all(b"1\n00:00:01,000 --> 00:00:02,000\nHi\n")
+        .unwrap();
+    writer.finish().unwrap();
+    out.into_inner()
+}
+
+/// #1463: a damaged subtitle archive holds no wanted video, so the good video set is
+/// placed and the Job says in one line what it left alone.
+#[tokio::test]
+async fn a_damaged_subtitle_archive_beside_the_video_set_is_left_alone() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+    let mut download = rar_download(&lib, VOLUMES);
+    let subs = subs_zip();
+    let damaged = (
+        "downloads/Dune/Subs/dune-subs.zip".to_owned(),
+        subs[..subs.len() / 2].to_vec(),
+    );
+    lib.write(&damaged.0, &damaged.1);
+    download.push(damaged);
+    download.sort();
+    let paths: Vec<&str> = download.iter().map(|(path, _)| path.as_str()).collect();
+
+    let (job, steps) = lib.upgrade(&title, "Dune.2021", &paths).await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    let left: Vec<&str> = steps
+        .iter()
+        .filter(|s| s.step == "processor")
+        .map(|s| s.reason.as_str())
+        .collect();
+    assert_eq!(
+        left,
+        ["done; unread, not needed: dune-subs.zip: invalid Zip archive: Could not find EOCD"]
+    );
+    assert_eq!(tree(&lib, "downloads"), download, "the Download changed");
+    assert_eq!(
+        tree(&lib, "films"),
+        [(format!("films/{UNPACKED_PATH}"), VIDEO.to_vec())]
+    );
+}
+
+/// #1463: a loose video beside a subtitle archive is placed as if the archive were not
+/// there; nothing is unpacked, so no room is asked and no Unpack folder is made.
+#[tokio::test]
+async fn a_loose_video_beside_a_subtitle_archive_is_placed_as_without_it() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+    lib.write("downloads/Dune/dune.mkv", NEW);
+    lib.write("downloads/Dune/Subs/dune-subs.zip", &subs_zip());
+
+    let (job, steps) = lib
+        .upgrade(
+            &title,
+            "Dune.2021",
+            &[
+                "downloads/Dune/dune.mkv",
+                "downloads/Dune/Subs/dune-subs.zip",
+            ],
+        )
+        .await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(
+        tree(&lib, "films"),
+        [(format!("films/{NEW_PATH}"), NEW.to_vec())]
+    );
+}
+
+/// #1463's neighbor: a damaged archive big enough to hold the film may hold a better one
+/// than the loose video beside it, so the Release is still refused and nothing is placed.
+#[tokio::test]
+async fn a_damaged_archive_big_enough_for_the_film_still_refuses() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+    let mut damaged = VOLUMES[2].to_vec();
+    damaged[40] ^= 0xff;
+    let mut download = rar_download(&lib, [VOLUMES[0], VOLUMES[1], &damaged]);
+    let loose = ("downloads/Dune/dune.mkv".to_owned(), NEW.to_vec());
+    lib.write(&loose.0, &loose.1);
+    download.push(loose);
+    let paths: Vec<&str> = download.iter().map(|(path, _)| path.as_str()).collect();
+
+    let (job, steps) = lib.upgrade(&title, "Dune.2021", &paths).await;
+    assert_ne!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert!(
+        steps.iter().any(|s| s.step == "processor"
+            && s.outcome == StepOutcome::Rejected
+            && s.reason.starts_with("dune.part1.rar: ")),
+        "{steps:#?}"
+    );
+    assert_eq!(
+        tree(&lib, "films"),
+        [(format!("films/{OLD_PATH}"), OLD.to_vec())]
+    );
+}
+
 /// A crash mid-unpack leaves a partial file in the Job's Unpack folder. Startup removes
 /// every Unpack folder and nothing that only looks like one; a run that finds its own
 /// folder again starts it afresh, and places the whole video.

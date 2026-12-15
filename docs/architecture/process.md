@@ -7,16 +7,22 @@
 **Revisit if:** real release archives fail in it; `rars` is the drop-in fallback.
 
 ### What is refused, and why
-**Chose:** these refuse the Release with a reason naming the archive and member: encrypted archives (no password to give), 7z, a missing volume, a checksum mismatch, and any RAR feature rar-reader does not read (`rar_reason` words them).
+**Chose:** these leave an archive unread, with a reason naming the archive and member: encrypted archives (no password to give), 7z, a missing volume, a checksum mismatch, and any RAR feature rar-reader does not read (`rar_reason` words them). An unread archive refuses the Release only when it may hold a wanted video (next section).
 **Over:** needs_help, or a second unpacker for the rare formats.
 **Because:** scene video sets are stored RAR, which every reader handles; the rest is close to absent from video releases, and a password-protected "release" is the common spam pattern. Another Release is the fix, not a person.
 **Revisit if:** refusals of one kind show up for Releases people want.
 
 ### Read archives where they seed, extract only videos
-**Chose:** Unpack reads the volumes in the Download (`Processor::takes`) and writes only video members and nested archives into the Unpack folder ([engine.md](engine.md#unpack-into-the-media-path-then-move)); one nested level. Free space there is checked against the headers' sizes plus 1 GiB before anything is written; too little is a failure for a person, not a refusal.
+**Chose:** Unpack reads the volumes in the Download (`Processor::takes`) and writes only video members and nested archives into the Unpack folder ([engine.md](engine.md#unpack-into-the-media-path-then-move)); one nested level. Free space there is checked against the headers' sizes plus as much again, up to 1 GiB, before anything is written; with nothing to write there is no check. Too little is a failure for a person, not a refusal.
 **Over:** copying the volumes and extracting beside them.
 **Because:** a copy doubles the Download for files nobody places. A full Media path is the host's problem; another Release would not fit either.
 **Revisit if:** subtitles inside archives are wanted.
+
+### An archive refuses only when it may hold a wanted video
+**Chose:** Unpack leaves an archive it cannot read unread and keeps nothing of it. After matching, the engine refuses the Release for it only when a wanted Part found no video, or the archive is at least a tenth the size of the smallest video found. Otherwise the Job places the rest and its `processor` step lists what it left alone. A set's size is all its volumes in the Download.
+**Over:** refusing for any archive that fails; telling a subtitle archive by its name or folder.
+**Because:** scene Releases ship a `Subs` archive beside the video set, and a damaged one refused a good Release (#1463). Only the Matcher knows which Parts got a video, so the call waits for it. A subtitle archive is under a hundredth of its video; a video, or a piece of one, is far more than a tenth. A bigger archive may hold a better video than a loose one, and the Matcher takes the largest.
+**Revisit if:** a Release is refused for an archive that holds no video, or a film is placed from a loose file while its real video sat in a damaged archive.
 
 ### Verify in the engine, through a Container reader
 **Chose:** after matching and before placing any file, the engine reads each matched video's headers through `Plugins.container_reader`. A missing duration or video track, or an unreadable Matroska, MP4, AVI or MPEG-TS refuses the Release, as does an empty or cut-short one. When the metadata source gives the running time of every Part in the file, the file must run at least half of it; otherwise the floor is 20 minutes for a film, 3 for an episode. The container's resolution replaces the claimed one, and the file must meet a Level of the Profile, measured over the running time the container gives.
