@@ -194,6 +194,12 @@ impl Harness {
 
     /// Completes the last download, `gb` GB, then the worker at `now`.
     async fn complete(&self, now: i64, gb: u64) {
+        self.finish(gb);
+        self.tick(now).await;
+    }
+
+    /// The client finishes the last download, `gb` GB.
+    fn finish(&self, gb: u64) {
         self.placer.report(gb * GB);
         let n = self.client.added().len();
         self.client.complete(
@@ -203,7 +209,6 @@ impl Harness {
                 bytes: gb * GB,
             }],
         );
-        self.tick(now).await;
     }
 
     async fn jobs(&self, state: &str) -> i64 {
@@ -2102,4 +2107,153 @@ async fn a_refusal_after_collecting_searches_afresh_and_takes_the_next() {
         h.tick(start + HOUR + 2 * MINUTE).await;
         assert_eq!(h.taken(), [best_name.as_str(), &next.name], "{way:?}");
     }
+}
+
+/// The search on adding takes the 1080p at once; the 2160p lands in the Feed minutes later,
+/// while the 1080p downloads. Once the 1080p is placed, the Feed's 2160p is a better copy of
+/// what is held, and the Want is open.
+#[tokio::test]
+async fn a_feeds_better_release_during_a_download_is_taken_after_placing() {
+    let levels = json!([uhd(), {"resolution": "1080p", "min": "2.5GB/h",
+                                "max": "10GB/h", "target": "5GB/h"}]);
+    let h = Harness::new(Way::Feed, profile(levels, "1h")).await;
+    let start = now();
+    h.tracker.find(vec![offer("A", "1080p", 10, start - HOUR)]);
+    h.engine.pace_at(start).await;
+    h.tick(start).await;
+    assert_eq!(
+        h.taken(),
+        ["Dune.S01E01.1080p.BluRay.x265-A"],
+        "the search on adding"
+    );
+
+    // The 2160p lands in the Feed while the 1080p downloads.
+    let later = start + 10 * MINUTE;
+    h.tracker.publish(vec![offer("B", "2160p", 40, later)]);
+    h.engine.follow(later).await;
+    h.tick(later).await;
+
+    h.place(later + MINUTE, 10).await;
+    for at in [later + HOUR, later + 2 * HOUR, later + 3 * HOUR] {
+        h.engine.follow(at).await;
+        h.tick(at).await;
+    }
+    assert_eq!(
+        h.taken(),
+        [
+            "Dune.S01E01.1080p.BluRay.x265-A",
+            "Dune.S01E01.2160p.BluRay.x265-B"
+        ],
+        "the Feed's 2160p, once the 1080p is held"
+    );
+}
+
+/// 2160p, then a 1080p on target at 10 GB.
+fn two_levels() -> Value {
+    json!([uhd(), {"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h",
+                   "target": "5GB/h"}])
+}
+
+/// The search on adding takes `A`'s 1080p at once; `group`'s `resolution` of `gb` GB lands
+/// in the Feed while it downloads. Answers when it landed.
+async fn kept_while_downloading(h: &Harness, group: &str, resolution: &str, gb: u64) -> i64 {
+    let start = now();
+    h.tracker.find(vec![offer("A", "1080p", 10, start - HOUR)]);
+    h.engine.pace_at(start).await;
+    h.tick(start).await;
+    let later = start + 10 * MINUTE;
+    h.tracker.publish(vec![offer(group, resolution, gb, later)]);
+    h.engine.follow(later).await;
+    h.tick(later).await;
+    later
+}
+
+/// Where a restart falls, from the download to the next Decide.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Cut {
+    Downloading,
+    /// The Job placed and ended; what it kept is not yet judged.
+    Placed,
+    /// Judged: a Feed's Job waits to choose.
+    Judged,
+}
+
+/// #1469: the Feed's 2160p a downloading Job kept is taken wherever a restart falls between
+/// the download and the next Decide.
+#[tokio::test]
+async fn a_restart_between_placing_and_the_next_decide_keeps_the_feeds_better_release() {
+    for cut in [Cut::Downloading, Cut::Placed, Cut::Judged] {
+        let mut h = Harness::new(Way::Feed, profile(two_levels(), "1h")).await;
+        let later = kept_while_downloading(&h, "B", "2160p", 40).await;
+        if cut == Cut::Downloading {
+            h.restart();
+        }
+        h.finish(10);
+        // One round places; the next judges what the Job kept.
+        h.engine.tick_at(later + MINUTE).await.unwrap();
+        assert_eq!(h.jobs("succeeded").await, 1, "{cut:?}: placed");
+        if cut == Cut::Placed {
+            h.restart();
+        }
+        h.engine.tick_at(later + MINUTE).await.unwrap();
+        assert_eq!(h.jobs("running").await, 1, "{cut:?}: a Feed's Job waits");
+        if cut == Cut::Judged {
+            h.restart();
+        }
+        for at in [later + HOUR, later + 2 * HOUR] {
+            h.tick(at).await;
+        }
+        assert_eq!(
+            h.taken(),
+            [
+                "Dune.S01E01.1080p.BluRay.x265-A",
+                "Dune.S01E01.2160p.BluRay.x265-B"
+            ],
+            "{cut:?}"
+        );
+    }
+}
+
+/// #1469: a kept Release no better than the placed file starts nothing, before or after a
+/// restart.
+#[tokio::test]
+async fn a_placed_jobs_alternative_no_better_than_its_file_starts_nothing() {
+    let mut h = Harness::new(Way::Feed, profile(two_levels(), "1h")).await;
+    let later = kept_while_downloading(&h, "C", "1080p", 10).await;
+    h.place(later + MINUTE, 10).await;
+    h.restart();
+    for at in [later + HOUR, later + 2 * HOUR] {
+        h.tick(at).await;
+    }
+    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
+    assert_eq!(h.jobs("running").await, 0, "no Job for it");
+}
+
+/// #1448: a Feed's better Release that lands while the Job places is kept too, and taken
+/// once the file is held.
+#[tokio::test]
+async fn a_feeds_better_release_while_placing_is_taken_after_placing() {
+    let h = Harness::new(Way::Feed, profile(two_levels(), "1h")).await;
+    let start = now();
+    h.tracker.find(vec![offer("A", "1080p", 10, start - HOUR)]);
+    h.engine.pace_at(start).await;
+    h.tick(start).await;
+    h.finish(10);
+    // The worker's round places apart and leaves the Job at Process meanwhile.
+    let later = start + 10 * MINUTE;
+    h.engine.round_at(later).await.unwrap();
+    h.tracker.publish(vec![offer("B", "2160p", 40, later)]);
+    h.engine.follow(later).await;
+    h.tick(later + MINUTE).await;
+    assert_eq!(h.jobs("succeeded").await, 1, "placed");
+    for at in [later + HOUR, later + 2 * HOUR] {
+        h.tick(at).await;
+    }
+    assert_eq!(
+        h.taken(),
+        [
+            "Dune.S01E01.1080p.BluRay.x265-A",
+            "Dune.S01E01.2160p.BluRay.x265-B"
+        ]
+    );
 }

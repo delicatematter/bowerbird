@@ -30,7 +30,7 @@ struct Target {
     /// The Parts a Release is judged for.
     wanted: Vec<PartId>,
     /// The Job for `wanted`, as read, choosing, [`JobRow::unjudged`], [`JobRow::unsearched`] or
-    /// [`JobRow::fetching`]: what the Feed brings joins it.
+    /// [`JobRow::chosen`]: what the Feed brings joins it.
     job: Option<JobRow>,
 }
 
@@ -40,6 +40,14 @@ struct Accepted {
     choose_after: i64,
     /// Read once per pass, so a Config change cannot split it.
     order: TrackerOrder,
+}
+
+/// Whether a judgment keeps what it turns down as Feed rejects. A placed Job's alternatives
+/// are not: its own Decide accepted them, and some came from a search.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rejects {
+    Keep,
+    Skip,
 }
 
 /// Every Target by each of its names as `comparable` writes them, so a poll looks each
@@ -130,7 +138,7 @@ impl Engine {
             .flat_map(|feed| std::mem::take(&mut feed.unseen))
             .collect();
         // Marked seen only once judged, so a failed judgment leaves them for the next poll.
-        let matched = match self.judge(unseen, now).await {
+        let matched = match self.judge(unseen, now, Rejects::Keep).await {
             Ok(matched) => matched,
             Err(error) => {
                 polls.failed += u32::try_from(polled.len()).unwrap_or(u32::MAX);
@@ -313,6 +321,33 @@ impl Engine {
         Ok(())
     }
 
+    /// Judges each placed Job's left `alternatives` as a Feed's new Releases against what is
+    /// now held, then forgets them: one still better starts a Feed's Job (BEHAVIORS.md 3.3,
+    /// 4.6). Judged again after a restart that cut this short; a Release joins a Job once.
+    /// One Job's failure leaves its alternatives for the next round, not the others'.
+    pub(crate) async fn judge_left_alternatives(&self, now: i64) -> Result<(), StoreError> {
+        let left = self.inner.store.call(|c| job::left_alternatives(c)).await?;
+        for (job_id, releases) in left {
+            let id = job_id.clone();
+            let judged = match self.judge(releases, now, Rejects::Skip).await {
+                Ok(_) => {
+                    self.inner
+                        .store
+                        .call(move |c| job::forget_alternatives(c, &id))
+                        .await
+                }
+                Err(error) => Err(error),
+            };
+            match judged {
+                Ok(()) => tracing::debug!(%job_id, "judged a placed Job's alternatives"),
+                Err(error) => {
+                    tracing::error!(%job_id, %error, "judging a placed Job's alternatives");
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Starts a Job for each Title the Releases bring something to, with the Releases its
     /// Profile accepts, or hands them to the Job already running for those Parts; returns
     /// those that went to a Job.
@@ -320,6 +355,7 @@ impl Engine {
         &self,
         releases: Vec<Release>,
         now: i64,
+        rejects: Rejects,
     ) -> Result<HashSet<ReleaseId>, StoreError> {
         if releases.is_empty() {
             return Ok(HashSet::new());
@@ -355,7 +391,7 @@ impl Engine {
         let mut matched = HashSet::new();
         for (index, releases) in found {
             let target = targets.targets[index].clone();
-            matched.extend(self.offer(target, releases, now).await?);
+            matched.extend(self.offer(target, releases, now, rejects).await?);
         }
         Ok(matched)
     }
@@ -372,13 +408,16 @@ impl Engine {
         mut target: Target,
         releases: Vec<Release>,
         now: i64,
+        rejects: Rejects,
     ) -> Result<Vec<ReleaseId>, StoreError> {
         loop {
             let Some(Accepted {
                 judged,
                 choose_after,
                 order,
-            }) = self.accepted(&target, releases.clone(), now).await?
+            }) = self
+                .accepted(&target, releases.clone(), now, rejects)
+                .await?
             else {
                 return Ok(Vec::new());
             };
@@ -444,7 +483,7 @@ impl Engine {
             if !latest.job.choosing()
                 && !latest.unjudged()
                 && !latest.unsearched()
-                && !latest.fetching()
+                && !latest.chosen()
             {
                 tracing::debug!(job_id = %latest.job.id, stage = %latest.job.stage,
                     "a Feed's offer came after the Job chose; dropped");
@@ -470,6 +509,7 @@ impl Engine {
         target: &Target,
         releases: Vec<Release>,
         now: i64,
+        rejects: Rejects,
     ) -> Result<Option<Accepted>, StoreError> {
         let profile = match self.inner.plugins.profiles.compiled(&target.profile_id) {
             Ok(profile) => profile,
@@ -518,7 +558,9 @@ impl Engine {
                 return Ok(None);
             }
         };
-        self.keep_rejects(&target.title.id, &judged, now).await;
+        if rejects == Rejects::Keep {
+            self.keep_rejects(&target.title.id, &judged, now).await;
+        }
         if best.is_none() {
             return Ok(None);
         }

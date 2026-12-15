@@ -378,7 +378,7 @@ enum Choice {
         distinct: usize,
         acceptable: usize,
         detail: StepDetail,
-        /// The Job's `alternatives` while it downloads.
+        /// The Job's `alternatives` from Fetch through Place.
         alternatives: Vec<Release>,
     },
     Missed(bowerbird_core::Missed),
@@ -810,6 +810,10 @@ impl Engine {
             }
             Ok(_) => {}
             Err(error) => tracing::error!(%error, "marking out Parts missing"),
+        }
+        // Before reading the running Jobs, so a Feed's Job this starts judges in this round.
+        if let Err(error) = self.judge_left_alternatives(now).await {
+            tracing::error!(%error, "judging placed Jobs' alternatives");
         }
         let running = self.inner.store.call(|c| job::running(c)).await?;
         let runs = |id: &JobId| running.iter().any(|row| row.job.id == *id);

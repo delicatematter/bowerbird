@@ -174,8 +174,9 @@ pub(crate) struct JobRecord {
     /// removed at once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seeding_out: Vec<SeedingOut>,
-    /// While it downloads: other Releases its Profile accepted for its Parts, from its own
-    /// Decide and the Feeds since. A stuck Download looks here before it searches.
+    /// While it downloads or places: other Releases its Profile accepted for its Parts, from
+    /// its own Decide and the Feeds since. A stuck Download looks here before it searches.
+    /// Kept past a placing end until judged against what it placed (#1469).
     #[serde(default)]
     pub alternatives: Vec<Release>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -901,7 +902,9 @@ pub(crate) fn apply(
         });
     }
     match transition.alternatives {
-        _ if ended => record.alternatives.clear(),
+        _ if ended && transition.media_files.is_empty() => record.alternatives.clear(),
+        // Kept until judged against what it placed ([`left_alternatives`]).
+        _ if ended => {}
         Alternatives::Keep => {}
         Alternatives::Set(alternatives) => record.alternatives = alternatives,
         Alternatives::Drop(ids) => record.alternatives.retain(|known| !ids.contains(&known.id)),
@@ -2004,19 +2007,17 @@ const UNSEARCHED: &str = "json_extract(job.body, '$.state') = 'running'
     AND (json_array_length(job.body, '$.offered') = 0
          OR json_extract(job.body, '$.found_by') IS NOT NULL)";
 
-/// [`JobRow::fetching`], in SQL over `job`.
-const FETCHING: &str = "json_extract(job.body, '$.state') = 'running'
-    AND json_extract(job.body, '$.stage') = 'fetch'
+/// [`JobRow::chosen`], in SQL over `job`.
+const CHOSEN: &str = "json_extract(job.body, '$.state') = 'running'
+    AND json_extract(job.body, '$.stage') IN ('fetch', 'process', 'place')
     AND json_extract(job.body, '$.release') IS NOT NULL";
 
 /// Running Jobs a Feed's Release joins: choosing, [`JobRow::unjudged`],
-/// [`JobRow::unsearched`] or [`JobRow::fetching`].
+/// [`JobRow::unsearched`] or [`JobRow::chosen`].
 pub(crate) fn joinable(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
     rows(
         connection,
-        &format!(
-            "WHERE ({CHOOSING}) OR ({UNJUDGED}) OR ({UNSEARCHED}) OR ({FETCHING}) ORDER BY id"
-        ),
+        &format!("WHERE ({CHOOSING}) OR ({UNJUDGED}) OR ({UNSEARCHED}) OR ({CHOSEN}) ORDER BY id"),
         [],
     )
 }
@@ -2043,17 +2044,17 @@ impl JobRow {
             && !self.fed()
     }
 
-    /// Downloading its Release: a Feed's Releases become its `alternatives`.
-    pub(crate) fn fetching(&self) -> bool {
+    /// Downloading or placing its Release: a Feed's Releases become its `alternatives`.
+    pub(crate) fn chosen(&self) -> bool {
         self.job.state == JobState::Running
-            && self.job.stage == Stage::Fetch
+            && matches!(self.job.stage, Stage::Fetch | Stage::Process | Stage::Place)
             && self.release.is_some()
     }
 }
 
 /// Adds `releases` to what a Feed offered the Job while it is [`JobRow::unjudged`], to its
 /// `from_feed` while [`JobRow::unsearched`], or to its `alternatives` while
-/// [`JobRow::fetching`]; answers whether it still was one. A worker that read them before
+/// [`JobRow::chosen`]; answers whether it still was one. A worker that read them before
 /// this sees them moved ([`offered_moved`]) and judges again.
 pub(crate) fn offer(
     connection: &Connection,
@@ -2061,9 +2062,9 @@ pub(crate) fn offer(
     releases: &[Release],
 ) -> Result<bool, StoreError> {
     let row = get(connection, job_id)?;
-    let fetching = row.fetching();
+    let chosen = row.chosen();
     let unsearched = row.unsearched();
-    let (list, most) = if fetching {
+    let (list, most) = if chosen {
         (row.alternatives, ALTERNATIVES_KEPT)
     } else if row.unjudged() {
         (row.offered, usize::MAX)
@@ -2080,7 +2081,7 @@ pub(crate) fn offer(
     }
     if added.len() > list.len() {
         let mut record = read(connection, job_id)?;
-        if fetching {
+        if chosen {
             record.alternatives = added;
         } else if unsearched {
             record.from_feed = added;
@@ -2090,6 +2091,33 @@ pub(crate) fn offer(
         write(connection, &record)?;
     }
     Ok(true)
+}
+
+/// Ended Jobs that placed and still hold `alternatives`: each is to be judged as a Feed's
+/// Release against what is now held, then forgotten ([`forget_alternatives`]).
+pub(crate) fn left_alternatives(
+    connection: &Connection,
+) -> Result<Vec<(JobId, Vec<Release>)>, StoreError> {
+    let left = rows(
+        connection,
+        "WHERE json_extract(body, '$.state') != ?1
+           AND json_array_length(body, '$.alternatives') > 0 ORDER BY id",
+        [JobState::Running.as_str()],
+    )?;
+    Ok(left
+        .into_iter()
+        .map(|row| (row.job.id, row.alternatives))
+        .collect())
+}
+
+/// Clears an ended Job's `alternatives` once they are judged.
+pub(crate) fn forget_alternatives(
+    connection: &Connection,
+    job_id: &JobId,
+) -> Result<(), StoreError> {
+    let mut record = read(connection, job_id)?;
+    record.alternatives.clear();
+    write(connection, &record)
 }
 
 /// A person or an agent asked for a search while the Feed's Job waits to choose or to judge:

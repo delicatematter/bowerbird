@@ -228,35 +228,32 @@ async fn of_two_packs_the_better_level_wins() {
     .await;
 }
 
+/// The pack is taken first. Once it is placed, the singles its Job kept are judged against
+/// its files, and each upgrades its episode a Level (#1469). The singles' Jobs start in no
+/// fixed order.
 #[tokio::test]
 async fn a_pack_of_a_lower_level_beats_singles_of_a_higher() {
-    Script {
-        episodes: 3,
-        steps: &[FeedTogether(&[
-            "S10E01.1080p",
-            "S10.720p",
-            "S10E02.1080p",
-            "S10E03.1080p",
-        ])],
-        taken: &["S10.720p"],
-        ..Script::default()
-    }
-    .run()
-    .await;
+    const RELEASES: &[&str] = &["S10E01.1080p", "S10.720p", "S10E02.1080p", "S10E03.1080p"];
     // Through search: the whole season is one Job, which asks for the season.
-    Script {
-        episodes: 3,
-        steps: &[Search(&[
-            "S10E01.1080p",
-            "S10.720p",
-            "S10E02.1080p",
-            "S10E03.1080p",
-        ])],
-        taken: &["S10.720p"],
-        ..Script::default()
+    for steps in [&[FeedTogether(RELEASES)], &[Search(RELEASES)]] {
+        let mut run = Script {
+            episodes: 3,
+            steps,
+            ..Script::default()
+        }
+        .start()
+        .await;
+        run.play().await;
+        let taken = run.taken();
+        assert_eq!(
+            taken.first().map(String::as_str),
+            Some("S10.720p"),
+            "{steps:?}"
+        );
+        let singles: BTreeSet<&str> = taken[1..].iter().map(String::as_str).collect();
+        let want = BTreeSet::from(["S10E01.1080p", "S10E02.1080p", "S10E03.1080p"]);
+        assert_eq!((taken.len(), singles), (4, want), "{steps:?}");
     }
-    .run()
-    .await;
 }
 
 #[tokio::test]
