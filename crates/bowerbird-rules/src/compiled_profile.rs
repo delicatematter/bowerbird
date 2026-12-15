@@ -1,8 +1,8 @@
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::words;
 use bowerbird_core::{
-    Level, LevelResolution, Profile, Quality, Rate, Resolution, Size, Source, Span, Spoken,
-    ValidationError, language_words,
+    Level, LevelResolution, Profile, Quality, Rate, Resolution, RuledOut, Size, Source, Span,
+    Spoken, ValidationError, language_words,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -64,6 +64,18 @@ impl Unmet {
             }
             Self::PreRelease(_) | Self::NoLevel(_) => None,
         }
+    }
+
+    /// In a word or two, as a pill: `Too big`, `Cam`.
+    pub fn short(self) -> String {
+        let words = match self {
+            Self::PreRelease(source) => return words::capitalized(source.as_str()),
+            Self::NoLevel(_) => RuledOut::NoLevel.short(None),
+            Self::Over { .. } => "Too big",
+            Self::Under { .. } => "Too small",
+            Self::Unsized { .. } => "Size unknown",
+        };
+        words.to_owned()
     }
 }
 

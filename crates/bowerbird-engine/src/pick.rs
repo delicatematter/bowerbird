@@ -303,11 +303,14 @@ fn not_pickable(judged: &Judged, subject: &Subject, parts: &[PartId]) -> Option<
         .flat_map(|decision| decision.rejections())
         .any(|rejection| rejection.rule == TITLE_MATCH);
     if other_title {
-        return Some("Other title");
+        // `rule_words` holds the title_match words.
+        return Some(RuledOut::Rules.short(Some(TITLE_MATCH)));
     }
     match judged.ruled_out {
-        Some(RuledOut::Parts) => return Some("Other episodes"),
-        Some(RuledOut::Refused) if !blocked(judged, subject) => return Some("Refused"),
+        Some(why @ RuledOut::Parts) => return Some(why.short(None)),
+        Some(why @ RuledOut::Refused) if !blocked(judged, subject) => {
+            return Some(why.short(None));
+        }
         _ => {}
     }
     // Replacing a file that also holds an episode the pick leaves out would lose that one.
@@ -330,43 +333,31 @@ fn blocked(judged: &Judged, subject: &Subject) -> bool {
 
 /// Why the Profile or a Rule rules it out, in a word or two.
 fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
-    let words = match judged.ruled_out? {
-        RuledOut::Parts => "Other episodes",
+    let ruled_out = judged.ruled_out?;
+    let words = match ruled_out {
+        // Only a pick tells a cancel from other Refusals: it may still take a blocked one.
         RuledOut::Refused if blocked(judged, subject) => "Blocked",
-        RuledOut::Refused => "Refused",
-        RuledOut::NotUpgrade => "Not better",
-        RuledOut::OneMissing => "Pack for one",
-        RuledOut::NoLevel => match judged.unmet {
-            Some(Unmet::PreRelease(source)) => return Some(capitalized(source.as_str())),
-            Some(Unmet::Over { .. }) => "Too big",
-            Some(Unmet::Under { .. }) => "Too small",
-            Some(Unmet::Unsized { .. }) => "Size unknown",
-            Some(Unmet::NoLevel(_)) | None => "No level",
-        },
+        RuledOut::NoLevel => {
+            return Some(
+                judged
+                    .unmet
+                    .map_or_else(|| ruled_out.short(None).to_owned(), Unmet::short),
+            );
+        }
         RuledOut::Rules => {
             let rule = (judged.decision.iter())
                 .flat_map(|decision| decision.rejections())
                 .next()
                 .map(|rejection| rejection.rule.as_str());
-            match rule {
-                Some(TITLE_MATCH) => "Other title",
-                Some("same_named") => "Same name",
-                Some("min_seeders") => "Few seeders",
-                Some("languages") => return Some(language_words(judged.language)),
-                Some("reject_hardcoded_subs") => "Burned-in subs",
-                _ => "Ruled out",
+            // The row names the language nowhere else.
+            if rule == Some("languages") {
+                return Some(language_words(judged.language));
             }
+            ruled_out.short(rule)
         }
+        _ => ruled_out.short(None),
     };
     Some(words.to_owned())
-}
-
-fn capitalized(word: &str) -> String {
-    let mut chars = word.chars();
-    chars
-        .next()
-        .map(|first| first.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
 }
 
 /// Every Release judged as Decide would for `job_parts`, and the index of the one it takes.

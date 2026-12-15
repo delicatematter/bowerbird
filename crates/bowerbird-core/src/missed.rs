@@ -103,6 +103,19 @@ impl Missed {
 }
 
 impl RuledOut {
+    /// Why it was ruled out, in a word or two, as a pill: `Few seeders`. `rule` is the Rule
+    /// that turned it down, when `self` is `Rules`.
+    pub fn short(self, rule: Option<&str>) -> &'static str {
+        match self {
+            Self::Parts => "Other episodes",
+            Self::Refused => "Refused",
+            Self::NoLevel => "No level",
+            Self::NotUpgrade => "Not better",
+            Self::OneMissing => "1 episode missing",
+            Self::Rules => rule_words(rule).short,
+        }
+    }
+
     /// Why Releases were ruled out, after their count: `3 fit no level`. `rule` is the
     /// Rule that turned them down, when `self` is `Rules`.
     pub fn words(self, rule: Option<&str>) -> &'static str {
@@ -112,16 +125,27 @@ impl RuledOut {
             Self::NoLevel => "fit no level",
             Self::NotUpgrade => "no better than the file held",
             Self::OneMissing => "season packs, 1 episode missing",
-            Self::Rules => match rule {
-                Some("title_match") => "another title",
-                Some("same_named") => "fit more than one title",
-                Some("min_seeders") => "too few seeders",
-                Some("languages") => "in other languages",
-                Some("reject_hardcoded_subs") => "hardcoded subtitles",
-                _ => "turned down by a Rule",
-            },
+            Self::Rules => rule_words(rule).after_count,
         }
     }
+}
+
+/// A Rule's reject, as a pill and after a count.
+struct RuleWords {
+    short: &'static str,
+    after_count: &'static str,
+}
+
+fn rule_words(rule: Option<&str>) -> RuleWords {
+    let (short, after_count) = match rule {
+        Some("title_match") => ("Other title", "another title"),
+        Some("same_named") => ("Same name", "fit more than one title"),
+        Some("min_seeders") => ("Few seeders", "too few seeders"),
+        Some("languages") => ("Other language", "in other languages"),
+        Some("reject_hardcoded_subs") => ("Hardcoded subs", "hardcoded subtitles"),
+        _ => ("Ruled out", "turned down by a Rule"),
+    };
+    RuleWords { short, after_count }
 }
 
 /// Distinct Releases ruled out for one reason.

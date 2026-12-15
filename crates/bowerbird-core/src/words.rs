@@ -4,6 +4,14 @@
 use crate::parsed_release::{Audio, Codec, Hdr, Modifier, Quality, Source};
 use crate::size::{Rate, Size, third_digit};
 
+/// `word` with its first letter in capitals: `Cam`.
+pub fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 /// `Blu-ray 2160p remux`, or `quality unknown` without a source, resolution or modifier.
 pub fn quality_lead(quality: &Quality) -> String {
     let lead: Vec<&str> = [

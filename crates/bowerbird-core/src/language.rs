@@ -161,11 +161,7 @@ fn base(language: Language) -> Language {
 
 /// `Hungarian`, `Original`, `Portuguese br`: for a reason, with no table to keep.
 pub fn language_words(language: Language) -> String {
-    let words = language.as_str().replace('_', " ");
-    let mut chars = words.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
+    crate::words::capitalized(&language.as_str().replace('_', " "))
 }
 
 #[cfg(test)]

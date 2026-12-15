@@ -246,6 +246,28 @@ async fn the_list_puts_best_first_and_says_why_others_are_ruled_out() {
     assert!(h.added().is_empty(), "a list starts nothing");
 }
 
+/// #1535: the list words a Rule's reject as `RuledOut::short` does, but names the language.
+/// Mutation: `rule_words` gives the pill `Burned-in subs`: fails.
+/// Mutation: pick.rs drops its languages arm: the pill says `Other language`.
+#[tokio::test(start_paused = true)]
+async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
+    const SUBBED: &str = "Larkspur.2020.1080p.WEB-DL.HC-GROUP";
+    const FRENCH: &str = "Larkspur.2020.1080p.WEB-DL.FRENCH-GROUP";
+    let h = Harness::with(Mode::default(), OUT, vec![release(SUBBED), release(FRENCH)]);
+    let listed = h.list().await;
+    let rows: Vec<_> = (listed["releases"].as_array().into_iter().flatten())
+        .map(|row| (row["name"].clone(), row["ruled_out"].clone()))
+        .collect();
+    assert!(
+        rows.contains(&(json!(SUBBED), json!("Hardcoded subs"))),
+        "{listed:#}"
+    );
+    assert!(
+        rows.contains(&(json!(FRENCH), json!("French"))),
+        "{listed:#}"
+    );
+}
+
 /// Mutation: pick.rs `listed` and `pick` ignore the kept list and search again: two searches.
 /// Mutation: engine.rs passes the Profile to Verify for a picked Job: the 720p file is refused.
 #[tokio::test(start_paused = true)]
