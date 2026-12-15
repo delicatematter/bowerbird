@@ -4731,10 +4731,10 @@ export type ReleaseExplainInput = {
    */
   on_disk_name?: string | null;
   /**
-   * The film's or show's own language, e.g. `korean`: a Release in it is `original`, not
-   * a dub, as for a Title tagged with it.
+   * The film's or show's own languages, e.g. `[korean]`: a Release in one is `original`,
+   * not a dub, as for a Title tagged with them.
    */
-  original_language?: Language | null;
+  own_languages?: Language[];
   /** A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `any`. */
   profile_id: ProfileId;
   /** The Releases to judge and rank. */

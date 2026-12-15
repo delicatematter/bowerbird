@@ -41,10 +41,10 @@ pub struct ReleaseExplainInput {
     /// The size of the file on disk, which places it in a Level.
     #[serde(default)]
     pub on_disk: Option<Size>,
-    /// The film's or show's own language, e.g. `korean`: a Release in it is `original`, not
-    /// a dub, as for a Title tagged with it.
+    /// The film's or show's own languages, e.g. `[korean]`: a Release in one is `original`,
+    /// not a dub, as for a Title tagged with them.
     #[serde(default)]
-    pub original_language: Option<Language>,
+    pub own_languages: Vec<Language>,
 }
 
 /// What an Indexer would report; size and seeders are optional so a bare name can be tried.
@@ -189,7 +189,9 @@ fn explain(
         never_upgrade: false,
         removed: false,
         needs_pick: false,
-        tags: (input.original_language.into_iter())
+        tags: input
+            .own_languages
+            .iter()
             .filter_map(|language| Tag::new(language.as_str()))
             .collect(),
         show_type: None,
@@ -398,7 +400,7 @@ mod tests {
                 .collect(),
             on_disk_name: on_disk.map(|(name, _)| name.to_owned()),
             on_disk: on_disk.map(|(_, bytes)| Size::from_bytes(bytes)),
-            original_language: None,
+            own_languages: Vec::new(),
         };
         explain(&compiled, &[Language::Original], &input).unwrap()
     }
@@ -487,7 +489,7 @@ mod tests {
                 releases,
                 on_disk_name: None,
                 on_disk: None,
-                original_language: None,
+                own_languages: Vec::new(),
             };
             explain(&compiled, &[Language::Original], &input).unwrap()
         };
@@ -559,7 +561,7 @@ mod tests {
                 }],
                 on_disk_name: Some(on_disk.to_owned()),
                 on_disk: Some(Size::from_bytes(10 * GB)),
-                original_language: Some(Language::Korean),
+                own_languages: vec![Language::Korean],
             };
             let languages = [Language::Original, Language::Hungarian];
             let ranked = explain(&compiled, &languages, &input).unwrap();

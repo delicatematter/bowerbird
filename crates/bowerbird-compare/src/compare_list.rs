@@ -476,9 +476,8 @@ struct RowTitle {
     name: String,
     year: Option<u16>,
     profile_id: Option<ProfileId>,
-    /// A Release in it is `original`, as Decide reads it.
-    // #1621: only the first; `release_explain` takes one.
-    own_language: Option<Language>,
+    /// A Release in one is `original`, as Decide reads it.
+    own_languages: Vec<Language>,
 }
 
 /// One film or episode before folding: its lines with their Unix times.
@@ -621,7 +620,7 @@ fn compare(
                 name: title.name.clone(),
                 year: title.year,
                 profile_id: title.profile_id.clone(),
-                own_language: Languages::own(&title.tags).first().copied(),
+                own_languages: Languages::own(&title.tags),
             });
             entry.ours.push((
                 at,
@@ -769,7 +768,7 @@ impl Group {
                         }],
                         on_disk_name: None,
                         on_disk: None,
-                        original_language: title.own_language,
+                        own_languages: title.own_languages.clone(),
                     })
                 });
                 let cause = CompareMissCause::RuledOut {
@@ -944,7 +943,7 @@ fn titles<'a>(
             map.insert(
                 id,
                 RowTitle {
-                    own_language: Languages::own(&title.tags).first().copied(),
+                    own_languages: Languages::own(&title.tags),
                     id: title.id,
                     name: title.name,
                     year: title.year,

@@ -948,6 +948,32 @@ async fn a_feed_reject_in_the_films_own_language_is_not_explained_as_a_dub() {
 }
 
 #[tokio::test]
+async fn a_feed_reject_in_the_films_second_own_language_is_not_explained_as_a_dub() {
+    let world = World::new(true);
+    let (title, _) = world.film("Quiet Harbor", 40).await;
+    let id = title.id.clone();
+    world
+        .with(move |c| {
+            for language in ["japanese", "korean"] {
+                let tag = bowerbird_core::Tag::new(language).unwrap();
+                bowerbird_wants::tag::set(c, &id, &tag, bowerbird_core::TagOrigin::Added).unwrap();
+            }
+        })
+        .await;
+    let name = "Quiet.Harbor.2024.KOREAN.1080p.WEB-DL-GRP";
+    world
+        .feed_reject(20.0, &title, name, "https://tracker.example/t/40")
+        .await;
+    world.grab(2.0, film(40), name).await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    let row = &list["items"][0];
+    assert_eq!(row["name"], "Quiet Harbor", "{list}");
+    assert_eq!(row["missed"]["reason"], Value::Null, "{list}");
+}
+
+#[tokio::test]
 async fn outcome_and_since_leave_rows_out() {
     let world = World::new(true);
     let (title, part) = world.film("Paper Lanterns", 1).await;
