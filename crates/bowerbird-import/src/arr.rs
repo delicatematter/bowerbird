@@ -252,7 +252,7 @@ impl Arr {
         let response = self.http.send_limited(&key, request).await?;
         let status = response.status();
         if !status.is_success() {
-            return Err(HttpError::status(response.url(), status));
+            return Err(HttpError::answered(&response));
         }
         read_body(response, MAX_LIST_BYTES).await
     }

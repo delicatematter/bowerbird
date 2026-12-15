@@ -10,7 +10,8 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{Access, ErrorKind, Kind, OperationError, Release, SecretMarker, Title};
 use bowerbird_http::{
-    HttpClient, HttpError, RateLimitKey, read_body, refused_for_good, refuses_the_key,
+    CHALLENGE_HINT, HttpClient, HttpError, MITIGATED, RateLimitKey, is_challenge, read_body,
+    refused_for_good, refuses_the_key,
 };
 use bowerbird_script::{Script, ScriptError, ScriptHost};
 use bowerbird_secrets::Plaintext;
@@ -226,7 +227,7 @@ impl ScriptIndexer {
         // A form session the site ended is signed in again once, here, so the call that
         // found it ended still gets its page.
         let mut sign_in_again = true;
-        let (status, parsed, signed_in) = loop {
+        let (status, parsed, signed_in, challenge) = loop {
             let used = self.cookies().await?;
             let mut jar = used.clone();
             let response = self.send(&request, jar.as_mut()).await?;
@@ -234,8 +235,9 @@ impl ScriptIndexer {
             self.responses
                 .keep(&self.indexer_id, function, &request, &response);
             let parsed = self.call_raw::<Value>("parse", json!(response)).await?;
+            let challenge = challenged_page(&response);
             if let (true, Some(used)) = (sign_in_again, &used)
-                && signed_out(response.status, &parsed)
+                && signed_out(response.status, challenge, &parsed)
             {
                 tracing::debug!(indexer_id = %self.indexer_id, function,
                     "the site ended the session; signing in again");
@@ -243,10 +245,10 @@ impl ScriptIndexer {
                 self.session_ended(used).await;
                 continue;
             }
-            break (response.status, parsed, used.is_some());
+            break (response.status, parsed, used.is_some(), challenge);
         };
         let ok = (200..300).contains(&status);
-        let refused = signed_out(status, &parsed);
+        let refused = signed_out(status, challenge, &parsed);
         if !self.signs_in {
             // Anything else (a 503, a script fault) says nothing of the key.
             let answer = match &parsed {
@@ -279,6 +281,7 @@ impl ScriptIndexer {
             Err(error) if ok || !matches!(thrown(&error), None | Some("site_said")) => {
                 return Err(self.script_failure("parse", error, signed_in));
             }
+            _ if challenge => return Err(browser_checked()),
             Err(error) => return Err(error_page(status, thrown_message(&error))),
             Ok(_) => return Err(error_page(status, None)),
         };
@@ -674,6 +677,11 @@ impl ScriptIndexer {
             let sent = sent.map_err(|failed| SignInFailed::new(failed.error, access_sent))?;
             self.responses
                 .keep(&self.indexer_id, "login", &request, &sent);
+            // No `login` gets past a browser check, so the sign-in stops here. It is held
+            // only once the Access went out, as for a site down.
+            if challenged_page(&sent) {
+                return Err(SignInFailed::new(browser_checked(), access_sent));
+            }
             status = Some(sent.status);
             response = Some(sent);
         }
@@ -716,7 +724,6 @@ impl ScriptIndexer {
         let message = thrown_message(&error);
         let page = status.filter(|status| !(200..300).contains(status));
         match (thrown(&error), page) {
-            // #1688: a Cloudflare challenge 403 reads as `challenge` before this status rule.
             (None | Some("site_said"), Some(status))
                 if StatusCode::from_u16(status).is_ok_and(refuses_the_key) =>
             {
@@ -878,11 +885,21 @@ fn signed_out_error(message: &str, signed_in: bool) -> OperationError {
         .with_hint("check the Tracker's access: a key may have expired")
 }
 
-/// Whether a page refused who is asking: the script's `signed_out`, or a 401 or 403 the
-/// script threw nothing of its own on but `site_said`.
-fn signed_out(status: u16, parsed: &Result<Value, ScriptError>) -> bool {
-    // #1688: a Cloudflare challenge 403 reads as `challenge` before this status rule.
-    let by_status = StatusCode::from_u16(status).is_ok_and(refuses_the_key);
+/// A challenge page: no second factor or CAPTCHA to turn off, so its own hint. A held
+/// sign-in shows the hold's hint instead.
+fn browser_checked() -> OperationError {
+    challenged("a browser check").with_hint(CHALLENGE_HINT)
+}
+
+/// Whether a page [`is_challenge`], by its last [`MITIGATED`] header.
+fn challenged_page(response: &SiteResponse) -> bool {
+    is_challenge(response.headers.get(MITIGATED).map(String::as_str))
+}
+
+/// Whether a page refused who is asking: the script's `signed_out`, or a 401 or 403 that
+/// is no challenge and the script threw nothing of its own on but `site_said`.
+fn signed_out(status: u16, challenge: bool, parsed: &Result<Value, ScriptError>) -> bool {
+    let by_status = !challenge && StatusCode::from_u16(status).is_ok_and(refuses_the_key);
     match parsed {
         Err(error) => match thrown(error) {
             Some("signed_out") => true,

@@ -57,6 +57,7 @@ async fn site() -> (String, Asked, Arrived) {
         .route("/busy", get(busy))
         .route("/down", get(down).post(down))
         .route("/status/{code}", get(status).post(status))
+        .route("/challenge", get(cloudflare).post(cloudflare))
         .with_state(Arc::clone(&asked))
         .layer(middleware::from_fn_with_state(Arc::clone(&arrived), arrive));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -159,6 +160,15 @@ async fn down() -> (StatusCode, &'static str) {
 /// An error page with the status its path names.
 async fn status(axum::extract::Path(code): axum::extract::Path<u16>) -> (StatusCode, &'static str) {
     (StatusCode::from_u16(code).unwrap(), "<html>an error</html>")
+}
+
+/// A Cloudflare challenge page, as it answers a robot.
+async fn cloudflare() -> (StatusCode, [(&'static str, &'static str); 1], &'static str) {
+    (
+        StatusCode::FORBIDDEN,
+        [("cf-mitigated", "challenge")],
+        "<html>Just a moment...</html>",
+    )
 }
 
 /// A form token the site also sets as a cookie, as Tracker Two's `fk` is.
@@ -817,6 +827,85 @@ source: |
         (ErrorKind::Unavailable, Some(FailingCause::Changed)),
         "{error:?}"
     );
+}
+
+fn standing(answer: &Value, id: &str) -> String {
+    (answer["trackers"].as_array().unwrap().iter())
+        .find(|listed| listed["id"] == id)
+        .map(|listed| listed["standing"].as_str().unwrap().to_owned())
+        .unwrap()
+}
+
+/// #1688: a Cloudflare challenge is a 403 that refuses a robot, not the key. It reads as
+/// `challenge`: a key Tracker is not Refused, and a form session is not signed in again.
+/// A script's own typed failure still wins.
+#[tokio::test]
+async fn a_challenge_page_reads_as_challenge_not_a_refused_key() {
+    for site_said in [false, true] {
+        let script = answering(403, site_said).replace("status/403", "challenge");
+        let feed = TOKENED.replace(
+            r#"url(feed.url, "signed")"#,
+            r#"url(feed.url, "challenge")"#,
+        );
+        let run = Run::new(&[("other", &script), ("token", &feed)]).await;
+        for id in ["other", "tokened", "tokened"] {
+            let error = run.indexer(id).feed_page(None).await.unwrap_err();
+            let case = format!("{id}, site_said {site_said}: {error:?}");
+            assert_eq!(error.kind, ErrorKind::Forbidden, "{case}");
+            assert_eq!(
+                error.message, "signed out: the site asks for a browser check",
+                "{case}"
+            );
+        }
+        let posts = (run.asked().iter())
+            .filter(|asked| asked.starts_with("token"))
+            .count();
+        assert_eq!(posts, 1, "site_said {site_said}: the session stays");
+        let answer = run.call("tracker_list", json!({})).await.unwrap();
+        assert_eq!(standing(&answer, "other"), "none", "{answer}");
+        assert_eq!(standing(&answer, "tokened"), "signed_in", "{answer}");
+    }
+    let typed = (answering(403, false).replace("status/403", "challenge"))
+        .replace("#{ listings: [] }", r#"throw signed_out("banned");"#);
+    let run = Run::new(&[("other", &typed)]).await;
+    let error = run.indexer("other").feed_page(None).await.unwrap_err();
+    assert_eq!(error.message, "signed out: banned", "{error:?}");
+}
+
+/// #1688: a sign-in answered with a challenge stops there, as a challenge. Held only once
+/// the password went out; otherwise the next call tries again.
+#[tokio::test]
+async fn a_sign_in_answered_with_a_challenge_page_stops_as_a_challenge() {
+    let login = |form: &str| {
+        format!(
+            r#"
+sign_in: [form]
+source: |
+  fn login(sign_in) {{
+      if sign_in.response == () {{ return #{{ method: "POST", url: url(sign_in.url, "challenge"), form: {form} }}; }}
+      throw changed("login read the page");
+  }}
+  fn feed_request(feed) {{ #{{ url: url(feed.url, "signed") }} }}
+  fn parse(response) {{ #{{ listings: [] }} }}
+"#
+        )
+    };
+    for (form, held) in [("#{}", false), (r#"#{ pass: access("password") }"#, true)] {
+        let run = Run::new(&[("token", &login(form))]).await;
+        for _ in 0..2 {
+            let error = run.indexer("tokened").feed_page(None).await.unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Forbidden, "{form}: {error:?}");
+            assert!(
+                error.message.contains("a browser check"),
+                "{form}: {error:?}"
+            );
+        }
+        let answer = run.call("tracker_list", json!({})).await.unwrap();
+        let standing = standing(&answer, "tokened");
+        assert_eq!(standing == "sign_in_held", held, "{form}: {answer}");
+        let tries = if held { 1 } else { 2 };
+        assert_eq!(run.arrived.load(Ordering::Relaxed), tries, "{form}");
+    }
 }
 
 /// Posts back the form's hidden token, which the script sees only as a marker.

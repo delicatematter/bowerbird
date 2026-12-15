@@ -300,7 +300,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Site request, Site response | `SiteRequest`, `SiteResponse` | `request`, `response` | What a script asks Bowerbird to send, and what came back, secrets as markers. |
 | Page token | `PageToken`, `FeedPage` | `next` | Where the next Feed page starts, as the site said. |
 | Typed failure | `FAILURES`, `Failure` | `signed_out`, `site_said`, `changed`, `challenge` | What a script throws to say why a page or sign-in failed. |
-| Challenge | | `challenge` | A second factor, CAPTCHA or browser check a site puts in front; Bowerbird never answers one. |
+| Challenge | `bowerbird_http::is_challenge`, `HttpError::Challenge` | `challenge` | A second factor, CAPTCHA or browser check a site puts in front; Bowerbird never answers one. A challenge page (`cf-mitigated: challenge`) is one, read by the host. |
 | Parser | `Parser` | `parser` | Release name to fields: `FilmParser`, `ShowParser`. |
 | Rule | `RULE_CHAIN` entries | `rule` | Accept or reject a Release, whatever its Profile. |
 | Download client | `DownloadClient`, `DownloadClientNow`, `ClientDownload`, `DownloadSummary` | `download_client`, `download_list`, `client`, `seeding_since` | Adds, reads and removes Downloads in its category. |

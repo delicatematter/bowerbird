@@ -190,10 +190,10 @@
 
 | Cause | When | Raised by | Jobs wait for links | Cleared by |
 |---|---|---|---|---|
-| `refused` | the script's `signed_out` or `challenge`; a 401 or 403 page, a sign-in step's too; the day's sign-ins spent | a Feed poll or search failing `forbidden` | yes | a good poll or search, or a grab |
+| `refused` | the script's `signed_out` or `challenge`; a challenge page; a 401 or 403 page, a sign-in step's too; the day's sign-ins spent | a Feed poll or search failing `forbidden` | yes | a good poll or search, or a grab |
 | `changed` | the script's `changed`, or the script's own error: a Rhai error, a limit hit, a page serde refuses, a request off its hosts, a Feed not newest first; a page with any other 4xx but 408 and 429 | a Feed poll or search | no | a good poll or search |
 | `mostly_dropped` | more than `MOSTLY_DROPPED` (half) of a page's Listings dropped | a Feed poll or search | no | a good poll or search |
-| `link_refused` | 401, 403 on a Release link | a grab | yes | a grab |
+| `link_refused` | 401, 403 on a Release link, but no challenge page | a grab | yes | a grab |
 
 **Over:** the Feed's `error` alone; a Warning per failed poll.
 **Because:** each cause is a person's job (a key, or the script) and recurs on every call until fixed, so with no grab due nobody would hear of it. A site merely down (5xx, a timeout, 408, 429) fixes itself, even when the script cannot read its error page: the Feed's `error` and `bowerbird_feed_poll_failing` say so, searches fail `unavailable`, no Warning for under an hour ([#1642](https://github.com/delicatematter/bowerbird/issues/1642)). A poll asks for no link, so it cannot clear `link_refused` (#382). `changed` and `mostly_dropped` ride on `OperationError::indexer_failing` rather than new `ErrorKind`s: to every other surface they are `unavailable`, and only the Engine acts on the cause.
@@ -206,10 +206,16 @@
 **Revisit if:** a Tracker is searched so rarely that the Warning comes too late to matter; or a site answers 503 with Retry-After all night, which counts as a Rate limit wait and so never raises.
 
 ### A 4xx page is an answer ([#1652](https://github.com/delicatematter/bowerbird/issues/1652))
-**Chose:** when `parse` throws nothing typed, or only `site_said`, a page's 4xx decides, per the table above. 401 and 403 read as `signed_out`: a form session signs in again once; a Tracker with no form sign-in reads Refused. The script's `signed_out`, `challenge` and `changed` still win. A sign-in step reads the same when `login` throws on a page that is not 2xx ([#1656](https://github.com/delicatematter/bowerbird/issues/1656)). There a 401 or 403 is a refused sign-in, held as `login`'s `signed_out` is.
+**Chose:** when `parse` throws nothing typed, or only `site_said`, a page's 4xx decides, per the table above. 401 and 403 read as `signed_out`: a form session signs in again once; a Tracker with no form sign-in reads Refused. The script's `signed_out`, `challenge` and `changed` still win. A sign-in step reads the same when `login` throws on a page that is not 2xx ([#1656](https://github.com/delicatematter/bowerbird/issues/1656)). There a 401 or 403 is a refused sign-in, held as `login`'s `signed_out` is. A challenge page reads as `challenge` before the status rule (#1688).
 **Over:** trusting `site_said` on any status; asking each script to sort 4xx itself.
 **Because:** the built-in scripts throw `site_said` on any status but 200. A 404 after a site moved then read as Not answering, and after an hour as an outage. Nothing fixes that but a person. 408 and 429 are the site asking for patience.
 **Revisit if:** a site answers a 4xx for an outage, such as 404 during maintenance.
+
+### A challenge page is no refused key ([#1688](https://github.com/delicatematter/bowerbird/issues/1688))
+**Chose:** a page with `cf-mitigated: challenge` is a challenge page, whatever its status (`bowerbird_http::is_challenge`). A Feed or search page reads as `challenge`, unless the script threw something typed. A form session is not signed in again, and a key Tracker does not read Refused. A sign-in step answered with one stops as a challenge, held only once the Access went out. A Release link, a metadata source or Sonarr answering one is down (`HttpError::Challenge`).
+**Over:** sniffing the page body; leaving each script to spot one.
+**Because:** Cloudflare sends a challenge as a 403, which read as a refused key. Signing in again cost one of `SIGN_INS_PER_DAY`, and a challenged sign-in POST then held the Tracker. Cloudflare names a challenge in this header ([Detect a Challenge Page response](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/)), so one check covers every script. A Feed or search challenge recurs every poll until a person asks the site, so it raises the `refused` Warning. A Release link is retried as down: the same site's Feed or search pages already raise that Warning.
+**Revisit if:** a site's check in front sends no such header.
 
 ### Release id rule C
 **Chose:** `ReleaseId::with_site_id` hashes the Tracker's id, the name and, when the Listing has one, its `site_id`; without one the bytes hashed are exactly `ReleaseId::of`'s.

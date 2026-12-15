@@ -34,6 +34,9 @@ pub enum HttpError {
     Request { host: String, error: reqwest::Error },
     #[error("{host} answered {status}")]
     Status { host: String, status: StatusCode },
+    /// A [`is_challenge`] page, whatever its status.
+    #[error("{host} asks for a browser check")]
+    Challenge { host: String },
     #[error(transparent)]
     RateLimited(#[from] RateLimitError),
     #[error("{host} answered more than {} KiB", .limit / 1024)]
@@ -49,10 +52,22 @@ impl HttpError {
         }
     }
 
+    /// A `response` that is no success, read as a status or a challenge.
+    pub fn answered(response: &Response) -> Self {
+        let mitigated = response.headers().get(MITIGATED);
+        if is_challenge(mitigated.and_then(|value| value.to_str().ok())) {
+            return Self::Challenge {
+                host: authority(response.url()),
+            };
+        }
+        Self::status(response.url(), response.status())
+    }
+
     /// What to check, guessed from the cause.
     pub fn hint(&self) -> Option<String> {
         match self {
             HttpError::Build(_) | HttpError::TooLarge { .. } => None,
+            HttpError::Challenge { .. } => Some(CHALLENGE_HINT.to_owned()),
             HttpError::RateLimited(RateLimitError::QueueTooLong { .. }) => Some(
                 "too many calls at once: raise its rate_limit, or ask for less at a time"
                     .to_owned(),
@@ -132,6 +147,7 @@ impl From<HttpError> for OperationError {
             HttpError::Build(_) => ErrorKind::Internal,
             HttpError::Request { .. }
             | HttpError::Status { .. }
+            | HttpError::Challenge { .. }
             | HttpError::RateLimited(_)
             | HttpError::TooLarge { .. } => ErrorKind::Unavailable,
         };
@@ -496,7 +512,7 @@ impl HttpClient {
                 }
             }
             if !status.is_success() {
-                return Err(link_refused(&url, status));
+                return Err(link_refused(&response));
             }
             return read_torrent(response).await;
         }
@@ -523,7 +539,21 @@ async fn read_torrent(response: Response) -> Result<FetchedLink, OperationError>
     }
 }
 
-/// A 401 or 403: the site refused who is asking, so the key or session is at fault.
+/// Cloudflare's header on a page it put in front of the site.
+pub const MITIGATED: &str = "cf-mitigated";
+
+/// What to do about a challenge page, wherever one answers.
+pub const CHALLENGE_HINT: &str = "ask the site to let Bowerbird past its browser check";
+
+/// Whether a page is a challenge, by its [`MITIGATED`] header. Cloudflare sends one as a
+/// 403, but it refuses a robot, not the key, so it never reaches [`refuses_the_key`]
+/// (#1688).
+pub fn is_challenge(mitigated: Option<&str>) -> bool {
+    mitigated.is_some_and(|value| value.trim().eq_ignore_ascii_case("challenge"))
+}
+
+/// A 401 or 403 that is no [`is_challenge`]: the site refused who is asking, so the key or
+/// session is at fault.
 pub fn refuses_the_key(status: StatusCode) -> bool {
     matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
 }
@@ -539,9 +569,12 @@ pub fn refused_for_good(status: StatusCode) -> bool {
 /// A wrong or expired key is the Indexer's fault, not the Release's: `forbidden`. Any
 /// other 4xx `refused_for_good` means the link expired or was removed, and retrying it
 /// every poll would never end. The messages name no Release: the Engine says so once per
-/// reason.
-fn link_refused(url: &reqwest::Url, status: StatusCode) -> OperationError {
-    let error = HttpError::status(url, status);
+/// reason. A challenge is the site down to Bowerbird: retried.
+fn link_refused(response: &Response) -> OperationError {
+    let error = HttpError::answered(response);
+    let HttpError::Status { status, .. } = error else {
+        return error.into();
+    };
     if refuses_the_key(status) {
         return OperationError::new(
             ErrorKind::Forbidden,
@@ -850,5 +883,33 @@ mod tests {
             assert_eq!(error.kind, kind, "{status}: {error:?}");
             assert!(!format!("{error:?}").contains("s3cr3t"), "{error:?}");
         }
+    }
+
+    /// #1688: a Cloudflare challenge is a 403 that says nothing of the key: the site is
+    /// down to Bowerbird, so the link is retried.
+    #[tokio::test]
+    async fn a_link_answering_a_challenge_is_retried_not_refused() {
+        let base = serve(Router::new().route(
+            "/dl",
+            get(|| async {
+                (
+                    axum::http::StatusCode::FORBIDDEN,
+                    [(MITIGATED, "challenge")],
+                    "Just a moment...",
+                )
+            }),
+        ))
+        .await;
+        let access = Access::default();
+        let link = DownloadLink::marked(&format!("{base}/dl"), &access);
+        let error = link_client()
+            .fetch_link(&key(), &access, &link, &HeaderMap::new(), &|_| true)
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
+        assert!(
+            error.message.ends_with("asks for a browser check"),
+            "{error:?}"
+        );
     }
 }

@@ -154,7 +154,7 @@ impl MetadataClient {
         let response = sent.map_err(|error| self.failed(error, path))?;
         let status = response.status();
         if !status.is_success() {
-            let error = HttpError::status(response.url(), status);
+            let error = HttpError::answered(&response);
             return Err(self.failed(error, path));
         }
         read_body(response, MAX_BODY_BYTES)
