@@ -122,9 +122,13 @@ pub fn adopt(
 ) -> Result<Adoption, StoreError> {
     let mut adoption = Adoption::default();
     for file in films {
-        if adoption.revive(connection, media_path_id, &file.path, gone)? {
-            for piece in file.pieces.iter().flatten() {
-                adoption.revive(connection, media_path_id, &piece.path, gone)?;
+        let set: Vec<LibraryPath> = std::iter::once(&file.path)
+            .chain(file.pieces.iter().flatten().map(|piece| &piece.path))
+            .cloned()
+            .collect();
+        if adoption.revive(connection, media_path_id, &file.path, &set, gone)? {
+            for piece in &set[1..] {
+                adoption.revive(connection, media_path_id, piece, &set, gone)?;
             }
             continue;
         }
@@ -134,6 +138,10 @@ pub fn adopt(
         }
         if is_known(connection, media_path_id, &file.path)? {
             adoption.known += 1;
+            // The pieces that went while the first stayed.
+            for piece in &set[1..] {
+                adoption.revive(connection, media_path_id, piece, &set, gone)?;
+            }
             continue;
         }
         if !auto_adopt {
@@ -204,7 +212,7 @@ pub fn adopt(
                 adoption.leave(episode.path, Unmatchable::Removed);
                 continue;
             }
-            if adoption.revive(connection, media_path_id, &episode.path, gone)? {
+            if adoption.revive(connection, media_path_id, &episode.path, &[], gone)? {
                 adoption.fill_freed(connection, media_path_id, &episode, gone)?;
                 continue;
             }
@@ -349,7 +357,7 @@ fn holds(
     path: &LibraryPath,
     gone: &[LibraryPath],
 ) -> Result<bool, StoreError> {
-    Ok(holds_other(connection, media_path_id, part_id, None, gone)?
+    Ok(holds_other(connection, media_path_id, part_id, &[], gone)?
         && !ever_at(
             connection,
             media_path_id,
@@ -358,18 +366,20 @@ fn holds(
         )?)
 }
 
-/// Whether the Part holds a live file this scan did not find missing. With `piece`, another
-/// piece of the same film does not count: a film's pieces come back one by one.
+/// Whether the Part holds a live file this scan did not find missing. A piece of `set`,
+/// the pieces coming back together, does not count: they come back one by one. A piece of
+/// another set does (#1675).
 fn holds_other(
     connection: &Connection,
     media_path_id: &MediaPathId,
     part_id: &PartId,
-    piece: Option<u32>,
+    set: &[LibraryPath],
     gone: &[LibraryPath],
 ) -> Result<bool, StoreError> {
     Ok(live(connection, part_id)?.into_iter().any(|held| {
-        (held.media_path_id != *media_path_id || !gone.contains(&held.path))
-            && (held.piece.is_none() || piece.is_none())
+        let here = held.media_path_id == *media_path_id;
+        !(here && gone.contains(&held.path))
+            && !(here && held.piece.is_some() && set.contains(&held.path))
     }))
 }
 
@@ -426,7 +436,7 @@ impl Adoption {
             let Some(part_id) = want::find_show_part(connection, title_id, numbering)? else {
                 continue;
             };
-            if holds_other(connection, media_path_id, &part_id, None, gone)?
+            if holds_other(connection, media_path_id, &part_id, &[], gone)?
                 || !lost_own(connection, media_path_id, &part_id, gone)?
             {
                 continue;
@@ -447,13 +457,15 @@ impl Adoption {
 
     /// A file marked gone that is back: its rows are live again and each Part it holds
     /// that is not `available` meanwhile is. A row whose Part holds another file now stays
-    /// gone and the file is listed `extra_video`, as a second copy is (#1480). `false` when no
-    /// row at `path` is gone, or its Title was removed: a removed Title's files never come back.
+    /// gone and the file is listed `extra_video`, as a second copy is (#1480); a piece's own
+    /// `set` coming back with it is not another file. `false` when no row at `path` is gone,
+    /// or its Title was removed: a removed Title's files never come back.
     fn revive(
         &mut self,
         connection: &Connection,
         media_path_id: &MediaPathId,
         path: &LibraryPath,
+        set: &[LibraryPath],
         gone: &[LibraryPath],
     ) -> Result<bool, StoreError> {
         let mut statement = connection.prepare(
@@ -478,7 +490,8 @@ impl Adoption {
         let mut revived = false;
         for (id, body, title_id, title_name) in &found {
             let file: MediaFile = decode("media_file", id, body)?;
-            if holds_other(connection, media_path_id, &file.part_id, file.piece, gone)? {
+            let set = if file.piece.is_some() { set } else { &[] };
+            if holds_other(connection, media_path_id, &file.part_id, set, gone)? {
                 continue;
             }
             let file = make_live(connection, file)?;

@@ -5226,6 +5226,34 @@ mod tests {
         assert_eq!(live.len(), 3, "{live:?}");
     }
 
+    /// #1675's neighbor: cd2 went while cd1 stayed. Put back, it is the film's again.
+    #[tokio::test]
+    async fn a_piece_that_went_alone_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("films");
+        let pieces = [
+            "Heat (1995)/Heat (1995) cd1.avi",
+            "Heat (1995)/Heat (1995) cd2.avi",
+        ];
+        touch(&media_path, pieces[0], 700);
+        touch(&media_path, pieces[1], 690);
+        let store = bowerbird_wants::testing::store(&dir);
+        let bus = EventBus::default();
+        scan(&store, &bus, &media_path).await;
+        let aside = dir.path().join("aside.avi");
+        std::fs::rename(media_path.join(pieces[1]), &aside).unwrap();
+        scan(&store, &bus, &media_path).await;
+        let live = || store.call(|c| media_file::live_paths(c, &MediaPathId::new("films")));
+        assert_eq!(live().await.unwrap().len(), 1);
+
+        std::fs::rename(&aside, media_path.join(pieces[1])).unwrap();
+        let (back, unmatched) = scan(&store, &bus, &media_path).await;
+
+        let paths: Vec<&str> = back.adopted.iter().map(|a| a.path.as_str()).collect();
+        assert_eq!(paths, [pieces[1]], "{unmatched:?}");
+        assert_eq!(live().await.unwrap().len(), 2);
+    }
+
     /// #269: two films numbered `Part 1`, `Part 2` with no lengths read are not one; a
     /// Title the old rule joined them under is split at the next scan and keeps its Profile.
     #[tokio::test]

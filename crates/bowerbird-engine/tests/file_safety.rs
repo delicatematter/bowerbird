@@ -2367,3 +2367,77 @@ async fn an_extra_is_taken_in_once_the_films_file_is_gone() {
     scan.scan(input).await.unwrap();
     assert_eq!(lib.live().await, [format!("films:{two}")]);
 }
+
+/// #1675, BEHAVIORS.md 8.5: a film's old pieces put back after it took new pieces are
+/// listed `extra_video`, and no upgrade deletes them.
+#[tokio::test]
+async fn old_pieces_put_back_beside_new_pieces_survive_an_upgrade() {
+    let reader = Arc::new(Lengths(vec![("cd", 50)]));
+    let lib = lib_reading(
+        |_| Vec::new(),
+        false,
+        |_| Arc::new(FilePlacer),
+        reader.clone(),
+    );
+    let (title, _) = lib.film("Glass Orchard", 2021).await;
+    lib.write("films/Paper Kite (2016)/Paper Kite (2016).mkv", OLD);
+    let old =
+        ["cd1", "cd2"].map(|p| format!("Glass Orchard (2021)/Glass Orchard (2021) - {p}.mkv"));
+    for piece in &old {
+        lib.write(&format!("films/{piece}"), OLD);
+    }
+    let scan = bowerbird_library::LibraryScan::new(
+        lib.store.clone(),
+        lib.bus.clone(),
+        lib.library_config.clone(),
+        reader,
+    );
+    let confirmed = || bowerbird_library::LibraryScanInput {
+        confirm_gone: true,
+        ..Default::default()
+    };
+    scan.scan(confirmed()).await.unwrap();
+    let aside = lib.path("aside");
+    std::fs::rename(lib.path("films/Glass Orchard (2021)"), &aside).unwrap();
+    scan.scan(confirmed()).await.unwrap();
+    let new = ["cd1", "cd2"]
+        .map(|p| format!("Glass.Orchard.2021.720p.WEB-DL/Glass.Orchard.2021.720p.WEB-DL.{p}.mkv"));
+    for piece in &new {
+        lib.write(&format!("films/{piece}"), NEW);
+    }
+    scan.scan(confirmed()).await.unwrap();
+    std::fs::rename(&aside, lib.path("films/Glass Orchard (2021)")).unwrap();
+    let back = scan.scan(confirmed()).await.unwrap();
+    let mut extras: Vec<String> = back.media_paths[&MediaPathId::new("films")]
+        .unmatched_list
+        .iter()
+        .filter(|u| u.reason == bowerbird_library::Unmatchable::ExtraVideo)
+        .map(|u| u.path.to_string())
+        .collect();
+    extras.sort();
+    assert_eq!(extras, old);
+    let live = lib.live().await;
+    assert_eq!(
+        live,
+        [
+            format!("films:{}", new[0]),
+            format!("films:{}", new[1]),
+            "films:Paper Kite (2016)/Paper Kite (2016).mkv".to_owned(),
+        ]
+    );
+
+    lib.write("downloads/orchard.mkv", NEW);
+    let (job, steps) = lib
+        .upgrade(&title, "Glass.Orchard.2021", &["downloads/orchard.mkv"])
+        .await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    for piece in &old {
+        assert!(
+            lib.path(format!("films/{piece}")).exists(),
+            "{piece} put back was deleted by the upgrade; live before it: {live:#?}"
+        );
+    }
+    for piece in &new {
+        assert!(!lib.path(format!("films/{piece}")).exists(), "{piece}");
+    }
+}

@@ -403,6 +403,14 @@ enum Stopping<'a> {
     Download(&'a DownloadCancel, &'a Release),
 }
 
+/// A film's piece placed under its placing name, waiting to replace the old piece at `path`.
+struct WaitingPiece {
+    part: PartId,
+    path: LibraryPath,
+    cleared: Cleared,
+    at: PathBuf,
+}
+
 /// How Place ended.
 enum Placing {
     /// The Job is canceled; nothing was placed.
@@ -5274,6 +5282,7 @@ impl Engine {
         }
         let mut media_files = Vec::new();
         let mut events = Vec::new();
+        let mut waiting_pieces: Vec<WaitingPiece> = Vec::new();
         for (path, parts, parsed, unchecked_why, header, judged_bytes, piece) in verified {
             let existing = {
                 let (part, id) = (parts[0].clone(), media_path_id.clone());
@@ -5369,7 +5378,38 @@ impl Engine {
                     continue;
                 }
             };
-            let destination = DestinationPath::new(media_path.path.join(placed_path.as_str()));
+            let mut destination = DestinationPath::new(media_path.path.join(placed_path.as_str()));
+            // A piece under an old piece's name waits beside it, named as a placing file,
+            // until every piece is placed: then the old pieces are replaced together (#1675).
+            let mut retiring = retiring;
+            let mut waiting = None;
+            if piece.is_some()
+                && let Some(at) = destination.placing_path(job_id)
+                && let Some(cleared) = retiring.take()
+            {
+                let (job, recording) = (job_id.clone(), at.clone());
+                let recorded = self
+                    .inner
+                    .store
+                    .call(move |c| placing::record(c, &job, &recording))
+                    .await;
+                if let Err(error) = recorded {
+                    steps.push(NewStepResult::new(
+                        Stage::Place,
+                        "placer",
+                        StepOutcome::Failed,
+                        format!("recording {placed_path} before placing it: {error}"),
+                    ));
+                    continue;
+                }
+                destination = DestinationPath::new(at.clone());
+                waiting = Some(WaitingPiece {
+                    part: parts[0].id.clone(),
+                    path: placed_path.clone(),
+                    cleared,
+                    at,
+                });
+            }
             let made = unpacked
                 .as_ref()
                 .is_some_and(|(_, dir)| path.starts_with(dir));
@@ -5387,9 +5427,13 @@ impl Engine {
                 Ok(placed) => placed,
                 Err(step) => {
                     steps.push(step);
+                    if let Some(piece) = waiting {
+                        self.forget_placing(piece.at).await;
+                    }
                     continue;
                 }
             };
+            waiting_pieces.extend(waiting);
             steps.push(NewStepResult::new(
                 Stage::Place,
                 "placer",
@@ -5412,22 +5456,30 @@ impl Engine {
                 available(&mut events, title, part);
             }
         }
-        // Recorded, half a film would retire the whole one it replaces. Its placed pieces
-        // stay on disk, named in a step.
-        let halved: Vec<&PartId> = wanted
+        // Recorded, half a film would retire the whole one it replaces. Its pieces placed
+        // under new names stay on disk, named in a step.
+        let mut halved: Vec<PartId> = wanted
             .iter()
-            .map(|part| &part.id)
+            .map(|part| part.id.clone())
             .filter(|id| {
-                let placed = media_files.iter().filter(|f| f.part_id == **id).count();
-                placed > 0 && placed < matches.iter().filter(|m| m.part_id == **id).count()
+                let placed = media_files.iter().filter(|f| f.part_id == *id).count();
+                placed > 0 && placed < matches.iter().filter(|m| m.part_id == *id).count()
             })
             .collect();
-        if !halved.is_empty() {
-            let left: Vec<String> = media_files
-                .iter()
-                .filter(|file| halved.contains(&&file.part_id))
-                .map(|file| file.path.to_string())
-                .collect();
+        let waiting_paths: Vec<LibraryPath> = waiting_pieces
+            .iter()
+            .map(|piece| piece.path.clone())
+            .collect();
+        steps.extend(
+            self.replace_pieces(job_id, waiting_pieces, &mut halved)
+                .await,
+        );
+        let left: Vec<String> = media_files
+            .iter()
+            .filter(|file| halved.contains(&file.part_id) && !waiting_paths.contains(&file.path))
+            .map(|file| file.path.to_string())
+            .collect();
+        if !left.is_empty() {
             steps.push(NewStepResult::new(
                 Stage::Place,
                 "placer",
@@ -5437,9 +5489,11 @@ impl Engine {
                     left.join(", ")
                 ),
             ));
-            media_files.retain(|file| !halved.contains(&&file.part_id));
+        }
+        if !halved.is_empty() {
+            media_files.retain(|file| !halved.contains(&file.part_id));
             events.retain(|event| {
-                !matches!(event, Event::PartAvailable { part, .. } if halved.contains(&&part.id))
+                !matches!(event, Event::PartAvailable { part, .. } if halved.contains(&part.id))
             });
         }
         let without: Vec<&Part> = wanted
@@ -5913,6 +5967,58 @@ impl Engine {
             .await;
         checked
             .unwrap_or_else(|error| Overwrite::Refused(format!("checking {placed_path}: {error}")))
+    }
+
+    /// Renames each Part's waiting pieces over its old pieces, all or none
+    /// ([`guard::replace_all`]), unless the Part is in `unplaced`; a Part whose old pieces
+    /// stay joins it. Every waiting file left is removed.
+    async fn replace_pieces(
+        &self,
+        job_id: &JobId,
+        waiting: Vec<WaitingPiece>,
+        unplaced: &mut Vec<PartId>,
+    ) -> Vec<NewStepResult> {
+        let mut steps = Vec::new();
+        let left: Vec<PathBuf> = waiting.iter().map(|piece| piece.at.clone()).collect();
+        let mut by_part: BTreeMap<PartId, Vec<(Cleared, PathBuf)>> = BTreeMap::new();
+        for piece in waiting {
+            by_part
+                .entry(piece.part)
+                .or_default()
+                .push((piece.cleared, piece.at));
+        }
+        for (part, pieces) in by_part {
+            if unplaced.contains(&part) {
+                continue;
+            }
+            let replaced = tokio::task::spawn_blocking(move || guard::replace_all(&pieces))
+                .await
+                .unwrap_or_else(|error| Err(std::io::Error::other(error)));
+            if let Err(error) = replaced {
+                let step = if error.kind() == std::io::ErrorKind::AlreadyExists {
+                    job::GUARD_STEP
+                } else {
+                    "placer"
+                };
+                steps.push(NewStepResult::new(
+                    Stage::Place,
+                    step,
+                    StepOutcome::Failed,
+                    format!("replacing the old pieces: {error}"),
+                ));
+                unplaced.push(part);
+            }
+        }
+        for at in left {
+            let (job, removing) = (job_id.clone(), at.clone());
+            let removed =
+                tokio::task::spawn_blocking(move || placing::remove(&job, &removing)).await;
+            if let Ok(Err(error)) = removed {
+                tracing::warn!(%error, path = %at.display(), "removing a waiting piece");
+            }
+            self.forget_placing(at).await;
+        }
+        steps
     }
 
     /// Records the placing file, then places `source`. The Parts' own file under the same

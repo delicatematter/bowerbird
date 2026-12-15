@@ -1011,9 +1011,16 @@ pub(crate) fn apply(
         if !transition.retire {
             continue;
         }
-        // A film's pieces are placed together: none retires another.
+        // A film's pieces are placed together: none retires another, nor an old row at any
+        // new file's path, whose file is now the new one and whose row it takes over.
         let mut going = media_file::retiring(transaction, &file.part_id, &id)?;
-        going.retain(|old| !placed.contains(&old.id));
+        going.retain(|old| {
+            !placed.contains(&old.id)
+                && !transition
+                    .media_files
+                    .iter()
+                    .any(|new| new.media_path_id == old.media_path_id && new.path == old.path)
+        });
         placed.push(id.clone());
         let ids: Vec<MediaFileId> = going.iter().map(|old| old.id.clone()).collect();
         let mut gone = vec![id.clone()];

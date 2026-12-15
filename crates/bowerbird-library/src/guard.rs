@@ -223,6 +223,29 @@ pub fn replace(cleared: &Cleared, with: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
+/// [`replace`] for a film's pieces: each `(cleared, with)` once every cleared file is
+/// checked still there, so a changed or missing one renames nothing (#1675). A missing one
+/// is an `AlreadyExists` error too: a set with a piece gone is not the set checked.
+pub fn replace_all(pieces: &[(Cleared, PathBuf)]) -> io::Result<()> {
+    for (cleared, _) in pieces {
+        if !still_there(cleared)? {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!(
+                    "{} went since it was checked; no piece was replaced",
+                    cleared.path.display()
+                ),
+            ));
+        }
+    }
+    // A failed rename leaves the pieces before it replaced; the caller records none, and
+    // the next scan finds those files at their old rows' paths.
+    for (cleared, with) in pieces {
+        fs::rename(with, &cleared.path)?;
+    }
+    Ok(())
+}
+
 /// Whether the cleared file is still there, unchanged. Anything else at its path, or its
 /// folder resolving elsewhere, is an `AlreadyExists` error: that file is kept. The placer
 /// maps that kind to `Conflict`.

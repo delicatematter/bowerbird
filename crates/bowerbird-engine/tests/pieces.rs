@@ -6,17 +6,21 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, WantId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
-use bowerbird_core::{PartState, WantState};
+use bowerbird_core::id::{IndexerId, JobId, WantId};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacementMethod,
+    Placer, Retire, SourcePath, StorageProbe,
+};
+use bowerbird_core::{OperationError, PartState, WantState};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, JobState, Plugins, StepResult};
-use bowerbird_placer::FilePlacer;
+use bowerbird_placer::{FilePlacer, PlacementError};
 use bowerbird_wants::want;
 use common::{World, release_from};
+use futures::future::BoxFuture;
 
 const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
 const SAMPLE: &[u8] = include_bytes!("fixtures/recorded/sample-1m04s-576x432.avi");
@@ -38,6 +42,10 @@ fn hunt() -> Hunt {
 }
 
 fn hunt_for(release: &'static str) -> Hunt {
+    hunt_placing(release, |_| Arc::new(FilePlacer))
+}
+
+fn hunt_placing(release: &'static str, placer: impl FnOnce(&World) -> Arc<dyn Placer>) -> Hunt {
     let world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let indexers: Arc<Indexers> = Arc::new(move || {
         let indexer: Arc<dyn IndexerProtocol> =
@@ -52,7 +60,7 @@ fn hunt_for(release: &'static str) -> Hunt {
         }})),
         processor: Some(Arc::new(bowerbird_process::Unpack)),
         container_reader: Arc::new(bowerbird_process::HeaderReader),
-        placer: Arc::new(FilePlacer),
+        placer: placer(&world),
         ..world.plugins()
     };
     let settings = EngineSettings {
@@ -129,6 +137,15 @@ impl Hunt {
         self.engine.tick().await.unwrap();
         let (job, steps) = self.world.job(&self.engine, &jobs[0]).await;
         (job.state, said(&steps))
+    }
+
+    /// Placing files still recorded.
+    async fn placing(&self) -> i64 {
+        self.world
+            .store
+            .call(|c| Ok(c.query_row("SELECT count(*) FROM placing", [], |row| row.get(0))?))
+            .await
+            .unwrap()
     }
 
     async fn want_id(&self) -> WantId {
@@ -493,6 +510,168 @@ async fn a_film_placed_without_a_piece_is_not_recorded_and_keeps_the_held_file()
     assert_eq!(h.live().await, [(HELD.to_owned(), None)], "{steps:#?}");
     assert!(held.exists(), "the held film stays");
     assert_ne!(h.want_state().await, WantState::Available);
+}
+
+const OLD_PIECE: &[u8] = b"an old piece, placed under the name the new one takes";
+const STRANGER: &[u8] = b"a person's file, saved over cd2 a moment ago";
+
+/// What [`Upsetting`] does when it places cd2.
+#[derive(Clone, Copy)]
+enum Upset {
+    Nothing,
+    /// Fails, as a full disk does.
+    Fails,
+    /// A person saves another file over the old cd2 first, as an editor does.
+    Swapped,
+}
+
+/// The real Placer, upset at cd2.
+struct Upsetting {
+    old_cd2: PathBuf,
+    upset: Upset,
+}
+
+impl Placer for Upsetting {
+    fn place(
+        &self,
+        source: SourcePath,
+        destination: DestinationPath,
+        job: &JobId,
+        methods: &[PlacementMethod],
+        retire: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        if destination.as_path().to_string_lossy().contains("cd2") {
+            match self.upset {
+                Upset::Nothing => {}
+                Upset::Fails => {
+                    let error = PlacementError::Method {
+                        method: PlacementMethod::Copy,
+                        source: std::io::ErrorKind::StorageFull.into(),
+                    };
+                    return Box::pin(std::future::ready(Err(error.into())));
+                }
+                Upset::Swapped => {
+                    let saving = self.old_cd2.with_extension("saving");
+                    std::fs::write(&saving, STRANGER).unwrap();
+                    std::fs::rename(&saving, &self.old_cd2).unwrap();
+                }
+            }
+        }
+        FilePlacer.place(source, destination, job, methods, retire)
+    }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+}
+
+/// The film held as CD1 and CD2, the names its upgrade's pieces take; then that upgrade,
+/// its Placer upset by `upset`.
+async fn upgrade_under_the_same_names(upset: Upset) -> (Hunt, JobState, Vec<String>) {
+    let h = hunt_placing(NAME, |world| {
+        Arc::new(Upsetting {
+            old_cd2: world.path("media").join(CD2),
+            upset,
+        })
+    });
+    let (_, part) = h
+        .world
+        .matched_film("Dust Sea", 2021, "hd", PartState::Available, Some(112))
+        .await;
+    for (number, path) in [(1, CD1), (2, CD2)] {
+        let held = h.world.path("media").join(path);
+        std::fs::create_dir_all(held.parent().unwrap()).unwrap();
+        std::fs::write(&held, OLD_PIECE).unwrap();
+        let part = part.clone();
+        h.world
+            .store
+            .call(move |c| {
+                let id = common::hold(
+                    c,
+                    &part,
+                    "media",
+                    path,
+                    OLD_PIECE.len() as u64,
+                    r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
+                )?;
+                c.execute(
+                    "UPDATE media_file SET body = json_set(body, '$.piece', ?1) WHERE id = ?2",
+                    (number, &id),
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+    let (state, steps) = h
+        .complete(&[
+            ("grains-dustsea-cd1.avi", avi_running(58, 100)),
+            ("grains-dustsea-cd2.avi", avi_running(54, 0)),
+        ])
+        .await;
+    (h, state, steps)
+}
+
+/// The file at `path`: its text, or a video's size.
+fn holds(h: &Hunt, path: &str) -> String {
+    let bytes = std::fs::read(h.world.path("media").join(path)).unwrap();
+    match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(video) => format!("a video of {} bytes", video.as_bytes().len()),
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+/// The pieces take the old pieces' names: each old piece is replaced by a rename, and
+/// nothing is left beside them.
+#[tokio::test]
+async fn an_upgrade_in_pieces_under_the_same_names_replaces_both() {
+    let (h, state, steps) = upgrade_under_the_same_names(Upset::Nothing).await;
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(h.files(), [CD1, CD2], "{steps:#?}");
+    for (path, video) in [(CD1, avi_running(58, 100)), (CD2, avi_running(54, 0))] {
+        assert_eq!(holds(&h, path), format!("a video of {} bytes", video.len()));
+    }
+    assert_eq!(
+        h.live().await,
+        [(CD1.to_owned(), Some(1)), (CD2.to_owned(), Some(2))]
+    );
+    assert_eq!(h.placing().await, 0);
+}
+
+/// #1675: cd2 fails to place. cd1 has not replaced the old cd1: all pieces are placed, or
+/// none replaces anything.
+#[tokio::test]
+async fn a_piece_that_fails_to_place_leaves_every_old_piece() {
+    let (h, state, steps) = upgrade_under_the_same_names(Upset::Fails).await;
+    assert_ne!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(h.files(), [CD1, CD2], "{steps:#?}");
+    assert_eq!(holds(&h, CD1), text(OLD_PIECE), "{steps:#?}");
+    assert_eq!(holds(&h, CD2), text(OLD_PIECE));
+    assert_eq!(
+        h.live().await,
+        [(CD1.to_owned(), Some(1)), (CD2.to_owned(), Some(2))]
+    );
+    assert_eq!(h.placing().await, 0);
+}
+
+/// A person saved another file over cd2 after the Guard checked it: that file is kept, and
+/// cd1 is not replaced either.
+#[tokio::test]
+async fn a_piece_changed_since_the_check_leaves_every_old_piece() {
+    let (h, state, steps) = upgrade_under_the_same_names(Upset::Swapped).await;
+    assert_ne!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(h.files(), [CD1, CD2], "{steps:#?}");
+    assert_eq!(holds(&h, CD1), text(OLD_PIECE), "{steps:#?}");
+    assert_eq!(holds(&h, CD2), text(STRANGER));
+    assert!(
+        steps.iter().any(|s| s.starts_with("guard Failed: ")),
+        "{steps:#?}"
+    );
+    assert_eq!(h.placing().await, 0);
 }
 
 const EPISODE: &str = "Quiet.Hollow.S01E01.1080p.BluRay.x264-GRAINS";

@@ -246,7 +246,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Probe | `StorageProbe`, `Placer::probe`, `MediaPathProbe` | `media_path_storage`, `read_only` | Placing a small file once by each method in a Media path, to learn what works there and whether it is read-only. Never run in Shadow. |
 | Guard | `bowerbird_library::guard`, `Guard`, `Clearance`, `Overwrite` | `guard` | The one way a file under a Media path is deleted or placed. [file-safety.md](file-safety.md). |
 | Own folders, overlap | `OwnFolders` | `overlap` | Bowerbird's own folders, which no Media path may hold or lie in. |
-| Placing file | `DestinationPath::placing_path`, `is_placing_name`, `bowerbird_engine` module `placing` | `placing` | The hidden `.<name>.bowerbird-<job id>` a placement writes before naming the destination. |
+| Placing file | `DestinationPath::placing_path`, `is_placing_name`, `bowerbird_engine` module `placing` | `placing` | The hidden `.<name>.bowerbird-<job id>` a placement writes before naming the destination; a film's piece under an old piece's name waits under it until every piece is placed. |
 | In flight | table `in_flight`, `in_flight::record`, `in_flight::forget` | | A Job's destinations from before anything is placed there until the Job's next transition commits; a scan leaves them alone, after a restart too. |
 | Fallback | `Fallback` | `fell_back` | A Placement method skipped because the filesystem could not do it, or could not share. |
 | Placed | `Placed` | | What a Placement reports: method, bytes, Fallbacks. |
