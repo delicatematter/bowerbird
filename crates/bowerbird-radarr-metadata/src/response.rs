@@ -27,6 +27,9 @@ pub struct Movie {
     /// ISO 8601 timestamps; the date is the first ten characters.
     #[serde(default)]
     pub in_cinema: Option<String>,
+    /// TMDB's primary release date; TMDB's own parser takes it as the cinema fallback too.
+    #[serde(default)]
+    pub premier: Option<String>,
     #[serde(default)]
     pub digital_release: Option<String>,
     #[serde(default)]
@@ -68,7 +71,8 @@ impl Movie {
     /// The service gives one date of each kind, already chosen across countries.
     pub fn into_metadata(self) -> TitleMetadata {
         let dates = ReleaseDates {
-            cinema: self.in_cinema.as_deref().and_then(day),
+            cinema: (self.in_cinema.as_deref().and_then(day))
+                .or_else(|| self.premier.as_deref().and_then(day)),
             digital: self.digital_release.as_deref().and_then(day),
             physical: self.physical_release.as_deref().and_then(day),
             air: None,
@@ -171,5 +175,22 @@ mod tests {
             kings.iter().map(|t| (t.year, t.ids.tmdb_id)).collect();
         assert!(years.contains(&(Some(1994), Some(8587))), "{years:?}");
         assert!(years.contains(&(Some(2019), Some(420818))), "{years:?}");
+    }
+
+    /// Recorded answers with only a premiere date, from 2007 and from 2026 (#1782).
+    #[test]
+    fn a_film_with_only_a_premiere_counts_it_as_cinema() {
+        let dates = |tmdb_id| {
+            let found: Vec<Movie> = recorded("search_amelie.json");
+            let film = found.into_iter().find(|m| m.tmdb_id == tmdb_id).unwrap();
+            film.into_metadata().parts[0].release_dates.clone()
+        };
+        let old = dates(751223);
+        assert_eq!(old.cinema.as_deref(), Some("2007-11-19"), "{old:?}");
+        assert!(old.is_out("2026-12-15"));
+        let new = dates(1719533);
+        assert_eq!(new.cinema.as_deref(), Some("2026-06-22"), "{new:?}");
+        assert!(new.is_out("2026-12-15"), "90 days after");
+        assert!(!new.is_out("2026-07-01"), "not 90 days yet");
     }
 }

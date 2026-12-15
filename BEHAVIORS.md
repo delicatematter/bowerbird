@@ -431,6 +431,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_show_listing_no_episode_reads_unreleased`; `new_episodes_only_on_a_running_show_is_never_done`; `a_feed_release_for_a_season_not_listed_yet_looks_the_show_up_and_is_chosen`
   - Code: `WantFacts::lists_none`, `WantState::of` (`bowerbird-core/src/want.rs`)
   - Mutated: `lists_none` ignored in `WantState::of` failed all three
+- **6.9** A film with only a premiere date counts as out like a film with only a cinema date.
+  - Tests: `a_film_with_only_a_premiere_is_searched_once_out` (`crates/bowerbird-engine/tests/want_life.rs`); `a_film_with_only_a_premiere_counts_it_as_cinema`
+  - Code: `Movie::into_metadata` (`bowerbird-radarr-metadata/src/response.rs`)
+  - Mutated: `Premier` not read: `a_film_with_only_a_premiere_counts_it_as_cinema` fails
 
 ## 7. When things go wrong
 

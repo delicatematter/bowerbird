@@ -23,7 +23,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, ExternalIds, Kind, OperationError, Registry, Release,
-    SeedingRule, SeedingWhen, Span, WarningKind,
+    SeedingRule, SeedingWhen, Span, WarningKind, date,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::OwnFolders;
@@ -567,6 +567,39 @@ async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
             "want_fulfilled",
         ],
     );
+}
+
+/// A film with only a cinema date, as Radarr's service gives one with only a premiere (#1782).
+fn cinema_only(name: &str, cinema: &str) -> TitleMetadata {
+    TitleMetadata {
+        name: name.into(),
+        parts: vec![PartMetadata {
+            release_dates: ReleaseDates {
+                cinema: Some(cinema.into()),
+                ..ReleaseDates::default()
+            },
+            ..PartMetadata::default()
+        }],
+        ..heron()
+    }
+}
+
+/// BEHAVIORS.md 6.9: a film with only a premiere is searched once its cinema wait is over,
+/// and reads Missing until found. One premiering next year reads Unreleased.
+#[tokio::test(start_paused = true)]
+async fn a_film_with_only_a_premiere_is_searched_once_out() {
+    let next_year = date::year(&date::today()).unwrap() + 1;
+    for (cinema, word, searched) in [
+        ("2007-11-19".to_owned(), "missing", true),
+        (format!("{next_year}-06-22"), "unreleased", false),
+    ] {
+        let asked = json!({"profile_id": "hd", "kind": "film", "name": "Saltmere"});
+        let mut life = Life::new(asked).await;
+        life.source.lists(cinema_only("Saltmere", &cinema));
+        life.run().await;
+        assert_eq!(life.word().await, word, "{cinema}");
+        assert_eq!(life.feed.searches() > 0, searched, "{cinema}");
+    }
 }
 
 fn down() -> OperationError {
