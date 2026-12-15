@@ -61,7 +61,7 @@ pub(crate) fn verify(
     let runs = runtime(duration);
     let should = measured.running;
     if !should.assumed {
-        if let Some(incomplete) = Incomplete::of_running(duration, should.minutes) {
+        if let Some(incomplete) = Incomplete::of_running(duration, should.minutes()) {
             let should = should.words();
             return Err(Refused {
                 reason: format!("runs {runs}, under half the {noun}'s {should}"),

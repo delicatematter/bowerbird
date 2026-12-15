@@ -91,6 +91,7 @@ No settings key held a size or a share. A Profile or `library.yaml` written with
 | `MediaPathStatus` | `free_bytes`, `total_bytes` | `free`, `total` |
 | `DatedPart` | `running_minutes` | `running` |
 | `profile_check`, `release_explain` input | `running_minutes`, `on_disk_bytes` | `running`, `on_disk` |
+| `Running`, served by `profile_check` | `minutes` | `length` (#1620) |
 
 Each is exact, not `Size::measured`; a page rounds it. Three stored records are served whole and keep their stored names: `DownloadFigures`' `bytes_per_second` and `upload_bytes_per_second` (a Download's progress, kept on its Part), `MediaFile`'s `declared_bytes` and `running_seconds`, and `PartMetadata`'s `running_minutes` (a match attempt's candidates).
 **Over:** a served copy of each of those three records under new names; renaming them in the store.

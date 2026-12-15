@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 /// release holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Running {
-    pub minutes: u32,
+    /// Whole minutes, like `2h10m`.
+    pub length: Span,
     /// The metadata source did not give it for at least one Part, so a usual length
     /// stands in.
     pub assumed: bool,
@@ -22,9 +23,14 @@ impl Running {
 
     pub fn known(minutes: u32) -> Self {
         Self {
-            minutes,
+            length: Span::from_seconds(u64::from(minutes) * 60),
             assumed: false,
         }
+    }
+
+    /// Truncates, which is exact: `length` is always whole minutes.
+    pub fn minutes(self) -> u32 {
+        u32::try_from(self.length.seconds() / 60).unwrap_or(u32::MAX)
     }
 
     /// A Span to the nearest whole minute, half up, as a metadata source gives running times.
@@ -44,29 +50,28 @@ impl Running {
         } else {
             Self::EPISODE_MINUTES
         };
-        let mut running = Self::known(0);
+        let (mut total, mut assumed) = (0u32, false);
         for minutes in parts {
-            match minutes.filter(|m| *m > 0) {
-                Some(minutes) => running.minutes = running.minutes.saturating_add(minutes),
-                None => {
-                    running.minutes = running.minutes.saturating_add(usual);
-                    running.assumed = true;
-                }
-            }
+            let minutes = minutes.filter(|m| *m > 0);
+            assumed |= minutes.is_none();
+            total = total.saturating_add(minutes.unwrap_or(usual));
         }
-        if running.minutes == 0 {
+        if total == 0 {
             return Self::assumed_for(kind, 1);
         }
-        running
+        Self {
+            length: Span::from_seconds(u64::from(total) * 60),
+            assumed,
+        }
     }
 
     pub fn hours(self) -> f64 {
-        f64::from(self.minutes) / 60.0
+        f64::from(self.minutes()) / 60.0
     }
 
     /// `2 h`, `45 min`, `1 h 30 min`, with `, running time assumed` when it was.
     pub fn words(self) -> String {
-        let (hours, minutes) = (self.minutes / 60, self.minutes % 60);
+        let (hours, minutes) = (self.minutes() / 60, self.minutes() % 60);
         let mut words = match (hours, minutes) {
             (0, m) => format!("{m} min"),
             (h, 0) => format!("{h} h"),
@@ -89,7 +94,7 @@ pub struct Measured {
 impl Measured {
     pub fn bytes_per_hour(self) -> Option<u64> {
         let bytes = u128::from(self.bytes?);
-        let minutes = u128::from(self.running.minutes.max(1));
+        let minutes = u128::from(self.running.minutes().max(1));
         u64::try_from(bytes * 60 / minutes).ok()
     }
 
@@ -111,13 +116,13 @@ mod tests {
     fn running_time_sums_and_says_when_it_was_assumed() {
         assert_eq!(Running::of(Kind::Film, [Some(150)]), Running::known(150));
         let pack = Running::of(Kind::Show, [Some(50), None, Some(0)]);
-        assert_eq!(pack.minutes, 140);
+        assert_eq!(pack.minutes(), 140);
         assert!(pack.assumed);
         assert_eq!(pack.words(), "2 h 20 min, running time assumed");
         assert_eq!(
             Running::assumed_for(Kind::Film, 1).words(),
             "2 h, running time assumed"
         );
-        assert_eq!(Running::of(Kind::Show, []).minutes, 45);
+        assert_eq!(Running::of(Kind::Show, []).minutes(), 45);
     }
 }

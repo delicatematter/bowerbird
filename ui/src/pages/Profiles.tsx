@@ -72,7 +72,7 @@ export function ProfilePage({ id }: { id: string }) {
 function Check({ profile }: { profile: string }) {
   const [name, setName] = useState("");
   const [gb, setGb] = useState("");
-  const [minutes, setMinutes] = useState("");
+  const [running, setRunning] = useState("");
   const [result, setResult] = useState<ProfileCheckOutput>();
   const [error, setError] = useState<OperationError>();
   const check = () => {
@@ -80,7 +80,7 @@ function Check({ profile }: { profile: string }) {
     setError(undefined);
     const input: Record<string, unknown> = { profile_id: profile, release_name: name.trim() };
     if (Number(gb) > 0) input.bytes = Math.round(Number(gb) * 1e9);
-    if (Number(minutes) > 0) input.running = `${Math.round(Number(minutes))}m`;
+    if (running.trim()) input.running = running.trim();
     call<ProfileCheckOutput>("profile_check", input)
       .then(setResult)
       .catch((e: unknown) => {
@@ -117,12 +117,10 @@ function Check({ profile }: { profile: string }) {
           onChange={(event) => setGb(event.target.value)}
         />
         <input
-          type="number"
-          min="1"
-          placeholder="minutes"
-          aria-label="Running time in minutes"
-          value={minutes}
-          onChange={(event) => setMinutes(event.target.value)}
+          placeholder="2h10m"
+          aria-label="Running time"
+          value={running}
+          onChange={(event) => setRunning(event.target.value)}
         />
         <button type="button" disabled={!name.trim()} onClick={check}>
           Check
@@ -132,7 +130,8 @@ function Check({ profile }: { profile: string }) {
       {result && (
         <div className="check-result">
           <p>
-            <b>{qualityLabel(result.quality)}</b>
+            <b>{qualityLabel(result.quality)}</b> · {result.running.length}
+            {result.running.assumed && ", running time assumed"}
             {result.per_hour && ` · ${result.per_hour}`} ·{" "}
             {result.level != null ? (
               <>

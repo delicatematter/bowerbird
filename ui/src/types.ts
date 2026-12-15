@@ -2094,7 +2094,8 @@ export type Running = {
    * stands in.
    */
   assumed: boolean;
-  minutes: number;
+  /** Whole minutes, like `2h10m`. */
+  length: Span;
 };
 
 /** Why one value was refused: a setting, a Config item's field or a Secret. */

@@ -169,7 +169,7 @@ pub(crate) fn running_of(kind: Kind, running: &HashMap<PartId, u32>, parts: &[Pa
 
 /// A file's running-time share of its Release's bytes.
 pub(crate) fn share(bytes: Option<u64>, release: Running, file: Running) -> Option<u64> {
-    bytes.map(|b| b * u64::from(file.minutes) / u64::from(release.minutes))
+    bytes.map(|b| b * u64::from(file.minutes()) / u64::from(release.minutes()))
 }
 
 /// A Release refused for its Parts measured over the episodes it names, so it reads the

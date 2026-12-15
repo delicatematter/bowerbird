@@ -181,6 +181,41 @@ mod tests {
         assert_eq!(out.per_hour.as_deref(), Some("2GB/h"));
     }
 
+    /// #1620: the running time it answers with is a Span, as it is asked with.
+    #[tokio::test]
+    async fn the_running_time_served_is_a_span() {
+        let served = |input: serde_json::Value| async move {
+            let context = CallContext {
+                caller: Caller::User(UserId::generate()),
+            };
+            let input: ProfileCheckInput = serde_json::from_value(input).unwrap();
+            let check = ProfileCheck::new(Profiles::builtin());
+            let out = check.call(context, input).await.unwrap();
+            serde_json::to_value(out).unwrap()["running"].clone()
+        };
+        let given = served(serde_json::json!({
+            "profile_id": "1080p",
+            "release_name": "Film.2020.1080p.WEB-DL-A",
+            "running": "130m",
+        }))
+        .await;
+        assert_eq!(
+            given,
+            serde_json::json!({ "length": "2h10m", "assumed": false })
+        );
+        let pack = served(serde_json::json!({
+            "profile_id": "1080p",
+            "release_name": "Show.S01.1080p.WEB-DL-A",
+            "kind": "show",
+            "part_count": 3,
+        }))
+        .await;
+        assert_eq!(
+            pack,
+            serde_json::json!({ "length": "2h15m", "assumed": true })
+        );
+    }
+
     /// 1080p web episodes run 1.8 to 6 GB/h (#951).
     #[tokio::test]
     async fn the_builtin_1080p_level_takes_a_small_web_episode() {
