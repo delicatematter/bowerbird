@@ -1,7 +1,7 @@
 # Import
 
 ### Radarr and Sonarr are read once, at setup; only Shadow follows them
-**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. In Shadow, the Compare poller runs it again over the stored connections: once each first answers, then every hour ([compare.md](compare.md)). Address and API key come in the call's input and live in memory for that call or run; no setting, table, Event or answer holds them. The keys are secret inputs (`writeOnly`). Only Shadow stores a connection: settings `compare`, the key a Secret (`bowerbird-compare`).
+**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. In Shadow, the Compare poller runs it again over the stored connections: once each first answers, then every hour, and over what was added at each poll between ([compare.md](compare.md)). Address and API key come in the call's input and live in memory for that call or run; no setting, table, Event or answer holds them. The keys are secret inputs (`writeOnly`). Only Shadow stores a connection: settings `compare`, the key a Secret (`bowerbird-compare`).
 **Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key Secret, run any number of times as a plan and an apply; storing the Import's own key for every setup.
 **Because:** a product decision. Bowerbird replaces them, so the link matters once; a stored key is a secret kept for nothing. Shadow (#1234) runs beside them for a while and reads them every few minutes, so there the key earns its keep.
 **Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long outside Shadow.

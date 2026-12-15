@@ -33,7 +33,7 @@ const OVERLAP: i64 = 60;
 pub(crate) const READ_BACK: i64 = 30 * 86_400;
 
 /// Shadow's loop: every `POLL_EVERY` it keeps what each stored Sonarr and Radarr's history
-/// gained, imports what they added since the last poll, and searches for their new grabs
+/// gained, imports what they added since the last import, and searches for their new grabs
 /// Bowerbird has no choice for. Every `IMPORT_EVERY` polls it runs the whole Import, so what
 /// they started monitoring gets its Want.
 pub struct Poller {

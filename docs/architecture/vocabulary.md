@@ -412,11 +412,11 @@ What the Parser reads from a Release name.
 
 ## Import
 
-Bringing over what a person's Radarr and Sonarr hold: once, or every hour in Shadow (Compare poller). Crate `bowerbird-import`. Not the Library scan.
+Bringing over what a person's Radarr and Sonarr hold: once, or in Shadow every hour and their additions at each poll (Compare poller). Crate `bowerbird-import`. Not the Library scan.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Import | `Importer`, `import_item`, `ImportCounts`, `ImportState`, `Event::ImportFinished`, `Nudge::Import` | `import_check`, `import_run`, `import_get`, `counts`, `files_moved`, `import_finished` | Reading a Radarr, a Sonarr or both into the Library, once or every hour in Shadow (Compare poller), never writing to them. [import.md](import.md). |
+| Import | `Importer`, `import_item`, `ImportCounts`, `ImportState`, `Event::ImportFinished`, `Nudge::Import` | `import_check`, `import_run`, `import_get`, `counts`, `files_moved`, `import_finished` | Reading a Radarr, a Sonarr or both into the Library, once or, in Shadow, every hour and their additions at each poll (Compare poller), never writing to them. [import.md](import.md). |
 | Import source | `ImportSource`, `ApiKey` | `radarr`, `sonarr`, `radarr_url`, `radarr_api_key`, `sonarr_url`, `sonarr_api_key` | Radarr (films) or Sonarr (shows), read over its v3 API. The Import never stores its key; a Compare connection stores its own. |
 | Source item | `SourceItem`, `SourceFile`, `ShowMonitoring` | `monitored` | A film or show as its source holds it. |
 | Skip reason | `SkipReason`, `SkippedItem` | `skipped`, `skipped_by`, `no_ids`, `removed`, `files_elsewhere`, `unmonitored`, `nothing_wanted`, `never_upgrade` | Why a run left a film or show out, kept per item in `import_get`. Not the Part state `skipped`. |
