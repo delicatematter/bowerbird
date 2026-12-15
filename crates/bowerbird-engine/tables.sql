@@ -77,3 +77,10 @@ CREATE TABLE IF NOT EXISTS placing (
     -- no Job; hence no foreign key.
     job_id TEXT NOT NULL
 ) STRICT;
+
+-- The comb's one row; `body` is its `Comb`: when it last searched, and what each season
+-- search left to search alone.
+CREATE TABLE IF NOT EXISTS comb (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;

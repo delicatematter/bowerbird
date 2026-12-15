@@ -1,9 +1,11 @@
 //! When the worker matches a Want or searches a Part on its own. Pure: every function
 //! takes the clock as Unix seconds.
 
+use bowerbird_core::date;
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::ShowStatus;
 use bowerbird_core::{Frequency, Numbering, Part};
+use serde::{Deserialize, Serialize};
 
 use crate::job::JobState;
 
@@ -91,13 +93,20 @@ pub(crate) fn comb_queue<T>(
 
 /// The comb's clock: when it last searched. The spacing is read at each check, so a gap's
 /// faster rate and a saved `trackers.comb` both count from that search. Idle time
-/// is not saved up.
-#[derive(Debug, Default)]
+/// is not saved up. Stored whole (`comb::write`), so a restart repeats no search (#1784).
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Comb {
+    #[serde(with = "date::stored_option")]
     last: Option<i64>,
-    /// The Parts each season search asked for, and when. Kept in memory: after a restart
-    /// the comb asks for the season again, one more search per Tracker.
-    after_season: Vec<(PartId, i64)>,
+    /// The Parts each season search asked for, and when.
+    after_season: Vec<SeasonLeftover>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct SeasonLeftover {
+    part_id: PartId,
+    #[serde(with = "date::stored")]
+    at: i64,
 }
 
 impl Comb {
@@ -107,9 +116,13 @@ impl Comb {
         if parts.len() < 2 {
             return;
         }
-        self.after_season.retain(|(id, _)| !parts.contains(id));
         self.after_season
-            .extend(parts.iter().map(|id| (id.clone(), now)));
+            .retain(|left| !parts.contains(&left.part_id));
+        self.after_season
+            .extend(parts.iter().map(|id| SeasonLeftover {
+                part_id: id.clone(),
+                at: now,
+            }));
     }
 
     /// The first Part a season search left wanting, which the comb searches alone before
@@ -122,16 +135,18 @@ impl Comb {
         min_interval: i64,
         searched: impl Fn(&PartId) -> Option<Searched>,
     ) -> Option<PartId> {
-        self.after_season
-            .retain(|(id, at)| at.saturating_add(min_interval) > now && searched(id).is_some());
+        self.after_season.retain(|left| {
+            left.at.saturating_add(min_interval) > now && searched(&left.part_id).is_some()
+        });
         let at = (self.after_season.iter())
-            .position(|(id, _)| searched(id).is_some_and(|s| s != Searched::Running))?;
-        Some(self.after_season.remove(at).0)
+            .position(|left| searched(&left.part_id).is_some_and(|s| s != Searched::Running))?;
+        Some(self.after_season.remove(at).part_id)
     }
 
+    /// A stored `last` ahead of `now` (a wall clock set back) is ready, not waited out.
     pub fn ready(&self, now: i64, spacing: i64) -> bool {
         self.last
-            .is_none_or(|last| now >= last.saturating_add(spacing))
+            .is_none_or(|last| last > now || now >= last.saturating_add(spacing))
     }
 
     /// Whether one search may start at `now`.

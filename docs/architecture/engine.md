@@ -96,16 +96,16 @@
 **Because:** a Feed marks a Release seen once a Job takes it, and a better copy usually lands minutes after the first (choosing.md). Judged in memory, a restart in that window lost it until the comb, a day or more later. The scan reads the whole `job` table, as `job::running` already does every round. They are not kept as Feed rejects: their Job's Decide accepted them, and some came from a search. A popular episode's search fills the list, so a full list that turned newcomers away lost the better copy for good. Ranking costs one Decide over at most 20 Releases per offer to a downloading Job, more after a take. `apply` runs in a store transaction with no Profile or Tracker order to rank by.
 **Revisit if:** that Decide shows in a Feed poll's time.
 
-### The comb's clock lives in memory and hurries after a gap
-**Chose:** one comb search per `trackers.comb` (`4/h`: every 15 minutes), or 30 an hour for 12 hours after a gap opens; during catch-up a Part last searched before the gap opened is due whatever its rest. The last search's time is in memory, and the spacing is read at each check, so a gap or a saved `trackers.comb` counts from that search; a gap is in the `feed` table.
-**Over:** a stored comb schedule.
-**Because:** after a restart the comb starts at once, then at its rate, which is what a restart wants; the gap that drives catch-up survives the restart because it is found by the first poll after it.
-**Revisit if:** restarts are frequent enough that their first comb search adds up.
+### The comb's clock is stored and hurries after a gap
+**Chose:** one comb search per `trackers.comb` (`4/h`: every 15 minutes), or 30 an hour for 12 hours after a gap opens; during catch-up a Part last searched before the gap opened is due whatever its rest. The last search's time is kept in the `comb` table with the season searches below, read at its first use after a start (#1784). The spacing is read at each check, so a gap or a saved `trackers.comb` counts from that search; a gap is in the `feed` table.
+**Over:** the clock in memory, so a restart searched at once.
+**Because:** a well-behaved peer spends no call on a restart: the Tracker call count across one equals the count without.
+**Revisit if:** a comb write shows in a round's store time.
 
 ### The comb asks for a season, then alone for what it left
-**Chose:** when the comb reaches a season with more than one episode missing, or held and wanting better, it asks for the season once (#1641). Each episode that search left wanting goes next, alone, one per comb spacing, ahead of the queue. A search you ask for, or a new Profile, groups the same way and hands its season searches to the comb (#1645). Which Parts a season search asked for is kept in memory until the comb's minimum interval passes, a day by default (`Comb::after_season`).
-**Over:** one search per held episode; searching the leftovers at once, inside the season's Job or the ask; storing the season search.
-**Because:** some Trackers list a season pack only under the season, so episode searches never find it. One season search costs one call per Tracker, not one per episode. Some Trackers list single episodes only under the episode, so a season search alone could miss them for good. Searching the leftovers at the comb's spacing keeps its pace, even after an ask. A restart forgets the leftovers: the queue then asks for their season again, one more call per Tracker.
+**Chose:** when the comb reaches a season with more than one episode missing, or held and wanting better, it asks for the season once (#1641). Each episode that search left wanting goes next, alone, one per comb spacing, ahead of the queue. A search you ask for, or a new Profile, groups the same way and hands its season searches to the comb (#1645). Which Parts a season search asked for is kept in the `comb` table until the comb's minimum interval passes, a day by default (`Comb::after_season`).
+**Over:** one search per held episode; searching the leftovers at once, inside the season's Job or the ask; the season search in memory.
+**Because:** some Trackers list a season pack only under the season, so episode searches never find it. One season search costs one call per Tracker, not one per episode. Some Trackers list single episodes only under the episode, so a season search alone could miss them for good. Searching the leftovers at the comb's spacing keeps its pace, even after an ask. Job history shows the leftovers unsearched, so only the comb's own record keeps them past a restart (#1784).
 **Revisit if:** a Tracker's season search lists single episodes too, so the alone searches only repeat it; or a large backlog no Tracker can fill slows the queue: a season of N leftovers costs N spacings before the queue moves on.
 
 ### Paced starts, not queued requests

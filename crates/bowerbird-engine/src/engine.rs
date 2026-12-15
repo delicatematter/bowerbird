@@ -41,9 +41,10 @@ use bowerbird_wants::WantSettings;
 use bowerbird_wants::want::{self, TitleChange, WantedPart};
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{Mutex, Notify, watch};
+use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard, Notify, watch};
 use tokio::time::Instant as TokioInstant;
 
+use crate::comb;
 use crate::decide::{self, Held, Holder, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
@@ -129,7 +130,8 @@ pub(crate) struct Inner {
     scan: LibraryScan,
     wake: Notify,
     search_pacer: Mutex<Pacer>,
-    comb: Mutex<Comb>,
+    /// None until its first use after a start reads it from the store.
+    comb: Mutex<Option<Comb>>,
     /// Matches and refreshes both ask the metadata source, so they share its spacing.
     match_pacer: Mutex<Pacer>,
     /// Adopted Titles' matches, paced apart: a whole library waits behind no Want.
@@ -1740,10 +1742,32 @@ impl Engine {
         let Some(spacing) = settings.comb_spacing(catch_up.is_some()) else {
             return Ok(());
         };
-        let mut comb = self.inner.comb.lock().await;
+        let mut comb = self.comb_state().await?;
         if !comb.ready(now, spacing) {
             return Ok(());
         }
+        let before = comb.clone();
+        let min_interval = settings.comb_min_interval();
+        let start = (self.comb_pick(&mut comb, now, spacing, min_interval, catch_up)).await;
+        self.keep_comb(&before, &comb).await?;
+        drop(comb);
+        let Some(start) = start? else {
+            return Ok(());
+        };
+        tracing::info!(title_id = %start.0, parts = start.1.len(), "combing");
+        self.start_jobs(vec![start], Vec::new()).await?;
+        Ok(())
+    }
+
+    /// What the comb searches now, if anything; takes its spacing when something.
+    async fn comb_pick(
+        &self,
+        comb: &mut Comb,
+        now: i64,
+        spacing: i64,
+        min_interval: i64,
+        catch_up: Option<i64>,
+    ) -> Result<Option<(TitleId, Vec<PartId>)>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
         let (wanted, history, titles) = self
@@ -1767,7 +1791,6 @@ impl Engine {
             })
             .collect();
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
-        let min_interval = settings.comb_min_interval();
         let left = comb.next_alone(now, min_interval, |id| {
             (wanted.iter().any(|w| w.part.id == *id)).then(|| searched(id))
         });
@@ -1781,7 +1804,7 @@ impl Engine {
             Some(left) => (left.part.title_id.clone(), vec![left.part.id.clone()]),
             None => {
                 let Some(first) = queue.first() else {
-                    return Ok(());
+                    return Ok(None);
                 };
                 // With the rest of its Title in the queue, so a season's due episodes are
                 // one search.
@@ -1791,16 +1814,15 @@ impl Engine {
                     .map(|w| (*w).clone())
                     .collect();
                 let Some(start) = job_starts(&same, &titles).into_iter().next() else {
-                    return Ok(());
+                    return Ok(None);
                 };
                 start
             }
         };
         if !comb.take(now, spacing) {
-            return Ok(());
+            return Ok(None);
         }
         comb.searched_season(now, &start.1);
-        drop(comb);
         tracing::debug!(
             title_id = %start.0,
             queue = queue.len(),
@@ -1809,9 +1831,35 @@ impl Engine {
             spacing,
             "comb's pick"
         );
-        tracing::info!(title_id = %start.0, parts = start.1.len(), "combing");
-        self.start_jobs(vec![start], Vec::new()).await?;
-        Ok(())
+        Ok(Some(start))
+    }
+
+    /// The comb, read from the store at its first use after a start.
+    async fn comb_state(&self) -> Result<MappedMutexGuard<'_, Comb>, StoreError> {
+        let mut comb = self.inner.comb.lock().await;
+        if comb.is_none() {
+            *comb = Some(self.inner.store.call(|c| comb::read(c)).await?);
+        }
+        Ok(MutexGuard::map(comb, |comb| comb.get_or_insert_default()))
+    }
+
+    /// Stores the comb if it moved from `before`. Called with its lock held, so writes land
+    /// in the order the changes were made.
+    async fn keep_comb(&self, before: &Comb, comb: &Comb) -> Result<(), StoreError> {
+        if comb == before {
+            return Ok(());
+        }
+        let comb = comb.clone();
+        self.inner.store.call(move |c| comb::write(c, &comb)).await
+    }
+
+    /// `change` on the comb, stored if it moved it.
+    async fn with_comb<T>(&self, change: impl FnOnce(&mut Comb) -> T) -> Result<T, StoreError> {
+        let mut comb = self.comb_state().await?;
+        let before = comb.clone();
+        let out = change(&mut comb);
+        self.keep_comb(&before, &comb).await?;
+        Ok(out)
     }
 
     /// Whether some Indexer is searched instead of followed: it has no Feed, or its last
@@ -2024,9 +2072,13 @@ impl Engine {
     /// what it left wanting, as after its own (BEHAVIORS.md 3.4).
     async fn searched_seasons(&self, started: &[Job]) {
         let now = date::now_seconds();
-        let mut comb = self.inner.comb.lock().await;
-        for job in started {
-            comb.searched_season(now, &job.part_ids);
+        let kept = self.with_comb(|comb| {
+            for job in started {
+                comb.searched_season(now, &job.part_ids);
+            }
+        });
+        if let Err(error) = kept.await {
+            tracing::warn!(%error, "keeping the comb's season searches");
         }
     }
 
@@ -4142,7 +4194,14 @@ impl Engine {
         let Some(spacing) = settings.comb_spacing(false) else {
             return false;
         };
-        rested && (self.inner.comb.lock().await).take(now, spacing)
+        if !rested {
+            return false;
+        }
+        let taken = self.with_comb(|comb| comb.take(now, spacing));
+        taken.await.unwrap_or_else(|error| {
+            tracing::warn!(job_id = %job.id, %error, "keeping the comb's clock");
+            false
+        })
     }
 
     /// Decide over `releases` for `wanted`, the stuck Release refused among them.

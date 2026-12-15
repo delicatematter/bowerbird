@@ -1,7 +1,8 @@
 //! Held episodes of one season that want better (#1641): the comb asks for the season once,
 //! as it does for missing episodes (BEHAVIORS.md 3.4). It then asks alone, at its own pace,
 //! for each episode that season search left unsettled. A search you ask for
-//! (`want_search`) or a new Profile groups them the same way (#1645).
+//! (`want_search`) or a new Profile groups them the same way (#1645). A restart repeats none
+//! of these searches (#1784).
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -17,6 +18,7 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
 use bowerbird_core::{CallContext, Caller, OperationError, PartState, Registry, Release, Title};
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
 use common::{World, now};
 use futures::future::BoxFuture;
@@ -90,6 +92,8 @@ struct Harness {
     tracker: Arc<PacksOnly>,
     engine: Engine,
     registry: Registry,
+    plugins: Plugins,
+    profiles: Profiles,
     title_id: TitleId,
     parts: Vec<PartId>,
 }
@@ -123,7 +127,7 @@ impl Harness {
             profiles: profiles.clone(),
             ..world.plugins()
         };
-        let engine = world.engine(world.settings(), plugins);
+        let engine = world.engine(world.settings(), plugins.clone());
         let registry = world.registry_with(&profiles, &engine);
         let episodes: Vec<(u32, u32)> = (1..=EPISODES).map(|number| (1, number)).collect();
         let shown = world
@@ -151,9 +155,31 @@ impl Harness {
             tracker,
             engine,
             registry,
+            plugins,
+            profiles,
             title_id,
             parts,
         }
+    }
+
+    /// The app stops and starts again on the same folder: a new store and Engine. The
+    /// Tracker is outside the app and keeps what it was asked.
+    async fn restart(&mut self) {
+        self.world.store = bowerbird_wants::testing::store(self.world.dir.path());
+        self.engine = (self.world).engine(self.world.settings(), self.plugins.clone());
+        self.registry = self.world.registry_with(&self.profiles, &self.engine);
+    }
+
+    /// How many calls the Tracker has had after each five minutes of `minutes`, from `start`.
+    async fn calls(&self, start: i64, minutes: std::ops::Range<i64>) -> Vec<usize> {
+        let mut calls = Vec::new();
+        for minute in minutes.step_by(5) {
+            let at = start + minute * MINUTE;
+            self.engine.pace_at(at).await;
+            self.engine.tick_at(at).await.unwrap();
+            calls.push(self.tracker.asked().len());
+        }
+        calls
     }
 
     /// `name` called as a person does.
@@ -245,4 +271,25 @@ async fn a_new_profiles_season_search_leaves_the_rest_to_be_searched_alone() {
     assert_eq!(h.tracker.asked(), asked, "the season, then the two it left");
     assert_eq!(h.taken(), [pack]);
     assert_eq!(h.held_by(pack).await.len(), 8);
+}
+
+/// Restarted ten minutes in, between the season search and the first episode it left, the
+/// comb asks the Tracker what it asks with no restart, at the same times (#1784).
+#[tokio::test(start_paused = true)]
+async fn a_restart_repeats_no_comb_search() {
+    let pack = "Quiet.Harbor.S01E01-08.2160p.WEB-DL-X";
+    let start = now();
+    let kept = Harness::new(pack).await;
+    let unbroken = kept.calls(start, 0..6 * 60).await;
+    let mut h = Harness::new(pack).await;
+    let mut calls = h.calls(start, 0..10).await;
+    h.restart().await;
+    calls.extend(h.calls(start, 10..6 * 60).await);
+    assert_eq!(calls, unbroken);
+    let asked = [(Some(1), None), (Some(1), Some(9)), (Some(1), Some(10))];
+    assert_eq!(
+        h.tracker.asked(),
+        asked,
+        "the season once, then the two it left"
+    );
 }

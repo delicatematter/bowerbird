@@ -152,6 +152,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_release_the_source_still_does_not_list_is_kept_and_costs_one_lookup_an_hour`
   - Code: `FeedReject::not_listed` (`bowerbird-store/src/feed_reject.rs`)
   - Mutated: kept as a plain turned-down release failed it
+- **3.16** A restart costs no comb search. After one, the comb asks each tracker just what it would have asked without it.
+  - Tests: `a_restart_repeats_no_comb_search` (`crates/bowerbird-engine/tests/season_upgrades.rs`)
+  - Code: `pacing::Comb`, `comb::read`, `comb::write`, `Engine::comb_state`
+  - Mutated: the stored comb not read at start, and the season searches left out of it, each failed `a_restart_repeats_no_comb_search`
 
 ## 4. Choosing a release
 
