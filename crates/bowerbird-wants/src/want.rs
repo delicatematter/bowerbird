@@ -882,6 +882,14 @@ pub fn with_refusals(connection: &Connection, wants: &mut [WantDetail]) -> Resul
 /// failed at Decide, that Job's last `choose` detail. Read, not stored again: a folded Job
 /// keeps only its latest search's steps, so this is always the last look.
 pub fn with_missed(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
+    for want in wants {
+        want.missed = missed(connection, &want.want.title.id)?;
+    }
+    Ok(())
+}
+
+/// [`with_missed`] for one Title.
+pub fn missed(connection: &Connection, title_id: &TitleId) -> Result<Vec<Missed>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT (SELECT json_extract(body, '$.detail') FROM step_result
                  WHERE job_id = job.id AND json_extract(body, '$.step') = 'choose'
@@ -892,23 +900,27 @@ pub fn with_missed(connection: &Connection, wants: &mut [WantDetail]) -> Result<
              FROM part WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') = ?2)
          ORDER BY job.id DESC",
     )?;
-    for want in wants {
-        let title_id = &want.want.title.id;
-        let rows = statement.query_map((title_id, PartState::Missing.as_str()), |row| {
-            row.get::<_, Option<String>>(0)
-        })?;
-        want.missed.clear();
-        for detail in rows {
-            let Some(detail) = detail? else { continue };
-            let mut value: serde_json::Value = serde_json::from_str(&detail)?;
-            if value.get("name").and_then(serde_json::Value::as_str) == Some("missed") {
-                let mut missed: Missed = serde_json::from_value(value["missed"].take())?;
-                missed.write_words();
-                want.missed.push(missed);
-            }
+    let rows = statement.query_map((title_id, PartState::Missing.as_str()), |row| {
+        row.get::<_, Option<String>>(0)
+    })?;
+    let mut all = Vec::new();
+    for detail in rows {
+        let Some(detail) = detail? else { continue };
+        let mut value: serde_json::Value = serde_json::from_str(&detail)?;
+        if value.get("name").and_then(serde_json::Value::as_str) == Some("missed") {
+            let mut missed: Missed = serde_json::from_value(value["missed"].take())?;
+            missed.write_words();
+            all.push(missed);
         }
     }
-    Ok(())
+    Ok(all)
+}
+
+/// The Parts of [`missed`] its last search found only Unsure Releases for.
+pub fn unsure(missed: &[Missed]) -> HashSet<PartId> {
+    (missed.iter())
+        .flat_map(|missed| missed.unsure.iter().cloned())
+        .collect()
 }
 
 /// Fills `choosing` from the engine's choosing Jobs for each Want's Title, ranked as

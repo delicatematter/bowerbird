@@ -670,14 +670,17 @@ pub struct DatedPart {
     pub queued: bool,
     /// Its Release is a Shadow choice: its Want counts it `shadowed`.
     pub shadowed: bool,
+    /// Missing, and its last search found only Unsure Releases for it (`want::unsure`).
+    pub unsure: bool,
 }
 
 /// `parts` must be sorted by season, as `want::parts` returns them; `running` is
-/// `want::running_minutes`, `activity` `want::activity`.
+/// `want::running_minutes`, `activity` `want::activity`, `unsure` `want::unsure`.
 pub fn by_season(
     parts: Vec<Part>,
     running: &HashMap<PartId, u32>,
     activity: &HashMap<PartId, PartActivity>,
+    unsure: &HashSet<PartId>,
     today: &str,
 ) -> Vec<PartGroup> {
     let mut groups: Vec<PartGroup> = Vec::new();
@@ -690,6 +693,7 @@ pub fn by_season(
             choosing: adds.is_some_and(|a| a.choosing),
             queued: adds.is_some_and(|a| a.queued),
             shadowed: adds.is_some_and(|a| a.shadowed),
+            unsure: unsure.contains(&part.id) && part.state == PartState::Missing,
             part,
         };
         match groups.last_mut() {
@@ -770,9 +774,10 @@ impl Operation for WantGet {
                 }
                 let running = want::running_minutes(connection, title_id)?;
                 let activity = want::activity(connection, title_id)?;
+                let unsure = want::unsure(&want.missed);
                 Ok(WantGetOutput {
                     want,
-                    seasons: by_season(parts, &running, &activity, &date::today()),
+                    seasons: by_season(parts, &running, &activity, &unsure, &date::today()),
                 })
             })
             .await?;

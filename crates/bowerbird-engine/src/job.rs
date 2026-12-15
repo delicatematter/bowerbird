@@ -2805,6 +2805,7 @@ mod tests {
                         ruled_out: None,
                         decision: None,
                         held: Vec::new(),
+                        readings: Vec::new(),
                         fit: None,
                         unmet: None,
                         lacked: None,

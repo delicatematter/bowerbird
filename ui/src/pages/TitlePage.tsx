@@ -80,6 +80,7 @@ import {
   restOf,
   seasonWords,
   GONE_LABEL,
+  UNSURE_LABEL,
   NUMBERING_TAGS,
   SHOW_STATUS_LABEL,
   qualityLabel,
@@ -1226,7 +1227,7 @@ function goneParts(warnings: Warning[]): Map<string, string> {
 }
 
 /** Gone, opening the Warning, while its file is gone and nobody wants it again; a held Part's running upgrade
- * in its stead. */
+ * in its stead; Unsure beside Missing. */
 function PartWord(props: { part: DatedPart; download?: DownloadProgress; gone: Map<string, string>; upgrade?: Job }) {
   const { part, download, gone, upgrade } = props;
   if (upgrade) return <UpgradeWord job={upgrade} />;
@@ -1236,6 +1237,15 @@ function PartWord(props: { part: DatedPart; download?: DownloadProgress; gone: M
       <Link to={`/settings/warnings/${warning}`} className="pill pill-trouble">
         {GONE_LABEL}
       </Link>
+    );
+  }
+  if (part.unsure && part.state === "missing") {
+    return (
+      <>
+        <PartPill part={part} download={download} />
+        {" · "}
+        <span className={pillClass("off")}>{UNSURE_LABEL}</span>
+      </>
     );
   }
   return <PartPill part={part} download={download} />;

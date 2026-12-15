@@ -83,6 +83,9 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 /** A Part not wanted because its file went, while its `file_gone` Warning is open. */
 export const GONE_LABEL = "Gone";
 
+/** Beside Missing: the last search found only Releases whose numbers read two ways. */
+export const UNSURE_LABEL = "Unsure";
+
 /** A succeeded Job reads In library only while its file is held. */
 const PLACED_LABEL: Record<Placed, { word: string; tone?: Tone } | undefined> = {
   held: undefined,

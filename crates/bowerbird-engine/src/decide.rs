@@ -36,6 +36,8 @@ pub(crate) struct Judged {
     /// The Parts it would bring, which the Job keeps if it wins; empty when refused before
     /// the rule chain. A season pack's are the episodes it fills and those it betters.
     pub held: Vec<PartId>,
+    /// An Unsure one's Job Parts its readings name; empty for any other.
+    pub readings: Vec<PartId>,
     /// The Level it meets.
     pub fit: Option<Fit>,
     /// Why it meets no Level; `None` when it meets one or was refused before the Profile
@@ -405,6 +407,17 @@ pub(crate) fn missed(
         }
     }
     causes.sort_by_key(|cause| std::cmp::Reverse(cause.releases));
+    let (unsure, sure): (Vec<&Judged>, Vec<&Judged>) =
+        (distinct.iter()).partition(|candidate| candidate.ruled_out == Some(RuledOut::Unsure));
+    let unsure: Vec<PartId> = (job_parts.iter())
+        .filter(|part| {
+            unsure
+                .iter()
+                .any(|candidate| candidate.readings.contains(part))
+        })
+        .filter(|part| !sure.iter().any(|candidate| candidate.held.contains(part)))
+        .cloned()
+        .collect();
     let best = distinct
         .iter()
         .filter(|candidate| candidate.ruled_out != Some(RuledOut::Parts))
@@ -438,6 +451,7 @@ pub(crate) fn missed(
         causes,
         best,
         unsearched,
+        unsure,
         lead: String::new(),
         words: String::new(),
     };
@@ -490,6 +504,7 @@ fn judge(
         ruled_out: Some(ruled_out),
         decision: None,
         held,
+        readings: Vec::new(),
         fit: None,
         unmet: None,
         lacked: None,
@@ -518,7 +533,14 @@ fn judge(
         Err((ruled_out, reason)) => {
             let quality = parsed.quality.with_size(release.bytes);
             let measured = own_measure(&parsed, wanted, release.bytes);
-            return refused(release, reason, ruled_out, Vec::new(), quality, measured);
+            let mut judged = refused(release, reason, ruled_out, Vec::new(), quality, measured);
+            if let (Named::Unsure(readings), Some(RuledOut::Unsure)) = (&named, judged.ruled_out) {
+                judged.readings = (wanted.job_parts.iter())
+                    .filter(|id| (readings.iter()).any(|r| r.part().is_some_and(|p| &p.id == *id)))
+                    .cloned()
+                    .collect();
+            }
+            return judged;
         }
     };
     let parts = held.len().max(1) as u64;
@@ -553,6 +575,7 @@ fn judge(
         ruled_out,
         decision,
         held,
+        readings: Vec::new(),
         fit: fit.ok(),
         unmet: fit.err(),
         lacked: fit

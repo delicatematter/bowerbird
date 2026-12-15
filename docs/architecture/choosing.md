@@ -200,4 +200,19 @@ flowchart TD
 
 **Known gap, on purpose:** when Releases follow a numbering no source has, the aired reading is taken, as before. Holding an ordinary late single to catch it (D1) is not built: it needs counts first. An old pack that fits inside the aired season and is whole under no other order is taken by its aired numbers.
 
-A season pack is read by its aired numbers until its file list is read at Grab (#1734). Search asks another order's number only after the aired one finds nothing (#1735).
+A season pack is read by its aired numbers until its file list is read at Grab (#1734).
+
+### Search by another order's numbers, settled in #1735
+
+| Settled | Why |
+|---|---|
+| The aired query comes first. Another order's numbers are asked only while nothing found holds the Parts, judged as Decide judges | most Releases follow the aired numbers, so a show whose orders differ costs no extra call when its Releases are found |
+| One order at a time, in the stored order; a query the same as an earlier one is not repeated | a show whose disc order keeps a season whole asks that season once |
+| A season group is asked by each season the order spreads it over | the group stays one aired season, as `search_groups` makes it, so the comb's spacing is unchanged |
+| Unsure on the Title page comes from the Part's last search: every Release that held it was Unsure | the page shows why a Part stays Missing without opening the Job |
+
+| Cost | Calls per Tracker |
+|---|---|
+| No orders, or orders that agree | 1, as before |
+| Orders that differ, the aired query finds it | 1 |
+| An episode three orders number three ways, nothing found | 3, plus `SxxEyy` for anime |

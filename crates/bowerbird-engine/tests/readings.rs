@@ -17,11 +17,13 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{ProfileId, TitleId, UserId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata,
-    ReleaseDates, TitleMetadata,
+    ClientDownloadId, DownloadFile, EpisodeOrder, EpisodeOrderName, FeedPage, FetchedLink,
+    IndexerProtocol, OrderedEpisode, PageToken, PartMetadata, ReleaseDates, SearchQuery,
+    TitleMetadata,
 };
 use bowerbird_core::{
-    CallContext, Caller, ExternalIds, Kind, OperationError, Registry, Release, Scope, Selection,
+    CallContext, Caller, ExternalIds, Kind, OperationError, PartNumber, Registry, Release, Scope,
+    Selection, Title,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::OwnFolders;
@@ -29,6 +31,7 @@ use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
+use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 fn profiles() -> Profiles {
@@ -199,18 +202,28 @@ struct Lib {
 impl Lib {
     /// A Want for every episode of `metadata`, specials too, matched and searched once.
     async fn new(metadata: TitleMetadata, found: Vec<Release>) -> Self {
+        let tracker = FakeFeed::new(true);
+        tracker.find(found);
+        Self::wanting(metadata, Selection::All, tracker.clone(), tracker).await
+    }
+
+    /// A Want of `selection`, searched on `tag_search`, which answers from `tracker`.
+    async fn wanting(
+        metadata: TitleMetadata,
+        selection: Selection,
+        tracker: Arc<FakeFeed>,
+        tag_search: Arc<dyn IndexerProtocol>,
+    ) -> Self {
         let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let own_folders = OwnFolders::state(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
         world.library_config = world.library_config.clone().with_own_folders(own_folders);
-        let tracker = FakeFeed::new(true);
-        tracker.find(found);
         let name = metadata.name.clone();
         let plugins = Plugins {
             metadata_source: Arc::new(FakeMetadataSource {
                 titles: vec![metadata],
             }),
-            indexers: common::indexers(vec![("tracker", tracker.clone())]),
+            indexers: common::indexers(vec![("tracker", tag_search)]),
             profiles: profiles(),
             placer: Arc::new(FilePlacer),
             ..world.plugins()
@@ -222,7 +235,7 @@ impl Lib {
             year: Some(2019),
             ids: ExternalIds::default(),
             scope: Scope {
-                selection: Selection::All,
+                selection,
                 future: true,
                 specials: true,
             },
@@ -573,4 +586,271 @@ async fn an_early_copy_no_reading_had_aired_for_is_unsure() {
     let row = lib.listed(1, 4, name).await;
     assert_eq!(row["ruled_out"], "Unsure", "{row:#}");
     assert_eq!(row["pickable"], true, "{row:#}");
+}
+
+/// A site's search by episode tag: a query for `S03E07` finds the names with that word, a query
+/// for `S03` the names with a word `S03` or `S03E..`. It answers from `feed`'s Releases.
+/// `loose`, as a full-text search that drops the tag, it answers them all.
+struct TagSearch {
+    feed: Arc<FakeFeed>,
+    loose: bool,
+}
+
+impl TagSearch {
+    fn offering(found: Vec<Release>, loose: bool) -> (Arc<FakeFeed>, Arc<Self>) {
+        let feed = FakeFeed::new(false);
+        feed.find(found);
+        (feed.clone(), Arc::new(Self { feed, loose }))
+    }
+}
+
+impl IndexerProtocol for TagSearch {
+    fn search<'a>(
+        &'a self,
+        query: &'a SearchQuery,
+    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
+        let tag = match (query.season, query.number) {
+            (Some(season), Some(number)) => format!("S{season:02}E{number:02}"),
+            (Some(season), None) => format!("S{season:02}"),
+            _ => String::new(),
+        };
+        let loose = self.loose;
+        let has_tag = move |release: &Release| {
+            let tagged = |word: &str| {
+                let word = word.to_ascii_uppercase();
+                word == tag || (word.starts_with(&tag) && word[tag.len()..].starts_with('E'))
+            };
+            loose || (release.name.split(|c: char| !c.is_ascii_alphanumeric())).any(tagged)
+        };
+        let search = self.feed.search(query);
+        Box::pin(async move {
+            let found = search.await?;
+            Ok(found.into_iter().filter(has_tag).collect())
+        })
+    }
+
+    fn has_feed(&self) -> bool {
+        false
+    }
+
+    fn priority(&self) -> Option<u32> {
+        None
+    }
+
+    fn used_for(&self, _: &Title) -> bool {
+        true
+    }
+
+    fn preferred_for(&self, _: &Title) -> bool {
+        false
+    }
+
+    fn feed_page<'a>(
+        &'a self,
+        next: Option<&'a PageToken>,
+    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
+        self.feed.feed_page(next)
+    }
+
+    fn fetch_link<'a>(
+        &'a self,
+        release: &'a Release,
+    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
+        self.feed.fetch_link(release)
+    }
+}
+
+fn episode(season: u32, number: u32) -> Selection {
+    Selection::Chosen {
+        seasons: std::iter::empty().collect(),
+        parts: [PartNumber { season, number }].into_iter().collect(),
+        seasonless: false,
+    }
+}
+
+fn season(season: u32) -> Selection {
+    Selection::Chosen {
+        seasons: [season].into_iter().collect(),
+        parts: std::iter::empty::<PartNumber>().collect(),
+        seasonless: false,
+    }
+}
+
+/// A Want of `selection` of `metadata`, searched on a [`TagSearch`] offering `names`.
+async fn searched(metadata: TitleMetadata, selection: Selection, names: &[&str]) -> Lib {
+    let (feed, site) = TagSearch::offering(names.iter().map(|name| release(name)).collect(), false);
+    Lib::wanting(metadata, selection, feed, site).await
+}
+
+/// Each search's tag: `S03E07`, `S03`.
+fn asked(lib: &Lib) -> Vec<String> {
+    (lib.tracker.queries().into_iter())
+        .map(|query| match (query.season, query.number) {
+            (Some(season), Some(number)) => format!("S{season:02}E{number:02}"),
+            (Some(season), None) => format!("S{season:02}"),
+            _ => "name".to_owned(),
+        })
+        .collect()
+}
+
+/// Lantern Row: one season of 4. `dvd` swaps E01 and E02; `alternate` calls the season its S2.
+fn lantern_row() -> TitleMetadata {
+    let episodes: Vec<Episode> = (1..=4)
+        .map(|n| (1, n, "2023-04-03", 800 + u64::from(n), None))
+        .collect();
+    let dvd = [(1, 2, 801), (1, 1, 802), (1, 3, 803), (1, 4, 804)];
+    let alternate: Vec<(u32, u32, u64)> = (1..=4).map(|n| (2, n, 800 + u64::from(n))).collect();
+    show(
+        "Lantern Row",
+        &episodes,
+        vec![
+            order(EpisodeOrderName::Dvd, &dvd),
+            order(EpisodeOrderName::Alternate, &alternate),
+        ],
+    )
+}
+
+/// The common case: a show with no orders, one whose orders agree, and one whose disc order
+/// differs while its Releases follow the aired order each search once and take the same file.
+#[tokio::test]
+async fn a_show_whose_releases_follow_the_aired_order_is_asked_once() {
+    let names: Vec<String> = (1..=6)
+        .map(|n| format!("Copper.Street.S01E{n:02}.720p.WEB-DL-GRP"))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let name = "Copper.Street.S01E03.720p.WEB-DL-GRP";
+    for (orders, agreeing) in [(false, false), (true, true), (true, false)] {
+        let lib = searched(copper_street(orders, agreeing), episode(1, 3), &names).await;
+        let seen = (asked(&lib), lib.placed().await);
+        let expected = (vec!["S01E03".to_owned()], vec![format!("S01E03 <- {name}")]);
+        assert_eq!(seen, expected, "orders {orders}, agreeing {agreeing}");
+    }
+}
+
+/// A season its orders keep in one season is asked once, though nothing is on offer.
+#[tokio::test]
+async fn a_season_its_orders_keep_whole_is_asked_once() {
+    let lib = searched(copper_street(true, false), season(1), &[]).await;
+    assert_eq!(asked(&lib), ["S01"]);
+}
+
+/// Three orders, three numbers for one episode: with nothing on offer, aired first, then
+/// `dvd`, then `alternate`. Found by the aired query, asked once.
+///
+/// Mutation: `queries_after` returning only the anime query asks once, not three times.
+#[tokio::test]
+async fn an_episode_three_orders_number_apart_is_asked_three_times_at_most() {
+    let lib = searched(lantern_row(), episode(1, 1), &[]).await;
+    assert_eq!(asked(&lib), ["S01E01", "S01E02", "S02E01"]);
+    let name = "Lantern.Row.S01E01.720p.WEB-DL-GRP";
+    let lib = searched(lantern_row(), episode(1, 1), &[name]).await;
+    assert_eq!(asked(&lib), ["S01E01"]);
+    assert_eq!(lib.placed().await, [format!("S01E01 <- {name}")]);
+}
+
+/// The season's `dvd` season is its aired one: only `alternate`'s S2 is asked after.
+#[tokio::test]
+async fn a_season_is_asked_by_each_season_another_order_gives_it() {
+    let lib = searched(lantern_row(), season(1), &[]).await;
+    assert_eq!(asked(&lib), ["S01", "S02"]);
+}
+
+/// Aired S3E07 is streaming numbering's S1E07, which the aired order lacks: the aired query
+/// finds nothing, the `alternate` query finds it, and it is placed under the aired numbers.
+#[tokio::test]
+async fn an_episode_is_found_by_another_orders_number() {
+    let name = "Estate.Kings.S01E07.720p.WEB-DL-GRP";
+    let lib = searched(estate_kings(), episode(3, 7), &[name]).await;
+    assert_eq!(asked(&lib), ["S03E07", "S01E07"]);
+    assert_eq!(lib.placed().await, [format!("S03E07 <- {name}")]);
+    assert_eq!(
+        lib.paths().await,
+        ["Estate Kings (2019)/Season 03/Estate Kings - S03E07 [WEBDL-720p].mkv"]
+    );
+}
+
+/// What another order's query finds is judged by the readings: an old `S01E03` is aired
+/// S1E03, so the aired S3E03 Want takes nothing on the number alone.
+#[tokio::test]
+async fn another_orders_answer_that_reads_as_the_aired_episode_is_not_taken() {
+    let found = Release {
+        published_at: Some("2025-09-01T09:00:00Z".to_owned()),
+        ..release("Estate.Kings.S01E03.720p.WEB-DL-GRP")
+    };
+    let (feed, site) = TagSearch::offering(vec![found], false);
+    let lib = Lib::wanting(estate_kings(), episode(3, 3), feed, site).await;
+    assert_eq!(asked(&lib), ["S03E03", "S01E03"]);
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+}
+
+/// The aired query's answer already reads as the Part under another order: no further query.
+///
+/// Mutation: `any_held` reading with no orders asks `S01E07` too.
+#[tokio::test]
+async fn an_aired_answer_read_as_the_part_asks_no_more() {
+    let name = "Estate.Kings.S01E07.720p.WEB-DL-GRP";
+    let (feed, site) = TagSearch::offering(vec![release(name)], true);
+    let lib = Lib::wanting(estate_kings(), episode(3, 7), feed, site).await;
+    assert_eq!(asked(&lib), ["S03E07"]);
+    assert_eq!(lib.placed().await, [format!("S03E07 <- {name}")]);
+}
+
+/// The early copy of [`an_early_copy_no_reading_had_aired_for_is_unsure`] reads as aired
+/// S1E03 or S1E04: those two read Unsure beside Missing on the Title page, and no other.
+/// Its judged step counts no Parts and its whole size: it holds one file, not two.
+///
+/// Mutation: `unsure` in `decide::missed` taking every Job Part marks all six.
+#[tokio::test]
+async fn a_part_with_only_unsure_releases_reads_unsure() {
+    let name = "Harbor.Lights.S01E04.720p.WEB-DL-GRP";
+    let found = Release {
+        published_at: Some("2025-05-16T09:00:00Z".to_owned()),
+        bytes: Some(900_000_000),
+        ..release(name)
+    };
+    let lib = Lib::new(harbor_lights(), vec![found]).await;
+    let jobs = lib.call("job_list", json!({})).await.unwrap();
+    let mut judged = Vec::new();
+    for job in jobs["items"].as_array().unwrap() {
+        let got = (lib.call("job_get", json!({"job_id": job["id"]})).await).unwrap();
+        for step in got["steps"].as_array().unwrap() {
+            if step["release_name"] == name && step["detail"]["name"] == "judged" {
+                judged.push((
+                    step["detail"]["parts"].clone(),
+                    step["detail"]["size"].clone(),
+                ));
+            }
+        }
+    }
+    assert!(!judged.is_empty());
+    for (parts, size) in judged {
+        assert!(parts == 0 || parts == 1, "{parts}");
+        assert_eq!(size, 900_000_000);
+    }
+    let input = json!({"title_id": lib.title, "seasons": [1]});
+    let title = lib.call("title_get", input).await.unwrap();
+    let parts = title["seasons"][0]["parts"].as_array().unwrap();
+    let unsure: Vec<(u64, &str)> = (parts.iter())
+        .filter(|part| part["unsure"] == true)
+        .map(|part| {
+            (
+                part["number"].as_u64().unwrap(),
+                part["state"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(unsure, [(3, "missing"), (4, "missing")], "{title:#}");
+}
+
+/// Aired S3 is streaming numbering's S1: the season is asked as `S03`, then as `S01`, which
+/// finds the pack. #1743: Decide reads a pack by its aired numbers, so it is not taken yet.
+#[tokio::test]
+async fn a_season_is_asked_by_another_orders_season_after_the_aired_one() {
+    let lib = searched(
+        estate_kings(),
+        season(3),
+        &["Estate.Kings.S01.720p.WEB-DL-GRP"],
+    )
+    .await;
+    assert_eq!(asked(&lib), ["S03", "S01"]);
 }

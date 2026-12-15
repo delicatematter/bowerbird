@@ -313,6 +313,8 @@ export type DatedPart = {
    * source gives none. Episode orders name episodes by it.
    */
   tvdb_id?: number | null;
+  /** Missing, and its last search found only Unsure Releases for it (`want::unsure`). */
+  unsure: boolean;
 };
 
 /** The first rung of the ranking on which the chosen Release beat the next best. */
@@ -1573,6 +1575,8 @@ export type Missed = {
   releases: number;
   /** Indexers that could not be searched, so `releases` may be short. */
   unsearched: IndexerId[];
+  /** The Parts every Release that held them held only as Unsure: their page says Unsure. */
+  unsure: PartId[];
   /**
    * `lead`, then the closest Release and the Indexers not searched: `No release fits
    * 4k-bluray · closest Blu-ray 2160p remux 32.9GB/h, max 28GB/h`.

@@ -94,6 +94,8 @@ impl<'n> Evidence<'n> {
 #[derive(Debug, Default)]
 pub struct Orders<'a> {
     by_number: HashMap<(u32, u32), Vec<Reading<'a>>>,
+    /// Each Part's numbers in each order, in the orders' stored order.
+    by_part: HashMap<&'a PartId, Vec<(EpisodeOrderName, u32, u32)>>,
 }
 
 impl<'a> Orders<'a> {
@@ -107,6 +109,7 @@ impl<'a> Orders<'a> {
             .filter_map(|part| Some((part.tvdb_id?, part)))
             .collect();
         let mut by_number: HashMap<(u32, u32), Vec<Reading<'a>>> = HashMap::new();
+        let mut by_part: HashMap<&'a PartId, Vec<(EpisodeOrderName, u32, u32)>> = HashMap::new();
         let counted = (orders.iter())
             .filter(|order| order.order != EpisodeOrderName::Absolute)
             .filter(|order| (order.episodes.iter()).any(|e| by_id.contains_key(&e.tvdb_id)));
@@ -121,6 +124,10 @@ impl<'a> Orders<'a> {
                     },
                     |part| Reading::Part(part),
                 );
+                if let Reading::Part(part) = reading {
+                    let numbers = (order.order, episode.season, episode.number);
+                    by_part.entry(&part.id).or_default().push(numbers);
+                }
                 let readings = by_number
                     .entry((episode.season, episode.number))
                     .or_default();
@@ -129,7 +136,12 @@ impl<'a> Orders<'a> {
                 }
             }
         }
-        Self { by_number }
+        Self { by_number, by_part }
+    }
+
+    /// `part`'s season and number in each other order that has it, by order.
+    pub fn numbers_of(&self, part: &PartId) -> &[(EpisodeOrderName, u32, u32)] {
+        self.by_part.get(part).map_or(&[], Vec::as_slice)
     }
 
     /// `None` for a name that is not one season and its episode numbers: a pack, an air

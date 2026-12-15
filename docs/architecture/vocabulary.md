@@ -71,7 +71,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step. |
 | Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest` | The typed facts of a Search or Decide step result. |
-| Missed | `Missed`, `MissCause`, `BestMissed`, `WantDetail::missed` | `missed`, `asked`, `causes`, `best`, `lacked`, `unsearched`, `lead`, `words` | What a Decide that took nothing saw, and why. |
+| Missed | `Missed`, `MissCause`, `BestMissed`, `WantDetail::missed` | `missed`, `asked`, `causes`, `best`, `lacked`, `unsearched`, `unsure`, `lead`, `words` | What a Decide that took nothing saw, and why. |
 
 ## Kinds
 
@@ -285,7 +285,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Episode order | `EpisodeOrder`, `EpisodeOrderName`, `OrderedEpisode` | `orders`, `dvd`, `absolute`, `alternate`, `regional`, `alternate_dvd`, `alternate_two` | One of a show's other numberings on TheTVDB besides the aired one, which numbers its Parts: each episode's season and number, by Episode id. Kept on the Title's row, not on `Title`; `title_get` serves them. |
 | Episode id | `Part::tvdb_id`, `PartMetadata::tvdb_id` | `tvdb_id` (on a Part) | TheTVDB's id of one episode, from TheTVDB or Skyhook: what joins a Part to its place in each Episode order. |
 | Reading | `reading::Reading`, `reading::Orders`, `reading::Read`, `reading::Named`, `reading::Evidence` | | One Episode order's episode for a Release name's season and number: a Part, or an orphan, an episode no Part is. The aired reading stands unless evidence (publish time, Fresh, an episode name in the Release) rules it out. Lone: the aired order lacks the number and one Part is every other reading. [choosing.md](choosing.md#readings-settled-in-1733). |
-| Unsure | `RuledOut::Unsure`, `Read::Unsure` | `unsure` | A Release whose readings differ and nothing settles: nothing is taken, and a pick from one episode's list settles it. Not a Warning. |
+| Unsure | `RuledOut::Unsure`, `Read::Unsure`, `Missed::unsure`, `want::unsure` | `unsure` | A Release whose readings differ and nothing settles: nothing is taken, and a pick from one episode's list settles it. Not a Warning. A missing Part whose last search found only Unsure Releases reads Unsure beside Missing. |
 | Radarr's metadata service | `RadarrMetadata`, `RadarrMetadataSettings` | `radarr_metadata` | Radarr's keyless public service, for films; not a person's own Radarr. Crate `bowerbird-radarr-metadata`. `RadarrMetadataSettings` holds constants, not a Settings section. |
 | Tracker state | `TrackerState`, `trackerState` (ui) | `unset`, `off`, `sign_in_held`, `refused`, `paused`, `failing`, `down`, `signed_in`, `working`, `ready` | One word for a Tracker on Settings > Trackers, the first that holds. `unset` is not in `tracker_list` (Client state's `off`); `off` is its item's `on: false`. |
 | Standing | `Standing`, `StandingDetail` | `standing`: `none`, `signed_in`, `working`, `refused`, `sign_in_held` | What Bowerbird holds of a Tracker's Access as it is now: a form Sign-in's Site session or Sign-in hold, else the site's last answer to its key (a page, or `signed_out`); `none` when no Site session, hold or key answer is held. The key's answer is kept in memory only. |

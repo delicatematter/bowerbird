@@ -11,9 +11,9 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
-    DownloadClient, DownloadFile, DownloadProgress, DownloadState, EpisodeOrder, FailingCause,
-    FetchedLink, IndexerProtocol, Placed, PlacementMethod, Processed, RemoveFiles, Retire,
-    SearchQuery, SourcePath, Stuck, StuckKind, Unchecked, Unread, cannot_read, unchecked,
+    DownloadClient, DownloadFile, DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName,
+    FailingCause, FetchedLink, IndexerProtocol, Placed, PlacementMethod, Processed, RemoveFiles,
+    Retire, SearchQuery, SourcePath, Stuck, StuckKind, Unchecked, Unread, cannot_read, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, Read};
 use bowerbird_core::{
@@ -2904,6 +2904,11 @@ impl Engine {
     ) -> (Vec<Result<Release, IndexerId>>, BTreeSet<IndexerId>) {
         let plugins = &self.inner.plugins;
         let query = search_query(title, held, parts);
+        let episode_orders = match query.season {
+            Some(_) => self.episode_orders(title).await,
+            None => Vec::new(),
+        };
+        let queries = queries_after(&query, held, &Orders::new(&episode_orders, parts));
         let mut found = Vec::new();
         let configured = offered.is_empty().then(|| (plugins.indexers)());
         let any_configured = configured.as_ref().is_some_and(|all| !all.is_empty());
@@ -2927,24 +2932,23 @@ impl Engine {
                 continue;
             };
             answered.insert(id.clone());
-            // A Tracker names an anime episode by its Absolute number or as `SxxEyy`:
-            // when the first finds nothing that holds it, ask the second (BEHAVIORS.md 3.4).
-            // A failed second search leaves the Tracker counted as searched: it answered.
-            let mut second = Vec::new();
-            if query.absolute.is_some() && !any_held(title, held, parts, &first).await {
-                let asked = SearchQuery {
-                    absolute: None,
-                    ..query.clone()
-                };
-                let step = format!("indexer {id} (SxxEyy)");
-                second = (self
-                    .search_on(id, indexer.as_ref(), &asked, &step, steps, now)
+            // Each later query only while nothing found yet holds the Parts. A failed query
+            // leaves the Tracker counted as searched: it answered.
+            let mut releases = first;
+            for (label, asked) in &queries {
+                if any_held(title, held, parts, &episode_orders, &releases).await {
+                    break;
+                }
+                let step = format!("indexer {id} ({label})");
+                let mut more = (self
+                    .search_on(id, indexer.as_ref(), asked, &step, steps, now)
                     .await)
                     .unwrap_or_default();
                 // A Tracker that ignores the episode tag answers the same twice.
-                second.retain(|release| first.iter().all(|seen| seen.id != release.id));
+                more.retain(|release| releases.iter().all(|seen| seen.id != release.id));
+                releases.extend(more);
             }
-            found.extend(first.into_iter().chain(second).map(Ok));
+            found.extend(releases.into_iter().map(Ok));
         }
         if indexers.is_empty() && offered.is_empty() {
             steps.push(NewStepResult::new(
@@ -2969,6 +2973,18 @@ impl Engine {
             "gathered Releases"
         );
         (found, answered)
+    }
+
+    /// The Title's other Episode orders. A failed read asks by the aired numbers alone.
+    async fn episode_orders(&self, title: &Title) -> Vec<EpisodeOrder> {
+        let id = title.id.clone();
+        match self.inner.store.call(move |c| want::orders(c, &id)).await {
+            Ok(orders) => orders,
+            Err(error) => {
+                tracing::error!(title_id = %title.id, %error, "reading the Episode orders");
+                Vec::new()
+            }
+        }
     }
 
     /// One search of `indexer`, recorded as a Search step; `None` when it failed.
@@ -6473,25 +6489,86 @@ fn read_as(
         .collect()
 }
 
-/// Whether any of `releases` holds a Part of `held` (`decide::held`).
-async fn any_held(title: &Title, held: &[Part], parts: &[Part], releases: &[Release]) -> bool {
+/// The queries a search sends a Tracker after `query`, in turn, each only while nothing found
+/// holds the Parts (BEHAVIORS.md 3.4, 4.14): an anime episode as `SxxEyy`, then each other
+/// Episode order's numbers for `held` where they differ from every earlier query, order by
+/// order. A season group is searched by each season the order spreads it over. A query with
+/// no season (a film, a daily show, an anime batch) has no other order's query.
+fn queries_after(
+    query: &SearchQuery,
+    held: &[Part],
+    orders: &Orders<'_>,
+) -> Vec<(String, SearchQuery)> {
+    let mut queries = Vec::new();
+    if query.absolute.is_some() {
+        let asked = SearchQuery {
+            absolute: None,
+            ..query.clone()
+        };
+        queries.push(("SxxEyy".to_owned(), asked));
+    }
+    let Some(aired) = query.season else {
+        return queries;
+    };
+    let single = query.number.is_some();
+    let numbers: Vec<(EpisodeOrderName, u32, u32)> = (held.iter())
+        .flat_map(|part| orders.numbers_of(&part.id).iter().copied())
+        .collect();
+    let mut names: Vec<EpisodeOrderName> = Vec::new();
+    for (name, ..) in &numbers {
+        if !names.contains(name) {
+            names.push(*name);
+        }
+    }
+    let mut seen = vec![(aired, query.number)];
+    for name in names {
+        for &(_, season, number) in numbers.iter().filter(|(of, ..)| *of == name) {
+            let sought = (season, single.then_some(number));
+            if seen.contains(&sought) {
+                continue;
+            }
+            seen.push(sought);
+            let label = match sought.1 {
+                Some(number) => format!("{name} S{season:02}E{number:02}"),
+                None => format!("{name} S{season:02}"),
+            };
+            let asked = SearchQuery {
+                season: Some(season),
+                number: sought.1,
+                absolute: None,
+                ..query.clone()
+            };
+            queries.push((label, asked));
+        }
+    }
+    queries
+}
+
+/// Whether any of `releases` holds a Part of `held` (`decide::held`), its numbers read in
+/// the Title's `orders`.
+async fn any_held(
+    title: &Title,
+    held: &[Part],
+    parts: &[Part],
+    orders: &[EpisodeOrder],
+    releases: &[Release],
+) -> bool {
     let parser = bowerbird_parser::for_kind(title.kind);
     let job_parts: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
     let parts = parts.to_vec();
+    let orders = orders.to_vec();
     // No `uncounted`: a batch refused only for one costs a second search, never a miss.
     // No `holders` either: this asks only whether the first search found the Parts at all.
     let (holders, uncounted) = (HashMap::new(), HashSet::new());
-    let names: Vec<String> = releases
-        .iter()
-        .map(|release| release.name.clone())
+    let names: Vec<(String, Option<String>)> = (releases.iter())
+        .map(|release| (release.name.clone(), release.published_at.clone()))
         .collect();
     // Decide parses and judges every Release: CPU work.
     let checked = tokio::task::spawn_blocking(move || {
-        // #1735: search asks another order's number when the aired one finds nothing.
-        let orders = Orders::default();
-        names.iter().any(|name| {
+        let orders = Orders::new(&orders, &parts);
+        names.iter().any(|(name, published_at)| {
             let parsed = parser.parse(name);
-            let named = decide::named(&parsed, None, &parts, &orders, &[]);
+            let named = decide::named(&parsed, published_at.as_deref(), &parts, &orders, &[]);
             decide::held(&parsed, &named, &job_parts, &parts, &holders, &uncounted).is_ok()
         })
     })

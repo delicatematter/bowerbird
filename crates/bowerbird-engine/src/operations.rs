@@ -1208,8 +1208,9 @@ impl Operation for TitleGet {
                 let files = media_file::live_of_title(connection, &id)?;
                 let running_minutes = want::running_minutes(connection, &id)?;
                 let activity = want::activity(connection, &id)?;
+                let unsure = want::unsure(&want::missed(connection, &id)?);
                 let seasons: Vec<TitleSeason> =
-                    by_season(parts, &running_minutes, &activity, &date::today())
+                    by_season(parts, &running_minutes, &activity, &unsure, &date::today())
                         .into_iter()
                         .filter(|group| {
                             let asked = |season| input.seasons.contains(&season);
@@ -1982,7 +1983,13 @@ mod tests {
             episode(2, PartState::Available),
             episode(3, PartState::Unreleased),
         ];
-        let groups = by_season(parts, &HashMap::new(), &HashMap::new(), &date::today());
+        let groups = by_season(
+            parts,
+            &HashMap::new(),
+            &HashMap::new(),
+            &HashSet::new(),
+            &date::today(),
+        );
         let season = TitleSeason::of(groups.into_iter().next().unwrap(), &[], false);
         assert_eq!(
             (

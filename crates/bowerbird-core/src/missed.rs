@@ -47,6 +47,9 @@ pub struct Missed {
     pub best: Option<BestMissed>,
     /// Indexers that could not be searched, so `releases` may be short.
     pub unsearched: Vec<IndexerId>,
+    /// The Parts every Release that held them held only as Unsure: their page says Unsure.
+    #[serde(default)]
+    pub unsure: Vec<PartId>,
     /// Why none was taken, in a few words: `No release fits 4k-bluray`, `3 fit no level,
     /// 1 too few seeders`.
     // Rewritten on every read, so older steps get it.
