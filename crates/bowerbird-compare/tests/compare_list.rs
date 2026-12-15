@@ -535,6 +535,64 @@ async fn a_season_pick_against_ten_single_grabs_of_the_same_pack_is_one_row() {
     assert_eq!(row["ours"].as_array().unwrap().len(), 1);
     assert_eq!(row["theirs"].as_array().unwrap().len(), 1);
     assert_eq!(row["first"], json!({"side": "bowerbird", "by": "1h"}));
+    assert_eq!(row["theirs"][0]["named"], "S02");
+    assert_eq!(row["theirs"][0]["named_differs"], false);
+}
+
+#[tokio::test]
+async fn named_says_what_numbers_each_name_carries_and_whether_it_is_another_episode() {
+    let world = World::new(true);
+    world.show("Harbor Lights", 71, 6).await;
+    world
+        .grab(5.0, episode(71, 3), "Harbor.Lights.S02E03.1080p-GRP")
+        .await;
+    // Their scene numbering: the source's S02E04 is the releases' S03E01.
+    world
+        .grab(4.0, episode(71, 4), "Harbor.Lights.S03E01.1080p-GRP")
+        .await;
+    world
+        .grab(3.0, episode(71, 5), "[SubGrp] Harbor Lights - 149 [1080p]")
+        .await;
+    world
+        .grab(2.0, episode(71, 6), "Harbor.Lights.S01E06E07.1080p-GRP")
+        .await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    let named = |row: &Value| {
+        let line = &row["theirs"][0];
+        (
+            row["parts"].as_str().unwrap().to_owned(),
+            line["named"].clone(),
+            line["named_differs"].clone(),
+        )
+    };
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(
+        items.iter().map(named).collect::<Vec<_>>(),
+        [
+            ("S02E06".into(), json!("S01E06–E07"), json!(true)),
+            ("S02E05".into(), json!("episode 149"), json!(false)),
+            ("S02E04".into(), json!("S03E01"), json!(true)),
+            ("S02E03".into(), json!("S02E03"), json!(false)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn named_is_absent_for_a_film() {
+    let world = World::new(true);
+    world
+        .grab(1.0, film(9), "Blade.Hill.2049.2024.1080p-GRP")
+        .await;
+
+    let list = world.list(json!({})).await;
+
+    let line = &list["items"][0]["theirs"][0];
+    assert_eq!(
+        [&line["named"], &line["named_differs"]],
+        [&json!(null), &json!(false)]
+    );
 }
 
 #[tokio::test]

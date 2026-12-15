@@ -160,6 +160,11 @@ pub struct TheirLine {
     pub source: ImportSource,
     pub event: RecordKind,
     pub release: String,
+    /// What its name numbers, `S03E01`, a pack `S03`, `episode 149` or an air date; absent
+    /// for a film and a name that numbers nothing.
+    pub named: Option<String>,
+    /// Its name's season and episode cover none of the row's episodes.
+    pub named_differs: bool,
     /// Their Quality's name, e.g. `WEBDL-1080p`.
     pub quality: Option<String>,
     /// Their indexer's name.
@@ -169,6 +174,52 @@ pub struct TheirLine {
     /// The site's links (`guid`, info URL) a Feed reject is matched by.
     #[serde(skip)]
     links: Vec<String>,
+    #[serde(skip)]
+    numbers: NamedNumbers,
+}
+
+/// The season and episode numbers a Release name carries; none for a film.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct NamedNumbers {
+    seasons: Vec<u32>,
+    numbers: Vec<u32>,
+}
+
+impl NamedNumbers {
+    /// `named` and the numbers `named_differs` reads.
+    fn read(kind: Kind, release: &str) -> (Option<String>, Self) {
+        let parsed = bowerbird_parser::for_kind(kind).parse(release);
+        let span = |values: &[u32]| Some((*values.iter().min()?, *values.iter().max()?));
+        let named = match (span(&parsed.seasons), span(&parsed.numbers)) {
+            (Some((season, _)), Some((first, last))) => Some(episode_span(season, first, last)),
+            (Some((first, last)), None) if first == last => Some(format!("S{first:02}")),
+            (Some((first, last)), None) => Some(format!("S{first:02}–S{last:02}")),
+            (None, _) => match span(&parsed.absolute_numbers) {
+                Some((first, last)) if first == last => Some(format!("episode {first}")),
+                Some((first, last)) => Some(format!("episodes {first}–{last}")),
+                None => parsed.air_date.clone(),
+            },
+        };
+        let numbers = Self {
+            seasons: parsed.seasons,
+            numbers: parsed.numbers,
+        };
+        (named, numbers)
+    }
+
+    /// The name gives a season and none of the episodes `first` to `last`. An Absolute
+    /// number or an air date is never judged: a row knows only season and episode.
+    fn differs(&self, first: &Key, last: &Key) -> bool {
+        let (&Key::Episode { season, number, .. }, &Key::Episode { number: end, .. }) =
+            (first, last)
+        else {
+            return false;
+        };
+        let covered = self.seasons.contains(&season)
+            && (self.numbers.is_empty()
+                || (self.numbers.iter()).any(|n| (number..=end).contains(n)));
+        !self.seasons.is_empty() && !covered
+    }
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -370,7 +421,7 @@ impl Key {
 
 /// A Title as a row names it.
 #[derive(Debug, Clone)]
-struct Named {
+struct RowTitle {
     id: TitleId,
     name: String,
     year: Option<u16>,
@@ -383,7 +434,7 @@ struct Joined {
     ours: Vec<(i64, OurLine)>,
     theirs: Vec<(i64, TheirLine)>,
     /// From a pick's Event, for a Title found by no id.
-    title: Option<Named>,
+    title: Option<RowTitle>,
 }
 
 impl Joined {
@@ -511,7 +562,7 @@ fn compare(
                 _ => Key::Part(part.id.to_string()),
             };
             let entry = joined.entry(key).or_default();
-            entry.title.get_or_insert_with(|| Named {
+            entry.title.get_or_insert_with(|| RowTitle {
                 id: title.id.clone(),
                 name: title.name.clone(),
                 year: title.year,
@@ -529,6 +580,11 @@ fn compare(
         }
     }
     for (source, record) in their_records(connection, &from, sources)? {
+        let kind = match record.part {
+            ComparedPart::Episode { .. } => Kind::Show,
+            ComparedPart::Film { .. } => Kind::Film,
+        };
+        let (named, numbers) = NamedNumbers::read(kind, &record.release_name);
         joined
             .entry(Key::of(&record.part))
             .or_default()
@@ -539,6 +595,8 @@ fn compare(
                     source,
                     event: record.kind,
                     release: record.release_name,
+                    named,
+                    named_differs: false,
                     quality: record.quality,
                     indexer: record.indexer,
                     at: date::timestamp(record.at),
@@ -546,6 +604,7 @@ fn compare(
                         .into_iter()
                         .flatten()
                         .collect(),
+                    numbers,
                 },
             ));
     }
@@ -664,11 +723,11 @@ impl Group {
             missed,
             first: self.joined.first(),
             ours: self.joined.ours.into_iter().map(|(_, line)| line).collect(),
-            theirs: self
-                .joined
-                .theirs
-                .into_iter()
-                .map(|(_, line)| line)
+            theirs: (self.joined.theirs.into_iter())
+                .map(|(_, line)| TheirLine {
+                    named_differs: line.numbers.differs(&self.first, &self.last),
+                    ..line
+                })
                 .collect(),
         };
         (row, explain)
@@ -700,11 +759,19 @@ fn episodes(first: &Key, last: &Key) -> Option<String> {
     let Key::Episode { season, number, .. } = first else {
         return None;
     };
-    match last {
-        Key::Episode { number: end, .. } if end != number => {
-            Some(format!("S{season:02}E{number:02}–E{end:02}"))
-        }
-        _ => Some(format!("S{season:02}E{number:02}")),
+    let end = match last {
+        Key::Episode { number: end, .. } => *end,
+        _ => *number,
+    };
+    Some(episode_span(*season, *number, end))
+}
+
+/// `S02E01–E10`, or `S02E01` when `first` is `last`.
+fn episode_span(season: u32, first: u32, last: u32) -> String {
+    if first == last {
+        format!("S{season:02}E{first:02}")
+    } else {
+        format!("S{season:02}E{first:02}–E{last:02}")
     }
 }
 
@@ -767,8 +834,8 @@ fn their_records(
 
 #[derive(Default)]
 struct Titles {
-    films: HashMap<u64, Named>,
-    shows: HashMap<u64, Named>,
+    films: HashMap<u64, RowTitle>,
+    shows: HashMap<u64, RowTitle>,
 }
 
 /// The Titles the keys' ids name, one read; a removed Title is left out.
@@ -798,7 +865,7 @@ fn titles<'a>(
     let shows = serde_json::to_string(&shows)?;
     let mut rows = statement.query((films, shows))?;
     while let Some(row) = rows.next()? {
-        let named = Named {
+        let title = RowTitle {
             id: row.get(0)?,
             name: row.get(2)?,
             year: row.get(3)?,
@@ -811,7 +878,7 @@ fn titles<'a>(
             (&mut titles.shows, row.get::<_, Option<i64>>(5)?)
         };
         if let Some(id) = id.and_then(|id| u64::try_from(id).ok()) {
-            map.insert(id, named);
+            map.insert(id, title);
         }
     }
     Ok(titles)
@@ -839,7 +906,7 @@ enum Missed {
 struct LookedUp<'a> {
     key: Key,
     part: &'a Wanted,
-    title: &'a Named,
+    title: &'a RowTitle,
     name: String,
     links: &'a [String],
 }

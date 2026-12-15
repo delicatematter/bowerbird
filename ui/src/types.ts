@@ -2667,6 +2667,13 @@ export type TheirLine = {
   event: RecordKind;
   /** Their indexer's name. */
   indexer: string | null;
+  /**
+   * What its name numbers, `S03E01`, a pack `S03`, `episode 149` or an air date; absent
+   * for a film and a name that numbers nothing.
+   */
+  named: string | null;
+  /** Its name's season and episode cover none of the row's episodes. */
+  named_differs: boolean;
   /** Their Quality's name, e.g. `WEBDL-1080p`. */
   quality: string | null;
   release: string;

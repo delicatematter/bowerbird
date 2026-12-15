@@ -108,6 +108,10 @@ export function theirSides(row: CompareRow): string {
     .join(" · ");
 }
 
+/** "named S03E01": a line's name gives another episode than the row's. */
+export const namedWords = (line: TheirLine) =>
+  line.named_differs && line.named ? `named ${line.named}` : undefined;
+
 /** "Bowerbird 38m": who picked first, and by how much. */
 export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.side]} ${first.by}`;
 

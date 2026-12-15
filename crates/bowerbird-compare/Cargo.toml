@@ -11,6 +11,7 @@ bowerbird-engine.workspace = true
 bowerbird-http.workspace = true
 bowerbird-import.workspace = true
 bowerbird-library.workspace = true
+bowerbird-parser.workspace = true
 bowerbird-rules.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-settings.workspace = true

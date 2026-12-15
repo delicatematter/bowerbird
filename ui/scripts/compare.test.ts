@@ -7,6 +7,7 @@ import {
   NOT_CONNECTED,
   addressOf,
   filterOf,
+  namedWords,
   openedJob,
   pairLines,
   theirHead,
@@ -26,6 +27,8 @@ const theirs = (at: string, event: TheirLine["event"] = "grabbed", source: Their
   at,
   event,
   indexer: "Made-up Tracker",
+  named: null,
+  named_differs: false,
   quality: "WEBDL-2160p",
   release: "Paper.Lanterns.2025.2160p.WEB-DL-GRP",
   source,
@@ -121,6 +124,13 @@ test("a pick and a grab within an hour share a line; later lines stand alone", (
   );
   assert.deepEqual(pairLines(ROWS.ours.ours, []).length, 1);
   assert.deepEqual(pairLines([], ROWS.missed.theirs).length, 1);
+});
+
+test("a line whose name gives another episode says which; an agreeing name says nothing", () => {
+  const line = theirs("2026-12-10T08:00:00Z");
+  assert.equal(namedWords({ ...line, named: "S03E01", named_differs: true }), "named S03E01");
+  assert.equal(namedWords({ ...line, named: "S02E13" }), undefined);
+  assert.equal(namedWords(line), undefined);
 });
 
 test("with no source stored the right side reads Not connected", () => {

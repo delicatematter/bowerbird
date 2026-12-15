@@ -328,6 +328,7 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-import",
  "bowerbird-library",
+ "bowerbird-parser",
  "bowerbird-rules",
  "bowerbird-secrets",
  "bowerbird-settings",

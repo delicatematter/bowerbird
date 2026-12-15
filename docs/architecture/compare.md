@@ -47,3 +47,9 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Over:** reading only the window.
 **Because:** a Bowerbird pick at 23:50 and a grab at 00:10 would read Missed in a window that starts at midnight.
 **Revisit if:** the two sides often pick more than a day apart.
+
+### A name differs only by season and episode
+**Chose:** `named_differs` is true when a name's season and episode cover none of the row's episodes. A pack covers its season. A name with only an Absolute number or an air date never differs.
+**Over:** also comparing Absolute numbers against the Parts'.
+**Because:** a row is keyed by season and episode, and the scene numbering gap (#1518) is about seasons. Absolute numbers would need each Part's from the store, and anime already follows the source's (#1349). `named` still shows them, so an agent can count them by eye.
+**Revisit if:** the trial shows anime grabs filed under another episode than their number.

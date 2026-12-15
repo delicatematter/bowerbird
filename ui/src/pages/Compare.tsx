@@ -9,6 +9,7 @@ import {
   addressOf,
   filterOf,
   firstWords,
+  namedWords,
   openedJob,
   pairLines,
   rowKey,
@@ -216,7 +217,7 @@ function Theirs({ line, now }: { line: TheirLine; now: number }) {
         <span className="muted">{RECORD_KIND_WORDS[line.event]}</span> <code>{line.release}</code>
       </span>
       <span className="muted compare-detail">
-        {[line.quality, line.indexer, shortTimeLabel(line.at, now)].filter(Boolean).join(" · ")}
+        {[namedWords(line), line.quality, line.indexer, shortTimeLabel(line.at, now)].filter(Boolean).join(" · ")}
       </span>
     </>
   );
