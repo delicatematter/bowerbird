@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::id::{PartId, TitleId, WantId};
+use bowerbird_core::part::is_out;
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::tag::{classify, suggested};
 use bowerbird_core::{
@@ -266,8 +267,8 @@ pub struct TitleLookupOutput {
     /// `anime` for a show the source calls anime. Only offered; pass them to want_add's
     /// `tags` or tag_add to take them.
     pub suggested_tags: Vec<Tag>,
-    /// One per `title.parts`, in order: out today (`ReleaseDates::is_out`). Pick release
-    /// lists only what is out.
+    /// One per `title.parts`, in order: out today (`part::is_out`). Pick release lists only
+    /// what is out.
     pub out: Vec<bool>,
 }
 
@@ -330,7 +331,7 @@ impl Operation for TitleLookup {
         let metadata = title.clone();
         let served = self.served.clone();
         let (library_config, mode) = (self.library_config.clone(), self.mode);
-        let (known, media_path_choice, media_paths, tags) = self
+        let (known, media_path_choice, media_paths, tags, stored_parts) = self
             .store
             .call(move |connection| {
                 let mut found = [Found {
@@ -344,12 +345,14 @@ impl Operation for TitleLookup {
                     Some(known) => Some((
                         want::title(connection, &known.title_id)?,
                         want::media_paths_of_title(connection, &known.title_id)?,
+                        want::parts(connection, &known.title_id)?,
                     )),
                     None => None,
                 };
-                let (title, placed) = stored.unwrap_or((unsaved, TitleMediaPaths::default()));
+                let (title, placed, parts) =
+                    stored.unwrap_or((unsaved, TitleMediaPaths::default(), Vec::new()));
                 let Some(library) = library_config.library() else {
-                    return Ok((known, None, Vec::new(), title.tags));
+                    return Ok((known, None, Vec::new(), title.tags, parts));
                 };
                 let choice = media_path_choice::choose(&library, &title, &placed);
                 let offers = media_path_storage::offers_with_state(
@@ -359,7 +362,7 @@ impl Operation for TitleLookup {
                     &title,
                     choice.as_ref(),
                 )?;
-                Ok((known, choice, offers, title.tags))
+                Ok((known, choice, offers, title.tags, parts))
             })
             .await?;
         let suggested_tags = suggested(title.kind, &title.facts)
@@ -367,8 +370,13 @@ impl Operation for TitleLookup {
             .filter(|tag| !tags.contains(tag))
             .collect();
         let today = bowerbird_core::date::today();
+        let state = |season, number| {
+            (stored_parts.iter())
+                .find(|part| part.season == season && part.number == number)
+                .map(|part| part.state)
+        };
         let out = (title.parts.iter())
-            .map(|part| part.release_dates.is_out(&today))
+            .map(|part| is_out(&part.release_dates, state(part.season, part.number), &today))
             .collect();
         Ok(TitleLookupOutput {
             title,

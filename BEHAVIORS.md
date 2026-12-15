@@ -255,6 +255,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_new_episode_joins_the_one_want_and_without_one_is_skipped`; `a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones`; `the_first_start_gives_a_followed_show_its_want_and_new_episodes_join_it`
 - **6.5** Switching to another metadata source keeps each film and show and its files. An episode on disk that the new source does not list stays, and you are asked about it once.
   - Tests: `switching_friends_between_sources_keeps_its_title_and_says_what_it_cannot_keep`; `switching_a_film_between_sources_keeps_its_title_and_file`
+- **6.6** A film or episode Bowerbird has, and has not marked unreleased or skipped, counts as out whatever its dates say. Otherwise its dates decide. One that airs today is out tomorrow. A special follows the same rule. The add dialog, Pick release and the title page always agree on what is out.
+  - Tests: `a_part_held_or_on_its_way_is_out_on_every_page`; `a_title_not_added_goes_by_its_dates_and_a_missing_part_is_out`; `a_stored_part_is_out_whatever_its_dates_unless_unreleased_or_skipped`; `otherwise_its_dates_decide`; `a_special_follows_the_same_rule`
+  - Code: `part::is_out` (`bowerbird-core/src/part.rs`)
+  - Mutated: `title_lookup` by dates only; `DatedPart::out` by dates only; `missing` counted as not out
 
 ## 7. When things go wrong
 

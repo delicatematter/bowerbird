@@ -659,7 +659,7 @@ pub struct DatedPart {
     pub part: Part,
     /// `YYYY-MM-DD`, UTC; null with no date known.
     pub out_date: Option<String>,
-    /// Out today.
+    /// Out today (`Part::is_out`): a held Part is, whatever its dates.
     pub out: bool,
     /// From the metadata source; absent when it gives none.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -685,7 +685,7 @@ pub fn by_season(
         let adds = activity.get(&part.id);
         let dated = DatedPart {
             out_date: part.release_dates.out_date(),
-            out: part.release_dates.is_out(today),
+            out: part.is_out(today),
             running_minutes: running.get(&part.id).copied(),
             choosing: adds.is_some_and(|a| a.choosing),
             queued: adds.is_some_and(|a| a.queued),

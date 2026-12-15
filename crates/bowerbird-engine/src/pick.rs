@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::part;
 use bowerbird_core::plugin::PartMetadata;
 use bowerbird_core::{
     Caller, ErrorKind, ExternalIds, Kind, OperationError, Part, PartState, Quality, Release, Size,
@@ -258,17 +259,15 @@ fn asked(
     Ok(picked)
 }
 
-/// Whether one of `asked` is out, so a Release can exist. A Part held or on its way is.
+/// Whether one of `asked` is out (`part::is_out`), so a Release can exist. An unsaved
+/// Subject's states are made up for the pick, so only its dates count.
 fn any_out(subject: &Subject, asked: &[PartId]) -> bool {
     let today = date::today();
     (subject.parts.iter())
         .filter(|part| asked.contains(&part.id))
         .any(|part| {
-            part.release_dates.is_out(&today)
-                || matches!(
-                    part.state,
-                    PartState::Available | PartState::Downloading | PartState::Processing
-                )
+            let state = subject.saved.then_some(part.state);
+            part::is_out(&part.release_dates, state, &today)
         })
 }
 
@@ -493,13 +492,15 @@ impl Engine {
         input: ReleaseListInput,
     ) -> Result<ReleaseListOutput, OperationError> {
         let stored = input.title_id.is_some();
-        let (subject, asked, profile_id) = match (input.title_id, input.kind) {
+        let (subject, asked, out, profile_id) = match (input.title_id, input.kind) {
             (Some(title_id), None) => {
                 let mut subject = self.stored(title_id).await?;
                 let asked = asked(&subject.title, &subject.parts, input.season, input.episode)?;
+                // Before unskipping: a Part read missing for the pick is not out by that.
+                let out = any_out(&subject, &asked);
                 subject.unskip_asked(&asked);
                 let profile_id = self.profile_of(&subject.title, caller).await?;
-                (subject, asked, profile_id)
+                (subject, asked, out, profile_id)
             }
             (None, Some(kind)) => {
                 let profile_id = input.profile_id.clone().ok_or_else(|| {
@@ -513,7 +514,8 @@ impl Engine {
                     })
                     .await?;
                 let asked = asked(&subject.title, &subject.parts, season, episode)?;
-                (subject, asked, profile_id)
+                let out = any_out(&subject, &asked);
+                (subject, asked, out, profile_id)
             }
             _ => {
                 return Err(OperationError::new(
@@ -523,7 +525,7 @@ impl Engine {
             }
         };
         let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
-        if !any_out(&subject, &asked) {
+        if !out {
             return Ok(ReleaseListOutput {
                 releases: Vec::new(),
                 unsearched: Vec::new(),

@@ -36,6 +36,23 @@ pub struct Part {
     pub absolute: Option<u32>,
 }
 
+impl Part {
+    /// See [`is_out`].
+    pub fn is_out(&self, today: &str) -> bool {
+        is_out(&self.release_dates, Some(self.state), today)
+    }
+}
+
+/// Whether a Part is out on `today`, so Releases of it exist: its stored state says so
+/// (any but `unreleased` and `skipped`), or its dates do. `state` is `None` for a Part
+/// not stored.
+pub fn is_out(dates: &ReleaseDates, state: Option<PartState>, today: &str) -> bool {
+    !matches!(
+        state,
+        None | Some(PartState::Unreleased | PartState::Skipped)
+    ) || dates.is_out(today)
+}
+
 /// A show's Absolute numbers. The source's own when any Part carries one; else counted
 /// from `(season, number)`, where specials, and a Part lacking a season or number, have
 /// none. Never a mix: a count beside source numbers would collide with them.
@@ -154,6 +171,57 @@ mod tests {
             })
         );
         assert_eq!(numbers.part_number(5), None);
+    }
+
+    const TODAY: &str = "2026-05-10";
+
+    fn aired(air: Option<&str>) -> ReleaseDates {
+        ReleaseDates {
+            air: air.map(str::to_owned),
+            ..ReleaseDates::default()
+        }
+    }
+
+    #[test]
+    fn a_stored_part_is_out_whatever_its_dates_unless_unreleased_or_skipped() {
+        use PartState::{
+            Available, Downloading, Missing, NeedsHelp, Processing, Searching, Skipped, Unreleased,
+        };
+        for dates in [aired(None), aired(Some(TODAY)), aired(Some("2099-01-01"))] {
+            for state in [
+                Available,
+                Downloading,
+                Processing,
+                Missing,
+                Searching,
+                NeedsHelp,
+            ] {
+                assert!(is_out(&dates, Some(state), TODAY), "{state:?} {dates:?}");
+            }
+            for state in [None, Some(Unreleased), Some(Skipped)] {
+                assert!(!is_out(&dates, state, TODAY), "{state:?} {dates:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn otherwise_its_dates_decide() {
+        let yesterday = aired(Some("2026-05-09"));
+        assert!(is_out(&yesterday, None, TODAY));
+        assert!(is_out(&yesterday, Some(PartState::Skipped), TODAY));
+        assert!(!is_out(&aired(Some(TODAY)), None, TODAY), "out tomorrow");
+    }
+
+    #[test]
+    fn a_special_follows_the_same_rule() {
+        let mut special = part(Some(0), Some(1), None);
+        special.state = PartState::Skipped;
+        special.release_dates = aired(Some("2026-05-09"));
+        assert!(special.is_out(TODAY));
+        special.release_dates = aired(None);
+        assert!(!special.is_out(TODAY));
+        special.state = PartState::Available;
+        assert!(special.is_out(TODAY));
     }
 
     fn part(season: Option<u32>, number: Option<u32>, absolute: Option<u32>) -> Part {

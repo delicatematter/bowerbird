@@ -476,11 +476,10 @@ export function AddDialog(props: {
   const unwritable = !!offered && offered.preselected === undefined;
   const ids = idsOf(pick);
   const pickScope: Scope = show ? scope : { selection: "all", future: false };
-  // A held episode is out whatever its dates say.
   const outParts = (looked?.title.parts ?? []).map(({ season, number }, at) => ({
     season,
     number,
-    out: !!looked?.out[at] || held.some((one) => one.season === season && one.number === number),
+    out: !!looked?.out[at],
   }));
   // A pick needs the Title's ids to search for it, and a show one season or one episode.
   const pickAt = ids && looked ? pickAtOf(kind, pickScope, outParts) : undefined;

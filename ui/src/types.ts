@@ -272,7 +272,7 @@ export type DatedPart = {
   /** An episode's name from the metadata source. */
   name: string | null;
   number: number | null;
-  /** Out today. */
+  /** Out today (`Part::is_out`): a held Part is, whatever its dates. */
   out: boolean;
   /** `YYYY-MM-DD`, UTC; null with no date known. */
   out_date: string | null;
@@ -4020,8 +4020,8 @@ export type TitleLookupOutput = {
    */
   media_paths: MediaPathOffer[];
   /**
-   * One per `title.parts`, in order: out today (`ReleaseDates::is_out`). Pick release
-   * lists only what is out.
+   * One per `title.parts`, in order: out today (`part::is_out`). Pick release lists only
+   * what is out.
    */
   out: boolean[];
   /**

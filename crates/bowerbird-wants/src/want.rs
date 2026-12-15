@@ -3479,14 +3479,11 @@ fn on_disk(
     Ok(on_disk)
 }
 
-/// Counted against a show's held episodes: out by its state or by `ReleaseDates::is_out`
-/// (so it agrees with the worker), `skipped` ones too. A special counts only out and not
-/// `skipped`: a show is wanted without its specials unless asked, so one nobody wanted is
-/// no gap.
+/// Counted against a show's held episodes: out (`Part::is_out`), `skipped` ones too. A
+/// special counts only out and not `skipped`: a show is wanted without its specials unless
+/// asked, so one nobody wanted is no gap.
 pub fn counted_out(part: &Part, today: &str) -> bool {
-    let out = !matches!(part.state, PartState::Skipped | PartState::Unreleased)
-        || part.release_dates.is_out(today);
-    out && (part.season != Some(0) || part.state != PartState::Skipped)
+    part.is_out(today) && (part.season != Some(0) || part.state != PartState::Skipped)
 }
 
 /// Each Title's [`PartCounts`].

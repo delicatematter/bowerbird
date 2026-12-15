@@ -170,7 +170,7 @@ Rust `PartState`, column `state`.
 | `needs_help` | A cause a person fixes: a Processor error, a Download's file Bowerbird cannot read, naming or the Placer failed, or the Guard would not place. Not searched until `refusal_clear`. Refused Releases never send a Part here. |
 | `skipped` | Outside the Want's Scope, or its file is gone. |
 
-**Out** (`ReleaseDates::is_out`, `out_day`, `out_date`): a Part is out once Releases can exist: its digital or physical date, the day after its air date (UTC), or 90 days after cinema.
+**Out** (`part::is_out`, `Part::is_out`, `ReleaseDates::is_out`, `out_day`, `out_date`): a Part is out once Releases can exist: its digital or physical date, the day after its air date (UTC), or 90 days after cinema. A stored Part in any state but `unreleased` and `skipped` is out whatever its dates.
 
 ## Job states
 

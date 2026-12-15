@@ -1135,7 +1135,7 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
           {parts.map((part) => {
             const download = part.state === "downloading" ? downloadByPart.get(part.id) : undefined;
             const files = filesByPart.get(part.id) ?? [];
-            const upcoming = !part.out && part.state !== "available";
+            const upcoming = !part.out;
             return (
               <tr key={part.id} className={part.state === "skipped" ? "off" : upcoming ? "upcoming" : undefined}>
                 <td className="code">{episodeCode(part.season, part.number)}</td>
@@ -1240,9 +1240,13 @@ function InClient({ download }: { download: DownloadProgress }) {
   return <span>{inClientWords(liveDownload(download))}</span>;
 }
 
-/** When it is out, by the server's day: an episode the day after it airs. */
+/**
+ * When it is out, by the server's day: an episode the day after it airs. Not shown once held
+ * or on its way: `out` is then true whatever the dates, and "Out since" a later day would be untrue.
+ */
 function ReleaseDate({ part }: { part: DatedPart }) {
-  if (!part.out_date || part.state === "available") return null;
+  const heldOrOnItsWay = part.state === "available" || part.state === "downloading" || part.state === "processing";
+  if (!part.out_date || heldOrOnItsWay) return null;
   const episode = part.season != null;
   const word = part.out ? "Out since " : episode ? "Airs " : part.state === "unreleased" ? "" : "Out ";
   return (
