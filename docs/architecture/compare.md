@@ -8,6 +8,11 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Because:** Schedules are a fixed list shown in both modes. One that only Shadow runs would need a mode check in Schedules (invariant 7). The cost: no "run now".
 **Revisit if:** people want to read their history on demand.
 
+### A failed read is a Warning
+**Chose:** a read that fails raises `history_unreadable` for that source, its cause in the message. An answer whose records all fail to decode counts as failed. The next read that works closes it.
+**Over:** a log line only.
+**Because:** otherwise only the log says why Compare is empty (#1701).
+
 ### History is read by time, not by page
 **Chose:** each poll asks `/api/v3/history/since` from a minute before the newest record kept (the first time, from when reading began). Each record is kept once by source and id, and `compare_read` moves in the same transaction.
 **Over:** the paged `/api/v3/history`, resumed by page number.

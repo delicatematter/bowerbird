@@ -132,6 +132,9 @@ text_enum! {
         /// a reset connection, a 5xx): one per Tracker. It takes no answer: its next answer
         /// closes it, or the Tracker leaving Config.
         TrackerUnavailable = "tracker_unavailable",
+        /// In Shadow, a read of Sonarr's or Radarr's history failed: one per source, named in
+        /// `reason`, the cause in `message`. It takes no answer: the source's next read closes it.
+        HistoryUnreadable = "history_unreadable",
     }
 }
 
@@ -163,7 +166,8 @@ impl WarningKind {
             | Self::NoMediaPath
             | Self::FileIncomplete
             | Self::NotMerged
-            | Self::TrackerUnavailable => &[],
+            | Self::TrackerUnavailable
+            | Self::HistoryUnreadable => &[],
         }
     }
 }

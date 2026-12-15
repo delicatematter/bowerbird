@@ -43,6 +43,8 @@ pub enum Subject {
     DownloadClient,
     /// A `no_media_path`'s: the Library's placement rules; its `reason` is `films` or `shows`.
     Library,
+    /// A `history_unreadable`'s: its `reason` is `sonarr` or `radarr`.
+    History,
 }
 
 /// A Warning to raise.
@@ -159,7 +161,7 @@ fn insert(
         Subject::MediaPath(id) => warning.media_path_id = Some(id.clone()),
         Subject::MetadataSource(source) => warning.metadata_source = Some(*source),
         Subject::Indexer(id) => warning.indexer_id = Some(id.clone()),
-        Subject::DownloadClient | Subject::Library => {}
+        Subject::DownloadClient | Subject::Library | Subject::History => {}
     }
     write(connection, &warning)?;
     let warning = get(connection, &warning.id)?;
@@ -424,7 +426,7 @@ fn open_ids(
         Subject::MediaPath(id) => (None, Some(id.as_str()), None, None),
         Subject::MetadataSource(source) => (None, None, Some(source.as_str()), None),
         Subject::Indexer(id) => (None, None, None, Some(id.as_str())),
-        Subject::DownloadClient | Subject::Library => (None, None, None, None),
+        Subject::DownloadClient | Subject::Library | Subject::History => (None, None, None, None),
     };
     let mut statement = connection.prepare(
         "SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1 AND title_id IS ?2
@@ -624,6 +626,63 @@ pub fn tracker_answering(
         .iter()
         .map(|warning| close(connection, &warning.id))
         .collect()
+}
+
+/// Raises `source`'s `history_unreadable`, or rewords the open one when its cause changed.
+/// Logs `warning_raised` in the caller's transaction; `None` when the open one already says so.
+pub fn history_unreadable(
+    connection: &Connection,
+    source: &str,
+    message: String,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let Some(open) = open_history(connection, source)? else {
+        let new = NewWarning {
+            kind: WarningKind::HistoryUnreadable,
+            subject: Subject::History,
+            want_id: None,
+            part_ids: Vec::new(),
+            paths: Vec::new(),
+            reason: Some(source.to_owned()),
+            client: None,
+            release_id: None,
+            release_name: None,
+            message,
+        };
+        return insert(connection, &new, Vec::new()).map(Some);
+    };
+    let mut record = read(connection, &open)?;
+    if record.message == message {
+        return Ok(None);
+    }
+    record.message = message;
+    record.dismissed = None;
+    write(connection, &record)?;
+    let warning = get(connection, &open)?;
+    event_log::append(connection, &Event::WarningRaised { warning }).map(Some)
+}
+
+/// `source`'s history answered: closes its `history_unreadable`, if open, logging
+/// `warning_closed` in the caller's transaction.
+pub fn history_read(
+    connection: &Connection,
+    source: &str,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    open_history(connection, source)?
+        .map(|id| close(connection, &id))
+        .transpose()
+}
+
+fn open_history(connection: &Connection, source: &str) -> Result<Option<WarningId>, StoreError> {
+    for id in open_ids(
+        connection,
+        &Subject::History,
+        WarningKind::HistoryUnreadable,
+    )? {
+        if read(connection, &id)?.reason.as_deref() == Some(source) {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }
 
 /// Raises the download client's `client_unavailable`, or rewords the open one when its

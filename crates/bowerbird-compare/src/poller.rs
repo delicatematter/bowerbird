@@ -7,6 +7,7 @@ use bowerbird_import::{ApiKey, Arr, ArrAccess, ImportInput, ImportSource, Import
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
 use bowerbird_store::Store;
+use bowerbird_wants::warning;
 
 use crate::CompareSettings;
 use crate::compare_record::{self, CompareRecord, TheirRecord};
@@ -83,6 +84,7 @@ impl Poller {
             match self.read(source, &access).await {
                 Ok(true) => {
                     self.failing.remove(&source);
+                    self.warning(source, None).await;
                     read.push((source, access));
                 }
                 // The store failed, and said so.
@@ -95,6 +97,7 @@ impl Poller {
                             "compare history unreadable"
                         );
                     }
+                    self.warning(source, Some(cause)).await;
                 }
             }
         }
@@ -118,6 +121,33 @@ impl Poller {
             url: url.to_owned(),
             api_key: ApiKey::new(key.expose().to_owned()),
         })
+    }
+
+    /// Raises `source`'s `history_unreadable` for `cause`, or closes it for none.
+    async fn warning(&self, source: ImportSource, cause: Option<Reached>) {
+        let message = cause.map(|cause| {
+            let why = match cause {
+                Reached::Refused => "refused the key",
+                Reached::WrongApp => "answered in a shape Bowerbird cannot read",
+                Reached::Down | Reached::Ready => "did not answer, or answered an error",
+            };
+            format!("{}'s history: {why}", source.display_name())
+        });
+        let logged = self
+            .store
+            .call(move |connection| match message {
+                Some(message) => warning::history_unreadable(connection, source.as_str(), message),
+                None => warning::history_read(connection, source.as_str()),
+            })
+            .await;
+        match logged {
+            Ok(logged) => logged
+                .into_iter()
+                .for_each(|logged| self.bus.publish(logged)),
+            Err(error) => {
+                tracing::error!(%error, source = source.as_str(), "keeping the history Warning");
+            }
+        }
     }
 
     /// False when the store failed.
@@ -144,11 +174,15 @@ impl Poller {
             ImportSource::Radarr => params.push(("includeMovie", "true".to_owned())),
         }
         let answer: Vec<serde_json::Value> = arr.read("/api/v3/history/since", &params).await?;
+        let answered = answer.len();
         // One record of a shape this build cannot read must not stop the others.
         let read: Vec<TheirRecord> = answer
             .into_iter()
             .filter_map(|record| serde_json::from_value(record).ok())
             .collect();
+        if read.is_empty() && answered > 0 {
+            return Err(Reached::WrongApp);
+        }
         let newest = read.iter().filter_map(TheirRecord::at).max();
         let records: Vec<(i64, CompareRecord)> = read
             .into_iter()

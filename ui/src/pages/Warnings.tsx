@@ -16,6 +16,7 @@ import {
   useMediaPaths,
   usePage,
 } from "../common";
+import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
 import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
@@ -109,11 +110,18 @@ export function WarningSubject({ warning }: { warning: Warning }) {
     );
   }
   if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT}</Link>;
+  if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
   if (warning.kind === "no_media_path") return <Link to="/settings/library">{unplacedWords(warning)}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
 
 const DOWNLOAD_CLIENT = "Download client";
+
+/** A `history_unreadable`'s source, named in its `reason`: "Sonarr". */
+function historySource(warning: Warning): string {
+  const source = warning.reason;
+  return source === "sonarr" || source === "radarr" ? COMPARE_SIDE_WORDS[source] : "";
+}
 
 /** A `no_media_path`'s cause, "films" or "shows", as a subject: "Films". */
 function unplacedWords(warning: Warning): string {
@@ -412,6 +420,7 @@ function aboutWords(warning: Warning, names: Names): string {
   if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
   if (warning.kind === "client_unavailable") return DOWNLOAD_CLIENT;
+  if (warning.kind === "history_unreadable") return historySource(warning);
   if (warning.kind === "no_media_path") return unplacedWords(warning);
   if (warning.indexer_id) return names.tracker(warning.indexer_id);
   return warning.media_path_id ?? "";

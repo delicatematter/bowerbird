@@ -157,6 +157,13 @@ impl World {
         store.call(call).await.unwrap()
     }
 
+    /// The open Warnings, as `warning_list` serves each.
+    pub async fn warnings(&self) -> Vec<Value> {
+        let listed = self.store.call(|c| bowerbird_wants::warning::list(c)).await;
+        let listed = listed.unwrap().into_iter();
+        listed.map(|w| serde_json::to_value(w).unwrap()).collect()
+    }
+
     pub async fn ids(&self, source: ImportSource) -> Vec<i64> {
         self.kept(source)
             .await

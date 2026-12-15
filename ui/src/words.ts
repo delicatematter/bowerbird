@@ -870,6 +870,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   file_incomplete: "Incomplete",
   not_merged: "Not merged",
   tracker_unavailable: "Not answering",
+  history_unreadable: "Not read",
 };
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
@@ -888,6 +889,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   file_incomplete: "closed",
   not_merged: "closed",
   tracker_unavailable: "closed",
+  history_unreadable: "read again",
 };
 
 /** A Warning's pill: a `client_unavailable` says the client's state. */
