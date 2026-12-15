@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { DEFAULT_TAKES, TAKES, rulesOf, type Takes } from "./media-path-takes";
+import { nameProblem, typedName } from "./words";
 import type { FilesystemPreset, PlacementRule, SaveFieldError } from "./types";
 
 const FILESYSTEMS: FilesystemPreset[] = ["zfs", "btrfs", "xfs", "plain"];
@@ -13,16 +14,6 @@ export const nameOf = (path: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
-
-/** A Name as typed, lowercase and a space as `-`: `Films` is `films`. */
-export const typedName = (typed: string) => typed.toLowerCase().replace(/\s/g, "-");
-
-/** Why the server would refuse `name` as a `ConfigItemId` (Rust `is_file_stem`), in words for a page. */
-export function nameProblem(name: string): string | undefined {
-  if (name.length > 100) return "too long";
-  if (name === "" || /^[a-z0-9][a-z0-9._-]*$/.test(name)) return undefined;
-  return /^[a-z0-9]/.test(name) ? "only a-z 0-9 . _ -" : "starts with a-z or 0-9";
-}
 
 /** A placement rule as a chip reads it: `film · comedy · horror`. */
 export const ruleWords = (rule: PlacementRule) => [rule.kind, ...(rule.tags ?? [])].join(" · ");

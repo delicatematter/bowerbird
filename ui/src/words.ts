@@ -720,6 +720,16 @@ export const configItemWords = (kind: string, id: string, name = id) => {
   return id === kind ? one : `${one} ${name}`;
 };
 
+/** A Name as typed, lowercase and a space as `-`: `My Profile` is `my-profile`. */
+export const typedName = (typed: string) => typed.toLowerCase().replace(/\s/g, "-");
+
+/** Why the server would refuse `name` as a `ConfigItemId` (Rust `is_file_stem`), in words for a page. */
+export function nameProblem(name: string): string | undefined {
+  if (name.length > 100) return "too long";
+  if (name === "" || /^[a-z0-9][a-z0-9._-]*$/.test(name)) return undefined;
+  return /^[a-z0-9]/.test(name) ? "only a-z 0-9 . _ -" : "starts with a-z or 0-9";
+}
+
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",
   update: "changed",

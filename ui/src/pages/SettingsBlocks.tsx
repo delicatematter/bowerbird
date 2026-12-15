@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
-import { RuleChips, nameProblem, ruleWords, typedName } from "../media-path-form";
+import { RuleChips, ruleWords } from "../media-path-form";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { Link, navigate, useLocation } from "../router";
@@ -34,6 +34,8 @@ import {
   countOf,
   groupWords,
   kindWord,
+  nameProblem,
+  typedName,
 } from "../words";
 import { Help } from "../help";
 
@@ -509,16 +511,17 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const [name, setName] = useState("");
   const one = configKindOne(kind) ?? kind;
   const adding = props.id === undefined;
-  const id = props.id ?? name.trim();
+  const id = props.id ?? name;
   const fields = schema.status === "ready" ? (schema.value.fields[kind] ?? []) : undefined;
   const found = list.status === "ready" ? list.value.kinds[0] : undefined;
   const file = adding ? undefined : found?.items.find((item) => item.id === id);
   const seed = adding ? undefined : props.seeds?.find((s) => s.id === id);
   const taken = adding && ((found?.items ?? []).some((item) => item.id === id) || (props.seeds ?? []).some((s) => s.id === id) || !!props.reserved?.includes(id));
+  const problem = adding ? (taken ? "taken" : nameProblem(id)) : undefined;
   // Typing its name drafts a new item, each field at its default, so Save can send it with nothing else changed.
   const rename = (typed: string) => {
-    const to = typed.trim();
-    setName(typed);
+    const to = typedName(typed);
+    setName(to);
     if (to === id || !fields) return;
     const item = draft.items[`${kind}/${id}`]?.item ?? blank(fields);
     draft.setItem(kind, id, null, null);
@@ -532,13 +535,13 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   ) : (
     <>
       {adding && (
-        <div className={`field${taken ? " invalid" : ""}`} data-key="id">
+        <div className={`field${problem ? " invalid" : ""}`} data-key="id">
           <label className="field-key" htmlFor={`${kind}-new-name`}>
             Name
           </label>
           <div className="field-value">
             <input id={`${kind}-new-name`} type="text" autoFocus required value={name} onChange={(event) => rename(event.target.value)} />
-            {taken && <span className="field-error">taken</span>}
+            {problem && <span className="field-error">{problem}</span>}
           </div>
         </div>
       )}
@@ -548,7 +551,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   );
   const drafted = draft.items[`${kind}/${id}`];
   const dirty = adding ? name !== "" || (fields !== undefined && !same(drafted?.item, blank(fields))) : draft.changes > 0;
-  const ready = !!fields && id !== "" && !taken;
+  const ready = !!fields && id !== "" && !problem;
   const label = adding ? `Add ${one}` : configItemWords(kind, id) ?? id;
   return back ? (
     <DraftPage title={adding ? label : id} side={seed && !file && <span className="muted">{seed.label}</span>} back={back} submit={adding ? "Add" : "Save"} ready={ready}>
