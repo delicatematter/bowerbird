@@ -8,7 +8,7 @@ import { RuleChips, ruleWords } from "../media-path-form";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { Link, navigate, useLocation } from "../router";
-import { DraftProvider, FieldEditor, HelpMark, SecretNamesUnder, useDraft, type Access } from "../fields";
+import { DraftProvider, FieldEditor, HelpMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { at, withAt } from "../tree";
@@ -102,7 +102,7 @@ function Values({ page }: { page: SettingsPage }) {
     // A key with no origin holds its default, so a reset of it is no change.
     write: (key, value) => draft.setSetting(key, value, value === undefined && !origins[key] ? undefined : at(values, key)),
     pinned: (key) => !!origins[key]?.startsWith("file ") && !(key in draft.settings),
-    errorOf: (key) => draft.errors.find((error) => error.kind == null && error.field === key)?.message,
+    ...errorLookup(draft.errors.filter((error) => error.kind == null)),
     shows: (field) => homedOn(field, page),
     note: (field) => <Origin origin={origins[field.key]} />,
   };
@@ -300,7 +300,7 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
     read: (key) => ({ value: at(item, key), original: at(original === undefined ? item : original, key) }),
     write: (key, value) => draft.setItem(kind, id, withAt(item, key, value), file || seed ? original : undefined),
     pinned: (key) => at(item, key) !== undefined,
-    errorOf: (key) => errors.find((error) => error.field === key)?.message,
+    ...errorLookup(errors),
     // Each Media path is edited in its own dialog (`MediaPaths`).
     shows: (field) => !(kind === LIBRARY && field.key === "media_paths"),
     inForce: inForce && ((field) => inForce(item, field)),
@@ -857,12 +857,14 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   };
   const errors = draft.errors.filter((error) => error.kind === LIBRARY && error.id === LIBRARY);
   const own = `media_paths.${id}`;
-  const errorOf = (key: string) => errors.find((error) => error.field === `${own}.${key}`)?.message;
+  const lookup = errorLookup(
+    errors.filter((error) => error.field.startsWith(`${own}.`)).map((error) => ({ ...error, field: error.field.slice(own.length + 1) })),
+  );
   const access: Access = {
     read: (key) => ({ value: at(value, key), original: at(adding ? value : before, key) }),
     write: (key, next) => write(withAt(value, key, next) as Record<string, unknown>),
     pinned: (key) => at(value, key) !== undefined,
-    errorOf,
+    ...lookup,
   };
   const storage = field.fields.find((child) => child.key === "storage");
   const placementField = field.fields.find((child) => child.key === "placement");
@@ -870,7 +872,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const rules = (Array.isArray(at(value, "placement")) ? at(value, "placement") : []) as PlacementRule[];
   const elsewhere = errors.filter((error) => error.field === "" || error.field === "media_paths" || error.field === own);
   const problem = nameProblem(id);
-  const nameError = taken ? "taken" : (problem ?? errorOf("id"));
+  const nameError = taken ? "taken" : (problem ?? lookup.errorOf("id"));
   return (
     <DraftDialog
       label={adding ? "Add Media path" : `Media path ${id}`}

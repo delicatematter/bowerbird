@@ -160,9 +160,10 @@ function RuleRows({ field, access, tags }: { field: Field; access: Access; tags:
   const rulesOf = (value: unknown) => (Array.isArray(value) ? (value as PlacementRule[]) : []);
   const rules = rulesOf(read.value);
   const error = access.errorOf(field.key);
+  const errors = [...(error ? [error] : []), ...access.errorsUnder(field.key).map((under) => under.message)];
   const write = (next: PlacementRule[]) => access.write(field.key, next.length > 0 ? next : undefined);
   return (
-    <Rules id={field.key} field={field} rules={rules} tags={tags} errors={error ? [error] : []} changed={!same(rules, rulesOf(read.original))} onChange={write} />
+    <Rules id={field.key} field={field} rules={rules} tags={tags} errors={errors} changed={!same(rules, rulesOf(read.original))} onChange={write} />
   );
 }
 

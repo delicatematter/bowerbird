@@ -213,6 +213,8 @@ export type Access = {
   /** Stored, even if equal to its default: a reset still has something to remove. */
   pinned?: (key: string) => boolean;
   errorOf: (key: string) => string | undefined;
+  /** Every refusal strictly under `key`, for an input that cannot draw each beside its own place. */
+  errorsUnder: (key: string) => SaveFieldError[];
   /** Origin: values beside the input. */
   note?: (field: Field) => ReactNode;
   /** Whether to draw a Field: a page draws only the keys it holds. */
@@ -223,6 +225,16 @@ export type Access = {
   /** The ids a `media_path` Field picks from: the Library item's Media paths, as edited. */
   media_paths?: string[];
 };
+
+type ErrorLookup = Pick<Access, "errorOf" | "errorsUnder">;
+
+/** A save's errors, looked up by the key each names in an Access's keys. */
+export function errorLookup(errors: SaveFieldError[]): ErrorLookup {
+  return {
+    errorOf: (key) => errors.find((error) => error.field === key)?.message,
+    errorsUnder: (key) => errors.filter((error) => error.field.startsWith(`${key}.`)),
+  };
+}
 
 /** A condition's Switch before its value; off, the value is hidden. */
 type Check = { on: boolean; onChange: (on: boolean) => void };
@@ -266,7 +278,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
             disabled={disabled}
             label={field.key}
             describedBy={described}
-            errorOf={access.errorOf}
+            errors={access}
             media_paths={access.media_paths}
             onChange={(v) => access.write(field.key, v)}
           />
@@ -357,6 +369,8 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
   const { field, access, name, value, about, lock, restarts } = props;
   const unset = value === null || value === undefined;
   const disabled = access.disabled || field.locked != null;
+  const error = access.errorOf(field.key);
+  const refusal = error && <span className="field-error">{error}</span>;
   // Unset: one row like any key.
   if (unset) {
     return (
@@ -376,6 +390,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           )}
           {lock}
           {restarts}
+          {refusal}
         </div>
       </div>
     );
@@ -394,6 +409,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
         )}
         {lock}
         {restarts}
+        {refusal}
       </legend>
       {field.fields.map((child) => (
         <FieldEditor key={child.key} field={child} access={access} above={field} />
@@ -402,7 +418,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
   );
 }
 
-/** The input for one value; `label` names it for a screen reader and is its key, which `errorOf` takes for a map entry's fields. */
+/** The input for one value; `label` names it for a screen reader and is its key, which `errors` takes for a map entry's fields. */
 function Input(props: {
   field: Field;
   value: unknown;
@@ -410,11 +426,11 @@ function Input(props: {
   label: string;
   /** The id of the field's description, for a screen reader. */
   describedBy?: string;
-  errorOf?: Access["errorOf"];
+  errors?: ErrorLookup;
   media_paths?: string[];
   onChange: (value: unknown) => void;
 }) {
-  const { field, value, disabled, label, describedBy, errorOf, onChange } = props;
+  const { field, value, disabled, label, describedBy, errors, onChange } = props;
   switch (field.shape) {
     case "text": {
       const text = typeof value === "string" ? value : "";
@@ -481,13 +497,13 @@ function Input(props: {
     case "secret":
       return <SecretInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
     case "list":
-      return <ListInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} errorOf={errorOf} onChange={onChange} />;
+      return <ListInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} errors={errors} onChange={onChange} />;
     case "map":
-      return <MapInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} errorOf={errorOf} onChange={onChange} />;
+      return <MapInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} errors={errors} onChange={onChange} />;
     case "group":
-      return <ItemEditor field={field} value={value} disabled={disabled} label={label} errorOf={errorOf} onChange={onChange} />;
+      return <ItemEditor field={field} value={value} disabled={disabled} label={label} errors={errors} onChange={onChange} />;
     default:
-      return <AnyInput value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
+      return <AnyInput value={value} disabled={disabled} label={label} describedBy={describedBy} errors={errors} onChange={onChange} />;
   }
 }
 
@@ -609,15 +625,14 @@ function ListInput(props: {
   disabled: boolean;
   label: string;
   describedBy?: string;
-  errorOf?: Access["errorOf"];
+  errors?: ErrorLookup;
   onChange: (value: unknown) => void;
 }) {
   const items = Array.isArray(props.value) ? props.value : [];
   const item = props.field.item;
-  const errorAt = (index: number, key?: string) => props.errorOf?.(key ? `${props.label}.${index}.${key}` : `${props.label}.${index}`);
+  const errorAt = (index: number, key?: string) => props.errors?.errorOf(key ? `${props.label}.${index}.${key}` : `${props.label}.${index}`);
   if (!item || !(scalar(item) || (item.shape === "group" && item.fields.every(scalar)))) {
-    // #1602: refusals at `<list>.<n>` show nowhere here.
-    return <AnyInput value={props.value} disabled={props.disabled} label={props.label} describedBy={props.describedBy} onChange={props.onChange} />;
+    return <AnyInput value={props.value} disabled={props.disabled} label={props.label} describedBy={props.describedBy} errors={props.errors} onChange={props.onChange} />;
   }
   const set = (index: number, next: unknown) => props.onChange(rowSet(items, index, next));
   const remove = (index: number) => props.onChange(rowRemoved(items, index));
@@ -684,12 +699,12 @@ function MapInput(props: {
   disabled: boolean;
   label: string;
   describedBy?: string;
-  errorOf?: Access["errorOf"];
+  errors?: ErrorLookup;
   onChange: (value: unknown) => void;
 }) {
   const map = props.value !== null && typeof props.value === "object" && !Array.isArray(props.value) ? (props.value as Record<string, unknown>) : {};
   const item = props.field.item;
-  if (!item) return <AnyInput value={props.value} disabled={props.disabled} label={props.label} onChange={props.onChange} />;
+  if (!item) return <AnyInput value={props.value} disabled={props.disabled} label={props.label} errors={props.errors} onChange={props.onChange} />;
   const entries = Object.entries(map);
   const rename = (from: string, to: string) =>
     props.onChange(Object.fromEntries(entries.map(([key, value]) => [key === from ? to : key, value])));
@@ -697,11 +712,11 @@ function MapInput(props: {
     <div className="map-input" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
       {entries.map(([key, value], index) => {
         // A group entry draws its own fields' refusals.
-        const error = item.shape === "group" ? undefined : props.errorOf?.(`${props.label}.${key}`);
+        const error = item.shape === "group" ? undefined : props.errors?.errorOf(`${props.label}.${key}`);
         return (
           <div key={index} className="map-row">
             <input type="text" className="map-key" aria-label={`${props.label} key ${index + 1}`} value={key} disabled={props.disabled} onChange={(e) => rename(key, e.target.value)} />
-            <Input field={item} value={value} disabled={props.disabled} label={`${props.label}.${key}`} errorOf={props.errorOf} onChange={(v) => props.onChange({ ...map, [key]: v })} />
+            <Input field={item} value={value} disabled={props.disabled} label={`${props.label}.${key}`} errors={props.errors} onChange={(v) => props.onChange({ ...map, [key]: v })} />
             <RemoveButton
               label={`${props.label}.${key}`}
               disabled={props.disabled}
@@ -731,13 +746,14 @@ function ItemEditor(props: {
   value: unknown;
   disabled: boolean;
   label: string;
-  errorOf?: Access["errorOf"];
+  errors?: ErrorLookup;
   onChange: (value: unknown) => void;
 }) {
   const access: Access = {
     read: (key) => ({ value: at(props.value, key), original: at(props.value, key) }),
     write: (key, v) => props.onChange(withAt(props.value, key, v)),
-    errorOf: (key) => props.errorOf?.(`${props.label}.${key}`),
+    errorOf: (key) => props.errors?.errorOf(`${props.label}.${key}`),
+    errorsUnder: (key) => props.errors?.errorsUnder(`${props.label}.${key}`) ?? [],
     disabled: props.disabled,
   };
   return (
@@ -750,7 +766,7 @@ function ItemEditor(props: {
 }
 
 /** What no other input can say, as JSON. */
-function AnyInput(props: { value: unknown; disabled: boolean; label: string; describedBy?: string; onChange: (value: unknown) => void }) {
+function AnyInput(props: { value: unknown; disabled: boolean; label: string; describedBy?: string; errors?: ErrorLookup; onChange: (value: unknown) => void }) {
   const shown = JSON.stringify(props.value ?? null, null, 2);
   const [text, setText] = useState(shown);
   const [bad, setBad] = useState(false);
@@ -777,6 +793,11 @@ function AnyInput(props: { value: unknown; disabled: boolean; label: string; des
         }}
       />
       {bad && <span className="field-error">not JSON</span>}
+      {props.errors?.errorsUnder(props.label).map((error, index) => (
+        <span key={index} className="field-error">
+          <code>{error.field}</code> {error.message}
+        </span>
+      ))}
     </span>
   );
 }

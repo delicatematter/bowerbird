@@ -2614,6 +2614,11 @@ button.help-mark:focus-visible {
   flex: 1;
 }
 
+.any-input .field-error {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .field-value textarea,
 .any-input textarea {
   width: 100%;
