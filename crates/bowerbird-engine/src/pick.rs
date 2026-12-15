@@ -278,33 +278,46 @@ fn any_out(subject: &Subject, asked: &[PartId]) -> bool {
         })
 }
 
-/// The Parts a Release's name gives, read as Decide reads it, or every Part when it names none.
-/// An Unsure name gives every Part one of its readings is. Skipped Parts count: a pick asks
-/// for them (`want::ask_pick`). A name for a season or episode the Title lacks is refused: it
-/// is a mistake, not a Release that is not out yet.
+/// The Parts a Release's name gives, read as Decide reads it, or every Part when it names none;
+/// and the Parts its search asks by. An Unsure name gives every Part one of its readings is.
+/// Skipped Parts count: a pick asks for them (`want::ask_pick`). A season pack is read as Decide
+/// reads it (`decide::pack_parts`), the Parts the Want covers standing in for the Job's, and
+/// searched by its own number, which the Tracker lists it under. A name for a season or episode
+/// the Title lacks is refused: it is a mistake, not a Release that is not out yet.
 fn named(
     title: &Title,
     parts: &[Part],
     orders: &[EpisodeOrder],
     name: &str,
-) -> Result<Vec<PartId>, OperationError> {
+) -> Result<(Vec<PartId>, Vec<PartId>), OperationError> {
     let parsed = bowerbird_parser::for_kind(title.kind).parse(name);
     let names_none = parsed.seasons.is_empty()
         && parsed.numbers.is_empty()
         && parsed.absolute_numbers.is_empty()
         && parsed.air_date.is_none();
-    let named: Vec<PartId> = if names_none {
-        parts.iter().map(|part| part.id.clone()).collect()
+    let ids = |parts: Vec<&Part>| -> Vec<PartId> { parts.iter().map(|p| p.id.clone()).collect() };
+    let (named, search) = if names_none {
+        let all = ids(parts.iter().collect());
+        (all.clone(), all)
     } else {
         let orders = Orders::new(orders, parts);
-        let named = match decide::named(&parsed, None, parts, &orders, &[]) {
-            Named::Parts(named) => named,
-            Named::Unsure(readings) => readings.iter().filter_map(Reading::part).collect(),
-            Named::NoPart => Vec::new(),
-            // #1754: a pack let through under another order's season is asked by its aired season.
-            Named::Pack { aired, .. } => aired,
+        let (named, search) = match decide::named(&parsed, None, parts, &orders, &[]) {
+            Named::Parts(named) => (named.clone(), named),
+            Named::Unsure(readings) => {
+                let named: Vec<&Part> = readings.iter().filter_map(Reading::part).collect();
+                (named.clone(), named)
+            }
+            Named::NoPart => (Vec::new(), Vec::new()),
+            // No aired season has the number: refused, as a season the Title lacks.
+            Named::Pack { aired, .. } if aired.is_empty() => (Vec::new(), Vec::new()),
+            Named::Pack { aired, other } => {
+                let covered = |part: &Part| part.state != PartState::Skipped;
+                let read = decide::pack_parts(&aired, &other, covered);
+                let named = if read.is_empty() { aired.clone() } else { read };
+                (named, aired)
+            }
         };
-        named.into_iter().map(|part| part.id.clone()).collect()
+        (ids(named), ids(search))
     };
     if named.is_empty() {
         return Err(OperationError::new(
@@ -315,7 +328,7 @@ fn named(
             ),
         ));
     }
-    Ok(named)
+    Ok((named, search))
 }
 
 /// Why a pick may not overrule it, in a word or two.
@@ -491,7 +504,7 @@ fn chosen(
 ) -> Result<(Judged, Vec<PartId>), OperationError> {
     let orders = &subject.inputs.orders;
     if named(&subject.title, &subject.parts, orders, name)
-        .is_ok_and(|named| subject.running(&named))
+        .is_ok_and(|(named, _)| subject.running(&named))
     {
         return Err(OperationError::new(
             ErrorKind::Conflict,
@@ -659,10 +672,10 @@ impl Engine {
             }
             None => {
                 let orders = &subject.inputs.orders;
-                let asked = named(&subject.title, &subject.parts, orders, &name)?;
+                let (asked, search) = named(&subject.title, &subject.parts, orders, &name)?;
                 // Before `chosen`: `job_parts` leaves Skipped Parts out.
                 subject.unskip_asked(&asked);
-                let (copies, _) = self.search_copies(&subject, &asked, &name).await?;
+                let (copies, _) = self.search_copies(&subject, &search, &asked, &name).await?;
                 (copies, asked)
             }
         };
@@ -755,7 +768,7 @@ impl Engine {
                         || part.number.is_some_and(|n| parsed.numbers.contains(&n)))
             })
             .await?;
-        let asked = named(
+        let (asked, search) = named(
             &subject.title,
             &subject.parts,
             &subject.inputs.orders,
@@ -776,7 +789,8 @@ impl Engine {
         let copies = match kept {
             Some((copies, _)) => copies,
             None => {
-                let (copies, releases) = self.search_copies(&subject, &asked, &name).await?;
+                let (copies, releases) =
+                    self.search_copies(&subject, &search, &asked, &name).await?;
                 // A wrong name never becomes another Release; nothing to pick is Best release.
                 if copies.is_empty() && !any_pickable(self, &subject, &profile, &asked, releases) {
                     return Ok(want::PickAnswer::BestRelease);
@@ -787,15 +801,16 @@ impl Engine {
         chosen(self, &subject, &profile, &asked, copies, &name).map(|_| want::PickAnswer::Take)
     }
 
-    /// One more search for `asked`, kept for the next pick: the copies named `name`, and
-    /// every Release found.
+    /// One more search, by `search`'s numbers, kept for the next pick of `asked`: the copies
+    /// named `name`, and every Release found.
     async fn search_copies(
         &self,
         subject: &Subject,
+        search: &[PartId],
         asked: &[PartId],
         name: &str,
     ) -> Result<(Vec<Release>, Vec<Release>), OperationError> {
-        let (releases, unsearched) = self.ask_trackers(subject, asked).await?;
+        let (releases, unsearched) = self.ask_trackers(subject, search).await?;
         let copies = (releases.iter())
             .filter(|release| release.name.eq_ignore_ascii_case(name))
             .cloned()

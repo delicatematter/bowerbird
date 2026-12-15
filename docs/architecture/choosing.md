@@ -240,8 +240,11 @@ The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15. Fetch and Place both r
 | Fetch knows such a pack from its name and the Job's Parts: no aired season of the name is the Job's. Nothing is stored | the Job's Parts and the name say it at Fetch, at completion and at Place alike |
 | A list read as the aired season refuses it, and so does one whose files name no episode. It is never placed on the name's numbers | the name's numbers are not the Job's Parts; only the files say which these are |
 | A magnet is Unsure before the add, unless picked | its list is known only after the whole season downloads |
+| A pick by name with no list reads a pack by the same rule (`decide::pack_parts`). The Parts the Want covers stand in for the Job's ([#1754](https://github.com/delicatematter/bowerbird/issues/1754)) | a pick has no Job yet. A season the Want leaves out is not unskipped on the name's number alone |
+| That pick is searched by the name's own number | the Tracker lists the pack under it. Asking the Parts' aired season first could find something else and never ask it |
 
 | Cost | |
 |---|---|
 | A pack let through and refused at Fetch | one torrent file fetched, no download. Its Refusal stops a later round fetching it again |
 | A disc season that spans aired seasons | every aired pack of its number is let through for the later seasons' Jobs: one torrent file each, once |
+| A pick by name of a pack that is its skipped aired season, while another order's season of that number is covered | the pick is refused at Fetch, after one torrent file. A pick from that aired season's list takes it |

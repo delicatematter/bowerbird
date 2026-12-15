@@ -1076,6 +1076,69 @@ async fn a_magnet_let_through_waits_for_a_pick() {
     assert_eq!(lib.placed().await, placed_season(3, 1..=10, name));
 }
 
+/// A Want of `selection` of Estate Kings, searched once with nothing on offer; then the
+/// Tracker offers `pack` as a torrent file, and a person picks it by name with no list.
+async fn picked_by_name(selection: Selection, pack: Pack) -> Lib {
+    let mut lib = searched_packs(estate_kings(), selection, Vec::new(), false).await;
+    let file = torrent(pack.name, &pack.videos);
+    (lib.tracker.torrents.lock().unwrap()).insert(pack.name.to_owned(), file);
+    lib.tracker.find(vec![release(pack.name)]);
+    lib.videos.insert(pack.name.to_owned(), pack.videos);
+    let input = json!({"title_id": lib.title, "release_name": pack.name});
+    lib.call("want_search", input).await.unwrap();
+    lib.settle().await;
+    lib
+}
+
+/// Each episode's state in `season`, by number.
+async fn states(lib: &Lib, season: u32) -> Vec<String> {
+    let input = json!({"title_id": lib.title, "seasons": [season]});
+    let title = lib.call("title_get", input).await.unwrap();
+    (title["seasons"][0]["parts"].as_array().unwrap().iter())
+        .map(|part| part["state"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A pick by name of an `S01` pack when the Want leaves out aired S1 and covers aired S3,
+/// `alternate`'s S1: the pick asks for aired S3, searched as `S01`, and aired S1 stays
+/// skipped. Its ten files are placed under aired S3's numbers.
+///
+/// Mutations: `pick::named` reading a pack by its aired season alone: aired S1 reads
+/// missing. Searching by the Parts asked: `S03` is asked before `S01` again.
+#[tokio::test]
+async fn a_pick_by_name_reads_a_pack_as_decide_does() {
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let lib = picked_by_name(season(3), Pack::new(name, 1..=10, true)).await;
+    assert_eq!(asked(&lib), ["S03", "S01", "S01"]);
+    assert_eq!(lib.placed().await, placed_season(3, 1..=10, name));
+    assert_eq!(states(&lib, 1).await, ["skipped"; 4]);
+    assert_eq!(calls(&lib)[..3], [3, 1, 1]);
+}
+
+/// The same pick, but its four files are aired S1's own: nothing is placed on the name's
+/// numbers. The pick is refused after one torrent file, and aired S1 stays skipped.
+#[tokio::test]
+async fn a_pick_by_name_of_a_pack_whose_files_are_its_aired_season_is_refused() {
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let lib = picked_by_name(season(3), Pack::new(name, 1..=4, true)).await;
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+    let reasons = lib.reasons(name).await;
+    let refused = "its files are S01E01 to S01E04".to_owned();
+    assert!(reasons.contains(&refused), "{reasons:?}");
+    assert_eq!(states(&lib, 1).await, ["skipped"; 4]);
+}
+
+/// The common case: the Want covers aired S1, so the pick of its pack asks for aired S1 as
+/// before, with one `S01` search, and its files are placed there.
+#[tokio::test]
+async fn a_pick_by_name_of_a_covered_aired_season_is_taken_as_before() {
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let lib = picked_by_name(season(1), Pack::new(name, 1..=4, true)).await;
+    assert_eq!(asked(&lib), ["S01", "S01"]);
+    assert_eq!(lib.placed().await, placed_season(1, 1..=4, name));
+    assert_eq!(calls(&lib)[..3], [2, 1, 1]);
+}
+
 /// Estate Kings with a `dvd` order whose S1 is aired S1, S2 and S3E01 to E02: an aired S2
 /// Want lets the aired S1 pack through, as `dvd`'s S1. Its four files are aired S1's: the
 /// Release is refused, and aired S2's own pack is taken.

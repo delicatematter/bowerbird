@@ -881,15 +881,8 @@ pub(crate) fn held(
     }
     let mut held = match named {
         Named::Parts(held) => held.clone(),
-        // The aired reading first: another order's season only when it holds none of the
-        // Job's. Fetch then places it by its file list alone (`Engine::file_list`).
         Named::Pack { aired, other } => {
-            let own = |part: &&Part| job_parts.contains(&part.id);
-            if aired.iter().any(own) {
-                aired.clone()
-            } else {
-                other.iter().copied().filter(own).collect()
-            }
+            pack_parts(aired, other, |part| job_parts.contains(&part.id))
         }
         Named::NoPart => return Err(not_held("names no Part: no aired season has it".into())),
         Named::Unsure(readings) => {
@@ -931,6 +924,21 @@ pub(crate) fn held(
         }
     }
     Ok(held.iter().map(|part| part.id.clone()).collect())
+}
+
+/// A season pack's Parts (`Named::Pack`): its aired season's first, another order's season
+/// only when the aired one holds none of `own`, and then only those of `own`. Fetch then
+/// places it by its file list alone (`Engine::file_list`).
+pub(crate) fn pack_parts<'a>(
+    aired: &[&'a Part],
+    other: &[&'a Part],
+    own: impl Fn(&Part) -> bool,
+) -> Vec<&'a Part> {
+    if aired.iter().any(|part| own(part)) {
+        aired.to_vec()
+    } else {
+        other.iter().copied().filter(|part| own(part)).collect()
+    }
 }
 
 /// The episodes among `parts` that `parsed` names, its season and numbers read in every one
