@@ -163,8 +163,8 @@ pub(crate) struct JobRecord {
     pub shadowed_over: Option<Vec<MediaFileId>>,
 }
 
-/// A Download refused or cancelled once complete: nothing is placed from it, and it stays in
-/// the client until its Tracker's rule removes it.
+/// A Download its Job let go of with nothing placed from it, complete or perhaps complete: it
+/// stays in the client until its Tracker's rule removes it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SeedingOut {
     pub client_download_id: ClientDownloadId,
@@ -1190,6 +1190,8 @@ pub(crate) struct Seeding {
     pub indexer_id: Option<IndexerId>,
     /// Whether files were placed from it.
     pub placed: bool,
+    /// Kept while its Job's question is open.
+    pub needs_help: bool,
 }
 
 /// Oldest Job first, each one's placed Download before those it seeds out; `seeded` runs to
@@ -1219,8 +1221,10 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 seeded: seeded(since),
                 indexer_id: job.release.as_ref().map(|r| r.indexer_id.clone()),
                 placed: true,
+                needs_help: false,
             });
         }
+        let needs_help = !job.seeding_out.is_empty() && question_open(connection, &job.id)?;
         for out in job.seeding_out {
             seeding.push(Seeding {
                 job_id: job.id.clone(),
@@ -1231,10 +1235,23 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 seeded: seeded(out.since),
                 indexer_id: Some(out.indexer_id),
                 placed: false,
+                needs_help,
             });
         }
     }
     Ok(seeding)
+}
+
+/// Whether the Job left a Part `needs_help` and one of its Parts still is: the answer
+/// (`refusal_clear`, or a narrower or cancelled Want) moves it out.
+fn question_open(connection: &Connection, id: &JobId) -> Result<bool, StoreError> {
+    let open = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM job_part JOIN part ON part.id = job_part.part_id
+             WHERE job_part.job_id = ?1 AND json_extract(part.body, '$.state') = ?2)",
+        (id, PartState::NeedsHelp.as_str()),
+        |row| row.get(0),
+    )?;
+    Ok(open && left_needs_help(connection, id)?)
 }
 
 /// The Downloads the Jobs seed out.

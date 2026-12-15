@@ -117,11 +117,13 @@ pub struct DownloadSummary {
     /// The running or seeding Job that added it; none when no Job holds it any more.
     pub job_id: Option<JobId>,
     pub title: Option<Title>,
-    /// RFC 3339, UTC: when it began seeding for its Job, placed from or refused or cancelled
-    /// once complete.
+    /// RFC 3339, UTC: when it began seeding for its Job, placed from or let go of once
+    /// complete.
     pub seeding_since: Option<String>,
     /// While it seeds for its Job: its Tracker's rule, which removes it.
     pub seeding: Option<SeedingRule>,
+    /// Kept while its Job's question is open.
+    pub needs_help: bool,
 }
 
 pub struct DownloadList {
@@ -192,6 +194,7 @@ fn held_by(
         title_id: TitleId,
         seeding_since: Option<String>,
         seeding: Option<SeedingRule>,
+        needs_help: bool,
     }
     let mut holders: HashMap<ClientDownloadId, Holder> = HashMap::new();
     for row in job::running(connection)? {
@@ -203,6 +206,7 @@ fn held_by(
                     title_id: row.job.title_id,
                     seeding_since: None,
                     seeding: None,
+                    needs_help: false,
                 },
             );
         }
@@ -215,6 +219,7 @@ fn held_by(
                 title_id: seeding.title_id,
                 seeding_since: Some(date::timestamp(seeding.since)),
                 seeding: Some((seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
+                needs_help: seeding.needs_help,
             },
         );
     }
@@ -228,6 +233,7 @@ fn held_by(
                 title: None,
                 seeding_since: None,
                 seeding: None,
+                needs_help: false,
             });
             continue;
         };
@@ -236,6 +242,7 @@ fn held_by(
             job_id: Some(holder.job_id),
             seeding_since: holder.seeding_since,
             seeding: holder.seeding,
+            needs_help: holder.needs_help,
             download,
         });
     }

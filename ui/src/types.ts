@@ -365,6 +365,8 @@ export type DownloadSummary = {
   message: string | null;
   /** The client's name for it, mostly the Release's. */
   name: string;
+  /** Kept while its Job's question is open. */
+  needs_help: boolean;
   /**
    * 0.0 to 1.0 by contract, unchecked: clients can send NaN or more than 1, so the
    * engine clamps.
@@ -381,8 +383,8 @@ export type DownloadSummary = {
   /** While it seeds for its Job: its Tracker's rule, which removes it. */
   seeding: SeedingRule | null;
   /**
-   * RFC 3339, UTC: when it began seeding for its Job, placed from or refused or cancelled
-   * once complete.
+   * RFC 3339, UTC: when it began seeding for its Job, placed from or let go of once
+   * complete.
    */
   seeding_since: string | null;
   state: DownloadState;

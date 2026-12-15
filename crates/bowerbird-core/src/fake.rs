@@ -234,6 +234,7 @@ struct FakeDownloads {
     /// Adds are not listed until `set_status`.
     adds_unlisted: bool,
     list_error: Option<OperationError>,
+    files_error: Option<OperationError>,
     /// How often `downloads` and `list` were called.
     downloads_calls: usize,
     list_calls: usize,
@@ -274,6 +275,11 @@ impl FakeDownloadClient {
     /// Every `list` from now on fails with `error`, or works again with `None`.
     pub fn fail_lists(&self, error: Option<OperationError>) {
         lock(&self.downloads).list_error = error;
+    }
+
+    /// Every `files` from now on fails with `error`, or works again with `None`.
+    pub fn fail_files(&self, error: Option<OperationError>) {
+        lock(&self.downloads).files_error = error;
     }
 
     /// Keeps its files.
@@ -424,10 +430,11 @@ impl DownloadClient for FakeDownloadClient {
         &'a self,
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<Vec<DownloadFile>, OperationError>> {
-        let files = lock(&self.downloads)
-            .statuses
-            .get(id)
-            .map(|download| download.files.clone());
+        let downloads = lock(&self.downloads);
+        if let Some(error) = &downloads.files_error {
+            return future::ready(Err(error.clone())).boxed();
+        }
+        let files = (downloads.statuses.get(id)).map(|download| download.files.clone());
         future::ready(files.ok_or_else(|| not_found(id))).boxed()
     }
 

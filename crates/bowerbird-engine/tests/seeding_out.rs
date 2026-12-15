@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFigures, DownloadFile, DownloadState, Processor,
 };
 use bowerbird_core::{
-    ErrorKind, OperationError, PartState, Release, SeedingRule, SeedingWhen, Span, date,
+    ErrorKind, OperationError, Part, PartState, Release, SeedingRule, SeedingWhen, Span, date,
 };
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, SeedingRules};
 use bowerbird_settings::Live;
@@ -569,4 +569,147 @@ async fn a_seeding_out_download_its_job_placed_from_again_is_not_removed() {
         [],
         "kept under the placed Release's Tracker"
     );
+}
+
+async fn part(world: &World, want_id: &WantId) -> Part {
+    let want_id = want_id.clone();
+    world
+        .store
+        .call(move |c| {
+            let title_id = want::get(c, &want_id)?.title.id;
+            Ok(want::parts(c, &title_id)?.remove(0))
+        })
+        .await
+        .unwrap()
+}
+
+/// The film's Download completes and unpacking it fails, which no Release is to blame for:
+/// its Job ends at needs help.
+async fn needs_help(rules: Arc<SeedingRules>) -> (World, Engine, WantId, i64) {
+    let world = World::new();
+    let files = vec![on_disk(&world, "Heron/heron.rar", b"Rar!")];
+    let full = OperationError::new(ErrorKind::Internal, "no space left on the device");
+    let setup = Setup {
+        processor: Some(Arc::new(FakeProcessor::failing(full))),
+        ..Setup::new(4, rules)
+    };
+    let (engine, want_id) = fetching(&world, setup).await;
+    world.client.complete(&id(), files);
+    let start = common::now();
+    engine.tick_at(start).await.unwrap();
+    let job = job(&world).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    assert_eq!(
+        part(&world, &want_id).await.state,
+        PartState::NeedsHelp,
+        "{job}"
+    );
+    (world, engine, want_id, start)
+}
+
+/// The person answers: try again.
+async fn answer(world: &World, engine: &Engine, want_id: &WantId) {
+    let part = part(world, want_id).await;
+    let input = json!({"part_id": part.id, "keep": true});
+    let answered = call(world, engine, "refusal_clear", input).await;
+    assert!(answered["change"].is_string(), "{answered}");
+}
+
+#[tokio::test]
+async fn needs_help_is_kept_until_answered_then_seeds_out_its_tracker_s_seed_time() {
+    let (world, engine, want_id, start) = needs_help(hours_72()).await;
+    engine.tick_at(start + 30 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), [], "the question is open");
+    let listed = call(&world, &engine, "download_list", json!({})).await;
+    let download = &listed["items"][0];
+    assert_eq!(download["needs_help"], true, "{listed}");
+    assert_eq!(download["seeding"]["seed_time"], "3d", "{listed}");
+
+    answer(&world, &engine, &want_id).await;
+    let listed = call(&world, &engine, "download_list", json!({})).await;
+    assert_eq!(listed["items"][0]["needs_help"], false, "{listed}");
+    engine.tick_at(start + 30 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), [id()], "seeded 30 days of 3");
+}
+
+#[tokio::test]
+async fn needs_help_under_a_seed_time_of_0s_waits_for_the_answer() {
+    let (world, engine, want_id, start) = needs_help(at_once()).await;
+    assert_eq!(world.client.removed(), [], "the question is open");
+    engine.tick_at(start + HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [], "the question is open");
+    answer(&world, &engine, &want_id).await;
+    engine.tick_at(start + HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [id()]);
+}
+
+#[tokio::test]
+async fn needs_help_under_unmanaged_is_left_after_the_answer() {
+    let (world, engine, want_id, start) = needs_help(unmanaged()).await;
+    answer(&world, &engine, &want_id).await;
+    engine.tick_at(start + 30 * DAY).await.unwrap();
+    assert_eq!(world.client.removed(), []);
+    let listed = call(&world, &engine, "download_list", json!({})).await;
+    let download = &listed["items"][0];
+    assert_eq!(download["seeding"], json!({"managed": false}), "{listed}");
+}
+
+#[tokio::test]
+async fn cancelling_a_want_that_needs_help_answers_it() {
+    let (world, engine, want_id, start) = needs_help(at_once()).await;
+    cancel(&world, &want_id).await;
+    engine.tick_at(start + HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [id()]);
+}
+
+/// The client saves into a Media path, so the Job needs help. Removing the Download after
+/// the answer leaves its files, which a scan may take for the Library's.
+#[tokio::test]
+async fn a_download_saved_inside_the_library_goes_after_the_answer_with_its_files_kept() {
+    let world = World::new();
+    let (engine, want_id) = fetching(&world, Setup::new(4, at_once())).await;
+    let inside = world.path("films/incoming/Heron/heron.mkv");
+    std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
+    std::fs::write(&inside, b"film").unwrap();
+    let file = DownloadFile {
+        path: inside.clone(),
+        bytes: 4,
+    };
+    world.client.complete(&id(), vec![file]);
+    let start = common::now();
+    engine.tick_at(start).await.unwrap();
+    assert_eq!(part(&world, &want_id).await.state, PartState::NeedsHelp);
+    assert_eq!(world.client.removed(), [], "the question is open");
+
+    answer(&world, &engine, &want_id).await;
+    engine.tick_at(start + HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [id()]);
+    assert_eq!(world.client.kept_files(), [id()]);
+    assert!(inside.exists());
+}
+
+/// The client names a file outside its Download, so the Job gives up reading it: it fails, its
+/// Part goes back to missing, and the Download seeds out its Tracker's rule. Its files are
+/// kept, as where they are is unknown.
+#[tokio::test]
+async fn a_download_whose_files_the_client_cannot_name_seeds_out_with_its_files_kept() {
+    let world = World::new();
+    let (engine, want_id) = fetching(&world, Setup::new(1, hours_72())).await;
+    world
+        .client
+        .complete(&id(), vec![not_on_disk("/downloads/heron.mkv", 1)]);
+    let outside = OperationError::new(ErrorKind::Internal, "a file name leads outside");
+    world.client.fail_files(Some(outside));
+    let start = common::now();
+    engine.tick_at(start).await.unwrap();
+    let job = job(&world).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    assert_eq!(part(&world, &want_id).await.state, PartState::Missing);
+    assert_eq!(world.client.removed(), [], "kept at once");
+
+    engine.tick_at(start + 71 * HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [], "71 of 72 hours");
+    engine.tick_at(start + 72 * HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [id()]);
+    assert_eq!(world.client.kept_files(), [id()]);
 }

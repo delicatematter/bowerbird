@@ -989,6 +989,7 @@ impl Engine {
                 seeded,
                 indexer_id,
                 placed,
+                needs_help,
                 ..
             } = seeding;
             let ratio = match &ratios {
@@ -1003,6 +1004,9 @@ impl Engine {
                 },
                 None => None,
             };
+            if needs_help {
+                continue;
+            }
             let rule = indexer_id
                 .as_ref()
                 .map_or(SeedingRule::UNMANAGED, |id| rules(id));
@@ -1062,7 +1066,8 @@ impl Engine {
     }
 
     /// What becomes of a Download its Job lets go of with nothing placed from it: the one
-    /// decision behind every refusal and cancel. A `complete` one seeds out under its
+    /// decision behind every refusal and cancel (a Job that ends otherwise: `seed_out_ended`).
+    /// A `complete` one seeds out under its
     /// Tracker's rule, as a placed one does, and goes in `end_seeding`; one the rule removes
     /// at once (`seed_time: 0s`), or an incomplete one, is removed now. `Err` while the client
     /// is unreachable.
@@ -1090,18 +1095,8 @@ impl Engine {
             "letting go of a Download"
         );
         if let Some((managed, indexer_id)) = kept {
-            let detail = if managed {
-                "kept: Managed"
-            } else {
-                "kept: Unmanaged"
-            };
             return Ok(LetGo {
-                step: Some(NewStepResult::new(
-                    stage,
-                    "download client",
-                    StepOutcome::Ok,
-                    detail,
-                )),
+                step: Some(Self::kept_step(stage, managed)),
                 seed_out: Some(NewSeedingOut {
                     client_download_id: id.clone(),
                     indexer_id,
@@ -1115,6 +1110,40 @@ impl Engine {
             }),
             seed_out: None,
         })
+    }
+
+    /// `ended`, a Job that needs help or failed with nothing placed, lets go of its Download:
+    /// it seeds out under its Tracker's rule, as one `let_go` keeps does. The client is not
+    /// asked, as it may be what failed, so one perhaps unfinished counts as complete: an early
+    /// removal would be a hit-and-run. One that needs help waits for the answer
+    /// (`job::Seeding::needs_help`), even under `0s`.
+    fn seed_out_ended(&self, job: &Job, release: &Release, ended: Transition) -> Transition {
+        let Some(id) = &job.client_download_id else {
+            return ended;
+        };
+        let rule = (self.inner.plugins.seeding_rules)(&release.indexer_id);
+        let mut steps = ended.steps;
+        // The last step says why the Job ended.
+        let at = steps.len().saturating_sub(1);
+        steps.insert(at, Self::kept_step(ended.stage, rule.managed));
+        Transition {
+            steps,
+            seed_out: Some(NewSeedingOut {
+                client_download_id: id.clone(),
+                indexer_id: release.indexer_id.clone(),
+            }),
+            ..ended
+        }
+    }
+
+    /// One wording for both ways a Job keeps a Download it lets go of.
+    fn kept_step(stage: Stage, managed: bool) -> NewStepResult {
+        let detail = if managed {
+            "kept: Managed"
+        } else {
+            "kept: Unmanaged"
+        };
+        NewStepResult::new(stage, "download client", StepOutcome::Ok, detail)
     }
 
     /// Wants a Library scan filled go, and ones long out with nothing found ask whether
@@ -4232,7 +4261,7 @@ impl Engine {
         match lost {
             Lost::Stop(stop) => {
                 self.inner.watches.lock().await.remove(&job.id);
-                Some(stopped(stop))
+                Some(self.seed_out_ended(job, release, stopped(stop)))
             }
             Lost::Gone(reason) => {
                 self.refuse_all(
@@ -4335,7 +4364,7 @@ impl Engine {
         // A scan would adopt files saved inside a Media path, and removing the Download would
         // then delete Library files.
         if let Some(reason) = self.inside_library(files.clone()).await {
-            return Some(ended(
+            let needs_help = ended(
                 Stage::Process,
                 JobState::Failed,
                 PartState::NeedsHelp,
@@ -4345,7 +4374,8 @@ impl Engine {
                     StepOutcome::Failed,
                     format!("{reason}; set its save path outside every Media path"),
                 )],
-            ));
+            );
+            return Some(self.seed_out_ended(job, release, needs_help));
         }
         // The old file goes only because Decide judged this one an upgrade over it.
         let profile = title
@@ -4414,12 +4444,10 @@ impl Engine {
         match placing {
             Placing::Cancelled => None,
             Placing::Done(transition) => Some(with_placed(transition)),
-            Placing::NeedsHelp(steps) => Some(ended(
-                Stage::Place,
-                JobState::Failed,
-                PartState::NeedsHelp,
-                steps,
-            )),
+            Placing::NeedsHelp(steps) => {
+                let needs_help = ended(Stage::Place, JobState::Failed, PartState::NeedsHelp, steps);
+                Some(self.seed_out_ended(job, release, needs_help))
+            }
             Placing::Refuse(refusing) => {
                 let refusing = Refusing {
                     placed: refusing.placed.map(with_placed),
