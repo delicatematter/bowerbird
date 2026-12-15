@@ -199,7 +199,15 @@ impl Lib {
 
     /// The first Download completes with `bytes` as its one video.
     async fn finish(&self, file: &str, bytes: &[u8]) {
-        let path = self.path("downloads").join(LOW).join(file);
+        self.complete(1, LOW, file, bytes);
+        for _ in 0..3 {
+            self.engine.tick().await.unwrap();
+        }
+    }
+
+    /// The `n`th Download, of `release`, completes with `bytes` as its one video.
+    fn complete(&self, n: usize, release: &str, file: &str, bytes: &[u8]) {
+        let path = self.path("downloads").join(release).join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, bytes).unwrap();
         let video = DownloadFile {
@@ -207,10 +215,18 @@ impl Lib {
             bytes: bytes.len() as u64,
         };
         self.client
-            .complete(&ClientDownloadId::new("fake-1"), vec![video]);
-        for _ in 0..3 {
-            self.engine.tick().await.unwrap();
-        }
+            .complete(&ClientDownloadId::new(format!("fake-{n}")), vec![video]);
+    }
+
+    async fn cancel_download(&self) {
+        let jobs = self
+            .call("job_list", json!({ "state": "running" }))
+            .await
+            .unwrap();
+        let job_id = jobs["items"][0]["id"].clone();
+        self.call("download_cancel", json!({ "job_id": job_id }))
+            .await
+            .unwrap();
     }
 
     fn added(&self) -> Vec<String> {
@@ -380,4 +396,114 @@ async fn an_agent_picks_again_on_a_never_upgrade_title_a_pick_gave_a_want() {
     let added = lib.call("want_add", add).await.unwrap();
     assert_eq!(added["existed"], true, "{added:#}");
     assert_eq!(added["picked"], true, "{added:#}");
+}
+
+/// #1666: a failed pick keeps the old file, and that file stays Bowerbird's choice, not the
+/// person's: upgrades may still replace it.
+/// Mutation: `start_picked` marks every Part: the held file reads picked.
+#[tokio::test(start_paused = true)]
+async fn a_failed_pick_leaves_the_held_file_not_picked() {
+    let lib = lib(true).await;
+    assert!(!lib.picked().await, "Bowerbird chose the held file");
+    lib.pick(LOW).await;
+    lib.engine.tick().await.unwrap();
+    lib.finish(&format!("{LOW}.mkv"), SAMPLE).await;
+    assert_eq!(lib.release_of_live().await, [Some(HELD.to_owned())]);
+    assert!(!lib.picked().await, "the held file was never picked");
+    let upgradable = lib
+        .store
+        .call(|c| Ok(want::available(c)?.len() + want::available_done(c)?.len()))
+        .await
+        .unwrap();
+    assert_eq!(upgradable, 1, "a Feed may upgrade it");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pick_the_client_refuses_leaves_the_held_file_not_picked() {
+    let lib = lib(true).await;
+    lib.client.fail_adds_of(
+        LOW,
+        OperationError::new(ErrorKind::InvalidInput, "not a torrent"),
+    );
+    lib.pick(LOW).await;
+    for _ in 0..3 {
+        lib.engine.tick().await.unwrap();
+    }
+    assert_eq!(lib.release_of_live().await, [Some(HELD.to_owned())]);
+    assert!(!lib.picked().await, "the held file was never picked");
+}
+
+/// A 1080p Release not held: a second pick after [`LOW`] was placed.
+const OTHER: &str = "Larkspur.2020.1080p.BluRay.x264-GROUP";
+
+/// [`LOW`] picked and placed, then [`OTHER`] picked: the person's earlier pick.
+async fn picked_twice() -> Lib {
+    let lib = lib(true).await;
+    lib.tracker.find(vec![
+        release_from("tracker", HELD),
+        release_from("tracker", LOW),
+        release_from("tracker", OTHER),
+    ]);
+    lib.pick(LOW).await;
+    lib.engine.tick().await.unwrap();
+    lib.finish(&format!("{LOW}.avi"), FILM).await;
+    assert!(lib.picked().await, "the first pick was placed");
+    lib.pick(OTHER).await;
+    lib.engine.tick().await.unwrap();
+    assert_eq!(lib.added(), [LOW, OTHER], "the second pick is added");
+    lib
+}
+
+/// A failed pick puts nothing on the held file's mark: an earlier pick stays the person's.
+/// Mutation: `start_picked` clears a held Part's mark: the earlier pick reads not picked.
+#[tokio::test(start_paused = true)]
+async fn a_failed_pick_keeps_an_earlier_pick() {
+    let lib = picked_twice().await;
+    lib.complete(2, OTHER, &format!("{OTHER}.mkv"), SAMPLE);
+    for _ in 0..3 {
+        lib.engine.tick().await.unwrap();
+    }
+    assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);
+    assert!(lib.picked().await, "the earlier pick stays");
+}
+
+/// A canceled pick ends the person's choice of its Release, not of the file held before.
+/// Mutation: `ask_cancel` clears the mark of every Part: the earlier pick reads not picked.
+#[tokio::test(start_paused = true)]
+async fn a_canceled_pick_keeps_an_earlier_pick() {
+    let lib = picked_twice().await;
+    lib.cancel_download().await;
+    for _ in 0..3 {
+        lib.engine.tick().await.unwrap();
+    }
+    assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);
+    assert!(lib.picked().await, "the earlier pick stays");
+    assert_eq!(lib.added(), [LOW, OTHER], "nothing replaces a pick");
+}
+
+/// A cancel read after Process placed the pick's file: the file is recorded (5.14), but
+/// it is no longer the person's choice.
+/// Mutation: `apply` marks the placed Parts picked whatever the record says: it reads picked.
+#[tokio::test(start_paused = true)]
+async fn a_cancel_while_the_pick_places_leaves_its_file_not_picked() {
+    let lib = lib(true).await;
+    lib.pick(LOW).await;
+    lib.engine.tick().await.unwrap();
+    lib.complete(1, LOW, &format!("{LOW}.avi"), FILM);
+    lib.engine.round_at(now()).await.unwrap();
+    let new = lib
+        .path("media")
+        .join("Larkspur (2020)/Larkspur (2020) [WEBDL-720p].avi");
+    // Placing runs on blocking threads in real time, so the bound is wall-clock.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !new.exists() {
+        assert!(std::time::Instant::now() < deadline, "never placed");
+        tokio::time::advance(std::time::Duration::from_secs(60)).await;
+    }
+    lib.cancel_download().await;
+    for _ in 0..3 {
+        lib.engine.tick().await.unwrap();
+    }
+    assert_eq!(lib.release_of_live().await, [Some(LOW.to_owned())]);
+    assert!(!lib.picked().await, "the pick was canceled");
 }

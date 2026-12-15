@@ -38,23 +38,26 @@ const SHOW: &str = "Paper Lanterns (2023)";
 enum Video {
     Hd,
     FullHd,
+    /// A one-minute 720p sample: Verify refuses it for a 45-minute episode.
+    Sample,
 }
 
 impl Video {
     fn quality(self) -> &'static str {
         match self {
-            Video::Hd => "720p",
+            Video::Hd | Video::Sample => "720p",
             Video::FullHd => "1080p",
         }
     }
 
     /// The recorded sample with its duration set to 45 minutes and its picture to the size.
     fn bytes(self) -> Vec<u8> {
+        let mut bytes = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv").to_vec();
         let (width, height): (u16, u16) = match self {
             Video::Hd => (1280, 720),
             Video::FullHd => (1920, 1080),
+            Video::Sample => return bytes,
         };
-        let mut bytes = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv").to_vec();
         // Duration (0x4489, 4-byte float, milliseconds), PixelWidth (0xB0), PixelHeight (0xBA).
         patch(
             &mut bytes,
@@ -597,4 +600,53 @@ async fn an_upgrade_removes_the_old_files_only_after_the_new_are_in() {
         "{:?}",
         show.states().await
     );
+}
+
+/// #1666: a season pack picked over two held episodes and one missing. One episode fails
+/// Verify, so the pack places nothing (5.4). The held files stay Bowerbird's choice; the
+/// missing episode waits at needs help for the person (4.9).
+/// Mutation: `start_picked` marks every Part: S01E01 and S01E02 read picked.
+/// Mutation: `start_picked` marks no Part: S01E03 does not read picked.
+#[tokio::test]
+async fn a_failed_pack_pick_marks_only_the_missing_episode() {
+    let mut show = Show::new(3, false).await;
+    assert_eq!(show.search(&["S01.1080p"]).await, names(&["S01.1080p"]));
+    let held = ["S01E01", "S01E02"];
+    show.complete(&held.map(|code| (code, Video::FullHd))).await;
+    assert_eq!(show.tree(), placed(&held, "1080p"));
+
+    show.indexer.find(vec![release("S01.720p")]);
+    let pick = json!({"title_id": show.title_id, "release_name": release("S01.720p").name});
+    show.call("want_search", pick).await;
+    show.tick().await;
+    assert_eq!(show.added_since(1), names(&["S01.720p"]));
+    show.complete(&[
+        ("S01E01", Video::Hd),
+        ("S01E02", Video::Sample),
+        ("S01E03", Video::Hd),
+    ])
+    .await;
+
+    assert_eq!(show.tree(), placed(&held, "1080p"));
+    assert_eq!(
+        show.states().await,
+        ["S01E01 available", "S01E02 available", "S01E03 needs_help"]
+    );
+    assert_eq!(show.picked().await, ["S01E03"]);
+}
+
+impl Show {
+    /// The codes of the Parts marked picked, in order.
+    async fn picked(&self) -> Vec<String> {
+        let codes = Self::codes(&self.title().await);
+        let title_id = self.title_id.clone();
+        let ids = self
+            .store
+            .call(move |c| want::picked(c, &title_id))
+            .await
+            .unwrap();
+        let mut picked: Vec<String> = ids.iter().map(|id| codes[id.as_str()].clone()).collect();
+        picked.sort();
+        picked
+    }
 }

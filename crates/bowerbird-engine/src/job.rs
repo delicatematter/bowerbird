@@ -766,7 +766,10 @@ pub(crate) fn start_picked(
         hold(transaction, &id, part_id)?;
         settle(transaction, part_id, PartState::Searching)?;
     }
-    want::set_picked(transaction, parts, true)?;
+    // A held file keeps its mark until the pick's file is placed (`apply`): a failed pick
+    // leaves nothing saying the person chose it. A Part with no file is marked now, so a
+    // failure leaves it needs help with Best release (BEHAVIORS.md 4.9).
+    want::set_picked(transaction, &fileless(transaction, parts)?, true)?;
     want::set_searched(transaction, parts, now)?;
     for step in steps {
         record_step(transaction, &id, step)?;
@@ -792,6 +795,17 @@ fn live_files(connection: &Connection, parts: &[PartId]) -> Result<Vec<MediaFile
     for part_id in parts {
         let live = media_file::live(connection, part_id)?;
         ids.extend(live.into_iter().map(|file| file.id));
+    }
+    Ok(ids)
+}
+
+/// The Parts with no live file: those `live_files` finds nothing for.
+fn fileless(connection: &Connection, parts: &[PartId]) -> Result<Vec<PartId>, StoreError> {
+    let mut ids = Vec::new();
+    for part_id in parts {
+        if media_file::live(connection, part_id)?.is_empty() {
+            ids.push(part_id.clone());
+        }
     }
     Ok(ids)
 }
@@ -2292,9 +2306,11 @@ pub(crate) fn ask_cancel(
         by,
     });
     // A canceled pick is no longer the person's choice: Best release goes on for its Parts.
+    // Only a Part with no file carries the pick's mark; a held file keeps its own.
     if record.picked {
         record.picked = false;
-        want::set_picked(connection, &get(connection, job_id)?.job.part_ids, false)?;
+        let parts = get(connection, job_id)?.job.part_ids;
+        want::set_picked(connection, &fileless(connection, &parts)?, false)?;
     }
     write(connection, &record)?;
     Ok((get(connection, job_id)?.job, true))
