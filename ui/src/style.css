@@ -1035,6 +1035,9 @@ main {
 .download-words {
   font-family: var(--mono);
   font-size: 12.5px;
+}
+
+.download-words > * {
   white-space: nowrap;
 }
 
@@ -3063,7 +3066,6 @@ button.help-mark:focus-visible {
 
   .download-rest {
     flex-basis: 100%;
-    white-space: normal;
   }
 
   /* Figures under "Library", Scan after them. */

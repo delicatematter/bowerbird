@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
 import type { Frame } from "./frames";
 import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
@@ -209,6 +209,16 @@ export function Ago({ at }: { at: string }) {
   );
 }
 
+/** Figures joined by " · ": a narrow window breaks the line between two, never inside one ("9 min left"). */
+function Figures({ words }: { words: string[] }) {
+  return words.map((word, i) => (
+    <Fragment key={i}>
+      {i > 0 && " · "}
+      <span>{word}</span>
+    </Fragment>
+  ));
+}
+
 /** A running Download as the client last reported it, and its age once stale; or that it is queued. */
 export function DownloadBar(props: { download: DownloadProgress; compact?: boolean }) {
   const { compact } = props;
@@ -233,7 +243,7 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
         />
       </div>
       <span className="download-words">
-        {lead.join(" · ")}
+        <Figures words={lead} />
         {age && (
           <>
             {" · "}
@@ -243,7 +253,12 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
           </>
         )}
       </span>
-      {!compact && rest.length > 0 && <span className="download-words download-rest">{rest.join(" · ")}</span>}    </div>
+      {!compact && rest.length > 0 && (
+        <span className="download-words download-rest">
+          <Figures words={rest} />
+        </span>
+      )}
+    </div>
   );
 }
 

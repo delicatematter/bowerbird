@@ -13,13 +13,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { CHROME, OVERFLOW } from "./overflow.mjs";
 
 const { values: opts } = parseArgs({
   options: {
     url: { type: "string", default: "http://127.0.0.1:7979" },
     email: { type: "string", default: "root@root.local" },
     password: { type: "string" },
-    chrome: { type: "string", default: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" },
+    chrome: { type: "string", default: CHROME },
     "debug-port": { type: "string", default: "9336" },
     shots: { type: "string" },
     widths: { type: "string", default: "390" },
@@ -148,19 +149,6 @@ const CUT_SELECTS = `(() => {
   }).map((select) => select.selectedOptions[0]?.textContent);
   ruler.remove();
   return cut;
-})()`;
-
-/**
- * The page's width and the elements past the right edge, innermost first: what to fix. Not
- * against `innerWidth`: a phone zooms out to fit a wide page, and `innerWidth` grows with it.
- */
-const OVERFLOW = (width) => `(() => {
-  // Past the edge, or text spilling out of its own box (a long name that does not wrap).
-  const out = [...document.querySelectorAll('body *')].filter((el) => el.getBoundingClientRect().right > ${width} + 1 ||
-    (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'visible' && el.clientWidth > 0));
-  const leaves = out.filter((el) => !out.some((other) => other !== el && el.contains(other)));
-  return { width: document.documentElement.scrollWidth, culprits: leaves.slice(0, 5).map((el) =>
-    \`\${el.tagName.toLowerCase()}\${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).join('.') : ''} "\${(el.textContent ?? '').trim().slice(0, 40)}" right \${Math.round(el.getBoundingClientRect().right)}\`) };
 })()`;
 
 /** Panel heads whose title and side draw on each other: a long id beside a file name and pills. */
