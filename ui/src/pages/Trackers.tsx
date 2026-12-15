@@ -21,6 +21,7 @@ import {
   type TrackerState,
   type Tone,
 } from "../words";
+import { Switch } from "../switch";
 import { saveItems } from "./SettingsBlocks";
 
 const TRACKERS = "/settings/trackers";
@@ -28,6 +29,9 @@ const TRACKERS = "/settings/trackers";
 export const NEW_TRACKER = "new";
 
 export const trackerPage = (id?: string) => `${TRACKERS}/${encodeURIComponent(id ?? NEW_TRACKER)}`;
+
+/** A Tracker item's `on`: absent is on. */
+export const switchedOn = (item: unknown) => at(item, "on") !== false;
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 const trackerChanged = (change: LiveMessage) =>
@@ -74,7 +78,7 @@ export function Trackers() {
   const saved = configured.value.kinds[0]?.items ?? [];
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
   const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
-  const on = saved.filter((item) => trackerOn(trackerState(listedOf(item.id), feedOf(item.id)))).length;
+  const on = saved.filter((file) => trackerOn(trackerState(listedOf(file.id), feedOf(file.id), switchedOn(file.item)))).length;
   return (
     <section>
       {head(
@@ -93,6 +97,7 @@ export function Trackers() {
               <th>Script</th>
               <th>Seeding</th>
               <th>Feed</th>
+              <th>On</th>
             </tr>
           </thead>
           <tbody>
@@ -124,7 +129,7 @@ function TrackerRow({ file, listed, feed, scripts }: { file: Item; listed?: List
         <Link to={to}>{trackerName(file.id, file.item, scripts)}</Link>
       </td>
       <td data-label="State">
-        <StateWord listed={listed} feed={feed} />
+        <StateWord listed={listed} feed={feed} on={switchedOn(file.item)} />
         {file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
       </td>
       <td data-label="Script">
@@ -133,15 +138,36 @@ function TrackerRow({ file, listed, feed, scripts }: { file: Item; listed?: List
       </td>
       <td data-label="Seeding">{listed && seedingWords(listed.seeding)}</td>
       <td data-label="Feed">{feedOn ? "on" : "off"}</td>
+      <td data-label="On">
+        <OnSwitch file={file} name={trackerName(file.id, file.item, scripts)} />
+      </td>
     </tr>
   );
 }
 
-const TONE: Partial<Record<TrackerState, Tone>> = { off: "off", sign_in_held: "trouble", refused: "trouble", failing: "trouble" };
+/** Saves the item at once with `on` switched. */
+function OnSwitch({ file, name }: { file: Item; name: string }) {
+  const action = useAction();
+  const item = file.item;
+  if (item === null || typeof item !== "object") return null;
+  return (
+    <>
+      <Switch
+        on={switchedOn(item)}
+        label={`${name} on`}
+        disabled={action.pending}
+        onChange={(on) => action.run(() => saveItems([{ kind: "tracker", id: file.id, item: { ...item, on } }]))}
+      />
+      {action.error && <ErrorBox error={action.error} />}
+    </>
+  );
+}
+
+const TONE: Partial<Record<TrackerState, Tone>> = { unset: "off", off: "off", sign_in_held: "trouble", refused: "trouble", failing: "trouble" };
 
 /** The state word, and why behind a question mark. */
-export function StateWord({ listed, feed }: { listed: ListedTracker | undefined; feed: Feed | undefined }) {
-  const state = trackerState(listed, feed);
+export function StateWord({ listed, feed, on }: { listed: ListedTracker | undefined; feed: Feed | undefined; on: boolean }) {
+  const state = trackerState(listed, feed, on);
   const why = state === "sign_in_held" ? listed?.sign_in_hold?.message : state === "failing" ? feed?.failing : state === "down" || state === "refused" ? feed?.error : null;
   return (
     <>

@@ -41,7 +41,7 @@ Or on the machine, with Bowerbird running or not: `docker compose -f local/compo
 
 ## Trackers
 
-Settings > Trackers > Add tracker: Add, the key in its field, Save. Or copy the tracker's example into `~/.config/bowerbird-local/state/config/trackers/` and set its Secrets. A Tracker whose Secret is not set reads Off and Bowerbird starts without it.
+Settings > Trackers > Add tracker: Add, the key in its field, Save. Or copy the tracker's example into `~/.config/bowerbird-local/state/config/trackers/` and set its Secrets. A Tracker whose Secret is not set reads Not set up, and Bowerbird starts without it.
 
 | Tracker | Secrets | Example |
 |---|---|---|

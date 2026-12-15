@@ -460,6 +460,18 @@ impl RateLimiter {
         Ok(waited)
     }
 
+    /// Gives back the day's quota a turn took, for a call that never reached the service
+    /// (#1523). Its pace stays spent. The store stays ahead: a restart may cost it, never grant it.
+    pub(crate) fn refund(&self, key: &RateLimitKey) {
+        let today = (self.now_seconds)().div_euclid(DAY);
+        if let Some(service) = self.services().get_mut(key)
+            && service.quota_day == today
+        {
+            service.quota_charged = service.quota_charged.saturating_sub(1);
+            service.quota_made = service.quota_made.saturating_sub(1);
+        }
+    }
+
     /// Leaves `key` alone for `wait`, capped at [`MAX_PAUSE`]; `None` is the default pause.
     pub(crate) async fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
         let wait = wait.unwrap_or(DEFAULT_PAUSE).min(MAX_PAUSE);

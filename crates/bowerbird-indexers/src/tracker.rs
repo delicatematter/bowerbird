@@ -13,6 +13,12 @@ use bowerbird_core::{PlacementRule, SeedingRule};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Tracker {
+    /// Use this site.
+    ///
+    /// When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
+    /// Secrets stay.
+    #[serde(default = "default_true")]
+    pub on: bool,
     /// The site's address.
     ///
     /// Bowerbird may always reach this host, as well as the hosts its script lists.
@@ -40,7 +46,7 @@ pub struct Tracker {
     /// It takes any that are wanted. When off, Missing search searches it for what is missing
     /// instead.
     // Page copy (served as the field's tooltip), so the Schedule's words, not `missing_search`.
-    #[serde(default = "default_feed")]
+    #[serde(default = "default_true")]
     pub feed: bool,
     /// Breaks ties: the lower number wins.
     ///
@@ -89,7 +95,7 @@ impl Tracker {
     }
 }
 
-fn default_feed() -> bool {
+fn default_true() -> bool {
     true
 }
 

@@ -866,11 +866,12 @@ export function warningWord(warning: Pick<Warning, "kind" | "client">): string {
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
 
-export type TrackerState = "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "signed_in" | "working" | "ready";
+export type TrackerState = "unset" | "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "signed_in" | "working" | "ready";
 
-/** `off`, `down` and `refused` say what `CLIENT_STATE_WORDS` says. */
+/** `unset` says what `CLIENT_STATE_WORDS`' `off` says; `down` and `refused` say what its own say. */
 export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
-  off: "Not set up",
+  unset: "Not set up",
+  off: "Off",
   sign_in_held: "Sign-in held",
   refused: "Refused",
   paused: "Paused",
@@ -882,12 +883,13 @@ export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
 };
 
 /**
- * Off when `tracker_list` lacks it (not saved, or Config ignores it); else the first that holds: a Sign-in hold,
- * a key the site refused, the Rate limit refusing calls, the Feed's failing cause or failed last poll, a Site
- * session, a key the site answered.
+ * Not set up when `tracker_list` lacks it (not saved, or Config ignores it); else the first that holds: switched
+ * off (its item's `on`), a Sign-in hold, a key the site refused, the Rate limit refusing calls, the Feed's failing
+ * cause or failed last poll, a Site session, a key the site answered.
  */
-export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined): TrackerState {
-  if (!listed) return "off";
+export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined, on: boolean): TrackerState {
+  if (!listed) return "unset";
+  if (!on) return "off";
   if (listed.standing === "sign_in_held") return "sign_in_held";
   if (listed.standing === "refused") return "refused";
   if (listed.refused_until) return "paused";
@@ -897,8 +899,8 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
   return "ready";
 }
 
-/** Bowerbird calls it: off, sign_in_held and paused it does not. */
-export const trackerOn = (state: TrackerState) => !["off", "sign_in_held", "paused"].includes(state);
+/** Bowerbird calls it: unset, off, sign_in_held and paused it does not. */
+export const trackerOn = (state: TrackerState) => !["unset", "off", "sign_in_held", "paused"].includes(state);
 
 export const SCRIPT_ORIGIN_WORDS: Record<ScriptOrigin, string> = {
   builtin: "Built in",

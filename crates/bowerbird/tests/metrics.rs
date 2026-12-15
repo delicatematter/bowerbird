@@ -179,7 +179,8 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
             &scrape,
             r#"bowerbird_indexer_quota_remaining{indexer="one"}"#
         ),
-        100.0 - failed
+        100.0,
+        "a call that never connects spends no quota (#1523)"
     );
     assert_eq!(
         value(&scrape, r#"bowerbird_rate_limit_paused{service="one"}"#),

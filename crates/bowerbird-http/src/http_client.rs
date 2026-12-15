@@ -380,10 +380,14 @@ impl HttpClient {
         request: RequestBuilder,
     ) -> Result<Response, HttpError> {
         let started = Instant::now();
-        let response = self
-            .send(request)
-            .await
-            .inspect_err(|_| key.count_sent("failed"))?;
+        let response = self.send(request).await.inspect_err(|error| {
+            key.count_sent("failed");
+            if let HttpError::Request { error, .. } = error
+                && error.is_connect()
+            {
+                self.rate_limiter.refund(key);
+            }
+        })?;
         let status = response.status();
         tracing::debug!(
             ?key,
@@ -579,6 +583,42 @@ mod tests {
         let hint = error.hint.unwrap_or_default();
         assert!(hint.contains("nothing listens"), "{hint}");
         assert!(!format!("{message}{hint}").contains("s3cr3t"));
+    }
+
+    /// #1523: a site out of reach spends no quota; one that answers, even 500, does.
+    #[tokio::test]
+    async fn a_call_that_never_connects_spends_no_quota() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let client = HttpClient::new().unwrap();
+        let limit = RateLimit {
+            quota: Some(bowerbird_core::Frequency::new(
+                2,
+                bowerbird_core::Span::days(1),
+            )),
+            ..RateLimit::per_minute(6000, 100)
+        };
+        client.set_rate_limit(&key(), Some(limit));
+        let unreachable = format!("http://{address}/");
+        for _ in 0..3 {
+            let error = client
+                .send_limited(&key(), client.request(Method::GET, &unreachable))
+                .await
+                .unwrap_err();
+            assert!(matches!(error, HttpError::Request { .. }), "{error}");
+        }
+        assert_eq!(client.quota(&key()).await.unwrap().left(), 2);
+
+        let failing = Router::new().route("/", get(|| async { StatusCode::INTERNAL_SERVER_ERROR }));
+        let base = serve(failing).await;
+        let answered = client
+            .send_limited(&key(), client.request(Method::GET, &base))
+            .await
+            .unwrap();
+        assert_eq!(answered.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let quota = client.quota(&key()).await.unwrap();
+        assert_eq!((quota.used, quota.left()), (1, 1));
     }
 
     /// A few hundred bytes on the wire that inflate past the cap.

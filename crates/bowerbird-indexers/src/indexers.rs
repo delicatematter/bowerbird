@@ -98,9 +98,10 @@ impl Indexers {
         indexers
     }
 
+    /// An off Tracker is left out, so nothing the engine runs can call it.
     fn build(&self, items: &BTreeMap<IndexerId, Tracker>) -> Built {
         let mut indexers = Built::new();
-        for (id, indexer) in items {
+        for (id, indexer) in items.iter().filter(|(_, indexer)| indexer.on) {
             match self.script_indexer(id, indexer) {
                 Ok(built) => {
                     indexers.insert(id.clone(), Arc::new(built));
@@ -374,6 +375,7 @@ mod tests {
         assert!(indexers.indexers().is_empty());
 
         let indexer = Tracker {
+            on: true,
             url: "https://tracker-one.example/".to_owned(),
             script: TrackerScriptId::new("tracker_one"),
             access: BTreeMap::new(),
@@ -386,8 +388,19 @@ mod tests {
             seeding: None,
         };
         let id = IndexerId::new("one");
-        config.send_replace(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
+        config.send_replace(Arc::new(BTreeMap::from([(id.clone(), indexer.clone())])));
         assert_eq!(indexers.indexers().keys().collect::<Vec<_>>(), [&id]);
+
+        let off = Tracker {
+            on: false,
+            ..indexer
+        };
+        config.send_replace(Arc::new(BTreeMap::from([(id.clone(), off)])));
+        assert!(
+            indexers.indexers().is_empty(),
+            "an off Tracker is not built"
+        );
+        assert!(indexers.get(&id).is_some(), "it stays in Config");
     }
 
     /// Tracker One's: 5 calls at once, 100 in an hour, and the 101st waits for the next.
@@ -436,6 +449,7 @@ mod tests {
         let key = RateLimitKey::Indexer(id.clone());
         let config = |rate_limit: Option<RateLimit>| {
             let indexer = Tracker {
+                on: true,
                 url: "https://tracker-one.example/".to_owned(),
                 script: TrackerScriptId::new("tracker_one"),
                 access: BTreeMap::new(),
@@ -486,6 +500,7 @@ mod tests {
     #[test]
     fn an_unchanged_config_keeps_its_indexer_until_the_next_apply() {
         let indexer = Tracker {
+            on: true,
             url: "https://tracker-one.example/".to_owned(),
             script: TrackerScriptId::new("tracker_one"),
             access: BTreeMap::new(),

@@ -2942,6 +2942,13 @@ export type Tracker = {
   /** The most pages of results to read per search. */
   max_pages?: number;
   /**
+   * Use this site.
+   * 
+   * When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
+   * Secrets stay.
+   */
+  on?: boolean;
+  /**
    * The films and shows its Releases win for, inside a Level.
    * 
    * Its Release beats other Trackers' before size and seeders count. A higher Level from

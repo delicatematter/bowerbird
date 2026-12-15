@@ -1,5 +1,5 @@
 {
-  "site": ["url", "access"],
+  "site": ["on", "url", "access"],
   "script": ["script"],
   "rate_limit": ["rate_limit"],
   "seeding": ["seeding"],

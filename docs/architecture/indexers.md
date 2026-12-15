@@ -90,6 +90,12 @@
 **Because:** the recorded answers echo no key transformed, and each transform was one more marker form a stored link could carry.
 **Revisit if:** a site echoes a key transformed. The Fixture key scan is the net.
 
+### An off Tracker is left out of the Indexers ([#1523](https://github.com/delicatematter/bowerbird/issues/1523))
+**Chose:** a Tracker's `on: false` keeps it in Config and `tracker_list`, but leaves it out of the Indexers the engine asks. The engine then treats it as removed: no search, no Feed poll, no sign-in, its `indexer_failing` closed, and a chosen Release of it refused at the grab. `indexer_test` still calls it live when a person asks.
+**Over:** an `on` check in each engine path; a grab that waits for the Tracker to come back on.
+**Because:** one filter where the Indexers are built covers every path that calls a site, today's and later ones. A Tracker may stay off for good, and a Job waiting on it would hold a Title other Trackers have. A live test is how a person checks a site before switching it on.
+**Revisit if:** switching a Tracker off and on again often refuses Releases someone wanted from it.
+
 ### Every script has a Feed; the Tracker turns it off ([#748](https://github.com/delicatematter/bowerbird/issues/748))
 **Chose:** `feed_request` is required of every script; a Tracker's `feed: false` turns its Feed off. The `feed_poll` Schedule and the Tracker's Rate limit pace polls, with no interval per Tracker.
 **Over:** a header `feed` that excused a script from `feed_request`; a Tracker's `feed_interval_minutes`.
@@ -216,6 +222,12 @@
 **Over:** a rolling 24 hours; queueing the call until the reset.
 **Because:** a fixed instant needs one count and one day number per Tracker. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
 **Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota (set `quota` one burst below the tracker's number).
+
+### A call that never connects spends no quota ([#1523](https://github.com/delicatematter/bowerbird/issues/1523))
+**Chose:** a request that fails to connect (DNS, refused, connect timeout, TLS) gives its charge back to the day's quota. Its turn of the pace stays spent. Any answer counts, even a 5xx.
+**Over:** counting every turn.
+**Because:** a site out of reach could spend its whole quota on calls it never saw, then stayed refused for the rest of the day once it came back. With the pace still spent, an unreachable site is not asked faster.
+**Revisit if:** a tracker counts a connection that failed in TLS.
 
 ### After a restart, calls charged ahead are served as `reserved`, not `used` ([#826](https://github.com/delicatematter/bowerbird/issues/826))
 **Chose:** the row also keeps `quota_made`, the calls made by that write. After a restart `used` is that count and `reserved` the rest of the charge; both count against `left`. A row without `quota_made` reads every charged call as reserved.

@@ -139,6 +139,49 @@ async fn the_page_adds_a_working_tracker() {
     assert!(holds(&feeds, &shown), "{feeds:#}");
 }
 
+/// #1523: a Tracker switched off keeps its item and Secret, is listed, and is never called;
+/// switched on again it is polled with nothing typed again.
+#[tokio::test]
+async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = crate::app_in(dir.path());
+    let script: Value = serde_saphyr::from_str(block("script")).expect("the script is YAML");
+    let recorded = input("indexer_test recorded", &script, SITE);
+    let secrets = input("settings_save secrets", &script, SITE);
+    let saved = call(&app, "settings_save", secrets.clone()).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let body = recorded["responses"][0]["response"]["body"].as_str();
+    let key = secrets["secrets"]["tracker.example.access.api_key"].as_str();
+    let (url, asked) = stand_in(
+        body.expect("a body").to_owned(),
+        key.expect("the key").to_owned(),
+    )
+    .await;
+    let mut save = input("settings_save", &script, &url);
+    let switch = async |save: &mut Value, on: bool| {
+        save["config"][1]["item"]["on"] = json!(on);
+        let saved = call(&app, "settings_save", save.clone()).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+    };
+    let poll = input("schedule_run", &script, &url);
+
+    switch(&mut save, false).await;
+    let started = call(&app, "schedule_run", poll.clone()).await;
+    let run = crate::ended(&app, &started).await;
+    assert_eq!(run["failed"], false, "{run}");
+    assert!(asked.lock().expect("not poisoned").is_empty());
+    let listed = call(&app, "tracker_list", json!({})).await;
+    assert_eq!(listed["trackers"][0]["id"], "example", "{listed}");
+    let feeds = call(&app, "feed_list", json!({})).await;
+    assert_eq!(feeds["feeds"], json!([]), "{feeds}");
+
+    switch(&mut save, true).await;
+    let started = call(&app, "schedule_run", poll).await;
+    let run = crate::ended(&app, &started).await;
+    assert_eq!(run["failed"], false, "{run}");
+    assert_eq!(asked.lock().expect("not poisoned").len(), 1);
+}
+
 /// The sign-in section: its `login` on a page with a CAPTCHA, and on the redirect a good
 /// sign-in answers.
 #[tokio::test]

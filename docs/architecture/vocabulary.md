@@ -54,7 +54,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Media file | `MediaFile`, `MediaFileId`, `Header` | `media_file`, `media_file_id`, `running_seconds`, `width`, `height` | A file in a Media path that stores a Part. Its Header is its stored length and picture size. |
 | Judged size | `MediaFile::judged_bytes` | `judged_bytes` | What a Level measures a media file by: a placed file's share of its Release's size, an adopted file's own bytes. |
 | Piece | `Piece` | `piece` | One file of a film stored in several (`cd1`, `cd2`). |
-| Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id` | What is configured: one site, its Secrets under `tracker.<id>.`, its Tracker script, its Rate limit and its Seeding rule. Config kind `tracker`. `indexer_id` is the Tracker's id wherever a record or answer carries it. The old word also stays in `IndexerId`, the Warning kind `indexer_failing` and the metric names. |
+| Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id` | What is configured: one site, its Secrets under `tracker.<id>.`, its Tracker script, its Rate limit and its Seeding rule. Config kind `tracker`. `on: false` switches it off: Bowerbird never calls it, and keeps its item and Secrets. `indexer_id` is the Tracker's id wherever a record or answer carries it. The old word also stays in `IndexerId`, the Warning kind `indexer_failing` and the metric names. |
 | Used for | `Tracker::used_for`, `IndexerProtocol::used_for` | `used_for` | The Titles a Tracker is searched for and its Feed counts for, as Placement rules narrowing the Kinds its script searches. None: every one of them. `Tracker::used_for` applies both. |
 | Preferred for | `Tracker::preferred_for`, `TrackerOrder`, `TrackerOrderOf`, `DecidedBy::Preferred` | `preferred_for`, `preferred` | The Titles for which a Tracker's Releases beat other Trackers' inside one Level, as Placement rules. None: no Title. |
 | Passed over | `FeedReject::passed_over` | `passed_over` | A Feed's Release for a Title its Tracker is not used for: never judged, kept so Compare reads it as ruled out. |
@@ -128,7 +128,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
 | Needs help | `needs_help` | A Part is `needs_help`, or is `skipped` in the Scope with its file gone and named by an open `file_gone` (`PartActivity::gone`). |
 | Client down | `client_down` | A Part, or a held file's upgrade, is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. |
-| No Tracker | `no_tracker` | It has something to search and no Tracker is set. |
+| No Tracker | `no_tracker` | It has something to search and no Tracker is set, or every one is off. |
 | Read-only | `read_only` | It has something to search and its Media path is read-only. |
 | No place | `no_place` | It has something to search and no Media path takes it. |
 | Stalled | `stalled` | A downloading Part's Download is Stuck, stalled. |
@@ -280,7 +280,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | TMDB | `Tmdb`, `TmdbSettings` | `tmdb` | The Movie Database, for films and shows; needs `tmdb.api_key`. Crate `bowerbird-tmdb`. |
 | Skyhook | `Skyhook`, `SkyhookSettings` | `skyhook` | Sonarr's keyless service over TheTVDB's data, for shows. Crate `bowerbird-skyhook`. `SkyhookSettings` holds constants, not a Settings section. |
 | Radarr's metadata service | `RadarrMetadata`, `RadarrMetadataSettings` | `radarr_metadata` | Radarr's keyless public service, for films; not a person's own Radarr. Crate `bowerbird-radarr-metadata`. `RadarrMetadataSettings` holds constants, not a Settings section. |
-| Tracker state | `TrackerState`, `trackerState` (ui) | `off`, `sign_in_held`, `refused`, `paused`, `failing`, `down`, `signed_in`, `working`, `ready` | One word for a Tracker on Settings > Trackers, the first that holds. |
+| Tracker state | `TrackerState`, `trackerState` (ui) | `unset`, `off`, `sign_in_held`, `refused`, `paused`, `failing`, `down`, `signed_in`, `working`, `ready` | One word for a Tracker on Settings > Trackers, the first that holds. `unset` is not in `tracker_list` (Client state's `off`); `off` is its item's `on: false`. |
 | Standing | `Standing`, `StandingDetail` | `standing`: `none`, `signed_in`, `working`, `refused`, `sign_in_held` | What Bowerbird holds of a Tracker's Access as it is now: a form Sign-in's Site session or Sign-in hold, else the site's last answer to its key (a page, or `signed_out`); `none` when no Site session, hold or key answer is held. The key's answer is kept in memory only. |
 | Indexer protocol | `IndexerProtocol` | | What the engine asks of an Indexer: a query into Releases, a Feed page, a Release's link. |
 | Tracker script | `TrackerScript`, `TrackerScriptId`, `ScriptIndexer` | `tracker_script`, `script`, `tracker_script_contract` | A header and the Rhai source that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config, where an agent adds one ([tracker-scripts.md](../tracker-scripts.md)). Bowerbird sends every request. |

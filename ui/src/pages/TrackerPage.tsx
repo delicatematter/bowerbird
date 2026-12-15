@@ -14,7 +14,7 @@ import { at } from "../tree";
 import type { ConfigSchemaOutput, Field, ListedScript, PlacementRule, RateLimit, SignInHold } from "../types";
 import { HOLD_WHY_WORDS, SCRIPT_ORIGIN_WORDS, scriptSavedWords, shortTimeLabel } from "../words";
 import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
-import { NEW_TRACKER, StateWord, trackerName, trackerPage, useConfigList, useFeeds, useTrackerList } from "./Trackers";
+import { NEW_TRACKER, StateWord, switchedOn, trackerName, trackerPage, useConfigList, useFeeds, useTrackerList } from "./Trackers";
 
 type Section = keyof typeof SECTIONS;
 
@@ -97,7 +97,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const ready = id !== "" && draft.changes > 0;
   const side = (
     <span className="tracker-state">
-      {!adding && <StateWord listed={tracker} feed={feed} />}
+      {!adding && <StateWord listed={tracker} feed={feed} on={switchedOn(file?.item)} />}
       {tracker?.refused_until && <span>until {shortTimeLabel(tracker.refused_until, Date.now())}</span>}
       <button type="submit" className="primary" disabled={!ready || draft.saving}>
         Save

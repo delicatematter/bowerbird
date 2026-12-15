@@ -2935,7 +2935,7 @@ impl Engine {
         }
     }
 
-    /// Closes the `indexer_failing` of each Indexer no longer configured, and clears its
+    /// Closes the `indexer_failing` of each Indexer no longer configured or off, and clears its
     /// failing: no poll or search runs for it again to do so (#430).
     async fn forget_removed_indexers(&self) {
         let failing = match self
@@ -3186,7 +3186,7 @@ impl Engine {
             Some(indexer) => indexer.fetch_link(release).await,
             None => Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("its Tracker {indexer_id} is no longer in Config"),
+                format!("its Tracker {indexer_id} is off or no longer in Config"),
             )),
         };
         if let (Some(listed), Ok(FetchedLink::Torrent(file))) = (&release.info_hash, &fetched)
