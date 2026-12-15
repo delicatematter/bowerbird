@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, WantId};
 use bowerbird_core::plugin::IndexerProtocol;
-use bowerbird_core::{Event, PartState, Release, WantDetail};
+use bowerbird_core::{Event, PartState, Release, SeedingWhen, WantDetail};
 use bowerbird_engine::{
     Engine, EngineSettings, Feed, Indexers, MissingSearch, Plugins, TrackerSettings,
 };
@@ -647,8 +647,9 @@ async fn a_release_naming_no_year_is_not_taken_for_two_same_named_films() {
 }
 
 /// #1459: two Releases naming different years carry one torrent, so the client answers
-/// both adds with one Download. The Job that comes second refuses it: one Download is
-/// placed as one Title.
+/// both adds with one Download. The Job that comes second waits while the first runs with
+/// it (#1528), then refuses it once the first placed from it: one Download is placed as
+/// one Title.
 #[tokio::test]
 async fn one_download_is_never_placed_as_two_titles() {
     let h = harness(FakeFeed::new(true));
@@ -657,48 +658,206 @@ async fn one_download_is_never_placed_as_two_titles() {
     h.wanted("Glass Harbor", 1984).await;
     h.wanted("Glass Harbor", 2021).await;
     h.run(start).await;
-    let hash: bowerbird_core::InfoHash = format!("{:040x}", 7).parse().unwrap();
-    let carrying = |name: &str| Release {
-        info_hash: Some(hash.clone()),
-        ..release(name)
-    };
     h.indexer.publish([
-        carrying("Glass.Harbor.1984.1080p.BluRay.x264-OLD"),
-        carrying("Glass.Harbor.2021.1080p.BluRay.x264-NEW"),
+        carrying("Glass.Harbor.1984.1080p.BluRay.x264-OLD", 1),
+        carrying("Glass.Harbor.2021.1080p.BluRay.x264-NEW", 1),
     ]);
     h.engine.follow(start + 15 * MINUTE).await;
     h.engine.tick().await.unwrap();
     h.engine.tick().await.unwrap();
+    assert!(h.refusals().await.is_empty(), "the second Job waits");
+    assert_eq!(
+        h.waiting_steps().await,
+        1,
+        "the second Job says why it waits"
+    );
     h.client.complete(
-        &bowerbird_core::plugin::ClientDownloadId::new("fake-1"),
-        vec![bowerbird_core::plugin::DownloadFile {
-            path: "/downloads/Glass.Harbor.2021.1080p.BluRay.x264-NEW/Glass.Harbor.2021.1080p.BluRay.x264-NEW.mkv"
-                .into(),
-            bytes: 1000,
-        }],
+        &fake_1(),
+        vec![video("Glass.Harbor.2021.1080p.BluRay.x264-NEW")],
     );
     for _ in 0..3 {
         h.engine.tick().await.unwrap();
     }
     let live = h.live().await;
     assert_eq!(live.len(), 1, "one Download placed as two films: {live:#?}");
-    let reasons: Vec<String> = h
-        .store
-        .call(|c| {
-            let mut statement =
-                c.prepare("SELECT json_extract(body, '$.reason') FROM refusal ORDER BY id")?;
-            let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
-            Ok(rows.collect::<Result<Vec<String>, _>>()?)
-        })
-        .await
-        .unwrap();
+    let reasons: Vec<String> = h.refusals().await.into_iter().map(|(_, r)| r).collect();
     assert_eq!(
         reasons.len(),
         1,
         "the second Job refuses the Download: {reasons:?}"
     );
     assert!(
-        reasons[0].starts_with("the download client holds it for Glass Harbor ("),
+        reasons[0].starts_with("its download was placed as Glass Harbor ("),
         "{reasons:?}"
     );
+}
+
+/// #1528: a Job of another Title running with the Download puts the Release off, not
+/// refuses it. That Job refuses it as far too small for its own Release and seeds it out,
+/// so the waiting Job takes the same Download and places it. While it waits it asks the
+/// Tracker for nothing.
+#[tokio::test]
+async fn a_download_another_titles_job_lets_go_of_is_taken_after_the_wait() {
+    let h = harness(FakeFeed::new(true));
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Glass Harbor", 1984).await;
+    h.wanted("Glass Harbor", 2021).await;
+    h.run(start).await;
+    let (old, new) = (
+        "Glass.Harbor.1984.1080p.BluRay.x264-OLD",
+        "Glass.Harbor.2021.1080p.BluRay.x264-NEW",
+    );
+    // Far larger than the file it holds: Process refuses it as short.
+    h.indexer.publish([carrying(old, 8000)]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.client.added().len(), 1, "the 1984 Job fetched it");
+    h.indexer.publish([carrying(new, 1)]);
+    h.engine.follow(start + 30 * MINUTE).await;
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    assert!(h.refusals().await.is_empty(), "the 2021 Job waits");
+    assert_eq!(h.waiting_steps().await, 1);
+    assert_eq!(h.fetched(new), 1, "waiting asks the Tracker for nothing");
+
+    h.client.complete(&fake_1(), vec![video(new)]);
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    let refusals = h.refusals().await;
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert_eq!(
+        refusals[0].0, old,
+        "only the 1984 Job refuses: {refusals:?}"
+    );
+    assert!(h.client.removed().is_empty(), "it seeds out");
+    assert_eq!(
+        h.fetched(new),
+        2,
+        "the wait over, the 2021 Job adds it again"
+    );
+    let live = h.live().await;
+    assert_eq!(live.len(), 1, "{live:#?}");
+    assert!(
+        live[0].contains("(2021)"),
+        "placed as the 2021 film: {live:#?}"
+    );
+}
+
+/// #1528: the Job of another Title placed from the Download and its rule removed it at
+/// once. The waiting Job refuses it from the Download it waited on and adds nothing: a
+/// fresh copy would be placed as the second film.
+#[tokio::test]
+async fn a_download_placed_for_another_title_and_removed_is_refused_after_the_wait() {
+    let world = World::new();
+    let indexer = FakeFeed::new(true);
+    let plugins = Plugins {
+        seeding_rules: common::fixed(common::managed(None, Some(0), SeedingWhen::Any)),
+        ..plugins(&world, common::indexers(vec![("tracker", indexer.clone())]))
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let h = Harness {
+        world,
+        indexer,
+        engine,
+    };
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Glass Harbor", 1984).await;
+    h.wanted("Glass Harbor", 2021).await;
+    h.run(start).await;
+    let (old, new) = (
+        "Glass.Harbor.1984.1080p.BluRay.x264-OLD",
+        "Glass.Harbor.2021.1080p.BluRay.x264-NEW",
+    );
+    h.indexer.publish([carrying(old, 1)]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.engine.tick().await.unwrap();
+    h.indexer.publish([carrying(new, 1)]);
+    h.engine.follow(start + 30 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.waiting_steps().await, 1, "the 2021 Job waits");
+
+    h.client.complete(&fake_1(), vec![video(old)]);
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(h.client.removed(), [fake_1()], "0s removes it once placed");
+    let live = h.live().await;
+    assert_eq!(live.len(), 1, "{live:#?}");
+    assert!(live[0].contains("(1984)"), "{live:#?}");
+    let refusals = h.refusals().await;
+    assert_eq!(
+        refusals,
+        [(
+            new.to_owned(),
+            "its download was placed as Glass Harbor (1984)".to_owned()
+        )]
+    );
+    assert_eq!(h.client.added().len(), 2, "never added after the wait");
+}
+
+/// A Release carrying the one torrent the tests share, `bytes` large.
+fn carrying(name: &str, bytes: u64) -> Release {
+    let hash: bowerbird_core::InfoHash = format!("{:040x}", 7).parse().unwrap();
+    Release {
+        info_hash: Some(hash),
+        bytes: Some(bytes),
+        ..release(name)
+    }
+}
+
+fn fake_1() -> bowerbird_core::plugin::ClientDownloadId {
+    bowerbird_core::plugin::ClientDownloadId::new("fake-1")
+}
+
+/// The one video of a Download named `name`, 1000 bytes.
+fn video(name: &str) -> bowerbird_core::plugin::DownloadFile {
+    bowerbird_core::plugin::DownloadFile {
+        path: format!("/downloads/{name}/{name}.mkv").into(),
+        bytes: 1000,
+    }
+}
+
+impl Harness {
+    /// Each Refusal's Release name and reason, oldest first.
+    async fn refusals(&self) -> Vec<(String, String)> {
+        self.store
+            .call(|c| {
+                let mut statement = c.prepare(
+                    "SELECT json_extract(body, '$.release_name'), json_extract(body, '$.reason')
+                     FROM refusal ORDER BY id",
+                )?;
+                let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// Step results saying a Job waits on another Title's Job.
+    async fn waiting_steps(&self) -> i64 {
+        self.store
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT count(*) FROM step_result
+                     WHERE body LIKE '%waiting: its download runs as Glass Harbor (%'",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// How often the Tracker was asked for the Release's link.
+    fn fetched(&self, name: &str) -> usize {
+        let fetched = self.indexer.fetched.lock().unwrap();
+        fetched.iter().filter(|fetched| *fetched == name).count()
+    }
 }

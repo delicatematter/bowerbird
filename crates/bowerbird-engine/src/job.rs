@@ -1443,7 +1443,7 @@ pub(crate) fn settle(
 /// The Title of each Job other than `except` that holds the Download: running with it, or
 /// placed from it and seeding. A torrent client keeps one Download per info hash, so a Job
 /// that let go of it may share it with one that took the same torrent from another Indexer
-/// (#1044).
+/// (#1044). `other_title_holder` repeats these clauses for Fetch.
 pub(crate) fn download_holders(
     connection: &Connection,
     client_download_id: &ClientDownloadId,
@@ -1464,6 +1464,51 @@ pub(crate) fn download_holders(
         |row| row.get(0),
     )?;
     Ok(holders.collect::<Result<_, _>>()?)
+}
+
+/// What a Job of another Title has done with a Download, as Fetch reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OtherTitleHolds {
+    /// Its Job runs with it, so whether it places from it is not known yet.
+    Running,
+    /// Its Job succeeded with it, or ended with files placed from it and still seeding.
+    Placed,
+}
+
+/// A Job of a Title other than `title_id` that runs with the Download or placed from it,
+/// placed first. A Job that let go of it with nothing placed does not count (#1528). The
+/// holder clauses follow `download_holders`; a change to one belongs in both.
+pub(crate) fn other_title_holder(
+    connection: &Connection,
+    client_download_id: &ClientDownloadId,
+    title_id: &TitleId,
+) -> Result<Option<(TitleId, OtherTitleHolds)>, StoreError> {
+    // #1553: a Failed Job that placed some Parts stops counting once `stop_seeding` clears
+    // its `seeding_since`.
+    let found = connection
+        .query_row(
+            "SELECT title_id, json_extract(body, '$.state') = ?3 AS running FROM job
+             WHERE title_id != ?1 AND json_extract(body, '$.client_download_id') = ?2
+                 AND (json_extract(body, '$.state') IN (?3, ?4)
+                     OR json_extract(body, '$.seeding_since') IS NOT NULL)
+             ORDER BY running LIMIT 1",
+            (
+                title_id,
+                client_download_id.as_str(),
+                JobState::Running.as_str(),
+                JobState::Succeeded.as_str(),
+            ),
+            |row| Ok((row.get::<_, TitleId>(0)?, row.get::<_, bool>(1)?)),
+        )
+        .optional()?;
+    Ok(found.map(|(title_id, running)| {
+        let holds = if running {
+            OtherTitleHolds::Running
+        } else {
+            OtherTitleHolds::Placed
+        };
+        (title_id, holds)
+    }))
 }
 
 /// The one write of a Job: `title_id` is copied from the record.

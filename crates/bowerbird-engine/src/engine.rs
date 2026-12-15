@@ -43,8 +43,8 @@ use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
 use crate::feed::{self, Worked};
 use crate::job::{
-    self, Alternatives, Job, JobRow, JobState, NewSeedingOut, NewStepResult, Ranking, SHADOW_STEP,
-    Stage, Starts, StepDetail, StepOutcome, Transition,
+    self, Alternatives, Job, JobRow, JobState, NewSeedingOut, NewStepResult, OtherTitleHolds,
+    Ranking, SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome, Transition,
 };
 use crate::live_progress::Fetching;
 use crate::match_attempt;
@@ -127,6 +127,9 @@ pub(crate) struct Inner {
     refresh_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
+    /// The Download each Job waits on at Fetch while another Title's Job runs with it. Kept in
+    /// memory: after a restart the Job adds the Release again and learns the id anew.
+    put_off: Mutex<HashMap<JobId, ClientDownloadId>>,
     /// Each stuck Download's `stuck`, for the Live read, which never reads the store.
     pub(crate) stuck: Mutex<HashMap<ClientDownloadId, Stuck>>,
     /// Whether the first round has put back to work the Parts `refusal::back_to_work` finds.
@@ -426,6 +429,7 @@ impl Engine {
                 missing_search_since: Mutex::default(),
                 refresh_since: Mutex::default(),
                 watches: Mutex::default(),
+                put_off: Mutex::default(),
                 stuck: Mutex::default(),
                 put_back: AtomicBool::new(false),
                 adds_turned_down: Mutex::default(),
@@ -810,6 +814,7 @@ impl Engine {
         let running = self.inner.store.call(|c| job::running(c)).await?;
         let runs = |id: &JobId| running.iter().any(|row| row.job.id == *id);
         self.inner.watches.lock().await.retain(|id, _| runs(id));
+        self.inner.put_off.lock().await.retain(|id, _| runs(id));
         self.inner.stuck.lock().await.retain(|id, _| {
             (running.iter()).any(|row| row.job.client_download_id.as_ref() == Some(id))
         });
@@ -3145,6 +3150,26 @@ impl Engine {
                 ),
             }));
         };
+        // While another Title's Job runs with the Download, the store answers, not the Tracker.
+        let waited = self.inner.put_off.lock().await.get(&job.id).cloned();
+        if let Some(waited) = waited {
+            match self.held_for_another(&waited, &title.id).await {
+                Ok(Some((_, OtherTitleHolds::Running))) => return None,
+                Ok(Some((other, OtherTitleHolds::Placed))) => {
+                    self.inner.put_off.lock().await.remove(&job.id);
+                    return self
+                        .refuse_placed_as(job, title, held, release, &other)
+                        .await;
+                }
+                Ok(None) => {
+                    self.inner.put_off.lock().await.remove(&job.id);
+                }
+                Err(error) => {
+                    tracing::error!(%error, "reading which Jobs hold a Download; retrying");
+                    return None;
+                }
+            }
+        }
         // The add would fail too: the torrent file would cost a call to the Indexer for
         // nothing (#1157).
         if self.client_refusing_adds(now).await {
@@ -3210,27 +3235,37 @@ impl Engine {
         match added {
             Ok(id) => {
                 self.indexer_worked(indexer_id, Worked::Link).await;
-                let other = match self.held_for_another(&id, &title.id).await {
-                    Ok(other) => other,
+                match self.held_for_another(&id, &title.id).await {
+                    Ok(None) => {}
+                    Ok(Some((other, OtherTitleHolds::Placed))) => {
+                        return self
+                            .refuse_placed_as(job, title, held, release, &other)
+                            .await;
+                    }
+                    // That Job may yet refuse it, so this one waits rather than refuse for
+                    // good. The round advances this Job again at once, and only the `put_off`
+                    // entry stops it fetching in a loop.
+                    Ok(Some((other, OtherTitleHolds::Running))) => {
+                        self.inner.put_off.lock().await.insert(job.id.clone(), id);
+                        let mut step = NewStepResult::new(
+                            Stage::Fetch,
+                            "download client",
+                            StepOutcome::Ok,
+                            format!("waiting: its download runs as {other}"),
+                        );
+                        step.release_name = Some(release.name.clone());
+                        return Some(ended(
+                            Stage::Fetch,
+                            JobState::Running,
+                            PartState::Searching,
+                            vec![step],
+                        ));
+                    }
                     Err(error) => {
                         // Adding again next tick answers the same id.
                         tracing::error!(%error, "reading which Jobs hold a Download; retrying");
                         return None;
                     }
-                };
-                if let Some(other) = other {
-                    let reason = format!("the download client holds it for {other}");
-                    // The Job holds no Download yet, so refusing lets go of nothing.
-                    return self
-                        .refuse_all(
-                            job,
-                            title,
-                            held,
-                            release,
-                            Stage::Fetch,
-                            (RefusalCause::OtherTitle, reason),
-                        )
-                        .await;
                 }
                 let mut step = NewStepResult::new(
                     Stage::Fetch,
@@ -4013,27 +4048,50 @@ impl Engine {
         })
     }
 
-    /// The name and year of another Title whose Job holds the Download. A torrent client
-    /// answers an add of a torrent it holds with that Download's id, so one wrongly named
-    /// Release would be placed as two Titles.
+    /// The name and year of another Title whose Job runs with the Download or placed from
+    /// it. A torrent client answers an add of a torrent it holds with that Download's id, so
+    /// one wrongly named Release would be placed as two Titles.
     async fn held_for_another(
         &self,
         id: &ClientDownloadId,
         title_id: &TitleId,
-    ) -> Result<Option<String>, StoreError> {
+    ) -> Result<Option<(String, OtherTitleHolds)>, StoreError> {
         let (id, title_id) = (id.clone(), title_id.clone());
         let other = self
             .inner
             .store
             .call(move |c| {
-                // #1528: a seeding-out holder placed nothing and should not count here.
-                (job::download_holders(c, &id, None)?.iter())
-                    .find(|other| **other != title_id)
-                    .map(|other| want::title(c, other))
+                job::other_title_holder(c, &id, &title_id)?
+                    .map(|(other, holds)| Ok((want::title(c, &other)?, holds)))
                     .transpose()
             })
             .await?;
-        Ok(other.map(|other| bowerbird_core::title::name_and_year(&other.name, other.year)))
+        Ok(other.map(|(other, holds)| {
+            let name = bowerbird_core::title::name_and_year(&other.name, other.year);
+            (name, holds)
+        }))
+    }
+
+    /// One Download is placed as one Title. The Job holds no Download yet, so refusing lets
+    /// go of nothing.
+    async fn refuse_placed_as(
+        &self,
+        job: &Job,
+        title: &Title,
+        held: &[Part],
+        release: &Release,
+        other: &str,
+    ) -> Option<Transition> {
+        let reason = format!("its download was placed as {other}");
+        self.refuse_all(
+            job,
+            title,
+            held,
+            release,
+            Stage::Fetch,
+            (RefusalCause::OtherTitle, reason),
+        )
+        .await
     }
 
     /// Removes the Download unless a Job other than `except` holds it, its files with it
