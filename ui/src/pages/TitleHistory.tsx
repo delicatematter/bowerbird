@@ -2,6 +2,7 @@ import { MAX_PAGE, call } from "../api";
 import { useLoad } from "../common";
 import { Help } from "../help";
 import { type LiveMessage, named } from "../live";
+import { TrackerName } from "../tracker-names";
 import type { JobListOutput, JobSummary, ReplacedFile, Title } from "../types";
 import { countOf, pillClass, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeLabel, timeLabel } from "../words";
 
@@ -72,7 +73,7 @@ function Row({ job }: { job: JobSummary }) {
       <td data-label="Size" className="num">
         {job.release_bytes != null && sizeLabel(job.release_bytes)}
       </td>
-      <td data-label="Tracker">{job.indexer_id}</td>
+      <td data-label="Tracker">{job.indexer_id && <TrackerName id={job.indexer_id} />}</td>
       <td data-label="Replaced">
         <Replaced files={job.replaced} />
       </td>

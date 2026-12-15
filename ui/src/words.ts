@@ -706,10 +706,10 @@ export const configKindMany = (kind: string) => CONFIG_KIND_WORDS[kind]?.many;
 
 export const configKindOne = (kind: string) => CONFIG_KIND_WORDS[kind]?.one;
 
-/** An id equal to its kind (`library`) reads as the kind alone: "Library". */
-export const configItemWords = (kind: string, id: string) => {
+/** An id equal to its kind (`library`) reads as the kind alone: "Library". `name` stands for the id (a Tracker's). */
+export const configItemWords = (kind: string, id: string, name = id) => {
   const one = configKindOne(kind);
-  return id === kind ? one : `${one} ${id}`;
+  return id === kind ? one : `${one} ${name}`;
 };
 
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {

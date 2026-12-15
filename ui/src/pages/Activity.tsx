@@ -4,6 +4,7 @@ import { Ago, DownloadBar, Empty, ErrorBox, Loading, toOperationError, useLoad }
 import { liveDownload, named, onChange, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
 import type {
+  ConfigChange,
   EventListOutput,
   FeedListOutput,
   JobGetOutput,
@@ -18,6 +19,7 @@ import type {
 import { CancelDownload } from "../cancel-download";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
+import { TrackerName, useNames } from "../tracker-names";
 import { Replaced } from "./TitleHistory";
 import { WarningPill, WarningSubject } from "./Warnings";
 import {
@@ -711,22 +713,24 @@ function describe(event: LoggedEvent, who: Who) {
     case "config_applied":
       return (
         <>
-          {who(event.by)}{" "}
-          {event.changes
-            .map((change) => `${CONFIG_ACTION_LABEL[change.action]} ${configItemWords(change.kind, change.id)}`)
-            .join(", ")}
+          {who(event.by)} <ConfigChanges changes={event.changes} />
         </>
       );
     case "feed_gap":
       return (
         <>
-          Feed gap on <b>{event.indexer_id}</b>: catching up
+          Feed gap on <b>
+            <TrackerName id={event.indexer_id} />
+          </b>: catching up
         </>
       );
     case "sign_in_hold_cleared":
       return (
         <>
-          {who(event.by)} cleared the sign-in hold on <b>{event.indexer_id}</b>
+          {who(event.by)} cleared the sign-in hold on{" "}
+          <b>
+            <TrackerName id={event.indexer_id} />
+          </b>
         </>
       );
     case "sink_failing":
@@ -833,6 +837,12 @@ function describe(event: LoggedEvent, who: Who) {
   }
 }
 
+/** "added Tracker Juniper Bay, changed Profile hd". */
+function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
+  const names = useNames();
+  return changes.map((change) => `${CONFIG_ACTION_LABEL[change.action]} ${configItemWords(change.kind, change.id, names.item(change.kind, change.id))}`).join(", ");
+}
+
 /** Each followed Feed: its last poll and a gap being caught up. */
 function Feeds() {
   const loaded = useLoad(
@@ -852,7 +862,9 @@ function Feeds() {
           {feeds.map((feed) => (
             <tr key={feed.indexer_id}>
               <td>
-                <b>{feed.indexer_id}</b>
+                <b>
+                  <TrackerName id={feed.indexer_id} />
+                </b>
               </td>
               <td>
                 {feed.error && <span className="pill pill-trouble">Failing</span>}

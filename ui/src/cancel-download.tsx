@@ -2,6 +2,7 @@
 import { call } from "./api";
 import { ErrorBox, useAction } from "./common";
 import { Confirm, useConfirm } from "./confirm";
+import { TrackerName } from "./tracker-names";
 import type { DownloadCancelOutput, JobListOutput } from "./types";
 import { sizeLabel } from "./words";
 
@@ -12,11 +13,11 @@ function Question({ tracker, download }: { tracker: string; download: Figures })
   const done = download.bytes_done ?? 0;
   const of = download.bytes ? ` of ${sizeLabel(download.bytes)}` : "";
   return done === 0 ? (
-    <>Cancel and delete it? Nothing came from {tracker} yet.</>
+    <>Cancel and delete it? Nothing came from <TrackerName id={tracker} /> yet.</>
   ) : (
     <>
       Cancel and delete it? {sizeLabel(done)}
-      {of} came from {tracker}.
+      {of} came from <TrackerName id={tracker} />.
     </>
   );
 }

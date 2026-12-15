@@ -14,7 +14,7 @@ const ITEM = { script: "lanternhall", url: "https://lanternhall.example/", acces
 const answers = (item: object) => ({
   tracker_list: {
     scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
-    trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, signed_in: false }],
+    trackers: [{ id: "lanternhall", name: "Lantern Hall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, signed_in: false }],
   },
   config_list: (args: Record<string, unknown>) => ({
     kinds: [{ kind: args.kind, folder: "trackers", items: args.kind === "tracker" ? [{ id: "lanternhall", errors: [], item }] : [] }],

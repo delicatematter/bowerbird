@@ -1,6 +1,7 @@
 // Pick release's list: what every Tracker has, best first, one row selected.
 import { call } from "./api";
 import { useLoad, type Loaded } from "./common";
+import { TrackerName } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, ReleaseListOutput, Tag } from "./types";
 import { PART_STATE_LABEL, qualityLead } from "./words";
 import { listedOf, type Listed, type PickAt } from "./release-pick";
@@ -81,7 +82,9 @@ function Row({ release, on, onPick }: { release: ListedRelease; on: boolean; onP
         {release.held && <span className="pill">{PART_STATE_LABEL.available}</span>}
         {release.ruled_out && <span className={release.pickable ? "pill" : "pill pill-trouble"}>{release.ruled_out}</span>}
       </td>
-      <td data-label="Tracker">{release.indexer_id}</td>
+      <td data-label="Tracker">
+        <TrackerName id={release.indexer_id} />
+      </td>
       <td data-label="Quality">{qualityLead(release.quality)}</td>
       <td data-label="Size">{release.size ?? ""}</td>
       <td data-label="Seeds" className="figure">

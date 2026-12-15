@@ -931,6 +931,8 @@ export type ListedScript = {
 
 export type ListedTracker = {
   id: IndexerId;
+  /** What a page calls it: its script's site `name`, else its id. */
+  name: string;
   /** Only with a `quota`. */
   quota?: QuotaToday | null;
   /** Its own, else its script's, else 10 a minute, 5 at once. */

@@ -20,6 +20,7 @@ import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
 import { Link } from "../router";
+import { type Names, TrackerName, useNames } from "../tracker-names";
 import { trackerPage, useConfigList } from "./Trackers";
 import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
 import {
@@ -101,7 +102,11 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   }
   if (warning.indexer_id) {
     const saved = trackers.status === "ready" && !!trackers.value.kinds[0]?.items.some((item) => item.id === warning.indexer_id);
-    return <Link to={saved ? trackerPage(warning.indexer_id) : "/settings/trackers"}>{warning.indexer_id}</Link>;
+    return (
+      <Link to={saved ? trackerPage(warning.indexer_id) : "/settings/trackers"}>
+        <TrackerName id={warning.indexer_id} />
+      </Link>
+    );
   }
   if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT}</Link>;
   if (warning.kind === "no_media_path") return <Link to="/settings/library">{unplacedWords(warning)}</Link>;
@@ -339,6 +344,7 @@ export function WarningLines() {
     () => call<WarningListOutput>("warning_list", { dismissed: false, newest_first: true, limit: LINES }),
     (change, { items }) => shownChanged(change, items),
   );
+  const names = useNames();
   // Hidden at the click; the stream's warning_dismissed then re-reads the list.
   const [gone, setGone] = useState<string[]>([]);
   const [failed, setFailed] = useState<string>();
@@ -363,7 +369,7 @@ export function WarningLines() {
     <ul className="warning-lines" aria-label="Warnings">
       {lines.map((warning) => (
         <li key={warning.id} className="warning-line">
-          <Link to={`/settings/warnings/${warning.id}`}>{aboutWords(warning)}</Link>
+          <Link to={`/settings/warnings/${warning.id}`}>{aboutWords(warning, names)}</Link>
           <WarningPill warning={warning} />
           <span className="muted">
             <Ago at={warning.raised_at} />
@@ -373,7 +379,7 @@ export function WarningLines() {
             type="button"
             className="link dismiss"
             title="Dismiss"
-            aria-label={`Dismiss ${aboutWords(warning)} ${warningWord(warning)}`}
+            aria-label={`Dismiss ${aboutWords(warning, names)} ${warningWord(warning)}`}
             onClick={() => dismiss(warning)}
           >
             ×
@@ -402,10 +408,11 @@ function titleWords(warning: Warning): string {
 }
 
 /** The subject in words: "Severance (2022) S01E02", "TMDB", a Tracker or a Media path. */
-function aboutWords(warning: Warning): string {
+function aboutWords(warning: Warning, names: Names): string {
   if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
   if (warning.kind === "client_unavailable") return DOWNLOAD_CLIENT;
   if (warning.kind === "no_media_path") return unplacedWords(warning);
-  return warning.indexer_id ?? warning.media_path_id ?? "";
+  if (warning.indexer_id) return names.tracker(warning.indexer_id);
+  return warning.media_path_id ?? "";
 }

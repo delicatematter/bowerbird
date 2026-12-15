@@ -6,20 +6,22 @@ import { Confirm, useConfirm } from "../confirm";
 import { useSecretList } from "../fields";
 import { Link } from "../router";
 import type { SecretUse } from "../types";
+import { type Names, useNames } from "../tracker-names";
 import { configItemWords } from "../words";
 import { homeOf, kindHome, type SettingsPage } from "./SettingsBlocks";
 
 /** What a Secret's use reads as, and the page that edits it. */
-function whereUsed(use: SecretUse): { words: string; page?: SettingsPage } {
+function whereUsed(use: SecretUse, names: Names): { words: string; page?: SettingsPage } {
   if (use.by === "session") return { words: "Sessions", page: "account" };
   if (use.by === "settings" && use.field) return { words: use.field, page: homeOf(use.field) };
-  if (use.id) return { words: configItemWords(use.by, use.id), page: kindHome(use.by) };
+  if (use.id) return { words: configItemWords(use.by, use.id, names.item(use.by, use.id)), page: kindHome(use.by) };
   return { words: use.by };
 }
 
 function UsedBy({ uses }: { uses: SecretUse[] }) {
+  const names = useNames();
   return uses.map((use, index) => {
-    const { words, page } = whereUsed(use);
+    const { words, page } = whereUsed(use, names);
     return (
       <Fragment key={index}>
         {index > 0 && ", "}

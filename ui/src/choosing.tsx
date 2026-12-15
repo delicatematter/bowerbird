@@ -1,5 +1,6 @@
 // A choosing Job's Releases, best first: on the Want page and in an open Job's story.
 import { useChoices } from "./common";
+import { TrackerNames } from "./tracker-names";
 import type { Choosing, ProfileSummary } from "./types";
 import { levelWords, perHourWithin, qualityLead, sizeLabel, timeLabel } from "./words";
 
@@ -41,7 +42,9 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
               {seen.on_target && ", on target"}
             </td>
             <td data-label="Published">{timeLabel(seen.published_at)}</td>
-            <td data-label="Tracker">{seen.indexers.join(", ")}</td>
+            <td data-label="Tracker">
+              <TrackerNames ids={seen.indexers} />
+            </td>
           </tr>
         ))}
       </tbody>

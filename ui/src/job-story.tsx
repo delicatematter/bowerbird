@@ -1,6 +1,7 @@
 // A Job's step results as tables: what was seen, ruled out and picked, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
 import { ChoosingTable } from "./choosing";
+import { TrackerNames, useNames } from "./tracker-names";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
   DECIDED_BY_WORDS,
@@ -199,6 +200,7 @@ const perHourWords = (judged: Judged) =>
 
 function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered; distinct: number }) {
   const { steps, offered, picked, distinct } = props;
+  const names = useNames();
   const searched = steps.flatMap((step) => (step.detail?.name === "searched" ? [{ step, detail: step.detail }] : []));
   if (searched.length === 0 && offered.length === 0) return null;
   const ok = searched.filter(({ step }) => step.outcome === "ok");
@@ -232,7 +234,9 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
                 {o.judged.on_target && ", on target"}
               </td>
               <td data-label="Seeders" className="num">{o.judged.seeders ?? "–"}</td>
-              <td data-label="Tracker">{o.trackers.join(", ")}</td>
+              <td data-label="Tracker">
+                <TrackerNames ids={o.trackers} />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -246,7 +250,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
       </h4>
       {failed.map(({ step, detail }) => (
         <p key={detail.indexer_ids.join()} className="trouble">
-          Search failed on {listWords(detail.indexer_ids)}: {step.reason}
+          Search failed on {listWords(detail.indexer_ids.map(names.tracker))}: {step.reason}
         </p>
       ))}
       {offered.length > SEEN_OPEN ? (

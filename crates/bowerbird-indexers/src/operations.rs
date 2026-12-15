@@ -81,6 +81,8 @@ pub struct ListedScript {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedTracker {
     pub id: IndexerId,
+    /// What a page calls it: its script's site `name`, else its id.
+    pub name: String,
     /// Its own, else its script's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
     /// Only with a `quota`.
@@ -120,7 +122,7 @@ pub struct TrackerList {
 
 impl Operation for TrackerList {
     const NAME: &'static str = "tracker_list";
-    const DESCRIPTION: &'static str = "Every Tracker in Config with its Rate limit and, with a `quota`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, its `standing` (`none`, no Site session, hold or key answer held; `signed_in`, a form sign-in's session held; `working` or `refused`, the site's last answer to a Tracker with no form sign-in; `sign_in_held`, with `sign_in_hold` beside it), its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Tracker script with its site's name and address, its Sign-ins, its Rate limit, the Access names a new Tracker gives, and its `origin`: `builtin` (shipped in Bowerbird), `added` (a Config item, `config_list` kind `tracker_script`, with an id no built-in has) or `replaces_builtin` (a Config item run in place of the built-in of its id; deleting the item brings the built-in back); for the last two, who saved it (`by`, a name) and when (`saved_at`).";
+    const DESCRIPTION: &'static str = "Every Tracker in Config with its `name` (its script's site name, else its id), its Rate limit and, with a `quota`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, its `standing` (`none`, no Site session, hold or key answer held; `signed_in`, a form sign-in's session held; `working` or `refused`, the site's last answer to a Tracker with no form sign-in; `sign_in_held`, with `sign_in_hold` beside it), its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Tracker script with its site's name and address, its Sign-ins, its Rate limit, the Access names a new Tracker gives, and its `origin`: `builtin` (shipped in Bowerbird), `added` (a Config item, `config_list` kind `tracker_script`, with an id no built-in has) or `replaces_builtin` (a Config item run in place of the built-in of its id; deleting the item brings the built-in back); for the last two, who saved it (`by`, a name) and when (`saved_at`).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TrackerListOutput;
@@ -141,8 +143,12 @@ impl Operation for TrackerList {
                 StandingDetail::Held(hold) => Some(hold.served()),
                 _ => None,
             };
+            let name = (self.indexers.scripts().get(&item.script))
+                .and_then(|script| script.name)
+                .unwrap_or_else(|| id.to_string());
             trackers.push(ListedTracker {
                 id: id.clone(),
+                name,
                 rate_limit: http.rate_limit(&key),
                 refused_until: http.refused_until(&key).await.map(date::timestamp),
                 quota,

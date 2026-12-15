@@ -41,7 +41,7 @@ const script = (id: string, origin: ListedScript["origin"], by?: string): Listed
 const SCRIPTS = [script("lanternhall", "builtin"), script("quietarchive", "added", "agent-one"), script("paperdocks", "replaces_builtin", "Ada")];
 const trackerList: TrackerListOutput = {
   scripts: SCRIPTS,
-  trackers: SCRIPTS.map((s) => ({ id: s.id, rate_limit: s.rate_limit, seeding: { managed: false }, standing: "none" })),
+  trackers: SCRIPTS.map((s) => ({ id: s.id, name: s.name ?? s.id, rate_limit: s.rate_limit, seeding: { managed: false }, standing: "none" })),
 };
 const configList = (kind: string, ids: string[]): ConfigListOutput => ({
   kinds: [{ kind, folder: `${kind}s`, items: ids.map((id) => ({ id, errors: [], item: kind === "tracker" ? { script: id } : { source: "" } })) }],
@@ -77,9 +77,9 @@ test("the Tracker list marks an added script and a replacing one, and a built-in
 test("the list's Scripts say each Config script's word, who saved it and when", () => {
   const html = renderToStaticMarkup(createElement(Trackers));
   const added = itemText(html, "tracker_script/quietarchive");
-  assert.equal(added, `quietarchive Added ${saver("agent-one")} Remove…`);
+  assert.equal(added, `Site quietarchive Added ${saver("agent-one")} Remove…`);
   const replacing = itemText(html, "tracker_script/paperdocks");
-  assert.equal(replacing, `paperdocks Replaces built-in ${saver("Ada")} Remove…`);
+  assert.equal(replacing, `Site paperdocks Replaces built-in ${saver("Ada")} Remove…`);
   assert.equal(html.includes('data-item="tracker_script/lanternhall"'), false, "a built-in script is no Config item");
 });
 

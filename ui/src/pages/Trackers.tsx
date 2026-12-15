@@ -9,7 +9,8 @@ import { Help } from "../help";
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
 import { at } from "../tree";
-import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedScript, ListedTracker, TrackerListOutput } from "../types";
+import { Named, namesOf, useTrackerList, type Names } from "../tracker-names";
+import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedScript, ListedTracker } from "../types";
 import {
   SCRIPT_ORIGIN_WORDS,
   TRACKER_STATE_WORDS,
@@ -34,10 +35,7 @@ export const trackerPage = (id?: string) => `${TRACKERS}/${encodeURIComponent(id
 export const switchedOn = (item: unknown) => at(item, "on") !== false;
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
-const trackerChanged = (change: LiveMessage) =>
-  change.kind === "event" && ["config_applied", "sign_in_hold_cleared"].includes(change.event.name);
 
-export const useTrackerList = () => useLoad("tracker_list", () => call<TrackerListOutput>("tracker_list"), trackerChanged);
 export const useConfigList = (kind: "tracker" | "tracker_script") =>
   useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
 export const useFeeds = () =>
@@ -46,11 +44,6 @@ export const useFeeds = () =>
     () => call<FeedListOutput>("feed_list"),
     (change) => (change.kind === "nudge" && change.nudge.name === "feed") || configApplied(change),
   );
-
-/** A Tracker's name: its script's site `name`, else its id. */
-export function trackerName(id: string, item: unknown, scripts: ListedScript[]): string {
-  return scripts.find((script) => script.id === at(item, "script"))?.name ?? id;
-}
 
 /** Each Tracker in Config as a row, then the scripts saved in Config. */
 export function Trackers() {
@@ -75,6 +68,7 @@ export function Trackers() {
     );
   }
   const { trackers, scripts } = listed.value;
+  const names = namesOf(listed.value);
   const saved = configured.value.kinds[0]?.items ?? [];
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
   const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
@@ -102,17 +96,18 @@ export function Trackers() {
           </thead>
           <tbody>
             {saved.map((file) => (
-              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} scripts={scripts} />
+              <TrackerRow key={file.id} file={file} listed={listedOf(file.id)} feed={feedOf(file.id)} scripts={scripts} names={names} />
             ))}
           </tbody>
         </table>
       )}
-      <Scripts scripts={scripts} />
+      <Scripts scripts={scripts} names={names} />
     </section>
   );
 }
 
-function TrackerRow({ file, listed, feed, scripts }: { file: Item; listed?: ListedTracker; feed?: Feed; scripts: ListedScript[] }) {
+function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; scripts: ListedScript[]; names: Names }) {
+  const { file, listed, feed, scripts, names } = props;
   const to = trackerPage(file.id);
   const scriptId = at(file.item, "script");
   const script = scripts.find((s) => s.id === scriptId);
@@ -126,20 +121,22 @@ function TrackerRow({ file, listed, feed, scripts }: { file: Item; listed?: List
       }}
     >
       <td className="row-name">
-        <Link to={to}>{trackerName(file.id, file.item, scripts)}</Link>
+        <Link to={to}>
+          <Named id={file.id} name={names.tracker(file.id)} />
+        </Link>
       </td>
       <td data-label="State">
         <StateWord listed={listed} feed={feed} on={switchedOn(file.item)} />
         {file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
       </td>
       <td data-label="Script">
-        {typeof scriptId === "string" && <code>{scriptId}</code>}{" "}
+        {typeof scriptId === "string" && <Named id={scriptId} name={names.script(scriptId)} />}{" "}
         {script && script.origin !== "builtin" && <span className="pill">{SCRIPT_ORIGIN_WORDS[script.origin]}</span>}
       </td>
       <td data-label="Seeding">{listed && seedingWords(listed.seeding)}</td>
       <td data-label="Feed">{feedOn ? "on" : "off"}</td>
       <td data-label="On">
-        <OnSwitch file={file} name={trackerName(file.id, file.item, scripts)} />
+        <OnSwitch file={file} name={names.tracker(file.id)} />
       </td>
     </tr>
   );
@@ -178,7 +175,7 @@ export function StateWord({ listed, feed, on }: { listed: ListedTracker | undefi
 }
 
 /** Each `tracker_script` item, added or replacing a built-in one. No editor: agents write them (#917). */
-function Scripts({ scripts }: { scripts: ListedScript[] }) {
+function Scripts({ scripts, names }: { scripts: ListedScript[]; names: Names }) {
   const configured = useConfigList("tracker_script");
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
   if (configured.status !== "ready") return null;
@@ -190,7 +187,7 @@ function Scripts({ scripts }: { scripts: ListedScript[] }) {
       <table className="list stack config-rows">
         <tbody>
           {items.map((file) => (
-            <ScriptRow key={file.id} file={file} script={scripts.find((s) => s.id === file.id && s.origin !== "builtin")} />
+            <ScriptRow key={file.id} file={file} name={names.script(file.id)} script={scripts.find((s) => s.id === file.id && s.origin !== "builtin")} />
           ))}
         </tbody>
       </table>
@@ -198,14 +195,14 @@ function Scripts({ scripts }: { scripts: ListedScript[] }) {
   );
 }
 
-function ScriptRow({ file, script }: { file: Item; script?: ListedScript }) {
+function ScriptRow({ file, name, script }: { file: Item; name: string; script?: ListedScript }) {
   const confirm = useConfirm();
   const action = useAction();
   const saved = script && scriptSavedWords(script, Date.now());
   return (
     <tr data-item={`tracker_script/${file.id}`}>
       <td className="row-name">
-        <code>{file.id}</code>
+        <Named id={file.id} name={name} />
       </td>
       <td data-label="Origin">
         {/* Undefined for a file Config refused. */}
@@ -221,7 +218,7 @@ function ScriptRow({ file, script }: { file: Item; script?: ListedScript }) {
       <td className="row-actions">
         {confirm.asking ? (
           <Confirm as="span" back="Keep" busy={action.pending} onBack={confirm.back}>
-            Remove {file.id}?{" "}
+            Remove {name}?{" "}
             <button
               type="button"
               className="danger"
@@ -232,7 +229,7 @@ function ScriptRow({ file, script }: { file: Item; script?: ListedScript }) {
             </button>
           </Confirm>
         ) : (
-          <button ref={confirm.opener} type="button" aria-label={`Remove ${file.id}`} onClick={() => confirm.ask(true)}>
+          <button ref={confirm.opener} type="button" aria-label={`Remove ${name}`} onClick={() => confirm.ask(true)}>
             Remove…
           </button>
         )}

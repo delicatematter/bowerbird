@@ -172,6 +172,8 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     assert!(asked.lock().expect("not poisoned").is_empty());
     let listed = call(&app, "tracker_list", json!({})).await;
     assert_eq!(listed["trackers"][0]["id"], "example", "{listed}");
+    // Pages name a Tracker by its script's site name.
+    assert_eq!(listed["trackers"][0]["name"], "Example Tracker", "{listed}");
     let feeds = call(&app, "feed_list", json!({})).await;
     assert_eq!(feeds["feeds"], json!([]), "{feeds}");
 

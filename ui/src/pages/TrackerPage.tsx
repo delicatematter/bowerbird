@@ -14,7 +14,8 @@ import { at } from "../tree";
 import type { ConfigSchemaOutput, Field, ListedScript, PlacementRule, RateLimit, SignInHold } from "../types";
 import { HOLD_WHY_WORDS, SCRIPT_ORIGIN_WORDS, scriptSavedWords, shortTimeLabel } from "../words";
 import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
-import { NEW_TRACKER, StateWord, switchedOn, trackerName, trackerPage, useConfigList, useFeeds, useTrackerList } from "./Trackers";
+import { useTrackerList } from "../tracker-names";
+import { NEW_TRACKER, StateWord, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
 type Section = keyof typeof SECTIONS;
 
@@ -95,6 +96,8 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     ),
   };
   const ready = id !== "" && draft.changes > 0;
+  // An unsaved Tracker is not listed yet: its picked script names it.
+  const title = adding ? (script?.name ?? (id || "Add Tracker")) : (tracker?.name ?? id);
   const side = (
     <span className="tracker-state">
       {!adding && <StateWord listed={tracker} feed={feed} on={switchedOn(file?.item)} />}
@@ -105,7 +108,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     </span>
   );
   return (
-    <DraftPage title={id ? trackerName(id, item, scripts) : "Add Tracker"} side={side} back={{ to: "/settings/trackers", label: "Trackers" }} submit="Save" ready={ready}>
+    <DraftPage title={title} side={side} back={{ to: "/settings/trackers", label: "Trackers" }} submit="Save" ready={ready}>
       <ItemErrors file={file} errors={errors} fields={fields} />
       <SecretNamesUnder value={`tracker.${id}.`}>
         <div className="tracker-sections">
