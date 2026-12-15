@@ -336,7 +336,11 @@ pub fn import_item(
     let title = want::title(connection, &title_id)?;
     let held = want::of_title(connection, &title_id)?;
     let Some(scope) = scope else {
-        if held.is_none() && untouched(&title) && holds_any(connection, &title_id)? {
+        // Never-upgrade stands for good, so only what the source wants decides it. A Scope
+        // left empty by files this run cannot see stays undecided until a run that can.
+        let wants_nothing = want_scope(item, &[], true).is_none();
+        if wants_nothing && held.is_none() && untouched(&title) && holds_any(connection, &title_id)?
+        {
             let change = want::TitleChange {
                 never_upgrade: Some(true),
                 ..want::TitleChange::default()
@@ -1625,6 +1629,113 @@ mod tests {
                 "{again:?}"
             );
             assert!(want::of_title(connection, &title.id)?.is_none());
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A scan adopted a show Sonarr monitors and holds whole. An Import runs while its
+    /// Media path is not mounted, so nothing is asked for. It must not set the show never to
+    /// upgrade: once the Media path is back, the next Import gives it its Want (8.16).
+    #[tokio::test]
+    async fn an_import_while_unmounted_does_not_set_a_monitored_show_never_to_upgrade() {
+        with_store(|connection| {
+            scan(
+                connection,
+                "Copper Street",
+                &[(EPISODES[0], 1), (EPISODES[1], 2)],
+            );
+            let mut item = copper_street();
+            item.files = EPISODES
+                .iter()
+                .zip(1..)
+                .map(|(path, number)| SourceFile {
+                    path: PathBuf::from("/media").join(path),
+                    episodes: vec![PartNumber { season: 1, number }],
+                })
+                .collect();
+            let profile_id = ProfileId::new("1080p");
+            let transaction = connection.transaction()?;
+            let absent = import_item(&transaction, &item, &[], &item.files, &profile_id, None)?;
+            transaction.commit()?;
+            let title = want::find(
+                connection,
+                Kind::Show,
+                "Copper Street",
+                Some(2009),
+                &item.ids,
+            )?
+            .expect("the scan's Title");
+            assert!(!title.never_upgrade, "unmounted: {:?}", absent.counts);
+
+            let back = run(connection, &[(item, copper_street_files())]);
+            assert!(
+                want::of_title(connection, &title.id)?.is_some(),
+                "back: {back:?}"
+            );
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A scan adopted a film Radarr monitors, and its file was deleted before a scan noticed.
+    /// The Import finds nothing, but Radarr still wants the film: no never-upgrade.
+    #[tokio::test]
+    async fn an_import_that_finds_no_file_does_not_set_a_monitored_film_never_to_upgrade() {
+        with_store(|connection| {
+            let path = "Gull Harbour (1999)/Gull Harbour (1999).mkv";
+            let film_found = media_file::FoundFilm {
+                path: LibraryPath::new(path),
+                bytes: 1000,
+                pieces: None,
+                film: bowerbird_library::Identified {
+                    name: "Gull Harbour".into(),
+                    year: 1999,
+                    parsed: Default::default(),
+                },
+                ids: ExternalIds::default(),
+                folder_ids: None,
+            };
+            let media_path_id = MediaPathId::new("media");
+            media_file::adopt(
+                connection,
+                &media_path_id,
+                vec![film_found],
+                Vec::new(),
+                true,
+                &[],
+            )?;
+            let mut item = film("Gull Harbour", 41, true);
+            item.files = vec![SourceFile {
+                path: PathBuf::from("/media").join(path),
+                episodes: Vec::new(),
+            }];
+            let counts = run(connection, &[(item.clone(), Vec::new())]);
+            let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?
+                .expect("the scan's Title");
+            assert!(!title.never_upgrade, "{counts:?}");
+            Ok(())
+        })
+        .await;
+    }
+
+    /// The source names a show but monitors none of it: never-upgrade, as for an unmonitored
+    /// one.
+    #[tokio::test]
+    async fn a_held_show_the_source_monitors_no_episode_of_is_set_never_to_upgrade() {
+        with_store(|connection| {
+            let mut item = copper_street();
+            let season = &mut item.show.as_mut().expect("a show").seasons[0];
+            season.monitored = false;
+            for episode in &mut season.episodes {
+                episode.monitored = false;
+            }
+            let counts = run(connection, &[(item, copper_street_files())]);
+            assert_eq!(
+                (counts.never_upgrade, counts.wants_added),
+                (1, 0),
+                "{counts:?}"
+            );
             Ok(())
         })
         .await;

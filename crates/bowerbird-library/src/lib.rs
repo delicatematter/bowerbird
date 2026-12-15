@@ -27,7 +27,7 @@ mod unmatched;
 pub use absent::{Absent, absent};
 pub use bowerbird_wants::want::TitleSummary;
 pub use files_name::{FilesName, files_name};
-pub use film_matcher::{Unmatchable, is_main_video, is_sample};
+pub use film_matcher::{Identified, Unmatchable, is_main_video, is_sample};
 pub use library_config::LibraryConfig;
 pub use library_scan::{
     CHECK_MOUNTED, FEATURE_LENGTH, Joined, LibraryScan, LibraryScanInput, LibraryScanOutput,
