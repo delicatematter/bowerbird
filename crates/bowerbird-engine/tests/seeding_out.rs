@@ -512,10 +512,15 @@ fn twin(indexer: &str, name: &str, bytes: u64) -> Release {
 }
 
 /// A Job's first Release, from `fake` (72 hours of seed time), completes far smaller than
-/// promised and is refused. The Job at once takes its twin from `other` (Unmanaged), which
-/// the client answers with the same Download once it takes adds again. `rechecking`: the
-/// client checks the files meanwhile, so the twin's Job fetches.
-async fn refused_then_twin(world: &World, twin_bytes: u64, rechecking: bool) -> (Engine, i64) {
+/// promised and is refused. The Job at once takes its twin from `other` (under `other`'s
+/// rule), which the client answers with the same Download once it takes adds again.
+/// `rechecking`: the client checks the files meanwhile, so the twin's Job fetches.
+async fn refused_then_twin(
+    world: &World,
+    twin_bytes: u64,
+    rechecking: bool,
+    other: SeedingRule,
+) -> (Engine, WantId, i64) {
     let start = common::now();
     let first = Release {
         published_at: Some(date::timestamp(start - 1000 * HOUR)),
@@ -533,9 +538,9 @@ async fn refused_then_twin(world: &World, twin_bytes: u64, rechecking: bool) -> 
         profiles: common::profiles(json!({"up": {
             "levels": [{ "resolution": "1080p" }],
         }})),
-        seeding_rules: Arc::new(|indexer: &IndexerId| match indexer.as_str() {
+        seeding_rules: Arc::new(move |indexer: &IndexerId| match indexer.as_str() {
             "fake" => hours(72),
-            _ => SeedingRule::UNMANAGED,
+            _ => other.clone(),
         }),
         ..world.plugins()
     };
@@ -576,7 +581,7 @@ async fn refused_then_twin(world: &World, twin_bytes: u64, rechecking: bool) -> 
     let added = world.client.added();
     assert_eq!(added.len(), 3, "the twin, refused while down, then added");
     assert_eq!(added[2].indexer_id, IndexerId::new("other"), "{added:?}");
-    (engine, start)
+    (engine, want.id, start)
 }
 
 async fn job(world: &World) -> Value {
@@ -593,7 +598,7 @@ async fn job(world: &World) -> Value {
 #[tokio::test]
 async fn a_seeding_out_download_its_running_job_fetches_again_is_not_removed() {
     let world = World::new();
-    let (engine, start) = refused_then_twin(&world, 8 * GB, true).await;
+    let (engine, _, start) = refused_then_twin(&world, 8 * GB, true, SeedingRule::UNMANAGED).await;
     engine.tick_at(start + 72 * HOUR).await.unwrap();
     let job = job(&world).await;
     assert_eq!(job["state"], "running", "{job}");
@@ -605,7 +610,7 @@ async fn a_seeding_out_download_its_running_job_fetches_again_is_not_removed() {
 #[tokio::test]
 async fn a_seeding_out_download_its_job_placed_from_again_is_not_removed() {
     let world = World::new();
-    let (engine, start) = refused_then_twin(&world, 1, false).await;
+    let (engine, _, start) = refused_then_twin(&world, 1, false, SeedingRule::UNMANAGED).await;
     let job = job(&world).await;
     assert_eq!(job["state"], "succeeded", "{job}");
     assert!(job["seeding_since"].is_string(), "{job}");
@@ -615,6 +620,33 @@ async fn a_seeding_out_download_its_job_placed_from_again_is_not_removed() {
         [],
         "kept under the placed Release's Tracker"
     );
+}
+
+/// #1541: the Job places from the twin, whose Tracker's rule (1 hour) is met long before
+/// the refused Release's (72 hours). Removing it then would be a hit-and-run on `fake`.
+#[tokio::test]
+async fn a_download_placed_under_a_shorter_rule_waits_for_the_rule_it_seeds_out() {
+    let world = World::new();
+    let (engine, _, start) = refused_then_twin(&world, 1, false, hours(1)).await;
+    engine.tick_at(start + 2 * HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [], "70 hours short of fake's rule");
+    engine.tick_at(start + 71 * HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [], "71 of 72 hours");
+    engine.tick_at(start + 72 * HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [id()], "both rules met");
+}
+
+/// #1541: the twin's Download is canceled part way, which removes an incomplete one at once.
+/// But it is the one the Job seeds out for `fake`, so it stays for `fake`'s rule.
+#[tokio::test]
+async fn a_twin_canceled_part_way_waits_for_the_rule_it_seeds_out() {
+    let world = World::new();
+    let (engine, want_id, start) = refused_then_twin(&world, 8 * GB, true, hours(0)).await;
+    cancel(&world, &want_id).await;
+    engine.tick_at(start).await.unwrap();
+    assert_eq!(world.client.removed(), [], "fake's rule is not met");
+    engine.tick_at(start + 72 * HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [id()]);
 }
 
 async fn part(world: &World, want_id: &WantId) -> Part {

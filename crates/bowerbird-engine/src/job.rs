@@ -1330,10 +1330,20 @@ pub(crate) struct Seeding {
     pub seeded: Duration,
     /// Its Release's: whose Tracker's rule it follows.
     pub indexer_id: Option<IndexerId>,
-    /// Whether files were placed from it.
-    pub placed: bool,
+    pub hold: Hold,
     /// Kept while its Job's question is open.
     pub needs_help: bool,
+}
+
+/// One of a Job's holds on a Download. A Job may hold the same Download both ways.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hold {
+    /// Running with it, or placed from it and seeding.
+    Own,
+    /// Seeding it out since this time, Unix seconds: one entry of `seeding_out`, keyed by
+    /// Download and `since`. Two entries of one Job for one Download in the same second
+    /// would let go together.
+    SeedingOut(i64),
 }
 
 /// Oldest Job first, each one's placed Download before those it seeds out; `seeded` runs to
@@ -1362,7 +1372,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 since,
                 seeded: seeded(since),
                 indexer_id: job.release.as_ref().map(|r| r.indexer_id.clone()),
-                placed: true,
+                hold: Hold::Own,
                 needs_help: false,
             });
         }
@@ -1376,7 +1386,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 since: out.since,
                 seeded: seeded(out.since),
                 indexer_id: Some(out.indexer_id),
-                placed: false,
+                hold: Hold::SeedingOut(out.since),
                 needs_help,
             });
         }
@@ -1450,26 +1460,27 @@ pub(crate) fn held_download_indexers(
     Ok(held)
 }
 
-/// The Download `id` is no longer the Job's to remove, as `placed` or as seeding out;
-/// `step` says why. A Job may hold the same Download both ways.
+/// The Job's `hold` on the Download `id` is no longer its to remove; `step` says why.
 pub(crate) fn stop_seeding(
     connection: &mut Connection,
     job_id: &JobId,
     id: &ClientDownloadId,
-    placed: bool,
+    hold: Hold,
     step: Option<&NewStepResult>,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let mut record = read(&transaction, job_id)?;
-    if !placed {
-        record
+    match hold {
+        Hold::SeedingOut(since) => record
             .seeding_out
-            .retain(|out| out.client_download_id != *id);
-    } else if record.client_download_id.as_ref() == Some(id) {
-        record.seeding_since = None;
-        // A record from before `placed` was stored keeps guarding once `seeding_since` is
-        // cleared. Only records still seeding at upgrade are covered.
-        record.placed = true;
+            .retain(|out| out.client_download_id != *id || out.since != since),
+        Hold::Own if record.client_download_id.as_ref() == Some(id) => {
+            record.seeding_since = None;
+            // A record from before `placed` was stored keeps guarding once `seeding_since` is
+            // cleared. Only records still seeding at upgrade are covered.
+            record.placed = true;
+        }
+        Hold::Own => {}
     }
     write(&transaction, &record)?;
     if let Some(step) = step {
@@ -1508,26 +1519,40 @@ pub(crate) fn settle(
     want::set_part_state(connection, part_id, state)
 }
 
-/// The Title of each Job other than `except` that holds the Download: running with it, or
-/// placed from it and seeding. A torrent client keeps one Download per info hash, so a Job
-/// that let go of it may share it with one that took the same torrent from another Indexer
-/// (#1044).
+/// The Title of each Job's hold on the Download but `letting_go`: running with it, placed
+/// from it and seeding, or seeding it out under its Tracker's rule. A torrent client keeps
+/// one Download per info hash, so Jobs that took the same torrent from different Indexers
+/// share it (#1044), each under its own Tracker's rule (#1541). Seeding out does not
+/// count in `other_title_holder` (#1528).
 pub(crate) fn download_holders(
     connection: &Connection,
     client_download_id: &ClientDownloadId,
-    except: Option<&JobId>,
+    letting_go: (&JobId, Hold),
 ) -> Result<Vec<TitleId>, StoreError> {
+    let (job_id, hold) = letting_go;
+    let (own, (out, since)) = match hold {
+        Hold::Own => (Some(job_id), (None, None)),
+        Hold::SeedingOut(since) => (None, (Some(job_id), Some(date::timestamp(since)))),
+    };
+    // `since` is compared as the stored string: `date::timestamp` must match how
+    // `seeding_out` serializes it.
     let mut statement = connection.prepare(
         "SELECT title_id FROM job WHERE id IS NOT ?1
              AND json_extract(body, '$.client_download_id') = ?3
              AND (json_extract(body, '$.state') = ?2
-                 OR json_extract(body, '$.seeding_since') IS NOT NULL)",
+                 OR json_extract(body, '$.seeding_since') IS NOT NULL)
+         UNION ALL
+         SELECT job.title_id FROM job, json_each(job.body, '$.seeding_out') AS out
+         WHERE json_extract(out.value, '$.client_download_id') = ?3
+             AND NOT (job.id IS ?4 AND json_extract(out.value, '$.since') IS ?5)",
     )?;
     let holders = statement.query_map(
         (
-            except,
+            own,
             JobState::Running.as_str(),
             client_download_id.as_str(),
+            out,
+            since,
         ),
         |row| row.get(0),
     )?;
@@ -2378,7 +2403,7 @@ mod tests {
                 )?;
                 let older = read(c, &id)?;
                 let download = ClientDownloadId::new("abc");
-                stop_seeding(c, &id, &download, true, None)?;
+                stop_seeding(c, &id, &download, Hold::Own, None)?;
                 let other = TitleId::generate();
                 Ok((older, other_title_holder(c, &download, &other)?))
             })
@@ -2470,6 +2495,41 @@ mod tests {
             }]
         );
         assert!(!left);
+    }
+
+    /// #1541: a Job seeds out one Download twice, refused under two Trackers' rules. Each
+    /// entry holds it while the other lets go.
+    #[tokio::test]
+    async fn each_entry_a_job_seeds_out_holds_the_download_on_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let (holders, left, last) = store
+            .call(|c| {
+                let (id, _) = started(c)?;
+                c.execute(
+                    r#"UPDATE job SET body = json_set(body, '$.state', 'failed',
+                         '$.seeding_out', json('[
+                         {"client_download_id": "abc", "indexer_id": "one",
+                          "since": "2026-01-01T00:00:00Z"},
+                         {"client_download_id": "abc", "indexer_id": "two",
+                          "since": "2026-01-02T00:00:00Z"}]')) WHERE id = ?1"#,
+                    [&id],
+                )?;
+                let first = date::seconds("2026-01-01T00:00:00Z").unwrap();
+                let second = date::seconds("2026-01-02T00:00:00Z").unwrap();
+                let abc = ClientDownloadId::new("abc");
+                let holders = download_holders(c, &abc, (&id, Hold::SeedingOut(first)))?.len();
+                stop_seeding(c, &id, &abc, Hold::SeedingOut(first), None)?;
+                let left = read(c, &id)?.seeding_out;
+                let last = download_holders(c, &abc, (&id, Hold::SeedingOut(second)))?.len();
+                Ok((holders, left, last))
+            })
+            .await
+            .unwrap();
+        assert_eq!(holders, 1, "the second entry holds it");
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert_eq!(left[0].indexer_id, IndexerId::new("two"));
+        assert_eq!(last, 0, "the last entry lets go");
     }
 
     #[tokio::test]

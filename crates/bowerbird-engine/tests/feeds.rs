@@ -915,6 +915,62 @@ fn episode(pack: &str, number: u32) -> bowerbird_core::plugin::DownloadFile {
     }
 }
 
+/// #1541: the 1984 Job refuses the Download and seeds it out under its Tracker's 72 hours.
+/// The 2021 Job takes the same torrent from a Tracker whose rule removes it once placed.
+/// The Download stays until the first Tracker's rule is met too.
+#[tokio::test]
+async fn a_download_another_job_seeds_out_stays_for_its_trackers_rule() {
+    let world = World::new();
+    let (indexer, quick) = (FakeFeed::new(true), FakeFeed::new(true));
+    let plugins = Plugins {
+        seeding_rules: Arc::new(|indexer: &IndexerId| match indexer.as_str() {
+            "quick" => common::managed(None, Some(0), SeedingWhen::Any),
+            _ => common::managed(None, Some(3), SeedingWhen::Any),
+        }),
+        ..plugins(
+            &world,
+            common::indexers(vec![("tracker", indexer.clone()), ("quick", quick.clone())]),
+        )
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let h = Harness {
+        world,
+        indexer,
+        engine,
+    };
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Glass Harbor", 1984).await;
+    h.wanted("Glass Harbor", 2021).await;
+    h.run(start).await;
+    let (old, new) = (
+        "Glass.Harbor.1984.1080p.BluRay.x264-OLD",
+        "Glass.Harbor.2021.1080p.BluRay.x264-NEW",
+    );
+    // Far larger than the file it holds: Process refuses it as short.
+    h.indexer.publish([carrying(old, 8000)]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick_at(start).await.unwrap();
+    h.engine.tick_at(start).await.unwrap();
+    quick.publish([Release {
+        indexer_id: IndexerId::new("quick"),
+        ..carrying(new, 1)
+    }]);
+    h.engine.follow(start + 30 * MINUTE).await;
+    h.client.complete(&fake_1(), vec![video(new)]);
+    for _ in 0..6 {
+        h.engine.tick_at(start).await.unwrap();
+    }
+    let live = h.live().await;
+    assert_eq!(live.len(), 1, "{live:#?}");
+    assert!(live[0].contains("(2021)"), "{live:#?}");
+    assert!(h.client.removed().is_empty(), "the 1984 Job seeds it out");
+    h.engine.tick_at(start + 71 * HOUR).await.unwrap();
+    assert!(h.client.removed().is_empty(), "71 of 72 hours");
+    h.engine.tick_at(start + 3 * DAY).await.unwrap();
+    assert_eq!(h.client.removed(), [fake_1()], "both rules met");
+}
+
 /// A Release carrying the one torrent the tests share, `bytes` large.
 fn carrying(name: &str, bytes: u64) -> Release {
     let hash: bowerbird_core::InfoHash = format!("{:040x}", 7).parse().unwrap();
