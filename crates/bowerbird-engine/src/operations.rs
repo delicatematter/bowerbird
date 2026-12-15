@@ -1931,4 +1931,35 @@ mod tests {
             "out the day after it airs"
         );
     }
+
+    /// A show no metadata source knows: two held episodes, no dates (#1471).
+    #[test]
+    fn a_season_of_held_episodes_with_no_dates_counts_them_out() {
+        let title_id = TitleId::generate();
+        let episode = |number, state| Part {
+            id: PartId::generate(),
+            title_id: title_id.clone(),
+            state,
+            season: Some(1),
+            number: Some(number),
+            name: None,
+            release_dates: ReleaseDates::default(),
+            absolute: None,
+        };
+        let parts = vec![
+            episode(1, PartState::Available),
+            episode(2, PartState::Available),
+            episode(3, PartState::Unreleased),
+        ];
+        let groups = by_season(parts, &HashMap::new(), &HashMap::new(), &date::today());
+        let season = TitleSeason::of(groups.into_iter().next().unwrap(), &[], false);
+        assert_eq!(
+            (
+                season.counts.parts_available,
+                season.parts_total_out,
+                season.parts_total
+            ),
+            (2, 2, 3)
+        );
+    }
 }
