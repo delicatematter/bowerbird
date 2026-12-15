@@ -363,3 +363,21 @@ async fn a_pick_on_a_title_with_no_want_makes_one_and_it_stays_never_upgrade() {
     assert_eq!(got["title"]["profile_id"], Value::Null);
     assert!(got["want"].is_object(), "a pick is an ask: {got:#}");
 }
+
+#[tokio::test]
+async fn an_agent_picks_again_on_a_never_upgrade_title_a_pick_gave_a_want() {
+    let lib = lib(false).await;
+    lib.pick(LOW).await;
+    lib.engine.tick().await.unwrap();
+    lib.finish(&format!("{LOW}.avi"), FILM).await;
+    let add = json!({
+        "kind": "film",
+        "name": "Larkspur",
+        "year": 2020,
+        "ids": { "tmdb_id": TMDB },
+        "release_name": HELD,
+    });
+    let added = lib.call("want_add", add).await.unwrap();
+    assert_eq!(added["existed"], true, "{added:#}");
+    assert_eq!(added["picked"], true, "{added:#}");
+}

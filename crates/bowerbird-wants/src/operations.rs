@@ -233,16 +233,23 @@ impl Operation for WantAdd {
         let asked_pick = pick.is_some();
         let pick = match pick {
             Some(name) => {
-                let profile_id = match (&input.profile_id, &named) {
-                    (Some(profile_id), _) => profile_id.clone(),
+                // A Title with no Profile, as one set never to upgrade, takes the caller's New
+                // Want Profile in `again`: check the pick under it.
+                let held = match (&input.profile_id, &named) {
+                    (Some(profile_id), _) => Some(profile_id.clone()),
                     (None, Some(want_id)) => {
                         let id = want_id.clone();
-                        let title = self.store.call(move |c| want::get(c, &id)).await?.title;
-                        title.profile_id.ok_or_else(|| {
-                            OperationError::new(ErrorKind::Conflict, "the Title has no Profile")
-                        })?
+                        self.store
+                            .call(move |c| want::get(c, &id))
+                            .await?
+                            .title
+                            .profile_id
                     }
-                    (None, None) => self.new_want_profile(&context).await?,
+                    (None, None) => None,
+                };
+                let profile_id = match held {
+                    Some(profile_id) => profile_id,
+                    None => self.new_want_profile(&context).await?,
                 };
                 let check = want::PickCheck {
                     kind: input.kind,
