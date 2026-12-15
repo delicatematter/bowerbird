@@ -5,7 +5,7 @@
 use bowerbird_core::Event;
 use serde_json::Value;
 
-/// A logged Event as written. The log is never rewritten, so a Title in it of a removed Kind
+/// A logged Event as written. The log keeps removed Kinds, so a Title in it of one
 /// is read here as `show` with the Tag.
 pub fn event(payload: &str) -> serde_json::Result<Event> {
     // Payloads are written compact, so the plain spelling finds them.

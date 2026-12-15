@@ -4,6 +4,7 @@
 pub mod event_log;
 pub mod feed_reject;
 pub mod old_kinds;
+mod old_spelling;
 pub mod record;
 mod store;
 

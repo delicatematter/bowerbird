@@ -83,7 +83,7 @@ test("a season clicked on calls want_add with that season alone, leaving the Wan
     operation: "want_add",
     scope: { future: false, selection: { seasons: [2], parts: [] } },
   });
-  // A cancelled Want's empty Scope, and a season with only some episodes asked, widen the same way.
+  // A canceled Want's empty Scope, and a season with only some episodes asked, widen the same way.
   assert.equal(seasonClick(want({ seasons: [], parts: [] }, { future: false }), 2, [2]).operation, "want_add");
   assert.equal(seasonClick(want({ seasons: [], parts: [{ season: 2, number: 1 }] }), 2, [2]).operation, "want_add");
 });
@@ -145,7 +145,7 @@ test("the last season clicked off cancels the Want", () => {
   assert.equal(seasonClick(episode, 2, [1, 2]).operation, "want_rescope");
 });
 
-test("an empty Scope is the server's cancelled one", () => {
+test("an empty Scope is the server's canceled one", () => {
   assert.equal(scopeIsEmpty({ future: false, selection: { seasons: [], parts: [] } }), true);
   assert.equal(scopeIsEmpty({ future: true, selection: { seasons: [], parts: [] } }), false);
   assert.equal(scopeIsEmpty({ future: false, selection: { seasons: [], parts: [], seasonless: true } }), false);
@@ -162,8 +162,8 @@ test("an episode asked for names only that episode", () => {
   assert.deepEqual(asked({ season: 3, number: 4 }), { future: false, selection: { seasons: [], parts: [{ season: 3, number: 4 }] } });
 });
 
-test("no Want or a cancelled one asks again through the Add dialog", () => {
-  assert.equal(asks({ state: "cancelled" }), true);
+test("no Want or a canceled one asks again through the Add dialog", () => {
+  assert.equal(asks({ state: "canceled" }), true);
   assert.equal(asks(null), true);
   assert.equal(asks({ state: "missing" }), false);
 });

@@ -39,13 +39,13 @@
 ### Removed Kinds are rewritten in SQL at open, read as show in the log
 **Chose:** each open turns a Title of the removed Kind `daily_show` or `anime` into `show` with the Tag `daily` or `anime` as `added` (over `removed` too), and the same Kinds in `match_attempt`'s candidates into `show` (#930). The log keeps what it logged: every Event read takes such a Title in `title`, `want.title` or `warning.title` as `show` with the Tag (#931).
 **Over:** an alias on `Kind`; rewriting the log; the same rule as config.md's [A removed key or a renamed kind is rewritten once, before load](config.md#a-removed-key-or-a-renamed-kind-is-rewritten-once-before-load).
-**Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias on `Kind` would let every input take the old words again. The log is history, so it is read, not rewritten. `added`, since the Classifier no longer gives the Tag from the Kind and the Kind numbered the show before #927.
+**Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias on `Kind` would let every input take the old words again. The log is history, so it is read, not rewritten ([store.md](store.md#cancelled-is-rewritten-as-canceled-at-open-the-log-too) says why #1344 differs). `added`, since the Classifier no longer gives the Tag from the Kind and the Kind numbered the show before #927.
 **Revisit if:** no kept store or Event log can still hold the removed Kinds.
 
 ### An older store's Titles get their one Want at open
 **Chose:** each open runs `first_start` in the same transaction as the Kind rewrite, and the removed `follow` key on a Title body marks what it has yet to handle; the rules are the table in #1057 (#1062). It logs `want_added`, and `fulfill` may log `want_fulfilled` or `reopened`, but publishes nothing: nothing listens yet.
 **Over:** a call from the binary after Config loads; a marker row saying the pass ran.
-**Because:** no rule needs a Profile from Config, and running at open means nothing can write a Title first and drop the key. Only bodies written before `follow` moved onto the Want hold it, so the key is the marker. A Title with a Profile, no held file and no `follow` is cancelled, not missing, so nothing is fetched that nobody asked for again.
+**Because:** no rule needs a Profile from Config, and running at open means nothing can write a Title first and drop the key. Only bodies written before `follow` moved onto the Want hold it, so the key is the marker. A Title with a Profile, no held file and no `follow` is canceled, not missing, so nothing is fetched that nobody asked for again.
 **Revisit if:** no kept store can still hold `follow`.
 
 ### Retention reads other areas' tables
@@ -113,7 +113,7 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Revisit if:** a page needs the number of files being upgraded.
 
 ### `want_list` works out every listed Want's state before paging
-**Chose:** read every Want the filter can match, work out each state in Rust, then filter, sort and page. Done and Cancelled ones are read only when `states` names them (`done_at` and the Scope say so in SQL), or when a running upgrade gives a done one a working word.
+**Chose:** read every Want the filter can match, work out each state in Rust, then filter, sort and page. Done and Canceled ones are read only when `states` names them (`done_at` and the Scope say so in SQL), or when a running upgrade gives a done one a working word.
 **Over:** a coarse state rank in SQL with `LIMIT`, as before #1064.
 **Because:** the state needs facts SQL cannot see (Trackers, Probes, file quality), and a page sorted or filtered on a guess shows the wrong Wants. Done Wants, most of a library, are skipped by default.
 **Revisit if:** a library with thousands of open Wants makes the Wants page slow.

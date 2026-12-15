@@ -55,7 +55,7 @@
 **Because:** a build takes long enough that main has nearly always moved on, so on a busy day `:main` stayed on an old build.
 **Revisit if:** main's image runs stop being serialized by their concurrency group; the read-compare-copy then races.
 
-### A closed PR's runs are cancelled; main's newest push waits
+### A closed PR's runs are canceled; main's newest push waits
 **Chose:** ci.yml and ci-image.yml also run on `pull_request: closed`. That run joins the PR's concurrency group, which cancels the PR's queued or running run, and its job skips. Main's ci and image runs keep GitHub's default: one run in progress, one pending, and a newer push replaces only the pending one.
 **Over:** a workflow calling `gh run cancel` with an `actions: write` token; `queue: max` on main, which runs every push in turn and never catches up.
 **Because:** merged PRs' runs held runner slots while live runs waited. Once a main run leaves pending, nothing cancels it, so a new main run starts as each one ends; a run waiting for a runner already counts as in progress. One pending run is GitHub's default ([concurrency docs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). PR groups are keyed on the PR number, because a merged PR's closed run has `github.ref` = `refs/heads/main` and would otherwise join main's group. Main cannot go ahead of PR runs: GitHub has no priority between runs on one runner set.

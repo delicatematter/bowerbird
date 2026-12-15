@@ -12,7 +12,7 @@ use crate::release::InfoHash;
 use crate::text_enum;
 use crate::title::Title;
 
-/// Its Profile is its Title's `profile_id`, which stays with the Title if the Want is cancelled.
+/// Its Profile is its Title's `profile_id`, which stays with the Title if the Want is canceled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Want {
     pub id: WantId,
@@ -330,14 +330,14 @@ impl Scope {
         }
     }
 
-    /// Narrowed to nothing: the Want is cancelled.
+    /// Narrowed to nothing: the Want is canceled.
     pub fn is_empty(&self) -> bool {
         !self.future
             && matches!(&self.selection, Selection::Chosen { seasons, parts, seasonless }
                 if seasons.is_empty() && parts.is_empty() && !seasonless)
     }
 
-    /// The Scope a cancelled Want has.
+    /// The Scope a canceled Want has.
     pub fn nothing() -> Self {
         Self {
             selection: Selection::Chosen {
@@ -567,7 +567,7 @@ pub struct WantFacts {
     pub needs_pick: bool,
     pub matched: bool,
     /// [`Scope::is_empty`].
-    pub cancelled: bool,
+    pub canceled: bool,
     /// [`Scope::closed`].
     pub closed: bool,
     /// The `client_unavailable` Warning is open.
@@ -596,7 +596,7 @@ pub struct Upgrades {
 
 text_enum! {
     /// Where a Want stands, in one word: the first of these that holds, in this order, and
-    /// `want_list`'s order. Cancelled is read before every other.
+    /// `want_list`'s order. Canceled is read before every other.
     // Plain comments, not docs, on the variants: a doc splits the schema's one ordered
     // `enum`, and the agents' tool list has a size budget. vocabulary.md says each.
     pub enum WantState ("want state") {
@@ -627,7 +627,7 @@ text_enum! {
         MayReturn = "may_return",
         // Done: stored `want_fulfilled` snapshots hold this word.
         Available = "available",
-        Cancelled = "cancelled",
+        Canceled = "canceled",
     }
 }
 
@@ -640,7 +640,7 @@ impl WantState {
         let to_search = p.choosing + p.searching + p.missing > 0 || to_upgrade;
         let first = [
             // Nothing is in an empty Scope: no other row applies.
-            (f.cancelled, Self::Cancelled),
+            (f.canceled, Self::Canceled),
             (f.needs_pick, Self::NeedsPick),
             (!f.matched, Self::NotMatched),
             (p.needs_help > 0, Self::NeedsHelp),
@@ -684,7 +684,7 @@ impl WantState {
         Self::of(&without, progress) == Self::Available
     }
 
-    /// Its place in the order [`WantState::of`] reads them in, Cancelled last: `want_list`
+    /// Its place in the order [`WantState::of`] reads them in, Canceled last: `want_list`
     /// sorts by it.
     pub fn rank(self) -> usize {
         self as usize
@@ -788,13 +788,13 @@ mod tests {
         assert!(!progress.done(true));
     }
 
-    /// From Cancelled up: each step makes one more row hold, and the Want reads that row.
+    /// From Canceled up: each step makes one more row hold, and the Want reads that row.
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
         type Step = fn(&mut WantFacts, &mut WantProgress);
         let steps: [(Step, WantState); 20] = [
-            (|_, _| {}, WantState::Cancelled),
-            (|f, _| f.cancelled = false, WantState::Available),
+            (|_, _| {}, WantState::Canceled),
+            (|f, _| f.canceled = false, WantState::Available),
             (
                 |f, p| {
                     f.closed = false;
@@ -831,7 +831,7 @@ mod tests {
         let mut facts = WantFacts {
             matched: true,
             closed: true,
-            cancelled: true,
+            canceled: true,
             ..WantFacts::default()
         };
         let mut progress = WantProgress::default();
@@ -1011,7 +1011,7 @@ mod tests {
         let facts = WantFacts {
             matched: true,
             closed,
-            cancelled: scope.is_empty(),
+            canceled: scope.is_empty(),
             ..WantFacts::default()
         };
         let state = WantState::of(&facts, &progress);
@@ -1217,25 +1217,25 @@ mod tests {
     }
 
     #[test]
-    fn a_scope_narrowed_to_nothing_reads_cancelled() {
+    fn a_scope_narrowed_to_nothing_reads_canceled() {
         let nothing = chosen(&[], &[], false);
         assert!(nothing.is_empty());
         let held = [ep(1, 1, Available), ep(1, 2, Missing)];
-        assert_eq!(reads(&nothing, RUNNING, &held), WantState::Cancelled);
+        assert_eq!(reads(&nothing, RUNNING, &held), WantState::Canceled);
         assert_eq!(
             reads(&nothing, None, &[a_film(Available)]),
-            WantState::Cancelled
+            WantState::Canceled
         );
         assert!(!chosen(&[], &[], true).is_empty(), "new episodes only");
         assert!(!chosen(&[1], &[], false).is_empty());
         assert!(Scope::nothing().is_empty());
         let unmatched = WantFacts {
-            cancelled: true,
+            canceled: true,
             ..WantFacts::default()
         };
         assert_eq!(
             WantState::of(&unmatched, &WantProgress::default()),
-            WantState::Cancelled,
+            WantState::Canceled,
             "not Not matched"
         );
     }

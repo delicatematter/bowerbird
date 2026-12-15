@@ -395,7 +395,7 @@ async fn a_file_on_disk_ends_the_wait_and_a_later_upgrade_is_a_pick() {
     h.placed_by_arr(&[FILM_HD.into()], 2).await;
     h.run(start + 20 * MINUTE).await;
     let job = h.only_job().await;
-    assert_eq!(job["job"]["state"], "cancelled", "{job}");
+    assert_eq!(job["job"]["state"], "canceled", "{job}");
     let steps = job["steps"].as_array().unwrap();
     assert!(
         steps
@@ -439,7 +439,7 @@ async fn an_upgrade_pick_waits_beside_the_file_it_would_replace() {
     h.placed_by_arr(&["Dune (2021)/Dune (2021) [WEBDL-2160p].mkv".into()], 3)
         .await;
     h.run(start + 2 * HOUR).await;
-    assert_eq!(h.only_job().await["job"]["state"], "cancelled");
+    assert_eq!(h.only_job().await["job"]["state"], "canceled");
 }
 
 /// #1313: Sonarr or Radarr replacing the file at its own path is a new file too.
@@ -457,7 +457,7 @@ async fn a_file_replaced_at_the_same_path_ends_the_wait() {
     h.placed_by_arr(&[FILM_HD.into()], 3).await;
     h.run(start + HOUR).await;
     let job = h.only_job().await;
-    assert_eq!(job["job"]["state"], "cancelled", "{job}");
+    assert_eq!(job["job"]["state"], "canceled", "{job}");
     assert_eq!(h.fetched(), Vec::<String>::new());
 }
 
@@ -497,7 +497,7 @@ async fn a_season_pick_waits_for_the_episodes_still_without_a_file() {
     h.placed_by_arr(&(5..=10).map(file).collect::<Vec<_>>(), 2)
         .await;
     h.run(start + 30 * MINUTE).await;
-    assert_eq!(h.only_job().await["job"]["state"], "cancelled");
+    assert_eq!(h.only_job().await["job"]["state"], "canceled");
     assert_eq!(h.fetched(), Vec::<String>::new());
 }
 
@@ -522,6 +522,6 @@ async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
     assert_eq!(h.shadowed().await.len(), 1);
     h.run(start + 2 * MINUTE).await;
     let job = h.only_job().await;
-    assert_eq!(job["job"]["state"], "cancelled", "{job}");
+    assert_eq!(job["job"]["state"], "canceled", "{job}");
     assert_eq!(h.fetched(), Vec::<String>::new());
 }

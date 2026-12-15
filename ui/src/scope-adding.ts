@@ -4,12 +4,12 @@ import type { Part, PartNumber, Scope, WantState } from "./types";
 
 /**
  * Whether the Title page asks for its Title through the Add dialog: it has no Want, or a
- * cancelled one, which want_add widens back.
+ * canceled one, which want_add widens back.
  */
 export function asks<W extends { state: WantState }>(
   want: W | null | undefined,
-): want is null | undefined | (W & { state: "cancelled" }) {
-  return !want || want.state === "cancelled";
+): want is null | undefined | (W & { state: "canceled" }) {
+  return !want || want.state === "canceled";
 }
 
 /** What a click on a season or episode of a show with an open Want calls. */
@@ -81,7 +81,7 @@ export function episodeToggled(scope: Scope, episode: PartNumber, on: boolean): 
 /** What a click on a show's season Switch does to its Want. */
 export type SeasonClick = { operation: "want_add" | "want_rescope"; scope: Scope } | { operation: "want_cancel" };
 
-/** The server's `Scope::is_empty`: narrowed to nothing, the Want reads Cancelled. */
+/** The server's `Scope::is_empty`: narrowed to nothing, the Want reads Canceled. */
 export function scopeIsEmpty(scope: Scope): boolean {
   const selection = scope.selection;
   return (

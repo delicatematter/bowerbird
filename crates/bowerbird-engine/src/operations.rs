@@ -416,7 +416,7 @@ pub struct MatchAttemptListOutput {
     /// Of `adopted_waiting`, the ones whose name fits several Titles.
     pub adopted_needs_pick: u32,
     /// Titles in the Library with metadata and no Want: a scan's matched since, and one a
-    /// cancelled Want left. Not a count of adopted Titles matched: once matched, a scan's
+    /// canceled Want left. Not a count of adopted Titles matched: once matched, a scan's
     /// Title and a Want's look alike.
     pub library_matched: u32,
 }
@@ -494,7 +494,7 @@ impl Operation for FeedList {
 #[serde(deny_unknown_fields)]
 pub struct WantSetInput {
     pub want_id: WantId,
-    /// The Profile to look for; its Title keeps it if the Want is cancelled.
+    /// The Profile to look for; its Title keeps it if the Want is canceled.
     pub profile_id: ProfileId,
 }
 
@@ -1508,7 +1508,7 @@ pub struct TitleRemove {
 impl Operation for TitleRemove {
     const NAME: &'static str = "title_remove";
     const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden \
-        from lists, its Want is cancelled, and a scan no longer takes its files in. Its files \
+        from lists, its Want is canceled, and a scan no longer takes its files in. Its files \
         are deleted only when engine.delete_removed_files is on; otherwise they stay on disk. \
         Call with plan: true first to tell the person which, then apply with the plan's \
         deletes_files: it refuses if deleting changed since. With deleting on, it is refused \

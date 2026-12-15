@@ -72,6 +72,20 @@ fn event_kinds() -> BTreeSet<String> {
     kinds
 }
 
+/// The fixture's kinds, a renamed one (#1344) by its new name.
+fn logged_kinds(store: &rusqlite::Connection) -> BTreeSet<String> {
+    store
+        .prepare("SELECT DISTINCT name FROM event")
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(|name| match name.unwrap().as_str() {
+            "want_cancelled" => "want_canceled".to_owned(),
+            name => name.to_owned(),
+        })
+        .collect()
+}
+
 #[test]
 fn the_fixture_holds_every_table_and_event_kind() {
     let store = fixture_store();
@@ -86,14 +100,10 @@ fn the_fixture_holds_every_table_and_event_kind() {
             rows == 0
         })
         .collect();
-    let logged: BTreeSet<String> = store
-        .prepare("SELECT DISTINCT name FROM event")
-        .unwrap()
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .map(Result::unwrap)
+    let missing: Vec<String> = event_kinds()
+        .difference(&logged_kinds(&store))
+        .cloned()
         .collect();
-    let missing: Vec<String> = event_kinds().difference(&logged).cloned().collect();
     assert!(
         empty.is_empty() && missing.is_empty(),
         "the kept-state fixture has no row of tables {empty:?} and no Event of kinds \
@@ -398,6 +408,68 @@ fn stored_wants(store: &rusqlite::Connection) -> Vec<(String, String, Value)> {
     rows.unwrap().map(Result::unwrap).collect()
 }
 
+/// Every Event and Job as stored, each with its table.
+fn stored_rows(store: &rusqlite::Connection) -> Vec<(String, String)> {
+    let sql = "SELECT 'event', payload FROM event UNION ALL SELECT 'job', body FROM job";
+    let mut statement = store.prepare(sql).unwrap();
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+    rows.unwrap().collect::<Result<_, _>>().unwrap()
+}
+
+/// #1344: a start rewrites the older build's `want_cancelled` and `cancelled` once.
+#[tokio::test]
+async fn a_start_spells_cancelled_as_canceled_once() {
+    let dir = fixture_copy();
+    // The older build's snapshot of a canceled Want reads its state too.
+    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    store
+        .execute_batch(
+            "DROP TRIGGER event_no_update;
+             UPDATE event SET payload = json_set(payload, '$.want.state', 'cancelled')
+             WHERE name = 'want_cancelled';",
+        )
+        .unwrap();
+    drop(store);
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let bowerbird = started(dir.path(), &log).await;
+    let canceled = bowerbird
+        .call("event_list", json!({"name": "want_canceled"}))
+        .await;
+    let wants: Vec<(&Value, &Value)> = (canceled["items"].as_array().unwrap().iter())
+        .map(|event| (&event["want"]["title"]["name"], &event["want"]["state"]))
+        .collect();
+    assert_eq!(
+        wants,
+        [(&json!("Copper Fields"), &json!("canceled"))],
+        "{canceled}"
+    );
+    let job = bowerbird
+        .call("job_get", json!({"job_id": "job_0VdnWzbn4aAZ2APcZ"}))
+        .await;
+    assert_eq!(job["job"]["state"], "canceled", "{job}");
+    drop(bowerbird);
+
+    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    let rows = stored_rows(&store);
+    let old: Vec<&(String, String)> = (rows.iter())
+        .filter(|(_, body)| body.contains("cancelled\""))
+        .collect();
+    assert!(old.is_empty(), "{old:?}");
+    let refused = store.execute("UPDATE event SET name = name", []);
+    assert!(refused.is_err(), "the log refuses updates again");
+    drop(store);
+
+    drop(started(dir.path(), &log).await);
+    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
+    // Events only: the engine's round may move a Job on.
+    let again = stored_rows(&store);
+    let logged = |(table, _): &&(String, String)| table == "event";
+    assert!(
+        rows.iter().filter(logged).all(|row| again.contains(row)),
+        "a second start rewrites no Event"
+    );
+}
+
 /// #1062: the first start gives each Title of the older store its one Want or none, by the
 /// table in #1057, and a second start changes nothing.
 #[tokio::test]
@@ -464,8 +536,8 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
     assert_eq!(
         found,
         [
-            // No Want, a Profile, its last Want cancelled: cancelled.
-            json!(["Copper Fields", "cancelled", nothing, false]),
+            // No Want, a Profile, its last Want canceled: canceled.
+            json!(["Copper Fields", "canceled", nothing, false]),
             // The Shadow state's (fixtures/kept_state/README.md).
             json!(["Ember Road", "available", {"selection": "all", "future": false}, true]),
             // No Want, a Profile, followed: its held episodes and new ones.

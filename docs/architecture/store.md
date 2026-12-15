@@ -64,6 +64,11 @@
 **Over:** a convention, or dropping the delete trigger for Retention.
 **Because:** costs nothing and catches the mistake in the crate that makes it, while Retention (at least a day, `retention.events`) can still delete.
 
+### `cancelled` is rewritten as `canceled` at open, the log too
+**Chose:** each open rewrites an older build's Event kind `want_cancelled`, Want state `cancelled` in an Event and Job state `cancelled` (#1344). The log's rewrite drops `event_no_update` and puts it back in the open's transaction.
+**Over:** reading the log as written, as removed Kinds are ([wants.md](wants.md#removed-kinds-are-rewritten-in-sql-at-open-read-as-show-in-the-log)); an alias that takes both spellings.
+**Because:** the words were renamed with no alias. `event_list`'s `name` filter and the first start's last Want read `name` in SQL, which a read-time rewrite never reaches.
+
 ### No Backups of its own
 **Chose:** Bowerbird makes no backups; whatever backs up the machine backs up the state and secrets folders, and the key apart from them. The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm`, `config/` and the settings files; the cache folder can be lost. Copy them with Bowerbird stopped, or from a filesystem snapshot (ZFS, btrfs, LVM) that takes all three database files at one instant.
 **Over:** a `backup` Schedule and operations (#390 removed them).

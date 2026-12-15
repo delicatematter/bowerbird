@@ -33,8 +33,24 @@ use crate::refusal::{self, NewRefusal};
 pub const TABLES: Tables = Tables {
     area: "engine",
     sql: include_str!("../tables.sql"),
-    at_open: None,
+    at_open: Some(at_open),
 };
+
+/// A build before #1344 stored the state `cancelled`. Why: [store.md](../../../docs/architecture/store.md).
+fn at_open(connection: &Connection) -> Result<(), StoreError> {
+    let jobs = connection.execute(
+        "UPDATE job SET body = json_set(body, '$.state', 'canceled')
+         WHERE json_extract(body, '$.state') = 'cancelled'",
+        [],
+    )?;
+    if jobs > 0 {
+        tracing::info!(
+            jobs,
+            "Jobs of an older build rewritten: cancelled as canceled"
+        );
+    }
+    Ok(())
+}
 
 text_enum! {
     pub enum Stage ("stage") {
@@ -56,7 +72,7 @@ text_enum! {
         Failed = "failed",
         /// Stopped at a Step boundary: every Part it holds is no longer wanted, or another
         /// Job took them for its Release.
-        Cancelled = "cancelled",
+        Canceled = "canceled",
     }
 }
 
@@ -1103,7 +1119,7 @@ pub(crate) fn apply(
 }
 
 /// Takes `part_id` from `other`, a Job that has not chosen, for the Job `by` and the Release it
-/// chose; `other` ends `cancelled` once it holds no Part. A Job that has chosen keeps its
+/// chose; `other` ends `canceled` once it holds no Part. A Job that has chosen keeps its
 /// Parts: Decide leaves them out, so a claim on one was judged on a stale read.
 fn take_from(
     transaction: &Connection,
@@ -1145,10 +1161,10 @@ fn take_from(
     // through a Transition and `apply`, because `apply` is already running for the taker in
     // this transaction. Its `collected_release` rows stay until the next tick's
     // `forget_stale_collected`, harmless as it no longer chooses.
-    record.state = JobState::Cancelled;
+    record.state = JobState::Canceled;
     record.updated_at = date::timestamp(now);
     write(transaction, &record)?;
-    metrics::counter!("bowerbird_jobs_finished_total", "state" => JobState::Cancelled.as_str())
+    metrics::counter!("bowerbird_jobs_finished_total", "state" => JobState::Canceled.as_str())
         .increment(1);
     Ok(())
 }
@@ -1331,7 +1347,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
 }
 
 /// Whether the Job left a Part `needs_help` and one of its Parts still is: the answer
-/// (`refusal_clear`, or a narrower or cancelled Want) moves it out.
+/// (`refusal_clear`, or a narrower or canceled Want) moves it out.
 fn question_open(connection: &Connection, id: &JobId) -> Result<bool, StoreError> {
     let open = connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM job_part JOIN part ON part.id = job_part.part_id
@@ -1595,7 +1611,7 @@ pub(crate) fn running(connection: &Connection) -> Result<Vec<JobRow>, StoreError
     )
 }
 
-/// A Part's latest Jobs that pacing reads: enough to find its last search behind cancelled
+/// A Part's latest Jobs that pacing reads: enough to find its last search behind canceled
 /// ones.
 const HISTORY: i64 = 16;
 

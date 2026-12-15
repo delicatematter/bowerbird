@@ -69,7 +69,7 @@ pub enum Event {
         parts: Vec<Part>,
     },
     /// The Want is gone; what is in the Library stays.
-    WantCancelled {
+    WantCanceled {
         /// The Caller, as `Caller` displays.
         by: String,
         want: Want,
@@ -441,7 +441,7 @@ impl Event {
             Self::WantRescoped { .. } => "want_rescoped",
             Self::WantChanged { .. } => "want_changed",
             Self::WantFulfilled { .. } => "want_fulfilled",
-            Self::WantCancelled { .. } => "want_cancelled",
+            Self::WantCanceled { .. } => "want_canceled",
             Self::TitleChanged { .. } => "title_changed",
             Self::TagAdded { .. } => "tag_added",
             Self::TagRemoved { .. } => "tag_removed",
@@ -505,7 +505,7 @@ impl Event {
             | Self::LibraryUnignored { by, .. }
             | Self::ScheduleChanged { by, .. }
             | Self::OnboardingSkipped { by }
-            | Self::WantCancelled { by, .. }
+            | Self::WantCanceled { by, .. }
             | Self::TitleRemoved { by, .. }
             | Self::WarningAnswered { by, .. } => Some(by),
             Self::ScheduleRan { by, .. }

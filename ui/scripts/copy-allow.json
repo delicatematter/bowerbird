@@ -36,7 +36,7 @@
   },
   {
     "file": "src/pages/TitlePage.tsx",
-    "text": "Its Want is cancelled.",
+    "text": "Its Want is canceled.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {

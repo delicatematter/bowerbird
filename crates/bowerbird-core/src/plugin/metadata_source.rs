@@ -150,7 +150,7 @@ text_enum! {
     /// Whether a show may still announce episodes.
     pub enum ShowStatus ("show status") {
         Continuing = "continuing",
-        /// Ended or cancelled.
+        /// Ended or canceled.
         Ended = "ended",
     }
 }

@@ -125,7 +125,7 @@ test("a Library card reads its Want's word, a film's too", () => {
     upgrading: false,
   };
   assert.equal(titleState({ ...card, want_state: "available" }).word, "Done");
-  assert.equal(titleState({ ...card, want_state: "cancelled" }).word, "Cancelled");
+  assert.equal(titleState({ ...card, want_state: "canceled" }).word, "Canceled");
   assert.equal(titleState({ ...card, title: { kind: "show" } as Title, want_state: "may_return" }).word, "May return");
 });
 
@@ -179,7 +179,7 @@ test("a Want's second line: what is missing, to upgrade and next", () => {
   const all = progress({ parts: 24, available: 24, wants_better: 6 });
   assert.deepEqual(line("may_return", { progress: all }).words, ["all 24 here", "6 to upgrade"]);
   assert.deepEqual(line("available", { progress: all }).words, ["all 24 here"], "a done Want upgrades nothing");
-  assert.deepEqual(line("cancelled", { progress: all }).words, []);
+  assert.deepEqual(line("canceled", { progress: all }).words, []);
   assert.deepEqual(line("not_matched", { matched: false }).words, []);
   assert.deepEqual(line("unreleased", { title: { kind: "film" }, out_date: "2027-03-02" }).words, ["out 2 Mar 2027"]);
 });
@@ -337,7 +337,7 @@ test("a held file's upgrade word: none without a Profile, then Upgrade or Top", 
   assert.equal(upgradeWord(file(null, false), false), undefined);
   assert.equal(upgradeWord(file(2, true), true)?.word, "Upgrade");
   assert.equal(upgradeWord(file(1, false), true)?.word, "Top");
-  assert.equal(upgradeWord(file(2, false), true), undefined, "a cancelled Want's file is not Top");
+  assert.equal(upgradeWord(file(2, false), true), undefined, "a canceled Want's file is not Top");
   assert.equal(upgradeWord(file(null, false), true), undefined, "nor one meeting no Level");
   assert.equal(upgradeWord(file(null, true), true)?.word, "Upgrade", "meeting no Level");
 });

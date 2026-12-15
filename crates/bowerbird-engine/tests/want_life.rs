@@ -146,7 +146,7 @@ impl Life {
     }
 
     /// The Want's word as `want_get` serves it. `want_list` serves the same, and lists it
-    /// unasked unless it is Done or Cancelled.
+    /// unasked unless it is Done or Canceled.
     async fn word(&self) -> String {
         let got = self
             .call("want_get", json!({"want_id": self.want_id}))
@@ -162,7 +162,7 @@ impl Life {
             }
         };
         assert!(listed(json!({"states": [word]})).await, "{word}");
-        let shown = !["available", "cancelled"].contains(&word.as_str());
+        let shown = !["available", "canceled"].contains(&word.as_str());
         assert_eq!(listed(json!({})).await, shown, "{word}");
         word
     }
@@ -508,7 +508,7 @@ fn heron_at(quality: &str) -> String {
     format!("Heron.Point.2019.{quality}.WEB-DL-GRP")
 }
 
-/// A film's one Want from Not matched to Done; asked again, given a new Profile, cancelled
+/// A film's one Want from Not matched to Done; asked again, given a new Profile, canceled
 /// and asked again, on the same id.
 #[tokio::test(start_paused = true)]
 async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
@@ -546,11 +546,11 @@ async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
 
     life.call("want_cancel", json!({"want_id": life.want_id}))
         .await;
-    assert_eq!(life.word().await, "cancelled");
+    assert_eq!(life.word().await, "canceled");
     let back = life.call("want_add", asked).await;
     assert_eq!(back["id"], life.want_id);
     assert_eq!(life.word().await, "available", "its file is still held");
-    assert_eq!(life.media(), [film("2160p")], "cancelling kept the file");
+    assert_eq!(life.media(), [film("2160p")], "canceling kept the file");
 
     assert_eq!(life.count("release_placed").await, 2);
     assert_eq!(
@@ -560,7 +560,7 @@ async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
             "want_matched",
             "want_fulfilled",
             "want_changed: profile hd → uhd · searching 1 for better",
-            "want_cancelled",
+            "want_canceled",
             "want_rescoped",
             "want_fulfilled",
         ],

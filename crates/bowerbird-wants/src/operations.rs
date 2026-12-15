@@ -99,7 +99,7 @@ pub struct WantAddInput {
     #[serde(default)]
     pub ids: ExternalIds,
     /// Which Parts to get. Default: all, and Parts announced later too. A Title's Want widens
-    /// to it; with none named it keeps its own unless cancelled. A film takes only "all".
+    /// to it; with none named it keeps its own unless canceled. A film takes only "all".
     #[serde(default)]
     pub scope: Option<Scope>,
     /// Default: the caller's New Want Profile, which profile_list names; a Want keeps
@@ -158,7 +158,7 @@ impl Operation for WantAdd {
         and stays. A show's episodes announced later join its Want when `future` is on. A \
         Title already known (adopted by a scan, removed, or wanted before) is reused. One \
         with a Want answers that Want with `existed` true: `scope` widens it to the union of \
-        the two, which reopens a done or cancelled one (a cancelled one asked with no `scope` \
+        the two, which reopens a done or canceled one (a canceled one asked with no `scope` \
         takes the default), logged as want_rescoped; `profile_id` changes its Profile as \
         want_set does. `change` says what changed, null when nothing did, and then nothing is \
         logged. Its files go to the first Media path with a placement rule the Title \
@@ -368,7 +368,7 @@ impl WantAdd {
     }
 
     /// The Title's Want, widened to the Scope named and changed only where the call names
-    /// something else. A cancelled one with no Scope named takes the default.
+    /// something else. A canceled one with no Scope named takes the default.
     async fn again(
         &self,
         context: &CallContext,
@@ -424,13 +424,13 @@ impl WantAdd {
         }
         let new_profile = match input.profile_id {
             Some(to) => Some(to).filter(|to| want.title.profile_id.as_ref() != Some(to)),
-            // A cancelled Want's Title may since have been set to never upgrade.
+            // A canceled Want's Title may since have been set to never upgrade.
             None if want.title.profile_id.is_none() => Some(self.new_want_profile(context).await?),
             None => None,
         };
         // Asking is the sign it is wanted now: a reopened Want's held files its Profile wants
         // better are searched at once (#1365), as a new Profile's are.
-        let reopened = was_done && want.state != WantState::Cancelled && {
+        let reopened = was_done && want.state != WantState::Canceled && {
             let read = want.clone();
             !self
                 .store
@@ -515,7 +515,7 @@ pub struct WantListInput {
     #[serde(default)]
     pub name: Option<String>,
     /// Only Wants in these states. Default: every state but `available` (done) and
-    /// `cancelled`.
+    /// `canceled`.
     #[serde(default)]
     pub states: Option<Vec<WantState>>,
     /// `state` (default) or `out` (soonest `out_date` first).
@@ -544,7 +544,7 @@ impl Operation for WantList {
     const NAME: &'static str = "want_list";
     const DESCRIPTION: &'static str = "List Wants in `state` order, needing a person \
         first; `states` keeps only those states, by default all but available (done) and \
-        cancelled. `name` \
+        canceled. `name` \
         keeps those whose name contains it; `sort: out` puts the soonest `out_date` first. \
         `progress.wants_better` counts held files a better Release would replace. `needs_pick`: pass the chosen tmdb_id to want_match. `missed` says why the \
         last search of a missing one took nothing; `refusals` counts the Releases refused for \
@@ -692,8 +692,8 @@ impl Operation for WantGet {
         `missed` says why the last search of a missing film or episode took nothing: \
         how many distinct releases, why each group was ruled out, and the best that missed. \
         A Want deleted when \
-        fulfilled or cancelled, before Wants stayed, answers as its last want_fulfilled or \
-        want_cancelled left it, with no `seasons`.";
+        fulfilled or canceled, before Wants stayed, answers as its last want_fulfilled or \
+        want_canceled left it, with no `seasons`.";
     const READ_ONLY: bool = true;
     type Input = WantGetInput;
     type Output = WantGetOutput;
@@ -837,9 +837,9 @@ pub struct WantCancel {
 impl Operation for WantCancel {
     const NAME: &'static str = "want_cancel";
     const DESCRIPTION: &'static str = "Withdraw a Want: its Scope becomes empty and it reads \
-        cancelled, a running Job stops at its next step, and a show's new episodes are no \
+        canceled, a running Job stops at its next step, and a show's new episodes are no \
         longer taken. Files already in the Library stay. want_add for the Title widens it \
-        again. Returns the Want cancelled; one cancelled already logs nothing.";
+        again. Returns the Want canceled; one canceled already logs nothing.";
     type Input = WantCancelInput;
     type Output = Want;
 

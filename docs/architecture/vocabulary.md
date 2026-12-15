@@ -82,7 +82,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 
 ## Want lifecycle
 
-One Want per Title, for the Title's whole life: never deleted, never replaced. It has no state column: Done and Cancelled are read (`WantState::of`).
+One Want per Title, for the Title's whole life: never deleted, never replaced. It has no state column: Done and Canceled are read (`WantState::of`).
 
 | Step | Meaning |
 |---|---|
@@ -97,8 +97,8 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 | State | `WantState`: the one word a Want reads as; see Want states. |
 | New Want Profile | `UserRecord.new_want_profile_id`, `bowerbird_auth::new_want_profile`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |
 | Fulfilled | Done (`WantProgress::done`, state `available`; `done_want!`, `want::is_done`, `want::available_done`, `want::refreshed_shows`, `Wanted.done`): a state, not a deletion. `fulfill` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. A scan's adopted Want, or one the first start makes, done at once gets `done_at` without `want_fulfilled`: nothing was fetched. |
-| Cancel | `want_cancel`, Event `want_cancelled`: the Scope becomes empty (`Scope::nothing`) and the Want reads Cancelled. Asking again widens it back. |
-| Open | `open_want!`, `want::is_open`: neither done (`done_at`) nor cancelled (Scope empty); what want_list, the bowerbird_wants gauges, retention, still_wanted, the match loop and the comb read. Only an open Want's files are searched for better. |
+| Cancel | `want_cancel`, Event `want_canceled`: the Scope becomes empty (`Scope::nothing`) and the Want reads Canceled. Asking again widens it back. |
+| Open | `open_want!`, `want::is_open`: neither done (`done_at`) nor canceled (Scope empty); what want_list, the bowerbird_wants gauges, retention, still_wanted, the match loop and the comb read. Only an open Want's files are searched for better. |
 
 ## Matching
 
@@ -116,7 +116,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 
 ## Want states
 
-Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order. Cancelled is tried first but listed and sorted last; `want_list` sorts by this order (`WantState::rank`); a show reads as its most urgent Part. `want_list` leaves out Done and Cancelled unless its `states` names them. `want_list`, `want_get`, `want_add`, `title_list`, `title_get`, the Title search and a Warning's `title_want` read No Tracker, Read-only and No place; Events keep the stored word ([why](wants.md#no-tracker-read-only-no-place-and-file-quality-are-served-never-logged)). A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
+Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order. Canceled is tried first but listed and sorted last; `want_list` sorts by this order (`WantState::rank`); a show reads as its most urgent Part. `want_list` leaves out Done and Canceled unless its `states` names them. `want_list`, `want_get`, `want_add`, `title_list`, `title_get`, the Title search and a Warning's `title_want` read No Tracker, Read-only and No place; Events keep the stored word ([why](wants.md#no-tracker-read-only-no-place-and-file-quality-are-served-never-logged)). A running Job shows its Stage's word (`decide` reads Choosing, `place` Processing). Parts that do not count toward done (`counts_toward_done`) are left out.
 
 | State | snake_case | When |
 |---|---|---|
@@ -139,7 +139,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Not out yet | `unreleased` | Everything out is held, and a Part is not out yet. |
 | May return | `may_return` | Everything is held, and the Scope is not closed. |
 | Done | `available` | The Scope is closed and every Part that counts is held, whatever its files' quality. A running upgrade shows its word above, and the Want stays done (`WantState::done`). |
-| Cancelled | `cancelled` | The Scope is empty. |
+| Canceled | `canceled` | The Scope is empty. |
 
 **Closed** (`Scope::closed`): nothing more can come into a Scope.
 
@@ -177,7 +177,7 @@ Rust `JobState`, column `state`.
 | `running` | Not done; the worker picks it up, also after a restart. |
 | `succeeded` | Every Part it holds that is still wanted is in the Library. |
 | `failed` | Ended without some of its Parts; the last step result says why. |
-| `cancelled` | Stopped at a Step boundary: no Part it holds is wanted any more, or a season pack another Job chose took them all (its `step aside` step). |
+| `canceled` | Stopped at a Step boundary: no Part it holds is wanted any more, or a season pack another Job chose took them all (its `step aside` step). |
 
 **Job outcome words** (`jobWord`): the one word a page shows for a Job.
 
@@ -187,7 +187,7 @@ Rust `JobState`, column `state`.
 | `succeeded` | In library |
 | `failed`, `needs_help` | Needs help |
 | `failed`, otherwise | Failed |
-| `cancelled` | Cancelled |
+| `canceled` | Canceled |
 
 A Release a Job gave up on reads Refused on every page, never "given up" or "failed".
 
@@ -222,7 +222,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Managed | `SeedingRule::managed`, `SeedingWhen` (`when`) | `managed: true`, `ratio`, `seed_time`, `when` (`any`, `all`) | Bowerbird removes a complete download once its conditions are met: any one, or all. At least one is checked. |
 | Seed time | `SeedingRule::seed_time` | `seed_time` | How long a Download seeds before Managed removes it, counted from placing or from when its Job let go of it. A Span (`5d12h`). `0s` removes it at once. |
 | Put off | `Inner::put_off`, `job::OtherTitleHolds` | | A Release whose Download another Title's Job runs with. Its Job waits at Fetch and asks no Tracker. The wait ends when that Job lets go: refused if that Job succeeded with the Download, or ended with files placed from it and still seeding (`other_title`); taken otherwise. |
-| Seeding out | `SeedingOut`, `job::Seeding` (`placed: false`) | `job.seeding_out`, `refusal_list.seeding`, `download_list` `needs_help` | A complete Download refused, cancelled, or left by a Job that needs help or failed, with nothing placed from it, kept in the client as its Tracker's rule says. The Job lets go of it (`Engine::let_go`, `Engine::seed_out_ended`), as it lets go of a Part it gives back. One whose Job's question is open waits for the answer (`job::Seeding::needs_help`). |
+| Seeding out | `SeedingOut`, `job::Seeding` (`placed: false`) | `job.seeding_out`, `refusal_list.seeding`, `download_list` `needs_help` | A complete Download refused, canceled, or left by a Job that needs help or failed, with nothing placed from it, kept in the client as its Tracker's rule says. The Job lets go of it (`Engine::let_go`, `Engine::seed_out_ended`), as it lets go of a Part it gives back. One whose Job's question is open waits for the answer (`job::Seeding::needs_help`). |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
 | Refusal | `Refusal`, `RefusalId` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `keep`, `refusals` (`WantDetail`: one per Release name, of its missing Parts) | A Release refused for a Part, with the reason; Decide never takes it for that Part again. There is no limit on how many. Not a Rule's reject. |
 | Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `not_started`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `wrong_video`, `unchecked`, `wrong_torrent`, `other_title`. |
@@ -349,7 +349,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Where a Profile is defined: `builtin` or `config`. Not a setting's Origin. |
 | Profiles | `Profiles`, `CompiledProfile` | | Every Profile by id, compiled. |
 | Profile check | `ProfileCheck`, `LevelCheck` | `profile_check`, `release_name`, `part_count`, `lacked`, `why` | Judging a release name or Quality against a Profile, Level by Level. |
-| Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_level`, `Upgrade`, `Upgrades`, `WantFacts::upgrades`, `WantState::done` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `looks_for_better`, `unmet` | A Release that replaces a media file of a Want: while it is open, a higher Level, on target where the file is not, or any Level for a file meeting none; once done, only a higher Level, or any for a file meeting none, from a Feed. A Title with no Want, or a cancelled one, is never upgraded. A Title is `upgrading` from Search on; a done Want takes a working word only past Decide and never for a Shadow pick, since until then nothing may come. |
+| Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_level`, `Upgrade`, `Upgrades`, `WantFacts::upgrades`, `WantState::done` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `looks_for_better`, `unmet` | A Release that replaces a media file of a Want: while it is open, a higher Level, on target where the file is not, or any Level for a file meeting none; once done, only a higher Level, or any for a file meeting none, from a Feed. A Title with no Want, or a canceled one, is never upgraded. A Title is `upgrading` from Search on; a done Want takes a working word only past Decide and never for a Shadow pick, since until then nothing may come. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A download client's own id for a Download. |
 | Info hash | `InfoHash`, `Release::info_hash`, `TorrentHashes` | `info_hash`, `info_hashes` | A torrent's v1 id, lowercase hex; for v2 or hybrid, the SHA-256 one cut to 20 bytes (#457). A hybrid has both; `TorrentHashes` is the hashes a torrent file carries. |
 | Download figures | `DownloadFigures` | `reported_state`, `bytes`, `bytes_done`, `bytes_per_second`, `upload_bytes_per_second`, `seconds_left`, `seeders`, `leechers`, `bytes_downloaded`, `bytes_uploaded`, `ratio` | What a client reports of a Download beyond state and progress. |
@@ -438,7 +438,7 @@ Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed
 
 | Why missed | snake_case | When |
 |---|---|---|
-| Not wanted | `not_wanted` | No Title or no Want has the id, its Want is cancelled, the Part is outside the Want's Scope, or the Want looked for nothing better than the file held at their grab. |
+| Not wanted | `not_wanted` | No Title or no Want has the id, its Want is canceled, the Part is outside the Want's Scope, or the Want looked for nothing better than the file held at their grab. |
 | Not matched | `not_matched` | Its Want waits for a metadata match. |
 | Refused | `refused` | A Refusal names their Release. |
 | Ruled out | `ruled_out` | A Job judged their Release and took another or none, or a Feed showed it and Decide turned it down. |
@@ -488,7 +488,7 @@ Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed
 | Shadow pick | `Event::ReleaseShadowed`, `Job::shadowed_at`, `JobRecord::shadowed_over` | `release_shadowed`, `shadowed_at`, `replaces`, `shadowed_over` | In Shadow, the Release a Job would fetch, recorded instead; the Job waits at Fetch. A Release `CompiledProfile::upgrade` counts better than the pick (not an Upgrade: no media file is replaced) becomes a new pick that `replaces` it. A new file for each of its Parts ends the wait, "on disk". `shadowed_over` holds the files there at Decide, taken in either mode. A start in Active drops it and the Job searches again. |
 | Download replaced | `Event::DownloadReplaced` | `download_replaced`, `replacement` | A stuck Download removed, its Release refused, and the other Release started (in Shadow, recorded as a Shadow pick instead), in one Event. |
 | Part needs help | `Event::PartNeedsHelp` | `part_needs_help` | Logged before #1055, when too many Refusals in a row stopped a Part. No longer logged. |
-| Event log | | `event_log` | The `event` table: append-only but for Retention. |
+| Event log | | `event_log` | The `event` table: append-only but for Retention and the #1344 spelling rewrite at open. |
 | Retention | `retention`, `Retention`, `Pruned`, `RetentionSettings`, `Event::HistoryPruned` | `retention.events`, `retention.jobs`, `history_pruned`, `oldest_at` | Deleting old Events and finished Jobs. [wants.md](wants.md). |
 | Schedule | `Schedule`, `ScheduleId`, `ScheduleName`, `Schedules`, `BuiltIn`, `BUILT_IN`, `ScheduleRef` | `schedule`, `schedule_list`, `schedule_set`, `schedule_run`, `schedule_changed` | One of five fixed timed jobs: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`. [schedules.md](schedules.md). |
 | When | `Schedule::when`, `schedule::read_when` | `when` | How often a Schedule runs: a Span of at least `1m`. |

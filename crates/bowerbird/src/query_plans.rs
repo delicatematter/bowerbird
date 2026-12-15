@@ -60,7 +60,7 @@ const LIBRARY: &[Walk] = &[
 ];
 
 /// The page and its count read whether a Want is open and its name from the bodies, so they
-/// walk every Want, done and cancelled ones too: one per Title asked for. `match_at` reads
+/// walk every Want, done and canceled ones too: one per Title asked for. `match_at` reads
 /// the Wants not matched, in the match pacer's order.
 const WANTS: &[Walk] = &[
     walk_of(

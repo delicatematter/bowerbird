@@ -33,7 +33,7 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 ### Not wanted is read from the Want now
 **Chose:** Not wanted is read from the Want's Scope as it is now, before every other cause. A Part narrowed out of the Scope reads Not wanted because `apply_scope` skips it.
 **Over:** reading what the Want was at their grab.
-**Because:** the store keeps a Want's Scope, not its history. Reading it at the grab would mean replaying `want_cancelled` and the Scope changes from the Event log. The cost: a Want cancelled after their grab reads Not wanted, though Bowerbird was looking then.
+**Because:** the store keeps a Want's Scope, not its history. Reading it at the grab would mean replaying `want_canceled` and the Scope changes from the Event log. The cost: a Want canceled after their grab reads Not wanted, though Bowerbird was looking then.
 **Revisit if:** people cancel a Want often after the other side grabbed it.
 
 ### A held file is judged as it was at their grab

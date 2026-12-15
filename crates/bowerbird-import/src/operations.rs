@@ -560,8 +560,8 @@ impl Operation for ImportRun {
         become Tags, its root folder's Media path becomes its pick unless it has one, and \
         each monitored film or show gets its one Want, its Scope what the source monitors, \
         under the Profile its quality profile maps to (profile_id when it has none, or one \
-        that allows nothing with a resolution); a Title with a Want widens it, a cancelled \
-        one stays cancelled; unmonitored and held, never upgrade. A Title a scan made for the \
+        that allows nothing with a resolution); a Title with a Want widens it, a canceled \
+        one stays canceled; unmonitored and held, never upgrade. A Title a scan made for the \
         same files takes the ids rather than a second being made; a file a scan put on a Title of other ids moves to the right \
         one (files_moved). Nothing is written to Radarr or Sonarr. Answers at once; import_get \
         shows its counts as it goes, and each film or show skipped with its reason. \

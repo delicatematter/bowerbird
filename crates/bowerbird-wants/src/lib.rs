@@ -36,7 +36,7 @@ fn at_open(connection: &Connection) -> Result<(), StoreError> {
         tracing::info!(
             kept = started.kept,
             made = started.made,
-            cancelled = started.cancelled,
+            canceled = started.canceled,
             "older Titles given their one Want"
         );
     }

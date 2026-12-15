@@ -269,7 +269,7 @@ const NAME_LABEL: Record<EventName, string> = {
   want_rescoped: "Episodes changed",
   want_changed: "Want changed",
   want_fulfilled: `Want ${WANT_STATE_LABEL.available.toLowerCase()}`,
-  want_cancelled: "Cancelled",
+  want_canceled: "Canceled",
   title_changed: "Updated",
   tag_added: "Tagged",
   tag_removed: "Untagged",
@@ -350,7 +350,7 @@ function EventRow({ event, fresh, who }: { event: LoggedEvent; fresh: Set<string
 const RUN_MIN = 3;
 
 /** Events that fold; a run reads with its name's label as the verb. */
-const FOLDS = new Set<EventName>(["title_changed", "title_removed", "want_added", "want_matched", "want_cancelled"]);
+const FOLDS = new Set<EventName>(["title_changed", "title_removed", "want_added", "want_matched", "want_canceled"]);
 
 function foldTitle(event: LoggedEvent): Title | undefined {
   switch (event.name) {
@@ -359,7 +359,7 @@ function foldTitle(event: LoggedEvent): Title | undefined {
       return event.title;
     case "want_added":
     case "want_matched":
-    case "want_cancelled":
+    case "want_canceled":
       return event.want.title;
     default:
       return undefined;
@@ -578,8 +578,8 @@ function describe(event: LoggedEvent, who: Who) {
       );
     case "want_fulfilled":
       return <><TitleName title={event.want.title} /> {WANT_STATE_LABEL.available.toLowerCase()}</>;
-    case "want_cancelled":
-      return <>{who(event.by)} cancelled <TitleName title={event.want.title} /></>;
+    case "want_canceled":
+      return <>{who(event.by)} canceled <TitleName title={event.want.title} /></>;
     case "title_changed":
       return (
         <>

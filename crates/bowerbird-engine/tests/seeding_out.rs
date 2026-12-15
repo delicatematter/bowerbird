@@ -1,5 +1,5 @@
 //! A Download its Job lets go of unplaced (#990, #1228): a complete one follows its Tracker's
-//! rule as a placed one does, whatever refused or cancelled it; an incomplete one goes at
+//! rule as a placed one does, whatever refused or canceled it; an incomplete one goes at
 //! once.
 #![allow(
     clippy::unwrap_used,
@@ -341,8 +341,8 @@ async fn cancel(world: &World, want_id: &WantId) {
         .unwrap();
 }
 
-/// Cancelled once its Download completed, unseen by the Job, which is still in Fetch.
-async fn cancelled_complete(rules: Arc<SeedingRules>) -> (World, Engine, i64) {
+/// Canceled once its Download completed, unseen by the Job, which is still in Fetch.
+async fn canceled_complete(rules: Arc<SeedingRules>) -> (World, Engine, i64) {
     let world = World::new();
     let (engine, want_id) = fetching(&world, Setup::new(1, rules)).await;
     world
@@ -355,8 +355,8 @@ async fn cancelled_complete(rules: Arc<SeedingRules>) -> (World, Engine, i64) {
 }
 
 #[tokio::test]
-async fn cancelled_after_completing_seeds_out_its_tracker_s_seed_time() {
-    let (world, engine, start) = cancelled_complete(hours_72()).await;
+async fn canceled_after_completing_seeds_out_its_tracker_s_seed_time() {
+    let (world, engine, start) = canceled_complete(hours_72()).await;
     assert_eq!(world.client.removed(), [], "kept at once");
     engine.tick_at(start + 71 * HOUR).await.unwrap();
     assert_eq!(world.client.removed(), [], "71 of 72 hours");
@@ -365,29 +365,29 @@ async fn cancelled_after_completing_seeds_out_its_tracker_s_seed_time() {
 }
 
 #[tokio::test]
-async fn cancelled_after_completing_under_unmanaged_is_left_after_30_days() {
-    let (world, engine, start) = cancelled_complete(unmanaged()).await;
+async fn canceled_after_completing_under_unmanaged_is_left_after_30_days() {
+    let (world, engine, start) = canceled_complete(unmanaged()).await;
     engine.tick_at(start + 30 * DAY).await.unwrap();
     assert_eq!(world.client.removed(), []);
 }
 
 #[tokio::test]
-async fn cancelled_after_completing_under_a_seed_time_of_0s_is_removed_at_once() {
-    let (world, _, _) = cancelled_complete(at_once()).await;
+async fn canceled_after_completing_under_a_seed_time_of_0s_is_removed_at_once() {
+    let (world, _, _) = canceled_complete(at_once()).await;
     assert_eq!(world.client.removed(), [id()]);
 }
 
 #[tokio::test]
-async fn cancelled_after_completing_whose_tracker_is_removed_is_left() {
+async fn canceled_after_completing_whose_tracker_is_removed_is_left() {
     let saved = Saved::new(hours(72));
-    let (world, engine, start) = cancelled_complete(saved.rules()).await;
+    let (world, engine, start) = canceled_complete(saved.rules()).await;
     saved.set(None);
     engine.tick_at(start + 30 * DAY).await.unwrap();
     assert_eq!(world.client.removed(), []);
 }
 
 #[tokio::test]
-async fn cancelled_before_completing_is_removed_at_once_under_every_rule() {
+async fn canceled_before_completing_is_removed_at_once_under_every_rule() {
     for rules in [unmanaged(), hours_72(), at_once()] {
         let world = World::new();
         let (engine, want_id) = fetching(&world, Setup::new(1, rules)).await;
@@ -655,7 +655,7 @@ async fn needs_help_under_unmanaged_is_left_after_the_answer() {
 }
 
 #[tokio::test]
-async fn cancelling_a_want_that_needs_help_answers_it() {
+async fn canceling_a_want_that_needs_help_answers_it() {
     let (world, engine, want_id, start) = needs_help(at_once()).await;
     cancel(&world, &want_id).await;
     engine.tick_at(start + HOUR).await.unwrap();

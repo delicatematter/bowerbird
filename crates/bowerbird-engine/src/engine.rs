@@ -386,8 +386,8 @@ enum Choice {
 
 /// How Place ended.
 enum Placing {
-    /// The Job is cancelled; nothing was placed.
-    Cancelled,
+    /// The Job is canceled; nothing was placed.
+    Canceled,
     Done(Transition),
     /// Nothing placed, and not the Release's fault.
     NeedsHelp(Vec<NewStepResult>),
@@ -2995,7 +2995,7 @@ impl Engine {
         ))
     }
 
-    /// A waiting Shadow pick: it ends `cancelled` once every Part it holds has a file that
+    /// A waiting Shadow pick: it ends `canceled` once every Part it holds has a file that
     /// appeared since the pick, and gives way to an alternative the Profile counts as better
     /// than it. `None` while neither holds.
     async fn shadow_waits(
@@ -3032,7 +3032,7 @@ impl Engine {
                     NewStepResult::new(Stage::Fetch, SHADOW_STEP, StepOutcome::Ok, "on disk");
                 return Ok(Some(ended(
                     Stage::Fetch,
-                    JobState::Cancelled,
+                    JobState::Canceled,
                     PartState::Missing,
                     vec![step],
                 )));
@@ -3989,7 +3989,7 @@ impl Engine {
         }
     }
 
-    /// Ends the Job `cancelled` and lets go of its Download (`let_go`). Safe: placing ends a
+    /// Ends the Job `canceled` and lets go of its Download (`let_go`). Safe: placing ends a
     /// Job, so a running one has placed nothing, and Fetch refuses a Download outside
     /// Bowerbird's category. `None` while the client is unreachable.
     async fn cancel(
@@ -4031,7 +4031,7 @@ impl Engine {
         ));
         Some(Transition {
             seed_out,
-            ..ended(job.stage, JobState::Cancelled, PartState::Missing, steps)
+            ..ended(job.stage, JobState::Canceled, PartState::Missing, steps)
         })
     }
 
@@ -4492,7 +4492,7 @@ impl Engine {
             }
         };
         match placing {
-            Placing::Cancelled => None,
+            Placing::Canceled => None,
             Placing::Done(transition) => Some(with_placed(transition)),
             Placing::NeedsHelp(steps) => {
                 let needs_help = ended(Stage::Place, JobState::Failed, PartState::NeedsHelp, steps);
@@ -4660,7 +4660,7 @@ impl Engine {
             files
         };
         if stop.load(Ordering::Relaxed) {
-            return Placing::Cancelled;
+            return Placing::Canceled;
         }
         let probe = {
             let id = media_path_id.clone();
@@ -4985,7 +4985,7 @@ impl Engine {
         }
         // The last point that places nothing: once placing starts, it ends and is recorded.
         if stop.load(Ordering::Relaxed) {
-            return Placing::Cancelled;
+            return Placing::Canceled;
         }
         let mut media_files = Vec::new();
         let mut events = Vec::new();
@@ -5313,7 +5313,7 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 // Read before want::remove_title so plan and apply count the same files;
-                // that holds only while cancelling a Want leaves media_file rows alone.
+                // that holds only while canceling a Want leaves media_file rows alone.
                 let live = media_file::live_of_title(&transaction, &title_id)?;
                 let mut files: Vec<MediaFile> = Vec::new();
                 for file in &live {
@@ -6521,7 +6521,7 @@ fn held_on_disk(
 }
 
 /// Why a running Job stops at this Step boundary, if it does: it goes on while any Part
-/// it holds is still wanted. A cancelled Want leaves its Parts `skipped`.
+/// it holds is still wanted. A canceled Want leaves its Parts `skipped`.
 fn stop_reason(held: &[Part]) -> Option<&'static str> {
     held.iter()
         .all(|part| part.state == PartState::Skipped)

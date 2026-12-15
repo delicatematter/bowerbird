@@ -1538,7 +1538,7 @@ pub fn give_adopted_profile(
             params![id, PartState::Available.as_str()],
         )?;
         let scope = held_scope(title.kind, &held, follow);
-        // Only files with no season and number: an empty Scope would read Cancelled.
+        // Only files with no season and number: an empty Scope would read Canceled.
         if scope.is_empty() {
             continue;
         }
@@ -1607,7 +1607,7 @@ pub struct AdoptedProgress {
     pub waiting: u32,
     pub needs_pick: u32,
     /// In the Library with metadata and no Want, however it got there: a scan's Title
-    /// matched since, or a cancelled Want's. Not how many a scan adopted were matched.
+    /// matched since, or a canceled Want's. Not how many a scan adopted were matched.
     pub library_matched: u32,
 }
 
@@ -1818,7 +1818,7 @@ impl Unlisted {
 }
 
 /// Matched shows still in the Library whose matched Want is open, or done with `future` on
-/// so the show returning reopens it (#1057). A cancelled Want, or a done one taking no new
+/// so the show returning reopens it (#1057). A canceled Want, or a done one taking no new
 /// episodes, waits for nothing a lookup could bring: with `future` off it is done only once
 /// its seasons are closed (`Scope::closed`). Oldest first.
 pub fn refreshed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError> {
@@ -1877,7 +1877,7 @@ pub enum Commit {
 }
 
 /// `scope` as a Want of `kind` keeps it: a film has nothing announced later, and its one
-/// Part is all of it or, cancelled, nothing.
+/// Part is all of it or, canceled, nothing.
 fn fitted(kind: Kind, scope: &Scope) -> Result<Scope, StoreError> {
     if kind == Kind::Film && scope.selection != Selection::All && !scope.is_empty() {
         return Err(StoreError::Conflict(
@@ -1951,7 +1951,7 @@ pub fn rescope(
 }
 
 /// [`rescope`] to the union of the Want's Scope and `asked`, which reopens it when done or
-/// cancelled. Parts only leave `skipped`: a held Part a cancel left `available` stays so.
+/// canceled. Parts only leave `skipped`: a held Part a cancel left `available` stays so.
 pub fn widen(
     connection: &mut Connection,
     bus: &EventBus,
@@ -2244,8 +2244,8 @@ pub fn fulfill(
     }
     record.done_at = done.then(|| date::timestamp(date::now_seconds()));
     write_want(connection, &record)?;
-    // A done Want narrowed to nothing is cancelled, not reopened.
-    if want.state == WantState::Cancelled {
+    // A done Want narrowed to nothing is canceled, not reopened.
+    if want.state == WantState::Canceled {
         return Ok(logged);
     }
     let event = if done {
@@ -2324,9 +2324,9 @@ pub(crate) fn let_go(
     Ok(logged)
 }
 
-/// Withdraws a Want: it stays, reading Cancelled, nothing more is searched or fetched for
+/// Withdraws a Want: it stays, reading Canceled, nothing more is searched or fetched for
 /// it, a running Job stops, and what is in the Library stays. Asking again widens it back.
-/// One cancelled already logs nothing.
+/// One canceled already logs nothing.
 pub fn cancel(
     connection: &mut Connection,
     bus: &EventBus,
@@ -2353,7 +2353,7 @@ pub(crate) fn cancel_in(
     let want = get(connection, id)?;
     logged.push(event_log::append(
         connection,
-        &Event::WantCancelled {
+        &Event::WantCanceled {
             by: by.to_owned(),
             want: want.clone(),
         },
@@ -2418,7 +2418,7 @@ pub fn set_title_in(
 }
 
 /// Takes the Title out of the Library: hidden from lists, no longer refreshed, and a scan
-/// leaves its files alone. Its Want is cancelled and its `file_gone` Warnings close: a
+/// leaves its files alone. Its Want is canceled and its `file_gone` Warnings close: a
 /// removed Title's files are not asked about. Run in the caller's transaction, which
 /// deletes files when settings permit; the returned Events are logged, to publish after
 /// commit.
@@ -2468,13 +2468,13 @@ pub fn get(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
     record.into_want(connection, &title)
 }
 
-/// A Want deleted when fulfilled or cancelled, before Wants stayed, as its last
-/// `want_fulfilled` or `want_cancelled` left it: Events, Jobs and Warnings still name it.
+/// A Want deleted when fulfilled or canceled, before Wants stayed, as its last
+/// `want_fulfilled` or `want_canceled` left it: Events, Jobs and Warnings still name it.
 pub fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
     let not_found = || StoreError::NotFound(format!("want {id}"));
     let payload: String = connection
         .query_row(
-            "SELECT payload FROM event WHERE name IN ('want_fulfilled', 'want_cancelled')
+            "SELECT payload FROM event WHERE name IN ('want_fulfilled', 'want_canceled')
                  AND json_extract(payload, '$.want.id') = ?1
              ORDER BY seq DESC LIMIT 1",
             [id],
@@ -2483,7 +2483,7 @@ pub fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreEr
         .optional()?
         .ok_or_else(not_found)?;
     match bowerbird_store::old_kinds::event(&payload)? {
-        Event::WantFulfilled { want, .. } | Event::WantCancelled { want, .. } => Ok(want),
+        Event::WantFulfilled { want, .. } | Event::WantCanceled { want, .. } => Ok(want),
         _ => Err(not_found()),
     }
 }
@@ -2502,11 +2502,11 @@ bowerbird_core::text_enum! {
 }
 
 /// Whether `want_list` shows a Want in `state`: one of `states`, or with none named, any
-/// but Done and Cancelled.
+/// but Done and Canceled.
 fn shown(states: Option<&[WantState]>, state: WantState) -> bool {
     match states {
         Some(states) => states.contains(&state),
-        None => !matches!(state, WantState::Available | WantState::Cancelled),
+        None => !matches!(state, WantState::Available | WantState::Canceled),
     }
 }
 
@@ -2525,8 +2525,8 @@ pub fn list(
     let named = "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')";
     // A state is worked out for every Want listed, so the many done ones are read only
     // when asked for. `fulfill` keeps `done_at` in step with the state, so a Want with it set
-    // reads Done or Cancelled, or the working word of a running upgrade.
-    let condition = if shown(states, WantState::Available) || shown(states, WantState::Cancelled) {
+    // reads Done or Canceled, or the working word of a running upgrade.
+    let condition = if shown(states, WantState::Available) || shown(states, WantState::Canceled) {
         named.to_owned()
     } else {
         format!(
@@ -2564,7 +2564,7 @@ pub fn list(
     Ok((page, total))
 }
 
-/// A Want neither done nor cancelled (its Scope empty, as [`Scope::is_empty`]), read from
+/// A Want neither done nor canceled (its Scope empty, as [`Scope::is_empty`]), read from
 /// `want.body`. A macro, not a const, so `concat!` can build on it.
 macro_rules! open_want {
     () => {
@@ -3378,7 +3378,7 @@ fn part_counts(
     Ok(counts)
 }
 
-/// Unmatched Wants the worker tries on its own: not waiting for a pick or cancelled, oldest first.
+/// Unmatched Wants the worker tries on its own: not waiting for a pick or canceled, oldest first.
 pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
     wants_where(
         connection,
@@ -4482,7 +4482,7 @@ fn stored_facts(
     Ok(WantFacts {
         needs_pick: title.needs_pick,
         matched,
-        cancelled: scope.is_empty(),
+        canceled: scope.is_empty(),
         closed: scope.closed(title.status, &parts(connection, &title.id)?),
         client_down,
         stalled: stuck.iter().any(|kind| kind == StuckKind::Stalled.as_str()),
@@ -4961,7 +4961,7 @@ mod tests {
         let title = title(connection, &id).unwrap();
         let wanted = of_title(connection, &id)
             .unwrap()
-            .is_some_and(|want| !matches!(want.state, WantState::Available | WantState::Cancelled));
+            .is_some_and(|want| !matches!(want.state, WantState::Available | WantState::Canceled));
         let held = !title.removed
             && parts(connection, &id)
                 .unwrap()
@@ -5338,10 +5338,10 @@ mod tests {
             assert_eq!(
                 part(connection, &refreshed.added[0])?.state,
                 PartState::Skipped,
-                "cancelled"
+                "canceled"
             );
-            let cancelled = of_title(connection, &title_id)?.expect("the Want stays");
-            assert_eq!(cancelled.state, WantState::Cancelled);
+            let canceled = of_title(connection, &title_id)?.expect("the Want stays");
+            assert_eq!(canceled.state, WantState::Canceled);
             Ok(())
         })
         .await;
@@ -5757,7 +5757,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancelling_leaves_the_library_alone() {
+    async fn canceling_leaves_the_library_alone() {
         with_store(|connection| {
             let bus = EventBus::default();
             let want = add(connection, &bus, show(Scope::default()), "local")?;
@@ -5777,10 +5777,10 @@ mod tests {
             let s1e2 = parts(connection, &title_id)?[1].id.clone();
             set_part_state(connection, &s1e2, PartState::Downloading)?;
 
-            let cancelled = cancel(connection, &bus, &want.id, "local")?;
-            assert_eq!(cancelled.id, want.id);
-            assert_eq!(cancelled.state, WantState::Cancelled);
-            assert_eq!(cancelled.scope, Scope::nothing());
+            let canceled = cancel(connection, &bus, &want.id, "local")?;
+            assert_eq!(canceled.id, want.id);
+            assert_eq!(canceled.state, WantState::Canceled);
+            assert_eq!(canceled.scope, Scope::nothing());
             assert_eq!(
                 states(connection, &title_id),
                 [
@@ -5792,8 +5792,8 @@ mod tests {
                 "the file stays; the rest is no longer wanted, so a running Job stops"
             );
             let logged = event_names(connection).len();
-            assert_eq!(cancel(connection, &bus, &want.id, "local")?, cancelled);
-            assert_eq!(event_names(connection).len(), logged, "cancelled already");
+            assert_eq!(cancel(connection, &bus, &want.id, "local")?, canceled);
+            assert_eq!(event_names(connection).len(), logged, "canceled already");
 
             let again = add(connection, &bus, show(chosen(&[2], &[], false)), "local")?;
             assert_eq!(again.id, want.id);
@@ -6050,17 +6050,17 @@ mod tests {
                 &testing::keep_nowhere(),
                 "local",
             )?;
-            assert_eq!(get(connection, &want.id)?.state, WantState::Cancelled);
+            assert_eq!(get(connection, &want.id)?.state, WantState::Canceled);
             edit_want(connection, &want.id, |want| {
                 want.kept_at = Some("2026-01-01T00:00:00Z".into());
             })?;
             assert_eq!(
                 warning::ask_still_wanted(connection, &bus, TODAY, 180)?,
                 0,
-                "a cancelled Want is not asked about"
+                "a canceled Want is not asked about"
             );
             let names = event_names(connection);
-            for name in ["warning_raised", "warning_answered", "want_cancelled"] {
+            for name in ["warning_raised", "warning_answered", "want_canceled"] {
                 assert!(names.contains(&name.to_owned()), "{name}: {names:?}");
             }
             Ok(())
@@ -6111,7 +6111,7 @@ mod tests {
             ("searching", false),
             ("downloading", true),
             ("placed", true),
-            ("cancelled", true),
+            ("canceled", true),
             ("removed", true),
         ] {
             with_store(move |connection| {
@@ -6142,7 +6142,7 @@ mod tests {
                         fulfill(connection, &want.title.id)?;
                     }
                     "placed" => place(connection, &part_id)?,
-                    "cancelled" => {
+                    "canceled" => {
                         cancel(connection, &bus, &want.id, "local")?;
                     }
                     _ => {
@@ -6738,7 +6738,7 @@ mod tests {
     }
 
     /// #1203: a season Switch off on an `all` Want keeps the seasonless Parts, which only
-    /// `seasonless` can name; a Scope of only them is open, not cancelled.
+    /// `seasonless` can name; a Scope of only them is open, not canceled.
     #[tokio::test]
     async fn a_scope_of_only_seasonless_parts_stays_open() {
         with_store(|connection| {
@@ -6780,7 +6780,7 @@ mod tests {
                 assert_eq!(part.state == PartState::Missing, kept, "{part:?}");
             }
             assert!(is_open(connection, &title)?);
-            assert_ne!(get(connection, &want.id)?.state, WantState::Cancelled);
+            assert_ne!(get(connection, &want.id)?.state, WantState::Canceled);
             Ok(())
         })
         .await;

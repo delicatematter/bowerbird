@@ -1,13 +1,13 @@
 // Type-only imports, so `node --test` runs its test without a bundler.
 import type { WantSort, WantState } from "./types";
 
-/** Which Wants the list shows. Open is want_list's default: all but Done and Cancelled. */
-export type Shown = "open" | "done" | "cancelled" | "all";
+/** Which Wants the list shows. Open is want_list's default: all but Done and Canceled. */
+export type Shown = "open" | "done" | "canceled" | "all";
 
 export const SHOWN: { label: string; value: Shown }[] = [
   { label: "Open", value: "open" },
   { label: "Done", value: "done" },
-  { label: "Cancelled", value: "cancelled" },
+  { label: "Canceled", value: "canceled" },
   { label: "All", value: "all" },
 ];
 
@@ -43,8 +43,8 @@ export function statesOf(shown: Shown, every: WantState[]): WantState[] | undefi
       return undefined;
     case "done":
       return ["available"];
-    case "cancelled":
-      return ["cancelled"];
+    case "canceled":
+      return ["canceled"];
     case "all":
       return every;
   }

@@ -369,7 +369,7 @@ mod tests {
                 title: title.clone(),
                 change: "never upgrade on".into(),
             },
-            Event::WantCancelled {
+            Event::WantCanceled {
                 by: "user_a".into(),
                 want,
             },

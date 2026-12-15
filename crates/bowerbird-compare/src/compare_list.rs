@@ -70,7 +70,7 @@ bowerbird_core::text_enum! {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(tag = "cause", rename_all = "snake_case")]
 pub enum CompareMissCause {
-    /// No Title has the id, its Want is cancelled, the Part is outside the Want's Scope, or
+    /// No Title has the id, its Want is canceled, the Part is outside the Want's Scope, or
     /// the Want looked for nothing better than the file held at their grab.
     NotWanted,
     /// Its Want waits for a metadata match.
@@ -936,7 +936,7 @@ fn why_missed(
         };
         // A cancel leaves held Parts `available`, so the Scope says it, not the Part.
         let cause = match wants.get(&title.id) {
-            None | Some(WantRead::Cancelled) => Some(CompareMissCause::NotWanted),
+            None | Some(WantRead::Canceled) => Some(CompareMissCause::NotWanted),
             Some(WantRead::NotMatched) => Some(CompareMissCause::NotMatched),
             Some(WantRead::Matched) => None,
         };
@@ -1044,7 +1044,7 @@ fn feed_match<'a>(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WantRead {
     /// Its Scope is empty.
-    Cancelled,
+    Canceled,
     NotMatched,
     Matched,
 }
@@ -1067,7 +1067,7 @@ fn wants(
     )?;
     let rows = statement.query_map([title_ids], |row| {
         let read = match (row.get(1)?, row.get(2)?) {
-            (true, _) => WantRead::Cancelled,
+            (true, _) => WantRead::Canceled,
             (false, true) => WantRead::Matched,
             (false, false) => WantRead::NotMatched,
         };

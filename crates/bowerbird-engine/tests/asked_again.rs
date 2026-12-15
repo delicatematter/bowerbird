@@ -327,11 +327,11 @@ async fn asking_after_a_cancel_widens_the_same_want_back() {
     let (_engine, registry) = shows(&world);
     let done = done_season_1(&world, &registry).await;
 
-    let cancelled = call(&registry, "want_cancel", json!({"want_id": done["id"]})).await;
-    assert_eq!(cancelled["state"], "cancelled");
-    assert_eq!(cancelled["scope"], seasons(&[]));
+    let canceled = call(&registry, "want_cancel", json!({"want_id": done["id"]})).await;
+    assert_eq!(canceled["state"], "canceled");
+    assert_eq!(canceled["scope"], seasons(&[]));
     let listed = call(&registry, "want_list", json!({})).await;
-    assert_eq!(listed["total"], 0, "a cancelled Want is not listed");
+    assert_eq!(listed["total"], 0, "a canceled Want is not listed");
 
     let again = call(&registry, "want_add", harbour_lights(seasons(&[2]), "hd")).await;
     assert_eq!(again["id"], done["id"]);
@@ -340,20 +340,20 @@ async fn asking_after_a_cancel_widens_the_same_want_back() {
 }
 
 #[tokio::test]
-async fn a_cancelled_film_asked_again_takes_the_default_scope() {
+async fn a_canceled_film_asked_again_takes_the_default_scope() {
     let world = World::new();
     let registry = world.registry(&profiles());
     let dune = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "hd"});
     let added = call(&registry, "want_add", dune.clone()).await;
-    let cancelled = call(&registry, "want_cancel", json!({"want_id": added["id"]})).await;
-    assert_eq!(cancelled["state"], "cancelled", "not Not matched");
+    let canceled = call(&registry, "want_cancel", json!({"want_id": added["id"]})).await;
+    assert_eq!(canceled["state"], "canceled", "not Not matched");
     let again = call(&registry, "want_add", dune).await;
     assert_eq!(again["id"], added["id"]);
     assert_eq!(again["scope"]["selection"], "all");
     assert_eq!(again["state"], "not_matched");
 }
 
-/// A Want deleted when cancelled, before Wants stayed, reads as its last snapshot.
+/// A Want deleted when canceled, before Wants stayed, reads as its last snapshot.
 #[tokio::test]
 async fn want_get_of_a_deleted_want_answers_its_last_snapshot() {
     let world = World::new();
@@ -374,7 +374,7 @@ async fn want_get_of_a_deleted_want_answers_its_last_snapshot() {
     let got = call(&registry, "want_get", json!({"want_id": added["id"]})).await;
     assert_eq!(got["want"]["id"], added["id"]);
     assert_eq!(got["want"]["title"]["id"], added["title"]["id"]);
-    assert_eq!(got["want"]["state"], "cancelled");
+    assert_eq!(got["want"]["state"], "canceled");
     assert_eq!(got["seasons"], json!([]));
     let never = try_call(
         &registry,
@@ -475,14 +475,14 @@ const HOUR: i64 = 3600;
 /// #1232: asked again an hour after a cancel, a season searched before is searched at once,
 /// not when the comb comes back to it a day later.
 #[tokio::test(start_paused = true)]
-async fn a_cancelled_want_asked_again_is_searched_at_once() {
+async fn a_canceled_want_asked_again_is_searched_at_once() {
     let s = Searching::new().await;
     let start = common::now();
     s.run(start).await;
     assert_eq!(s.indexer.searches(), 2, "a search per season");
     s.call("want_cancel", json!({"want_id": s.want_id})).await;
     s.run(start + HOUR).await;
-    assert_eq!(s.indexer.searches(), 2, "nothing for a cancelled Want");
+    assert_eq!(s.indexer.searches(), 2, "nothing for a canceled Want");
 
     s.call("want_add", harbour_lights(seasons(&[1]), "hd"))
         .await;

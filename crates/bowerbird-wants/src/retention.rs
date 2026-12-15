@@ -416,7 +416,7 @@ mod tests {
                     "running",
                     old - 2 * DAY,
                 );
-                job(c, "job_2b", "title_a", &["part_2"], "cancelled", old - DAY);
+                job(c, "job_2b", "title_a", &["part_2"], "canceled", old - DAY);
                 job(c, "job_2c", "title_a", &["part_2"], "succeeded", cutoff);
                 job(c, "job_3a", "title_a", &["part_3"], "failed", old - DAY);
                 job(c, "job_3b", "title_a", &["part_3"], "failed", old);
@@ -465,7 +465,7 @@ mod tests {
                     "INSERT INTO placing (path, job_id) VALUES (CAST('/lib/.x' AS BLOB), 'job_7a')",
                     [],
                 )?;
-                job(c, "job_8a", "title_a", &["part_8"], "cancelled", old - DAY);
+                job(c, "job_8a", "title_a", &["part_8"], "canceled", old - DAY);
                 job(c, "job_8b", "title_a", &["part_8"], "failed", old);
                 c.execute(
                     "UPDATE job SET body = json_set(body, '$.seeding_out',

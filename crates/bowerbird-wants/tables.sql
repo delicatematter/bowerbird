@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS part (
 CREATE INDEX IF NOT EXISTS part_title_state ON part (title_id, json_extract(body, '$.state'));
 CREATE INDEX IF NOT EXISTS part_state ON part (json_extract(body, '$.state'), title_id);
 
--- A row until cancelled, done ones too: a cancelled Want is deleted and the event
+-- A row until canceled, done ones too: a canceled Want is deleted and the event
 -- log keeps it. `body` is its `WantRecord`; one Want per Title.
 CREATE TABLE IF NOT EXISTS want (
     id TEXT PRIMARY KEY,

@@ -29,7 +29,7 @@ const EVERY = Object.keys(WANT_STATE_LABEL) as WantState[];
 const COUNTED: Record<Shown, string> = {
   open: "open",
   done: "done",
-  cancelled: "cancelled",
+  canceled: "canceled",
   all: "in all",
 };
 

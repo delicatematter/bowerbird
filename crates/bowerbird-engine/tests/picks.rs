@@ -322,19 +322,19 @@ async fn a_pick_wins_over_the_search_its_add_started() {
         "profile_id": "hd", "release_name": LOW,
     });
     registry.call(context, "want_add", input).await.unwrap();
-    let cancelled = h
+    let canceled = h
         .world
         .store
         .call(|c| {
             Ok(c.query_row(
-                "SELECT count(*) FROM job WHERE json_extract(body, '$.state') = 'cancelled'",
+                "SELECT count(*) FROM job WHERE json_extract(body, '$.state') = 'canceled'",
                 [],
                 |r| r.get::<_, i64>(0),
             )?)
         })
         .await
         .unwrap();
-    assert_eq!(cancelled, 1, "the worker's search started, then gave way");
+    assert_eq!(canceled, 1, "the worker's search started, then gave way");
     h.run(now()).await;
     assert_eq!(h.added(), [LOW]);
 }

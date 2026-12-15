@@ -28,7 +28,7 @@ pub type AtOpen = fn(&Connection) -> Result<(), StoreError>;
 pub const TABLES: Tables = Tables {
     area: "store",
     sql: include_str!("../tables.sql"),
-    at_open: None,
+    at_open: Some(crate::old_spelling::rewrite),
 };
 
 #[derive(Debug, thiserror::Error)]

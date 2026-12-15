@@ -109,7 +109,7 @@ async fn set_state(world: &World, want_id: &WantId, state: PartState) {
 }
 
 #[tokio::test]
-async fn want_list_hides_done_and_cancelled_unless_named() {
+async fn want_list_hides_done_and_canceled_unless_named() {
     let world = World::new();
     let registry = world.registry(&profiles());
     let mut ids = Vec::new();
@@ -141,10 +141,9 @@ async fn want_list_hides_done_and_cancelled_unless_named() {
             .collect()
     };
     assert_eq!(listed(&registry, json!({})).await, owned(&open));
-    let every =
-        json!({"states": ["cancelled", "available", "may_return", "unreleased", "missing"]});
+    let every = json!({"states": ["canceled", "available", "may_return", "unreleased", "missing"]});
     let mut all = open.to_vec();
-    all.extend([("Tollmere", "available"), ("Ostrava Nine", "cancelled")]);
+    all.extend([("Tollmere", "available"), ("Ostrava Nine", "canceled")]);
     assert_eq!(
         listed(&registry, every).await,
         owned(&all),
@@ -364,7 +363,7 @@ async fn words_of(registry: &Registry, want: &bowerbird_core::Want) -> Vec<Value
     )
     .await;
     let ask = json!({"kind": want.title.kind, "name": want.title.name, "year": want.title.year});
-    // A write: want_add reopens a Cancelled Want, so no Want here may be Cancelled.
+    // A write: want_add reopens a Canceled Want, so no Want here may be Canceled.
     let added = call(registry, "want_add", ask).await;
     vec![
         one(&listed["items"], &|item| &item["id"], want.id.as_str())["state"].clone(),

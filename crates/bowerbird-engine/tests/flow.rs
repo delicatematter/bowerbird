@@ -184,7 +184,7 @@ impl Harness {
         want.id
     }
 
-    /// `None` once cancelled.
+    /// `None` once canceled.
     async fn want(&self, id: WantId) -> Option<Want> {
         self.store
             .call(move |c| match want::get(c, &id) {
@@ -482,7 +482,7 @@ async fn a_part_leaving_the_scope_stops_its_download() {
         .unwrap();
     h.engine.tick().await.unwrap();
     let (job, steps) = h.job(&jobs[0]).await;
-    assert_eq!((job.stage, job.state), (Stage::Fetch, JobState::Cancelled));
+    assert_eq!((job.stage, job.state), (Stage::Fetch, JobState::Canceled));
     assert_eq!(h.client.removed(), [ClientDownloadId::new("fake-1")]);
     let reason = &steps.last().unwrap().reason;
     assert!(reason.contains("wanted"), "{reason}");
@@ -1610,8 +1610,8 @@ async fn a_show_is_done_once_it_ends_and_reopens_when_it_returns() {
     );
 }
 
-/// #1061: cancelling while S03E01 downloads stops its Job; the held episodes stay and the
-/// same Want reads Cancelled. One episode a season, so each is its own search.
+/// #1061: canceling while S03E01 downloads stops its Job; the held episodes stay and the
+/// same Want reads Canceled. One episode a season, so each is its own search.
 #[tokio::test(start_paused = true)]
 async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
     let three = [(1, 1, AIRED), (2, 1, AIRED), (3, 1, AIRED)];
@@ -1669,8 +1669,8 @@ async fn a_cancel_stops_the_download_and_keeps_the_held_files() {
         ],
         "the held files stay"
     );
-    assert_eq!(life.state().await, WantState::Cancelled);
-    assert_eq!(life.events("want_cancelled").await, 1);
+    assert_eq!(life.state().await, WantState::Canceled);
+    assert_eq!(life.events("want_canceled").await, 1);
 }
 
 /// #1062: a followed show an older store left held with no Want gets its one Want at the
@@ -1878,9 +1878,9 @@ async fn a_done_show_taking_no_new_episodes_is_not_looked_up() {
     assert_eq!(lookups, [0, 0, 0]);
 }
 
-/// #1057: a cancelled Want's show is not looked up, so its new episodes never surface.
+/// #1057: a canceled Want's show is not looked up, so its new episodes never surface.
 #[tokio::test(start_paused = true)]
-async fn a_cancelled_show_is_not_looked_up() {
+async fn a_canceled_show_is_not_looked_up() {
     let listed = [(1, 1, AIRED), (2, 1, AIRED)];
     let life = ShowLife::new(
         &[],
@@ -1893,7 +1893,7 @@ async fn a_cancelled_show_is_not_looked_up() {
         .call(move |c| want::cancel(c, &bus, &want_id, "local"))
         .await
         .unwrap();
-    assert_eq!(life.state().await, WantState::Cancelled);
+    assert_eq!(life.state().await, WantState::Canceled);
     let lookups = life
         .lookups(
             show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),

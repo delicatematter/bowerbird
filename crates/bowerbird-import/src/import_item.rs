@@ -355,7 +355,7 @@ pub fn import_item(
     }
     match held {
         // A person's cancel stands.
-        Some(held) if held.state == WantState::Cancelled => {}
+        Some(held) if held.state == WantState::Canceled => {}
         Some(held) => {
             let today = date::today();
             let widened = want::widen_in(connection, &held.id, &scope, &today, by)?;
@@ -1457,10 +1457,10 @@ mod tests {
         want::of_title(connection, title_id).unwrap().unwrap().state
     }
 
-    /// A done Want widens to what the source monitors and reopens; a cancelled one stays
-    /// cancelled.
+    /// A done Want widens to what the source monitors and reopens; a canceled one stays
+    /// canceled.
     #[tokio::test]
-    async fn an_import_widens_a_done_want_and_leaves_a_cancelled_one() {
+    async fn an_import_widens_a_done_want_and_leaves_a_canceled_one() {
         with_store(|connection| {
             let mut item = copper_street();
             let show = item.show.as_mut().unwrap();
@@ -1490,7 +1490,7 @@ mod tests {
             let bus = bowerbird_core::EventBus::default();
             want::cancel(connection, &bus, &held.id, "local")?;
             run(connection, &items);
-            assert_eq!(state(connection, &title.id), WantState::Cancelled);
+            assert_eq!(state(connection, &title.id), WantState::Canceled);
             Ok(())
         })
         .await;
@@ -1589,7 +1589,7 @@ mod tests {
         .await;
     }
 
-    /// A person cancelled the Want of a show a scan adopted: it stays cancelled.
+    /// A person canceled the Want of a show a scan adopted: it stays canceled.
     #[tokio::test]
     async fn an_import_keeps_a_cancel_on_a_scanned_title() {
         with_store(|connection| {
@@ -1609,7 +1609,7 @@ mod tests {
             want::cancel(connection, &bus, &want_id, "local")?;
             let first = run(connection, &[(copper_street(), copper_street_files())]);
             assert_eq!(first.wants_added, 0, "{first:?}");
-            assert_eq!(state(connection, &title_id), WantState::Cancelled);
+            assert_eq!(state(connection, &title_id), WantState::Canceled);
             Ok(())
         })
         .await;

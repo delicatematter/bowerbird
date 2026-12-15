@@ -26,9 +26,9 @@
 **Revisit if:** sources' root folders stop lining up with Media paths one to one.
 
 ### Every monitored item gets its one Want
-**Chose:** each monitored film or show gets its one Want whatever it holds, its Scope what the source monitors less what lies outside every Media path, under the Profile its quality profile maps to; a Profile a person chose stands. A Title with a Want widens it; a cancelled one stays cancelled. Unmonitored and held: never upgrade.
+**Chose:** each monitored film or show gets its one Want whatever it holds, its Scope what the source monitors less what lies outside every Media path, under the Profile its quality profile maps to; a Profile a person chose stands. A Title with a Want widens it; a canceled one stays canceled. Unmonitored and held: never upgrade.
 **Over:** a Want only for what is missing, and a Profile with no Want for what is held (what ran before one Want per Title, #1057).
-**Because:** a held Title with no Want had nothing saying why it was or was not finished, and a done Want blocked the import from asking for episodes outside its Scope (#1172). A person's cancel is a decision about this Title, as a chosen Profile is; a file outside every Media path is still the person's, and wanting it would fetch a second copy. A Want a person narrowed without cancelling widens back to what the source monitors: telling a narrowing from a Scope that was never wider needs a record of who set it, which nothing keeps.
+**Because:** a held Title with no Want had nothing saying why it was or was not finished, and a done Want blocked the import from asking for episodes outside its Scope (#1172). A person's cancel is a decision about this Title, as a chosen Profile is; a file outside every Media path is still the person's, and wanting it would fetch a second copy. A Want a person narrowed without canceling widens back to what the source monitors: telling a narrowing from a Scope that was never wider needs a record of who set it, which nothing keeps.
 **Revisit if:** people ask for what lies outside to be fetched into a Media path, want an import to undo a cancel, or complain a re-import undid their narrowing.
 
 ### Each quality profile maps to the nearest built-in Profile

@@ -950,10 +950,10 @@ fn causes(list: &Value) -> Vec<&Value> {
         .collect()
 }
 
-/// A person cancelled the Want of a film Bowerbird holds; Radarr then grabs an upgrade.
+/// A person canceled the Want of a film Bowerbird holds; Radarr then grabs an upgrade.
 /// Bowerbird was not looking, so the row reads not wanted.
 #[tokio::test]
-async fn a_grab_for_a_cancelled_held_film_reads_not_wanted() {
+async fn a_grab_for_a_canceled_held_film_reads_not_wanted() {
     let world = World::new(true);
     let (title, part) = world.film("Quiet Ember", 21).await;
     world
@@ -974,8 +974,8 @@ async fn a_grab_for_a_cancelled_held_film_reads_not_wanted() {
     );
 }
 
-/// Not wanted only where Bowerbird looks for nothing: a cancelled show's held episodes, a
-/// Want cancelled before its match, a Title removed, one set never to upgrade, an episode
+/// Not wanted only where Bowerbird looks for nothing: a canceled show's held episodes, a
+/// Want canceled before its match, a Title removed, one set never to upgrade, an episode
 /// narrowed out of the Scope, a file held at their grab that the Want looked for nothing
 /// better than, a picked file. An open Want's held film, a Want asked for again, a file
 /// that wants better, a file adopted after their grab and one gone before it are looked
@@ -983,7 +983,7 @@ async fn a_grab_for_a_cancelled_held_film_reads_not_wanted() {
 #[tokio::test]
 async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     let world = World::new(true);
-    // Held episodes of a cancelled show.
+    // Held episodes of a canceled show.
     let (show, parts) = world.show("Iron Lake", 80, 2).await;
     world
         .with(move |c| {
@@ -994,7 +994,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     world
         .grab(9.0, episode(80, 1), "Iron.Lake.S02E01.2160p-GRP")
         .await;
-    // Cancelled before a match: not wanted, not "not matched".
+    // Canceled before a match: not wanted, not "not matched".
     let (unmatched, _) = world.film("Copper Fields", 81).await;
     world
         .with(move |c| {
@@ -1019,7 +1019,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     world
         .grab(7.0, film(82), "Brass.Avenue.2024.1080p-GRP")
         .await;
-    // Never upgrade: the store allows it only once the Want is cancelled.
+    // Never upgrade: the store allows it only once the Want is canceled.
     let (never, part) = world.film("Glass Orchard", 83).await;
     world
         .with(move |c| {
@@ -1063,7 +1063,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     world
         .grab(4.0, film(85), "Paper.Lanterns.2024.2160p-GRP")
         .await;
-    // Near-miss: cancelled, then asked for again.
+    // Near-miss: canceled, then asked for again.
     let (again, part) = world.film("Long Tide", 86).await;
     world
         .with(move |c| {

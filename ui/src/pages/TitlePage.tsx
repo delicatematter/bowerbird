@@ -683,7 +683,7 @@ export function MediaPathValue({ title }: { title: Title }) {
   );
 }
 
-/** The Want's `future`. Without a Want, or with a cancelled one, turning it on asks. */
+/** The Want's `future`. Without a Want, or with a canceled one, turning it on asks. */
 function NewEpisodes({ want, onAsk }: { want: TitleGetOutput["want"]; onAsk?: (scope: Scope) => void }) {
   const action = useAction();
   const [wanted, setWanted] = useState<boolean>();
@@ -776,7 +776,7 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
             : plan.deletes_files
               ? `Deletes ${countOf(plan.files, "file")} from disk.`
               : `${countOf(plan.files, "file")} ${plan.files === 1 ? "stays" : "stay"} on disk; scans skip ${plan.files === 1 ? "it" : "them"}.`}{" "}
-          {wanted && "Its Want is cancelled. "}
+          {wanted && "Its Want is canceled. "}
           {plan.kept.length > 0 && (
             <>
               Kept, shared with others:

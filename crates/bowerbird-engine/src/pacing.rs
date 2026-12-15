@@ -33,7 +33,7 @@ pub struct PastJob {
     pub updated_at: i64,
 }
 
-/// When a Part was last searched, from its Jobs newest first. A cancelled Job never
+/// When a Part was last searched, from its Jobs newest first. A canceled Job never
 /// searched to the end, so it does not count: a Part back in its Scope is searched again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Searched {
@@ -44,7 +44,7 @@ pub(crate) enum Searched {
 
 impl Searched {
     pub fn of(jobs: &[PastJob]) -> Self {
-        match jobs.iter().find(|job| job.state != JobState::Cancelled) {
+        match jobs.iter().find(|job| job.state != JobState::Canceled) {
             None => Self::Never,
             Some(job) if job.state == JobState::Running => Self::Running,
             Some(job) => Self::At(job.updated_at),
@@ -346,11 +346,11 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_job_is_not_a_search() {
-        let cancelled = |at| job(JobState::Cancelled, at);
-        assert_eq!(Searched::of(&[cancelled(1000)]), Searched::Never);
+    fn a_canceled_job_is_not_a_search() {
+        let canceled = |at| job(JobState::Canceled, at);
+        assert_eq!(Searched::of(&[canceled(1000)]), Searched::Never);
         assert_eq!(
-            Searched::of(&[cancelled(2000), job(JobState::Failed, 1000)]),
+            Searched::of(&[canceled(2000), job(JobState::Failed, 1000)]),
             Searched::At(1000),
             "the last search counts"
         );

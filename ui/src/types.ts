@@ -683,7 +683,7 @@ export type JobRefusal = {
   release_name: string;
 };
 
-export type JobState = "running" | "succeeded" | "failed" | "cancelled";
+export type JobState = "running" | "succeeded" | "failed" | "canceled";
 
 /** A Job with what it is for, so a list can name it without reading each Title. */
 export type JobSummary = {
@@ -1024,7 +1024,7 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
-  name: "want_cancelled";
+  name: "want_canceled";
   want: Want;
 } | {
   /** The Caller, as `Caller` displays; none when Bowerbird did it. */
@@ -3089,7 +3089,7 @@ export type ValidationError = {
 /** One `reject` drops the Release. */
 export type Verdict = "accept" | "reject";
 
-/** Its Profile is its Title's `profile_id`, which stays with the Title if the Want is cancelled. */
+/** Its Profile is its Title's `profile_id`, which stays with the Title if the Want is canceled. */
 export type Want = {
   /** RFC 3339, UTC. */
   added_at: string;
@@ -3189,9 +3189,9 @@ export type WantSort = "state" | "out";
 
 /**
  * Where a Want stands, in one word: the first of these that holds, in this order, and
- * `want_list`'s order. Cancelled is read before every other.
+ * `want_list`'s order. Canceled is read before every other.
  */
-export type WantState = "needs_pick" | "not_matched" | "needs_help" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "downloading" | "shadowed" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "available" | "cancelled";
+export type WantState = "needs_pick" | "not_matched" | "needs_help" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "downloading" | "shadowed" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "available" | "canceled";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open
@@ -3515,7 +3515,7 @@ export type MatchAttemptListOutput = {
   items: MatchAttempt[];
   /**
    * Titles in the Library with metadata and no Want: a scan's matched since, and one a
-   * cancelled Want left. Not a count of adopted Titles matched: once matched, a scan's
+   * canceled Want left. Not a count of adopted Titles matched: once matched, a scan's
    * Title and a Want's look alike.
    */
   library_matched: number;
@@ -4960,7 +4960,7 @@ export type WantAddInput = {
   release_name?: string | null;
   /**
    * Which Parts to get. Default: all, and Parts announced later too. A Title's Want widens
-   * to it; with none named it keeps its own unless cancelled. A film takes only "all".
+   * to it; with none named it keeps its own unless canceled. A film takes only "all".
    */
   scope?: ScopeInput | null;
   /**
@@ -4993,7 +4993,7 @@ export type WantListInput = {
   sort?: WantSort;
   /**
    * Only Wants in these states. Default: every state but `available` (done) and
-   * `cancelled`.
+   * `canceled`.
    */
   states?: WantState[] | null;
 };
@@ -5040,7 +5040,7 @@ export type WantSearchInput = {
 };
 
 export type WantSetInput = {
-  /** The Profile to look for; its Title keeps it if the Want is cancelled. */
+  /** The Profile to look for; its Title keeps it if the Want is canceled. */
   profile_id: ProfileId;
   want_id: WantId;
 };

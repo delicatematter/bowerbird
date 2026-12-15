@@ -244,7 +244,7 @@ async fn a_download_from_active_that_vanishes_in_shadow_has_its_next_try_recorde
     assert_eq!(h.state().await, "shadowed");
 }
 
-/// Cancelling a Want in Shadow: a Shadow pick has no download, so the client is not asked;
+/// Canceling a Want in Shadow: a Shadow pick has no download, so the client is not asked;
 /// a download added while Active is removed at once, unfinished, as in Active.
 #[tokio::test(start_paused = true)]
 async fn a_cancel_in_shadow_removes_only_a_download_added_while_active() {
@@ -261,7 +261,7 @@ async fn a_cancel_in_shadow_removes_only_a_download_added_while_active() {
     for (h, added, removed) in cases {
         h.call("want_cancel", json!({ "want_id": h.want_id })).await;
         h.rounds(3).await;
-        assert_eq!(h.state().await, "cancelled");
+        assert_eq!(h.state().await, "canceled");
         assert_eq!(h.world.client.removed(), removed);
         assert_eq!(h.added(), added, "nothing added in Shadow");
     }

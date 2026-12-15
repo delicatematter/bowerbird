@@ -355,7 +355,7 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
 
         if let Some(engine) = &shadow {
             engine.tick_at(common::now() + 120).await.unwrap();
-            assert_eq!(newest_job(&lib).await, (1, "cancelled".into()));
+            assert_eq!(newest_job(&lib).await, (1, "canceled".into()));
         }
     }
 }
@@ -846,7 +846,7 @@ async fn removing_a_title_without_deleting_goes_ahead_on_an_empty_media_path() {
 }
 
 /// The download client saving into a Media path: nothing is placed from it, and when its Job
-/// is cancelled the client is told to keep the files.
+/// is canceled the client is told to keep the files.
 #[tokio::test]
 async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
     let lib = lib(|_| Vec::new(), false);
@@ -872,7 +872,7 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
     assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
     assert!(!lib.path(format!("films/{NEW_PATH}")).exists());
 
-    // A second Download in the Library, cancelled while it runs.
+    // A second Download in the Library, canceled while it runs.
     let (arrival, other) = lib.film("Arrival", 2016).await;
     lib.store
         .call(move |c| want::set_part_state(c, &other, PartState::Missing))
@@ -902,7 +902,7 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
         .unwrap();
     lib.engine.tick().await.unwrap();
     let (job, steps) = lib.world.job(&lib.engine, &jobs[0]).await;
-    assert_eq!(job.state, JobState::Cancelled, "{steps:#?}");
+    assert_eq!(job.state, JobState::Canceled, "{steps:#?}");
     assert_eq!(lib.client.kept_files(), [id], "{steps:#?}");
     assert_eq!(read(&partial), b"half");
 }
@@ -913,7 +913,7 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
 #[tokio::test]
 async fn a_download_whose_files_bowerbird_cannot_see_keeps_them() {
     let lib = lib(|_| Vec::new(), false);
-    let mut cancelled = Vec::new();
+    let mut canceled = Vec::new();
     for (name, file) in [
         ("Arrival", lib.path("client-only/Arrival/arrival.mkv")),
         (
@@ -951,14 +951,14 @@ async fn a_download_whose_files_bowerbird_cannot_see_keeps_them() {
             .await
             .unwrap();
         lib.engine.tick().await.unwrap();
-        cancelled.push((id, lib.world.job(&lib.engine, &jobs[0]).await));
+        canceled.push((id, lib.world.job(&lib.engine, &jobs[0]).await));
     }
 
-    let [(unseen, (job, steps)), (seen, (other, _))] = &cancelled[..] else {
-        panic!("{cancelled:#?}");
+    let [(unseen, (job, steps)), (seen, (other, _))] = &canceled[..] else {
+        panic!("{canceled:#?}");
     };
-    assert_eq!(job.state, JobState::Cancelled, "{steps:#?}");
-    assert_eq!(other.state, JobState::Cancelled);
+    assert_eq!(job.state, JobState::Canceled, "{steps:#?}");
+    assert_eq!(other.state, JobState::Canceled);
     assert_eq!(lib.client.removed(), [unseen.clone(), seen.clone()]);
     assert_eq!(
         lib.client.kept_files(),

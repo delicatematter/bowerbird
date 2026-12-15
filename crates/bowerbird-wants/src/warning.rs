@@ -742,8 +742,8 @@ pub fn answer(
             want::keep(&transaction, kept)?;
             want_id = Some(kept.clone());
         }
-        (WarningKind::StillWanted, WarningAnswer::Cancel, Some(cancelled)) => {
-            logged.extend(want::cancel_in(&transaction, cancelled, by)?.1);
+        (WarningKind::StillWanted, WarningAnswer::Cancel, Some(canceled)) => {
+            logged.extend(want::cancel_in(&transaction, canceled, by)?.1);
         }
         (WarningKind::ReadOnly, WarningAnswer::Keep, _) => {
             if let Some(media_path_id) = &warning.media_path_id {
@@ -767,8 +767,8 @@ pub fn answer(
             // the two in step.
             let title_id = &titled(&warning)?.id;
             if !has_live_file(&transaction, title_id)? {
-                let (_, cancelled) = want::remove_title(&transaction, title_id, by)?;
-                logged.extend(cancelled);
+                let (_, canceled) = want::remove_title(&transaction, title_id, by)?;
+                logged.extend(canceled);
                 let title = want::title(&transaction, title_id)?;
                 logged.push(event_log::append(
                     &transaction,

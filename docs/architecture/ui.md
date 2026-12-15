@@ -160,7 +160,7 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 **Because:** the same answer took one click on some rows and two on others (#611).
 
 ### The search bar answers from what Bowerbird knows at every key, and from the Metadata source after 500 ms
-**Chose:** `title_search` with `local: true` at every key, never waiting on the network (about 3.5 ms from key to rows against 563 Titles); the metadata source half a second after the last key, a newer key cancelling it. One list: local rows in their order, the metadata answer filling a row it shares in place (same TMDB id, else Kind, name and year) and adding the rest below, so nothing moves under the pointer; the highlighted row is kept by key, not position. The bar never lists the Library: a result Bowerbird has carries `known` (with `held`) and opens its Title, or its Want while nothing is held.
+**Chose:** `title_search` with `local: true` at every key, never waiting on the network (about 3.5 ms from key to rows against 563 Titles); the metadata source half a second after the last key, a newer key canceling it. One list: local rows in their order, the metadata answer filling a row it shares in place (same TMDB id, else Kind, name and year) and adding the rest below, so nothing moves under the pointer; the highlighted row is kept by key, not position. The bar never lists the Library: a result Bowerbird has carries `known` (with `held`) and opens its Title, or its Want while nothing is held.
 **Over:** `title_list` by name in an "In Bowerbird" group above the source's; a new operation for the local answer; merging in the browser by name alone.
 **Because:** the project's call (#346): filters belong on the Library, the header finds titles. A mode on `title_search` keeps one operation and one result shape (`Found`) for both answers, so an agent asks the same way. Ranking (whole name, start, start of a word, by `title::comparable`) lives on the server with the names; the browser only matches rows.
 **Revisit if:** the local answer needs more than 8 rows.
@@ -222,7 +222,7 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 ### A season's switch widens or narrows the Want in one click
 **Chose:** a Switch per season on a show's page, on while the Scope takes the season whole. On calls `want_add` naming only that season; off calls `want_rescope` with every other season. The page reads `want_get` for the Want's word and second line.
 **Over:** the Add dialog per season, as before; serving `WantDetail` from `title_get`.
-**Because:** `want_add` widens to the union and keeps the Want's Profile, so a click needs no dialog. Only a show with no Want, or a cancelled one, still opens it, for the Profile: asking again may mean another Profile. `title_get`'s Want lacks the last search and the refusals.
+**Because:** `want_add` widens to the union and keeps the Want's Profile, so a click needs no dialog. Only a show with no Want, or a canceled one, still opens it, for the Profile: asking again may mean another Profile. `title_get`'s Want lacks the last search and the refusals.
 **Revisit if:** `title_get` serves the full `WantDetail`: drop the `want_get` read.
 
 ### A season's switch off takes out that season and nothing else
@@ -262,7 +262,7 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 **Revisit if:** the measuring shows up in the Library's render time with hundreds of cards.
 
 ### Activity folds runs of Title Events, and hides none
-**Chose:** three or more `title_changed`, `title_removed`, `want_added`, `want_matched` or `want_cancelled` in a row, by one Caller, read as one line ("Updated 17 Titles", or "media path wanted 17 Titles" when a Caller did it) at the newest one's time, opening to each.
+**Chose:** three or more `title_changed`, `title_removed`, `want_added`, `want_matched` or `want_canceled` in a row, by one Caller, read as one line ("Updated 17 Titles", or "media path wanted 17 Titles" when a Caller did it) at the newest one's time, opening to each.
 **Over:** leaving `title_changed` out of Activity.
 **Because:** a scan's matches are each a Title gaining its name, poster and Profile, and the same Event carries a person's Profile change; folding keeps them in the history without one first scan filling the first screen.
 **Revisit if:** another Event kind comes in runs.

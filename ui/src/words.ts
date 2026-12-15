@@ -159,7 +159,7 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   unreleased: "Not out yet",
   may_return: "May return",
   available: "Done",
-  cancelled: "Cancelled",
+  canceled: "Canceled",
 };
 
 /** Each Want state's one line behind its question mark. */
@@ -183,7 +183,7 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   unreleased: "All out so far here, more to come",
   may_return: "All here, the show may get more episodes",
   available: "All here, and nothing more can come",
-  cancelled: "Nothing wanted, files kept",
+  canceled: "Nothing wanted, files kept",
 };
 
 /** A show's Parts by state after the one in the Library, the same words in lower case. */
@@ -235,7 +235,7 @@ export function wantLine(
   now: number,
 ): { words: string[]; refused: number } {
   const { state, progress } = want;
-  if (!want.matched || state === "cancelled") return { words: [], refused: 0 };
+  if (!want.matched || state === "canceled") return { words: [], refused: 0 };
   const words: string[] = [];
   const out = progress.parts - progress.unreleased;
   if (isShow(want.title.kind) && out > 0) {
@@ -311,7 +311,7 @@ export function tone(state: PartState | WantState): Tone {
     case "no_place":
       return "trouble";
     case "skipped":
-    case "cancelled":
+    case "canceled":
       return "off";
     default:
       return undefined;
@@ -430,7 +430,7 @@ export function containerLabel(path: string): string | undefined {
 /**
  * A held file as its Title's Profile judges it (`title_get`): Upgrade while a better one is looked
  * for, Top at the Profile's best. None without a Profile (the Profile select says never upgrade),
- * or with nothing looked for (a cancelled Want).
+ * or with nothing looked for (a canceled Want).
  */
 export function upgradeWord(file: TitleFile, profiled: boolean): { word: string } | undefined {
   if (!profiled) return undefined;
@@ -954,7 +954,7 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
 const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
   succeeded: PART_STATE_LABEL.available,
   failed: "Failed",
-  cancelled: "Cancelled",
+  canceled: "Canceled",
 };
 
 /** A Job's one word and its tone: a running one's Stage, an ended one's outcome. */

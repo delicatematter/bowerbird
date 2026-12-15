@@ -1426,7 +1426,7 @@ fn warn_incomplete(
             continue;
         }
         let want = want::of_title(connection, &title.id)?
-            .filter(|want| want.matched && want.state != WantState::Cancelled);
+            .filter(|want| want.matched && want.state != WantState::Canceled);
         if let Some(want) = &want {
             for part_id in &file.part_ids {
                 let part = want::part(connection, part_id)?;

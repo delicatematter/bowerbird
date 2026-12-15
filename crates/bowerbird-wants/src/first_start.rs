@@ -21,8 +21,8 @@ pub struct FirstStart {
     pub kept: usize,
     /// Wants made for Titles with a Profile and none.
     pub made: usize,
-    /// Of `made`, those made cancelled.
-    pub cancelled: usize,
+    /// Of `made`, those made canceled.
+    pub canceled: usize,
 }
 
 impl FirstStart {
@@ -74,21 +74,21 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
         if title.profile_id.is_none() || title.removed_at.is_some() {
             continue;
         }
-        let scope = if last.get(&title_id).map(String::as_str) == Some("want_cancelled") {
+        let scope = if last.get(&title_id).map(String::as_str) == Some("want_canceled") {
             Scope::nothing()
         } else {
             let held = held(connection, &title_id)?;
-            // Nothing held is cancelled, so nothing is fetched that nobody asked for since.
+            // Nothing held is canceled, so nothing is fetched that nobody asked for since.
             if held.is_empty() && !future {
                 Scope::nothing()
             } else {
                 held_scope(title.kind, &held, future)
             }
         };
-        let cancelled = scope == Scope::nothing();
+        let canceled = scope == Scope::nothing();
         let mut want = WantRecord::new(title_id.clone(), &scope, title.metadata_at.clone());
         write_want(connection, &want)?;
-        if cancelled {
+        if canceled {
             let_go(connection, &want.id, &title_id)?;
         } else {
             apply_scope(connection, &title_id, &scope, &date::today(), Moves::Both)?;
@@ -104,7 +104,7 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
         };
         event_log::append(connection, &event)?;
         done.made += 1;
-        done.cancelled += usize::from(cancelled);
+        done.canceled += usize::from(canceled);
     }
     connection.execute(
         "UPDATE title SET body = json_remove(body, '$.follow')

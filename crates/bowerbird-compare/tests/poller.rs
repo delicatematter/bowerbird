@@ -260,8 +260,8 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
             .await
             .unwrap()
             .0,
-        WantState::Cancelled,
-        "a cancelled Want stays cancelled"
+        WantState::Canceled,
+        "a canceled Want stays canceled"
     );
 }
 

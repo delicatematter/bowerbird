@@ -241,7 +241,7 @@ async fn a_cancel_mid_unpack_waits_for_it_and_places_nothing() {
     );
 
     f.engine.tick().await.unwrap();
-    assert_eq!(f.job(&packed).await.state, JobState::Cancelled);
+    assert_eq!(f.job(&packed).await.state, JobState::Canceled);
     assert_eq!(
         f.in_films(),
         Vec::<String>::new(),
@@ -298,7 +298,7 @@ async fn a_cancel_while_waiting_behind_an_unpack_leaves_it_alone() {
         .unwrap();
 
     f.round().await;
-    assert_eq!(f.job(&loose).await.state, JobState::Cancelled);
+    assert_eq!(f.job(&loose).await.state, JobState::Canceled);
     assert_eq!(f.job(&packed).await.state, JobState::Running);
 
     f.engine.tick().await.unwrap();
@@ -309,9 +309,9 @@ async fn a_cancel_while_waiting_behind_an_unpack_leaves_it_alone() {
     );
 }
 
-/// An unpack that fails after the cancel: the Job ends cancelled and refuses nothing.
+/// An unpack that fails after the cancel: the Job ends canceled and refuses nothing.
 #[tokio::test(start_paused = true)]
-async fn a_cancel_mid_unpack_that_fails_ends_cancelled() {
+async fn a_cancel_mid_unpack_that_fails_ends_canceled() {
     let f = films();
     let (want_id, packed) = f.wanted("Copper Valley", 2021).await;
     let relative = format!("downloads/{PACKED}/copper.valley.2021.zip");
@@ -328,7 +328,7 @@ async fn a_cancel_mid_unpack_that_fails_ends_cancelled() {
 
     f.engine.tick().await.unwrap();
     let (job, steps) = f.world.job(&f.engine, &packed).await;
-    assert_eq!(job.state, JobState::Cancelled);
+    assert_eq!(job.state, JobState::Canceled);
     assert!(
         steps.iter().all(|step| step.step != "refuse"),
         "the Release is not refused"

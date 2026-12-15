@@ -1,5 +1,5 @@
 //! Only a Want looks for better copies (#1063): an open one from Feeds and the comb, a done
-//! one only a higher Level from a Feed, a cancelled one and a Title with no Want nothing.
+//! one only a higher Level from a Feed, a canceled one and a Title with no Want nothing.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -205,9 +205,9 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
     );
 }
 
-/// A cancelled Want takes nothing, from a Feed or the comb; its file stays.
+/// A canceled Want takes nothing, from a Feed or the comb; its file stays.
 #[tokio::test(start_paused = true)]
-async fn a_cancelled_wants_file_is_never_upgraded() {
+async fn a_canceled_wants_file_is_never_upgraded() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
@@ -218,7 +218,7 @@ async fn a_cancelled_wants_file_is_never_upgraded() {
         .call(move |c| want::cancel(c, &bus, &want_id, "local"))
         .await
         .unwrap();
-    assert_eq!(h.state(&title_id).await, WantState::Cancelled);
+    assert_eq!(h.state(&title_id).await, WantState::Canceled);
 
     h.comb_a_day(start).await;
     let offered = vec![
@@ -231,9 +231,9 @@ async fn a_cancelled_wants_file_is_never_upgraded() {
 }
 
 /// A done film below the top Level wants better, since a Feed may still move it up; once
-/// cancelled, nothing will, and it reads neither Upgrade nor Top.
+/// canceled, nothing will, and it reads neither Upgrade nor Top.
 #[tokio::test(start_paused = true)]
-async fn title_get_says_a_done_film_below_the_top_wants_better_and_a_cancelled_one_does_not() {
+async fn title_get_says_a_done_film_below_the_top_wants_better_and_a_canceled_one_does_not() {
     let h = Harness::new();
     let (want_id, title_id) = h.done_film().await;
     assert_eq!(h.judged(&title_id).await, (json!(2), json!(true), true));
@@ -420,7 +420,7 @@ async fn a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_cancelled_wants_file_meeting_no_level_is_never_replaced() {
+async fn a_canceled_wants_file_meeting_no_level_is_never_replaced() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;

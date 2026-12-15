@@ -1161,7 +1161,7 @@ async fn one_warning_while_the_client_turns_down_adds_for_an_hour() {
     }
 }
 
-/// #1174: the Warning closes at the round after its last waiting Job is cancelled.
+/// #1174: the Warning closes at the round after its last waiting Job is canceled.
 #[tokio::test]
 async fn the_warning_closes_once_no_job_waits_on_the_client() {
     for of in BOTH {

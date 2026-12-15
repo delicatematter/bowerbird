@@ -122,7 +122,7 @@ async fn each_write_names_its_caller_by_session_and_by_token() {
                 "want_added",
                 "want_rescoped",
                 "want_changed",
-                "want_cancelled",
+                "want_canceled",
                 "want_changed",
                 "title_removed",
                 "secret_saved",
