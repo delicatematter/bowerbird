@@ -2,7 +2,7 @@
 // Fails on any string in ui/src over --max words (default 12) that copy-allow.json does not
 // list with a reason (#369): on a page, a string that long is a sentence explaining something.
 // A shorter one fails too when it reads as an explanation (#409, `explains` below), and any that names an
-// operation or reads an error's `hint` (#806).
+// operation or reads an error's `hint` (#806), and JSX text holding a key outside a <code> (#1655).
 // `--max 5 --list` prints every string of six words or more: the copy inventory.
 // A JSX run counts each `{…}` or child element as one word, so a sentence split by a <code>
 // is still one sentence. A word is a token with a letter or digit.
@@ -57,6 +57,9 @@ const SWAP = new RegExp(
 
 // Not a writing.md swap: that table also governs docs, which still name the Indexer service.
 const INDEXER = /(?<![\p{L}\p{N}_])indexers?(?![\p{L}\p{N}_])/iu;
+
+// A key as YAML or an operation spells it. Page text says it in words; Settings shows one in a `<code>`.
+const KEY = /(?<![\p{L}\p{N}_])[a-z]+(?:_[a-z]+)+(?![\p{L}\p{N}_])/u;
 
 // Tooltips written in Rust, by key; `cargo test` rewrites the file.
 const tooltipsPath = join(ui, "scripts", "tooltips.json");
@@ -145,9 +148,9 @@ function strings(file, code) {
   const found = [];
   let inCode = 0;
   let inTooltip = 0;
-  const add = (text, start) => {
+  const add = (text, start, pageText = false) => {
     const words = count(text);
-    if (words > 0) found.push({ text: squash(text), words, start, code: inCode > 0, tooltip: inTooltip > 0 });
+    if (words > 0) found.push({ text: squash(text), words, start, code: inCode > 0, tooltip: inTooltip > 0, pageText });
   };
   // An operation's name as a call's argument, a load key or a value compared is code, not page text.
   const asCode = (node) => {
@@ -201,10 +204,11 @@ function strings(file, code) {
       case "JSXFragment": {
         let run = [];
         let start = node.start;
+        const inCodeElement = node.openingElement?.name?.name === "code";
         const flush = () => {
           // An element before or after the text, such as a button, is not part of the sentence.
           const text = run.join("").replace(/^[\s\u0001]+|[\s\u0001]+$/g, "");
-          if (/[\p{L}\p{N}]/u.test(text.replace(/\u0001/g, ""))) add(text.replace(/\u0001/g, "x"), start);
+          if (/[\p{L}\p{N}]/u.test(text.replace(/\u0001/g, ""))) add(text.replace(/\u0001/g, "x"), start, !inCodeElement);
           run = [];
         };
         for (const child of node.children) {
@@ -258,7 +262,7 @@ for (const path of files(src).sort()) {
     failed++;
     console.error(`${file}:${lineOf(code, match.index)}: reads a hint, which is written for agents`);
   }
-  for (const { text, words, start, code: read, tooltip } of strings(path, code)) {
+  for (const { text, words, start, code: read, tooltip, pageText } of strings(path, code)) {
     // A load key, `title_list:…`, is code wherever it is built.
     const key = /^\w+(:|$)/.test(text) && OPERATIONS.includes(text.split(":")[0]);
     const operation = read || key ? null : text.match(OPERATION);
@@ -277,6 +281,8 @@ for (const path of files(src).sort()) {
     // capital that code reads (a selector, "button, select, textarea").
     const name = /^[a-z_-]+$/.test(text) || (read && !/\p{Lu}/u.test(text));
     const plain = name ? [] : unplain(text, tooltip);
+    const raw = pageText ? text.match(KEY) : null;
+    if (raw) plain.push(`the key ${raw[0]}, say it in words`);
     judge(file, where, text, why ? [why] : [], plain);
   }
 }

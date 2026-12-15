@@ -86,5 +86,20 @@ test("the word Indexer fails in page text and in a tooltip, on a page or from Ru
   assert.match(errors, /^src\/planted\.tsx:2: "indexer", say "Tracker": Two INDEXERS$/m);
   assert.match(errors, /^src\/planted\.tsx:2: "indexer", say "Tracker": Its indexer$/m);
   assert.match(errors, /^scripts\/tooltips\.json:\d+ \(settings: planted\): "indexer", say "Tracker": Each Indexer$/m);
-  assert.doesNotMatch(errors, /indexer_id/);
+  assert.doesNotMatch(errors, /say "Tracker": Set `indexer_id`/);
+});
+
+test("a key in page text fails, alone or in a phrase (#1655)", () => {
+  const { status, errors } = check((copy) => page(copy, "<><p>No writable media_path</p><span>display_name</span><b>Set `tmdb_id`</b></>"));
+  assert.equal(status, 1);
+  assert.match(errors, /^src\/planted\.tsx:2: the key media_path, say it in words: No writable media_path$/m);
+  assert.match(errors, /^src\/planted\.tsx:2: the key display_name, say it in words: display_name$/m);
+  assert.match(errors, /^src\/planted\.tsx:2: the key tmdb_id, say it in words: Set `tmdb_id`$/m);
+});
+
+test("a key in a code element or a link passes", () => {
+  const { status, errors } = check((copy) =>
+    page(copy, "<><label><code>media_path</code></label><a href={`/?media_path=${1}`}>Films</a></>"),
+  );
+  assert.equal(status, 0, errors);
 });

@@ -518,7 +518,7 @@ export function AddDialog(props: {
       actions={
         /* Files already in a read-only Media path: its pill is the reason, though others may be writable. */
         unwritable ? (
-          !offered?.fixed && <span className="field-error">No writable media_path</span>
+          !offered?.fixed && <span className="field-error">No writable Media path</span>
         ) : (
           error &&
           !adding && (
