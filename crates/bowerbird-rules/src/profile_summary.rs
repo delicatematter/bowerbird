@@ -1,5 +1,5 @@
 use bowerbird_core::id::ProfileId;
-use bowerbird_core::{Level, Percent, Profile, Span};
+use bowerbird_core::{Level, Percent, Profile, Rate, Size, Span};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -29,30 +29,39 @@ pub struct LevelSummary {
     pub two_hours: TwoHours,
 }
 
-/// What a Level's numbers mean to a person: for a two-hour film, in GB; absent for no
-/// limit or no target (a Level that takes the largest in range has no target).
+/// A Level's Rates as sizes for a two-hour film; absent for no limit or no target (a Level
+/// that takes the largest in range has no target). Exact to the byte, not `Size::measured`:
+/// a page halves them back into the Rates as saved (#828).
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TwoHours {
-    pub min_gb: Option<f64>,
-    pub max_gb: Option<f64>,
-    pub target_gb: Option<f64>,
-    /// The on-target range around `target_gb`.
-    pub on_target_min_gb: Option<f64>,
-    pub on_target_max_gb: Option<f64>,
+    pub min: Option<Size>,
+    pub max: Option<Size>,
+    pub target: Option<Size>,
+    /// The on-target range around `target`.
+    pub on_target_min: Option<Size>,
+    pub on_target_max: Option<Size>,
 }
 
 impl TwoHours {
     fn of(level: &Level, tolerance_percent: f64) -> Self {
-        let (min, max) = level.range();
-        let hours = |gb: f64| gb * 2.0;
-        let target = level.target_gb().filter(|_| !level.takes_largest());
-        let off = |target: f64| target * tolerance_percent / 100.0;
+        let (min, max) = level.ends();
+        let hours = |bytes: u64| Size::from_bytes(bytes.saturating_mul(2));
+        let target = (level.target)
+            .filter(|_| !level.takes_largest())
+            .map(Rate::bytes);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a Percent is finite and 0 or more, `as` saturates, exact to 2^53 bytes"
+        )]
+        let off = |target: u64| (target as f64 * tolerance_percent / 100.0).round() as u64;
         Self {
-            min_gb: min.map(hours),
-            max_gb: max.map(hours),
-            target_gb: target.map(hours),
-            on_target_min_gb: target.map(|t| hours(t - off(t))),
-            on_target_max_gb: target.map(|t| hours(t + off(t))),
+            min: min.map(|rate| hours(rate.bytes())),
+            max: max.map(|rate| hours(rate.bytes())),
+            target: target.map(hours),
+            on_target_min: target.map(|t| hours(t.saturating_sub(off(t)))),
+            on_target_max: target.map(|t| hours(t.saturating_add(off(t)))),
         }
     }
 }
@@ -81,5 +90,47 @@ impl ProfileSummary {
                 }
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn level(item: serde_json::Value) -> Level {
+        serde_json::from_value(item).unwrap()
+    }
+
+    #[test]
+    fn two_hours_doubles_each_rate_to_the_byte() {
+        let two = TwoHours::of(
+            &level(
+                json!({"resolution": "1080p", "min": "1.8GB/h", "max": "2.123456789GB/h", "target": "2GB/h"}),
+            ),
+            10.0,
+        );
+        let text = |size: Option<Size>| size.map(|s| s.to_string());
+        assert_eq!(text(two.min).as_deref(), Some("3.6GB"));
+        assert_eq!(text(two.max).as_deref(), Some("4.246913578GB"));
+        assert_eq!(text(two.target).as_deref(), Some("4GB"));
+        assert_eq!(text(two.on_target_min).as_deref(), Some("3.6GB"));
+        assert_eq!(text(two.on_target_max).as_deref(), Some("4.4GB"));
+    }
+
+    #[test]
+    fn two_hours_fills_the_ends_from_the_target_and_has_none_for_the_largest() {
+        let two = TwoHours::of(
+            &level(json!({"resolution": "any", "target": "9GB/h"})),
+            10.0,
+        );
+        assert_eq!(two.min, Some(Size::from_bytes(9_000_000_000)));
+        assert_eq!(two.max, Some(Size::from_bytes(36_000_000_000)));
+        let largest = TwoHours::of(&level(json!({"resolution": "any", "max": "8GB/h"})), 10.0);
+        assert_eq!(
+            (largest.min, largest.target, largest.on_target_min),
+            (None, None, None)
+        );
+        assert_eq!(largest.max, Some(Size::from_bytes(16_000_000_000)));
     }
 }

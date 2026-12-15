@@ -75,6 +75,11 @@ No settings key held a size or a share. A Profile or `library.yaml` written with
 **Over:** one decimal in the unit, which writes `658.2MB` but `1.4GB`; two sizes in the unit of the larger (`0.7 GB of 65.8 GB`); rewriting stored reasons.
 **Because:** a measured size is never a round number. Three digits are as close in every unit, and the form is the one a setting uses.
 
+### A Level's two-hour sizes are exact
+**Chose:** `profile_list` serves a Level's `two_hours` as `Size`s named `min`, `max`, `target`, `on_target_min` and `on_target_max`, each exactly twice its Rate (#1441). Renamed from the `_gb` keys, with no alias. Nothing stored changes.
+**Over:** `Size::measured`, which rounds to three digits.
+**Because:** these are not measured. The page halves them back into the Rates as saved, so `2.123456789GB/h` must not read `2.125GB/h` (#828).
+
 ### A count per time is a Frequency, and a quota counts a day
 **Chose:** a count per length of time is a `Frequency`, a whole count, `/` and a Span, the `1` of a one-unit Span left out: `4/h`, `10/m`, `1/2h` (#1281). Renamed, with no alias:
 

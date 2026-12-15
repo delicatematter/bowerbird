@@ -2978,16 +2978,17 @@ export type TrackerScript = {
 export type TrackerScriptId = string;
 
 /**
- * What a Level's numbers mean to a person: for a two-hour film, in GB; absent for no
- * limit or no target (a Level that takes the largest in range has no target).
+ * A Level's Rates as sizes for a two-hour film; absent for no limit or no target (a Level
+ * that takes the largest in range has no target). Exact to the byte, not `Size::measured`:
+ * a page halves them back into the Rates as saved (#828).
  */
 export type TwoHours = {
-  max_gb: number | null;
-  min_gb: number | null;
-  on_target_max_gb: number | null;
-  /** The on-target range around `target_gb`. */
-  on_target_min_gb: number | null;
-  target_gb: number | null;
+  max: Size | null;
+  min: Size | null;
+  on_target_max: Size | null;
+  /** The on-target range around `target`. */
+  on_target_min: Size | null;
+  target: Size | null;
 };
 
 /**

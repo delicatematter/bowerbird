@@ -41,6 +41,7 @@ import type {
   TitleSeason,
   TitleSummary,
   Scope,
+  Size,
   PartNumber,
   Stage,
   StepResult,
@@ -748,10 +749,23 @@ export function rateLabel(bytesPerHour: number): string {
   return `${sizeText(Math.round(bytesPerHour))}/h`;
 }
 
+/**
+ * A two-hour Size's bytes, scaled to `minutes`; null for none. The server sends exactly twice a
+ * Rate, so the hour is whole bytes; a rounded `Size::measured` here would not be.
+ */
+function scaled(twoHours: Size | null | undefined, minutes: number): number | null {
+  const bytes = twoHours == null ? null : sizeBytes(twoHours);
+  return bytes == null ? null : (bytes * minutes) / 120;
+}
+
+/** A two-hour Size as bytes per hour. */
+function perHour(twoHours: Size | null | undefined): number | null {
+  return scaled(twoHours, 60);
+}
+
 /** A Level's ends in bytes per hour, defaults filled in. */
 function levelEnds(level?: LevelSummary): [number | null, number | null] {
-  const end = (twoHours?: number | null) => (twoHours == null ? null : Math.round((twoHours / 2) * 1e9));
-  return [end(level?.two_hours.min_gb), end(level?.two_hours.max_gb)];
+  return [perHour(level?.two_hours.min), perHour(level?.two_hours.max)];
 }
 
 /**
@@ -762,17 +776,15 @@ export function levelWords(level: LevelSummary, minutes?: number | null): string
   const resolution = level.resolution === "any" ? "" : `${level.resolution} `;
   if (!minutes) {
     const [min, max] = levelEnds(level);
-    const target = level.two_hours.target_gb;
-    const targetWords = target == null ? "" : `, target ${rateLabel((target / 2) * 1e9)}`;
+    const target = perHour(level.two_hours.target);
+    const targetWords = target == null ? "" : `, target ${rateLabel(target)}`;
     return `${resolution}${range(min, max, rateLabel)}${targetWords}`;
   }
-  const { min_gb, max_gb, target_gb } = level.two_hours;
-  // The server's two hours' worth, defaults filled in, scaled.
-  const at = (gb: number | null | undefined) => (gb == null ? null : (gb * 1e9 * minutes) / 120);
-  const sizes = range(at(min_gb), at(max_gb), sizeLabel);
-  const film = at(target_gb);
-  const target = film == null ? "" : `, target ${sizeLabel(film)}`;
-  return `${resolution}${sizes}${target}`;
+  const { min, max, target } = level.two_hours;
+  const sizes = range(scaled(min, minutes), scaled(max, minutes), sizeLabel);
+  const film = scaled(target, minutes);
+  const targetWords = film == null ? "" : `, target ${sizeLabel(film)}`;
+  return `${resolution}${sizes}${targetWords}`;
 }
 
 /**
