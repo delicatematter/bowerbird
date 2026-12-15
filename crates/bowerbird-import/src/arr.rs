@@ -6,7 +6,9 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bowerbird_core::{ErrorKind, ExternalIds, Kind, Numbering, OperationError, PartNumber};
+use bowerbird_core::{
+    ErrorKind, ExternalIds, Kind, Numbering, OperationError, PartNumber, url_field,
+};
 use bowerbird_http::{HttpClient, HttpError, MAX_LIST_BYTES, RateLimitKey, read_body};
 use futures::{Stream, StreamExt};
 use reqwest::{Method, StatusCode, Url};
@@ -100,22 +102,19 @@ impl Arr {
         access: ArrAccess,
         http: HttpClient,
     ) -> Result<Self, OperationError> {
-        let field = |why: &str| {
-            OperationError::new(
-                ErrorKind::InvalidInput,
-                format!("{}_url: {why}", source.as_str()),
-            )
-        };
         let given = access.url.trim().trim_end_matches('/');
-        let lower = given.to_ascii_lowercase();
-        if !lower.starts_with("http://") && !lower.starts_with("https://") {
-            return Err(field("must start with http:// or https://"));
+        let field = format!("{}_url", source.as_str());
+        let refused = |message: String| {
+            OperationError::new(ErrorKind::InvalidInput, format!("{field}: {message}"))
+        };
+        if let Some(error) = url_field::check(&field, given, None) {
+            return Err(refused(error.message));
         }
-        let url = Url::parse(given).map_err(|_| field("not an address"))?;
+        let url = Url::parse(given).map_err(|_| refused("not an address".to_owned()))?;
         if access.api_key.0.trim().is_empty() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("{}_api_key: empty", source.as_str()),
+                format!("{}_api_key: required", source.as_str()),
             ));
         }
         Ok(Self {

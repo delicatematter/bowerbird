@@ -7,6 +7,8 @@ use url::Url;
 
 use crate::ValidationError;
 
+const NOT_HTTP: &str = "must start with http:// or https://";
+
 /// Why `value` cannot be `field`'s URL: empty, unparsable, not http(s), or holding userinfo, a
 /// query or a fragment. `secret_field` names where a key or password goes instead. The
 /// message never repeats any part of the value.
@@ -17,16 +19,16 @@ pub fn check(field: &str, value: &str, secret_field: Option<&str>) -> Option<Val
     let url = match Url::parse(value) {
         Ok(url) => url,
         Err(url::ParseError::RelativeUrlWithoutBase) => {
-            return Some(ValidationError::new(field, "must start with http(s)://"));
+            return Some(ValidationError::new(field, NOT_HTTP));
         }
-        // url's parse errors are fixed words, never the input.
-        Err(error) => return Some(ValidationError::new(field, error.to_string())),
+        // A page shows this beside the field: no parser's words.
+        Err(_) => return Some(ValidationError::new(field, "not an address")),
     };
     let goes_in = secret_field
         .map(|secret| format!(": a key goes in `{secret}`, as a Secret"))
         .unwrap_or_default();
     let message = if !matches!(url.scheme(), "http" | "https") {
-        "must be http or https".to_owned()
+        NOT_HTTP.to_owned()
     } else if !url.username().is_empty() || url.password().is_some() {
         format!("must not hold a user name or password{goes_in}")
     } else if url.query().is_some() || url.fragment().is_some() {
@@ -57,9 +59,11 @@ mod tests {
         let message = |value: &str| check("url", value, None).map(|error| error.message);
         assert_eq!(message("").as_deref(), Some("required"));
         assert_eq!(message("  ").as_deref(), Some("required"));
+        assert_eq!(message("tracker.example").as_deref(), Some(NOT_HTTP));
+        assert_eq!(message("ftp://tracker.example").as_deref(), Some(NOT_HTTP));
         assert_eq!(
-            message("tracker.example").as_deref(),
-            Some("must start with http(s)://")
+            message("http://tracker:99999").as_deref(),
+            Some("not an address")
         );
     }
 }
