@@ -39,6 +39,7 @@
 | `bowerbird_feed_releases_seen_total` | `indexer` | Is the Feed bringing anything? New Releases each Feed poll read; a Release a search found is not counted. |
 | `bowerbird_feed_releases_matched_total` | `indexer` | Is the Feed bringing anything we want? Of the Releases seen, the ones that started a Job. |
 | `bowerbird_feed_poll_failures_total` | `indexer` | How often does a Feed poll fail? |
+| `bowerbird_indexer_search_failures_total` | `indexer` | Which Tracker fails its searches? Each Job search that failed; an empty answer is no failure. |
 | `bowerbird_indexer_listings_dropped_total` | `indexer`, `reason` | Is a Tracker script out of step with its site? Listings the contract check dropped. |
 | `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
 | `bowerbird_metadata_requests_total` | `source`, `answer`: `network`, `cache`, `refused` | How often does each Metadata source get asked, how often does the File cache answer instead, and how often does its Rate limit refuse without asking? |

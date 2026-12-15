@@ -379,6 +379,38 @@ async fn with_a_working_feed_a_missing_search_run_searches_nothing() {
     assert_eq!(h.indexer.searches(), 1);
 }
 
+/// #1436: a failed search counts for its Tracker; one that answers, even with nothing, does not.
+#[tokio::test]
+async fn a_failed_search_counts_for_its_tracker_only() {
+    let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+    let counters = recorder.handle();
+    let _recorder = metrics::set_default_local_recorder(&recorder);
+    let world = World::new();
+    let (good, down) = (FakeFeed::new(false), FakeFeed::new(false));
+    *down.down.lock().unwrap() = true;
+    let engine = engine_with(
+        &world,
+        common::indexers(vec![("good", good.clone()), ("down", down.clone())]),
+    );
+    let (want, _) = world
+        .matched_film("Alien", 1979, "hd", PartState::Missing, None)
+        .await;
+
+    engine.search(want.id).await.unwrap();
+    engine.tick().await.unwrap();
+
+    assert_eq!((good.searches(), down.searches()), (1, 1));
+    let scrape = counters.render();
+    assert!(
+        scrape.contains(r#"bowerbird_indexer_search_failures_total{indexer="down"} 1"#),
+        "{scrape}"
+    );
+    assert!(
+        !scrape.contains(r#"bowerbird_indexer_search_failures_total{indexer="good"}"#),
+        "{scrape}"
+    );
+}
+
 /// A Feed whose last poll failed counts as no Feed: the run searches.
 #[tokio::test(start_paused = true)]
 async fn a_feed_whose_last_poll_failed_is_searched_by_the_missing_search_run() {

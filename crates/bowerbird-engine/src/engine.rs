@@ -2826,6 +2826,8 @@ impl Engine {
                 Some(releases)
             }
             Err(error) => {
+                metrics::counter!("bowerbird_indexer_search_failures_total", "indexer" => id.to_string())
+                    .increment(1);
                 if let Some(cause) = failing_cause(&error) {
                     self.indexer_failed(id, cause, error.message.clone()).await;
                 }
