@@ -180,7 +180,7 @@ impl Operation for WantAdd {
         pick may take, it is added on Best release and answers `picked: false`. A name no \
         Tracker lists while others are listed, one a pick may not take, or one for a season \
         or episode the Title lacks, is refused before anything is written. \
-        `not_searched: no_tracker`: no Job will search for it until a Tracker is added.";
+        `not_searched: no_tracker`: no Job will search for it until a Tracker is used for it.";
     type Input = WantAddInput;
     type Output = WantAddOutput;
 
@@ -334,8 +334,8 @@ impl Operation for WantAdd {
 impl WantAdd {
     /// Answered when `with_state` fails: a read-only Media path refuses the call, so only
     /// `no_tracker` is left to say.
-    fn not_searched(&self) -> Option<NotSearched> {
-        NotSearched::of((self.served.has_indexer)(), false)
+    fn not_searched(&self, want: &Want) -> Option<NotSearched> {
+        NotSearched::of((self.served.has_indexer)(&want.title), false)
     }
 
     async fn new_want_profile(&self, context: &CallContext) -> Result<ProfileId, StoreError> {
@@ -387,10 +387,10 @@ impl WantAdd {
             })
             .await?;
         Ok(WantAddOutput {
+            not_searched: self.not_searched(&want),
             want,
             existed: false,
             change: None,
-            not_searched: self.not_searched(),
             match_at: None,
             picked: None,
         })
@@ -473,10 +473,10 @@ impl WantAdd {
             want = set;
         }
         Ok(WantAddOutput {
+            not_searched: self.not_searched(&want),
             want,
             existed: true,
             change: (!said.is_empty()).then(|| said.join(" · ")),
-            not_searched: self.not_searched(),
             match_at: None,
             picked: None,
         })

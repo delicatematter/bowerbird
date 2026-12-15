@@ -38,7 +38,15 @@ pub type DownloadClientNow = dyn Fn() -> Option<Arc<dyn DownloadClient>> + Send 
 /// Indexer change reaches the next Job without a restart.
 pub type Indexers = dyn Fn() -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> + Send + Sync;
 
-/// Whether Config has an Indexer, for the store's Want reads.
+/// Whether some Tracker in Config is used for the Title, for the store's Want reads.
 pub fn has_indexer(indexers: Arc<Indexers>) -> bowerbird_wants::want::HasIndexer {
-    Arc::new(move || !indexers().is_empty())
+    Arc::new(move |title| used_for(&indexers(), title))
+}
+
+/// Whether some of `indexers` is used for the Title: none is, with none in Config.
+pub(crate) fn used_for(
+    indexers: &BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>,
+    title: &bowerbird_core::Title,
+) -> bool {
+    indexers.values().any(|indexer| indexer.used_for(title))
 }

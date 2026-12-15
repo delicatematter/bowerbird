@@ -230,7 +230,7 @@ impl World {
                     self.library_config.clone(),
                     self.mode,
                 ),
-                has_indexer: Arc::new(|| true),
+                has_indexer: Arc::new(|_| true),
                 judged_of: bowerbird_engine::judged_of(profiles.clone()),
             },
             &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())

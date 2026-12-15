@@ -1622,13 +1622,14 @@ impl Engine {
                 Ok((missing, history, want::asked(c, &parts)?, titles))
             })
             .await?;
-        // Before pacing, so unplaceable Parts never spend the searches others could use.
-        let unplaceable = self
-            .unplaceable(missing.iter().map(|w| w.part.title_id.clone()).collect())
-            .await?;
-        let missing = missing
-            .into_iter()
-            .filter(|w| !unplaceable.contains_key(&w.part.title_id));
+        // Before pacing, so Parts no Job may start for never spend the searches others could use.
+        let title_ids: BTreeSet<TitleId> =
+            missing.iter().map(|w| w.part.title_id.clone()).collect();
+        let unplaceable = self.unplaceable(title_ids.clone()).await?;
+        let untracked = self.untracked(title_ids).await?;
+        let missing = missing.into_iter().filter(|w| {
+            !unplaceable.contains_key(&w.part.title_id) && !untracked.contains(&w.part.title_id)
+        });
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let due = pacing::due(
             now,
@@ -1644,6 +1645,7 @@ impl Engine {
         if !starts.is_empty() {
             tracing::debug!(
                 unplaceable = unplaceable.len(),
+                untracked = untracked.len(),
                 due = due.len(),
                 searches = starts.len(),
                 taken,
@@ -1682,13 +1684,15 @@ impl Engine {
                 Ok((wanted, job::history(c, &parts)?, titles))
             })
             .await?;
-        // Else an unplaceable Title, searched longest ago, would head the queue every time.
-        let unplaceable = self
-            .unplaceable(wanted.iter().map(|w| w.part.title_id.clone()).collect())
-            .await?;
+        // Else a Title no Job may start for, searched longest ago, would head the queue every time.
+        let title_ids: BTreeSet<TitleId> = wanted.iter().map(|w| w.part.title_id.clone()).collect();
+        let unplaceable = self.unplaceable(title_ids.clone()).await?;
+        let untracked = self.untracked(title_ids).await?;
         let wanted: Vec<WantedPart> = wanted
             .into_iter()
-            .filter(|w| !unplaceable.contains_key(&w.part.title_id))
+            .filter(|w| {
+                !unplaceable.contains_key(&w.part.title_id) && !untracked.contains(&w.part.title_id)
+            })
             .collect();
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let queue = pacing::comb_queue(
@@ -1778,6 +1782,29 @@ impl Engine {
             self.inner.bus.publish(event);
         }
         Ok(())
+    }
+
+    /// Those of the Titles no Tracker is used for: no Job searches for them.
+    async fn untracked(
+        &self,
+        title_ids: BTreeSet<TitleId>,
+    ) -> Result<BTreeSet<TitleId>, StoreError> {
+        let indexers = (self.inner.plugins.indexers)();
+        let titles = self
+            .inner
+            .store
+            .call(move |c| {
+                title_ids
+                    .iter()
+                    .map(|id| want::title(c, id))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .await?;
+        Ok(titles
+            .into_iter()
+            .filter(|title| !crate::plugins::used_for(&indexers, title))
+            .map(|title| title.id)
+            .collect())
     }
 
     /// [`media_path_storage::unplaceable`]: the Titles no Job may start for.
@@ -1928,9 +1955,10 @@ impl Engine {
         &self,
         title_id: &TitleId,
     ) -> Result<Option<NotSearched>, StoreError> {
+        let untracked = self.untracked(BTreeSet::from([title_id.clone()])).await?;
         let unplaceable = self.unplaceable(BTreeSet::from([title_id.clone()])).await?;
         Ok(NotSearched::of(
-            !(self.inner.plugins.indexers)().is_empty(),
+            untracked.is_empty(),
             !unplaceable.is_empty(),
         ))
     }
@@ -2825,7 +2853,7 @@ impl Engine {
                 Stage::Search,
                 "indexers",
                 StepOutcome::Failed,
-                // #1542: such a Title reads No Tracker and is never started.
+                // Should only happen when a Used for changed after the Job started.
                 if any_configured {
                     "No Tracker used for it"
                 } else {

@@ -85,7 +85,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
                 ),
                 bowerbird_core::Mode::Active,
             ),
-            has_indexer: Arc::new(|| true),
+            has_indexer: Arc::new(|_| true),
             judged_of: bowerbird_wants::testing::nothing_judged(),
         },
         &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())

@@ -231,7 +231,7 @@ fn registry(
                 no_library_config(),
                 bowerbird_core::Mode::Active,
             ),
-            has_indexer: Arc::new(|| true),
+            has_indexer: Arc::new(|_| true),
             judged_of: bowerbird_wants::testing::nothing_judged(),
         },
         &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())

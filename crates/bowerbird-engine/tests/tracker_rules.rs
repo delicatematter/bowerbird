@@ -6,15 +6,19 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
-use bowerbird_core::{Kind, PartState, PlacementRule, Release, Tag, TagOrigin};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::{CallContext, Kind, PartState, PlacementRule, Release, Tag, TagOrigin};
+use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_store::feed_reject;
 use bowerbird_wants::tag;
 use common::{World, now};
+use serde_json::json;
 
 const GB: u64 = 1_000_000_000;
 
@@ -261,4 +265,106 @@ async fn preferred_for_needs_the_rules_tags() {
             "anime {anime}"
         );
     }
+}
+
+/// The one Tracker, used for shows, and for films too once `widened` in Settings.
+fn widening(
+    shows: &Arc<FakeFeed>,
+    both: &Arc<FakeFeed>,
+    widened: &Arc<AtomicBool>,
+) -> Arc<Indexers> {
+    let (shows, both, widened) = (Arc::clone(shows), Arc::clone(both), Arc::clone(widened));
+    Arc::new(move || {
+        let tracker: Arc<dyn IndexerProtocol> = if widened.load(Ordering::SeqCst) {
+            both.clone()
+        } else {
+            shows.clone()
+        };
+        BTreeMap::from([(IndexerId::new("tracker"), tracker)])
+    })
+}
+
+/// One search per round, so a search spent on one Title is one another does not get.
+fn one_search_a_round(world: &World) -> EngineSettings {
+    EngineSettings {
+        start_spacing_seconds: 3600,
+        poll_interval_seconds: 1,
+        ..world.settings()
+    }
+}
+
+async fn jobs_of(world: &World, title_id: &TitleId) -> i64 {
+    let id = title_id.clone();
+    world
+        .store
+        .call(move |c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM job WHERE json_extract(body, '$.title_id') = ?1",
+                [&id],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap()
+}
+
+fn context() -> CallContext {
+    CallContext {
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+    }
+}
+
+/// #1542: a film no Tracker is used for reads No Tracker, starts no Job and spends no search
+/// turn, until a Tracker's Used for takes it in.
+#[tokio::test(start_paused = true)]
+async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() {
+    let world = World::new();
+    let shows = tracker(vec![rule(Kind::Show, &[])], Vec::new());
+    let both = tracker(
+        vec![rule(Kind::Show, &[]), rule(Kind::Film, &[])],
+        Vec::new(),
+    );
+    let widened = Arc::new(AtomicBool::new(false));
+    let plugins = Plugins {
+        indexers: widening(&shows, &both, &widened),
+        profiles: profiles(),
+        ..world.plugins()
+    };
+    let engine = world.engine(one_search_a_round(&world), plugins);
+    let registry = world.registry_with(&profiles(), &engine);
+    let film = film(&world, "Glass Orchard").await;
+    let show = world
+        .matched_show("Ferrowind", 2021, "p", &[(1, 1)], None)
+        .await
+        .title
+        .id;
+    let read = async |op: &str, input: serde_json::Value| {
+        registry.call(context(), op, input).await.unwrap()
+    };
+
+    let got = read("title_get", json!({ "title_id": film })).await;
+    assert_eq!(got["want"]["state"], "no_tracker");
+    let plan = read("want_search", json!({ "title_id": film, "plan": true })).await;
+    assert_eq!(plan["not_searched"], "no_tracker");
+    assert_eq!(plan["part_ids"], json!([]));
+
+    let start = now();
+    engine.pace_at(start).await;
+    engine.tick_at(start).await.unwrap();
+    assert_eq!(jobs_of(&world, &film).await, 0, "no Job for the film");
+    assert_eq!(
+        jobs_of(&world, &show).await,
+        1,
+        "the round's one search went to the show"
+    );
+
+    widened.store(true, Ordering::SeqCst);
+    let got = read("title_get", json!({ "title_id": film })).await;
+    assert_eq!(got["want"]["state"], "missing");
+    engine.pace_at(start + 7200).await;
+    assert_eq!(
+        jobs_of(&world, &film).await,
+        1,
+        "searched once a Tracker is used for it"
+    );
 }

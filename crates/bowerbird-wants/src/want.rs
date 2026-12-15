@@ -184,8 +184,9 @@ impl ReadOnlyMediaPath {
 /// The Trackers' rungs for a Title now. The engine area gives it: Trackers live in Config.
 pub type TrackerOrderOf = Arc<dyn Fn(&Title) -> TrackerOrder + Send + Sync>;
 
-/// Whether Config has an Indexer now. The engine area gives it, as [`TrackerOrderOf`].
-pub type HasIndexer = Arc<dyn Fn() -> bool + Send + Sync>;
+/// Whether some Tracker in Config now is used for the Title. The engine area gives it, as
+/// [`TrackerOrderOf`].
+pub type HasIndexer = Arc<dyn Fn(&Title) -> bool + Send + Sync>;
 
 /// Each held file of the Titles judged under its Profile, by Title and Part; none for a Title
 /// without a Profile. All at once, so a Profile is compiled once a call. The engine area
@@ -1118,7 +1119,6 @@ pub fn with_state(
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
     let client_down = client_down(connection)?;
-    let has_indexer = (served.has_indexer)();
     let titles: Vec<&Title> = wants.iter().map(|detail| &detail.want.title).collect();
     let mut judged_by_title = (served.judged_of)(connection, &titles)?;
     for detail in wants {
@@ -1133,6 +1133,7 @@ pub fn with_state(
         want.progress = WantProgress::of(parts);
         let unplaceable = (served.unplaceable_of)(connection, &want.title)?;
         let read_only = unplaceable.as_ref().and_then(Unplaceable::read_only);
+        let has_indexer = (served.has_indexer)(&want.title);
         let facts = WantFacts {
             no_tracker: !has_indexer,
             read_only: read_only.is_some(),

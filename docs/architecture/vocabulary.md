@@ -128,7 +128,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
 | Needs help | `needs_help` | A Part is `needs_help`, or is `skipped` in the Scope with its file gone and named by an open `file_gone` (`PartActivity::gone`). |
 | Client down | `client_down` | A Part, or a held file's upgrade, is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. |
-| No Tracker | `no_tracker` | It has something to search and no Tracker is set, or every one is off. |
+| No Tracker | `no_tracker` | It has something to search and no Tracker is used for it: none is set, every one is off, or no Used for takes it. |
 | Read-only | `read_only` | It has something to search and its Media path is read-only. |
 | No place | `no_place` | It has something to search and no Media path takes it. |
 | Stalled | `stalled` | A downloading Part's Download is Stuck, stalled. |
