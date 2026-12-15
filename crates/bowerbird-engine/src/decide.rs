@@ -108,6 +108,9 @@ pub(crate) struct Wanted<'a> {
     /// Parts another Job holds with a Shadow pick: found, as in Active they would be
     /// downloading.
     pub shadowed: &'a HashSet<PartId>,
+    /// Parts that do not count toward done (`counts_toward_done`): a Release that holds
+    /// one leaves it alone.
+    pub uncounted: &'a HashSet<PartId>,
     /// A person named the Release (`want_search` with `release_name`): a season pack is
     /// taken even for one missing episode.
     pub by_hand: bool,
@@ -403,7 +406,7 @@ fn judge(
         quality,
         measured,
     };
-    let mut held = match held(&parsed, wanted.job_parts, wanted.parts) {
+    let mut held = match held(&parsed, wanted.job_parts, wanted.parts, wanted.uncounted) {
         Ok(held) => held,
         Err(reason) => {
             let quality = parsed.quality.with_size(release.bytes);
@@ -707,11 +710,13 @@ pub(crate) fn betters(profile: &CompiledProfile, done: bool, held: &Held, fit: &
 /// available, and one outside the Job must not be another Job's, but a season pack leaves
 /// those on their way to that Job: a file that also holds a skipped episode brings back
 /// what the operator left out, so a pack over a season with skipped episodes loses to the
-/// singles.
+/// singles. A Part in `uncounted` is neither held nor refused: an ended show's episode that
+/// never aired does not keep the pack from its season.
 pub(crate) fn held(
     parsed: &ParsedRelease,
     job_parts: &[PartId],
     parts: &[Part],
+    uncounted: &HashSet<PartId>,
 ) -> Result<Vec<PartId>, String> {
     let own: Vec<&Part> = parts.iter().filter(|p| job_parts.contains(&p.id)).collect();
     if own.iter().all(|part| part.season.is_none()) {
@@ -728,7 +733,8 @@ pub(crate) fn held(
     if !named {
         return Err("names no episode".into());
     }
-    let held = episodes_named(parsed, parts);
+    let mut held = episodes_named(parsed, parts);
+    held.retain(|part| !uncounted.contains(&part.id));
     if !held.iter().any(|part| job_parts.contains(&part.id)) {
         return Err(match own.as_slice() {
             [part] => format!("does not hold {}", label(part)),
@@ -934,6 +940,7 @@ mod tests {
             refused,
             running: &running,
             shadowed: &HashSet::new(),
+            uncounted: &HashSet::new(),
             by_hand: false,
             done: false,
         };
@@ -974,6 +981,7 @@ mod tests {
             refused: &HashMap::new(),
             running: &HashMap::new(),
             shadowed: &HashSet::new(),
+            uncounted: &HashSet::new(),
             by_hand: false,
             done: false,
         };
@@ -1025,6 +1033,7 @@ mod tests {
                 refused: &HashMap::new(),
                 running: &HashMap::new(),
                 shadowed,
+                uncounted: &HashSet::new(),
                 by_hand: false,
                 done: false,
             };
@@ -1057,7 +1066,11 @@ mod tests {
             episode(10, 4, 2, Searching),
             episode(12, 5, 1, Searching),
             episode(13, 5, 2, Unreleased),
+            episode(14, 6, 1, Searching),
+            episode(15, 6, 2, Unreleased),
         ];
+        // S06E02 never airs: an ended show's episode with no date.
+        let uncounted = HashSet::from([part_id(15)]);
         // Release name, the Job's Parts, the Parts it holds or why not.
         type Case<'a> = (&'a str, &'a [i64], Result<&'a [i64], &'a str>);
         let cases: &[Case<'_>] = &[
@@ -1105,12 +1118,19 @@ mod tests {
                 &[12],
                 Err("also holds S05E02, which is unreleased"),
             ),
+            // BEHAVIORS.md 1.6: an episode that does not count leaves the pack alone.
+            ("Show.S06.1080p.WEB-DL-G", &[14], Ok(&[14])),
+            (
+                "Show.S06E02.1080p.WEB-DL-G",
+                &[14],
+                Err("does not hold S06E01"),
+            ),
             ("Show.1080p.WEB-DL-G", &[1], Err("names no episode")),
         ];
         for (name, job_parts, expected) in cases {
             let parsed = ShowParser.parse(name);
             let job_parts: Vec<PartId> = job_parts.iter().map(|id| part_id(*id)).collect();
-            let held = held(&parsed, &job_parts, &parts);
+            let held = held(&parsed, &job_parts, &parts, &uncounted);
             let expected = expected
                 .map(|ids| ids.iter().map(|id| part_id(*id)).collect::<Vec<_>>())
                 .map_err(str::to_owned);
@@ -1119,7 +1139,7 @@ mod tests {
         let parsed = FilmParser.parse("Dune.2021.1080p.WEB-DL-G");
         let film = [part(11, None, None, Missing)];
         assert_eq!(
-            held(&parsed, &[film[0].id.clone()], &film),
+            held(&parsed, &[film[0].id.clone()], &film, &uncounted),
             Ok(vec![part_id(11)])
         );
     }
@@ -1215,7 +1235,7 @@ mod tests {
         let parsed = ShowParser.parse("[SubsPlease] Frieren - 03 (1080p) [ABCD1234].mkv");
         assert_eq!(parsed.absolute_numbers, [3], "{parsed:?}");
         assert_eq!(
-            held(&parsed, &[parts[3].id.clone()], &parts),
+            held(&parsed, &[parts[3].id.clone()], &parts, &HashSet::new()),
             Ok(vec![part_id(4)])
         );
     }

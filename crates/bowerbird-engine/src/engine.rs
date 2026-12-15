@@ -2420,6 +2420,7 @@ impl Engine {
                 refused: &inputs.refused,
                 running: &inputs.running,
                 shadowed: &inputs.shadowed,
+                uncounted: &inputs.uncounted,
                 by_hand,
                 done: inputs.done,
             };
@@ -3537,6 +3538,7 @@ impl Engine {
                 refused: &inputs.refused,
                 running: &inputs.running,
                 shadowed: &inputs.shadowed,
+                uncounted: &inputs.uncounted,
                 by_hand: false,
                 done: inputs.done,
             };
@@ -5508,6 +5510,8 @@ async fn any_held(title: &Title, held: &[Part], parts: &[Part], releases: &[Rele
     let parser = bowerbird_parser::for_kind(title.kind);
     let job_parts: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
     let parts = parts.to_vec();
+    // No `uncounted`: a batch refused only for one costs a second search, never a miss.
+    let uncounted = HashSet::new();
     let names: Vec<String> = releases
         .iter()
         .map(|release| release.name.clone())
@@ -5516,7 +5520,7 @@ async fn any_held(title: &Title, held: &[Part], parts: &[Part], releases: &[Rele
     let checked = tokio::task::spawn_blocking(move || {
         names
             .iter()
-            .any(|name| decide::held(&parser.parse(name), &job_parts, &parts).is_ok())
+            .any(|name| decide::held(&parser.parse(name), &job_parts, &parts, &uncounted).is_ok())
     })
     .await;
     checked.unwrap_or_else(|error| {
@@ -5577,6 +5581,7 @@ pub(crate) struct DecideInputs {
     pub refused: HashMap<PartId, Vec<Refused>>,
     pub running: HashMap<PartId, u32>,
     pub shadowed: HashSet<PartId>,
+    pub uncounted: HashSet<PartId>,
     pub done: bool,
 }
 
@@ -5593,11 +5598,15 @@ pub(crate) fn decide_inputs(
             refused,
             running: HashMap::new(),
             shadowed: HashSet::new(),
+            uncounted: HashSet::new(),
             done: false,
         });
     };
     let kind = want::title(connection, &first.title_id)?.kind;
     let done = want::is_done(connection, &first.title_id)?;
+    let uncounted = (want::activity(connection, &first.title_id)?.into_iter())
+        .filter_map(|(part_id, activity)| (!activity.counts).then_some(part_id))
+        .collect();
     let mut running = want::running_minutes(connection, &first.title_id)?;
     let mut files = HashMap::new();
     let mut sharing = HashMap::new();
@@ -5637,6 +5646,7 @@ pub(crate) fn decide_inputs(
         refused,
         running,
         shadowed,
+        uncounted,
         done,
     })
 }

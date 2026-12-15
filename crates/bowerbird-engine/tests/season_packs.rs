@@ -8,6 +8,7 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -15,9 +16,11 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{ProfileId, WantId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
+    ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata,
 };
-use bowerbird_core::{ExternalIds, Kind, PartState, Release, Scope, WantDetail, WantState};
+use bowerbird_core::{
+    ExternalIds, Kind, PartNumber, PartState, Release, Scope, Selection, WantDetail, WantState,
+};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
@@ -40,9 +43,11 @@ enum Step {
     Search(&'static [&'static str]),
     /// A new Engine over the same store.
     Restart,
+    /// The source stops listing this episode; the show is refreshed.
+    Unlist(u32),
 }
 
-use Step::{Feed, FeedRunning, FeedTogether, Finish, Restart, Search};
+use Step::{Feed, FeedRunning, FeedTogether, Finish, Restart, Search, Unlist};
 
 /// A season of Severance wanted with future episodes, under a Profile of 1080p web, then
 /// 720p web. Release names leave out `Severance.` and `.WEB-DL-X`: `S10E01.1080p`.
@@ -52,6 +57,12 @@ struct Script {
     episodes: u32,
     /// Episodes not aired yet.
     unaired: &'static [u32],
+    /// Episodes the source lists with no air date.
+    undated: &'static [u32],
+    /// The source says the show ended.
+    ended: bool,
+    /// Only these episodes are wanted; empty wants all.
+    wanted: &'static [u32],
     /// Season 0 has one special, outside the Want: specials are not asked for by default.
     special: bool,
     /// Episodes in the Library before the script, placed from 1080p singles.
@@ -260,6 +271,96 @@ async fn a_pack_for_a_season_still_airing_is_not_taken() {
     .await;
 }
 
+/// An ended show whose source lists one episode with no air date: only the pack is on
+/// offer. The episode that never aired keeps no request open (1.6), and must not stop the
+/// pack filling the four that did.
+#[tokio::test]
+async fn an_undated_episode_of_an_ended_show_does_not_block_the_pack() {
+    let mut run = Script {
+        episodes: 5,
+        undated: &[5],
+        ended: true,
+        steps: &[Search(&["S10.1080p"])],
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.play().await;
+    if run.taken() != ["S10.1080p"] {
+        panic!("{:?}: {}", run.taken(), run.missed().await);
+    }
+    assert_eq!(run.library().await.available, 4);
+}
+
+/// The same episode with no air date while the show still runs may yet air: the pack is
+/// not taken (10.1).
+#[tokio::test]
+async fn an_undated_episode_of_a_running_show_blocks_the_pack() {
+    let mut run = Script {
+        episodes: 5,
+        undated: &[5],
+        steps: &[Search(&["S10.1080p"])],
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.play().await;
+    assert_eq!(run.taken(), Vec::<String>::new());
+    let missed = run.missed().await;
+    assert!(missed.contains("1 for other episodes"), "{missed}");
+}
+
+/// An episode the source no longer lists keeps no request open (1.6): the pack fills the
+/// four still listed and leaves it alone.
+#[tokio::test]
+async fn a_pack_leaves_an_episode_the_source_dropped_alone() {
+    let library = Script {
+        episodes: 5,
+        steps: &[Unlist(5), Search(&["S10.1080p"])],
+        taken: &["S10.1080p"],
+        ..Script::default()
+    }
+    .run()
+    .await;
+    assert_eq!(library.available, 4);
+}
+
+/// 4.4: a pack that holds an episode left out of the Want is passed over, though nothing
+/// else is on offer; singles of the wanted episodes are taken instead.
+#[tokio::test]
+async fn a_pack_holding_an_episode_left_out_is_never_taken() {
+    let mut run = Script {
+        episodes: 4,
+        wanted: &[1, 2, 3],
+        steps: &[Search(&["S10.1080p"])],
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.play().await;
+    assert_eq!(run.taken(), Vec::<String>::new());
+    let missed = run.missed().await;
+    assert!(missed.contains("1 for other episodes"), "{missed}");
+    let mut run = Script {
+        episodes: 4,
+        wanted: &[1, 2, 3],
+        steps: &[Search(&[
+            "S10.1080p",
+            "S10E01.720p",
+            "S10E02.720p",
+            "S10E03.720p",
+        ])],
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.play().await;
+    let mut taken = run.taken();
+    taken.sort();
+    assert_eq!(taken, ["S10E01.720p", "S10E02.720p", "S10E03.720p"]);
+    assert_eq!(run.library().await.available, 3);
+}
+
 #[tokio::test]
 async fn a_file_of_two_episodes_is_taken_for_the_two_missing() {
     Script {
@@ -419,10 +520,12 @@ impl Script {
 
     async fn start(self) -> Run {
         let air = |number: u32| ReleaseDates {
-            air: Some(if self.unaired.contains(&number) {
-                "2099-01-01".into()
-            } else {
-                format!("2026-01-{number:02}")
+            air: (!self.undated.contains(&number)).then(|| {
+                if self.unaired.contains(&number) {
+                    "2099-01-01".into()
+                } else {
+                    format!("2026-01-{number:02}")
+                }
             }),
             ..ReleaseDates::default()
         };
@@ -451,7 +554,7 @@ impl Script {
         }
         let metadata = TitleMetadata {
             kind: Kind::Show,
-            status: None,
+            status: self.ended.then_some(ShowStatus::Ended),
             name: "Severance".into(),
             year: Some(2022),
             ids: ExternalIds {
@@ -473,7 +576,20 @@ impl Script {
             name: "Severance".into(),
             year: Some(2022),
             ids: ExternalIds::default(),
-            scope: Scope::default(),
+            scope: if self.wanted.is_empty() {
+                Scope::default()
+            } else {
+                Scope {
+                    selection: Selection::Chosen {
+                        seasons: BTreeSet::new(),
+                        parts: (self.wanted.iter())
+                            .map(|&number| PartNumber { season: 10, number })
+                            .collect(),
+                        seasonless: false,
+                    },
+                    ..Scope::default()
+                }
+            },
             profile_id: ProfileId::new("hd"),
         };
         let added_bus = world.bus.clone();
@@ -547,6 +663,16 @@ impl Run {
                     self.finish().await;
                 }
                 Restart => self.engine = self.restarted(),
+                Unlist(number) => {
+                    (self.metadata.parts).retain(|part| part.number != Some(number));
+                    self.engine = self.restarted();
+                    (self.engine)
+                        .refresh_shows_since(bowerbird_core::date::now_seconds())
+                        .await
+                        .unwrap();
+                    self.engine.pace_at(self.now).await;
+                    self.tick().await;
+                }
             }
         }
     }

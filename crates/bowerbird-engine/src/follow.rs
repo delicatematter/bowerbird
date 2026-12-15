@@ -482,6 +482,7 @@ impl Engine {
                 refused: &inputs.refused,
                 running: &inputs.running,
                 shadowed: &inputs.shadowed,
+                uncounted: &inputs.uncounted,
                 by_hand: false,
                 done: inputs.done,
             };

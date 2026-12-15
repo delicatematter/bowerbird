@@ -133,13 +133,13 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `each_rung_decides_only_when_those_above_are_equal`; `without_a_target_the_larger_wins`; `without_a_target_the_largest_in_range_wins`; `with_a_target_the_closest_still_wins`; `without_a_target_the_largest_in_range_is_taken`; `among_equals_a_proper_then_seeders_then_the_indexer_decide`; `a_pack_beats_singles_of_a_higher_level`; `a_season_s_missing_episodes_are_one_search`
   - Code: `Rank` Parts rung (`bowerbird-rules/src/rank.rs`), `pacing.rs` season grouping
   - Mutated: Parts rung made equal; size rung counted only with a target
-- **4.4** A season pack that holds an episode you left out is passed over, and single episodes are fetched instead.
-  - Tests: `a_release_holds_the_parts_it_names`
+- **4.4** A season pack that holds an episode you left out is passed over, and single episodes are fetched instead. This holds even when the pack is all there is. An episode that does not keep a request open (1.6) is the exception (4.5).
+  - Tests: `a_release_holds_the_parts_it_names`; `a_pack_holding_an_episode_left_out_is_never_taken`
   - Mutated: skipped Parts allowed in a pack
-- **4.5** A full season wins over single episodes whatever their quality, as long as the profile accepts it. But a season pack is not taken to fill just one missing episode. Bowerbird waits for that episode's own release. You can take the pack by hand.
-  - Tests: `five_singles_beat_the_pack`; `a_pack_with_two_missing_fills_them_and_keeps_the_rest`; `a_pack_while_a_single_downloads_leaves_it_and_fills_the_rest`
-  - Code: `decide::fill`, `PackParts` (`bowerbird-engine/src/decide.rs`)
-  - Mutated: more than one missing made one or more
+- **4.5** A full season wins over single episodes whatever their quality, as long as the profile accepts it. But a season pack is not taken to fill just one missing episode. Bowerbird waits for that episode's own release. You can take the pack by hand. An episode that does not keep a request open (1.6) does not stop a pack either. The pack fills the other episodes and leaves that one alone.
+  - Tests: `five_singles_beat_the_pack`; `a_pack_with_two_missing_fills_them_and_keeps_the_rest`; `a_pack_while_a_single_downloads_leaves_it_and_fills_the_rest`; `an_undated_episode_of_an_ended_show_does_not_block_the_pack`; `a_pack_leaves_an_episode_the_source_dropped_alone`
+  - Code: `decide::fill`, `PackParts`, `decide::held` (`bowerbird-engine/src/decide.rs`); `counts_toward_done` (`bowerbird-core/src/want.rs`)
+  - Mutated: more than one missing made one or more; `held` not leaving out `uncounted`
 - **4.6** A search chooses at once among what it finds. Only a feed waits. When a feed brings something better for a request, Bowerbird waits a short while from when it was published. It collects what else appears, then chooses among them. One published long ago is chosen at once. A wait survives a restart. A search you ask for ends a wait, and so does a profile change. The schedule never ends a wait.
   - Tests: `a_want_added_takes_a_release_published_a_minute_ago_at_once`; `it_collects_until_choose_after_from_the_first_better_release`; `a_search_by_hand_during_a_wait_chooses_at_once`; `a_scheduled_search_during_a_wait_leaves_it`; `a_restart_while_collecting_chooses_on_time` (`crates/bowerbird-engine/tests/choosing.rs`)
   - Code: `JobRow::fed`, `job::ask`, `job::collect` (`bowerbird-engine/src/job.rs`)
@@ -330,8 +330,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
 ## 10. Not yet
 
-- **10.1** A season pack is never taken while the season is still airing, so those episodes arrive one by one.
-  - Tests: `a_release_holds_the_parts_it_names`
+- **10.1** A season pack is never taken while the season is still airing, so those episodes arrive one by one. An episode with no air date of a show still running counts as still airing.
+  - Tests: `a_release_holds_the_parts_it_names`; `a_pack_for_a_season_still_airing_is_not_taken`; `an_undated_episode_of_a_running_show_blocks_the_pack`
   - Mutated: unreleased Parts allowed in a pack
 - **10.3** There is no usenet. Downloads are torrents through qBittorrent only.
   - Tests: `qbittorrent_is_the_only_download_client`
