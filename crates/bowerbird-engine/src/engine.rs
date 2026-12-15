@@ -1129,22 +1129,23 @@ impl Engine {
     /// decision behind every refusal and cancel (a Job that ends otherwise: `seed_out_ended`).
     /// A `complete` one seeds out under its
     /// Tracker's rule, as a placed one does, and goes in `end_seeding`; one the rule removes
-    /// at once (`seed_time: 0s`), or an incomplete one, is removed now. `Err` while the client
-    /// is unreachable.
+    /// at once (`seed_time: 0s`), or an incomplete one, is removed now. With `needs_help` the
+    /// Job ends asking a person, so a complete one seeds out even under `0s` and waits for the
+    /// answer (`job::Seeding::needs_help`). `Err` while the client is unreachable.
     async fn let_go(
         &self,
         job_id: &JobId,
         id: &ClientDownloadId,
         release: Option<&Release>,
         complete: bool,
+        needs_help: bool,
         stage: Stage,
     ) -> Result<LetGo, OperationError> {
         // Trackers count a snatch at completion: removing a complete one early is a
         // hit-and-run, and an incomplete one cannot seed what it lacks.
         let kept = release.filter(|_| complete).and_then(|release| {
             let rule = (self.inner.plugins.seeding_rules)(&release.indexer_id);
-            seeding::removal(&rule, None, Duration::ZERO)
-                .is_none()
+            (needs_help || seeding::removal(&rule, None, Duration::ZERO).is_none())
                 .then(|| (rule.managed, release.indexer_id.clone()))
         });
         tracing::debug!(
@@ -4250,7 +4251,8 @@ impl Engine {
             });
         };
         let complete = seeding::complete_when_refused(cause);
-        self.let_go(&job.id, id, Some(release), complete, stage)
+        // A refused pick ends needing help (4.9).
+        self.let_go(&job.id, id, Some(release), complete, job.picked, stage)
             .await
     }
 
@@ -4277,7 +4279,11 @@ impl Engine {
                 Stage::Process | Stage::Place => true,
                 Stage::Search | Stage::Decide => false,
             };
-            match self.let_go(&job.id, id, release, complete, job.stage).await {
+            let needs_help = false; // a canceled Job asks nobody
+            match self
+                .let_go(&job.id, id, release, complete, needs_help, job.stage)
+                .await
+            {
                 Ok(let_go) => {
                     steps.extend(let_go.step);
                     seed_out = let_go.seed_out;

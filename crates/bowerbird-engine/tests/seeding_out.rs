@@ -791,3 +791,111 @@ async fn a_download_whose_files_the_client_cannot_name_seeds_out_with_its_files_
     assert_eq!(world.client.removed(), [id()]);
     assert_eq!(world.client.kept_files(), [id()]);
 }
+
+/// A Release picked for Heron, added and running under a seed time of 0s.
+async fn picked(world: &World) -> (Engine, WantId, i64) {
+    let picked = release("Heron.2020.1080p.WEB-DL-GROUP", 1);
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", FakeFeed::finding(vec![picked.clone()]))]),
+        profiles: common::profiles(json!({"up": {
+            "levels": [{ "resolution": "1080p" }],
+            "choose_after": "0s",
+        }})),
+        seeding_rules: at_once(),
+        ..world.plugins()
+    };
+    // Zero limits: a stuck pick needs help at the next round.
+    let downloads = DownloadSettings {
+        replace_not_started_after: Span::ZERO,
+        replace_stalled_after: Span::ZERO,
+    };
+    let engine = Engine::new(
+        Live::fixed(world.settings()),
+        Live::fixed(downloads),
+        Live::fixed(WantSettings::default()),
+        Live::fixed(world.indexer_settings.clone()),
+        world.store.clone(),
+        world.bus.clone(),
+        plugins,
+        world.library_config.clone(),
+        Default::default(),
+        bowerbird_core::Mode::Active,
+    );
+    let (want, part_id) = world
+        .matched_film("Heron", 2020, "up", PartState::Missing, None)
+        .await;
+    world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.release_dates.digital', '2019-06-01')
+                 WHERE id = ?1",
+                [&part_id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let input = json!({"title_id": want.title.id, "release_name": picked.name});
+    call(world, &engine, "want_search", input).await;
+    let start = common::now();
+    engine.tick_at(start).await.unwrap();
+    assert_eq!(world.client.added().len(), 1, "the pick is added");
+    (engine, want.id, start)
+}
+
+/// The pick's Download holds only a sample, so it is refused and the pick needs help (4.9).
+async fn refused_pick(world: &World) -> (Engine, WantId, i64) {
+    let (engine, want_id, start) = picked(world).await;
+    world.client.complete(&id(), sample());
+    engine.tick_at(start).await.unwrap();
+    let cause = refusal_cause(world).await;
+    assert_eq!(cause.as_deref(), Some("no_video"), "refused");
+    let state = part(world, &want_id).await.state;
+    assert_eq!(state, PartState::NeedsHelp, "the pick needs help");
+    (engine, want_id, start)
+}
+
+/// Under a seed time of 0s a refused pick's Download waits for the answer, as 5.8 says.
+#[tokio::test]
+async fn a_refused_pick_under_a_seed_time_of_0s_waits_for_the_answer() {
+    let world = World::new();
+    let (engine, _, start) = refused_pick(&world).await;
+    assert_eq!(world.client.removed(), [], "the question is open");
+    engine.tick_at(start + HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [], "the question is open");
+}
+
+#[tokio::test]
+async fn a_refused_pick_under_a_seed_time_of_0s_goes_after_the_answer() {
+    let world = World::new();
+    let (engine, want_id, start) = refused_pick(&world).await;
+    answer(&world, &engine, &want_id).await;
+    engine.tick_at(start + HOUR).await.unwrap();
+    assert_eq!(world.client.removed(), [id()]);
+}
+
+/// A pick that needs help keeps only a Download that finished: one never finished cannot
+/// seed, so a stalled pick's goes at once, as 5.8 says.
+#[tokio::test]
+async fn a_stalled_pick_is_removed_at_once_though_it_needs_help() {
+    let world = World::new();
+    let (engine, want_id, start) = picked(&world).await;
+    let figures = DownloadFigures {
+        bytes: Some(100),
+        bytes_done: Some(50),
+        ..DownloadFigures::default()
+    };
+    world
+        .client
+        .set_status(&id(), DownloadState::Downloading, 0.5, figures);
+    // The first tick starts the clock; the next finds it past the zero limit.
+    tokio::time::pause();
+    engine.tick_at(start).await.unwrap();
+    tokio::time::advance(std::time::Duration::from_secs(60)).await;
+    engine.tick_at(start).await.unwrap();
+    tokio::time::resume();
+    assert_eq!(refusal_cause(&world).await.as_deref(), Some("stalled"));
+    assert_eq!(part(&world, &want_id).await.state, PartState::NeedsHelp);
+    assert_eq!(world.client.removed(), [id()]);
+}

@@ -1405,21 +1405,24 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
         let (id, body) = body?;
         let job: JobRecord = record::decode("job", id.as_str(), &body)?;
         let since = job.seeding_since.as_deref().and_then(date::seconds);
-        if let (Some(since), Some(client_download_id)) = (since, &job.client_download_id) {
+        let own = since.zip(job.client_download_id.clone());
+        // Placed or not, a retry after the answer may place from the Download.
+        let needs_help =
+            (own.is_some() || !job.seeding_out.is_empty()) && question_open(connection, &job.id)?;
+        if let Some((since, client_download_id)) = own {
             seeding.push(Seeding {
                 job_id: job.id.clone(),
                 title_id: job.title_id.clone(),
                 stage: job.stage,
-                client_download_id: client_download_id.clone(),
+                client_download_id,
                 since,
                 seeded: seeded(since),
                 indexer_id: job.release.as_ref().map(|r| r.indexer_id.clone()),
                 hold: Hold::Own,
-                needs_help: false,
+                needs_help,
                 removal_unanswered: false,
             });
         }
-        let needs_help = !job.seeding_out.is_empty() && question_open(connection, &job.id)?;
         for out in job.seeding_out {
             seeding.push(Seeding {
                 job_id: job.id.clone(),

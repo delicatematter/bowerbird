@@ -1347,3 +1347,107 @@ impl Harness {
         fetched.iter().filter(|fetched| *fetched == name).count()
     }
 }
+
+/// Places every episode but the third, whose copy fails as on a full disk.
+struct ThirdFails(Arc<bowerbird_core::fake::FakePlacer>);
+
+impl bowerbird_core::plugin::Placer for ThirdFails {
+    fn place(
+        &self,
+        source: bowerbird_core::plugin::SourcePath,
+        destination: bowerbird_core::plugin::DestinationPath,
+        job: &bowerbird_core::id::JobId,
+        methods: &[bowerbird_core::plugin::PlacementMethod],
+        retire: Option<bowerbird_core::plugin::Retire>,
+    ) -> futures::future::BoxFuture<
+        '_,
+        Result<bowerbird_core::plugin::Placed, bowerbird_core::OperationError>,
+    > {
+        if destination.as_path().to_string_lossy().contains("E03") {
+            let error = OperationError::new(ErrorKind::Internal, "no space left on the device");
+            return Box::pin(std::future::ready(Err(error)));
+        }
+        self.0.place(source, destination, job, methods, retire)
+    }
+
+    fn probe(
+        &self,
+        dir: std::path::PathBuf,
+    ) -> futures::future::BoxFuture<
+        '_,
+        Result<bowerbird_core::plugin::StorageProbe, bowerbird_core::OperationError>,
+    > {
+        self.0.probe(dir)
+    }
+}
+
+/// A season pack places two of three episodes; the third's copy fails, so that episode
+/// needs help. Its Tracker's seed time is 0s.
+async fn partly_placed() -> (Harness, i64) {
+    let world = World::new();
+    let indexer = FakeFeed::new(true);
+    let plugins = Plugins {
+        seeding_rules: common::fixed(common::managed(None, Some(0), SeedingWhen::Any)),
+        placer: Arc::new(ThirdFails(world.placer.clone())),
+        ..plugins(&world, common::indexers(vec![("tracker", indexer.clone())]))
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let h = Harness {
+        world,
+        indexer,
+        engine,
+    };
+    let start = now();
+    h.engine.follow(start).await;
+    let season = [(1, 1), (1, 2), (1, 3)];
+    h.matched_show("Glass Harbor", 1984, "hd", &season, None)
+        .await;
+    h.run(start).await;
+    let pack = "Glass.Harbor.1984.S01.1080p.BluRay.x264-OLD";
+    h.indexer.publish([carrying(pack, 3)]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    let episodes = vec![episode(pack, 1), episode(pack, 2), episode(pack, 3)];
+    h.client.complete(&fake_1(), episodes);
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(h.live().await.len(), 2, "two of three placed");
+    (h, start)
+}
+
+impl Harness {
+    async fn needing_help(&self) -> Vec<String> {
+        self.store
+            .call(|c| {
+                let mut statement = c.prepare(
+                    "SELECT id FROM part WHERE json_extract(body, '$.state') = 'needs_help'",
+                )?;
+                let ids = statement.query_map([], |r| r.get(0))?;
+                Ok(ids.collect::<Result<_, _>>()?)
+            })
+            .await
+            .unwrap()
+    }
+}
+
+/// The Download waits for the answer (5.8), so a retry can place the third from it.
+#[tokio::test]
+async fn a_partly_placed_pack_that_needs_help_waits_for_the_answer_under_0s() {
+    let (h, start) = partly_placed().await;
+    assert_eq!(h.needing_help().await.len(), 1, "the third needs help");
+    assert!(h.client.removed().is_empty(), "the question is open");
+    h.engine.tick_at(start + 60 * MINUTE).await.unwrap();
+    assert!(h.client.removed().is_empty(), "the question is open");
+}
+
+#[tokio::test]
+async fn a_partly_placed_pack_goes_after_the_answer_under_0s() {
+    let (h, start) = partly_placed().await;
+    let part_id = h.needing_help().await.remove(0);
+    let input = json!({"part_id": part_id, "keep": true});
+    let answered = h.call("refusal_clear", input).await.unwrap();
+    assert!(answered["change"].is_string(), "{answered}");
+    h.engine.tick_at(start + 60 * MINUTE).await.unwrap();
+    assert_eq!(h.client.removed(), [fake_1()]);
+}
