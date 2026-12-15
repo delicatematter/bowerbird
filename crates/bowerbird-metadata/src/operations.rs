@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::id::{PartId, TitleId, WantId};
-use bowerbird_core::plugin::{MetadataSource, ShowType, TitleMetadata, TitleQuery};
-use bowerbird_core::tag::classify;
+use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
+use bowerbird_core::tag::{classify, suggested};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
     Part, Registry, RegistryError, Tag, Title, Want, WantState,
@@ -262,8 +262,9 @@ pub struct TitleLookupOutput {
     /// or not. Empty without a Library.
     pub media_paths: Vec<MediaPathOffer>,
     pub known: Option<Known>,
-    /// Tags its show type suggests that it does not have: `daily` for a talk or news show.
-    /// Only offered; pass them to want_add's `tags` or tag_add to take them.
+    /// Tags it does not have that the source suggests: `daily` for a talk or news show,
+    /// `anime` for a show the source calls anime. Only offered; pass them to want_add's
+    /// `tags` or tag_add to take them.
     pub suggested_tags: Vec<Tag>,
 }
 
@@ -282,8 +283,8 @@ impl Operation for TitleLookup {
         Bowerbird has it, else the Classifier's), \
         the Media path its files would go to and the placement rule that chose it (null when \
         no Media path takes it), those want_add may be given instead, and the \
-        Tags its show type suggests. The preview before want_add. Takes title_search's ids \
-        flat (`tmdb_id`) or as want_add does (`ids: {tmdb_id}`).";
+        Tags the source suggests (`daily`, `anime`). The preview before want_add. Takes \
+        title_search's ids flat (`tmdb_id`) or as want_add does (`ids: {tmdb_id}`).";
     const READ_ONLY: bool = true;
     type Input = TitleLookupInput;
     type Output = TitleLookupOutput;
@@ -358,11 +359,7 @@ impl Operation for TitleLookup {
                 Ok((known, choice, offers, title.tags))
             })
             .await?;
-        let suggested_tags = title
-            .facts
-            .show_type
-            .map(ShowType::suggested_tags)
-            .unwrap_or_default()
+        let suggested_tags = suggested(title.kind, &title.facts)
             .into_iter()
             .filter(|tag| !tags.contains(tag))
             .collect();

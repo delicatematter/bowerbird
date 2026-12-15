@@ -138,9 +138,9 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** another crate needs to write the table, or the backoff should count only the worker's tries.
 
 ### A show's type is Tags and a suggested Tag, nothing more
-**Chose:** TMDB's `type` becomes a Show type on the Title and one Classifier Tag. Talk and news shows suggest the Tag `daily` in `title_lookup` (`suggested_tags`); nothing applies it. A Title keeps the Tags a person gave, through match, adoption and refresh. `title_search` says nothing of it.
-**Over:** tagging `daily` on match; a miniseries layout without season folders; suggesting the Tag in `title_search`.
-**Because:** the project's ruling on #331: the Tags slice the Library and steer which Media path a Title goes to, a miniseries keeps its season folder for simplicity, and what a person chose is never changed behind them. TMDB's search answers carry no `type` (see the recorded `search_tv_*`), so `title_search` could say it only at one more request per result; `title_lookup` is already the preview before `want_add`.
+**Chose:** TMDB's `type` becomes a Show type on the Title and one Classifier Tag. Talk and news shows suggest the Tag `daily` in `title_lookup` (`suggested_tags`); nothing applies it. A show whose genre or keyword is Anime suggests `anime` the same way. The Classifier never gives `daily` or `anime`, whatever word the metadata holds (#1433). A Title keeps the Tags a person gave, through match, adoption and refresh. `title_search` says nothing of it.
+**Over:** tagging `daily` or `anime` on match; keeping a classified `anime` through refresh; a miniseries layout without season folders; suggesting the Tag in `title_search`.
+**Because:** the project's ruling on #331: the Tags slice the Library and steer which Media path a Title goes to, a miniseries keeps its season folder for simplicity, and what a person chose is never changed behind them. Design #926: a numbering Tag changes how a show is searched, and many shows the source calls Anime are released as `S01E01`. TMDB's search answers carry no `type` (see the recorded `search_tv_*`), so `title_search` could say it only at one more request per result; `title_lookup` is already the preview before `want_add`.
 **Revisit if:** talk shows without `daily` keep failing to find releases dated by air date: then the worker could raise a Warning offering the Tag.
 
 ### Local search ranks Title rows and recent search answers, in memory

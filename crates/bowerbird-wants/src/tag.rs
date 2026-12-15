@@ -85,3 +85,53 @@ pub fn set(
     want::write_title(connection, &title)?;
     Ok(visible(before) != visible(Some(origin)))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use bowerbird_core::ExternalIds;
+
+    use super::*;
+
+    fn tag(raw: &str) -> Tag {
+        Tag::new(raw).unwrap()
+    }
+
+    /// #1433: a refresh drops the `anime` an older build classified from a genre, and
+    /// keeps the `daily` a person added.
+    #[test]
+    fn a_refresh_drops_a_classified_anime() {
+        let mut title = TitleRecord {
+            id: "title_0Vdgmkd00000Anime".parse().unwrap(),
+            kind: Kind::Show,
+            name: "Ember Blade".into(),
+            year: Some(2013),
+            ids: ExternalIds::default(),
+            poster: None,
+            aliases: Vec::new(),
+            show_type: None,
+            status: None,
+            profile_id: None,
+            never_upgrade: false,
+            picked_media_path_id: None,
+            removed_at: None,
+            needs_pick: false,
+            metadata_at: None,
+            tags: BTreeMap::from([
+                (tag("show"), TagOrigin::Classifier),
+                (tag("anime"), TagOrigin::Classifier),
+                (tag("daily"), TagOrigin::Added),
+            ]),
+            namesakes: None,
+            named_by_folder: false,
+        };
+        let facts = TitleFacts {
+            genres: vec!["Anime".into()],
+            ..TitleFacts::default()
+        };
+        replace_classified(&mut title, classify(Kind::Show, Some(2013), &facts));
+        assert!(!title.tags.contains_key(&tag("anime")), "{:?}", title.tags);
+        assert_eq!(title.tags.get(&tag("daily")), Some(&TagOrigin::Added));
+    }
+}

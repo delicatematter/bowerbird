@@ -2334,8 +2334,8 @@ export type ShowSource = "tmdb" | "skyhook";
 export type ShowStatus = "continuing" | "ended";
 
 /**
- * What sort of show the source says a show is. Tags only, apart from
- * `suggested_tags`: a miniseries is placed and numbered like any show.
+ * What sort of show the source says a show is. Tags only, apart from `tag::suggested`:
+ * a miniseries is placed and numbered like any show.
  */
 export type ShowType = "scripted" | "miniseries" | "talk_show" | "news" | "reality" | "documentary";
 
@@ -3901,8 +3901,9 @@ export type TitleLookupOutput = {
    */
   media_paths: MediaPathOffer[];
   /**
-   * Tags its show type suggests that it does not have: `daily` for a talk or news show.
-   * Only offered; pass them to want_add's `tags` or tag_add to take them.
+   * Tags it does not have that the source suggests: `daily` for a talk or news show,
+   * `anime` for a show the source calls anime. Only offered; pass them to want_add's
+   * `tags` or tag_add to take them.
    */
   suggested_tags: Tag[];
   /** Its Tags: the stored Title's when Bowerbird has it, else what the Classifier makes of it. */

@@ -5,9 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::date;
 use crate::frequency::Frequency;
 use crate::operation::OperationError;
-use crate::tag::Tag;
 use crate::text_enum;
-use crate::title::{ExternalIds, Kind, Numbering};
+use crate::title::{ExternalIds, Kind};
 
 /// Title to Parts and release dates.
 pub trait MetadataSource: Send + Sync {
@@ -121,8 +120,8 @@ pub struct TitleFacts {
 }
 
 text_enum! {
-    /// What sort of show the source says a show is. Tags only, apart from
-    /// `suggested_tags`: a miniseries is placed and numbered like any show.
+    /// What sort of show the source says a show is. Tags only, apart from `tag::suggested`:
+    /// a miniseries is placed and numbered like any show.
     pub enum ShowType ("show type") {
         Scripted = "scripted",
         Miniseries = "miniseries",
@@ -143,15 +142,6 @@ impl ShowType {
             Self::Reality => Some("reality"),
             Self::Documentary => Some("documentary"),
             Self::Scripted => None,
-        }
-    }
-
-    /// `daily` for talk and news shows, which are numbered by air date. Offered, never
-    /// applied: a guess about a show's numbering is the person's to make.
-    pub fn suggested_tags(self) -> Vec<Tag> {
-        match self {
-            Self::TalkShow | Self::News => Numbering::AirDate.tag().into_iter().collect(),
-            _ => Vec::new(),
         }
     }
 }
@@ -240,14 +230,6 @@ mod tests {
             physical: physical.map(str::to_owned),
             air: None,
         }
-    }
-
-    #[test]
-    fn talk_and_news_shows_suggest_the_daily_tag() {
-        let daily: Vec<Tag> = Tag::new("daily").into_iter().collect();
-        assert_eq!(ShowType::News.suggested_tags(), daily);
-        assert_eq!(ShowType::TalkShow.suggested_tags(), daily);
-        assert_eq!(ShowType::Miniseries.suggested_tags(), []);
     }
 
     #[test]

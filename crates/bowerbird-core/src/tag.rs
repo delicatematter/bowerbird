@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::plugin::{ShowType, TitleFacts};
 use crate::text_enum;
-use crate::title::Kind;
+use crate::title::{Kind, Numbering};
 
 /// A plain lowercase word about a Title: `standup`, `comedy`, `japanese`, `1990s`. Letters
 /// and digits, with `-` between words (`science-fiction`, `warner-bros-pictures`).
@@ -41,6 +41,13 @@ impl Tag {
     /// narrower.
     pub fn is_broad(&self) -> bool {
         Self::broad().contains(self)
+    }
+
+    /// `daily` or `anime`: it changes how a show is numbered.
+    pub fn is_numbering(&self) -> bool {
+        [Numbering::AirDate, Numbering::Absolute]
+            .into_iter()
+            .any(|numbering| numbering.tag().as_ref() == Some(self))
     }
 
     /// `film` and `show`, the broad Tags.
@@ -76,7 +83,7 @@ text_enum! {
 }
 
 /// The Classifier: every Tag the metadata supports. Kind and decade always; the rest only
-/// when the metadata names them.
+/// when the metadata names them. Never `daily` or `anime`: see `suggested`.
 pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<Tag> {
     let mut tags = BTreeSet::new();
     let mut add = |raw: &str| tags.extend(Tag::new(raw));
@@ -99,26 +106,47 @@ pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<T
     if let Some(tag) = facts.show_type.and_then(ShowType::tag) {
         add(tag);
     }
-    let named = |words: &[&str]| {
-        facts
-            .genres
-            .iter()
-            .chain(&facts.keywords)
-            .any(|said| words.contains(&Tag::new(said).as_ref().map_or("", Tag::as_str)))
-    };
-    if named(&["stand-up", "standup", "stand-up-comedy", "stand-up-special"]) {
+    if named(
+        facts,
+        &["stand-up", "standup", "stand-up-comedy", "stand-up-special"],
+    ) {
         add("standup");
     }
-    if named(&["documentary", "docuseries"]) {
+    if named(facts, &["documentary", "docuseries"]) {
         add("documentary");
     }
-    if named(&["animation", "anime", "animated"]) {
+    if named(facts, &["animation", "anime", "animated"]) {
         add("animation");
     }
-    if named(&["kids", "family", "children", "children-s"]) {
+    if named(facts, &["kids", "family", "children", "children-s"]) {
         add("kids");
     }
+    // `daily` and `anime` change how a show is searched and numbered, so they are only
+    // ever `suggested`, whatever genre or studio carries the word.
+    tags.retain(|tag| !tag.is_numbering());
     tags
+}
+
+/// The Tags a person may want and the Classifier does not give: `daily` for a talk or news
+/// show, `anime` for a show the source calls anime. Each changes how the show is numbered.
+pub fn suggested(kind: Kind, facts: &TitleFacts) -> BTreeSet<Tag> {
+    let mut tags = BTreeSet::new();
+    if matches!(facts.show_type, Some(ShowType::TalkShow | ShowType::News)) {
+        tags.extend(Numbering::AirDate.tag());
+    }
+    if kind.is_show() && named(facts, &["anime"]) {
+        tags.extend(Numbering::Absolute.tag());
+    }
+    tags
+}
+
+/// Whether a genre or keyword is one of `words`, compared as Tags.
+fn named(facts: &TitleFacts, words: &[&str]) -> bool {
+    facts
+        .genres
+        .iter()
+        .chain(&facts.keywords)
+        .any(|said| words.contains(&Tag::new(said).as_ref().map_or("", Tag::as_str)))
 }
 
 /// ISO 639-1 codes TMDB gives as `original_language`, as the words Release names use.
@@ -246,14 +274,16 @@ mod tests {
                     original_language: Some("ja".into()),
                     ..facts(&["Action & Adventure", "Anime"], &[])
                 },
-                &[
-                    "2010s",
-                    "action-adventure",
-                    "animation",
-                    "anime",
-                    "japanese",
-                    "show",
-                ],
+                &["2010s", "action-adventure", "animation", "japanese", "show"],
+            ),
+            (
+                Kind::Show,
+                None,
+                TitleFacts {
+                    studios: vec!["Daily".into()],
+                    ..facts(&["Anime"], &["anime"])
+                },
+                &["animation", "show"],
             ),
             (
                 Kind::Show,
@@ -297,6 +327,29 @@ mod tests {
                 words(classify(*kind, *year, facts)),
                 *expected,
                 "{kind} {year:?} {facts:?}"
+            );
+        }
+    }
+
+    /// Design #926: `daily` and `anime` are offered, never classified.
+    #[test]
+    fn numbering_tags_are_only_suggested() {
+        let talk = TitleFacts {
+            show_type: Some(ShowType::TalkShow),
+            ..TitleFacts::default()
+        };
+        let cases: &[(Kind, TitleFacts, &[&str])] = &[
+            (Kind::Show, talk, &["daily"]),
+            (Kind::Show, facts(&["Animation", "Anime"], &[]), &["anime"]),
+            (Kind::Show, facts(&["Animation"], &["anime"]), &["anime"]),
+            (Kind::Show, facts(&["Animation"], &[]), &[]),
+            (Kind::Film, facts(&["Anime"], &[]), &[]),
+        ];
+        for (kind, facts, expected) in cases {
+            assert_eq!(
+                words(suggested(*kind, facts)),
+                *expected,
+                "{kind} {facts:?}"
             );
         }
     }

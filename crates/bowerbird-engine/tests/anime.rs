@@ -395,3 +395,70 @@ async fn several_episodes_are_one_search_by_name_whichever_way_they_are_named() 
         assert_eq!(added, names);
     }
 }
+
+/// Design #926: the Classifier never adds `anime`; a person or agent does. A show the
+/// source calls Anime, added with no Tag, is searched by season and episode (#1433).
+#[tokio::test]
+async fn a_show_the_source_calls_anime_is_searched_by_season_and_episode() {
+    let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
+    let indexer = FakeFeed::finding(Vec::new());
+    let mut anime = metadata();
+    anime.facts.genres = vec!["Animation".into(), "Anime".into()];
+    let plugins = Plugins {
+        metadata_source: Arc::new(FakeMetadataSource {
+            titles: vec![anime],
+        }),
+        indexers: common::indexers(vec![("tracker", indexer.clone())]),
+        profiles: common::profiles(json!({"hd": {"levels": [{ "resolution": "1080p" }]}})),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let input = NewWant {
+        kind: Kind::Show,
+        name: "Hollow Lantern".into(),
+        year: Some(2023),
+        ids: ExternalIds::default(),
+        scope: Scope {
+            selection: Selection::Chosen {
+                seasons: std::iter::empty().collect(),
+                parts: [PartNumber {
+                    season: 2,
+                    number: 2,
+                }]
+                .into_iter()
+                .collect(),
+                seasonless: false,
+            },
+            future: false,
+            specials: false,
+        },
+        profile_id: ProfileId::new("hd"),
+    };
+    let bus = world.bus.clone();
+    let want = (world.store)
+        .call(move |c| want::add(c, &bus, input, "local"))
+        .await
+        .unwrap();
+    engine.pace_at(common::now()).await;
+    for _ in 0..3 {
+        engine.tick().await.unwrap();
+    }
+
+    let title_id = want.title.id.clone();
+    let tags = (world.store)
+        .call(move |c| bowerbird_wants::tag::list(c, &title_id))
+        .await
+        .unwrap();
+    let words: Vec<&str> = tags.iter().map(|t| t.tag.as_str()).collect();
+    assert!(words.contains(&"animation"), "matched: {words:?}");
+    assert!(!words.contains(&"anime"), "{words:?}");
+    let asked: Vec<_> = indexer
+        .queries()
+        .into_iter()
+        .map(|q| (q.name, q.season, q.number, q.absolute))
+        .collect();
+    assert_eq!(
+        asked,
+        [("Hollow Lantern".to_owned(), Some(2), Some(2), None)]
+    );
+}
