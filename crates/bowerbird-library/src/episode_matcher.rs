@@ -151,6 +151,7 @@ pub(crate) fn match_files(
         return vec![FileMatch {
             path: video.path.clone(),
             part_id: part.id.clone(),
+            piece: None,
         }];
     }
     let named: Vec<(&DownloadFile, ParsedRelease)> = videos
@@ -176,6 +177,7 @@ pub(crate) fn match_files(
             matches.push(FileMatch {
                 path: file.path.clone(),
                 part_id: part.id.clone(),
+                piece: None,
             });
         }
     }

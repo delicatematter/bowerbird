@@ -18,7 +18,8 @@ text_enum! {
         /// A Processor refused it: encrypted, damaged.
         Processor = "processor",
         /// Verify refused a file: unreadable, a sample, far shorter than its
-        /// running time, or meeting no Level of the Profile.
+        /// running time, meeting no Level of the Profile, or numbered pieces not
+        /// certainly one film.
         Verify = "verify",
         /// No video in it matched the Part.
         NoVideo = "no_video",

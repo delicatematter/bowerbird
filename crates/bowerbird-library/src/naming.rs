@@ -8,6 +8,7 @@ use bowerbird_core::{
 use bowerbird_core::title::without_year;
 
 use crate::folder_id;
+use crate::library_scan::Joined;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
@@ -83,6 +84,25 @@ pub fn placed_path(
         )));
     }
     Ok(LibraryPath::new(format!("{folder}/{file}")))
+}
+
+/// A film's numbered piece: ` - cd2` or ` - part2` before the extension, as Jellyfin stacks
+/// them. The word keeps what joined the set, so a scan joins the placed pieces again.
+pub fn piece_path(placed: &LibraryPath, joined: Joined, number: u32) -> LibraryPath {
+    let word = match joined {
+        Joined::Disc => "cd",
+        Joined::Length => "part",
+    };
+    let path = placed.as_str();
+    let stem_end = path
+        .rfind('.')
+        .filter(|&dot| !path[dot..].contains('/'))
+        .unwrap_or(path.len());
+    LibraryPath::new(format!(
+        "{} - {word}{number}{}",
+        &path[..stem_end],
+        &path[stem_end..]
+    ))
 }
 
 /// `05`, or `05-E06` for a multi-episode file: the run form Jellyfin and Plex read. A longer
@@ -580,5 +600,30 @@ mod tests {
             let parsed = FilmParser.parse(&format!("Film (2020) [{name}].mkv"));
             assert_eq!(parsed.quality, quality, "{name}");
         }
+    }
+
+    /// A scan reads placed pieces back as the set they were placed as.
+    #[test]
+    fn placed_pieces_join_again_as_they_were_joined() {
+        let placed = LibraryPath::new("Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p].avi");
+        for joined in [Joined::Disc, Joined::Length] {
+            let pieces: Vec<LibraryPath> = (1..=2)
+                .map(|number| piece_path(&placed, joined, number))
+                .collect();
+            let names: Vec<&str> = pieces
+                .iter()
+                .rev()
+                .map(|path| path.as_str().rsplit('/').next().unwrap())
+                .collect();
+            assert_eq!(
+                crate::numbered_set(&names),
+                Some((joined, vec![1, 0])),
+                "{pieces:?}"
+            );
+        }
+        assert_eq!(
+            piece_path(&placed, Joined::Disc, 1).as_str(),
+            "Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p] - cd1.avi"
+        );
     }
 }

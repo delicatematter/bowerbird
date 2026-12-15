@@ -1,0 +1,374 @@
+//! A film in numbered pieces (BEHAVIORS.md 5.4, 8.9), from a chosen Release to placed
+//! files, with the real Unpack, HeaderReader and Placer on a temp folder.
+#![allow(clippy::unwrap_used, reason = "test helpers")]
+#![allow(clippy::disallowed_methods, reason = "tests set up their own files")]
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::id::{IndexerId, WantId};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
+use bowerbird_core::{PartState, WantState};
+use bowerbird_engine::{Engine, EngineSettings, Indexers, JobState, Plugins, StepResult};
+use bowerbird_placer::FilePlacer;
+use bowerbird_wants::want;
+use common::{World, release_from};
+
+const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
+const SAMPLE: &[u8] = include_bytes!("fixtures/recorded/sample-1m04s-576x432.avi");
+
+const NAME: &str = "Dust.Sea.2021.1080p.BluRay.x264-GRAINS";
+const HELD: &str = "Dust Sea (2021)/Dust Sea (2021) [WEBDL-720p].avi";
+const CD1: &str = "Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p] - cd1.avi";
+const CD2: &str = "Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p] - cd2.avi";
+
+struct Hunt {
+    world: World,
+    engine: Engine,
+}
+
+fn hunt() -> Hunt {
+    let world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
+    let indexers: Arc<Indexers> = Arc::new(move || {
+        let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(vec![release_from("fake", NAME)]);
+        BTreeMap::from([(IndexerId::new("fake"), indexer)])
+    });
+    let plugins = Plugins {
+        indexers,
+        profiles: common::profiles(serde_json::json!({"hd": {
+            "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
+            "choose_after": "0s",
+        }})),
+        processor: Some(Arc::new(bowerbird_process::Unpack)),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        placer: Arc::new(FilePlacer),
+        ..world.plugins()
+    };
+    let settings = EngineSettings {
+        place_unchecked: false,
+        ..world.settings()
+    };
+    let engine = world.engine(settings, plugins);
+    Hunt { world, engine }
+}
+
+impl Hunt {
+    fn files(&self) -> Vec<String> {
+        fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(root, &path, found);
+                } else {
+                    found.push(
+                        path.strip_prefix(root)
+                            .unwrap()
+                            .to_string_lossy()
+                            .into_owned(),
+                    );
+                }
+            }
+        }
+        let root = self.world.path("media");
+        let mut found = Vec::new();
+        walk(&root, &root, &mut found);
+        found.sort();
+        found
+    }
+
+    /// A Want for the 112-minute film with no file, its Download finished with `files`
+    /// (relative to the Download's folder): the Job's state and steps after Place.
+    async fn deliver(&self, files: &[(&str, Vec<u8>)]) -> (JobState, Vec<String>) {
+        self.world
+            .matched_film("Dust Sea", 2021, "hd", PartState::Missing, Some(112))
+            .await;
+        self.complete(files).await
+    }
+
+    async fn complete(&self, files: &[(&str, Vec<u8>)]) -> (JobState, Vec<String>) {
+        let id = self.want_id().await;
+        let jobs = self.engine.search(id).await.unwrap();
+        self.engine.tick().await.unwrap();
+        let files = files
+            .iter()
+            .map(|(relative, bytes)| {
+                let path = self.world.path("downloads").join(NAME).join(relative);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(&path, bytes).unwrap();
+                DownloadFile {
+                    path,
+                    bytes: bytes.len() as u64,
+                }
+            })
+            .collect();
+        self.world
+            .client
+            .complete(&ClientDownloadId::new("fake-1"), files);
+        self.engine.tick().await.unwrap();
+        let (job, steps) = self.world.job(&self.engine, &jobs[0]).await;
+        (job.state, said(&steps))
+    }
+
+    async fn want_id(&self) -> WantId {
+        self.world
+            .store
+            .call(|c| Ok(c.query_row("SELECT id FROM want", [], |row| row.get(0))?))
+            .await
+            .unwrap()
+    }
+
+    async fn want_state(&self) -> WantState {
+        let id = self.want_id().await;
+        self.world
+            .store
+            .call(move |c| Ok(want::get(c, &id)?.state))
+            .await
+            .unwrap()
+    }
+
+    /// Live media files: path and piece.
+    async fn live(&self) -> Vec<(String, Option<u32>)> {
+        self.world
+            .store
+            .call(|c| {
+                let mut statement = c.prepare(
+                    "SELECT path, json_extract(body, '$.piece') FROM media_file
+                     WHERE json_extract(body, '$.replaced_by') IS NULL
+                         AND json_extract(body, '$.gone_at') IS NULL
+                     ORDER BY 1",
+                )?;
+                let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap()
+    }
+}
+
+fn said(steps: &[StepResult]) -> Vec<String> {
+    steps
+        .iter()
+        .map(|s| format!("{} {:?}: {}", s.step, s.outcome, s.reason))
+        .collect()
+}
+
+/// `FILM` (1h52m) cut to `minutes` by its frame counts, padded by `pad` bytes so two
+/// pieces differ in size.
+fn avi_running(minutes: u32, pad: usize) -> Vec<u8> {
+    let mut avi = FILM.to_vec();
+    let find = |avi: &[u8], tag: &[u8]| avi.windows(4).position(|w| w == tag);
+    let scale = |avi: &mut Vec<u8>, at: usize| {
+        let old = u32::from_le_bytes(avi[at..at + 4].try_into().unwrap());
+        let new = (u64::from(old) * u64::from(minutes) / 112) as u32;
+        avi[at..at + 4].copy_from_slice(&new.to_le_bytes());
+    };
+    let avih = find(&avi, b"avih").unwrap() + 8;
+    scale(&mut avi, avih + 16);
+    let strh = find(&avi, b"strh").unwrap() + 8;
+    scale(&mut avi, strh + 32);
+    if let Some(dmlh) = find(&avi, b"dmlh") {
+        scale(&mut avi, dmlh + 8);
+    }
+    avi.extend(std::iter::repeat_n(0, pad));
+    avi
+}
+
+/// #1462: CD1 runs 58 of the film's 112 minutes, over half, and was placed as the film.
+#[tokio::test]
+async fn a_film_on_two_discs_is_placed_as_both_pieces() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[
+            ("CD1/grains-dustsea-cd1.avi", avi_running(58, 100)),
+            ("CD2/grains-dustsea-cd2.avi", avi_running(54, 0)),
+        ])
+        .await;
+    assert_eq!(h.files(), [CD1, CD2], "{steps:#?}");
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(h.want_state().await, WantState::Available);
+    assert!(
+        steps.contains(
+            &"verify Ok: grains-dustsea-cd1.avi + grains-dustsea-cd2.avi: 1h 52m, 1920x800"
+                .to_owned()
+        ),
+        "{steps:#?}"
+    );
+    let pieces = vec![(CD1.to_owned(), Some(1)), (CD2.to_owned(), Some(2))];
+    assert_eq!(h.live().await, pieces);
+
+    // A scan reads them back as the one film they were placed as.
+    let scanned = h.engine.scan_library().await.unwrap().unwrap();
+    let media = scanned.media_paths.values().next().unwrap();
+    assert_eq!(
+        (media.refused.as_ref(), media.unmatched, media.known),
+        (None, 0, 1)
+    );
+    assert_eq!(h.live().await, pieces);
+}
+
+/// Each piece is over the sample floor, but together they run 50 of 112 minutes.
+#[tokio::test]
+async fn pieces_under_half_the_film_together_are_refused() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[
+            ("grains-dustsea-cd1.avi", avi_running(30, 100)),
+            ("grains-dustsea-cd2.avi", avi_running(20, 0)),
+        ])
+        .await;
+    assert!(h.files().is_empty(), "{steps:#?}");
+    assert_ne!(state, JobState::Succeeded);
+    let refused = steps.iter().find(|s| s.starts_with("verify Rejected"));
+    assert_eq!(
+        refused.map(String::as_str),
+        Some(
+            "verify Rejected: grains-dustsea-cd1.avi + grains-dustsea-cd2.avi: runs 50m 0s, \
+             under half the film's 1 h 52 min"
+        ),
+        "{steps:#?}"
+    );
+}
+
+/// `part` pieces of 58 and 54 minutes may be two films of one story (8.9).
+#[tokio::test]
+async fn long_parts_are_refused_as_not_certainly_one_film() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[
+            ("grains-dustsea-part1.avi", avi_running(58, 100)),
+            ("grains-dustsea-part2.avi", avi_running(54, 0)),
+        ])
+        .await;
+    assert!(h.files().is_empty(), "{steps:#?}");
+    assert_ne!(state, JobState::Succeeded);
+    assert!(
+        steps.contains(
+            &"verify Rejected: grains-dustsea-part1.avi + grains-dustsea-part2.avi: \
+              numbered pieces, not certainly one film"
+                .to_owned()
+        ),
+        "{steps:#?}"
+    );
+}
+
+/// An hour-long extra beside the film is not a piece of it.
+#[tokio::test]
+async fn a_long_extra_beside_the_film_is_left_out() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[
+            ("grains-dustsea.avi", avi_running(112, 0)),
+            ("grains-dustsea.making.of.avi", avi_running(58, 0)),
+        ])
+        .await;
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(
+        h.files(),
+        ["Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p].avi"]
+    );
+}
+
+#[tokio::test]
+async fn a_sample_beside_the_pieces_is_left_out() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[
+            ("grains-dustsea-cd1.avi", avi_running(58, 100)),
+            ("grains-dustsea-cd2.avi", avi_running(54, 0)),
+            ("Sample/grains-dustsea-sample.avi", SAMPLE.to_vec()),
+        ])
+        .await;
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(h.files(), [CD1, CD2]);
+}
+
+/// The new pieces retire the held file and never each other.
+#[tokio::test]
+async fn an_upgrade_in_pieces_replaces_the_held_file_with_both() {
+    let h = hunt();
+    let (_, part) = h
+        .world
+        .matched_film("Dust Sea", 2021, "hd", PartState::Available, Some(112))
+        .await;
+    let held = h.world.path("media").join(HELD);
+    std::fs::create_dir_all(held.parent().unwrap()).unwrap();
+    std::fs::write(&held, avi_running(112, 0)).unwrap();
+    h.world
+        .store
+        .call(move |c| {
+            common::hold(
+                c,
+                &part,
+                "media",
+                HELD,
+                4,
+                r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
+            )
+        })
+        .await
+        .unwrap();
+    let (state, steps) = h
+        .complete(&[
+            ("grains-dustsea-cd1.avi", avi_running(58, 100)),
+            ("grains-dustsea-cd2.avi", avi_running(54, 0)),
+        ])
+        .await;
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(h.files(), [CD1, CD2], "{steps:#?}");
+    assert_eq!(
+        h.live().await,
+        [(CD1.to_owned(), Some(1)), (CD2.to_owned(), Some(2))]
+    );
+}
+
+/// cd1 placed and cd2 not: recorded, half a film would retire the whole one.
+#[tokio::test]
+async fn a_film_placed_without_a_piece_is_not_recorded_and_keeps_the_held_file() {
+    let h = hunt();
+    let (_, part) = h
+        .world
+        .matched_film("Dust Sea", 2021, "hd", PartState::Available, Some(112))
+        .await;
+    let held = h.world.path("media").join(HELD);
+    std::fs::create_dir_all(held.parent().unwrap()).unwrap();
+    std::fs::write(&held, avi_running(112, 0)).unwrap();
+    // Not Bowerbird's: the Guard keeps it, so cd2 is not placed.
+    std::fs::write(h.world.path("media").join(CD2), b"a person's file").unwrap();
+    h.world
+        .store
+        .call(move |c| {
+            common::hold(
+                c,
+                &part,
+                "media",
+                HELD,
+                4,
+                r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
+            )
+        })
+        .await
+        .unwrap();
+    let (state, steps) = h
+        .complete(&[
+            ("grains-dustsea-cd1.avi", avi_running(58, 100)),
+            ("grains-dustsea-cd2.avi", avi_running(54, 0)),
+        ])
+        .await;
+    assert_ne!(state, JobState::Succeeded, "{steps:#?}");
+    assert!(
+        steps.contains(&format!(
+            "placer Failed: {CD1}: placed without its other pieces, not recorded"
+        )),
+        "{steps:#?}"
+    );
+    assert_eq!(h.live().await, [(HELD.to_owned(), None)], "{steps:#?}");
+    assert!(held.exists(), "the held film stays");
+    assert_ne!(h.want_state().await, WantState::Available);
+}

@@ -157,7 +157,7 @@ pub fn adopt(
         let rest = file.pieces.unwrap_or_default();
         for (index, piece) in std::iter::once(first).chain(rest).enumerate() {
             let number = joined.then(|| u32::try_from(index + 1).unwrap_or(u32::MAX));
-            let media_file_id = record_piece(
+            let media_file_id = record(
                 connection,
                 &NewMediaFile {
                     part_id: part_id.clone(),
@@ -169,9 +169,8 @@ pub fn adopt(
                     unchecked: unchecked_on_disk(&piece.path),
                     judged_bytes: None,
                     header: Header::default(),
+                    piece: number,
                 },
-                number,
-                false,
             )?;
             adoption.adopted.push(Adopted {
                 path: piece.path,
@@ -254,6 +253,7 @@ pub fn adopt(
                         unchecked: unchecked_on_disk(&episode.path),
                         judged_bytes: None,
                         header: Header::default(),
+                        piece: None,
                     },
                 )?;
                 adoption.adopted.push(Adopted {
@@ -1136,6 +1136,8 @@ pub struct NewMediaFile {
     /// See [`MediaFile::judged_bytes`]; none for an adopted file.
     pub judged_bytes: Option<u64>,
     pub header: Header,
+    /// See [`MediaFile::piece`].
+    pub piece: Option<u32>,
 }
 
 /// What a media file's container headers say, as Verify or a scan read them. Each is absent
@@ -1222,7 +1224,7 @@ pub(crate) fn unchecked_on_disk(path: &LibraryPath) -> Option<Unchecked> {
 /// replaced row there gives way to a new id instead. A multi-episode file is recorded once
 /// for each Part it holds.
 pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileId, StoreError> {
-    record_piece(connection, file, None, false)
+    record_with(connection, file, false)
 }
 
 /// [`record`] for a file a person said the film or episode of.
@@ -1230,13 +1232,12 @@ pub fn record_by_hand(
     connection: &Connection,
     file: &NewMediaFile,
 ) -> Result<MediaFileId, StoreError> {
-    record_piece(connection, file, None, true)
+    record_with(connection, file, true)
 }
 
-fn record_piece(
+fn record_with(
     connection: &Connection,
     file: &NewMediaFile,
-    piece: Option<u32>,
     by_hand: bool,
 ) -> Result<MediaFileId, StoreError> {
     make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
@@ -1263,7 +1264,7 @@ fn record_piece(
         added_at: date::timestamp(date::now_seconds()),
         replaced_by: None,
         gone_at: None,
-        piece,
+        piece: file.piece,
         header: file.header,
         judged_bytes: file.judged_bytes,
         declared_bytes: None,
@@ -1691,6 +1692,7 @@ mod tests {
                     unchecked: None,
                     header: Header::default(),
                     judged_bytes: None,
+                    piece: None,
                 };
                 let title = |kind, name| {
                     want::title_for(c, kind, name, None, &ExternalIds::default())
@@ -1787,6 +1789,7 @@ mod tests {
                         unchecked: None,
                         judged_bytes: None,
                         header: Default::default(),
+                        piece: None,
                     },
                 )?;
                 let mut second = read_one(connection, &id)?.unwrap();

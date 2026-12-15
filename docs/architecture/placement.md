@@ -54,3 +54,8 @@
 **Because:** on Linux both call `copy_file_range` with their own round size, which would make `copy` an unaligned block-sharing attempt and leave no real copy to compare against. Copied byte for byte, a 30 GB sparse file took 30 GB of the Library's disk (#412). The copy stops at the source's length when placement began: a finished download does not grow.
 **Revisit if:** std offers a copy that never calls `copy_file_range`.
 
+### A Download in numbered pieces places every piece or none
+**Chose:** Place runs the scan's numbered-set rule (library.md) on the Download's video file names. A set certain by its pieces' read lengths is verified as one video, its running times summed against the film's, and every piece is placed as ` - cd<n>` or ` - part<n>` after the film's name (#1462). A set that is not certain is refused. When a piece fails to place, none is recorded: the Part needs help, and a `placer` step names the pieces left on disk.
+**Over:** the largest video as the film; a setting to choose; deleting the pieces already placed.
+**Because:** one disc of two often runs over half the film, so Verify passed half a film and the Want read done. The word kept in the name is the one that joined the set, so the next scan joins the same files under the same rule. Refusing an uncertain set lets the next Release be tried; placing its largest piece would mark a half film or the wrong film done. Recording half a film would retire the whole one it replaces; deleting the placed half would add a delete path into the Library for a rare failure.
+**Revisit if:** sets numbered only by their folders (`CD1/film.avi`, `CD2/film.avi`) show up: #1492.

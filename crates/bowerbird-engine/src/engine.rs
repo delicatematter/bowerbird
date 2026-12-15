@@ -4680,15 +4680,27 @@ impl Engine {
                 format!("done; unread, not needed: {}", reasons.join("; ")),
             ));
         }
-        // One video per path, with every Part it holds, in the Parts' order.
-        let mut videos: Vec<(PathBuf, Vec<&Part>)> = Vec::new();
+        // One video per path, with every Part it holds, in the Parts' order. A film in
+        // numbered pieces is one video of every piece.
+        type Pieces = Vec<(PathBuf, Option<(bowerbird_library::Joined, u32)>)>;
+        let mut videos: Vec<(Pieces, Vec<&Part>)> = Vec::new();
         for part in &wanted {
-            let Some(found) = matches.iter().find(|m| m.part_id == part.id) else {
+            let found: Pieces = matches
+                .iter()
+                .filter(|m| m.part_id == part.id)
+                .map(|m| (m.path.clone(), m.piece))
+                .collect();
+            let Some((path, piece)) = found.first() else {
                 continue;
             };
-            match videos.iter_mut().find(|(path, _)| *path == found.path) {
+            if piece.is_some() {
+                videos.push((found, vec![part]));
+                continue;
+            }
+            let path = path.clone();
+            match videos.iter_mut().find(|(pieces, _)| pieces[0].0 == path) {
                 Some((_, parts)) => parts.push(part),
-                None => videos.push((found.path.clone(), vec![part])),
+                None => videos.push((vec![(path, None)], vec![part])),
             }
         }
         // The Release names quality and edition better than a file inside it; Verify
@@ -4711,16 +4723,28 @@ impl Engine {
         let running = &inputs.running;
         let release_running = decide::running_of(title.kind, running, &held_ids);
         let mut verified = Vec::with_capacity(videos.len());
-        for (path, parts) in videos {
+        for (pieces, parts) in videos {
             let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();
-            let file_name = path.file_name().unwrap_or_default().to_string_lossy();
-            let named = bowerbird_library::names_another(title, &parts, &release.name, &file_name);
-            let mut matched = NewStepResult::new(
-                Stage::Place,
-                "matcher",
-                StepOutcome::Ok,
-                path.display().to_string(),
-            );
+            let names: Vec<String> = pieces
+                .iter()
+                .map(|(path, _)| {
+                    path.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into()
+                })
+                .collect();
+            let file_name = names.join(" + ");
+            let joined = pieces[0].1.map(|(joined, _)| joined);
+            let named = names.iter().find_map(|name| {
+                bowerbird_library::names_another(title, &parts, &release.name, name)
+            });
+            let shown: Vec<String> = pieces
+                .iter()
+                .map(|(path, _)| path.display().to_string())
+                .collect();
+            let mut matched =
+                NewStepResult::new(Stage::Place, "matcher", StepOutcome::Ok, shown.join(" + "));
             if wanted.len() > 1 {
                 matched.reason = format!("{}: {}", labels.join(", "), matched.reason);
             }
@@ -4736,10 +4760,11 @@ impl Engine {
             let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
             let file_running = decide::running_of(title.kind, running, &part_ids);
             let judged_bytes = decide::share(release.bytes, release_running, file_running);
-            let own_bytes = files
+            let own_bytes = pieces
                 .iter()
-                .find(|file| file.path == path)
-                .map(|file| file.bytes);
+                .map(|(path, _)| files.iter().find(|file| file.path == *path))
+                .map(|file| file.map(|file| file.bytes))
+                .sum::<Option<u64>>();
             // Per Part, as Decide judged it.
             let parts_in_file = parts.len().max(1) as u64;
             let sized = |bytes: Option<u64>| {
@@ -4758,23 +4783,51 @@ impl Engine {
             let (claimed, measured) = sized(judged_bytes.or(own_bytes));
             let mut claim = (claimed, measured);
             let mut unchecked_why = None;
-            let mut header = Header::default();
-            let checked = match plugins.container_reader.read(&path).await {
-                Ok(Some(container)) => {
-                    header = Header::from(&container);
-                    verify::verify(title.kind, &container, claimed, measured, profile)
-                        .map(|v| {
-                            parsed.quality = v.quality;
-                            (v.reason, v.quality, v.measured)
-                        })
-                        .map_err(|refused| {
-                            (RefusalCause::Verify, refused.reason, refused.incomplete)
-                        })
+            // The first piece that cannot be read is the one a refusal names.
+            let mut read = Vec::with_capacity(pieces.len());
+            let mut unread = None;
+            for (index, (path, _)) in pieces.iter().enumerate() {
+                match plugins.container_reader.read(path).await {
+                    Ok(Some(container)) => read.push(container),
+                    Ok(None) => unread = Some((index, None)),
+                    Err(error) => unread = Some((index, Some(error))),
                 }
-                Ok(None) => {
-                    let why = unchecked(&path).unwrap_or(Unchecked::Container);
+                if unread.is_some() {
+                    break;
+                }
+            }
+            let headers: Vec<Header> = read.iter().map(Header::from).collect();
+            let mut shown_name = file_name.clone();
+            let checked = match unread {
+                None => {
+                    let lengths: Vec<Option<Duration>> = read.iter().map(|c| c.duration).collect();
+                    let whole = Container {
+                        duration: lengths
+                            .iter()
+                            .try_fold(Duration::ZERO, |sum, length| Some(sum + (*length)?)),
+                        ..read[0].clone()
+                    };
+                    if joined.is_some_and(|joined| !bowerbird_library::certain(joined, &lengths)) {
+                        let reason = "numbered pieces, not certainly one film".to_owned();
+                        Err((RefusalCause::Verify, reason, None))
+                    } else {
+                        verify::verify(title.kind, &whole, claimed, measured, profile)
+                            .map(|v| {
+                                parsed.quality = v.quality;
+                                (v.reason, v.quality, v.measured)
+                            })
+                            .map_err(|refused| {
+                                (RefusalCause::Verify, refused.reason, refused.incomplete)
+                            })
+                    }
+                }
+                Some((index, None)) => {
+                    let path = &pieces[index].0;
+                    shown_name.clone_from(&names[index]);
+                    let why = unchecked(path).unwrap_or(Unchecked::Container);
                     unchecked_why = Some(why);
-                    if self.inner.settings.get().place_unchecked {
+                    // A piece unread cannot show its set is one film.
+                    if self.inner.settings.get().place_unchecked && joined.is_none() {
                         // The file's own size: the Release's share would re-pass Decide's check.
                         let (claimed, measured) = sized(own_bytes);
                         // Sized alike, so a left-out sample is never "below the claim" (#873).
@@ -4787,7 +4840,7 @@ impl Engine {
                         Err((RefusalCause::Unchecked, reason, None))
                     }
                 }
-                Err(error) if Blame::of_unchecked(error.why) == Blame::Person => {
+                Some((_, Some(error))) if Blame::of_unchecked(error.why) == Blame::Person => {
                     steps.push(NewStepResult::new(
                         Stage::Place,
                         "verify",
@@ -4796,9 +4849,11 @@ impl Engine {
                     ));
                     return Placing::NeedsHelp(steps);
                 }
-                Err(error) => {
+                Some((index, Some(error))) => {
+                    let path = &pieces[index].0;
+                    shown_name.clone_from(&names[index]);
                     // On disk: the client lists the size the file should have.
-                    let size = tokio::fs::metadata(&path)
+                    let size = tokio::fs::metadata(path)
                         .await
                         .map_or(0, |metadata| metadata.len());
                     Err((
@@ -4837,7 +4892,7 @@ impl Engine {
                     ));
                 }
                 Err((cause, reason, incomplete)) => {
-                    let reason = format!("{file_name}: {reason}");
+                    let reason = format!("{shown_name}: {reason}");
                     steps.push(NewStepResult::new(
                         Stage::Place,
                         "verify",
@@ -4846,12 +4901,22 @@ impl Engine {
                     ));
                     let mut refusing = refused(Stage::Place, &wanted, (cause, reason), steps);
                     if let Placing::Refuse(refusing) = &mut refusing {
-                        refusing.incomplete = incomplete.map(|why| (file_name.to_string(), why));
+                        refusing.incomplete = incomplete.map(|why| (shown_name, why));
                     }
                     return refusing;
                 }
             }
-            verified.push((path, parts, parsed, unchecked_why, header, judged_bytes));
+            for (index, (path, piece)) in pieces.into_iter().enumerate() {
+                verified.push((
+                    path,
+                    parts.clone(),
+                    parsed.clone(),
+                    unchecked_why,
+                    headers.get(index).cloned().unwrap_or_default(),
+                    judged_bytes,
+                    piece,
+                ));
+            }
         }
         // The last point that places nothing: once placing starts, it ends and is recorded.
         if stop.load(Ordering::Relaxed) {
@@ -4859,7 +4924,7 @@ impl Engine {
         }
         let mut media_files = Vec::new();
         let mut events = Vec::new();
-        for (path, parts, parsed, unchecked_why, header, judged_bytes) in verified {
+        for (path, parts, parsed, unchecked_why, header, judged_bytes, piece) in verified {
             let existing = {
                 let (part, id) = (parts[0].clone(), media_path_id.clone());
                 self.inner
@@ -4884,9 +4949,12 @@ impl Engine {
                 }
                 None => Err(format!("{} has no extension", path.display())),
             };
-            let placed_path = match placed_path {
-                Ok(placed_path) => placed_path,
-                Err(reason) => {
+            let placed_path = match (placed_path, piece) {
+                (Ok(placed_path), Some((joined, number))) => {
+                    naming::piece_path(&placed_path, joined, number)
+                }
+                (Ok(placed_path), None) => placed_path,
+                (Err(reason), _) => {
                     steps.push(NewStepResult::new(
                         Stage::Place,
                         "naming",
@@ -4934,14 +5002,11 @@ impl Engine {
                         unchecked: unchecked_why,
                         judged_bytes,
                         header,
+                        piece: piece.map(|(_, number)| number),
                     }));
-                    events.extend(parts.iter().map(|part| Event::PartAvailable {
-                        title: title.clone(),
-                        part: Part {
-                            state: PartState::Available,
-                            ..(*part).clone()
-                        },
-                    }));
+                    for part in &parts {
+                        available(&mut events, title, part);
+                    }
                     continue;
                 }
                 Overwrite::Refused(reason) => {
@@ -4992,15 +5057,40 @@ impl Engine {
                     unchecked: unchecked_why,
                     judged_bytes,
                     header,
+                    piece: piece.map(|(_, number)| number),
                 });
-                events.push(Event::PartAvailable {
-                    title: title.clone(),
-                    part: Part {
-                        state: PartState::Available,
-                        ..part.clone()
-                    },
-                });
+                available(&mut events, title, part);
             }
+        }
+        // Recorded, half a film would retire the whole one it replaces. Its placed pieces
+        // stay on disk, named in a step.
+        let halved: Vec<&PartId> = wanted
+            .iter()
+            .map(|part| &part.id)
+            .filter(|id| {
+                let placed = media_files.iter().filter(|f| f.part_id == **id).count();
+                placed > 0 && placed < matches.iter().filter(|m| m.part_id == **id).count()
+            })
+            .collect();
+        if !halved.is_empty() {
+            let left: Vec<String> = media_files
+                .iter()
+                .filter(|file| halved.contains(&&file.part_id))
+                .map(|file| file.path.to_string())
+                .collect();
+            steps.push(NewStepResult::new(
+                Stage::Place,
+                "placer",
+                StepOutcome::Failed,
+                format!(
+                    "{}: placed without its other pieces, not recorded",
+                    left.join(", ")
+                ),
+            ));
+            media_files.retain(|file| !halved.contains(&&file.part_id));
+            events.retain(|event| {
+                !matches!(event, Event::PartAvailable { part, .. } if halved.contains(&&part.id))
+            });
         }
         let without: Vec<&Part> = wanted
             .iter()
@@ -5969,6 +6059,22 @@ fn falls_short(
         let refusal = decide::betters(profile, inputs.done, held, &fit).refusal()?;
         Some(format!("measured {quality}: {refusal}"))
     })
+}
+
+/// `part` went available, once however many pieces it was placed in.
+fn available(events: &mut Vec<Event>, title: &Title, part: &Part) {
+    let already = events.iter().any(
+        |event| matches!(event, Event::PartAvailable { part: done, .. } if done.id == part.id),
+    );
+    if !already {
+        events.push(Event::PartAvailable {
+            title: title.clone(),
+            part: Part {
+                state: PartState::Available,
+                ..part.clone()
+            },
+        });
+    }
 }
 
 /// The minutes a file runs by its container, unless it is a piece of a video.

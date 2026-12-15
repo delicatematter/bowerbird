@@ -863,6 +863,7 @@ pub(crate) fn apply(
         }
         _ => None,
     };
+    let mut placed: Vec<MediaFileId> = Vec::new();
     for file in &transition.media_files {
         // A file placed under the old one's name takes over its row, so read it first.
         let before = if transition.retire {
@@ -874,7 +875,10 @@ pub(crate) fn apply(
         if !transition.retire {
             continue;
         }
-        let going = media_file::retiring(transaction, &file.part_id, &id)?;
+        // A film's pieces are placed together: none retires another.
+        let mut going = media_file::retiring(transaction, &file.part_id, &id)?;
+        going.retain(|old| !placed.contains(&old.id));
+        placed.push(id.clone());
         let ids: Vec<MediaFileId> = going.iter().map(|old| old.id.clone()).collect();
         let mut gone = vec![id.clone()];
         // Taken over: `record` rewrote the live row at the same path.

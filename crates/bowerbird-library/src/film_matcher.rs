@@ -9,6 +9,7 @@ use bowerbird_parser::FilmParser;
 use regex::Regex;
 
 use crate::FileMatch;
+use crate::library_scan::numbered_set;
 
 /// Disc images and legacy containers are in, so a Library built by another program adopts
 /// in full.
@@ -208,19 +209,39 @@ fn is_extra(path: &Path) -> bool {
     EXTRA_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix)) || is_sample(path)
 }
 
-/// A film's one Part gets the largest video that is not a sample or an extra.
+/// A film's one Part gets the largest video that is not a sample or an extra, or every
+/// piece of the numbered set it is one of, by the scan's rule on file names.
 pub(crate) fn match_files(parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
     let Some(part) = parts.iter().find(|part| part.season.is_none()) else {
         return Vec::new();
     };
-    let films = files.iter().filter(|file| is_main_video(&file.path));
-    let largest = films.max_by_key(|file| file.bytes);
-    largest
-        .map(|file| FileMatch {
-            path: file.path.clone(),
-            part_id: part.id.clone(),
+    let mut films: Vec<&DownloadFile> = files
+        .iter()
+        .filter(|file| is_main_video(&file.path))
+        .collect();
+    films.sort_by_key(|file| std::cmp::Reverse(file.bytes));
+    let names: Vec<&str> = films
+        .iter()
+        .map(|file| {
+            file.path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default()
         })
-        .into_iter()
+        .collect();
+    let (joined, set) = match numbered_set(&names) {
+        Some((joined, set)) => (Some(joined), set),
+        None if films.is_empty() => return Vec::new(),
+        None => (None, vec![0]),
+    };
+    // `numbered_set` gives the pieces in order, 1 to n with none missing.
+    set.into_iter()
+        .zip(1..)
+        .map(|(index, number)| FileMatch {
+            path: films[index].path.clone(),
+            part_id: part.id.clone(),
+            piece: joined.map(|joined| (joined, number)),
+        })
         .collect()
 }
 
@@ -421,6 +442,7 @@ mod tests {
             vec![FileMatch {
                 path: PathBuf::from("/dl/Dune/Dune.2021.1080p.mkv"),
                 part_id: part.id.clone(),
+                piece: None,
             }]
         );
 

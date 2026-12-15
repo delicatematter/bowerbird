@@ -1829,7 +1829,7 @@ static PIECE: LazyLock<Regex> = LazyLock::new(|| {
 /// order: names alike but for one `cd1`-style mark, with the same word, numbered 1 to n
 /// with none missing or twice. With it, what would make the set certainly one film.
 /// Different titles or years differ outside the mark, so they never form a set.
-fn numbered_set(names: &[&str]) -> Option<(Joined, Vec<usize>)> {
+pub fn numbered_set(names: &[&str]) -> Option<(Joined, Vec<usize>)> {
     let piece = |name: &str| {
         let found = PIECE.captures(name)?;
         let mark = found.name("number")?;
@@ -1862,7 +1862,7 @@ fn numbered_set(names: &[&str]) -> Option<(Joined, Vec<usize>)> {
 
 /// Why numbered files are one film and not several. Anything less is never joined.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Joined {
+pub enum Joined {
     /// Numbered by disc (`cd`, `disc`, `dvd`), with no two of them feature length.
     Disc,
     /// Numbered by `part`/`pt`, and every one read as well under a feature's length.
@@ -1876,7 +1876,7 @@ const PIECE_LENGTH: Duration = Duration::from_secs(45 * 60);
 
 /// Whether a set `joined` would join is certainly one film, given each file's length as
 /// its container gives it. A length that cannot be read proves nothing.
-fn certain(joined: Joined, lengths: &[Option<Duration>]) -> bool {
+pub fn certain(joined: Joined, lengths: &[Option<Duration>]) -> bool {
     let features = lengths
         .iter()
         .filter(|length| length.is_some_and(|length| length >= FEATURE_LENGTH))
@@ -2196,6 +2196,7 @@ mod tests {
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    piece: None,
                 };
                 let id = media_file::record(connection, &file)?;
                 media_file::retire(connection, &part, &id)?;
@@ -2403,6 +2404,7 @@ mod tests {
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    piece: None,
                 };
                 let id = media_file::record(connection, &file)?;
                 media_file::retire(connection, &part_id, &id)?;

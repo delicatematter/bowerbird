@@ -433,6 +433,7 @@ pub fn hold(
             unchecked: None,
             judged_bytes: None,
             header: Default::default(),
+            piece: None,
         },
     )
 }

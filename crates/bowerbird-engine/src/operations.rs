@@ -1574,6 +1574,7 @@ mod tests {
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    piece: None,
                 };
                 media_file::record(connection, &file("old.mkv"))?;
                 let new = media_file::record(connection, &file("new.mkv"))?;

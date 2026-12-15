@@ -30,9 +30,9 @@ pub use files_name::{FilesName, files_name};
 pub use film_matcher::{Unmatchable, is_main_video, is_sample};
 pub use library_config::LibraryConfig;
 pub use library_scan::{
-    CHECK_MOUNTED, FEATURE_LENGTH, LibraryScan, LibraryScanInput, LibraryScanOutput,
+    CHECK_MOUNTED, FEATURE_LENGTH, Joined, LibraryScan, LibraryScanInput, LibraryScanOutput,
     LibraryUnmatched, LibraryUnmatchedInput, LibraryUnmatchedOutput, MediaPathScan,
-    MediaPathUnmatched, Unmatched, missing_from_disk, refuse_absent,
+    MediaPathUnmatched, Unmatched, certain, missing_from_disk, numbered_set, refuse_absent,
 };
 pub use media_file::{Adopted, MediaFile, NewMediaFile, TABLES};
 pub use media_path_choice::{
@@ -58,6 +58,9 @@ use bowerbird_core::{AbsoluteNumbers, Kind, Numbering, Part, Title};
 pub struct FileMatch {
     pub path: PathBuf,
     pub part_id: PartId,
+    /// A film's numbered piece, 1 to n, and what would make its set one film: [`certain`]
+    /// decides once the pieces' lengths are read.
+    pub piece: Option<(Joined, u32)>,
 }
 
 /// The Matcher: a Download's files to the Title's Parts, a film's by `film_matcher`, every

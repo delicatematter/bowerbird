@@ -287,6 +287,7 @@ async fn the_library_narrows_by_name_place_tag_and_quality_and_sorts_four_ways()
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    piece: None,
                 };
                 media_file::record(c, &file)?;
             }
