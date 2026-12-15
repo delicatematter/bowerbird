@@ -712,6 +712,11 @@ async fn missed_says_why_and_each_cause_is_counted() {
         .judged(&part, "Iron.Lake.2024.2160p-GRP", "rejected", Judged::ENDED)
         .await;
     world.grab(3.0, film(16), "Iron.Lake.2024.1080p-GRP").await;
+    // Not listed: an episode the Want takes once a refresh lists it.
+    world.show("Silver Reach", 18, 1).await;
+    world
+        .grab(1.0, episode(18, 2), "Silver.Reach.S02E02.1080p-GRP")
+        .await;
 
     let list = world.list(json!({"outcome": "missed"})).await;
 
@@ -721,6 +726,7 @@ async fn missed_says_why_and_each_cause_is_counted() {
     assert_eq!(
         missed,
         [
+            &json!({"cause": "not_listed"}),
             &json!({"cause": "ruled_out", "by": {"kind": "job", "job_id": held},
                 "judged_at": "2026-12-10T08:00:00Z",
                 "reason": null, "beaten_by": "Amber.Coast.2024.1080p-BEST"}),
@@ -739,10 +745,10 @@ async fn missed_says_why_and_each_cause_is_counted() {
     );
     assert_eq!(
         list["counts"]["missed_by"],
-        json!({"not_wanted": 1, "not_matched": 1, "refused": 1, "ruled_out": 3,
-            "choosing": 1, "not_seen": 1})
+        json!({"not_wanted": 1, "not_matched": 1, "not_listed": 1, "refused": 1,
+            "ruled_out": 3, "choosing": 1, "not_seen": 1})
     );
-    assert_eq!(list["items"][0]["theirs"][0]["indexer"], "Their Indexer");
+    assert_eq!(list["items"][1]["theirs"][0]["indexer"], "Their Indexer");
 }
 
 #[tokio::test]
@@ -1326,4 +1332,81 @@ async fn a_season_choice_beside_single_episodes_is_a_row_each() {
         "{list}"
     );
     assert_eq!(list["items"][0]["missed"]["cause"], "not_seen", "{list}");
+}
+
+/// A show's Want takes every episode, those announced later too. Sonarr grabs an
+/// episode Bowerbird's metadata does not list yet. Bowerbird will look for it once it is
+/// listed, so the row does not read not wanted.
+#[tokio::test]
+async fn a_grab_of_an_episode_not_yet_listed_under_a_want_taking_later_ones_reads_not_listed() {
+    let world = World::new(true);
+    let (_, parts) = world.show("Silver Reach", 70, 2).await;
+    world
+        .with(move |c| parts.iter().for_each(|part| held(c, &part.id)))
+        .await;
+    world
+        .grab(1.0, episode(70, 3), "Silver.Reach.S02E03.1080p-GRP")
+        .await;
+    let list = world.list(json!({"outcome": "missed"})).await;
+    assert_eq!(list["items"][0]["parts"], "S02E03", "{list}");
+    assert_eq!(causes(&list), ["not_listed"], "{list}");
+}
+
+/// An episode not listed yet reads not listed only where the Scope takes it once a refresh
+/// lists it: a chosen season names it, but `all` without `future`, another season, or a
+/// special outside `specials` leave it out.
+#[tokio::test]
+async fn not_listed_is_only_where_the_scope_takes_the_episode_once_listed() {
+    let world = World::new(true);
+    let chosen = |seasons: &[u32], future| Scope {
+        selection: bowerbird_core::want::Selection::Chosen {
+            seasons: seasons.iter().copied().collect(),
+            parts: Default::default(),
+            seasonless: false,
+        },
+        future,
+        specials: false,
+    };
+    // Season 2 chosen, nothing later: the season names its later episodes.
+    let (show, _) = world.show("Silver Reach", 71, 1).await;
+    let scope = chosen(&[2], false);
+    world.with(move |c| rescope(c, &show, scope)).await;
+    world
+        .grab(4.0, episode(71, 2), "Silver.Reach.S02E02.1080p-GRP")
+        .await;
+    // Season 1 chosen, nothing later.
+    let (show, _) = world.show("Iron Lake", 72, 1).await;
+    let scope = chosen(&[1], false);
+    world.with(move |c| rescope(c, &show, scope)).await;
+    world
+        .grab(3.0, episode(72, 2), "Iron.Lake.S02E02.1080p-GRP")
+        .await;
+    // Every episode listed now, nothing later.
+    let (show, _) = world.show("Amber Coast", 73, 1).await;
+    let scope = Scope {
+        future: false,
+        ..Scope::default()
+    };
+    world.with(move |c| rescope(c, &show, scope)).await;
+    world
+        .grab(2.0, episode(73, 2), "Amber.Coast.S02E02.1080p-GRP")
+        .await;
+    // Later ones too, but a special without `specials`.
+    world.show("Glass Orchard", 74, 1).await;
+    let special = ComparedPart::Episode {
+        tvdb_id: 74,
+        season: 0,
+        number: 1,
+    };
+    world
+        .grab(1.0, special, "Glass.Orchard.S00E01.1080p-GRP")
+        .await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    assert_eq!(
+        causes(&list),
+        ["not_wanted", "not_wanted", "not_wanted", "not_listed"],
+        "{list}"
+    );
 }

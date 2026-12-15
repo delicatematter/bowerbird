@@ -288,19 +288,28 @@ pub enum Announced {
 
 impl Scope {
     pub fn includes(&self, part: &Part, announced: Announced) -> bool {
-        let in_whole = self.specials || part.season != Some(0);
+        self.includes_at(part.season, part.number, announced)
+    }
+
+    /// [`Self::includes`] by season and number, for a Part not listed yet.
+    pub fn includes_at(
+        &self,
+        season: Option<u32>,
+        number: Option<u32>,
+        announced: Announced,
+    ) -> bool {
+        let in_whole = self.specials || season != Some(0);
         let selected = match &self.selection {
             Selection::All => in_whole && announced == Announced::Before,
             Selection::Chosen {
                 seasons,
                 parts,
                 seasonless,
-            } => match part.season {
+            } => match season {
                 None => *seasonless,
                 Some(season) => {
                     seasons.contains(&season)
-                        || part
-                            .number
+                        || number
                             .is_some_and(|number| parts.contains(&PartNumber { season, number }))
                 }
             },

@@ -434,7 +434,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Compare row | `CompareRow`, `CompareFirst`, `OurLine`, `TheirLine` | `compare_list`, `first` | One film, or a run of episodes, joined by TMDB id or by TVDB id with season and episode. `first`: which side chose first, and by how long. |
 | Named (Compare) | `NamedNumbers`, `namedWords` | `named`, `named_differs` | What the Release name of their grab numbers, as its Kind's Parser reads it. `named_differs`: its season and episode are none of the row's, the scene numbering gap (#1518). |
 | Compare outcome | `CompareOutcome`, `CompareCounts` | `outcome`, `same`, `different`, `missed`, `ours` | A Compare row's one word, below. |
-| Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird chose nothing where they grabbed, read at the time of the call, but for the file held at their grab. The first that holds, below. |
+| Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `not_listed`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird chose nothing where they grabbed, read at the time of the call, but for the file held at their grab. The first that holds, below. |
 | Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out Release: a Job, or a Feed whose reject `release_explain` judges again now unless Passed over. Not the Rules' `RuledOut`. |
 
 | Outcome | snake_case | When |
@@ -448,6 +448,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 |---|---|---|
 | Not wanted | `not_wanted` | No Title or no Want has the id, its Want is canceled, the Part is outside the Want's Scope, or the Want looked for nothing better than the file held at their grab. |
 | Not matched | `not_matched` | Its Want waits for a metadata match. |
+| Not listed | `not_listed` | No Part has the episode yet, and the Want's Scope takes it once a refresh lists it. |
 | Refused | `refused` | A Refusal names their Release. |
 | Ruled out | `ruled_out` | A Job judged their Release and took another or none, or a Feed showed it and Decide turned it down or passed it over. |
 | Choosing | `choosing` | A Job judged their Release and is still choosing. |

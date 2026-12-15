@@ -168,6 +168,8 @@ export type CompareMissCause = {
 } | {
   cause: "not_matched";
 } | {
+  cause: "not_listed";
+} | {
   cause: "refused";
 } | {
   /** The Release the Job took instead. */
@@ -194,6 +196,7 @@ export type CompareMissCause = {
 
 export type CompareMissCounts = {
   choosing: number;
+  not_listed: number;
   not_matched: number;
   not_seen: number;
   not_wanted: number;

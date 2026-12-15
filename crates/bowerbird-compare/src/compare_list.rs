@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
+use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, Kind, Language, Languages, Limit, Offset, Operation,
     OperationError, Page, PartState, Span, date,
@@ -80,6 +81,8 @@ pub enum CompareMissCause {
     NotWanted,
     /// Its Want waits for a metadata match.
     NotMatched,
+    /// No Part has the episode yet, and the Want's Scope takes it once a refresh lists it.
+    NotListed,
     /// A Refusal names their Release.
     Refused,
     /// A Job or a Feed judged their Release and took another or none.
@@ -130,6 +133,7 @@ pub struct CompareCounts {
 pub struct CompareMissCounts {
     pub not_wanted: u32,
     pub not_matched: u32,
+    pub not_listed: u32,
     pub refused: u32,
     pub ruled_out: u32,
     pub choosing: u32,
@@ -368,6 +372,7 @@ impl Operation for CompareList {
                 *match why {
                     CompareMissCause::NotWanted => &mut by.not_wanted,
                     CompareMissCause::NotMatched => &mut by.not_matched,
+                    CompareMissCause::NotListed => &mut by.not_listed,
                     CompareMissCause::Refused => &mut by.refused,
                     CompareMissCause::RuledOut { .. } => &mut by.ruled_out,
                     CompareMissCause::Choosing { .. } => &mut by.choosing,
@@ -1006,12 +1011,6 @@ fn why_missed(
             known(key, CompareMissCause::NotWanted);
             continue;
         };
-        // A cancel leaves held Parts `available`, so the Scope says it, not the Part.
-        let cause = match wants.get(&title.id) {
-            None | Some(WantRead::Canceled) => Some(CompareMissCause::NotWanted),
-            Some(WantRead::NotMatched) => Some(CompareMissCause::NotMatched),
-            Some(WantRead::Matched) => None,
-        };
         let part = match key {
             Key::Film(_) => parts.get(&(title.id.clone(), None)),
             Key::Episode { season, number, .. } => {
@@ -1019,11 +1018,24 @@ fn why_missed(
             }
             Key::Part(_) => None,
         };
-        let cause = cause.or(match part {
-            None => Some(CompareMissCause::NotWanted),
-            Some(part) if part.state == PartState::Skipped => Some(CompareMissCause::NotWanted),
-            Some(_) => None,
-        });
+        // A cancel leaves held Parts `available`, so the Scope says it, not the Part.
+        let cause = match wants.get(&title.id) {
+            None | Some(WantRead::Canceled) => Some(CompareMissCause::NotWanted),
+            Some(WantRead::NotMatched) => Some(CompareMissCause::NotMatched),
+            Some(WantRead::Matched(scope)) => match (part, key) {
+                (Some(part), _) if part.state == PartState::Skipped => {
+                    Some(CompareMissCause::NotWanted)
+                }
+                (Some(_), _) => None,
+                // A refresh adds an episode as announced later.
+                (None, Key::Episode { season, number, .. })
+                    if scope.includes_at(Some(*season), Some(*number), Announced::Later) =>
+                {
+                    Some(CompareMissCause::NotListed)
+                }
+                (None, _) => Some(CompareMissCause::NotWanted),
+            },
+        };
         let grab = entry.grabs().max_by_key(|(at, _)| *at);
         let cause = match (cause, part, grab) {
             (None, Some(part), Some((at, _))) => {
@@ -1114,12 +1126,12 @@ fn feed_match<'a>(
 }
 
 /// Compare's three-way view of a Want for a Missed cause; not a `WantState`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum WantRead {
     /// Its Scope is empty.
     Canceled,
     NotMatched,
-    Matched,
+    Matched(Scope),
 }
 
 /// Each Title's Want; a Title with no Want is absent.
@@ -1135,18 +1147,28 @@ fn wants(
              AND coalesce(json_array_length(body, '$.selection.seasons'), 1) = 0
              AND coalesce(json_array_length(body, '$.selection.parts'), 1) = 0
              AND coalesce(json_extract(body, '$.selection.seasonless'), 0) = 0,
-             json_extract(body, '$.matched_at') IS NOT NULL
+             json_extract(body, '$.matched_at') IS NOT NULL,
+             -- The patch drops absent fields, so the Scope's defaults fill them. `->`, not
+             -- json_extract: its JSON subtype keeps a chosen selection an object.
+             -- An absent `future` reads false, as in the wants crate.
+             json_patch('{}', json_object(
+                 'selection', body -> '$.selection',
+                 'future', coalesce(body -> '$.future', json('false')),
+                 'specials', body -> '$.specials'
+             ))
          FROM want WHERE title_id IN (SELECT value FROM json_each(?1))",
     )?;
-    let rows = statement.query_map([title_ids], |row| {
+    let mut rows = statement.query([title_ids])?;
+    let mut wants = HashMap::new();
+    while let Some(row) = rows.next()? {
         let read = match (row.get(1)?, row.get(2)?) {
             (true, _) => WantRead::Canceled,
-            (false, true) => WantRead::Matched,
+            (false, true) => WantRead::Matched(serde_json::from_str(&row.get::<_, String>(3)?)?),
             (false, false) => WantRead::NotMatched,
         };
-        Ok((row.get(0)?, read))
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+        wants.insert(row.get(0)?, read);
+    }
+    Ok(wants)
 }
 
 fn parts(connection: &Connection, title_ids: &str) -> Result<Parts, StoreError> {

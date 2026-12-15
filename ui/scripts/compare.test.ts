@@ -164,6 +164,7 @@ test("Missed says its cause in a word, the Rule's reason behind the question mar
   const causes: CompareMissCause[] = [
     { cause: "not_wanted" },
     { cause: "not_matched" },
+    { cause: "not_listed" },
     { cause: "refused" },
     { cause: "ruled_out", by: { kind: "job", job_id: "job_07" }, judged_at: "2026-12-12T03:00:00Z", reason: null, beaten_by: "Other.Release-GRP" },
     { cause: "choosing", job_id: "job_08" },
@@ -171,7 +172,7 @@ test("Missed says its cause in a word, the Rule's reason behind the question mar
   ];
   assert.deepEqual(
     causes.map((cause) => compareMissWords(cause).word),
-    ["Not wanted", "Not matched", "Refused", "Ruled out", "Choosing", "Not seen"],
+    ["Not wanted", "Not matched", "Not listed", "Refused", "Ruled out", "Choosing", "Not seen"],
   );
   for (const cause of causes) assert.equal(compareMissWords(cause).help, COMPARE_MISS_HELP[cause.cause]);
   assert.equal(compareMissWords(ROWS.missed.missed as CompareMissCause).help, "below the Profile's lowest Level");

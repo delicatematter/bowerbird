@@ -1262,6 +1262,7 @@ export const COMPARE_OUTCOME_HELP: Record<CompareOutcome, string> = {
 export const COMPARE_MISS_WORDS: Record<CompareMissCause["cause"], string> = {
   not_wanted: "Not wanted",
   not_matched: WANT_STATE_LABEL.not_matched,
+  not_listed: "Not listed",
   refused: "Refused",
   ruled_out: "Ruled out",
   choosing: WANT_STATE_LABEL.choosing,
@@ -1271,6 +1272,7 @@ export const COMPARE_MISS_WORDS: Record<CompareMissCause["cause"], string> = {
 export const COMPARE_MISS_HELP: Record<CompareMissCause["cause"], string> = {
   not_wanted: "No open Want, or outside its Scope",
   not_matched: WANT_STATE_HELP.not_matched,
+  not_listed: "Wanted, but Bowerbird does not list it yet",
   refused: "A Refusal names their release",
   ruled_out: "Judged, and not taken",
   choosing: "Judged, and still choosing",
