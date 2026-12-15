@@ -13,6 +13,8 @@ pub struct Candidate<'a> {
     pub parsed: &'a ParsedRelease,
     /// The Title the Release is wanted for.
     pub title: &'a Title,
+    /// The other known Titles of its Kind that share one of its names.
+    pub same_named: &'a [Title],
 }
 
 /// One Rule's verdict on one Release, with a reason a person can read later.

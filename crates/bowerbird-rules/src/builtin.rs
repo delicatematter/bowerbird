@@ -3,11 +3,14 @@
 
 use bowerbird_core::plugin::{Candidate, Decision};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{ExternalIds, HardcodedSubs, Language};
+use bowerbird_core::{ExternalIds, HardcodedSubs, Language, ParsedRelease, Title};
 
 /// Ids the Indexer attaches decide when they agree with the Title's or contradict them.
 /// Otherwise the name must be one of `Title::release_names` and the year one the Title has.
-/// A name without a year passes: some Indexers strip it.
+/// A name without a year passes: some Indexers strip it. A Release that fits another known
+/// Title of the Kind as well could be either, and is taken for neither (#1459). A Title
+/// with no year contests no Release that names one: it would block every Release of its
+/// same-named Titles while it waits for a pick.
 pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
     let title = candidate.title;
     match compare_ids(&candidate.release.ids, &title.ids) {
@@ -15,27 +18,51 @@ pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
         Some(Ok(agreed)) => return Decision::accept(agreed),
         None => {}
     }
+    let accepted = match fits(candidate.parsed, title) {
+        Err(reason) => return Decision::reject(reason),
+        Ok(accepted) => accepted,
+    };
+    let named_year = candidate.parsed.year.is_some();
+    let also = (candidate.same_named.iter())
+        .filter(
+            |other| match compare_ids(&candidate.release.ids, &other.ids) {
+                Some(agreed) => agreed.is_ok(),
+                None => {
+                    !(named_year && other.year.is_none()) && fits(candidate.parsed, other).is_ok()
+                }
+            },
+        )
+        .count();
+    if also == 0 {
+        return Decision::accept(accepted);
+    }
+    let kind = if title.kind.is_show() {
+        "shows"
+    } else {
+        "films"
+    };
+    Decision::reject(format!("fits {} {kind} of this name", also + 1))
+}
+
+/// The name and year alone: `Ok` with the accept reason, `Err` with the reject reason.
+fn fits(parsed: &ParsedRelease, title: &Title) -> Result<String, String> {
     let wanted = &title.name;
     let names = title.release_names();
-    let Some(found) = candidate
-        .parsed
-        .titles
-        .iter()
-        .find(|title| names.contains(&comparable(title)))
+    let Some(found) = (parsed.titles.iter()).find(|title| names.contains(&comparable(title)))
     else {
-        let named = candidate.parsed.title().unwrap_or("nothing");
-        return Decision::reject(format!("names {named:?}, not {wanted:?}"));
+        let named = parsed.title().unwrap_or("nothing");
+        return Err(format!("names {named:?}, not {wanted:?}"));
     };
-    match (candidate.parsed.year, title.year) {
+    match (parsed.year, title.year) {
         (Some(named), Some(year)) if !title.has_year(named) => {
-            Decision::reject(format!("year {named}, not {year}"))
+            Err(format!("year {named}, not {year}"))
         }
         (Some(named), None) if !title.has_year(named) => {
-            Decision::reject(format!("year {named}, not {wanted:?}'s"))
+            Err(format!("year {named}, not {wanted:?}'s"))
         }
-        (None, _) => Decision::accept(format!("title {found:?}, no year in name")),
-        (Some(_), None) => Decision::accept(format!("title {found:?}, no year wanted")),
-        _ => Decision::accept(format!("title {found:?} and year match")),
+        (None, _) => Ok(format!("title {found:?}, no year in name")),
+        (Some(_), None) => Ok(format!("title {found:?}, no year wanted")),
+        _ => Ok(format!("title {found:?} and year match")),
     }
 }
 
@@ -114,7 +141,7 @@ pub(crate) fn reject_hardcoded_subs(candidate: &Candidate<'_>) -> Decision {
 mod tests {
     use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
     use bowerbird_core::plugin::Verdict;
-    use bowerbird_core::{DownloadLink, Kind, Release, Title};
+    use bowerbird_core::{DownloadLink, Kind, Release};
 
     use super::*;
     use crate::ChainDecision;
@@ -164,6 +191,7 @@ mod tests {
             release,
             parsed: &parsed,
             title,
+            same_named: &[],
         });
         let rule = decision.rules.iter().find(|r| r.rule == rule).unwrap();
         (rule.decision.verdict, rule.decision.reason.clone())
@@ -311,6 +339,91 @@ mod tests {
             let release = release(name, GIB, none.clone());
             let (verdict, reason) = verdict("title_match", title, &release);
             assert_eq!(verdict, *expected, "{} / {name}: {reason}", title.name);
+        }
+    }
+
+    /// #1459: two shows of one name, a remake among them, or one told apart by country. An
+    /// episode naming neither year nor country fits both and is taken for neither.
+    #[test]
+    fn an_episode_fitting_two_shows_of_one_name_is_refused() {
+        use Verdict::{Accept, Reject};
+        let none = ExternalIds::default();
+        let show = |name: &str, year| title(Kind::Show, name, year, &[], none.clone());
+        let remake = show("Copper Street (2021)", 2021);
+        let first = show("Copper Street", 1978);
+        let american = show("Copper Street (US)", 2021);
+        let british = show("Copper Street (UK)", 2019);
+        let cases: &[(&Title, &Title, &str, Verdict, &str)] = &[
+            (
+                &remake,
+                &first,
+                "Copper.Street.S01E01.720p.HDTV.x264-GRP",
+                Reject,
+                "fits 2 shows of this name",
+            ),
+            (
+                &remake,
+                &first,
+                "Copper.Street.2021.S01E01.720p.HDTV.x264-GRP",
+                Accept,
+                "title \"Copper Street\" and year match",
+            ),
+            (
+                &first,
+                &remake,
+                "Copper.Street.1978.S01E01.720p.HDTV.x264-GRP",
+                Accept,
+                "title \"Copper Street\" and year match",
+            ),
+            (
+                &american,
+                &british,
+                "Copper.Street.S01E01.720p.HDTV.x264-GRP",
+                Reject,
+                "fits 2 shows of this name",
+            ),
+            (
+                &american,
+                &british,
+                "Copper.Street.US.S01E01.720p.HDTV.x264-GRP",
+                Accept,
+                "title \"Copper Street US\", no year in name",
+            ),
+        ];
+        for (wanted, other, name, expected, why) in cases {
+            let release = release(name, GIB, none.clone());
+            let parsed = bowerbird_parser::for_kind(Kind::Show).parse(name);
+            let decision = title_match(&Candidate {
+                release: &release,
+                parsed: &parsed,
+                title: wanted,
+                same_named: std::slice::from_ref(*other),
+            });
+            assert_eq!(
+                (decision.verdict, decision.reason.as_str()),
+                (*expected, *why),
+                "{} / {name}",
+                wanted.name
+            );
+        }
+        // A same-named Title with no year contests only a Release that names none.
+        let undated = Title {
+            year: None,
+            ..show("Copper Street", 1978)
+        };
+        for (name, expected) in [
+            ("Copper.Street.2021.S01E01.720p.HDTV.x264-GRP", Accept),
+            ("Copper.Street.S01E01.720p.HDTV.x264-GRP", Reject),
+        ] {
+            let release = release(name, GIB, ExternalIds::default());
+            let parsed = bowerbird_parser::for_kind(Kind::Show).parse(name);
+            let decision = title_match(&Candidate {
+                release: &release,
+                parsed: &parsed,
+                title: &remake,
+                same_named: std::slice::from_ref(&undated),
+            });
+            assert_eq!(decision.verdict, expected, "{name}: {}", decision.reason);
         }
     }
 }

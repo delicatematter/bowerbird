@@ -123,8 +123,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
 - **4.1** Every release is checked against a fixed set of rules (right film or show, seeders, dubs, burned-in subtitles) and against the profile's levels. The record keeps why each one lost.
   - Tests: `one_reject_rejects_and_every_rule_runs`; `ranks_by_level_and_says_why_each_lost`
-- **4.2** A release must name the film or show. It may use the main title, an alternative title, or a name the metadata service has since replaced. A film's release must have the right year. The metadata service may add a year or country in brackets, and a release may leave that out. But a year or country the release gives must match. Where the tracker gives an id, the id decides instead.
-  - Tests: `a_release_matches_by_name_alias_or_id`
+- **4.2** A release must name the film or show. It may use the main title, an alternative title, or a name the metadata service has since replaced. A film's release must have the right year. The metadata service may add a year or country in brackets, and a release may leave that out. But a year or country the release gives must match. Where the tracker gives an id, the id decides instead. Two films or two shows can share a name. A release that could be either is taken for neither, and its reason says so: "fits 2 films of this name". The tracker's id or a year in its name settles it. One download is never placed as two titles.
+  - Tests: `a_release_matches_by_name_alias_or_id`; `a_release_naming_no_year_is_refused_beside_a_same_named_film`; `an_episode_fitting_two_shows_of_one_name_is_refused`; `a_release_naming_no_year_is_not_taken_for_two_same_named_films`; `one_download_is_never_placed_as_two_titles`
+  - Mutated: a same-named Title that fits made no matter; the check of who holds a Download turned off
 - **4.3** Among acceptable releases, Bowerbird takes the one that comes first on this list. Each line decides only when all lines above it are tied.
   1. It covers the most wanted episodes.
   2. It is in the highest level.

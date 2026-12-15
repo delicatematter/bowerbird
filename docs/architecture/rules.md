@@ -50,8 +50,14 @@
 ### A bracketed year or country is optional in a release name
 **Chose:** a Title the source names "Copper Street (US)" or "Copper Street (2021)" takes `Copper.Street`, `Copper.Street.US` and `Copper.Street.2021`; a year or country the release does give must be the Title's. Searches send the name without it.
 **Over:** requiring the qualifier, as the source writes it.
-**Because:** release names leave the country out for the better-known show and write a year as a bare word, so the qualified name finds and accepts nothing. A bare `Copper.Street` may be the other country's show; ids, when the Tracker sends them, still refuse it.
+**Because:** release names leave the country out for the better-known show and write a year as a bare word, so the qualified name finds and accepts nothing. A bare `Copper.Street` may be the other country's show; ids, when the Tracker sends them, still refuse it, and so does the next entry when both shows are known.
 **Revisit if:** bare names grab the wrong country's show often enough to cost downloads.
+
+### A Release that fits two known Titles is taken for neither
+**Chose:** `title_match` settles which Title a Release is in this order: an id the Tracker gives, then the year or country in its name. A Release that still fits another known Title of the same Kind by name and year is refused for each: "fits 2 films of this name". Removed Titles do not count. A Title with no year contests only a Release that names none: an unmatched ask would otherwise block every Release of its same-named Titles. And a Job refuses a Download the client already holds for another Title's Job (`other_title`).
+**Over:** taking it for each Want, which placed one video as both films (#1459); settling it by running time at Verify or by publish date.
+**Because:** a wrong film placed in silence is the worst choosing fault, and both Wants then read done. Running time cannot settle it: Verify refuses only a file under half the listed running time, so a 2-hour film passes as a 137-minute one, and a remake often runs as long as the original. Publish date cannot either: a Title keeps only a year, and a Feed's Releases are all new. The fetch check is the second line: two Releases naming different years can carry one torrent, and the client answers both adds with one Download.
+**Revisit if:** Trackers often strip the year of films that have a known same-named Title, so they are never taken.
 
 ### Dub-only keeps original and English
 **Chose:** `reject_dub_only` keeps `original` and `english`; `original` is the tag, not the Title's language.

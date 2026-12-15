@@ -8,7 +8,7 @@
 mod common;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::{PartState, Release};
+use bowerbird_core::{Kind, PartState, Release};
 use bowerbird_engine::Plugins;
 use common::World;
 use serde_json::{Value, json};
@@ -28,7 +28,29 @@ struct Decided {
 
 impl Decided {
     async fn of(releases: Vec<Release>) -> Self {
+        Self::beside(("Dune", 2021, None), &[], releases).await
+    }
+
+    /// A search for the film `(name, year, tmdb id)` while the Titles in `same_named` are
+    /// wanted too.
+    async fn beside(
+        (name, year, tmdb_id): (&str, u16, Option<i64>),
+        same_named: &[(Kind, &str, u16)],
+        releases: Vec<Release>,
+    ) -> Self {
         let world = World::new();
+        for (kind, name, year) in same_named {
+            match kind {
+                Kind::Film => {
+                    world
+                        .matched_film(name, *year, "hd", PartState::Missing, None)
+                        .await;
+                }
+                Kind::Show => {
+                    world.matched_show(name, *year, "hd", &[(1, 1)], None).await;
+                }
+            }
+        }
         let plugins = Plugins {
             indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
             profiles: common::profiles(json!({"hd": {
@@ -39,8 +61,20 @@ impl Decided {
         };
         let engine = world.engine(world.settings(), plugins);
         let (want, _) = world
-            .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+            .matched_film(name, year, "hd", PartState::Missing, None)
             .await;
+        let title_id = want.title.id.clone();
+        world
+            .store
+            .call(move |c| {
+                c.execute(
+                    "UPDATE title SET body = json_set(body, '$.ids.tmdb_id', ?2) WHERE id = ?1",
+                    (&title_id, tmdb_id),
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
         let jobs = engine.search_title(want.title.id).await.unwrap();
         engine.tick_at(common::now()).await.unwrap();
         let output = world.job_output(&engine, &jobs[0]).await;
@@ -199,4 +233,58 @@ async fn a_film_naming_another_year_is_refused_and_one_naming_none_passes() {
         decided.rule(yearless, "title_match"),
         ("accept".into(), "title \"Dune\", no year in name".into())
     );
+}
+
+/// #1459: with a same-named film known, a Release naming no year could be either film, and
+/// a search takes it for neither. A year in the name, or an id the Tracker gives, settles it.
+#[tokio::test]
+async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
+    let film = ("Glass Harbor", 2021, Some(77));
+    let same_named = [(Kind::Film, "Glass Harbor", 1984)];
+    let yearless = "Glass.Harbor.1080p.BluRay-BARE";
+    let named = "Glass.Harbor.2021.1080p.BluRay-YEAR";
+    let decided = Decided::beside(film, &same_named, vec![release(yearless, 50)]).await;
+    assert!(decided.taken.is_empty(), "{:?}", decided.taken);
+    assert_eq!(
+        decided.rule(yearless, "title_match"),
+        ("reject".into(), "fits 2 films of this name".into())
+    );
+    assert_eq!(decided.judged(yearless)["ruled_out_words"], "another title");
+
+    let both = vec![release(yearless, 50), release(named, 5)];
+    let decided = Decided::beside(film, &same_named, both).await;
+    assert_eq!(decided.taken, [named]);
+
+    let by_id = Release {
+        ids: bowerbird_core::ExternalIds {
+            tmdb_id: Some(77),
+            ..Default::default()
+        },
+        ..release(yearless, 50)
+    };
+    let decided = Decided::beside(film, &same_named, vec![by_id]).await;
+    assert_eq!(decided.taken, [yearless]);
+    assert_eq!(
+        decided.rule(yearless, "title_match"),
+        ("accept".into(), "tmdb id 77 matches".into())
+    );
+
+    let three = [
+        (Kind::Film, "Glass Harbor", 1984),
+        (Kind::Film, "Glass Harbor", 1999),
+    ];
+    let decided = Decided::beside(film, &three, vec![release(yearless, 50)]).await;
+    assert_eq!(
+        decided.rule(yearless, "title_match"),
+        ("reject".into(), "fits 3 films of this name".into())
+    );
+
+    // Another name, or a show of the same name, is no same-named Title of a film.
+    for other in [
+        (Kind::Film, "Glass Tower", 1984),
+        (Kind::Show, "Glass Harbor", 1984),
+    ] {
+        let decided = Decided::beside(film, &[other], vec![release(yearless, 50)]).await;
+        assert_eq!(decided.taken, [yearless], "beside {other:?}");
+    }
 }

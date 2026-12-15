@@ -114,6 +114,8 @@ pub(crate) struct Wanted<'a> {
     pub uncounted: &'a HashSet<PartId>,
     /// Its Want is done: a held file is replaced only from a higher Level.
     pub done: bool,
+    /// The other known Titles a Release under its name may be (`want::same_named`).
+    pub same_named: &'a [Title],
 }
 
 /// How a running Job holds a Part.
@@ -467,6 +469,7 @@ fn judge(
         release: &release,
         parsed: &parsed,
         title: wanted.title,
+        same_named: wanted.same_named,
     };
     let revision = parsed.revision.version;
     let judged = |outcome, reason, ruled_out, decision, held| Judged {
@@ -968,6 +971,7 @@ mod tests {
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
             done: false,
+            same_named: &[],
         };
         let (judged, best) = decide(&FilmParser, profile, &wanted, priorities, releases);
         (judged, best.map(|(index, _)| index))
@@ -1008,6 +1012,7 @@ mod tests {
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
             done: false,
+            same_named: &[],
         };
         let priorities = IndexerPriorities::new();
         let (judged, best) = decide(
@@ -1060,6 +1065,7 @@ mod tests {
                 holders: &HashMap::from([(part_id(10), holder)]),
                 uncounted: &HashSet::new(),
                 done: false,
+                same_named: &[],
             };
             let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
             let priorities = IndexerPriorities::new();

@@ -2706,6 +2706,38 @@ pub fn known_titles(connection: &Connection) -> Result<Vec<KnownTitle>, StoreErr
     )
 }
 
+/// The other Titles of `title`'s Kind, not removed, that share one of its release names: a
+/// Release under that name may be either (#1459). Only those few are read whole.
+pub fn same_named(connection: &Connection, title: &Title) -> Result<Vec<Title>, StoreError> {
+    let names = title.release_names();
+    let mut statement = connection.prepare(
+        "SELECT id, json_extract(body, '$.name'), json_extract(body, '$.aliases') FROM title
+         WHERE json_extract(body, '$.kind') = ?1
+           AND json_extract(body, '$.removed_at') IS NULL
+           AND id IS NOT ?2",
+    )?;
+    let rows = statement.query_map((title.kind.as_str(), title.id.as_str()), |row| {
+        Ok((
+            row.get::<_, TitleId>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+        ))
+    })?;
+    let mut same = Vec::new();
+    for row in rows {
+        let (id, name, aliases) = row?;
+        let aliases: Vec<String> = match aliases {
+            Some(aliases) => serde_json::from_str(&aliases)?,
+            None => Vec::new(),
+        };
+        let theirs = bowerbird_core::title::release_names(std::iter::once(&name).chain(&aliases));
+        if theirs.iter().any(|name| names.contains(name)) {
+            same.push(id);
+        }
+    }
+    same.iter().map(|id| self::title(connection, id)).collect()
+}
+
 /// Titles (not removed) per Profile; a Profile no Title has is absent.
 pub fn titles_by_profile(connection: &Connection) -> Result<BTreeMap<ProfileId, u32>, StoreError> {
     let mut statement = connection.prepare(

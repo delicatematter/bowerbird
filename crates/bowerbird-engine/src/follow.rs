@@ -484,6 +484,7 @@ impl Engine {
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
                 done: inputs.done,
+                same_named: &inputs.same_named,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
             let decided = decide::decide(parser, &profile, &wanted, &priorities, releases);

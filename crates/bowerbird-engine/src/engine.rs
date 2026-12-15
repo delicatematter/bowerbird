@@ -2543,6 +2543,7 @@ impl Engine {
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
                 done: inputs.done,
+                same_named: &inputs.same_named,
             };
             let (judged, best) = decide::decide(parser, &profile, &wanted, &priorities, releases);
             let steps: Vec<NewStepResult> = judged
@@ -3208,6 +3209,28 @@ impl Engine {
         match added {
             Ok(id) => {
                 self.indexer_worked(indexer_id, Worked::Link).await;
+                let other = match self.held_for_another(&id, &title.id).await {
+                    Ok(other) => other,
+                    Err(error) => {
+                        // Adding again next tick answers the same id.
+                        tracing::error!(%error, "reading which Jobs hold a Download; retrying");
+                        return None;
+                    }
+                };
+                if let Some(other) = other {
+                    let reason = format!("the download client holds it for {other}");
+                    // The Job holds no Download yet, so refusing lets go of nothing.
+                    return self
+                        .refuse_all(
+                            job,
+                            title,
+                            held,
+                            release,
+                            Stage::Fetch,
+                            (RefusalCause::OtherTitle, reason),
+                        )
+                        .await;
+                }
                 let mut step = NewStepResult::new(
                     Stage::Fetch,
                     "download client",
@@ -3664,6 +3687,7 @@ impl Engine {
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
                 done: inputs.done,
+                same_named: &inputs.same_named,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
             let (judged, _) = decide::decide(parser, &profile, &wanted, &priorities, releases);
@@ -3988,6 +4012,29 @@ impl Engine {
         })
     }
 
+    /// The name and year of another Title whose Job holds the Download. A torrent client
+    /// answers an add of a torrent it holds with that Download's id, so one wrongly named
+    /// Release would be placed as two Titles.
+    async fn held_for_another(
+        &self,
+        id: &ClientDownloadId,
+        title_id: &TitleId,
+    ) -> Result<Option<String>, StoreError> {
+        let (id, title_id) = (id.clone(), title_id.clone());
+        let other = self
+            .inner
+            .store
+            .call(move |c| {
+                // #1528: a seeding-out holder placed nothing and should not count here.
+                (job::download_holders(c, &id, None)?.iter())
+                    .find(|other| **other != title_id)
+                    .map(|other| want::title(c, other))
+                    .transpose()
+            })
+            .await?;
+        Ok(other.map(|other| bowerbird_core::title::name_and_year(&other.name, other.year)))
+    }
+
     /// Removes the Download unless a Job other than `except` holds it, its files with it
     /// unless `keep_files` says why not: the step result to record, if any. The last holder
     /// to let go removes it. `Err` while the client is unreachable.
@@ -4000,8 +4047,9 @@ impl Engine {
         let held = self
             .inner
             .store
-            .call(move |c| job::download_held(c, &held_id, except.as_ref()))
-            .await;
+            .call(move |c| job::download_holders(c, &held_id, except.as_ref()))
+            .await
+            .map(|holders| !holders.is_empty());
         Ok(match (held, (self.inner.plugins.download_client)()) {
             (Ok(true), _) => Some((StepOutcome::Ok, "kept: a Job still holds it".into())),
             (Ok(false), Some(client)) => {
@@ -5926,6 +5974,7 @@ pub(crate) struct DecideInputs {
     pub holders: HashMap<PartId, Holder>,
     pub uncounted: HashSet<PartId>,
     pub done: bool,
+    pub same_named: Vec<Title>,
 }
 
 pub(crate) fn decide_inputs(
@@ -5944,9 +5993,11 @@ pub(crate) fn decide_inputs(
             holders,
             uncounted: HashSet::new(),
             done: false,
+            same_named: Vec::new(),
         });
     };
-    let kind = want::title(connection, &first.title_id)?.kind;
+    let title = want::title(connection, &first.title_id)?;
+    let kind = title.kind;
     let done = want::is_done(connection, &first.title_id)?;
     let uncounted = (want::activity(connection, &first.title_id)?.into_iter())
         .filter_map(|(part_id, activity)| (!activity.counts).then_some(part_id))
@@ -5991,6 +6042,7 @@ pub(crate) fn decide_inputs(
         holders,
         uncounted,
         done,
+        same_named: want::same_named(connection, &title)?,
     })
 }
 

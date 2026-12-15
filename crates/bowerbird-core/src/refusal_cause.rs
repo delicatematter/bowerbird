@@ -32,5 +32,8 @@ text_enum! {
         WrongTorrent = "wrong_torrent",
         /// No byte in `downloads.replace_not_started_after`, and another Release was found.
         NotStarted = "not_started",
+        /// The client holds its Download for a Job of another Title: one Download is
+        /// placed as one Title (#1459).
+        OtherTitle = "other_title",
     }
 }

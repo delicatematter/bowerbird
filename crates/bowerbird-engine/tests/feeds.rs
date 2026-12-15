@@ -615,3 +615,90 @@ impl Harness {
             .unwrap()
     }
 }
+
+/// #1459: two films share a name and differ by year, and both are wanted. A Release naming
+/// no year could be either: it is taken for neither, so it is placed as neither.
+#[tokio::test]
+async fn a_release_naming_no_year_is_not_taken_for_two_same_named_films() {
+    let h = harness(FakeFeed::new(true));
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Glass Harbor", 1984).await;
+    h.wanted("Glass Harbor", 2021).await;
+    h.run(start).await;
+    h.publish(&["Glass.Harbor.1080p.BluRay.x264-GRP"]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.engine.tick().await.unwrap();
+    h.client.complete(
+        &bowerbird_core::plugin::ClientDownloadId::new("fake-1"),
+        vec![bowerbird_core::plugin::DownloadFile {
+            path: "/downloads/Glass.Harbor.1080p.BluRay.x264-GRP/Glass.Harbor.1080p.BluRay.x264-GRP.mkv"
+                .into(),
+            bytes: 1000,
+        }],
+    );
+    for _ in 0..3 {
+        h.engine.tick().await.unwrap();
+    }
+    let live = h.live().await;
+    assert!(live.is_empty(), "placed as one of the two: {live:#?}");
+    assert!(h.client.added().is_empty(), "nothing is downloaded");
+}
+
+/// #1459: two Releases naming different years carry one torrent, so the client answers
+/// both adds with one Download. The Job that comes second refuses it: one Download is
+/// placed as one Title.
+#[tokio::test]
+async fn one_download_is_never_placed_as_two_titles() {
+    let h = harness(FakeFeed::new(true));
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Glass Harbor", 1984).await;
+    h.wanted("Glass Harbor", 2021).await;
+    h.run(start).await;
+    let hash: bowerbird_core::InfoHash = format!("{:040x}", 7).parse().unwrap();
+    let carrying = |name: &str| Release {
+        info_hash: Some(hash.clone()),
+        ..release(name)
+    };
+    h.indexer.publish([
+        carrying("Glass.Harbor.1984.1080p.BluRay.x264-OLD"),
+        carrying("Glass.Harbor.2021.1080p.BluRay.x264-NEW"),
+    ]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.engine.tick().await.unwrap();
+    h.client.complete(
+        &bowerbird_core::plugin::ClientDownloadId::new("fake-1"),
+        vec![bowerbird_core::plugin::DownloadFile {
+            path: "/downloads/Glass.Harbor.2021.1080p.BluRay.x264-NEW/Glass.Harbor.2021.1080p.BluRay.x264-NEW.mkv"
+                .into(),
+            bytes: 1000,
+        }],
+    );
+    for _ in 0..3 {
+        h.engine.tick().await.unwrap();
+    }
+    let live = h.live().await;
+    assert_eq!(live.len(), 1, "one Download placed as two films: {live:#?}");
+    let reasons: Vec<String> = h
+        .store
+        .call(|c| {
+            let mut statement =
+                c.prepare("SELECT json_extract(body, '$.reason') FROM refusal ORDER BY id")?;
+            let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
+            Ok(rows.collect::<Result<Vec<String>, _>>()?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        reasons.len(),
+        1,
+        "the second Job refuses the Download: {reasons:?}"
+    );
+    assert!(
+        reasons[0].starts_with("the download client holds it for Glass Harbor ("),
+        "{reasons:?}"
+    );
+}

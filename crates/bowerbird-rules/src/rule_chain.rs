@@ -99,6 +99,7 @@ mod tests {
             release: &release,
             parsed: &parsed,
             title: &title,
+            same_named: &[],
         })
     }
 

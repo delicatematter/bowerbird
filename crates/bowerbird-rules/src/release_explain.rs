@@ -215,6 +215,7 @@ fn explain(
             release: &release,
             parsed: &parsed,
             title: &title,
+            same_named: &[],
         });
         let upgrade = on_disk
             .as_ref()

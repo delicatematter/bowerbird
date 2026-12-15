@@ -1440,29 +1440,30 @@ pub(crate) fn settle(
     want::set_part_state(connection, part_id, state)
 }
 
-/// Whether a Job other than `except` holds the Download: running with it, or placed from it
-/// and seeding. A torrent client keeps one Download per info hash, so a Job that let go of
-/// it may share it with one that took the same torrent from another Indexer (#1044).
-pub(crate) fn download_held(
+/// The Title of each Job other than `except` that holds the Download: running with it, or
+/// placed from it and seeding. A torrent client keeps one Download per info hash, so a Job
+/// that let go of it may share it with one that took the same torrent from another Indexer
+/// (#1044).
+pub(crate) fn download_holders(
     connection: &Connection,
     client_download_id: &ClientDownloadId,
     except: Option<&JobId>,
-) -> Result<bool, StoreError> {
-    let found = connection
-        .query_row(
-            "SELECT 1 FROM job WHERE id IS NOT ?1
-                 AND json_extract(body, '$.client_download_id') = ?3
-                 AND (json_extract(body, '$.state') = ?2
-                     OR json_extract(body, '$.seeding_since') IS NOT NULL)",
-            (
-                except,
-                JobState::Running.as_str(),
-                client_download_id.as_str(),
-            ),
-            |_| Ok(()),
-        )
-        .optional()?;
-    Ok(found.is_some())
+) -> Result<Vec<TitleId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT title_id FROM job WHERE id IS NOT ?1
+             AND json_extract(body, '$.client_download_id') = ?3
+             AND (json_extract(body, '$.state') = ?2
+                 OR json_extract(body, '$.seeding_since') IS NOT NULL)",
+    )?;
+    let holders = statement.query_map(
+        (
+            except,
+            JobState::Running.as_str(),
+            client_download_id.as_str(),
+        ),
+        |row| row.get(0),
+    )?;
+    Ok(holders.collect::<Result<_, _>>()?)
 }
 
 /// The one write of a Job: `title_id` is copied from the record.

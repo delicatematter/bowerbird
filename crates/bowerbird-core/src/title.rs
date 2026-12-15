@@ -120,17 +120,7 @@ impl Title {
     /// Every name a Release of this Title may give, as [`comparable`] writes them: its
     /// name and Aliases, each also without a trailing year or country.
     pub fn release_names(&self) -> Vec<String> {
-        let mut names = Vec::new();
-        for name in std::iter::once(&self.name).chain(&self.aliases) {
-            let bare = split_qualifier(name).map(|(bare, _)| bare);
-            for name in std::iter::once(name.as_str()).chain(bare) {
-                let name = comparable(name);
-                if !names.contains(&name) {
-                    names.push(name);
-                }
-            }
-        }
-        names
+        release_names(std::iter::once(&self.name).chain(&self.aliases))
     }
 
     /// Whether a Release naming `year` can be this Title: its year or the one its name
@@ -142,6 +132,21 @@ impl Title {
             (wanted, named) => wanted == Some(year) || named == Some(year),
         }
     }
+}
+
+/// [`Title::release_names`] from a name and its Aliases alone.
+pub fn release_names<'a>(names: impl IntoIterator<Item = &'a String>) -> Vec<String> {
+    let mut found = Vec::new();
+    for name in names {
+        let bare = split_qualifier(name).map(|(bare, _)| bare);
+        for name in std::iter::once(name.as_str()).chain(bare) {
+            let name = comparable(name);
+            if !found.contains(&name) {
+                found.push(name);
+            }
+        }
+    }
+    found
 }
 
 /// A name without the trailing " (2021)" or " (US)" a source adds to tell same-named

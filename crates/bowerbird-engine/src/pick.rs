@@ -341,6 +341,7 @@ fn judge(
         holders: &subject.inputs.holders,
         uncounted: &subject.inputs.uncounted,
         done: subject.inputs.done,
+        same_named: &subject.inputs.same_named,
     };
     let parser = bowerbird_parser::for_kind(subject.title.kind);
     let (judged, best) = decide::decide(parser, profile, &wanted, &priorities, releases);
@@ -783,6 +784,12 @@ impl Engine {
                 absolute: part.absolute,
             });
         }
+        let same_named = {
+            let title = title.clone();
+            (self.inner.store)
+                .call(move |c| want::same_named(c, &title))
+                .await?
+        };
         let inputs = DecideInputs {
             on_disk: HashMap::new(),
             sharing: HashMap::new(),
@@ -791,6 +798,7 @@ impl Engine {
             holders: HashMap::new(),
             uncounted: HashSet::new(),
             done: false,
+            same_named,
         };
         Ok(Subject {
             title,
