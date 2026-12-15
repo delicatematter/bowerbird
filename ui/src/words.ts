@@ -838,6 +838,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   client_unavailable: "Not answering",
   no_media_path: "No Media path",
   file_incomplete: "Incomplete",
+  not_merged: "Not merged",
 };
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
@@ -854,6 +855,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   client_unavailable: "answering",
   no_media_path: "closed",
   file_incomplete: "closed",
+  not_merged: "closed",
 };
 
 /** A Warning's pill: a `client_unavailable` says the client's state. */

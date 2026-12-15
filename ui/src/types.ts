@@ -3265,8 +3265,8 @@ export type Warning = {
   /** RFC 3339, UTC. */
   raised_at: string;
   /**
-   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
-   * `client_unavailable`; a `file_incomplete`'s expected and found.
+   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
+   * `client_unavailable` or `not_merged`; a `file_incomplete`'s expected and found.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -3277,7 +3277,7 @@ export type Warning = {
    * Indexer or the download client.
    */
   title?: Title | null;
-  /** The Titles a `no_media_path` holds back. */
+  /** The Titles a `no_media_path` holds back; the other Title a `not_merged` names. */
   titles?: Title[];
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
@@ -3317,8 +3317,8 @@ export type WarningDetail = {
   /** RFC 3339, UTC. */
   raised_at: string;
   /**
-   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
-   * `client_unavailable`; a `file_incomplete`'s expected and found.
+   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
+   * `client_unavailable` or `not_merged`; a `file_incomplete`'s expected and found.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -3334,7 +3334,7 @@ export type WarningDetail = {
    * under instead of adding one.
    */
   title_want: Want | null;
-  /** The Titles a `no_media_path` holds back. */
+  /** The Titles a `no_media_path` holds back; the other Title a `not_merged` names. */
   titles?: Title[];
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
@@ -3343,7 +3343,7 @@ export type WarningDetail = {
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged";
 
 /** An item a save wrote. */
 export type Written = {
@@ -4340,8 +4340,8 @@ export type WarningDismissOutput = {
   /** RFC 3339, UTC. */
   raised_at: string;
   /**
-   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
-   * `client_unavailable`; a `file_incomplete`'s expected and found.
+   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
+   * `client_unavailable` or `not_merged`; a `file_incomplete`'s expected and found.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -4352,7 +4352,7 @@ export type WarningDismissOutput = {
    * Indexer or the download client.
    */
   title?: Title | null;
-  /** The Titles a `no_media_path` holds back. */
+  /** The Titles a `no_media_path` holds back; the other Title a `not_merged` names. */
   titles?: Title[];
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
@@ -4389,8 +4389,8 @@ export type WarningGetOutput = {
   /** RFC 3339, UTC. */
   raised_at: string;
   /**
-   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
-   * `client_unavailable`; a `file_incomplete`'s expected and found.
+   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
+   * `client_unavailable` or `not_merged`; a `file_incomplete`'s expected and found.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -4406,7 +4406,7 @@ export type WarningGetOutput = {
    * under instead of adding one.
    */
   title_want: Want | null;
-  /** The Titles a `no_media_path` holds back. */
+  /** The Titles a `no_media_path` holds back; the other Title a `not_merged` names. */
   titles?: Title[];
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;

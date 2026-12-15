@@ -20,7 +20,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, PartState, Scope, Title, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_wants::want::{self, Commit, NewWant};
 use common::{World, now};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
@@ -195,26 +195,133 @@ async fn a_refresh_merges_the_title_that_holds_the_id() {
     assert!(world.path(&file).exists(), "the file stays where it is");
 }
 
+const THEIRS: &str = "films/Tin Orchard (2024) [tvdbid-99]/Season 01/Tin Orchard - S01E02.mkv";
+const OURS: &str = "films/Tin Orchard (2024)/Season 01/Tin Orchard - S01E02.mkv";
+
+/// Both Titles hold a file for S01E02: the scan's and the Want's.
+async fn both_hold_s01e02(world: &World) -> (Engine, TitleId, TitleId) {
+    video(world, THEIRS);
+    video(world, OURS);
+    let (engine, wanted) = scan_want_refresh(world).await;
+    let (scanned, _) = holding(world, THEIRS.trim_start_matches("films/")).await;
+    (engine, wanted, scanned.id)
+}
+
+/// Refreshes the Title from the source, as a `title_refresh` does.
+async fn refresh_again(world: &World, wanted: &TitleId) {
+    let bus = world.bus.clone();
+    let wanted = wanted.clone();
+    world
+        .store
+        .call(move |c| {
+            let today = bowerbird_core::date::today();
+            want::refresh_title(c, &bus, &wanted, &show(true), &today)
+        })
+        .await
+        .unwrap();
+}
+
+/// How many `not_merged` Warnings were ever raised.
+async fn not_merged_raised(world: &World) -> i64 {
+    world
+        .store
+        .call(|c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM event WHERE name = 'warning_raised'
+                 AND json_extract(payload, '$.warning.kind') = 'not_merged'",
+                [],
+                |row| row.get(0),
+            )?)
+        })
+        .await
+        .unwrap()
+}
+
 /// Both Titles hold a file for S01E02, and one Part takes one file: the scan's Title keeps
-/// the id, and each keeps its file.
+/// the id, and each keeps its file. The Want's Title gets one Warning naming both (#1580).
 #[tokio::test(start_paused = true)]
 async fn a_refresh_leaves_the_id_off_when_both_hold_the_same_episode() {
     let world = World::new();
-    let theirs = format!("{FOLDER}/Season 01/Tin Orchard - S01E02.mkv");
-    let ours = "films/Tin Orchard (2024)/Season 01/Tin Orchard - S01E02.mkv";
-    video(&world, &theirs);
-    video(&world, ours);
 
-    let (_engine, wanted) = scan_want_refresh(&world).await;
+    let (_engine, wanted, scanned) = both_hold_s01e02(&world).await;
 
-    let (scanned, _) = holding(&world, theirs.trim_start_matches("films/")).await;
-    assert_ne!(scanned.id, wanted, "two Titles");
-    assert_eq!(holders(&world).await, [scanned.id]);
-    let (title, state) = holding(&world, ours.trim_start_matches("films/")).await;
+    assert_ne!(scanned, wanted, "two Titles");
+    assert_eq!(holders(&world).await, std::slice::from_ref(&scanned));
+    let (title, state) = holding(&world, OURS.trim_start_matches("films/")).await;
     assert_eq!(
         (title.id, title.ids.tvdb_id, state),
-        (wanted, None, PartState::Available)
+        (wanted.clone(), None, PartState::Available)
     );
+    let open = world.open_warnings(WarningKind::NotMerged).await;
+    assert_eq!(open.len(), 1);
+    let named: Vec<&TitleId> = open[0].titles.iter().map(|title| &title.id).collect();
+    assert_eq!(
+        (open[0].title.as_ref().map(|title| &title.id), named),
+        (Some(&wanted), vec![&scanned])
+    );
+    assert_eq!(open[0].reason.as_deref(), Some("both hold or fetch S01E02"));
+}
+
+/// The next refresh learns the id again and finds the two still apart: no second Warning.
+#[tokio::test(start_paused = true)]
+async fn a_later_refresh_raises_no_second_not_merged() {
+    let world = World::new();
+    let (_engine, wanted, _) = both_hold_s01e02(&world).await;
+
+    refresh_again(&world, &wanted).await;
+    refresh_again(&world, &wanted).await;
+
+    assert_eq!(not_merged_raised(&world).await, 1);
+    assert_eq!(world.open_warnings(WarningKind::NotMerged).await.len(), 1);
+}
+
+/// The scan's Title is refreshed first and learns the TMDB id the Want's Title holds: kept
+/// apart, it gets a `not_merged`. That Warning does not keep it apart when the Want's Title
+/// is refreshed next: the two merge and the Warning closes.
+#[tokio::test(start_paused = true)]
+async fn not_merged_does_not_stop_the_merge_that_closes_it() {
+    let world = World::new();
+    video(&world, THEIRS);
+    let plugins = Plugins {
+        metadata_source: Arc::new(Source(show(true))),
+        download_client: Arc::new(|| None),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    engine.scan_library().await.unwrap().unwrap();
+    let wanted = wanted(&world).await;
+    let (scanned, _) = holding(&world, THEIRS.trim_start_matches("films/")).await;
+
+    refresh_again(&world, &scanned.id).await;
+    let open = world.open_warnings(WarningKind::NotMerged).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(
+        open[0].reason.as_deref(),
+        Some("Tin Orchard (2024) has a Profile")
+    );
+
+    refresh_again(&world, &wanted).await;
+    assert_eq!(holders(&world).await, std::slice::from_ref(&wanted));
+    assert!(world.open_warnings(WarningKind::NotMerged).await.is_empty());
+}
+
+/// Removing the Title that holds the id settles it: the Warning closes, and a later refresh
+/// raises none, though the removed Title keeps the id.
+#[tokio::test(start_paused = true)]
+async fn removing_the_holder_closes_not_merged() {
+    let world = World::new();
+    let (engine, wanted, scanned) = both_hold_s01e02(&world).await;
+
+    engine
+        .remove_title(scanned.clone(), Commit::Apply, "local".into(), None)
+        .await
+        .unwrap();
+    assert!(world.open_warnings(WarningKind::NotMerged).await.is_empty());
+
+    refresh_again(&world, &wanted).await;
+    assert_eq!(not_merged_raised(&world).await, 1);
+    assert!(world.open_warnings(WarningKind::NotMerged).await.is_empty());
+    assert_eq!(holders(&world).await, [scanned]);
 }
 
 /// An episode the source does not list moves with its Part, and a Warning names it.

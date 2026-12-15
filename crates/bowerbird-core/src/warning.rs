@@ -38,8 +38,8 @@ pub struct Warning {
     /// `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
     /// `release_name` is set.
     pub paths: Vec<String>,
-    /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing` or
-    /// `client_unavailable`; a `file_incomplete`'s expected and found.
+    /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
+    /// `client_unavailable` or `not_merged`; a `file_incomplete`'s expected and found.
     pub reason: Option<String>,
     /// The Release a `file_incomplete` refused; absent for a file a scan found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -56,7 +56,7 @@ pub struct Warning {
     /// Hidden from the top of the Library, still open; raising it again clears this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dismissed: Option<Dismissal>,
-    /// The Titles a `no_media_path` holds back.
+    /// The Titles a `no_media_path` holds back; the other Title a `not_merged` names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub titles: Vec<Title>,
 }
@@ -122,6 +122,11 @@ text_enum! {
         /// scan found in the Library. It takes no answer: a file placed for its Parts closes
         /// it, or for a scan's, the file gone or no longer incomplete.
         FileIncomplete = "file_incomplete",
+        /// A match or refresh found another Title holding one of this Title's ids, and the two
+        /// could not merge without losing something (`reason`). The other keeps the id and is
+        /// named in `titles`. Raised once per pair. It takes no answer: it closes when a later
+        /// match or refresh no longer finds the two apart, or either Title is removed.
+        NotMerged = "not_merged",
     }
 }
 
@@ -151,7 +156,8 @@ impl WarningKind {
             | Self::IndexerFailing
             | Self::ClientUnavailable
             | Self::NoMediaPath
-            | Self::FileIncomplete => &[],
+            | Self::FileIncomplete
+            | Self::NotMerged => &[],
         }
     }
 }

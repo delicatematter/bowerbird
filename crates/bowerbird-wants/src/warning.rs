@@ -520,24 +520,30 @@ pub fn indexer_failing(
     let message = format!("{indexer_id}: {reason}: {error}");
     raise_or_reword(
         connection,
-        subject,
+        (subject, &[]),
         WarningKind::IndexerFailing,
         (reason, None),
         message,
     )
 }
 
-/// Raises a Warning of `kind` about `subject`, or rewords the open one under the same id
-/// when `reason` or `client` changed, clearing its dismissal. `None` when the open one
-/// already says so.
+/// Raises a Warning of `kind` about `subject` naming `titles`, or rewords the open one
+/// naming them under the same id when `reason` or `client` changed, clearing its
+/// dismissal. `None` when the open one already says so.
 fn raise_or_reword(
     connection: &Connection,
-    subject: Subject,
+    (subject, titles): (Subject, &[TitleId]),
     kind: WarningKind,
     (reason, client): (&str, Option<ClientState>),
     message: String,
 ) -> Result<Option<LoggedEvent>, StoreError> {
-    let Some(open) = open_ids(connection, &subject, kind)?.pop() else {
+    let mut open = None;
+    for id in open_ids(connection, &subject, kind)? {
+        if read(connection, &id)?.title_ids == titles {
+            open = Some(id);
+        }
+    }
+    let Some(open) = open else {
         let new = NewWarning {
             kind,
             subject,
@@ -550,7 +556,7 @@ fn raise_or_reword(
             release_name: None,
             message,
         };
-        return raise(connection, &new).map(Some);
+        return insert(connection, &new, titles.to_vec()).map(Some);
     };
     let mut record = read(connection, &open)?;
     if record.reason.as_deref() == Some(reason) && record.client == client {
@@ -590,7 +596,8 @@ pub fn client_unavailable(
     let message = format!("download client: {reason}");
     let kind = WarningKind::ClientUnavailable;
     let cause = (reason, Some(state));
-    raise_or_reword(connection, Subject::DownloadClient, kind, cause, message)
+    let subject = (Subject::DownloadClient, &[][..]);
+    raise_or_reword(connection, subject, kind, cause, message)
 }
 
 /// The download client answered: closes its open `client_unavailable`, logging
@@ -671,6 +678,62 @@ pub fn no_media_path(
         logged.push(insert(connection, &new, ids(titles))?);
     }
     Ok(logged)
+}
+
+/// Raises a `not_merged` about `title_id` naming `other`, or rewords the open one when
+/// `reason` changed: one per pair. `None` when the open one already says so.
+pub fn not_merged(
+    connection: &Connection,
+    title_id: &TitleId,
+    other: &TitleId,
+    reason: &str,
+    message: String,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let subject = Subject::Title(title_id.clone());
+    let titles = std::slice::from_ref(other);
+    let kind = WarningKind::NotMerged;
+    raise_or_reword(connection, (subject, titles), kind, (reason, None), message)
+}
+
+/// Closes each open `not_merged` about `title_id` that names none of `apart`, the Titles
+/// still kept apart from it.
+pub fn close_not_merged_apart(
+    connection: &Connection,
+    title_id: &TitleId,
+    apart: &[TitleId],
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let subject = Subject::Title(title_id.clone());
+    let mut logged = Vec::new();
+    for id in open_ids(connection, &subject, WarningKind::NotMerged)? {
+        if !read(connection, &id)?
+            .title_ids
+            .iter()
+            .any(|t| apart.contains(t))
+        {
+            logged.push(close(connection, &id)?);
+        }
+    }
+    Ok(logged)
+}
+
+/// Closes each open `not_merged` about or naming `title_id`, which is being removed.
+pub fn close_not_merged_of(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1
+         AND (title_id = ?2 OR EXISTS
+             (SELECT 1 FROM json_each(body, '$.title_ids') WHERE value = ?2))
+         ORDER BY id",
+    )?;
+    let ids = statement
+        .query_map(
+            (WarningKind::NotMerged.as_str(), title_id.as_str()),
+            |row| row.get::<_, WarningId>(0),
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    ids.iter().map(|id| close(connection, id)).collect()
 }
 
 /// The Indexers with an open `indexer_failing` (a closed Warning is deleted).

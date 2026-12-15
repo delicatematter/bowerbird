@@ -171,7 +171,7 @@ export function WarningItem({ warning, compact }: { warning: WarningDetail; comp
         )}
         {warning.titles && warning.titles.length > 0 && (
           <>
-            <dt>Titles</dt>
+            <dt>{warning.kind === "not_merged" ? "Same as" : "Titles"}</dt>
             <dd>
               {warning.titles.map((title, at) => (
                 <span key={title.id}>

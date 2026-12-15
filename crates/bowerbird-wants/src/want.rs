@@ -735,7 +735,6 @@ pub fn match_title(
     let before = title.ids.clone();
     fill_in(&mut title, metadata);
     let merged_titles = merge_holders(&transaction, &mut title, &before)?;
-    write_title(&transaction, &title)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
     // Parts, skipped under its Scope rather than this one's.
     let merged = merge_parts(
@@ -1237,7 +1236,6 @@ fn refresh_in(
         metadata.aliases.iter().cloned().chain(earlier),
     );
     let mut logged = merge_holders(transaction, &mut record, &before)?;
-    write_title(transaction, &record)?;
     if let Some(old) = renamed_from {
         logged.push(event_log::append(
             transaction,
@@ -1297,7 +1295,7 @@ pub fn match_adopted(
         publish(bus, logged);
         return Ok((title, Some(added)));
     }
-    // #1580: raise the Warning naming both here.
+    // #1614: raise the not_merged naming both here.
     refuse_match(&transaction, &record, metadata, SameBy::placed(namesakes))?;
     record.year = metadata.year.or(record.year);
     let (_, mut logged) = take_match(&transaction, record, metadata, namesakes, today)?;
@@ -1309,7 +1307,7 @@ pub fn match_adopted(
 }
 
 /// The Title `metadata` names by id, and `adopted` as matched to it, when `adopted` can be
-/// merged into it under [`can_merge`]'s rule (#1539). Its source may never give the id
+/// merged into it under [`kept_apart_by`]'s rule (#1539). Its source may never give the id
 /// `adopted` holds, so no refresh of the other would merge them.
 fn joins(
     transaction: &Connection,
@@ -1333,7 +1331,9 @@ fn joins(
     let mut matched = adopted.clone();
     fill_in(&mut matched, metadata);
     // A removed Title's files are left alone; joining would hide these too.
-    let joins = !unmatched && held.removed_at.is_none() && can_merge(transaction, &held, &matched)?;
+    let joins = !unmatched
+        && held.removed_at.is_none()
+        && kept_apart_by(transaction, &held, &matched)?.is_none();
     Ok(joins.then_some((held, matched)))
 }
 
@@ -1347,10 +1347,12 @@ fn join(
     today: &str,
     by: Option<&str>,
 ) -> Result<(Title, Vec<PartId>, Vec<LoggedEvent>), StoreError> {
+    let mut logged = warning::close_not_merged_of(transaction, &adopted.id)?;
     merge(transaction, &mut held, adopted)?;
     write_title(transaction, &held)?;
-    let (refreshed, mut logged) =
+    let (refreshed, refresh_logged) =
         refresh_in(transaction, &held.id, metadata, Announced::Later, today)?;
+    logged.extend(refresh_logged);
     logged.extend(fulfill(transaction, &held.id)?);
     let change = format!("merged {}", name_and_year(&adopted.name, adopted.year));
     let (title, changed) = log_matched(transaction, &held.id, by, change)?;
@@ -2548,7 +2550,8 @@ pub fn set_title_in(
 
 /// Takes the Title out of the Library: hidden from lists, no longer refreshed, and a scan
 /// leaves its files alone. Its Want is canceled and its `file_gone` Warnings close: a
-/// removed Title's files are not asked about. Run in the caller's transaction, which
+/// removed Title's files are not asked about. A `not_merged` about or naming it closes:
+/// removing one of the two settles it. Run in the caller's transaction, which
 /// deletes files when settings permit; the returned Events are logged, to publish after
 /// commit.
 pub fn remove_title(
@@ -2561,6 +2564,7 @@ pub fn remove_title(
     for open in warning::open_about(connection, &subject, WarningKind::FileGone)? {
         logged.push(warning::close(connection, &open.id)?);
     }
+    logged.extend(warning::close_not_merged_of(connection, id)?);
     if let Some(want_id) = held_by(connection, id, None)? {
         logged.extend(cancel_in(connection, &want_id, by)?.1);
     }
@@ -3968,17 +3972,19 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
 }
 
 /// One Title per external id (#1429): each other Title holding one of `record`'s ids is merged
-/// into it when [`can_merge`] says so. Otherwise `record` goes back to `before` for each id
-/// they share, so the other keeps it alone. Call after [`fill_in`] and before writing
-/// `record`; logs one `title_changed` per Title merged, to publish after commit.
+/// into it when nothing would be lost. Otherwise `record` goes back to `before` for each id
+/// they share, so the other keeps it alone, and `record` gets a `not_merged` Warning naming
+/// the other, unless that one was removed. Call after [`fill_in`]; writes `record`, and logs
+/// one `title_changed` per Title merged, to publish after commit.
 fn merge_holders(
     transaction: &Connection,
     record: &mut TitleRecord,
     before: &ExternalIds,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut logged = Vec::new();
+    let mut apart = Vec::new();
     for other in id_holders(transaction, record)? {
-        if !can_merge(transaction, record, &other)? {
+        if let Some(reason) = kept_apart_by(transaction, record, &other)? {
             let ids = &mut record.ids;
             if ids.tmdb_id.is_some() && ids.tmdb_id == other.ids.tmdb_id {
                 ids.tmdb_id = before.tmdb_id;
@@ -3989,8 +3995,12 @@ fn merge_holders(
             if ids.tvdb_id.is_some() && ids.tvdb_id == other.ids.tvdb_id {
                 ids.tvdb_id = before.tvdb_id;
             }
+            if other.removed_at.is_none() {
+                apart.push((other, reason));
+            }
             continue;
         }
+        logged.extend(warning::close_not_merged_of(transaction, &other.id)?);
         merge(transaction, record, &other)?;
         logged.push(event_log::append(
             transaction,
@@ -3999,6 +4009,27 @@ fn merge_holders(
                 title: record.title(),
                 change: format!("merged {}", name_and_year(&other.name, other.year)),
             },
+        )?);
+    }
+    write_title(transaction, record)?;
+    let apart_ids: Vec<TitleId> = apart.iter().map(|(other, _)| other.id.clone()).collect();
+    logged.extend(warning::close_not_merged_apart(
+        transaction,
+        &record.id,
+        &apart_ids,
+    )?);
+    for (other, reason) in apart {
+        let message = format!(
+            "{}: not merged with {}: {reason}",
+            name_and_year(&record.name, record.year),
+            name_and_year(&other.name, other.year),
+        );
+        logged.extend(warning::not_merged(
+            transaction,
+            &record.id,
+            &other.id,
+            &reason,
+            message,
         )?);
     }
     Ok(logged)
@@ -4039,36 +4070,49 @@ fn id_holders(
     Ok(holders)
 }
 
-/// Whether `other` can join `record` losing nothing: the same entry by id, in the Library,
-/// with nothing a person chose and nothing under way (no Want, Job or Warning), and no Part
-/// whose file would meet a file, or a download, of `record`'s same Part.
-fn can_merge(
+/// Why `other` cannot join `record` losing nothing; `None` when it can.
+fn kept_apart_by(
     connection: &Connection,
     record: &TitleRecord,
     other: &TitleRecord,
-) -> Result<bool, StoreError> {
+) -> Result<Option<String>, StoreError> {
     let named = Named {
         kind: record.kind,
         name: &record.name,
         year: record.year,
         ids: &record.ids,
     };
-    let chosen = other.profile_id.is_some()
-        || other.never_upgrade
-        || other.picked_media_path_id.is_some()
-        || other.removed_at.is_some();
-    if same_by_id(other, &named) != Some(true) || chosen {
-        return Ok(false);
+    if same_by_id(other, &named) != Some(true) {
+        return Ok(Some("their other ids differ".to_owned()));
     }
-    let busy: bool = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM want WHERE title_id = ?1)
-             OR EXISTS (SELECT 1 FROM job WHERE title_id = ?1)
-             OR EXISTS (SELECT 1 FROM warning WHERE title_id = ?1)",
-        [&other.id],
+    let name = name_and_year(&other.name, other.year);
+    let chosen = if other.profile_id.is_some() {
+        Some("has a Profile")
+    } else if other.never_upgrade {
+        Some("never upgrades")
+    } else if other.picked_media_path_id.is_some() {
+        Some("has a picked Media path")
+    } else if other.removed_at.is_some() {
+        Some("was removed")
+    } else {
+        None
+    };
+    if let Some(chosen) = chosen {
+        return Ok(Some(format!("{name} {chosen}")));
+    }
+    // Its own `not_merged` is no reason: the merge is what closes it.
+    let busy: Option<String> = connection.query_row(
+        "SELECT CASE
+             WHEN EXISTS (SELECT 1 FROM want WHERE title_id = ?1) THEN 'has a request'
+             WHEN EXISTS (SELECT 1 FROM job WHERE title_id = ?1) THEN 'has a download'
+             WHEN EXISTS (SELECT 1 FROM warning WHERE title_id = ?1
+                 AND json_extract(body, '$.kind') != ?2) THEN 'has a Warning'
+         END",
+        (&other.id, WarningKind::NotMerged.as_str()),
         |row| row.get(0),
     )?;
-    if busy {
-        return Ok(false);
+    if let Some(busy) = busy {
+        return Ok(Some(format!("{name} {busy}")));
     }
     let fetching = [
         PartState::Searching,
@@ -4082,10 +4126,14 @@ fn can_merge(
         };
         let meets = fetching.contains(&same.state) || has_rows(connection, &same.id)?;
         if meets && has_rows(connection, &part.id)? {
-            return Ok(false);
+            let what = match (part.season, part.number) {
+                (Some(season), Some(number)) => format!("S{season:02}E{number:02}"),
+                _ => "the film".to_owned(),
+            };
+            return Ok(Some(format!("both hold or fetch {what}")));
         }
     }
-    Ok(true)
+    Ok(None)
 }
 
 /// `record`'s Part that `part` of another Title is: the same season and number, or a film's
