@@ -850,7 +850,7 @@ fn why_missed(
         .filter_map(|(_, entry)| entry.title.as_ref().map(|title| &title.id))
         .collect();
     let title_ids = serde_json::to_string(&title_ids)?;
-    let matched = wants(connection, &title_ids)?;
+    let wants = wants(connection, &title_ids)?;
     let parts = parts(connection, &title_ids)?;
     let mut why = HashMap::new();
     let mut known = |key: &Key, cause| why.insert(key.clone(), (Missed::Known(cause), None));
@@ -860,10 +860,11 @@ fn why_missed(
             known(key, CompareMissCause::NotWanted);
             continue;
         };
-        let cause = match matched.get(&title.id) {
-            None => Some(CompareMissCause::NotWanted),
-            Some(false) => Some(CompareMissCause::NotMatched),
-            Some(true) => None,
+        // A cancel leaves held Parts `available`, so the Scope says it, not the Part.
+        let cause = match wants.get(&title.id) {
+            None | Some(WantRead::Cancelled) => Some(CompareMissCause::NotWanted),
+            Some(WantRead::NotMatched) => Some(CompareMissCause::NotMatched),
+            Some(WantRead::Matched) => None,
         };
         let part = match key {
             Key::Film(_) => parts.get(&(title.id.clone(), None)),
@@ -919,6 +920,7 @@ fn why_missed(
                     Missed::Feed(Box::new(reject.clone())),
                     it.part.running_minutes,
                 ),
+                // #1468: a held Part Bowerbird wanted nothing better for is not wanted.
                 None => (Missed::Known(CompareMissCause::NotSeen), None),
             }
         };
@@ -945,16 +947,40 @@ fn feed_match<'a>(
     })
 }
 
-/// Whether each Title's Want is matched; a Title with no Want is absent.
-fn wants(connection: &Connection, title_ids: &str) -> Result<HashMap<TitleId, bool>, StoreError> {
+/// Compare's three-way view of a Want for a Missed cause; not a `WantState`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WantRead {
+    /// Its Scope is empty.
+    Cancelled,
+    NotMatched,
+    Matched,
+}
+
+/// Each Title's Want; a Title with no Want is absent.
+fn wants(
+    connection: &Connection,
+    title_ids: &str,
+) -> Result<HashMap<TitleId, WantRead>, StoreError> {
+    // The empty-Scope test is `open_want!`'s in bowerbird-wants (pub(crate) there): change
+    // both together.
     let mut statement = connection.prepare(
-        "SELECT title_id, json_extract(body, '$.matched_at') IS NOT NULL FROM want
-         WHERE title_id IN (SELECT value FROM json_each(?1))",
+        "SELECT title_id,
+             coalesce(json_extract(body, '$.future'), 0) = 0
+             AND coalesce(json_array_length(body, '$.selection.seasons'), 1) = 0
+             AND coalesce(json_array_length(body, '$.selection.parts'), 1) = 0
+             AND coalesce(json_extract(body, '$.selection.seasonless'), 0) = 0,
+             json_extract(body, '$.matched_at') IS NOT NULL
+         FROM want WHERE title_id IN (SELECT value FROM json_each(?1))",
     )?;
-    let rows = statement
-        .query_map([title_ids], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    Ok(rows)
+    let rows = statement.query_map([title_ids], |row| {
+        let read = match (row.get(1)?, row.get(2)?) {
+            (true, _) => WantRead::Cancelled,
+            (false, true) => WantRead::Matched,
+            (false, false) => WantRead::NotMatched,
+        };
+        Ok((row.get(0)?, read))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 fn parts(connection: &Connection, title_ids: &str) -> Result<Parts, StoreError> {

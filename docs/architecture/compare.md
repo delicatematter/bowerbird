@@ -30,6 +30,12 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Because:** a Job's stored step says why it lost when it was judged; a Feed reject keeps no verdict (wants.md), so only `release_explain` can answer. It cannot see the aliases or the Indexer, so a reject it would take has no reason rather than a winner's words. The `release_seen` ids hash our Tracker id and the site's torrent id, and their history gives neither. Their indexer's name is theirs, not our Tracker id; a site link names the Tracker already.
 **Revisit if:** their links rarely equal ours, so a name match picks another Tracker's copy.
 
+### Not wanted is read from the Want now
+**Chose:** Not wanted is read from the Want's Scope as it is now, before every other cause. A Part narrowed out of the Scope reads Not wanted because `apply_scope` skips it.
+**Over:** reading what the Want was at their grab.
+**Because:** the store keeps a Want's Scope, not its history. Reading it at the grab would mean replaying `want_cancelled` and the Scope changes from the Event log. The cost: a Want cancelled after their grab reads Not wanted, though Bowerbird was looking then.
+**Revisit if:** people cancel a Want often after the other side grabbed it.
+
 ### A pick just before the window still counts
 **Chose:** `compare_list` reads both sides from a day before `since`. A row needs a pick inside the window.
 **Over:** reading only the window.

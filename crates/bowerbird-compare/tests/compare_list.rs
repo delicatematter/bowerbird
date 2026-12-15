@@ -797,3 +797,251 @@ async fn with_no_connection_stored_every_row_is_ours() {
     assert_eq!(words(&list), [("Paper Lanterns".into(), "ours".into())]);
     assert_eq!(list["items"][0]["theirs"], json!([]));
 }
+
+/// Sets the Part `available`, as a scan does when it finds the file.
+fn held(c: &mut rusqlite::Connection, part: &Part) {
+    c.execute(
+        "UPDATE part SET body = json_set(body, '$.state', 'available') WHERE id = ?1",
+        [&part.id],
+    )
+    .unwrap();
+}
+
+fn cancel(c: &mut rusqlite::Connection, title: &Title) {
+    let held = want::of_title(c, &title.id).unwrap().unwrap();
+    want::cancel(c, &EventBus::default(), &held.id, "test").unwrap();
+}
+
+fn rescope(c: &mut rusqlite::Connection, title: &Title, scope: Scope) {
+    let id = want::of_title(c, &title.id).unwrap().unwrap().id;
+    let today = date::today();
+    let bus = EventBus::default();
+    want::rescope(c, &bus, &id, scope, &today, want::Commit::Apply, "test").unwrap();
+}
+
+/// Each Missed row's cause, newest first.
+fn causes(list: &Value) -> Vec<&Value> {
+    (list["items"].as_array().unwrap().iter())
+        .map(|row| &row["missed"]["cause"])
+        .collect()
+}
+
+/// A person cancelled the Want of a film Bowerbird holds; Radarr then grabs an upgrade.
+/// Bowerbird was not looking, so the row reads not wanted.
+#[tokio::test]
+async fn a_grab_for_a_cancelled_held_film_reads_not_wanted() {
+    let world = World::new(true);
+    let (title, part) = world.film("Quiet Ember", 21).await;
+    world
+        .with(move |c| {
+            held(c, &part);
+            cancel(c, &title);
+        })
+        .await;
+    world
+        .grab(1.0, film(21), "Quiet.Ember.2024.2160p.WEB-DL-GRP")
+        .await;
+    let list = world.list(json!({})).await;
+    assert_eq!(list["items"][0]["outcome"], "missed", "{list}");
+    assert_eq!(
+        list["items"][0]["missed"],
+        json!({"cause": "not_wanted"}),
+        "{list}"
+    );
+}
+
+/// Not wanted only where Bowerbird looks for nothing: a cancelled show's held episodes, a
+/// Want cancelled before its match, a Title removed, one set never to upgrade, an episode
+/// narrowed out of the Scope. An open Want's held film and a Want asked for again are
+/// looked for.
+#[tokio::test]
+async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
+    let world = World::new(true);
+    // Held episodes of a cancelled show.
+    let (show, parts) = world.show("Iron Lake", 80, 2).await;
+    world
+        .with(move |c| {
+            parts.iter().for_each(|part| held(c, part));
+            cancel(c, &show);
+        })
+        .await;
+    world
+        .grab(9.0, episode(80, 1), "Iron.Lake.S02E01.2160p-GRP")
+        .await;
+    // Cancelled before a match: not wanted, not "not matched".
+    let (unmatched, _) = world.film("Copper Fields", 81).await;
+    world
+        .with(move |c| {
+            c.execute(
+                "UPDATE want SET body = json_set(body, '$.matched_at', NULL) WHERE title_id = ?1",
+                [&unmatched.id],
+            )
+            .unwrap();
+            cancel(c, &unmatched);
+        })
+        .await;
+    world
+        .grab(8.0, film(81), "Copper.Fields.2024.1080p-GRP")
+        .await;
+    // Removed: no Title has the id, so the row has no name.
+    let (removed, _) = world.film("Brass Avenue", 82).await;
+    world
+        .with(move |c| {
+            want::remove_title(c, &removed.id, "test").unwrap();
+        })
+        .await;
+    world
+        .grab(7.0, film(82), "Brass.Avenue.2024.1080p-GRP")
+        .await;
+    // Never upgrade: the store allows it only once the Want is cancelled.
+    let (never, part) = world.film("Glass Orchard", 83).await;
+    world
+        .with(move |c| {
+            held(c, &part);
+            let change = want::TitleChange {
+                never_upgrade: Some(true),
+                ..want::TitleChange::default()
+            };
+            assert!(want::set_title_in(c, &never.id, &change).is_err());
+            cancel(c, &never);
+            want::set_title_in(c, &never.id, &change).unwrap();
+        })
+        .await;
+    world
+        .grab(6.0, film(83), "Glass.Orchard.2024.2160p-GRP")
+        .await;
+    // Narrowed to season 3: season 2's held episode is skipped.
+    let (narrowed, parts) = world.show("Amber Coast", 84, 1).await;
+    world
+        .with(move |c| {
+            held(c, &parts[0]);
+            let selection = bowerbird_core::want::Selection::Chosen {
+                seasons: [3].into(),
+                parts: Default::default(),
+                seasonless: false,
+            };
+            let scope = Scope {
+                selection,
+                future: false,
+                specials: false,
+            };
+            rescope(c, &narrowed, scope);
+        })
+        .await;
+    world
+        .grab(5.0, episode(84, 1), "Amber.Coast.S02E01.1080p-GRP")
+        .await;
+    // Near-miss: an open Want's held film, upgraded on their side.
+    let (_, part) = world.film("Paper Lanterns", 85).await;
+    world.with(move |c| held(c, &part)).await;
+    world
+        .grab(4.0, film(85), "Paper.Lanterns.2024.2160p-GRP")
+        .await;
+    // Near-miss: cancelled, then asked for again.
+    let (again, part) = world.film("Long Tide", 86).await;
+    world
+        .with(move |c| {
+            held(c, &part);
+            cancel(c, &again);
+            rescope(c, &again, Scope::default());
+        })
+        .await;
+    world.grab(3.0, film(86), "Long.Tide.2024.2160p-GRP").await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    assert_eq!(
+        causes(&list),
+        [
+            "not_seen",
+            "not_seen",
+            "not_wanted",
+            "not_wanted",
+            "not_wanted",
+            "not_wanted",
+            "not_wanted",
+        ],
+        "{list}"
+    );
+    assert_eq!(list["items"][4]["name"], Value::Null, "{list}");
+    assert_eq!(list["counts"]["missed_by"]["not_wanted"], 5, "{list}");
+}
+
+/// The latest pick on each side decides: a re-grab of our pick is Same, their later upgrade
+/// is Different, and our pick of their upgrade is Same again.
+#[tokio::test]
+async fn a_regrab_and_an_upgrade_on_their_side_compare_by_the_latest_picks() {
+    let world = World::new(true);
+    let (regrab, part) = world.film("Paper Lanterns", 90).await;
+    world
+        .pick(6.0, &regrab, &[part], "Paper.Lanterns.2024.1080p-GRP")
+        .await;
+    world
+        .grab(6.0, film(90), "Paper.Lanterns.2024.1080p-GRP")
+        .await;
+    world
+        .grab(5.0, film(90), "Paper.Lanterns.2024.1080p-GRP")
+        .await;
+    let (upgraded, part) = world.film("Copper Fields", 91).await;
+    world
+        .pick(4.0, &upgraded, &[part], "Copper.Fields.2024.1080p-GRP")
+        .await;
+    world
+        .grab(4.0, film(91), "Copper.Fields.2024.1080p-GRP")
+        .await;
+    world
+        .grab(3.0, film(91), "Copper.Fields.2024.2160p-GRP")
+        .await;
+    let (followed, part) = world.film("Long Tide", 92).await;
+    world.grab(2.5, film(92), "Long.Tide.2024.1080p-GRP").await;
+    world.grab(2.0, film(92), "Long.Tide.2024.2160p-GRP").await;
+    world
+        .pick(1.0, &followed, &[part], "Long.Tide.2024.2160p-GRP")
+        .await;
+
+    let list = world.list(json!({})).await;
+
+    assert_eq!(
+        words(&list),
+        [
+            ("Long Tide".into(), "same".into()),
+            ("Copper Fields".into(), "different".into()),
+            ("Paper Lanterns".into(), "same".into()),
+        ]
+    );
+    assert_eq!(list["items"][0]["first"]["side"], "radarr", "{list}");
+}
+
+/// Our season pack beside their single episodes of other names is a row per episode: each
+/// pair names different Releases. An episode only we picked is Ours; one only they grabbed
+/// is Missed.
+#[tokio::test]
+async fn a_season_pick_beside_single_episodes_is_a_row_each() {
+    let world = World::new(true);
+    let (show, parts) = world.show("Quiet Harbor", 93, 4).await;
+    world
+        .pick(5.0, &show, &parts[..3], "Quiet.Harbor.S02.1080p-GRP")
+        .await;
+    for number in [1, 2, 4] {
+        let hours = if number == 4 { 3.0 } else { 4.0 };
+        let name = format!("Quiet.Harbor.S02E0{number}.1080p-OTHER");
+        world.grab(hours, episode(93, number), &name).await;
+    }
+
+    let list = world.list(json!({})).await;
+
+    let rows: Vec<(&Value, &Value)> = (list["items"].as_array().unwrap().iter())
+        .map(|row| (&row["parts"], &row["outcome"]))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (&json!("S02E04"), &json!("missed")),
+            (&json!("S02E01"), &json!("different")),
+            (&json!("S02E02"), &json!("different")),
+            (&json!("S02E03"), &json!("ours")),
+        ],
+        "{list}"
+    );
+    assert_eq!(list["items"][0]["missed"]["cause"], "not_seen", "{list}");
+}
