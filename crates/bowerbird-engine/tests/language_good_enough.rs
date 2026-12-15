@@ -290,3 +290,32 @@ async fn a_show_refuses_a_dub_into_another_language() {
     .await;
     assert_eq!(h.taken(), Vec::<String>::new());
 }
+
+/// #1662: an episode's own title is not its audio. `The.French.Lesson` is the original.
+#[tokio::test(start_paused = true)]
+async fn an_episode_title_naming_a_language_is_not_a_dub() {
+    let h = Harness::new(&[Language::Original]);
+    let start = now();
+    h.engine.follow(start).await;
+    h.world
+        .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(120))
+        .await;
+    let name = "Copper.Street.S01E01.The.French.Lesson.2160p.WEB-DL-GROUP";
+    h.feed(start, vec![release(name)]).await;
+    assert_eq!(h.taken(), [name]);
+}
+
+/// #1662: a held file is read the same way. With `[original, french]`, an original episode
+/// whose title names French wants nothing better.
+#[tokio::test(start_paused = true)]
+async fn a_held_episode_whose_title_names_a_language_is_good_enough() {
+    let h = Harness::new(&[Language::Original, Language::French]);
+    let start = now();
+    h.engine.follow(start).await;
+    let title_id = h
+        .open_show("Copper.Street.S01E01.The.French.Lesson.2160p.WEB-DL-GROUP")
+        .await;
+    assert!(!h.wants_better(&title_id).await);
+    h.comb_a_day(start).await;
+    assert_eq!(h.indexer.searches(), 0);
+}

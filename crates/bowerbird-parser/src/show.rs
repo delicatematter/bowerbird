@@ -48,7 +48,7 @@ impl Parser for ShowParser {
             titles,
             year,
             edition: None,
-            languages: language::after_title(tail, group.as_deref()),
+            languages: language::after_episode(tail, group.as_deref()),
             quality,
             revision: quality::revision(full),
             group,
