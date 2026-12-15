@@ -252,3 +252,9 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Over:** answering each show's changes once every lookup is done; no record of the end.
 **Because:** one lookup per show outlasts an MCP call (#1537). Without the Event an agent could not tell when it ended or which show failed. It is not a run of the `title_refresh` Schedule: that refreshes only the shows that are due. The Schedule's refresh may run beside a called one, so a show can be looked up twice.
 **Revisit if:** a caller needs each show's added Parts by call.
+
+### A source's first call after a start is tried again
+**Chose:** `Watched` tries a call that finds the source Unavailable again after 5, 10, 20 and 40 seconds (`START_WAITS`) until one call since the start has ended. Only then is it `metadata_unavailable`. Later calls try once. A refusal is an answer, so it is a Warning at once. A source that is `unusable`, like one with no key set, is tried once: waiting cannot fix it.
+**Over:** a window of time after the start; tries for every call.
+**Because:** at a host's start the network comes up a moment after Bowerbird, and the first `pace` raised a Warning that was no fault (#1739). Nothing marks the start but the first call. Mid-run, a source that does not answer is news, and the pacer tries again.
+**Revisit if:** a person's add-dialog search, as a source's first call, waits on a source that is down: 75 seconds plus each try's own HTTP timeout.

@@ -1,6 +1,10 @@
+use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
+use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Frequency, Kind, OperationError};
 use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError};
@@ -163,13 +167,19 @@ impl MetadataSource for Sources {
 
 /// A source whose refusal or outage raises a `metadata_unavailable` Warning, closed by
 /// its next answer. Not found, or a bad question, is an answer. A refusal that ends after
-/// `routing` moved off the source raises nothing.
+/// `routing` moved off the source raises nothing. Calls made before the first one after
+/// a start ended are tried again while Unavailable, after each of `START_WAITS`: at a
+/// host's start the network comes up a moment after Bowerbird (#1739). A source that is
+/// `unusable`, like one with no key set, is tried once: waiting cannot fix it. A call
+/// cancelled mid-wait leaves the next call to wait again.
 pub struct Watched {
     name: MetadataSourceName,
     source: Arc<dyn MetadataSource>,
     routing: Routing,
     store: Store,
     bus: EventBus,
+    /// A call since the start has ended: later calls are tried once.
+    first_call_done: AtomicBool,
 }
 
 impl Watched {
@@ -186,7 +196,25 @@ impl Watched {
             routing,
             store,
             bus,
+            first_call_done: AtomicBool::new(false),
         }
+    }
+
+    async fn watch<T, F, Fut>(&self, call: F) -> Result<T, OperationError>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<T, OperationError>>,
+    {
+        let waits: &[Duration] =
+            if self.first_call_done.load(Ordering::Relaxed) || self.source.unusable().is_some() {
+                &[]
+            } else {
+                &START_WAITS
+            };
+        let result = start::tried(self.name.label(), waits, unanswered, call).await;
+        self.first_call_done.store(true, Ordering::Relaxed);
+        self.saw(&result).await;
+        result
     }
 
     async fn saw<T>(&self, result: &Result<T, OperationError>) {
@@ -231,17 +259,16 @@ impl Watched {
     }
 }
 
+fn unanswered<T>(result: &Result<T, OperationError>) -> bool {
+    matches!(result, Err(error) if error.kind == ErrorKind::Unavailable)
+}
+
 impl MetadataSource for Watched {
     fn search<'a>(
         &'a self,
         query: &'a TitleQuery,
     ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
-        async move {
-            let result = self.source.search(query).await;
-            self.saw(&result).await;
-            result
-        }
-        .boxed()
+        self.watch(|| self.source.search(query)).boxed()
     }
 
     fn lookup<'a>(
@@ -249,12 +276,7 @@ impl MetadataSource for Watched {
         kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
-        async move {
-            let result = self.source.lookup(kind, ids).await;
-            self.saw(&result).await;
-            result
-        }
-        .boxed()
+        self.watch(move || self.source.lookup(kind, ids)).boxed()
     }
 
     fn requests_sent(&self) -> u64 {

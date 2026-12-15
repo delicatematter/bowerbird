@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{ErrorKind, EventBus, Nudge, date};
 use bowerbird_http::HttpClient;
 use bowerbird_import::{ApiKey, Arr, ArrAccess, ImportInput, ImportSource, Importer, Reached};
@@ -20,16 +21,6 @@ pub const IMPORT_EVERY: u64 = 4;
 /// Seconds before the newest record kept that a read starts: a record they write late in
 /// the same second is not missed, and the overlap is kept once.
 const OVERLAP: i64 = 60;
-
-/// The waits between tries of a start poll's read that got no answer or an error answer:
-/// at a host's start the network, or the source itself, comes up a moment after Bowerbird
-/// (#1737). Per source, the tries must end well before `POLL_EVERY`.
-const START_WAITS: [Duration; 4] = [
-    Duration::from_secs(5),
-    Duration::from_secs(10),
-    Duration::from_secs(20),
-    Duration::from_secs(40),
-];
 
 /// Shadow's loop: every `POLL_EVERY` it keeps what each stored Sonarr and Radarr's history
 /// gained, and every `IMPORT_EVERY` polls runs the Import over them, so what they started
@@ -190,19 +181,13 @@ impl Poller {
             }
             ImportSource::Radarr => params.push(("includeMovie", "true".to_owned())),
         }
-        let mut waits = waits.iter();
-        let answer: Vec<serde_json::Value> = loop {
-            match arr.read("/api/v3/history/since", &params).await {
-                Err(Reached::Down) if let Some(wait) = waits.next() => {
-                    tracing::debug!(
-                        source = source.as_str(),
-                        "compare history did not answer; trying again"
-                    );
-                    tokio::time::sleep(*wait).await;
-                }
-                answer => break answer?,
-            }
-        };
+        let answer: Vec<serde_json::Value> = start::tried(
+            source.as_str(),
+            waits,
+            |answer| matches!(answer, Err(Reached::Down)),
+            || arr.read("/api/v3/history/since", &params),
+        )
+        .await?;
         let answered = answer.len();
         // One record of a shape this build cannot read must not stop the others.
         let read: Vec<TheirRecord> = answer
