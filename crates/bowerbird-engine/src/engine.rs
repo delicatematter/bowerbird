@@ -136,7 +136,7 @@ pub(crate) struct Inner {
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
     /// The Download each Job waits on at Fetch while another Title's Job runs with it. Kept in
-    /// memory: after a restart the Job adds the Release again and learns the id anew.
+    /// memory: after a restart the Job adds the Release again and learns the id anew (#1687).
     put_off: Mutex<HashMap<JobId, ClientDownloadId>>,
     /// Each stuck Download's `stuck`, for the Live read, which never reads the store.
     pub(crate) stuck: Mutex<HashMap<ClientDownloadId, Stuck>>,
@@ -311,6 +311,22 @@ struct LetGo {
 struct StuckFor {
     kind: StuckKind,
     waited: Duration,
+}
+
+impl StuckFor {
+    /// Past the limits that replace a stuck Download.
+    fn past(self, limits: &stall::Limits) -> bool {
+        limits.up(self.kind, self.waited)
+    }
+
+    /// The Refusal when the Download is given up on.
+    fn refused(self) -> (RefusalCause, String) {
+        let cause = match self.kind {
+            StuckKind::NotStarted => RefusalCause::NotStarted,
+            StuckKind::Stalled => RefusalCause::Stalled,
+        };
+        (cause, stall::reason(self.kind, self.waited))
+    }
 }
 
 /// What Decide accepted for a stuck Download's Parts, best first.
@@ -2418,7 +2434,7 @@ impl Engine {
                 } else if job.shadowed_at.is_some() {
                     Some(shadow_choice_dropped())
                 } else {
-                    self.fetch(job, &title, &held, release, now).await
+                    self.fetch(running, &title, &held, release, now).await
                 }
             }
             (_, Stage::Fetch, Some(release), Some(id)) => {
@@ -3354,12 +3370,13 @@ impl Engine {
     /// torrent client sees the same info hash and keeps one.
     async fn fetch(
         &self,
-        job: &Job,
+        running: &JobRow,
         title: &Title,
         held: &[Part],
         release: &Release,
         now: i64,
     ) -> Option<Transition> {
+        let job = &running.job;
         let Some(client) = (self.inner.plugins.download_client)() else {
             return Some(stopped(Stop {
                 part_state: PartState::NeedsHelp,
@@ -3375,8 +3392,25 @@ impl Engine {
         let waited = self.inner.put_off.lock().await.get(&job.id).cloned();
         if let Some(waited) = waited {
             match self.held_for_another(&waited, &title.id).await {
-                Ok(Some((_, OtherTitleHolds::Running))) => return None,
-                Ok(Some((other, OtherTitleHolds::Placed))) => {
+                // Its Job keeps a stuck Download while nothing else fits its own Title, so
+                // this Job judges it as if it held it (#1679). It holds nothing in the
+                // client, so neither path lets go of the Download.
+                Ok(Some((_, OtherTitleHolds::Running, holder))) => {
+                    let stuck = self.stuck_past_limits(&holder).await?;
+                    let transition = if job.picked {
+                        let refused = stuck.refused();
+                        self.refuse_all(job, title, held, release, Stage::Fetch, refused)
+                            .await
+                    } else {
+                        self.replace(running, title, held, release, stuck, now)
+                            .await
+                    }?;
+                    if transition.refused.is_some() {
+                        self.inner.put_off.lock().await.remove(&job.id);
+                    }
+                    return Some(transition);
+                }
+                Ok(Some((other, OtherTitleHolds::Placed, _))) => {
                     self.inner.put_off.lock().await.remove(&job.id);
                     let job = &Job {
                         client_download_id: Some(waited),
@@ -3471,7 +3505,7 @@ impl Engine {
                 self.indexer_worked(indexer_id, Worked::Link).await;
                 match self.held_for_another(&id, &title.id).await {
                     Ok(None) => {}
-                    Ok(Some((other, OtherTitleHolds::Placed))) => {
+                    Ok(Some((other, OtherTitleHolds::Placed, _))) => {
                         let job = &Job {
                             client_download_id: Some(id),
                             ..job.clone()
@@ -3483,7 +3517,7 @@ impl Engine {
                     // That Job may yet refuse it, so this one waits rather than refuse for
                     // good. The round advances this Job again at once, and only the `put_off`
                     // entry stops it fetching in a loop.
-                    Ok(Some((other, OtherTitleHolds::Running))) => {
+                    Ok(Some((other, OtherTitleHolds::Running, _))) => {
                         self.inner.put_off.lock().await.insert(job.id.clone(), id);
                         let mut step = NewStepResult::new(
                             Stage::Fetch,
@@ -3655,23 +3689,12 @@ impl Engine {
             DownloadState::Error => return None,
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused => {
                 let stuck = stuck?;
-                if !self
-                    .inner
-                    .downloads
-                    .get()
-                    .replace_limits()
-                    .up(stuck.kind, stuck.waited)
-                {
+                if !stuck.past(&self.inner.downloads.get().replace_limits()) {
                     return None;
                 }
                 if job.picked {
-                    let cause = match stuck.kind {
-                        StuckKind::NotStarted => RefusalCause::NotStarted,
-                        StuckKind::Stalled => RefusalCause::Stalled,
-                    };
-                    let reason = stall::reason(stuck.kind, stuck.waited);
                     return self
-                        .refuse_all(job, title, held, release, Stage::Fetch, (cause, reason))
+                        .refuse_all(job, title, held, release, Stage::Fetch, stuck.refused())
                         .await;
                 }
                 return self
@@ -3763,8 +3786,9 @@ impl Engine {
     /// Replaces a Download stuck past its time with another Release that fits the Profile
     /// and is not refused: from the Job's `alternatives` as soon as one is there, else from
     /// a search once its Parts' daily search is due and the comb gives one, so it costs what
-    /// a missing Part's search costs. Nothing found leaves it downloading and refuses
-    /// nothing; it looks again a day later.
+    /// a missing Part's search costs. Nothing found leaves it as it was (Searching for a
+    /// Job waiting on another Title's Download) and refuses nothing; it looks again a day
+    /// later.
     async fn replace(
         &self,
         running: &JobRow,
@@ -3860,14 +3884,15 @@ impl Engine {
             StepOutcome::Failed,
             format!("{}: {nothing}", stall::reason(stuck.kind, stuck.waited)),
         ));
+        // A Job waiting on another Title's Download has no Download of its own.
+        let part_state = if job.client_download_id.is_some() {
+            PartState::Downloading
+        } else {
+            PartState::Searching
+        };
         Some(Transition {
             alternatives: Alternatives::Set(alternatives(&judged.accepted, None)),
-            ..ended(
-                Stage::Fetch,
-                JobState::Running,
-                PartState::Downloading,
-                steps,
-            )
+            ..ended(Stage::Fetch, JobState::Running, part_state, steps)
         })
     }
 
@@ -3993,11 +4018,7 @@ impl Engine {
             .filter(|part| part.state != PartState::Skipped)
             .map(|part| part.id.clone())
             .collect();
-        let reason = stall::reason(stuck.kind, stuck.waited);
-        let cause = match stuck.kind {
-            StuckKind::NotStarted => RefusalCause::NotStarted,
-            StuckKind::Stalled => RefusalCause::Stalled,
-        };
+        let (cause, reason) = stuck.refused();
         if let Some(id) = &job.client_download_id {
             self.inner.stuck.lock().await.remove(id);
         }
@@ -4277,14 +4298,15 @@ impl Engine {
         })
     }
 
-    /// The name and year of another Title whose Job runs with the Download or placed from
-    /// it, placed first. A torrent client answers an add of a torrent it holds, or held,
-    /// with that Download's id, so one wrongly named Release would be placed as two Titles.
+    /// Another Title whose Job runs with the Download or placed from it, placed first: its
+    /// name and year, and that Job. A torrent client answers an add of a torrent it holds,
+    /// or held, with that Download's id, so one wrongly named Release would be placed as two
+    /// Titles.
     async fn held_for_another(
         &self,
         id: &ClientDownloadId,
         title_id: &TitleId,
-    ) -> Result<Option<(String, OtherTitleHolds)>, StoreError> {
+    ) -> Result<Option<(String, OtherTitleHolds, JobId)>, StoreError> {
         let (id, title_id) = (id.clone(), title_id.clone());
         let other = self
             .inner
@@ -4293,16 +4315,28 @@ impl Engine {
                 job::download_holders(c, &id)?
                     .into_iter()
                     .filter(|holder| holder.title_id != title_id)
-                    .filter_map(|holder| Some((holder.placed_as()?, holder.title_id)))
+                    .filter_map(|holder| Some((holder.placed_as()?, holder)))
                     .min_by_key(|(holds, _)| *holds)
-                    .map(|(holds, other)| Ok((want::title(c, &other)?, holds)))
+                    .map(|(holds, holder)| {
+                        Ok((want::title(c, &holder.title_id)?, holds, holder.job_id))
+                    })
                     .transpose()
             })
             .await?;
-        Ok(other.map(|(other, holds)| {
+        Ok(other.map(|(other, holds, job_id)| {
             let name = bowerbird_core::title::name_and_year(&other.name, other.year);
-            (name, holds)
+            (name, holds, job_id)
         }))
+    }
+
+    /// The holder's stall, once past the replace limits.
+    async fn stuck_past_limits(&self, holder: &JobId) -> Option<StuckFor> {
+        let watch = self.inner.watches.lock().await.get(holder).copied()?;
+        let (kind, waited) = stall::waiting(&watch, TokioInstant::now())?;
+        let stuck = StuckFor { kind, waited };
+        stuck
+            .past(&self.inner.downloads.get().replace_limits())
+            .then_some(stuck)
     }
 
     /// One Download is placed as one Title; the fresh copy the add made is let go (#1590).

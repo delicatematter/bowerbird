@@ -756,6 +756,97 @@ async fn a_download_another_titles_job_lets_go_of_is_taken_after_the_wait() {
     );
 }
 
+/// #1679: the 1984 Job's Download never gets a byte, and nothing else is found for the
+/// 1984 film, so it stays (5.2). The 2021 Job's best Release is the same torrent, so it
+/// waits. The 2021 film has another Release. After a day without a byte, a Job holding that
+/// torrent would replace it, and so does the waiting Job. The 1984 Job keeps its Download.
+#[tokio::test(start_paused = true)]
+async fn a_job_waiting_on_another_titles_stuck_download_moves_on() {
+    let other = "Glass.Harbor.2021.720p.WEB-DL.x264-ELSE";
+    let mut elsewhere = release(other);
+    elsewhere.bytes = Some(1);
+    let h = waiting_three_days_on_a_stuck_download(Some(elsewhere)).await;
+    let added: Vec<String> = h.client.added().into_iter().map(|r| r.name).collect();
+    assert!(
+        added.iter().any(|name| name == other),
+        "the 2021 Job takes its other Release after three days: {added:?}"
+    );
+    assert_eq!(
+        h.refusals().await,
+        [(
+            "Glass.Harbor.2021.1080p.BluRay.x264-NEW".to_owned(),
+            "did not start in 24 hours".to_owned()
+        )],
+        "refused for the 2021 film only, after a day"
+    );
+    assert!(h.client.removed().is_empty(), "the 1984 Job keeps it");
+}
+
+/// #1679: with nothing else for the 2021 film, the waiting Job refuses nothing and waits on,
+/// as a Job holding the stuck torrent keeps it (5.2).
+#[tokio::test(start_paused = true)]
+async fn a_job_waiting_on_a_stuck_download_with_nothing_else_waits_on() {
+    let h = waiting_three_days_on_a_stuck_download(None).await;
+    assert!(h.refusals().await.is_empty(), "{:?}", h.refusals().await);
+    assert_eq!(h.client.added().len(), 2, "nothing else is added");
+    assert!(h.client.removed().is_empty());
+    let downloading: i64 = h
+        .store
+        .call(|c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM part WHERE json_extract(body, '$.state') = 'downloading'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(downloading, 1, "only the 1984 film downloads");
+}
+
+/// The 1984 Job holds a Download that gets no byte for three days; the 2021 Job waits on it,
+/// `elsewhere` its only other Release.
+async fn waiting_three_days_on_a_stuck_download(elsewhere: Option<Release>) -> Harness {
+    let h = harness(FakeFeed::new(true));
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Glass Harbor", 1984).await;
+    h.wanted("Glass Harbor", 2021).await;
+    h.run(start).await;
+    let (old, new) = (
+        "Glass.Harbor.1984.1080p.BluRay.x264-OLD",
+        "Glass.Harbor.2021.1080p.BluRay.x264-NEW",
+    );
+    h.indexer.publish([carrying(old, 8000)]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.client.added().len(), 1, "the 1984 Job fetched it");
+    h.indexer
+        .publish(std::iter::once(carrying(new, 8000)).chain(elsewhere));
+    h.engine.follow(start + 30 * MINUTE).await;
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(h.waiting_steps().await, 1, "the 2021 Job waits");
+    let stuck = bowerbird_core::plugin::DownloadFigures {
+        bytes: Some(8000),
+        bytes_done: Some(0),
+        ..Default::default()
+    };
+    h.client.set_status(
+        &fake_1(),
+        bowerbird_core::plugin::DownloadState::Downloading,
+        0.0,
+        stuck,
+    );
+    for hour in 1..=72 {
+        tokio::time::advance(std::time::Duration::from_secs(3600)).await;
+        h.engine.tick_at(start + hour * HOUR).await.unwrap();
+    }
+    h
+}
+
 /// #1528: the Job of another Title placed from the Download and its rule removed it at
 /// once. The waiting Job refuses it from the Download it waited on and adds nothing: a
 /// fresh copy would be placed as the second film.
