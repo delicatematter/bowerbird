@@ -86,6 +86,9 @@ pub fn register(
         })?
         .register(DownloadList {
             engine: engine.clone(),
+        })?
+        .register(DownloadCancelOp {
+            engine: engine.clone(),
         })?;
     Ok(())
 }
@@ -182,6 +185,63 @@ impl Operation for DownloadList {
             items,
             total: page.total,
             next_offset: page.next_offset,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadCancelInput {
+    /// The running Job whose Download to cancel, as download_list gives it.
+    pub job_id: JobId,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DownloadCancelOutput {
+    pub job: Job,
+    /// `cancel asked`; null when it was asked already.
+    pub change: Option<String>,
+}
+
+pub struct DownloadCancelOp {
+    engine: Engine,
+}
+
+impl Operation for DownloadCancelOp {
+    const NAME: &'static str = "download_cancel";
+    const DESCRIPTION: &'static str = "Cancel a running Job's Download. The worker removes it \
+        from the client with its files at its next round, even a complete one, and blocks its \
+        Release for the Job's Parts. Best release then takes the next best, and the Want stays \
+        open. release_list marks a blocked Release `Blocked`, and a pick may still take it. A \
+        canceled pick is no longer picked. Refused (a conflict) for a Job with no Download in \
+        the client: one seeding after placing, or ended. Answers the Job, and `change` null \
+        when this cancel was asked already.";
+    type Input = DownloadCancelInput;
+    type Output = DownloadCancelOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: DownloadCancelInput,
+    ) -> Result<DownloadCancelOutput, OperationError> {
+        let by = context.caller.to_string();
+        let (job, asked) = self
+            .engine
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let asked = job::ask_cancel(&transaction, &input.job_id, by)?;
+                transaction.commit()?;
+                Ok(asked)
+            })
+            .await?;
+        if asked {
+            self.engine.started([&job.id]);
+        }
+        Ok(DownloadCancelOutput {
+            job,
+            change: asked.then(|| "cancel asked".to_owned()),
         })
     }
 }

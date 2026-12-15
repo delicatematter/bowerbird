@@ -38,7 +38,8 @@ pub(crate) fn removal(
     enough.then(|| met.join(" and "))
 }
 
-/// Whether the Download was complete when its Release was refused for `cause`.
+/// Whether the Download was complete when its Release was refused for `cause`. A canceled
+/// one is removed at once, whatever it holds.
 pub(crate) fn complete_when_refused(cause: RefusalCause) -> bool {
     match cause {
         RefusalCause::NotAdded
@@ -47,7 +48,8 @@ pub(crate) fn complete_when_refused(cause: RefusalCause) -> bool {
         | RefusalCause::Stalled
         | RefusalCause::Vanished
         | RefusalCause::WrongTorrent
-        | RefusalCause::OtherTitle => false,
+        | RefusalCause::OtherTitle
+        | RefusalCause::Canceled => false,
         RefusalCause::Short
         | RefusalCause::Processor
         | RefusalCause::Verify

@@ -1,0 +1,56 @@
+// Cancel on a Download Bowerbird added: removed with its files, and its Release blocked (#1517).
+import { call } from "./api";
+import { ErrorBox, useAction } from "./common";
+import { Confirm, useConfirm } from "./confirm";
+import type { DownloadCancelOutput, JobListOutput } from "./types";
+import { sizeLabel } from "./words";
+
+/** What came down so far: the confirm names it, since a Tracker counts it. */
+type Figures = { bytes_done: number | null; bytes: number | null };
+
+function Question({ tracker, download }: { tracker: string; download: Figures }) {
+  const done = download.bytes_done ?? 0;
+  const of = download.bytes ? ` of ${sizeLabel(download.bytes)}` : "";
+  return done === 0 ? (
+    <>Cancel and delete it? Nothing came from {tracker} yet.</>
+  ) : (
+    <>
+      Cancel and delete it? {sizeLabel(done)}
+      {of} came from {tracker}.
+    </>
+  );
+}
+
+/** Cancel…, then the confirm. The Tracker is read when asked: only `job_list` serves it. */
+export function CancelDownload(props: { jobId: string; titleId: string; download: Figures }) {
+  const { jobId, titleId, download } = props;
+  const confirm = useConfirm<string>();
+  const action = useAction();
+  // A Job missing from the list has ended: nothing to cancel, so nothing to ask.
+  const ask = () =>
+    action.run(
+      () => call<JobListOutput>("job_list", { title_id: titleId, state: "running" }),
+      (listed) => {
+        const tracker = listed.items.find((job) => job.id === jobId)?.indexer_id;
+        if (tracker) confirm.ask(tracker);
+      },
+    );
+  const cancel = () => action.run(() => call<DownloadCancelOutput>("download_cancel", { job_id: jobId }), confirm.done);
+  return (
+    <div className="cancel-download">
+      {confirm.asking ? (
+        <Confirm back="Keep" busy={action.pending} onBack={confirm.back} as="span">
+          <Question tracker={confirm.asking} download={download} />{" "}
+          <button type="button" className="danger" disabled={action.pending} onClick={cancel}>
+            {action.pending ? "Canceling…" : "Cancel download"}
+          </button>
+        </Confirm>
+      ) : (
+        <button ref={confirm.opener} type="button" disabled={action.pending} onClick={ask}>
+          Cancel…
+        </button>
+      )}
+      {action.error && <ErrorBox error={action.error} />}
+    </div>
+  );
+}

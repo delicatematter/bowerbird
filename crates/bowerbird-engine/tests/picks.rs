@@ -449,3 +449,90 @@ async fn a_season_the_source_lists_nothing_of_yet_lists_nothing() {
     assert_eq!(listed["out"], false);
     assert_eq!(h.tracker.searches(), 0);
 }
+
+impl Harness {
+    /// The Want's Title's running Job.
+    async fn running_job(&self) -> String {
+        self.world
+            .store
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT id FROM job WHERE json_extract(body, '$.state') = 'running'",
+                    [],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
+    }
+
+    async fn cancel_download(&self) {
+        let job_id = self.running_job().await;
+        self.call("download_cancel", json!({ "job_id": job_id }))
+            .await
+            .unwrap();
+    }
+}
+
+/// BEHAVIORS.md 4.8 and 5.15: Best release never takes a canceled Download's Release
+/// again. The list marks it Blocked, and a pick still takes it.
+/// Mutation: `not_pickable` refuses a blocked Release: the pick is a conflict.
+/// Mutation: `ruled_out_words` ignores `blocked`: the row reads Refused.
+#[tokio::test(start_paused = true)]
+async fn a_blocked_release_is_listed_blocked_and_a_pick_takes_it() {
+    let h = Harness::new(Mode::default());
+    let start = now();
+    let input = json!({
+        "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
+        "profile_id": "hd",
+    });
+    let added = h.call("want_add", input).await.unwrap();
+    h.run(start).await;
+    assert_eq!(h.added(), [BEST]);
+
+    h.cancel_download().await;
+    for minute in 1..=3 {
+        h.run(start + minute * MINUTE).await;
+    }
+    assert_eq!(h.world.client.removed(), [ClientDownloadId::new("fake-1")]);
+    assert_eq!(h.added(), [BEST], "Best release does not take it again");
+    let got = h.want(&added["id"]).await;
+    let part = &got["seasons"][0]["parts"][0];
+    assert_eq!(part["state"], "missing", "keeps looking: {got:#}");
+
+    let listed = h.list().await;
+    let rows = listed["releases"].as_array().unwrap();
+    let best = rows.iter().find(|row| row["name"] == BEST).unwrap();
+    assert_eq!(
+        (&best["ruled_out"], &best["pickable"], &best["best"]),
+        (&json!("Blocked"), &json!(true), &json!(false)),
+        "{listed:#}"
+    );
+
+    let input = json!({ "want_id": added["id"], "release_name": BEST });
+    h.call("want_search", input).await.unwrap();
+    h.run(start + 4 * MINUTE).await;
+    assert_eq!(h.added(), [BEST, BEST], "picked by hand");
+}
+
+/// A canceled pick is no longer the person's choice: Best release takes the best, and its
+/// file is not marked picked.
+/// Mutation: `ask_cancel` keeps `picked`: the placed file reads picked.
+#[tokio::test(start_paused = true)]
+async fn a_canceled_pick_goes_on_to_best_release() {
+    let h = Harness::new(Mode::default());
+    let start = now();
+    let added = h.add(LOW).await.unwrap();
+    h.run(start).await;
+    assert_eq!(h.added(), [LOW]);
+
+    h.cancel_download().await;
+    for minute in 1..=3 {
+        h.run(start + minute * MINUTE).await;
+    }
+    assert_eq!(h.added(), [LOW, BEST]);
+    h.finish(2, start + 4 * MINUTE).await;
+    let got = h.want(&added["id"]).await;
+    assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
+    assert_eq!(got["want"]["picked"], json!([]), "{got:#}");
+}

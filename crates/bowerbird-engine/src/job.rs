@@ -185,6 +185,18 @@ pub(crate) struct JobRecord {
     /// build wrote none at Decide, and none for a Shadow pick over no file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadowed_over: Option<Vec<MediaFileId>>,
+    /// A person asked to cancel its Download; the worker does it at its next round.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel: Option<DownloadCancel>,
+}
+
+/// A cancel a person asked for, of the one Download it names: a Job that has since moved
+/// to another Download ignores it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct DownloadCancel {
+    pub client_download_id: ClientDownloadId,
+    /// Who asked.
+    pub by: String,
 }
 
 /// A Download its Job let go of with nothing placed from it, complete or perhaps complete: it
@@ -228,6 +240,7 @@ impl JobRecord {
             replaced_files: self.replaced_files,
             alternatives: self.alternatives,
             shadowed_over: self.shadowed_over.unwrap_or_default(),
+            cancel: self.cancel,
         }
     }
 }
@@ -432,6 +445,7 @@ pub(crate) struct JobRow {
     pub replaced_files: Vec<ReplacedFile>,
     pub alternatives: Vec<Release>,
     pub shadowed_over: Vec<MediaFileId>,
+    pub cancel: Option<DownloadCancel>,
 }
 
 /// A Release a choosing Job keeps for one of its Parts until it chooses.
@@ -666,6 +680,7 @@ pub(crate) fn start_in(
                 alternatives: Vec::new(),
                 shadowed_at: None,
                 shadowed_over: None,
+                cancel: None,
             },
         )?;
         for (part_id, state) in parts {
@@ -733,6 +748,7 @@ pub(crate) fn start_picked(
             alternatives: Vec::new(),
             shadowed_at: None,
             shadowed_over: Some(live_files(transaction, parts)?),
+            cancel: None,
         },
     )?;
     for part_id in parts {
@@ -892,6 +908,12 @@ pub(crate) fn apply(
         record.client_download_id = None;
     } else if let Some(id) = &transition.client_download_id {
         record.client_download_id = Some(id.clone());
+    }
+    // A cancel names one Download: spent once the Job ends or holds another.
+    if (record.cancel.as_ref()).is_some_and(|cancel| {
+        ended || record.client_download_id.as_ref() != Some(&cancel.client_download_id)
+    }) {
+        record.cancel = None;
     }
     if seeding {
         record.seeding_since = Some(date::timestamp(now));
@@ -2122,6 +2144,42 @@ pub(crate) fn forget_alternatives(
     write(connection, &record)
 }
 
+/// Asks the worker to cancel the running Job's Download, for `by`; `false` when it was
+/// asked already.
+pub(crate) fn ask_cancel(
+    connection: &Connection,
+    job_id: &JobId,
+    by: String,
+) -> Result<(Job, bool), StoreError> {
+    let mut record = read(connection, job_id)?;
+    let id = match (&record.state, &record.client_download_id) {
+        (JobState::Running, Some(id)) => id.clone(),
+        _ => {
+            return Err(StoreError::Conflict(format!(
+                "job {job_id} has no download to cancel"
+            )));
+        }
+    };
+    if record
+        .cancel
+        .as_ref()
+        .is_some_and(|cancel| cancel.client_download_id == id)
+    {
+        return Ok((get(connection, job_id)?.job, false));
+    }
+    record.cancel = Some(DownloadCancel {
+        client_download_id: id,
+        by,
+    });
+    // A canceled pick is no longer the person's choice: Best release goes on for its Parts.
+    if record.picked {
+        record.picked = false;
+        want::set_picked(connection, &get(connection, job_id)?.job.part_ids, false)?;
+    }
+    write(connection, &record)?;
+    Ok((get(connection, job_id)?.job, true))
+}
+
 /// A person or an agent asked for a search while the Feed's Job waits to choose or to judge:
 /// it forgets what the Feed offered, so it searches now and chooses at once, among what it
 /// collected too. Answers whether it was such a Job.
@@ -2242,6 +2300,33 @@ mod tests {
         let parts = [vec![part_id.clone()]];
         let jobs = start(c, &title_id, &parts, &[release("Dune.Offered")])?;
         Ok((jobs[0].id.clone(), part_id))
+    }
+
+    /// A cancel reads back as stored, and a record without one has none (#1517).
+    #[tokio::test]
+    async fn a_download_cancel_reads_back_and_an_older_record_has_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let (older, asked) = store
+            .call(|c| {
+                let (id, _) = started(c)?;
+                let older = read(c, &id)?;
+                c.execute(
+                    r#"UPDATE job SET body = json_set(body, '$.cancel',
+                           json('{"client_download_id": "fake-1", "by": "user_x"}'))
+                       WHERE id = ?1"#,
+                    [&id],
+                )?;
+                Ok((older, read(c, &id)?))
+            })
+            .await
+            .unwrap();
+        assert_eq!(older.cancel, None);
+        let cancel = DownloadCancel {
+            client_download_id: ClientDownloadId::new("fake-1"),
+            by: "user_x".into(),
+        };
+        assert_eq!(asked.cancel, Some(cancel));
     }
 
     /// A Job recorded before #893 has no `replaced_files` and still reads.

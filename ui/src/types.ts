@@ -899,7 +899,10 @@ export type ListedRelease = {
    */
   pickable: boolean;
   quality: Quality;
-  /** Why the Profile or a Rule rules it out, in a word or two; null when nothing does. */
+  /**
+   * Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
+   * `Blocked`: a person canceled its Download, and a pick may still take it.
+   */
   ruled_out: string | null;
   seeders: number | null;
   /** Its whole size. */
@@ -1939,6 +1942,8 @@ export type RefreshedTitle = {
 };
 
 export type Refusal = {
+  /** Blocked: who canceled its Download. Best release skips it, and a pick may still take it. */
+  blocked_by?: string | null;
   /** The Download's id in the client, a torrent's info hash; absent when it never got one. */
   client_download_id: ClientDownloadId | null;
   id: RefusalId;
@@ -1956,7 +1961,7 @@ export type Refusal = {
  * Why a Release was refused, as one word: what `bowerbird_refusals_total` counts by.
  * The Refusal's reason says the rest.
  */
-export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "processor" | "verify" | "no_video" | "wrong_video" | "unchecked" | "wrong_torrent" | "not_started" | "other_title";
+export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "processor" | "verify" | "no_video" | "wrong_video" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled";
 
 /** A Refusal's id, `refusal_` and 17 letters or digits. */
 export type RefusalId = string;
@@ -3397,6 +3402,12 @@ export type ConfigSchemaOutput = {
   kinds: Record<string, unknown>;
 };
 
+export type DownloadCancelOutput = {
+  /** `cancel asked`; null when it was asked already. */
+  change: string | null;
+  job: Job;
+};
+
 export type DownloadListOutput = {
   client: ClientState;
   /** Why the client is `down`, `refused` or `off` with a url set. */
@@ -4437,6 +4448,11 @@ export type ConfigListInput = {
 export type ConfigSchemaInput = {
   /** Leave out for every kind. */
   kind?: string | null;
+};
+
+export type DownloadCancelInput = {
+  /** The running Job whose Download to cancel, as download_list gives it. */
+  job_id: JobId;
 };
 
 export type DownloadListInput = {

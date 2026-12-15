@@ -28,6 +28,9 @@ pub struct Refusal {
     pub reason: String,
     /// RFC 3339, UTC.
     pub refused_at: String,
+    /// Blocked: who canceled its Download. Best release skips it, and a pick may still take it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_by: Option<String>,
 }
 
 /// A Refusal `job::apply` writes, one row per Part.
@@ -38,6 +41,7 @@ pub(crate) struct NewRefusal {
     pub release_name: String,
     pub client_download_id: Option<ClientDownloadId>,
     pub reason: String,
+    pub blocked_by: Option<String>,
 }
 
 /// What Decide reads of one Refusal.
@@ -45,6 +49,8 @@ pub(crate) struct NewRefusal {
 pub(crate) struct Refused {
     pub release_name: String,
     pub reason: String,
+    /// A person canceled its Download: a pick may still take it.
+    pub blocked: bool,
 }
 
 impl Refused {
@@ -70,6 +76,7 @@ pub(crate) fn record(
                 client_download_id: refusal.client_download_id.clone(),
                 reason: refusal.reason.clone(),
                 refused_at: date::timestamp(date::now_seconds()),
+                blocked_by: refusal.blocked_by.clone(),
             },
         )?;
     }
@@ -100,6 +107,7 @@ pub(crate) fn refused(
         refused.entry(refusal.part_id).or_default().push(Refused {
             release_name: refusal.release_name,
             reason: refusal.reason,
+            blocked: refusal.blocked_by.is_some(),
         });
     }
     Ok(refused)
@@ -216,4 +224,21 @@ pub(crate) fn clear(
     };
     transaction.commit()?;
     Ok((cleared, part, logged))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Refusal stored before #1517 has no `blocked_by`: refused, not blocked.
+    #[test]
+    fn a_refusal_without_blocked_by_reads_as_not_blocked() {
+        let body = r#"{"id": "refusal_0VdmV2s9Qk3RtYbZa", "part_id": "part_0VdmV2s9Qk3RtYbZa",
+            "job_id": "job_0VdmV2s9Qk3RtYbZa", "release_id": "release_0VdmV2s9Qk3RtYbZa",
+            "release_name": "Dune.2021.1080p-GRP", "client_download_id": null,
+            "reason": "the download stalled", "refused_at": "2026-12-14T10:00:00Z"}"#;
+        let refusal: Refusal =
+            record::decode("refusal", "refusal_0VdmV2s9Qk3RtYbZa", body).expect("decodes");
+        assert_eq!(refusal.blocked_by, None);
+    }
 }

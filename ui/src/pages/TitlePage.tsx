@@ -19,6 +19,7 @@ import {
   useLoad,
   type Loaded,
 } from "../common";
+import { CancelDownload } from "../cancel-download";
 import { Confirm, useConfirm } from "../confirm";
 import { Dialog } from "../form";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
@@ -300,6 +301,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                     <li key={download.client_download_id}>
                       <b>{episodesLabel(partNumbers(download.part_ids.flatMap((id) => partById.get(id) ?? [])))}</b>
                       <DownloadBar download={download} />
+                      <Cancel titleId={title.id} jobs={jobs} download={download} />
                     </li>
                   ))}
                 </ul>
@@ -346,7 +348,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           </>
         )
       ) : (
-        <Film parts={parts} files={files} downloads={downloads} />
+        <Film titleId={title.id} parts={parts} files={files} downloads={downloads} jobs={jobs} />
       )}
 
       <Unchecked files={files} />
@@ -855,8 +857,15 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
   );
 }
 
+/** Cancel on a Download, for the running Job that holds it. */
+function Cancel({ titleId, jobs, download }: { titleId: string; jobs: Job[]; download: DownloadProgress }) {
+  const job = jobs.find((one) => one.client_download_id === download.client_download_id);
+  return job ? <CancelDownload jobId={job.id} titleId={titleId} download={liveDownload(download)} /> : null;
+}
+
 /** The film's file paths and its Download. */
-function Film({ parts, files, downloads }: { parts: Part[]; files: TitleFile[]; downloads: DownloadProgress[] }) {
+function Film(props: { titleId: string; parts: Part[]; files: TitleFile[]; downloads: DownloadProgress[]; jobs: Job[] }) {
+  const { titleId, parts, files, downloads, jobs } = props;
   const part = parts[0];
   const download = part && downloads.find((d) => d.part_ids.includes(part.id));
   if (!download && files.length === 0) return null;
@@ -864,6 +873,7 @@ function Film({ parts, files, downloads }: { parts: Part[]; files: TitleFile[]; 
     <section className="panel">
       <h2>{files.length === 0 ? "Download" : files.length > 1 ? "Files" : "File"}</h2>
       {download && <DownloadBar download={download} />}
+      {download && <Cancel titleId={titleId} jobs={jobs} download={download} />}
       {files.length > 0 && <Files files={files} />}
       {files.length > 0 && <ExtraVideos files={files} />}
     </section>

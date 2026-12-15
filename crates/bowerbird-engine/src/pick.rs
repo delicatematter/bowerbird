@@ -181,6 +181,7 @@ pub struct ListedRelease {
     /// The one Best release would take.
     pub best: bool,
     /// Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
+    /// `Blocked`: a person canceled its Download, and a pick may still take it.
     pub ruled_out: Option<String>,
     /// A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
     /// another film or show, other episodes, a Release refused before or a shared file.
@@ -296,7 +297,7 @@ fn not_pickable(judged: &Judged, subject: &Subject, parts: &[PartId]) -> Option<
     }
     match judged.ruled_out {
         Some(RuledOut::Parts) => return Some("Other episodes"),
-        Some(RuledOut::Refused) => return Some("Refused"),
+        Some(RuledOut::Refused) if !blocked(judged, subject) => return Some("Refused"),
         _ => {}
     }
     // Replacing a file that also holds an episode the pick leaves out would lose that one.
@@ -307,10 +308,21 @@ fn not_pickable(judged: &Judged, subject: &Subject, parts: &[PartId]) -> Option<
     shared.then_some("Shared file")
 }
 
+/// Refused only because a person canceled its Download, for every Part it holds.
+fn blocked(judged: &Judged, subject: &Subject) -> bool {
+    let mut refusals = (judged.held.iter())
+        .filter_map(|part| subject.inputs.refused.get(part))
+        .flatten()
+        .filter(|refused| refused.is(&judged.release.name))
+        .peekable();
+    refusals.peek().is_some() && refusals.all(|refused| refused.blocked)
+}
+
 /// Why the Profile or a Rule rules it out, in a word or two.
-fn ruled_out_words(judged: &Judged) -> Option<String> {
+fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
     let words = match judged.ruled_out? {
         RuledOut::Parts => "Other episodes",
+        RuledOut::Refused if blocked(judged, subject) => "Blocked",
         RuledOut::Refused => "Refused",
         RuledOut::NotUpgrade => "Not better",
         RuledOut::OneMissing => "Pack for one",
@@ -550,7 +562,7 @@ impl Engine {
                 size: one.release.bytes.map(Size::measured),
                 seeders: one.release.seeders,
                 best: best == Some(index),
-                ruled_out: ruled_out_words(one),
+                ruled_out: ruled_out_words(one, &subject),
                 pickable: pickable(one, &subject, &job_parts),
                 held: (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&one.release.name)),
             });
@@ -599,7 +611,7 @@ impl Engine {
         let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
         let (chosen, parts) = chosen(self, &subject, &profile, &asked, copies, &name)?;
         let mut steps = vec![judged_step(&chosen, &profile)];
-        let reason = match ruled_out_words(&chosen) {
+        let reason = match ruled_out_words(&chosen, &subject) {
             Some(words) => format!("picked, overruling: {words}"),
             None => "picked".to_owned(),
         };

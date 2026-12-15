@@ -1433,6 +1433,7 @@ mod tests {
             let refused = names.iter().map(|name| Refused {
                 release_name: name.to_ascii_lowercase(),
                 reason: "stalled: no data for 20 minutes".into(),
+                blocked: false,
             });
             HashMap::from([(part_id(1), refused.collect())])
         };

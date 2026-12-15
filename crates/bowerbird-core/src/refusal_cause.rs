@@ -35,5 +35,7 @@ text_enum! {
         /// A Job of another Title placed from its Download: one Download is placed as one
         /// Title (#1459).
         OtherTitle = "other_title",
+        /// A person canceled its Download. A pick may still take it.
+        Canceled = "canceled",
     }
 }

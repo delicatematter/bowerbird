@@ -132,7 +132,7 @@ This is as Radarr and Sonarr have it.
 | Settled | Why |
 |---|---|
 | A pick starts its Job at Fetch with the picked Release, as if Decide had chosen it | no second way to choose: Fetch, Verify and Place are the same code |
-| A pick overrules the Profile's levels and size ranges and the Rules `min_seeders`, `languages` and `reject_hardcoded_subs`. It never overrules `title_match`, other episodes, a Refusal, or a shared file | the person chose that file. Another Title's Release is never this one, and the last three would lose or misfile a Part |
+| A pick overrules the Profile's levels and size ranges and the Rules `min_seeders`, `languages` and `reject_hardcoded_subs`. It never overrules `title_match`, other episodes, a Refusal, or a shared file. A Blocked Release is the exception among Refusals | the person chose that file. Another Title's Release is never this one, and the last three would lose or misfile a Part. A Blocked Release has no fault; the person only stopped it once |
 | `release_list`'s answers are kept in the Engine's memory for 30 minutes, at most 32 lists; a pick in that time asks no Tracker | seeders move within the hour, and a person reads a list and picks in minutes. Not stored: a restart only costs one more search |
 | Stale or missing answers: the pick searches once more; a name no Tracker lists then is refused before anything is written | a pick never takes a Release no Tracker offers now |
 | `PartRecord::picked` holds the file: no Feed, comb or judge bettering it until Search now, another pick or a Profile change | the person overruled Bowerbird once; it must not overrule them back |
@@ -142,3 +142,15 @@ This is as Radarr and Sonarr have it.
 | The held mark comes from `MediaFile::release_name`, written when a Job places the file | stored with the file it names, it survives a restart; an adopted file or one placed before has none, so its row reads unknown |
 | With nothing to pick, Pick release is Best release: nothing asked for is out, or no Tracker lists a Release a pick may take ([#1532](https://github.com/delicatematter/bowerbird/issues/1532)) | the project: no Want waits on a person. Nothing was turned down, so Bowerbird choosing later overrules nobody |
 | `want_add` with a `release_name` no Tracker lists is refused while others a pick may take are listed; it falls back only when nothing is pickable | a wrong name is a mistake the caller can fix now. Falling back would take a Release the caller never named |
+
+## Cancel a download, settled in #1517
+
+
+| Settled | Why |
+|---|---|
+| The block is a Refusal with `blocked_by` set; its cause is `canceled` | Decide, the stuck-Download replacement, `refusal_list`, `refusal_clear` and Compare already skip or show Refusals. A second table would need each of them taught again |
+| `download_cancel` only stores the ask on the Job (`JobRecord::cancel`); the worker removes the Download at its next round | the worker owns a running Job. Canceling from the operation would race its round and the file work. Stored, the ask survives a restart |
+| The ask names its Download; the Job ignores it once it holds another | a refusal between the ask and the round moves the Job on. The ask must not cancel the next Download |
+| The Download is removed with its files at once, even complete, and not seeded out | the person asked for it gone. The confirm names the Tracker and what came down, so they see the cost first |
+| Picking a Blocked Release by hand leaves the block | the issue says the block for Bowerbird's own choice stays. `refusal_clear` lifts it |
+| A canceled pick is no longer picked: its Job and Parts drop `picked` | the person turned it down. Best release takes over, and its file must not read as their choice |

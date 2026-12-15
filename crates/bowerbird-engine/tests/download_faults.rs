@@ -1294,3 +1294,103 @@ async fn a_restart_tries_once_and_keeps_the_warning() {
         tokio::time::resume();
     }
 }
+
+impl Offered {
+    /// `download_cancel` on the Title's running Job.
+    async fn cancel_download(&self) -> Result<serde_json::Value, OperationError> {
+        let title_id = self.title_id.clone();
+        let job_id: String = self
+            .world
+            .store
+            .call(move |c| {
+                Ok(c.query_row(
+                    "SELECT id FROM job WHERE title_id = ?1
+                         AND json_extract(body, '$.state') = 'running'",
+                    [&title_id],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+            .unwrap();
+        let mut registry = Registry::default();
+        bowerbird_engine::register(&mut registry, &self.engine, &self.world.store).unwrap();
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        let input = serde_json::json!({ "job_id": job_id });
+        registry.call(context, "download_cancel", input).await
+    }
+}
+
+/// BEHAVIORS.md 5.15: a canceled Download is removed with its files, its Release is blocked,
+/// and the next best is taken at once. A later search never takes the blocked one.
+/// Mutation: `cancel_download` writes no Refusal: the search adds the first again.
+#[tokio::test]
+async fn a_canceled_download_is_removed_and_the_next_best_is_taken() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        let [first, second] = offered.names;
+        let early = offered.cancel_download().await.unwrap_err();
+        assert_eq!(
+            early.kind,
+            ErrorKind::Conflict,
+            "{of:?}: nothing to cancel yet"
+        );
+        offered.tick().await;
+        offered.cancel_download().await.unwrap();
+        assert_eq!(
+            offered.world.client.removed(),
+            [],
+            "{of:?}: the worker does it"
+        );
+
+        offered.tick().await;
+        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
+        assert_eq!(
+            offered.world.client.kept_files(),
+            [],
+            "{of:?}: with its files"
+        );
+        assert_eq!(
+            offered.refused(),
+            [(
+                first.to_owned(),
+                RefusalCause::Canceled,
+                "download canceled".to_owned()
+            )],
+            "{of:?}"
+        );
+        offered.tick().await;
+        assert_eq!(offered.added(), [first, second], "{of:?}: the next best");
+        assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
+
+        offered
+            .engine
+            .search_title(offered.title_id.clone())
+            .await
+            .unwrap();
+        offered.tick().await;
+        assert_eq!(offered.added(), [first, second], "{of:?}: never again");
+    }
+}
+
+/// A complete Download is removed at once too: the cancel does not wait out its Tracker's
+/// rule, as a refused one does.
+/// Mutation: `cancel_download` lets go of it as complete: it stays to seed.
+#[tokio::test]
+async fn a_canceled_complete_download_is_removed_at_once() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        offered.tick().await;
+        let file = DownloadFile {
+            path: PathBuf::from(format!("/downloads/{}.mkv", offered.names[0])),
+            bytes: 4 * GB,
+        };
+        offered.world.client.complete(&id(1), vec![file]);
+        offered.cancel_download().await.unwrap();
+        offered.tick().await;
+        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
+        let causes: Vec<_> = offered.refused().into_iter().map(|(_, c, _)| c).collect();
+        assert_eq!(causes, [RefusalCause::Canceled], "{of:?}");
+    }
+}

@@ -10,6 +10,16 @@
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {
+    "file": "src/cancel-download.tsx",
+    "text": "Cancel and delete it? Nothing came from x yet.",
+    "reason": "A destructive action's consequence, kept as a sentence: the Tracker counts what came down (#1517)."
+  },
+  {
+    "file": "src/cancel-download.tsx",
+    "text": "Cancel and delete it? x x came from x .",
+    "reason": "A destructive action's consequence, kept as a sentence: the Tracker counts what came down (#1517)."
+  },
+  {
     "file": "src/unmatched.tsx",
     "text": "Say what it is…",
     "reason": "A button: an action, not an explanation."

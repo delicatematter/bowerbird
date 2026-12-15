@@ -15,6 +15,7 @@ import type {
   TitleGetOutput,
   WantGetOutput,
 } from "../types";
+import { CancelDownload } from "../cancel-download";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
 import { Replaced } from "./TitleHistory";
@@ -471,9 +472,10 @@ function JobRow({ job }: { job: JobSummary }) {
           <Ago at={job.updated_at} />
         </span>
       </button>
-      {job.state === "running" && job.download && !queued && (
+      {job.state === "running" && download && !queued && (
         <div className="job-download">
-          <DownloadBar download={job.download} />
+          <DownloadBar download={download} />
+          <CancelDownload jobId={job.id} titleId={job.title.id} download={download} />
         </div>
       )}
       {!open && <Refusals job={job} />}

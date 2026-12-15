@@ -1,5 +1,6 @@
 // Settings > Downloads: whether the download client answers, and what Bowerbird holds in it.
 import { call } from "../api";
+import { CancelDownload } from "../cancel-download";
 import { Empty, ErrorBox, Loading, Pager, useLoad, usePage } from "../common";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { Link } from "../router";
@@ -83,6 +84,9 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
       <td data-label="State">
         <span className={pillClass(DOWNLOAD_TONE[word])}>{DOWNLOAD_WORDS[word]}</span>
         {download.message && <span className="cell-note">{download.message}</span>}
+        {title && download.job_id && !download.seeding_since && (
+          <CancelDownload jobId={download.job_id} titleId={title.id} download={download} />
+        )}
       </td>
       <td data-label="Progress" className="num">
         {percent(download.progress)}

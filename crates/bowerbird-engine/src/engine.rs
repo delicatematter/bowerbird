@@ -43,8 +43,8 @@ use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
 use crate::feed::{self, Worked};
 use crate::job::{
-    self, Alternatives, Job, JobRow, JobState, NewSeedingOut, NewStepResult, OtherTitleHolds,
-    Ranking, SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome, Transition,
+    self, Alternatives, DownloadCancel, Job, JobRow, JobState, NewSeedingOut, NewStepResult,
+    OtherTitleHolds, Ranking, SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome, Transition,
 };
 use crate::live_progress::Fetching;
 use crate::match_attempt;
@@ -287,6 +287,9 @@ struct Refusing {
     placed: Option<Transition>,
     /// The video too short or empty, by its name in the Download: a `file_incomplete`.
     incomplete: Option<(String, Incomplete)>,
+    /// Who canceled its Download: the Refusal blocks the Release, and an unreachable client
+    /// is retried rather than left holding it.
+    blocked_by: Option<String>,
 }
 
 /// [`Engine::let_go`]'s answer: the step to record, and the Download to seed out, if kept.
@@ -382,6 +385,14 @@ enum Choice {
         alternatives: Vec<Release>,
     },
     Missed(bowerbird_core::Missed),
+}
+
+/// Why a running Job stops what it is doing.
+enum Stopping<'a> {
+    /// It ends `canceled`.
+    Ended(&'static str),
+    /// A person canceled its Download: it goes on to the next best Release.
+    Download(&'a DownloadCancel, &'a Release),
 }
 
 /// How Place ended.
@@ -2229,13 +2240,22 @@ impl Engine {
             .collect();
         // Its Parts stay available during an upgrade, so `stop_reason` would never fire.
         let stop = if title.removed {
-            Some("its Title was removed from the Library")
+            Some(Stopping::Ended("its Title was removed from the Library"))
+        } else if let Some(reason) = stop_reason(&held) {
+            Some(Stopping::Ended(reason))
         } else {
-            stop_reason(&held)
+            match (&running.cancel, &running.release) {
+                (Some(cancel), Some(release))
+                    if job.client_download_id.as_ref() == Some(&cancel.client_download_id) =>
+                {
+                    Some(Stopping::Download(cancel, release))
+                }
+                _ => None,
+            }
         };
         let mut profile_judged = None;
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
-            (Some(reason), ..) => match self.file_work_for(&job.id, true).await {
+            (Some(stop), ..) => match self.file_work_for(&job.id, true).await {
                 // The Download's files are in use until the task stops.
                 FileWorkFor::Running if in_line => {
                     self.finish_file_work().await;
@@ -2250,10 +2270,16 @@ impl Engine {
                 {
                     *placed
                 }
-                FileWorkFor::Done(_) | FileWorkFor::Busy | FileWorkFor::Free => {
-                    self.cancel(job, running.release.as_ref(), polled, reason)
-                        .await
-                }
+                FileWorkFor::Done(_) | FileWorkFor::Busy | FileWorkFor::Free => match stop {
+                    Stopping::Ended(reason) => {
+                        self.cancel(job, running.release.as_ref(), polled, reason)
+                            .await
+                    }
+                    Stopping::Download(cancel, release) => {
+                        self.cancel_download(job, &title, &held, release, cancel)
+                            .await
+                    }
+                },
             },
             (_, Stage::Search | Stage::Decide, _, _) => {
                 let choose_at = running.job.choose_at.as_deref().and_then(date::seconds);
@@ -3714,6 +3740,7 @@ impl Engine {
                 (inputs.refused.entry(part_id.clone()).or_default()).push(Refused {
                     release_name: stuck.name.clone(),
                     reason: "stuck".into(),
+                    blocked: false,
                 });
             }
         }
@@ -3770,7 +3797,8 @@ impl Engine {
         if let Some(id) = &job.client_download_id {
             self.inner.stuck.lock().await.remove(id);
         }
-        let removed = self.let_go_refused(job, release, cause, Stage::Fetch).await;
+        let removed = (self.let_go_refused(job, release, cause, Stage::Fetch).await)
+            .unwrap_or_else(|error| left_in_client(Stage::Fetch, &error));
         let mut steps: Vec<NewStepResult> = removed.step.into_iter().collect();
         let mut refuse = NewStepResult::new(
             Stage::Fetch,
@@ -3824,6 +3852,7 @@ impl Engine {
                 release_name: release.name.clone(),
                 client_download_id: job.client_download_id.clone(),
                 reason,
+                blocked_by: None,
             }),
             alternatives: Alternatives::Set(alternatives(&accepted, Some(&best.release))),
             starts,
@@ -3851,22 +3880,9 @@ impl Engine {
         held: &[Part],
         release: &Release,
         stage: Stage,
-        (cause, reason): (RefusalCause, String),
+        refused: (RefusalCause, String),
     ) -> Option<Transition> {
-        let parts = held
-            .iter()
-            .filter(|part| part.state != PartState::Skipped)
-            .map(|part| part.id.clone())
-            .collect();
-        let refusing = Refusing {
-            stage,
-            parts,
-            reason,
-            cause,
-            steps: Vec::new(),
-            placed: None,
-            incomplete: None,
-        };
+        let refusing = refusing(stage, held, refused, Vec::new());
         self.refuse(job, title, held, release, refusing).await
     }
 
@@ -3890,6 +3906,7 @@ impl Engine {
             mut steps,
             placed,
             incomplete,
+            blocked_by,
         } = refusing;
         let warning = incomplete.map(|(file, why)| {
             let found = why.words();
@@ -3911,7 +3928,15 @@ impl Engine {
         });
         let mut seed_out = None;
         if placed.is_none() {
-            let let_go = self.let_go_refused(job, release, cause, stage).await;
+            let let_go = match self.let_go_refused(job, release, cause, stage).await {
+                Ok(let_go) => let_go,
+                // The person asked for it gone: never leave it in the client.
+                Err(error) if blocked_by.is_some() => {
+                    tracing::warn!(%error, "download client unavailable; retrying");
+                    return None;
+                }
+                Err(error) => left_in_client(stage, &error),
+            };
             steps.extend(let_go.step);
             seed_out = let_go.seed_out;
         }
@@ -3939,6 +3964,7 @@ impl Engine {
             release_name: release.name.clone(),
             client_download_id: job.client_download_id.clone(),
             reason,
+            blocked_by,
         });
         if let Some(mut placed) = placed {
             placed.steps.extend(steps);
@@ -3980,37 +4006,25 @@ impl Engine {
         })
     }
 
-    /// Lets go of the Job's refused Download, nothing placed from it (`let_go`).
+    /// Lets go of the Job's refused Download, nothing placed from it (`let_go`). `Err` while
+    /// the client is unreachable.
     async fn let_go_refused(
         &self,
         job: &Job,
         release: &Release,
         cause: RefusalCause,
         stage: Stage,
-    ) -> LetGo {
+    ) -> Result<LetGo, OperationError> {
         self.inner.watches.lock().await.remove(&job.id);
         let Some(id) = &job.client_download_id else {
-            return LetGo {
+            return Ok(LetGo {
                 step: None,
                 seed_out: None,
-            };
+            });
         };
         let complete = seeding::complete_when_refused(cause);
-        match self
-            .let_go(&job.id, id, Some(release), complete, stage)
+        self.let_go(&job.id, id, Some(release), complete, stage)
             .await
-        {
-            Ok(let_go) => let_go,
-            Err(error) => LetGo {
-                step: Some(NewStepResult::new(
-                    stage,
-                    "download client",
-                    StepOutcome::Failed,
-                    format!("left in the client: {}", error.message),
-                )),
-                seed_out: None,
-            },
-        }
     }
 
     /// Ends the Job `canceled` and lets go of its Download (`let_go`). Safe: placing ends a
@@ -4103,6 +4117,31 @@ impl Engine {
             (RefusalCause::OtherTitle, reason),
         )
         .await
+    }
+
+    /// Removes the Download a person canceled, with its files, and blocks its Release for the
+    /// Job's Parts. The Job then searches, as after a Refusal: Best release skips a blocked
+    /// Release, and a pick may still take it. `None` while the client is unreachable.
+    async fn cancel_download(
+        &self,
+        job: &Job,
+        title: &Title,
+        held: &[Part],
+        release: &Release,
+        cancel: &DownloadCancel,
+    ) -> Option<Transition> {
+        self.inner
+            .stuck
+            .lock()
+            .await
+            .remove(&cancel.client_download_id);
+        // `complete_when_refused(Canceled)` is false: removed at once, even complete.
+        let refused = (RefusalCause::Canceled, "download canceled".to_owned());
+        let refusing = Refusing {
+            blocked_by: Some(cancel.by.clone()),
+            ..refusing(job.stage, held, refused, Vec::new())
+        };
+        self.refuse(job, title, held, release, refusing).await
     }
 
     /// Removes the Download unless a Job other than `except` holds it, its files with it
@@ -5235,6 +5274,7 @@ impl Engine {
                         steps,
                         placed: None,
                         incomplete: None,
+                        blocked_by: None,
                     })
                 } else {
                     Placing::NeedsHelp(steps)
@@ -5262,6 +5302,7 @@ impl Engine {
                 steps: Vec::new(),
                 placed: Some(placed),
                 incomplete: None,
+                blocked_by: None,
             });
         }
         Placing::Done(Transition {
@@ -6689,7 +6730,30 @@ fn refused(
     (cause, reason): (RefusalCause, String),
     steps: Vec<NewStepResult>,
 ) -> Placing {
-    Placing::Refuse(Refusing {
+    Placing::Refuse(refusing(stage, held, (cause, reason), steps))
+}
+
+/// A refused Download the client could not be reached to let go of.
+fn left_in_client(stage: Stage, error: &OperationError) -> LetGo {
+    LetGo {
+        step: Some(NewStepResult::new(
+            stage,
+            "download client",
+            StepOutcome::Failed,
+            format!("left in the client: {}", error.message),
+        )),
+        seed_out: None,
+    }
+}
+
+/// The Release refused for every Part still wanted.
+fn refusing(
+    stage: Stage,
+    held: &[Part],
+    (cause, reason): (RefusalCause, String),
+    steps: Vec<NewStepResult>,
+) -> Refusing {
+    Refusing {
         stage,
         cause,
         parts: held
@@ -6701,7 +6765,8 @@ fn refused(
         steps,
         placed: None,
         incomplete: None,
-    })
+        blocked_by: None,
+    }
 }
 
 /// `release` recorded as `release_shadowed` after `steps`; the Job stays at Fetch, waiting.
