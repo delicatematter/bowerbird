@@ -33,6 +33,7 @@ import type {
   DownloadProgress,
   LibraryUnmatchedOutput,
   MatchAttemptListOutput,
+  NotSearched,
   Part,
   PartState,
   PlacementExplainOutput,
@@ -782,8 +783,18 @@ function TitlePick(props: { title: Title; at: PickAt; onClose: () => void }) {
   useEffect(() => {
     panel.current?.scrollIntoView({ block: "nearest" });
   }, []);
-  const take = () =>
-    run(() => call<WantSearchOutput>("want_search", { title_id: title.id, release_name: picked }), onClose);
+  const [refused, setRefused] = useState<NotSearched>();
+  const pick = (name: string) => {
+    setPicked(name);
+    setRefused(undefined);
+  };
+  const take = () => {
+    setRefused(undefined);
+    run(
+      () => call<WantSearchOutput>("want_search", { title_id: title.id, release_name: picked }),
+      ({ not_searched }) => (not_searched ? setRefused(not_searched) : onClose()),
+    );
+  };
   const which = at.season == null ? "" : at.episode == null ? ` · ${seasonLabel(at.season)}` : ` · ${episodeCode(at.season, at.episode)}`;
   return (
     <section className="panel" ref={panel}>
@@ -793,10 +804,11 @@ function TitlePick(props: { title: Title; at: PickAt; onClose: () => void }) {
       </h2>
       {list.loaded.status === "loading" && <Loading />}
       {list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
-      {list.loaded.status === "ready" && list.loaded.value && <ReleasePicker list={list.loaded.value} picked={picked} onPick={setPicked} />}
+      {list.loaded.status === "ready" && list.loaded.value && <ReleasePicker list={list.loaded.value} picked={picked} onPick={pick} />}
       {nothing && <p className="muted">{nothing}</p>}
       {error && <ErrorBox error={error} />}
       <div className="actions">
+        {refused && <StatePill state={refused} label={WANT_STATE_LABEL[refused]} />}
         {list.listed === "some" && (
           <button type="button" className="primary" disabled={busy || !picked} onClick={take}>
             Take

@@ -90,7 +90,7 @@
 **Revisit if:** a write's outcome grows past what its Event says.
 
 ### A search that would search nothing says why
-**Chose:** `want_search` on a Title it could not search (no Tracker, a read-only Media path), plan or not, starts nothing and answers `not_searched`, the reason word `title_set` already answers. Each Want as served (`want_add`, `want_list`, `want_get`) carries the same word from the same rule (`NotSearched::of`), and the pages read it.
+**Chose:** `want_search` on a Title it could not search (no Tracker, a read-only Media path, no Media path), plan or not, starts nothing and answers `not_searched`, the reason word `title_set` already answers. Each Want as served (`want_add`, `want_list`, `want_get`) carries the same word from the same rule (`NotSearched::of`), and the pages read it.
 **Over:** a 409, a Job started only to fail Search, or a page that reads `tracker_list` or the Media path's state itself (#766, #861).
 **Because:** an agent asking why nothing downloads had to piece it together from four other operations, while the Wants page worked it out on its own; a search that cannot run is a state it can name, not a failure.
 **Revisit if:** an answer needs to say which Parts it would search once the reason clears.

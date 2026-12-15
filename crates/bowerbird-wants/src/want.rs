@@ -105,6 +105,14 @@ impl Unplaceable {
         }
     }
 
+    /// The NotSearched word, as the Want state it shows as.
+    pub const fn not_searched(&self) -> NotSearched {
+        match self {
+            Self::ReadOnly(_) => NotSearched::ReadOnly,
+            Self::NoMediaPath(_) => NotSearched::NoPlace,
+        }
+    }
+
     pub fn read_only(&self) -> Option<&ReadOnlyMediaPath> {
         match self {
             Self::ReadOnly(media_path) => Some(media_path),
@@ -1158,7 +1166,10 @@ pub fn with_state(
         detail.read_only_media_path = read_only
             .filter(|_| want.state == WantState::ReadOnly)
             .map(|media_path| media_path.media_path_id.clone());
-        detail.not_searched = NotSearched::of(has_indexer, unplaceable.is_some());
+        detail.not_searched = NotSearched::of(
+            has_indexer,
+            unplaceable.as_ref().map(Unplaceable::not_searched),
+        );
     }
     Ok(())
 }

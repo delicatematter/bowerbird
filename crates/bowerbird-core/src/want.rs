@@ -80,28 +80,31 @@ impl From<Want> for WantDetail {
 }
 
 text_enum! {
-    /// Why no Job searches for a Title.
+    /// Why no Job searches for a Title, named as the [`WantState`] it shows as.
     pub enum NotSearched ("not searched") {
         NoTracker = "no_tracker",
-        /// The Title's Media path is read-only, or no Media path takes it.
-        NotPlaceable = "not_placeable",
+        /// The Title's Media path is read-only.
+        ReadOnly = "read_only",
+        /// No Media path takes the Title.
+        NoPlace = "no_place",
     }
 }
 
 impl NotSearched {
-    /// No Tracker first, then an unplaceable Title.
-    pub fn of(has_tracker: bool, unplaceable: bool) -> Option<Self> {
+    /// No Tracker first, then why the Title is unplaceable.
+    pub const fn of(has_tracker: bool, unplaceable: Option<Self>) -> Option<Self> {
         if !has_tracker {
             return Some(Self::NoTracker);
         }
-        unplaceable.then_some(Self::NotPlaceable)
+        unplaceable
     }
 
     /// As an Event's `change` says it.
     pub const fn words(self) -> &'static str {
         match self {
             Self::NoTracker => "no Tracker",
-            Self::NotPlaceable => "not placeable",
+            Self::ReadOnly => "read-only",
+            Self::NoPlace => "no place",
         }
     }
 }

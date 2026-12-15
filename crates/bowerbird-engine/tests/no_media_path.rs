@@ -159,6 +159,33 @@ async fn a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_
     assert!(feed.searches() > 0, "searched once a rule takes it");
 }
 
+/// #1653: a page shows `not_searched` as the Want state, so it names no place, never read-only.
+#[tokio::test(start_paused = true)]
+async fn a_search_for_a_film_no_rule_takes_answers_no_place() {
+    let (world, config) = world_taking(&[Kind::Film]);
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed);
+    let registry = world.registry_with(&hd(), &engine);
+    let (want, _) = world
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    config.send_replace(taking(&world, &[Kind::Show]));
+    let call = |name: &'static str, input: serde_json::Value| {
+        let context = CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let registry = &registry;
+        async move { registry.call(context, name, input).await.unwrap() }
+    };
+
+    let searched = call("want_search", json!({"title_id": want.title.id})).await;
+    assert_eq!(searched["not_searched"], "no_place", "{searched}");
+    let got = call("want_get", json!({"want_id": want.id})).await;
+    assert_eq!(got["want"]["not_searched"], "no_place", "{got}");
+    assert_eq!(got["want"]["state"], "no_place", "{got}");
+    assert_eq!(jobs(&world).await, 0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_film_with_files_in_a_media_path_raises_no_warning_whatever_the_rules_say() {
     let (world, config) = world_taking(&[Kind::Film]);

@@ -583,7 +583,7 @@ impl Operation for WantSet {
         and missing Parts are searched. A running download keeps going. For a Want already \
         fulfilled, its Title takes the Profile. Answers the Want with what it did as \
         want_changed says it (`change`, null when the Profile was already that), the Jobs it \
-        judged again or started, and `not_searched` (`no_tracker`, `not_placeable`) when it \
+        judged again or started, and `not_searched` (`no_tracker`, `read_only`, `no_place`) when it \
         searched nothing.";
     type Input = WantSetInput;
     type Output = WantSetOutput;
@@ -648,8 +648,8 @@ impl Operation for WantSearch {
         read needs_help until you search again. It asks the Title's Want for the Parts it \
         takes, reopening it, or makes one; the Title's Profile, or its never_upgrade, stays. \
         A held file goes only once the new one passes Verify. Follow it with job_get. A plan \
-        starts nothing and lists the Parts it would search. With no Tracker, or the Title's Media path read-only, it starts nothing, plan or \
-        not, and answers `not_searched` (`no_tracker`, `not_placeable`), as want_get does.";
+        starts nothing and lists the Parts it would search. With no Tracker, the Title's Media path read-only, or no Media path that takes it, it starts nothing, plan or \
+        not, and answers `not_searched` (`no_tracker`, `read_only`, `no_place`), as want_get does.";
     type Input = WantSearchInput;
     type Output = WantSearchOutput;
 
@@ -759,7 +759,7 @@ impl Operation for WarningAnswerOp {
         and is refused (a conflict, as want_add's) while that Media path is read-only. Answers \
         the Warning as it was, the `want_id` its Parts are now under, `title_removed` for a \
         `remove` that took the Title out of the Library, and for `want` on a `file_gone` the \
-        Jobs started, or `not_searched` (`no_tracker`, `not_placeable`) when none was.";
+        Jobs started, or `not_searched` (`no_tracker`, `read_only`, `no_place`) when none was.";
     type Input = WarningAnswerInput;
     type Output = WarningAnswerOutput;
 
@@ -842,7 +842,7 @@ impl Operation for TitleSet {
         better than are searched for now. Leave out what stays. Answers the Title with what it \
         did as want_changed (with a Want) or title_changed says it (`change`, null when \
         nothing changed), the Jobs it judged again or started, and `not_searched` (`no_tracker`, \
-        `not_placeable`) when a new Profile searched nothing.";
+        `read_only`, `no_place`) when a new Profile searched nothing.";
     type Input = TitleSetInput;
     type Output = TitleSetOutput;
 

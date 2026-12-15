@@ -2029,7 +2029,9 @@ impl Engine {
         let unplaceable = self.unplaceable(BTreeSet::from([title_id.clone()])).await?;
         Ok(NotSearched::of(
             untracked.is_empty(),
-            !unplaceable.is_empty(),
+            unplaceable
+                .get(title_id)
+                .map(want::Unplaceable::not_searched),
         ))
     }
 

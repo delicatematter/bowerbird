@@ -1581,8 +1581,8 @@ export type Namesakes = {
   place: number;
 };
 
-/** Why no Job searches for a Title. */
-export type NotSearched = "no_tracker" | "not_placeable";
+/** Why no Job searches for a Title, named as the [`WantState`] it shows as. */
+export type NotSearched = "no_tracker" | "read_only" | "no_place";
 
 /** The one error every surface renders. `hint` is the suggested fix, for agents. */
 export type OperationError = {
