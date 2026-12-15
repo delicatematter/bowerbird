@@ -321,6 +321,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `an_import_while_a_media_path_is_not_mounted_wants_nothing_held_there`; `once_the_media_path_is_back_the_usual_rules_apply`; `a_mounted_media_path_missing_one_file_is_not_unmounted`
   - Code: `MediaPaths::absent`, `Located::left_out` (`bowerbird-import`)
   - Mutated: `find_files` not setting aside a file under an unmounted Media path (the show wants every season, and no warning is raised)
+- **8.17** A show can be held twice: once from a folder on disk, once from a request. When a lookup shows they are the same, they become one. The files join the request where they lie. They stay two when joining could lose something. That is when both hold a file for the same episode, or one is downloading an episode the other holds a file for. It is also when the one from disk has a request, a download (a finished one counts until it is cleared), a warning or a choice you made.
+  - Tests: `a_refresh_merges_the_title_that_holds_the_id`; `a_refresh_leaves_the_id_off_when_both_hold_the_same_episode`; `an_episode_only_the_merged_title_has_moves_with_its_part` (`crates/bowerbird-engine/tests/held_ids.rs`)
+  - Code: `want::merge_holders`
+  - Mutated: the id kept on the refreshed Title when the other cannot be merged (both Titles hold it)
 
 ## 9. Safety and access
 

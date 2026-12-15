@@ -714,7 +714,9 @@ pub fn match_title(
     // A match replaces the aliases, so a wrong pick's do not linger; a refresh adds to them.
     title.aliases.clone_from(&metadata.aliases);
     title.namesakes = namesakes;
+    let before = title.ids.clone();
     fill_in(&mut title, metadata);
+    let merged_titles = merge_holders(&transaction, &mut title, &before)?;
     write_title(&transaction, &title)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
     // Parts, skipped under its Scope rather than this one's.
@@ -738,13 +740,14 @@ pub fn match_title(
     record.matched_at = Some(date::timestamp(date::now_seconds()));
     write_want(&transaction, &record)?;
     let matched = get(&transaction, id)?;
-    let mut logged = vec![event_log::append(
+    let mut logged = merged_titles;
+    logged.push(event_log::append(
         &transaction,
         &Event::WantMatched {
             by: by.map(str::to_owned),
             want: matched,
         },
-    )?];
+    )?);
     logged.extend(unlisted);
     logged.extend(fulfill(&transaction, &want.title.id)?);
     let want = snapshot(&transaction, id, &logged)?;
@@ -1205,14 +1208,15 @@ fn refresh_in(
     let earlier: Vec<String> = std::iter::once(record.name.clone())
         .chain(record.aliases.iter().cloned())
         .collect();
+    let before = record.ids.clone();
     fill_in(&mut record, metadata);
     record.name.clone_from(&metadata.name);
     record.aliases = bowerbird_core::title::aliases(
         &record.name,
         metadata.aliases.iter().cloned().chain(earlier),
     );
+    let mut logged = merge_holders(transaction, &mut record, &before)?;
     write_title(transaction, &record)?;
-    let mut logged = Vec::new();
     if let Some(old) = renamed_from {
         logged.push(event_log::append(
             transaction,
@@ -1265,6 +1269,7 @@ pub fn match_adopted(
         )));
     }
     let mut record = read_title(&transaction, title_id)?;
+    // #1539: join the named Title under `merge_holders`' rule instead of refusing.
     refuse_match(&transaction, &record, metadata, SameBy::placed(namesakes))?;
     record.year = metadata.year.or(record.year);
     let (_, mut logged) = take_match(&transaction, record, metadata, namesakes, today)?;
@@ -3872,6 +3877,195 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
         title,
         classify(metadata.kind, metadata.year, &metadata.facts),
     );
+}
+
+/// One Title per external id (#1429): each other Title holding one of `record`'s ids is merged
+/// into it when [`can_merge`] says so. Otherwise `record` goes back to `before` for each id
+/// they share, so the other keeps it alone. Call after [`fill_in`] and before writing
+/// `record`; logs one `title_changed` per Title merged, to publish after commit.
+fn merge_holders(
+    transaction: &Connection,
+    record: &mut TitleRecord,
+    before: &ExternalIds,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut logged = Vec::new();
+    for other in id_holders(transaction, record)? {
+        if !can_merge(transaction, record, &other)? {
+            let ids = &mut record.ids;
+            if ids.tmdb_id.is_some() && ids.tmdb_id == other.ids.tmdb_id {
+                ids.tmdb_id = before.tmdb_id;
+            }
+            if ids.imdb_id.is_some() && ids.imdb_id == other.ids.imdb_id {
+                ids.imdb_id.clone_from(&before.imdb_id);
+            }
+            if ids.tvdb_id.is_some() && ids.tvdb_id == other.ids.tvdb_id {
+                ids.tvdb_id = before.tvdb_id;
+            }
+            continue;
+        }
+        merge(transaction, record, &other)?;
+        logged.push(event_log::append(
+            transaction,
+            &Event::TitleChanged {
+                by: None,
+                title: record.title(),
+                change: format!("merged {}", name_and_year(&other.name, other.year)),
+            },
+        )?);
+    }
+    Ok(logged)
+}
+
+/// The other Titles of `record`'s film or show side holding one of its ids.
+fn id_holders(
+    connection: &Connection,
+    record: &TitleRecord,
+) -> Result<Vec<TitleRecord>, StoreError> {
+    let ids = &record.ids;
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut statement = connection.prepare(
+        "SELECT id, body FROM title WHERE id != ?1
+             AND (json_extract(body, '$.kind') != 'film') = ?2
+             AND (json_extract(body, '$.ids.tmdb_id') = ?3
+                 OR json_extract(body, '$.ids.imdb_id') = ?4
+                 OR json_extract(body, '$.ids.tvdb_id') = ?5)
+         ORDER BY id",
+    )?;
+    let rows = statement.query_map(
+        params![
+            record.id.as_str(),
+            record.kind.is_show(),
+            sql_id(ids.tmdb_id)?,
+            ids.imdb_id,
+            sql_id(ids.tvdb_id)?,
+        ],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    let mut holders = Vec::new();
+    for row in rows {
+        let (id, body) = row?;
+        holders.push(record::decode("title", &id, &body)?);
+    }
+    Ok(holders)
+}
+
+/// Whether `other` can join `record` losing nothing: the same entry by id, in the Library,
+/// with nothing a person chose and nothing under way (no Want, Job or Warning), and no Part
+/// whose file would meet a file, or a download, of `record`'s same Part.
+fn can_merge(
+    connection: &Connection,
+    record: &TitleRecord,
+    other: &TitleRecord,
+) -> Result<bool, StoreError> {
+    let named = Named {
+        kind: record.kind,
+        name: &record.name,
+        year: record.year,
+        ids: &record.ids,
+    };
+    let chosen = other.profile_id.is_some()
+        || other.never_upgrade
+        || other.picked_media_path_id.is_some()
+        || other.removed_at.is_some();
+    if same_by_id(other, &named) != Some(true) || chosen {
+        return Ok(false);
+    }
+    let busy: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM want WHERE title_id = ?1)
+             OR EXISTS (SELECT 1 FROM job WHERE title_id = ?1)
+             OR EXISTS (SELECT 1 FROM warning WHERE title_id = ?1)",
+        [&other.id],
+        |row| row.get(0),
+    )?;
+    if busy {
+        return Ok(false);
+    }
+    let fetching = [
+        PartState::Searching,
+        PartState::Downloading,
+        PartState::Processing,
+    ];
+    let own = parts(connection, &record.id)?;
+    for part in parts(connection, &other.id)? {
+        let Some(same) = same_part(record.kind, &own, &part) else {
+            continue;
+        };
+        let meets = fetching.contains(&same.state) || has_rows(connection, &same.id)?;
+        if meets && has_rows(connection, &part.id)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// `record`'s Part that `part` of another Title is: the same season and number, or a film's
+/// one Part.
+fn same_part<'a>(kind: Kind, own: &'a [Part], part: &Part) -> Option<&'a Part> {
+    let numbered = part.season.is_some() && part.number.is_some();
+    if !numbered && kind.is_show() {
+        return None;
+    }
+    own.iter()
+        .find(|same| (same.season, same.number) == (part.season, part.number))
+}
+
+/// Any media file row, live, gone or replaced: a moved row must not meet one of its path.
+fn has_rows(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM media_file WHERE part_id = ?1)",
+        [id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Moves `other`'s Parts onto `record`, and drops `other`'s row. A Part `record` has too
+/// gives it its files, and goes; any other moves as it is. A person's Tags, and ids `record`
+/// lacks, come along.
+fn merge(
+    transaction: &Connection,
+    record: &mut TitleRecord,
+    other: &TitleRecord,
+) -> Result<(), StoreError> {
+    let own = parts(transaction, &record.id)?;
+    for part in parts(transaction, &other.id)? {
+        let Some(same) = same_part(record.kind, &own, &part) else {
+            let mut moved = read_part(transaction, &part.id)?;
+            moved.part.title_id = record.id.clone();
+            write_part(transaction, &moved)?;
+            continue;
+        };
+        // Writes the library area's `media_file` table: bowerbird-library depends on this
+        // crate, so its write functions are out of reach.
+        transaction.execute(
+            "UPDATE media_file SET part_id = ?2, body = json_set(body, '$.part_id', ?2)
+             WHERE part_id = ?1",
+            (&part.id, &same.id),
+        )?;
+        if has_file(transaction, &same.id)? {
+            set_part_state(transaction, &same.id, PartState::Available)?;
+        }
+        transaction.execute("DELETE FROM part WHERE id = ?1", [&part.id])?;
+    }
+    for (tag, origin) in &other.tags {
+        if *origin != TagOrigin::Classifier
+            && record
+                .tags
+                .get(tag)
+                .is_none_or(|o| *o == TagOrigin::Classifier)
+        {
+            record.tags.insert(tag.clone(), *origin);
+        }
+    }
+    let ids = &mut record.ids;
+    ids.tmdb_id = ids.tmdb_id.or(other.ids.tmdb_id);
+    ids.tvdb_id = ids.tvdb_id.or(other.ids.tvdb_id);
+    if ids.imdb_id.is_none() {
+        ids.imdb_id.clone_from(&other.ids.imdb_id);
+    }
+    transaction.execute("DELETE FROM title WHERE id = ?1", [&other.id])?;
+    Ok(())
 }
 
 /// A film's one Part, with no season or number; created `missing` if the Title has none.

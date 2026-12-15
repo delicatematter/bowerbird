@@ -50,7 +50,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 ### A Title a scan adopted is matched like a Want, by the worker
 **Chose:** the worker matches each adopted Title with no Want and no metadata through `find_for_adopted` (its ids, else `pick`, with its episodes and files' name on disk), oldest first, with the match backoff Wants have. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` takes the same step, unless given an id to pick. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.
 **Over:** a Want per adopted Title before its match (the scan gives one only once it is matched, [library.md](library.md)); a second needs-pick flag and attempt table for adopted Titles; looking up during the scan.
-**Because:** a person's films should get Tags, ids and posters without asking (BEHAVIORS.md 8.6), but hundreds at once must not hammer the source (BEHAVIORS.md 7.4). Keeping the queue in the store resumes it after a restart. A match that names a Title already held under another row is left with that reason: merging two rows that may both hold files is a person's call.
+**Because:** a person's films should get Tags, ids and posters without asking (BEHAVIORS.md 8.6), but hundreds at once must not hammer the source (BEHAVIORS.md 7.4). Keeping the queue in the store resumes it after a restart. A match that names a Title already held under another row is left with that reason; a refresh of that other row merges it in when that loses nothing (below).
 **Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
 
 ### A folder name that finds nothing or only a Near match tries the files' name
@@ -202,6 +202,12 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Over:** a second Title per source; deleting Parts the new source lacks; matching episodes by name.
 **Because:** Wants, Jobs and files hang off Title and Part ids. Episode names differ in punctuation between sources ("2000" and "2,000" in Attack on Titan), so numbers are the only stable key.
 **Revisit if:** a source renumbers a show whole (e.g. absolute-only anime), where numbers stop being comparable.
+
+### A match or refresh that learns a held id merges the other Title in, or leaves the id off
+**Chose:** when a match or refresh gives a Title an id another Title of its side holds, it merges that Title in (`want::merge_holders`, #1429): Parts, files, a person's Tags and ids it lacks. When that could lose something, the id is left off and the next refresh tries again. That is when both Parts of an episode have file rows, one is fetching while the other holds a file for it, the other has a Want, Job or Warning, or a person chose for it (Profile, never upgrade, picked Media path, removed).
+**Over:** writing the id anyway, which leaves two Titles with one id and refuses the other's match for good; a UNIQUE index on ids (`find_title` decides sameness, #570); leaving every merge to a person, with no operation to do it.
+**Because:** a scan's folder-id Title and a Want's TMDB Title are the same show whenever the source learns its TVDB id after the first match. Its files should feed the Want, not wait under a Title that can never match. Two files on one Part, or two Wants, have no safe rule: which one an upgrade replaces is a person's call.
+**Revisit if:** Titles kept apart this way turn up often; then a person needs a way to join them.
 
 ### A save of `metadata` or `tmdb` applies at the next call
 **Chose:** all three sources are built at start, and `Sources` picks one by `metadata` at each call; a call in flight finishes on its source. `Tmdb` reads `tmdb.api_key` at each call. A watcher in `Tmdb` gives a changed `tmdb.rate_limit` to `HttpClient::set_rate_limit`, which changes the limit in place: calls already made, today's quota included, still count, a call already waiting keeps its turn, and the next is spaced by the new limit. The adopted budget's cap follows at its next round and keeps what it holds.
