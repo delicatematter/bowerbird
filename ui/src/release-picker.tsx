@@ -2,12 +2,12 @@
 import { call } from "./api";
 import { ErrorBox, Loading, useLoad } from "./common";
 import type { ExternalIds, Kind, ListedRelease, ReleaseListOutput, Tag } from "./types";
-import { qualityLead } from "./words";
+import { PART_STATE_LABEL, qualityLead } from "./words";
 import type { PickAt } from "./release-pick";
 
-/** A Want's Title, or one not added yet as the add dialog has it. */
+/** A Title in the Library, or one not added yet as the add dialog has it. */
 export type ListFor =
-  | { want_id: string }
+  | { title_id: string }
   | { kind: Kind; ids: ExternalIds; profile_id: string; tags?: Tag[] };
 
 export function ReleasePicker(props: {
@@ -68,6 +68,7 @@ function Row({ release, on, onPick }: { release: ListedRelease; on: boolean; onP
       <td className="release-name" data-label="Release">
         <code className="release">{release.name}</code>
         {release.best && <span className="pill best">Best</span>}
+        {release.held && <span className="pill">{PART_STATE_LABEL.available}</span>}
         {release.ruled_out && <span className={release.pickable ? "pill" : "pill pill-trouble"}>{release.ruled_out}</span>}
       </td>
       <td data-label="Tracker">{release.indexer_id}</td>

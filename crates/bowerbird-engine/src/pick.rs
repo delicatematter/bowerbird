@@ -9,8 +9,8 @@ use std::time::Duration;
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::PartMetadata;
 use bowerbird_core::{
-    ErrorKind, ExternalIds, Kind, OperationError, Part, PartState, Quality, Release, Size, Tag,
-    Title, date,
+    Caller, ErrorKind, ExternalIds, Kind, OperationError, Part, PartState, Quality, Release, Size,
+    Tag, Title, date,
 };
 use bowerbird_library::media_file;
 use bowerbird_rules::{CompiledProfile, Unmet};
@@ -133,9 +133,10 @@ fn same_title(a: &ExternalIds, b: &ExternalIds) -> bool {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseListInput {
-    /// The Want whose Title is listed for. Give this, or `kind` and `ids` for one not added.
+    /// A Title in the Library, with or without a Want. Give this, or `kind` and `ids` for
+    /// one not added.
     #[serde(default)]
-    pub want_id: Option<WantId>,
+    pub title_id: Option<TitleId>,
     /// A film or show not added yet, as want_add takes it.
     #[serde(default)]
     pub kind: Option<Kind>,
@@ -181,6 +182,9 @@ pub struct ListedRelease {
     /// A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
     /// another film or show, other episodes, a Release refused before or a shared file.
     pub pickable: bool,
+    /// A held file of a Part asked for came from it. False when unknown, as for an adopted
+    /// file.
+    pub held: bool,
 }
 
 /// What a list or a pick judges against.
@@ -209,6 +213,15 @@ impl Subject {
             .filter(|part| part.state != PartState::Skipped && !self.elsewhere.contains(&part.id))
             .map(|part| part.id.clone())
             .collect()
+    }
+
+    /// Parts asked for that the Want leaves out read missing: a pick asks for them.
+    fn unskip_asked(&mut self, asked: &[PartId]) {
+        for part in &mut self.parts {
+            if part.state == PartState::Skipped && asked.contains(&part.id) {
+                part.state = PartState::Missing;
+            }
+        }
     }
 
     fn of(&self, ids: &[PartId]) -> Vec<Part> {
@@ -247,10 +260,10 @@ fn asked(
 }
 
 /// The Parts a Release's name gives: its seasons and episodes, or every Part of a film.
+/// Skipped Parts count: a pick asks for them (`want::ask_pick`).
 fn named(title: &Title, parts: &[Part], name: &str) -> Vec<PartId> {
     let parsed = bowerbird_parser::for_kind(title.kind).parse(name);
     (parts.iter())
-        .filter(|part| part.state != PartState::Skipped)
         .filter(|part| {
             parsed.seasons.is_empty() || part.season.is_some_and(|s| parsed.seasons.contains(&s))
         })
@@ -420,16 +433,16 @@ impl Engine {
     /// [`ReleaseListInput`]: searches every Tracker once and keeps the answers for a pick.
     pub(crate) async fn release_list(
         &self,
+        caller: &Caller,
         input: ReleaseListInput,
     ) -> Result<ReleaseListOutput, OperationError> {
-        let (subject, asked, profile_id) = match (&input.want_id, input.kind) {
-            (Some(want_id), None) => {
-                let title_id = self.matched_title(want_id.clone()).await?;
-                let subject = self.stored(title_id).await?;
+        let stored = input.title_id.is_some();
+        let (subject, asked, profile_id) = match (input.title_id, input.kind) {
+            (Some(title_id), None) => {
+                let mut subject = self.stored(title_id).await?;
                 let asked = asked(&subject.title, &subject.parts, input.season, input.episode)?;
-                let profile_id = subject.title.profile_id.clone().ok_or_else(|| {
-                    OperationError::new(ErrorKind::Conflict, "the Title has no Profile")
-                })?;
+                subject.unskip_asked(&asked);
+                let profile_id = self.profile_of(&subject.title, caller).await?;
                 (subject, asked, profile_id)
             }
             (None, Some(kind)) => {
@@ -449,7 +462,7 @@ impl Engine {
             _ => {
                 return Err(OperationError::new(
                     ErrorKind::InvalidInput,
-                    "give want_id, or kind and ids",
+                    "give title_id, or kind and ids",
                 ));
             }
         };
@@ -469,11 +482,10 @@ impl Engine {
             Some(answers) => answers,
             None => {
                 let (releases, unsearched) = self.ask_trackers(&subject, &job_parts).await?;
-                let stored = input.want_id.is_some();
                 self.inner.pick_lists.lock().await.keep(Kept {
                     at: Instant::now(),
                     of,
-                    asked: if stored { asked } else { Vec::new() },
+                    asked: if stored { asked.clone() } else { Vec::new() },
                     at_part: Some(at_part),
                     releases: releases.clone(),
                     unsearched: unsearched.clone(),
@@ -481,6 +493,7 @@ impl Engine {
                 (releases, unsearched)
             }
         };
+        let held_from = self.held_from(&subject, &asked).await?;
         let (judged, best) = judge(&subject, &profile, self, &job_parts, releases);
         let mut rows: Vec<ListedRelease> = Vec::new();
         for (index, one) in judged.iter().enumerate() {
@@ -500,6 +513,7 @@ impl Engine {
                 best: best == Some(index),
                 ruled_out: ruled_out_words(one),
                 pickable: not_pickable(one, &subject, &parts).is_none() && !parts.is_empty(),
+                held: (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&one.release.name)),
             });
         }
         Ok(ReleaseListOutput {
@@ -508,28 +522,40 @@ impl Engine {
         })
     }
 
-    /// Takes the Release named for the Want's Title, from the newest list still good, else
-    /// from one more search: its Job starts at Fetch, and its Parts are marked picked.
+    /// Takes the Release named for the Title, from the newest list still good, else from
+    /// one more search: the Title's Want is asked for its Parts (`want::ask_pick`), its Job
+    /// starts at Fetch, and its Parts are marked picked. `caller` judges a Title with no
+    /// Profile under their New Want Profile.
     pub(crate) async fn pick(
         &self,
-        want_id: WantId,
+        title_id: TitleId,
         name: String,
+        caller: &Caller,
     ) -> Result<Vec<Job>, OperationError> {
-        let title_id = self.matched_title(want_id).await?;
         self.check_placeable(&title_id).await?;
-        let subject = self.stored(title_id.clone()).await?;
+        let mut subject = self.stored(title_id.clone()).await?;
+        if subject.title.removed {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                format!("{} is removed from the Library", subject.title.name),
+            ));
+        }
         let of = ListOf::of(&subject);
         let kept = self.inner.pick_lists.lock().await.copies(&of, &name);
         let (copies, asked) = match kept {
-            Some(kept) => kept,
+            Some((copies, asked)) => {
+                subject.unskip_asked(&asked);
+                (copies, asked)
+            }
             None => {
                 let asked = named(&subject.title, &subject.parts, &name);
+                // Before the search: `job_parts` leaves Skipped Parts out.
+                subject.unskip_asked(&asked);
                 let copies = self.search_copies(&subject, &asked, &name).await?;
                 (copies, asked)
             }
         };
-        let profile_id = (subject.title.profile_id.clone())
-            .ok_or_else(|| OperationError::new(ErrorKind::Conflict, "the Title has no Profile"))?;
+        let profile_id = self.profile_of(&subject.title, caller).await?;
         let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
         let (chosen, parts) = chosen(self, &subject, &profile, &asked, copies, &name)?;
         let mut steps = vec![judged_step(&chosen, &profile)];
@@ -541,17 +567,24 @@ impl Engine {
         step.release_name = Some(chosen.release.name.clone());
         steps.push(step);
         let release = chosen.release;
+        let picked = subject.of(&parts);
+        let by = caller.to_string();
         let (job, logged) = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let started = job::start_picked(&transaction, &title_id, &parts, &release, &steps)?;
+                let (_, mut logged) = want::ask_pick(&transaction, &title_id, &picked, &by)?;
+                let (job, started) =
+                    job::start_picked(&transaction, &title_id, &parts, &release, &steps)?;
                 transaction.commit()?;
-                Ok(started)
+                logged.push(started);
+                Ok((job, logged))
             })
             .await?;
-        self.inner.bus.publish(logged);
+        for event in logged {
+            self.inner.bus.publish(event);
+        }
         self.started([&job.id]);
         Ok(vec![job])
     }
@@ -565,11 +598,12 @@ impl Engine {
                 let engine = listing.clone();
                 Box::pin(async move { engine.listed(check).await })
             }),
-            take: Arc::new(move |want_id, name| {
+            take: Arc::new(move |want_id, name, caller| {
                 let engine = taking.clone();
                 Box::pin(async move {
                     engine.match_now(&want_id).await?;
-                    engine.pick(want_id, name).await.map(|_| ())
+                    let title_id = engine.matched_title(want_id).await?;
+                    engine.pick(title_id, name, &caller).await.map(|_| ())
                 })
             }),
         }
@@ -689,6 +723,50 @@ impl Engine {
             }
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// The Releases the held files of the Parts asked for came from, where known.
+    async fn held_from(
+        &self,
+        subject: &Subject,
+        asked: &[PartId],
+    ) -> Result<Vec<String>, OperationError> {
+        if !subject.saved {
+            return Ok(Vec::new());
+        }
+        let asked = asked.to_vec();
+        Ok(self
+            .inner
+            .store
+            .call(move |c| {
+                let mut names = Vec::new();
+                for part_id in &asked {
+                    for file in media_file::live(c, part_id)? {
+                        names.extend(file.release_name);
+                    }
+                }
+                Ok(names)
+            })
+            .await?)
+    }
+
+    /// The Profile a list or pick judges by: the Title's, else for a Title with none, such as
+    /// one set never to upgrade, the caller's New Want Profile. The Title keeps none.
+    async fn profile_of(
+        &self,
+        title: &Title,
+        caller: &Caller,
+    ) -> Result<ProfileId, OperationError> {
+        if let Some(profile_id) = &title.profile_id {
+            return Ok(profile_id.clone());
+        }
+        let caller = caller.clone();
+        let profiles = self.inner.plugins.profiles.clone();
+        Ok(self
+            .inner
+            .store
+            .call(move |c| want::new_want_profile(c, &profiles, &caller))
+            .await?)
     }
 
     /// A stored Title, its Parts and what Decide reads of them.

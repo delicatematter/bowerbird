@@ -1732,6 +1732,17 @@ main {
   align-items: center;
 }
 
+.season-pick,
+.episodes .act button + button {
+  margin-left: 8px;
+}
+
+.season-pick {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
 .film-state button {
   margin-left: 12px;
 }

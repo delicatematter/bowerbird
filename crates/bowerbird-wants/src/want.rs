@@ -604,7 +604,7 @@ pub struct PickOf {
     pub listed: Arc<dyn Fn(PickCheck) -> Picking + Send + Sync>,
     /// After: matches the Want if it is not yet, then takes the Release by its name, as
     /// `want_search`'s `release_name` does.
-    pub take: Arc<dyn Fn(WantId, String) -> Picking + Send + Sync>,
+    pub take: Arc<dyn Fn(WantId, String, Caller) -> Picking + Send + Sync>,
 }
 
 /// The Title a `release_name` is checked for, as want_add would write it.
@@ -2017,6 +2017,40 @@ pub fn widen_in(
     let widened = |before: &Scope| before.widened(asked);
     let (_, logged) = change_scope_in(transaction, id, widened, today, Moves::Unskip, by)?;
     Ok(logged)
+}
+
+/// A pick is an ask: the Title's one Want widened to the Parts picked for, which reopens a
+/// done or canceled one, else a new matched Want of just those Parts (#1057). The Title's
+/// Profile, or its never-upgrade, stays. A new Want of held Parts is done at once, without
+/// `want_fulfilled`: nothing is fetched yet, as in [`give_adopted_profile`]. Answers the
+/// Want and the Events to publish after commit.
+pub fn ask_pick(
+    transaction: &Connection,
+    title_id: &TitleId,
+    picked: &[Part],
+    by: &str,
+) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
+    let scope = held_scope(title(transaction, title_id)?.kind, picked, false);
+    let today = date::today();
+    if let Some(id) = held_by(transaction, title_id, None)? {
+        let logged = widen_in(transaction, &id, &scope, &today, Some(by))?;
+        return Ok((id, logged));
+    }
+    let now = date::timestamp(date::now_seconds());
+    let mut record = WantRecord::new(title_id.clone(), &scope, Some(now.clone()));
+    write_want(transaction, &record)?;
+    set_scope(transaction, &record.id, &scope, &today, Moves::Unskip)?;
+    let mut want = get(transaction, &record.id)?;
+    if reads_done(transaction, &want)? {
+        record.done_at = Some(now);
+        write_want(transaction, &record)?;
+        want = get(transaction, &record.id)?;
+    }
+    let event = Event::WantAdded {
+        by: Some(by.to_owned()),
+        want,
+    };
+    Ok((record.id, vec![event_log::append(transaction, &event)?]))
 }
 
 fn change_scope_in(

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
 import {
   DownloadBar,
@@ -89,7 +89,10 @@ import {
   notFoundLabel,
   nameAndYear,
   withoutYear,
+  RELEASE_CHOICE_LABEL,
 } from "../words";
+import type { PickAt } from "../release-pick";
+import { ReleasePicker } from "../release-picker";
 import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
 import { AttemptPick, TitleSearch, picksChanged } from "../unmatched";
@@ -130,6 +133,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   }, [titleId, tab, onTab]);
   const [asking, setAsking] = useState<{ scope?: Scope }>();
   const [rematching, setRematching] = useState(false);
+  const [picking, setPicking] = useState<PickAt>();
   const adding = useAction();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
@@ -150,6 +154,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const wantable = isWantable(title);
   const wantedSeason = (group: TitleSeason) => !!want && group.season != null && seasonInScope(want.scope, group.season);
   const askable = wantable && asks(want);
+  const onPick = wantable ? setPicking : undefined;
   const cancels = (group: TitleSeason) =>
     !asks(want) && group.season != null && showClick(want.scope, seasons, { season: group.season }).operation === "want_cancel";
   // Asking opens the dialog for a Profile; an open Want's own stands.
@@ -230,6 +235,13 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           </p>
           {!want && <Unmatched title={title} />}
           <SearchBetter title={title} parts={parts} />
+          {!show && onPick && parts[0]?.out && (
+            <div className="actions">
+              <button type="button" onClick={() => onPick({})}>
+                {RELEASE_CHOICE_LABEL.pick}
+              </button>
+            </div>
+          )}
           {offersRematch(title, want) && !rematching && (
             <ChangeMatch title={title} onOpen={() => setRematching(true)} />
           )}
@@ -250,6 +262,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
 
       {!want && <Identify title={title} />}
       {rematching && <Rematch title={title} onDone={() => setRematching(false)} />}
+      {picking && <TitlePick key={JSON.stringify(picking)} title={title} at={picking} onClose={() => setPicking(undefined)} />}
 
       {asking && (
         <AddDialog
@@ -307,6 +320,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                   wanted={wantedSeason(group)}
                   cancels={cancels(group)}
                   onWant={onWant}
+                  onPick={onPick}
                 />
               ))}
             {folded.length > 0 && (
@@ -324,6 +338,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                     wanted={wantedSeason(group)}
                     cancels={cancels(group)}
                     onWant={onWant}
+                    onPick={onPick}
                   />
                 ))}
               </Folded>
@@ -744,6 +759,38 @@ function SearchBetter({ title, parts }: { title: Title; parts: Part[] }) {
   );
 }
 
+/** Pick release on a Title: a film, a season or an episode, held or not. Taking a Release replaces what is held. */
+function TitlePick(props: { title: Title; at: PickAt; onClose: () => void }) {
+  const { title, at, onClose } = props;
+  const [picked, setPicked] = useState<string>();
+  const { pending: busy, error, run } = useAction();
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    panel.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  const take = () =>
+    run(() => call<WantSearchOutput>("want_search", { title_id: title.id, release_name: picked }), onClose);
+  const which = at.season == null ? "" : at.episode == null ? ` · ${seasonLabel(at.season)}` : ` · ${episodeCode(at.season, at.episode)}`;
+  return (
+    <section className="panel" ref={panel}>
+      <h2>
+        {RELEASE_CHOICE_LABEL.pick}
+        {which}
+      </h2>
+      <ReleasePicker of={{ title_id: title.id }} at={at} picked={picked} onPick={setPicked} />
+      {error && <ErrorBox error={error} />}
+      <div className="actions">
+        <button type="button" className="primary" disabled={busy || !picked} onClick={take}>
+          Take
+        </button>
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /** Says what removing does to the files and its Want, from `title_remove`'s plan, before it happens. */
 function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
   const confirm = useConfirm<TitleRemoveOutput>();
@@ -919,6 +966,7 @@ type EpisodeProps = {
   downloadByPart: Map<string, DownloadProgress>;
   gone: Map<string, string>;
   upgrades: Map<string, Job>;
+  onPick?: (at: PickAt) => void;
 };
 
 function Season(
@@ -944,6 +992,19 @@ function Season(
         <h2>{seasonLabel(season)}</h2>
         {want && (
           <SeasonSwitch label={`Want ${seasonLabel(season)}`} on={wanted} cancels={cancels} onClick={() => want()} />
+        )}
+        {season != null && episodes.onPick && group.parts_out_all > 0 && (
+          // Inside <summary>, a click would also fold the season.
+          <button
+            type="button"
+            className="season-pick"
+            onClick={(event) => {
+              event.preventDefault();
+              episodes.onPick?.({ season });
+            }}
+          >
+            {RELEASE_CHOICE_LABEL.pick}
+          </button>
         )}
         <span className="count">
           {seasonWords(group)}
@@ -1043,7 +1104,7 @@ function byPart(files: TitleFile[]): Map<string, TitleFile[]> {
 }
 
 function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart }) {
-  const { parts, filesByPart, downloadByPart, gone, upgrades, want } = props;
+  const { parts, filesByPart, downloadByPart, gone, upgrades, want, onPick } = props;
   const action = useAction();
   const ask = (number: number) => {
     const asking = want?.(number);
@@ -1090,6 +1151,11 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
                   {want && part.state === "skipped" && part.number != null && (
                     <button type="button" disabled={action.pending} onClick={() => part.number != null && ask(part.number)}>
                       Want
+                    </button>
+                  )}
+                  {onPick && part.out && part.season != null && part.number != null && (
+                    <button type="button" onClick={() => onPick({ season: part.season ?? undefined, episode: part.number ?? undefined })}>
+                      {RELEASE_CHOICE_LABEL.pick}
                     </button>
                   )}
                 </td>

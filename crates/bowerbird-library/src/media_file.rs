@@ -547,6 +547,7 @@ pub fn replace_in_place(
             not_found: false,
             // Another file: a person's word was about the one before.
             by_hand: false,
+            release_name: None,
             ..old.clone()
         };
         connection.execute(
@@ -1256,6 +1257,10 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(skip)]
     pub by_hand: bool,
+    /// The Release a Job placed it from; none for an adopted file or one placed before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub release_name: Option<String>,
 }
 
 /// An adopted file is never verified; this records only whether its container is one
@@ -1268,7 +1273,16 @@ pub(crate) fn unchecked_on_disk(path: &LibraryPath) -> Option<Unchecked> {
 /// replaced row there gives way to a new id instead. A multi-episode file is recorded once
 /// for each Part it holds.
 pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileId, StoreError> {
-    record_with(connection, file, false)
+    record_with(connection, file, false, None)
+}
+
+/// [`record`] for a file a Job placed from the Release named.
+pub fn record_placed(
+    connection: &Connection,
+    file: &NewMediaFile,
+    release_name: &str,
+) -> Result<MediaFileId, StoreError> {
+    record_with(connection, file, false, Some(release_name))
 }
 
 /// [`record`] for a file a person said the film or episode of.
@@ -1276,13 +1290,14 @@ pub fn record_by_hand(
     connection: &Connection,
     file: &NewMediaFile,
 ) -> Result<MediaFileId, StoreError> {
-    record_with(connection, file, true)
+    record_with(connection, file, true, None)
 }
 
 fn record_with(
     connection: &Connection,
     file: &NewMediaFile,
     by_hand: bool,
+    release_name: Option<&str>,
 ) -> Result<MediaFileId, StoreError> {
     make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
     let taken_over: Option<MediaFileId> = connection
@@ -1314,6 +1329,7 @@ fn record_with(
         declared_bytes: None,
         not_found: false,
         by_hand,
+        release_name: release_name.map(str::to_owned),
     };
     write(connection, &recorded)?;
     Ok(recorded.id)
@@ -1715,6 +1731,10 @@ mod tests {
         assert!(
             !file.by_hand,
             "a row stored before by_hand reads as a scan's or a Job's"
+        );
+        assert_eq!(
+            file.release_name, None,
+            "a row stored before reads as unknown"
         );
     }
 

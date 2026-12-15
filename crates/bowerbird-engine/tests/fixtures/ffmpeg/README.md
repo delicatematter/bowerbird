@@ -3,6 +3,7 @@ Synthetic input through a real muxer: no real AVI film at 1080p was at hand, so 
 | File | What it is |
 |---|---|
 | `film-1h52m-1920x800.avi` | `hdrl` (MPEG-4 Part 2 1920x800, 112 frames of 60 s each, `odml`), `JUNK` |
+| `film-1h52m-1280x720.avi` | The same at 1280x720: a 720p film |
 
 Written with ffmpeg 9.1:
 
@@ -10,3 +11,5 @@ Written with ffmpeg 9.1:
 ffmpeg -f lavfi -i color=c=black:size=1920x800:rate=1/60:duration=6720 \
   -c:v mpeg4 -fflags +bitexact -flags +bitexact film.avi
 ```
+
+The 720p file: the same command with `size=1280x720`.

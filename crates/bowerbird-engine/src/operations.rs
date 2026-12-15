@@ -547,8 +547,8 @@ pub struct WantSearchInput {
     pub title_id: Option<TitleId>,
     /// Pick release: take this Release by its name, as release_list or a Job's steps list
     /// it, from release_list's answers while they are good, else from one more search. Its
-    /// Job starts at once, even when the Profile rules it out, and its file is kept as your
-    /// choice. Only with `want_id`.
+    /// Job starts at once, even when the Profile rules it out, and its file replaces the
+    /// held one and is kept as your choice.
     #[serde(default)]
     pub release_name: Option<String>,
     /// Say which Parts it would search, start nothing. Not with `release_name`.
@@ -579,26 +579,26 @@ impl Operation for WantSearch {
         picked files may be bettered again. With release_name (Pick release), take that one \
         Release by hand, even one the Profile rules out, e.g. a full season Bowerbird will \
         not take for one missing episode: nothing replaces it, and if it fails its Parts \
-        read needs_help until you search again. Follow it with job_get. A plan starts \
-        nothing and lists the Parts it would search. \
-        With no Tracker, or the Title's Media path read-only, it starts nothing, plan or \
+        read needs_help until you search again. It asks the Title's Want for the Parts it \
+        takes, reopening it, or makes one; the Title's Profile, or its never_upgrade, stays. \
+        A held file goes only once the new one passes Verify. Follow it with job_get. A plan \
+        starts nothing and lists the Parts it would search. With no Tracker, or the Title's Media path read-only, it starts nothing, plan or \
         not, and answers `not_searched` (`no_tracker`, `not_placeable`), as want_get does.";
     type Input = WantSearchInput;
     type Output = WantSearchOutput;
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: WantSearchInput,
     ) -> Result<WantSearchOutput, OperationError> {
         let invalid = |message| Err(OperationError::new(ErrorKind::InvalidInput, message));
         if input.plan && input.release_name.is_some() {
             return invalid("plan searches nothing to take release_name with");
         }
-        let title_id = match (&input.want_id, input.title_id, &input.release_name) {
-            (Some(want_id), None, _) => self.engine.matched_title(want_id.clone()).await?,
-            (None, Some(title_id), None) => title_id,
-            (None, Some(_), Some(_)) => return invalid("release_name needs want_id"),
+        let title_id = match (&input.want_id, input.title_id) {
+            (Some(want_id), None) => self.engine.matched_title(want_id.clone()).await?,
+            (None, Some(title_id)) => title_id,
             _ => return invalid("give want_id or title_id"),
         };
         if input.plan {
@@ -617,9 +617,9 @@ impl Operation for WantSearch {
                 not_searched: Some(why),
             });
         }
-        let jobs = match (input.want_id, input.release_name) {
-            (Some(want_id), Some(name)) => self.engine.pick(want_id, name).await?,
-            _ => self.engine.search_title(title_id).await?,
+        let jobs = match input.release_name {
+            Some(name) => (self.engine).pick(title_id, name, &context.caller).await?,
+            None => self.engine.search_title(title_id).await?,
         };
         let part_ids = jobs.iter().flat_map(|job| job.part_ids.clone()).collect();
         Ok(WantSearchOutput {
@@ -641,19 +641,20 @@ impl Operation for ReleaseList {
         Best release would take marked `best`. A row the Profile or a Rule rules out says \
         why in a word or two and can still be picked; `pickable` is false only for another \
         film or show, other episodes, a Release refused before, or a shared file. Give \
-        want_id, or for one not added yet kind, ids and profile_id. Starts nothing. The \
-        answers are kept for half an hour: want_add or want_search with release_name \
-        takes them with no second search.";
+        title_id, or for one not added yet kind, ids and profile_id. `held` marks the Release \
+        a held file came from, when known. A Title with no Profile is judged under your New \
+        Want Profile. Starts nothing. The answers are kept for half an hour: want_add or \
+        want_search with release_name takes them with no second search.";
     const READ_ONLY: bool = true;
     type Input = crate::pick::ReleaseListInput;
     type Output = crate::pick::ReleaseListOutput;
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: crate::pick::ReleaseListInput,
     ) -> Result<crate::pick::ReleaseListOutput, OperationError> {
-        self.engine.release_list(input).await
+        self.engine.release_list(&context.caller, input).await
     }
 }
 

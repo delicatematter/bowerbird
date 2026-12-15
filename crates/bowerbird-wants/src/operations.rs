@@ -260,7 +260,8 @@ impl Operation for WantAdd {
             }
         }
         if let Some(name) = pick
-            && let Err(error) = (self.pick_of.take)(output.want.id.clone(), name).await
+            && let Err(error) =
+                (self.pick_of.take)(output.want.id.clone(), name, context.caller.clone()).await
         {
             // Checked above, so rare. A Want left open would get Best release, which the
             // person did not ask for; a Title keeps its one Want, so cancel rather than delete.

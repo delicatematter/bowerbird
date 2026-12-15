@@ -4426,12 +4426,13 @@ impl Engine {
             );
             return Some(self.seed_out_ended(job, release, needs_help));
         }
-        // The old file goes only because Decide judged this one an upgrade over it.
+        // The old file goes only because Decide judged this one an upgrade over it, or a
+        // person picked it to replace the old one.
         let profile = title
             .profile_id
             .as_ref()
             .and_then(|id| self.inner.plugins.profiles.compiled(id).ok());
-        let retire = profile.is_some();
+        let retire = profile.is_some() || job.picked;
         // Before retiring the old file or joining its folder: one a tidy script moved is
         // replaced where it is now, and its old folder is not made again.
         if let Err(error) = self.find_moved(&title.id, true).await {

@@ -879,6 +879,11 @@ export type ListedRelease = {
   /** The one Best release would take. */
   best: boolean;
   /**
+   * A held file of a Part asked for came from it. False when unknown, as for an adopted
+   * file.
+   */
+  held: boolean;
+  /**
    * The Tracker of the copy a pick fetches; another Tracker's copy of the same name is
    * the same Release.
    */
@@ -4674,8 +4679,11 @@ export type ReleaseListInput = {
   season?: number | null;
   /** For one not added: Tags it would be added with. `daily` searches by air date. */
   tags?: Tag[];
-  /** The Want whose Title is listed for. Give this, or `kind` and `ids` for one not added. */
-  want_id?: WantId | null;
+  /**
+   * A Title in the Library, with or without a Want. Give this, or `kind` and `ids` for
+   * one not added.
+   */
+  title_id?: TitleId | null;
 };
 
 export type ReleaseParseInput = {
@@ -5026,8 +5034,8 @@ export type WantSearchInput = {
   /**
    * Pick release: take this Release by its name, as release_list or a Job's steps list
    * it, from release_list's answers while they are good, else from one more search. Its
-   * Job starts at once, even when the Profile rules it out, and its file is kept as your
-   * choice. Only with `want_id`.
+   * Job starts at once, even when the Profile rules it out, and its file replaces the
+   * held one and is kept as your choice.
    */
   release_name?: string | null;
   /**

@@ -514,7 +514,7 @@ function PickPanel(props: { want: Want; parts: Part[]; onDone: (notice?: string)
           </select>
         </div>
       )}
-      {(!show || season !== undefined) && <ReleasePicker of={{ want_id: want.id }} at={at} picked={picked} onPick={setPicked} />}
+      {(!show || season !== undefined) && <ReleasePicker of={{ title_id: want.title.id }} at={at} picked={picked} onPick={setPicked} />}
       {error && <ErrorBox error={error} />}
       <div className="actions">
         <button type="button" className="primary" disabled={busy || !picked} onClick={take}>

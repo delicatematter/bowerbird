@@ -52,7 +52,7 @@ pub fn no_picks() -> crate::want::PickOf {
     }
     crate::want::PickOf {
         listed: Arc::new(|_| refused()),
-        take: Arc::new(|_, _| refused()),
+        take: Arc::new(|_, _, _| refused()),
     }
 }
 

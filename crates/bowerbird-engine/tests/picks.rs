@@ -305,11 +305,11 @@ async fn a_pick_wins_over_the_search_its_add_started() {
     let (engine, take) = (h.engine.clone(), real.take.clone());
     let pick_of = want::PickOf {
         listed: real.listed.clone(),
-        take: Arc::new(move |want_id, name| {
+        take: Arc::new(move |want_id, name, caller| {
             let (engine, take) = (engine.clone(), take.clone());
             Box::pin(async move {
                 engine.pace_at(now()).await;
-                take(want_id, name).await
+                take(want_id, name, caller).await
             })
         }),
     };
