@@ -1,6 +1,7 @@
 // Shadow's Compare: Bowerbird's choices beside Sonarr's and Radarr's records, a row per film or episode.
 import { useState, type CSSProperties } from "react";
 import { call } from "../api";
+import { useNow } from "../live";
 import { Empty, ErrorBox, Loading, Pager, useLoad, usePage } from "../common";
 import {
   COMPARE_PATH,
@@ -12,6 +13,7 @@ import {
   namedWords,
   openedJob,
   pairLines,
+  readLines,
   rowKey,
   sinceDay,
   sinceInput,
@@ -87,7 +89,7 @@ function Listed(props: {
 }) {
   const { list, filter, page, onFilter } = props;
   const { counts } = list;
-  const now = Date.now();
+  const now = useNow();
   const theirs = theirHead(list.connected);
   const all = counts.same + counts.different + counts.missed + counts.ours;
   const filters = [
@@ -96,6 +98,14 @@ function Listed(props: {
   ];
   return (
     <>
+      <div className="compare-read">
+        {readLines(list.reads, now).map(({ source, words, late }) => (
+          <span key={source}>
+            {source}{" "}
+            {late ? <span className={pillClass("trouble")}>{words}</span> : <span className="muted">{words}</span>}
+          </span>
+        ))}
+      </div>
       <div className="compare-counts">
         <div className="segmented" role="group" aria-label="Word">
           {filters.map(({ outcome, label, count }) => {

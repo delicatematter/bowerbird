@@ -9,13 +9,15 @@ use std::sync::{Arc, Mutex};
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use bowerbird_compare::{CompareRecord, CompareSettings, Connection, Poller};
-use bowerbird_core::{EventBus, date};
+use bowerbird_core::id::UserId;
+use bowerbird_core::{CallContext, Caller, EventBus, Registry, date};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
 use bowerbird_import::ImportSource;
 use bowerbird_secrets::{SecretName, Secrets};
 use bowerbird_settings::SavedSettings;
 use bowerbird_store::Store;
+use serde_json::Value;
 
 pub const KEY: &str = "hand-written-key";
 
@@ -112,17 +114,7 @@ impl World {
         sonarr: Option<String>,
         radarr: Option<String>,
     ) -> (tempfile::TempDir, SavedSettings, Poller) {
-        let connection = |url: Option<String>, source: &str| Connection {
-            api_key: url
-                .as_ref()
-                .map(|_| SecretName::try_new(format!("compare.{source}.api_key")).unwrap()),
-            url,
-        };
-        let settings = CompareSettings {
-            sonarr: connection(sonarr, "sonarr"),
-            radarr: connection(radarr, "radarr"),
-        };
-        let (dir, saved, live) = bowerbird_settings::testing::started(&settings);
+        let (dir, saved, live) = bowerbird_settings::testing::started(&settings(sonarr, radarr));
         let poller = Poller::new(
             live,
             &self.http,
@@ -132,6 +124,31 @@ impl World {
             self.importer.clone(),
         );
         (dir, saved, poller)
+    }
+
+    /// `compare_list`'s answer over this store, with `sonarr` and `radarr` stored as for
+    /// [`Self::poller`].
+    pub async fn compare_list(&self, sonarr: Option<String>, radarr: Option<String>) -> Value {
+        let (_dir, _saved, live) = bowerbird_settings::testing::started(&settings(sonarr, radarr));
+        let mut registry = Registry::default();
+        let languages = Arc::new(|| vec![bowerbird_core::Language::Original]);
+        bowerbird_compare::register(
+            &mut registry,
+            live,
+            &self.http,
+            &self.secrets,
+            &self.store,
+            &bowerbird_rules::Profiles::builtin(),
+            languages,
+        )
+        .unwrap();
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry
+            .call(context, "compare_list", serde_json::json!({}))
+            .await
+            .unwrap()
     }
 
     pub async fn kept(&self, source: ImportSource) -> Vec<(i64, CompareRecord)> {
@@ -148,6 +165,13 @@ impl World {
             .collect()
     }
 
+    /// Runs `update` with `?1` two polls and a minute ago.
+    pub async fn back_date(&self, update: &'static str) {
+        let back = date::timestamp(date::now_seconds() - 31 * 60);
+        let call = move |c: &mut rusqlite::Connection| Ok(c.execute(update, [back]).map(drop)?);
+        self.store.call(call).await.unwrap();
+    }
+
     pub async fn read_to(&self, source: ImportSource) -> i64 {
         let store = self.store.clone();
         let read_to: String = store
@@ -161,6 +185,19 @@ impl World {
             .await
             .unwrap();
         date::seconds(&read_to).unwrap()
+    }
+}
+
+fn settings(sonarr: Option<String>, radarr: Option<String>) -> CompareSettings {
+    let connection = |url: Option<String>, source: &str| Connection {
+        api_key: url
+            .as_ref()
+            .map(|_| SecretName::try_new(format!("compare.{source}.api_key")).unwrap()),
+        url,
+    };
+    CompareSettings {
+        sonarr: connection(sonarr, "sonarr"),
+        radarr: connection(radarr, "radarr"),
     }
 }
 

@@ -5,11 +5,13 @@ import { test } from "node:test";
 import {
   GO_ACTIVE,
   NOT_CONNECTED,
+  LATE,
   addressOf,
   filterOf,
   namedWords,
   openedJob,
   pairLines,
+  readLines,
   theirHead,
   theirSides,
 } from "../src/compare.ts";
@@ -131,6 +133,23 @@ test("a line whose name gives another episode says which; an agreeing name says 
   assert.equal(namedWords({ ...line, named: "S03E01", named_differs: true }), "named S03E01");
   assert.equal(namedWords({ ...line, named: "S02E13" }), undefined);
   assert.equal(namedWords(line), undefined);
+});
+
+test("a source not stored has no read line; one never answered reads Not read", () => {
+  const never = { read_at: null, read_to: null, late: false };
+  assert.deepEqual(readLines({ sonarr: never, radarr: null }, Date.now()), [
+    { source: "Sonarr", words: "Not read", late: false },
+  ]);
+  const late = { ...never, read_to: "2026-12-10T08:00:00Z", late: true };
+  assert.equal(readLines({ sonarr: null, radarr: late }, Date.now())[0].words, LATE);
+});
+
+test("a read the server served on time turns Late on the page's clock after two polls", () => {
+  const now = Date.parse("2026-12-15T08:00:00Z");
+  const read = { read_at: "2026-12-15T07:29:00Z", read_to: "2026-12-15T07:00:00Z", late: false };
+  assert.deepEqual(readLines({ sonarr: read, radarr: null }, now), [{ source: "Sonarr", words: LATE, late: true }]);
+  const fresh = { ...read, read_at: "2026-12-15T07:31:00Z" };
+  assert.equal(readLines({ sonarr: fresh, radarr: null }, now)[0].late, false);
 });
 
 test("with no source stored the right side reads Not connected", () => {

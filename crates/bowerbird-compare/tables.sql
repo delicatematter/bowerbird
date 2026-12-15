@@ -13,5 +13,11 @@ CREATE TABLE IF NOT EXISTS compare_read (
     read_to TEXT NOT NULL
 ) STRICT;
 
+-- When each source's history last answered, moved with `compare_read`.
+CREATE TABLE IF NOT EXISTS compare_last_read (
+    source TEXT PRIMARY KEY,
+    read_at TEXT NOT NULL
+) STRICT;
+
 -- `compare_list` reads a window of records by time without walking the history.
 CREATE INDEX IF NOT EXISTS compare_record_at ON compare_record (json_extract(body, '$.at'));

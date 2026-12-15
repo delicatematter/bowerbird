@@ -3,12 +3,14 @@ import type {
   CompareConnected,
   CompareFirst,
   CompareOutcome,
+  CompareReads,
   CompareRow,
   CompareSide,
   ImportSource,
   OurLine,
   TheirLine,
 } from "./types";
+import { agoLabel, shortTimeLabel } from "./words.ts";
 
 export const COMPARE_SIDE_WORDS: Record<CompareSide, string> = {
   bowerbird: "Bowerbird",
@@ -100,6 +102,27 @@ export function theirHead(connected: CompareConnected): string {
 }
 
 export const NOT_CONNECTED = "Not connected";
+
+export const LATE = "Late";
+
+/** Two polls, as the server's `late`: an open page turns Late without a re-read. */
+const LATE_AFTER_MS = 30 * 60_000;
+
+/** Each stored source and how far its history is read: "read to 06:30, 4 min ago", or `LATE`. */
+export function readLines(reads: CompareReads, now: number): { source: string; words: string; late: boolean }[] {
+  return SOURCES.flatMap((source) => {
+    const read = reads[source];
+    if (!read) return [];
+    const since = read.read_at ?? read.read_to;
+    const late = read.late || (since != null && now - Date.parse(since) > LATE_AFTER_MS);
+    const words = late
+      ? LATE
+      : read.read_at && read.read_to
+        ? `read to ${shortTimeLabel(read.read_to, now)}, ${agoLabel(read.read_at, now)}`
+        : "Not read";
+    return [{ source: COMPARE_SIDE_WORDS[source], words, late }];
+  });
+}
 
 /** The sources a row's lines of theirs came from, for the row's label at 390 px. */
 export function theirSides(row: CompareRow): string {

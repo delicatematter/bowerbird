@@ -21,13 +21,17 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{CompareRecord, CompareSettings, ComparedPart, RecordKind};
+use crate::compare_record;
+use crate::{CompareRecord, CompareSettings, ComparedPart, POLL_EVERY, RecordKind};
 
 const WEEK: i64 = 7 * 86_400;
 
 /// Lines are read from this long before `since`, so a choice just before the window still
 /// counts against the other side's choice inside it.
 const LOOKBACK: i64 = 86_400;
+
+/// One missed poll can be a slow answer; two is a reader that stopped.
+const LATE_AFTER: i64 = 2 * POLL_EVERY.as_secs().cast_signed();
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -137,6 +141,35 @@ pub struct CompareMissCounts {
 pub struct CompareConnected {
     pub sonarr: bool,
     pub radarr: bool,
+}
+
+/// Each stored source's read of its history; null for one not stored.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CompareReads {
+    pub sonarr: Option<CompareRead>,
+    pub radarr: Option<CompareRead>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct CompareRead {
+    /// When its history last answered, RFC 3339; absent until it first does.
+    pub read_at: Option<String>,
+    /// Its newest record kept, or when reading began, RFC 3339; absent until a poll reaches it.
+    pub read_to: Option<String>,
+    /// Not read for over two polls: it does not answer or refuses the key.
+    pub late: bool,
+}
+
+impl CompareRead {
+    fn of((read_at, read_to): (Option<i64>, Option<i64>), now: i64) -> Self {
+        // `read_to` alone is when the first poll began: it has not answered since.
+        let since = read_at.or(read_to);
+        Self {
+            read_at: read_at.map(date::timestamp),
+            read_to: read_to.map(date::timestamp),
+            late: since.is_some_and(|at| now - at > LATE_AFTER),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -254,6 +287,7 @@ pub struct CompareListOutput {
     /// Open Warnings now.
     pub warnings: u32,
     pub connected: CompareConnected,
+    pub reads: CompareReads,
     /// Newest first.
     #[serde(flatten)]
     pub page: Page<CompareRow>,
@@ -301,13 +335,24 @@ impl Operation for CompareList {
         .collect();
         let profiles = self.explain.profiles().clone();
         let languages = self.explain.languages();
-        let (found, warnings) = self
+        let (found, warnings, reads) = self
             .store
             .call(move |connection| {
+                let read = |source| -> Result<_, StoreError> {
+                    if !sources.contains(&source) {
+                        return Ok(None);
+                    }
+                    let last = compare_record::last_read(connection, source)?;
+                    Ok(Some(CompareRead::of(last, date::now_seconds())))
+                };
+                let reads = CompareReads {
+                    sonarr: read(ImportSource::Sonarr)?,
+                    radarr: read(ImportSource::Radarr)?,
+                };
                 let found = compare(connection, &profiles, &languages, since, &sources)?;
                 let warnings: u32 =
                     connection.query_row("SELECT count(*) FROM warning", [], |row| row.get(0))?;
-                Ok((found, warnings))
+                Ok((found, warnings, reads))
             })
             .await?;
         let mut counts = CompareCounts::default();
@@ -350,6 +395,7 @@ impl Operation for CompareList {
             counts,
             warnings,
             connected,
+            reads,
             page: Page::new(items, total, input.offset),
         })
     }

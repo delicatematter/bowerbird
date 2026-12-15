@@ -98,6 +98,8 @@ impl Poller {
                 }
             }
         }
+        // Kept, quiet or failed: an open Compare page's last read and Late follow each round.
+        self.bus.nudge(Nudge::Compare);
         let new = read
             .iter()
             .any(|(source, _)| !self.imported.contains(source));
@@ -152,9 +154,12 @@ impl Poller {
             .into_iter()
             .filter_map(|record| Some((record.id, record.kept()?)))
             .collect();
+        let read_at = date::now_seconds();
         let kept = self
             .store
-            .call(move |connection| compare_record::keep(connection, source, &records, newest))
+            .call(move |connection| {
+                compare_record::keep(connection, source, &records, newest, read_at)
+            })
             .await;
         match kept {
             Ok(0) => Ok(true),
@@ -164,7 +169,6 @@ impl Poller {
                     records = new,
                     "compare history read"
                 );
-                self.bus.nudge(Nudge::Compare);
                 Ok(true)
             }
             Err(error) => {

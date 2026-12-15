@@ -14,6 +14,11 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Because:** a restart or a new build must neither read a record twice nor skip one. Pages are offsets: deleting a series deletes its history and shifts every later page. A time is a key, and the minute's overlap covers a record written late in the same second. A quarter hour of history is a small answer.
 **Revisit if:** a poller is down long enough that one answer gets large (it is read whole, up to 256 MiB).
 
+### The last read is stored
+**Chose:** each poll that answers writes its time to `compare_last_read`, in the transaction that moves `compare_read`. `compare_list` serves both and `late`.
+**Over:** keeping the time in the poller's memory.
+**Because:** the read point stays put on a quiet night, so it cannot tell a quiet night from a stopped reader. A time in memory is lost at a restart, and a source down since then would have no last read to show. A new table needs no change to a stored one.
+
 ### What is kept of a history record
 **Chose:** `grabbed`, `downloadFolderImported` (`imported`), `downloadFailed` (`failed`) and a file deleted for `Upgrade` (`deleted`). Each keeps the ids that join it, the release name, Quality, indexer name, `guid`, `downloadUrl`, info URL and download id. Links are kept with their secret parameters redacted. Renames, ignored downloads, folder imports and other deletes are left out.
 **Because:** Missed must say whether Bowerbird saw their Release (#1234). That match uses the site's own id where they give one, else the name. A Prowlarr or tracker link carries a key or passkey, which the store must not hold.

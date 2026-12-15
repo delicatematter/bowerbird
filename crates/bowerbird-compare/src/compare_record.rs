@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use bowerbird_core::date;
 use bowerbird_import::ImportSource;
 use bowerbird_store::{StoreError, record};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};
 
 /// What a Sonarr or Radarr did, from one record of its history: the least the comparison
@@ -172,14 +172,15 @@ pub(crate) fn read_to(
     Ok(date::seconds(&read_to).unwrap_or(now))
 }
 
-/// Keeps the records not kept before and moves the read point to `newest`, the newest
-/// record read, kept or not; in one transaction, so a stop between the two never happens.
-/// How many were new.
+/// Keeps the records not kept before, moves the read point to `newest`, the newest record
+/// read, kept or not, and the last read to `read_at`; in one transaction, so a stop between
+/// them never happens. How many were new.
 pub(crate) fn keep(
     connection: &mut Connection,
     source: ImportSource,
     records: &[(i64, CompareRecord)],
     newest: Option<i64>,
+    read_at: i64,
 ) -> Result<usize, StoreError> {
     let transaction = connection.transaction()?;
     let mut new = 0;
@@ -198,8 +199,30 @@ pub(crate) fn keep(
             (source.as_str(), date::timestamp(newest)),
         )?;
     }
+    transaction.execute(
+        "INSERT INTO compare_last_read (source, read_at) VALUES (?1, ?2)
+         ON CONFLICT (source) DO UPDATE SET read_at = excluded.read_at",
+        (source.as_str(), date::timestamp(read_at)),
+    )?;
     transaction.commit()?;
     Ok(new)
+}
+
+/// When `source`'s history last answered, and its read point; each absent until set.
+pub(crate) fn last_read(
+    connection: &Connection,
+    source: ImportSource,
+) -> Result<(Option<i64>, Option<i64>), StoreError> {
+    let at = |sql: &str| -> Result<Option<i64>, StoreError> {
+        let at: Option<String> = connection
+            .query_row(sql, [source.as_str()], |row| row.get(0))
+            .optional()?;
+        Ok(at.as_deref().and_then(date::seconds))
+    };
+    Ok((
+        at("SELECT read_at FROM compare_last_read WHERE source = ?1")?,
+        at("SELECT read_to FROM compare_read WHERE source = ?1")?,
+    ))
 }
 
 /// Every record kept of `source`, by id.

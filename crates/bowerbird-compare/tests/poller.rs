@@ -12,6 +12,7 @@ use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_store::Store;
 use bowerbird_wants::want;
 use common::{StandIn, World, at, since};
+use serde_json::{Value, json};
 
 #[tokio::test]
 async fn a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate() {
@@ -120,21 +121,93 @@ async fn a_saved_address_is_read_at_the_next_round() {
     assert_eq!(world.ids(ImportSource::Radarr).await, [201, 202]);
 }
 
-/// The Compare page re-reads on it.
+/// #1640: a quiet night and a reader that stopped read differently.
 #[tokio::test]
-async fn a_poll_that_keeps_records_nudges_and_one_that_keeps_none_does_not() {
+async fn compare_list_serves_how_far_each_source_is_read_and_which_is_late() {
+    let stand_in = StandIn::default();
+    let url = stand_in.serve().await;
+    let world = World::new();
+    let sonarr = Some(format!("{url}/sonarr"));
+    let radarr = Some(format!("{url}/radarr"));
+    let mut poller = world.poller(sonarr.clone(), radarr.clone());
+    let read = async || world.compare_list(sonarr.clone(), radarr.clone()).await["reads"].clone();
+    let unread = json!({"read_at": null, "read_to": null, "late": false});
+    assert_eq!(read().await, json!({"sonarr": unread, "radarr": unread}));
+
+    stand_in.set(1);
+    let started = date::now_seconds();
+    poller.round(1).await;
+    let first = read().await;
+    for source in ["sonarr", "radarr"] {
+        let read_at = at(first[source]["read_at"].as_str().unwrap());
+        assert!(read_at >= started, "{first}");
+        assert_eq!(first[source]["late"], false);
+    }
+    assert_eq!(first["sonarr"]["read_to"], "2026-12-10T08:30:00Z");
+    assert_eq!(first["radarr"]["read_to"], "2026-12-12T11:05:00Z");
+
+    let name = SecretName::try_new("compare.radarr.api_key").unwrap();
+    let refused = Plaintext::new("refused".to_owned());
+    world.secrets.set(name, refused).await.unwrap();
+    stand_in.set(2);
+    poller.round(2).await;
+    let second = read().await;
+    assert_eq!(
+        second["radarr"], first["radarr"],
+        "a refused read keeps its times"
+    );
+    assert_eq!(second["sonarr"]["read_to"], "2026-12-11T03:00:00Z");
+
+    // Two polls and a minute pass with no answer from Radarr.
+    world
+        .back_date("UPDATE compare_last_read SET read_at = ?1 WHERE source = 'radarr'")
+        .await;
+    poller.round(3).await;
+    let third = read().await;
+    assert_eq!(third["radarr"]["late"], true, "{third}");
+    assert_eq!(third["sonarr"]["late"], false, "{third}");
+}
+
+/// A source that has never answered is late from when its first poll began.
+#[tokio::test]
+async fn a_source_that_never_answered_is_late_from_its_first_poll() {
+    let world = World::new();
+    let down = Some("http://127.0.0.1:1".to_owned());
+    world.poller(None, down.clone()).round(1).await;
+    let list = world.compare_list(None, down.clone()).await;
+    assert_eq!(list["reads"]["sonarr"], Value::Null, "not stored");
+    assert_eq!(list["reads"]["radarr"]["read_at"], Value::Null);
+    assert_eq!(list["reads"]["radarr"]["late"], false, "{list}");
+
+    world
+        .back_date("UPDATE compare_read SET read_to = ?1")
+        .await;
+    let list = world.compare_list(None, down).await;
+    assert_eq!(list["reads"]["radarr"]["late"], true, "{list}");
+}
+
+/// The Compare page re-reads on it, so its last read and Late follow a quiet night too.
+#[tokio::test]
+async fn every_poll_nudges_whether_it_keeps_records_keeps_none_or_fails() {
     let stand_in = StandIn::default();
     let url = stand_in.serve().await;
     let world = World::new();
     let mut nudges = world.bus.subscribe_nudges();
+    let compare_nudges = |nudges: &mut tokio::sync::broadcast::Receiver<Nudge>| {
+        std::iter::from_fn(|| nudges.try_recv().ok())
+            .filter(|nudge| *nudge == Nudge::Compare)
+            .count()
+    };
     let mut poller = world.poller(Some(format!("{url}/sonarr")), None);
 
     stand_in.set(1);
     poller.round(1).await;
-    assert_eq!(nudges.try_recv().unwrap(), Nudge::Compare);
+    assert_eq!(compare_nudges(&mut nudges), 1, "kept records");
     poller.round(2).await;
-    let after: Vec<Nudge> = std::iter::from_fn(|| nudges.try_recv().ok()).collect();
-    assert!(!after.contains(&Nudge::Compare), "nothing new: {after:?}");
+    assert_eq!(compare_nudges(&mut nudges), 1, "kept none");
+    let down = Some("http://127.0.0.1:1".to_owned());
+    world.poller(down, None).round(3).await;
+    assert_eq!(compare_nudges(&mut nudges), 1, "failed");
 }
 
 /// A build stopped after reading Sonarr and before Radarr answered; the next goes on from

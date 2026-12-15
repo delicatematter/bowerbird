@@ -3519,6 +3519,14 @@ tr.row-link:hover {
   margin-left: auto;
 }
 
+.compare-read {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
 .compare-counts {
   display: flex;
   flex-wrap: wrap;

@@ -204,6 +204,21 @@ export type CompareMissCounts = {
 /** How the two sides' choices compare. */
 export type CompareOutcome = "same" | "different" | "missed" | "ours";
 
+export type CompareRead = {
+  /** Not read for over two polls: it does not answer or refuses the key. */
+  late: boolean;
+  /** When its history last answered, RFC 3339; absent until it first does. */
+  read_at: string | null;
+  /** Its newest record kept, or when reading began, RFC 3339; absent until a poll reaches it. */
+  read_to: string | null;
+};
+
+/** Each stored source's read of its history; null for one not stored. */
+export type CompareReads = {
+  radarr: CompareRead | null;
+  sonarr: CompareRead | null;
+};
+
 export type CompareRow = {
   /** Who chose first and by how long; only when both chose. */
   first: CompareFirst | null;
@@ -3373,6 +3388,7 @@ export type CompareListOutput = {
   items: CompareRow[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
+  reads: CompareReads;
   /** Across every page. */
   total: number;
   /** Open Warnings now. */
