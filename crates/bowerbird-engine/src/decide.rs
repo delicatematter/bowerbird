@@ -1529,7 +1529,7 @@ mod tests {
     fn a_miss_with_no_indexer_answering_names_them() {
         let profile = builtin("4k-bluray");
         let unsearched = vec![IndexerId::new("x")];
-        let miss = missed(&[], &job_id(1), &[part_id(1)], &profile, 1, unsearched);
+        let miss = missed(&[], &job_id(1), &[part_id(1)], &profile, 0, unsearched);
         assert_eq!(miss.words, "Not searched: x");
     }
 

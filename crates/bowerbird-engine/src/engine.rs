@@ -2812,7 +2812,7 @@ impl Engine {
 
     /// The Releases a Feed or the Job `found_by` offered, or each Indexer's search: `Err`
     /// names an Indexer that could not be searched. Records a Search step for each; answers
-    /// the Indexers searched.
+    /// the Indexers that answered.
     pub(crate) async fn gather(
         &self,
         title: &Title,
@@ -2836,6 +2836,7 @@ impl Engine {
             found.extend(offered.iter().cloned().map(Ok));
             BTreeMap::new()
         };
+        let mut answered = BTreeSet::new();
         for (id, indexer) in &indexers {
             let step = format!("indexer {id}");
             let Some(first) = self
@@ -2845,6 +2846,7 @@ impl Engine {
                 found.push(Err(id.clone()));
                 continue;
             };
+            answered.insert(id.clone());
             // A Tracker names an anime episode by its Absolute number or as `SxxEyy`:
             // when the first finds nothing that holds it, ask the second (BEHAVIORS.md 3.4).
             // A failed second search leaves the Tracker counted as searched: it answered.
@@ -2886,7 +2888,7 @@ impl Engine {
             unsearched = found.iter().filter(|found| found.is_err()).count(),
             "gathered Releases"
         );
-        (found, indexers.into_keys().collect())
+        (found, answered)
     }
 
     /// One search of `indexer`, recorded as a Search step; `None` when it failed.

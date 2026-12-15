@@ -2557,12 +2557,37 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
     assert_eq!(warnings[0].answers, [bowerbird_core::WarningAnswer::Keep]);
 }
 
-/// #476: a search that asked no Indexer says so, not that nothing was on offer.
+/// Three Trackers that find nothing, the last `down` of them down.
+fn three_trackers_down(down: usize) -> Arc<Indexers> {
+    let all: Vec<_> = (["tracker-a", "tracker-b", "tracker-c"]
+        .into_iter()
+        .enumerate())
+    .map(|(n, id)| {
+        let feed = FakeFeed::finding(Vec::new());
+        *feed.down.lock().unwrap() = n >= 3 - down;
+        (id, feed as Arc<dyn IndexerProtocol>)
+    })
+    .collect();
+    common::indexers(all)
+}
+
+/// #476: a search that asked no Indexer says so, not that nothing was on offer. #1643: a
+/// Tracker that failed is not counted as asked.
 #[tokio::test]
 async fn a_miss_says_how_many_indexers_were_asked() {
     for (indexers, asked, words) in [
         (no_indexers(), 0, "No Tracker"),
         (indexers(Vec::new()), 1, "Nothing on offer"),
+        (
+            three_trackers_down(1),
+            2,
+            "Nothing on offer · not searched: tracker-c",
+        ),
+        (
+            three_trackers_down(3),
+            0,
+            "Not searched: tracker-a, tracker-b, tracker-c",
+        ),
     ] {
         let h = harness_reading(false, Vec::new(), Arc::new(FakeContainerReader), true);
         let engine = h.engine_with(
@@ -2617,9 +2642,12 @@ async fn a_miss_says_how_many_indexers_were_asked() {
         let missed = &answer["want"]["missed"][0];
         assert_eq!(missed["releases"], 0, "{answer}");
         assert_eq!(missed["asked"], asked, "{answer}");
+        assert_eq!(missed["words"], words, "{answer}");
         let (_, steps) = h.job(&jobs[0]).await;
         let choose = steps.iter().rfind(|step| step.step == "choose").unwrap();
         assert_eq!(choose.reason, words);
+        let detail = serde_json::to_value(&choose.detail).unwrap();
+        assert_eq!(detail["missed"]["asked"], asked, "{detail}");
     }
 }
 

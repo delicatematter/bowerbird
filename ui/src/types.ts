@@ -1542,8 +1542,9 @@ export type MissCause = {
  */
 export type Missed = {
   /**
-   * Indexers whose Releases were judged, searched or by their Feed, `unsearched` among
-   * them. 0 is no Indexer asked; `releases` 0 with some answering is nothing on offer.
+   * Indexers that answered this search, or whose Releases were judged (by Feed or
+   * collected earlier). 0 with none unsearched is no Indexer asked; `releases` 0 with
+   * some answering is nothing on offer.
    */
   asked: number;
   /** The best Release that missed, absent when none held the Parts. */

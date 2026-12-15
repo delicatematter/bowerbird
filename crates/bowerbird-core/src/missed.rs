@@ -34,8 +34,9 @@ pub struct Missed {
     pub profile_id: ProfileId,
     /// Distinct Releases judged: one two Indexers offered counts once.
     pub releases: usize,
-    /// Indexers whose Releases were judged, searched or by their Feed, `unsearched` among
-    /// them. 0 is no Indexer asked; `releases` 0 with some answering is nothing on offer.
+    /// Indexers that answered this search, or whose Releases were judged (by Feed or
+    /// collected earlier). 0 with none unsearched is no Indexer asked; `releases` 0 with
+    /// some answering is nothing on offer.
     pub asked: usize,
     /// Why none was taken, the cause of most Releases first.
     pub causes: Vec<MissCause>,
@@ -63,10 +64,10 @@ impl Missed {
             .collect();
         let unsearched: Vec<&str> = self.unsearched.iter().map(IndexerId::as_str).collect();
         let unsearched = unsearched.join(", ");
-        let none_answered = self.releases == 0 && self.asked == self.unsearched.len();
+        let none_answered = self.releases == 0 && self.asked == 0 && !self.unsearched.is_empty();
         let lead = match self.causes.as_slice() {
-            _ if self.asked == 0 => "No Tracker".to_owned(),
             _ if none_answered => format!("Not searched: {unsearched}"),
+            _ if self.asked == 0 => "No Tracker".to_owned(),
             _ if self.releases == 0 => "Nothing on offer".to_owned(),
             _ if matches!(holding.as_slice(), [only] if only.ruled_out == RuledOut::OneMissing) => {
                 "Only season packs, 1 episode missing".to_owned()
