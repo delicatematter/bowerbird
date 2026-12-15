@@ -65,3 +65,9 @@
 **Over:** the largest piece as the episode; joining an episode's pieces like a film's.
 **Because:** one piece of two often runs over half the episode, so Verify passed it and the episode read available with half of it. The Library never joins an episode's pieces. Refusing lets the next Release be tried.
 **Revisit if:** episodes in pieces turn up often enough that people miss them.
+
+### One disc alone is refused
+**Chose:** a lone video whose name carries a disc mark (`cd`, `disc` or `dvd` and a number) is refused as `no_video` (#1540). A film's folder counts too (`CD2/film.avi`); an episode's does not. `part`, `disk`, `dvd5` and `dvd9` are not disc marks.
+**Over:** placing it and leaving Verify to judge; reading the Release name.
+**Because:** one disc of two often runs over half, so Verify passed half a film. A wrong refusal only tries the next Release; a wrong place marks the Want done. A box set's `Disc 1` folder holds whole episodes. Film titles use `part`. `/mnt/disk2` is a mount point. DVD5 and DVD9 name a disc's size.
+**Revisit if:** whole films turn up in a folder named for their disc.

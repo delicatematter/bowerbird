@@ -1861,6 +1861,29 @@ pub fn numbered_set(names: &[&str]) -> Option<(Joined, Vec<usize>)> {
     Some((joined, set.into_iter().map(|(_, index)| index).collect()))
 }
 
+/// Whether `name` carries a disc mark (`cd2`, `Disc 1`, `dvd1`): one piece of something
+/// cut for several discs. Not `part`, which titles use; not `disk`, which names mount
+/// points (`/mnt/disk2`); not `dvd5` or `dvd9`, which name a disc's size.
+pub fn disc_mark(name: &str) -> bool {
+    let mut at = 0;
+    let mark = |at| {
+        let found = PIECE.captures_at(name, at)?;
+        Some((
+            found.name("word")?.as_str().to_lowercase(),
+            found.name("number")?,
+        ))
+    };
+    while let Some((word, number)) = mark(at) {
+        let size = word == "dvd" && matches!(number.as_str(), "5" | "9");
+        if matches!(word.as_str(), "cd" | "disc" | "dvd") && !size {
+            return true;
+        }
+        // The next mark may begin with the separator this one ended on.
+        at = number.end();
+    }
+    false
+}
+
 /// Why numbered files are one film and not several. Anything less is never joined.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Joined {
@@ -4874,6 +4897,26 @@ mod tests {
         assert_eq!(events().await.unwrap(), logged + 1, "no Event");
         let scanned = scanner.scan(LibraryScanInput::default()).await.unwrap();
         assert_eq!(scanned.media_paths[&media].unmatched, 1, "listed again");
+    }
+
+    #[test]
+    fn a_disc_mark_is_cd_disc_or_dvd_with_a_number() {
+        let cases = [
+            ("heat.cd1.avi", true),
+            ("CD2", true),
+            ("Heat [Disc 1].mkv", true),
+            ("Heat.1995.DVD1.avi", true),
+            ("Heat.1995.DVD9.x264.cd2.avi", true),
+            ("Heat.1995.DVD9.x264", false),
+            ("Heat.1995.DVD5.iso", false),
+            ("disk2", false),
+            ("Heat.1995.Part.1.mkv", false),
+            ("Heat.1995.DVDRip.avi", false),
+            ("Abcd1.avi", false),
+        ];
+        for (name, marked) in cases {
+            assert_eq!(disc_mark(name), marked, "{name}");
+        }
     }
 
     #[test]

@@ -47,7 +47,7 @@ pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,
 };
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::DownloadFile;
@@ -80,6 +80,24 @@ pub fn match_files(
                 .then(|| AbsoluteNumbers::from_parts(all_parts));
             episode_matcher::match_files(absolutes.as_ref(), parts, files)
         }
+    }
+}
+
+/// Why the video at `path`, matched alone, is one disc and not the whole Part:
+/// a disc mark in its name or, for a film, its folder's. A show's folders number a box's
+/// discs, each holding whole episodes.
+pub fn lone_piece(kind: Kind, path: &Path) -> Option<&'static str> {
+    let named = |path: Option<&Path>| {
+        path.and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .is_some_and(library_scan::disc_mark)
+    };
+    match kind {
+        Kind::Film if named(Some(path)) || named(path.parent()) => {
+            Some("one disc, not the whole film")
+        }
+        Kind::Show if named(Some(path)) => Some("one disc, not the whole episode"),
+        Kind::Film | Kind::Show => None,
     }
 }
 

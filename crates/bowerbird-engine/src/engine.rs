@@ -4865,13 +4865,14 @@ impl Engine {
             };
             let file_name = shown_names.join(" + ");
             let joined = pieces[0].1.map(|(joined, _)| joined);
-            // The Library never joins an episode's pieces, and one piece is not the episode.
-            let in_pieces = (title.kind == Kind::Show && joined.is_some()).then(|| {
-                (
-                    RefusalCause::NoVideo,
-                    "an episode in numbered pieces".to_owned(),
-                )
-            });
+            // The Library never joins an episode's pieces, and one piece is not the episode
+            // or the film.
+            let in_pieces = match (joined, title.kind) {
+                (Some(_), Kind::Show) => Some("an episode in numbered pieces"),
+                (Some(_), Kind::Film) => None,
+                (None, kind) => bowerbird_library::lone_piece(kind, &pieces[0].0),
+            }
+            .map(|why| (RefusalCause::NoVideo, why.to_owned()));
             let named = in_pieces.or_else(|| {
                 names.iter().find_map(|name| {
                     bowerbird_library::names_another(title, &parts, &release.name, name)

@@ -549,3 +549,86 @@ async fn a_pack_with_one_episode_in_pieces_places_nothing() {
         "{steps:#?}"
     );
 }
+
+/// #1540: cd1 alone runs 58 of 112 minutes, over half, and was placed as the film.
+#[tokio::test]
+async fn one_disc_of_a_film_is_refused() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[("grains-dustsea-cd1.avi", avi_running(58, 0))])
+        .await;
+    assert!(h.files().is_empty(), "{steps:#?}");
+    assert_ne!(state, JobState::Succeeded);
+    assert_ne!(h.want_state().await, WantState::Available);
+    assert!(
+        steps.iter().any(|s| s.starts_with("matcher Rejected: ")
+            && s.ends_with("/grains-dustsea-cd1.avi: one disc, not the whole film")),
+        "{steps:#?}"
+    );
+}
+
+/// #1540: the disc's number is in its folder only.
+#[tokio::test]
+async fn one_disc_numbered_by_its_folder_is_refused() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[("CD2/grains-dustsea.avi", avi_running(58, 0))])
+        .await;
+    assert!(h.files().is_empty(), "{steps:#?}");
+    assert_ne!(state, JobState::Succeeded);
+    assert!(
+        steps.iter().any(|s| s.starts_with("matcher Rejected: ")
+            && s.ends_with("/CD2/grains-dustsea.avi: one disc, not the whole film")),
+        "{steps:#?}"
+    );
+}
+
+/// `Part 1` alone is as often a whole film of a two-film story: it is placed.
+#[tokio::test]
+async fn a_lone_film_named_part_1_is_placed() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[("grains-dustsea-part1.avi", avi_running(112, 0))])
+        .await;
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(
+        h.files(),
+        ["Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p].avi"]
+    );
+}
+
+/// #1540: one disc of an episode.
+#[tokio::test]
+async fn one_disc_of_an_episode_is_refused() {
+    let h = hunt_for(EPISODE);
+    let (state, steps) = h
+        .deliver_show(
+            &[(1, 1)],
+            &[("Quiet.Hollow.S01E01.cd1.avi", avi_running(30, 0))],
+        )
+        .await;
+    assert!(h.files().is_empty(), "{steps:#?}");
+    assert_ne!(state, JobState::Succeeded);
+    assert!(
+        steps.iter().any(|s| s.starts_with("matcher Rejected: ")
+            && s.ends_with("/Quiet.Hollow.S01E01.cd1.avi: one disc, not the whole episode")),
+        "{steps:#?}"
+    );
+}
+
+/// A box set's discs hold whole episodes: a disc folder is no piece of one.
+#[tokio::test]
+async fn episodes_in_a_box_sets_disc_folder_are_placed() {
+    let h = hunt_for(PACK);
+    let (state, steps) = h
+        .deliver_show(
+            &[(1, 1), (1, 2)],
+            &[
+                ("Disc 1/Quiet.Hollow.S01E01.avi", avi_running(50, 100)),
+                ("Disc 1/Quiet.Hollow.S01E02.avi", avi_running(50, 0)),
+            ],
+        )
+        .await;
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(h.files().len(), 2, "{steps:#?}");
+}
