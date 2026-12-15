@@ -85,6 +85,12 @@ test("a Media path tab's head gives its files, size, free space and last scan", 
   assert.equal(head(page), "6 files · 9.4GB · 450GB free of 995GB · scanned 3 h ago");
 });
 
+test("an empty file's size reads 0B", async () => {
+  const one = mediaPath("movies", { held: { bytes: 0, files: 1, titles: 1 }, last_scan: lastScan(hoursAgo(3)) });
+  const page = await mount(Library, "/?media_path=movies", answers([one, SERIES]));
+  assert.equal(head(page), "1 file · 0B · scanned 3 h ago");
+});
+
 test("a Media path never scanned reads Not scanned", async () => {
   const page = await mount(Library, "/?media_path=movies", answers([{ ...MOVIES, last_scan: null }, SERIES]));
   assert.match(head(page), / · Not scanned$/);

@@ -38,7 +38,7 @@ export function defaults(field: Field): unknown {
     case "span":
       return field.nullable ? null : "0s";
     case "rate":
-      return field.nullable ? null : "0GB/h";
+      return field.nullable ? null : "0B/h";
     case "percent":
       return field.nullable ? null : "0%";
     case "frequency":

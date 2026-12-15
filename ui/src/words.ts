@@ -389,9 +389,8 @@ function thirdDigit(bytes: number): number {
   return step;
 }
 
-/** Bytes as `Size` writes itself, in the largest unit it fills: "700MB", "1.5TB". */
+/** Bytes as `Size` writes itself, in the largest unit it fills: "700MB", "1.5TB", "0B". */
 function sizeText(bytes: number): string {
-  if (bytes === 0) return "0GB";
   const [unit, power] = Object.entries(SIZE_POWERS).find(([, power]) => bytes >= 10 ** power) ?? ["B", 0];
   return `${Number((bytes / 10 ** power).toFixed(power))}${unit}`;
 }

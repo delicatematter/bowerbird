@@ -48,9 +48,6 @@ pub(crate) const fn third_digit(bytes: u64) -> u64 {
 
 impl fmt::Display for Size {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.bytes == 0 {
-            return f.write_str("0GB");
-        }
         let (unit, power) = UNITS
             .into_iter()
             .find(|(_, power)| self.bytes >= 10u64.pow(*power))
@@ -285,7 +282,7 @@ mod tests {
             "40GB",
             "1.5TB",
             "1.8GB",
-            "0GB",
+            "0B",
             "512B",
             "2.222222222GB",
         ] {
@@ -309,7 +306,7 @@ mod tests {
         assert_eq!(measured(1_234_567_890_123), "1.23TB");
         assert_eq!(measured(12_000_000_000), "12GB");
         assert_eq!(measured(512), "512B");
-        assert_eq!(measured(0), "0GB");
+        assert_eq!(measured(0), "0B");
         assert_eq!(measured(u64::MAX), "18400000TB");
     }
 
@@ -362,6 +359,7 @@ mod tests {
         }
         assert_eq!(Rate::from_gb_per_hour(0.7).unwrap().to_string(), "700MB/h");
         assert_eq!(Rate::from_gb_per_hour(1000.0).unwrap().to_string(), "1TB/h");
+        assert_eq!(Rate::from_gb_per_hour(0.0).unwrap().to_string(), "0B/h");
         assert_eq!(Rate::from_gb_per_hour(-1.0), None);
         assert_eq!(Rate::from_gb_per_hour(f64::NAN), None);
     }

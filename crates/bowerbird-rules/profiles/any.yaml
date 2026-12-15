@@ -3,4 +3,4 @@
 # held file is not searched for again.
 description: Takes the largest release that is out, of any resolution, but never a cam or the like, and then keeps it.
 levels:
-  - {resolution: any, min: 0GB/h, max: 200GB/h, target: 1TB/h}
+  - {resolution: any, min: 0B/h, max: 200GB/h, target: 1TB/h}

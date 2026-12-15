@@ -366,7 +366,7 @@ test("a Level without a target reads its range, the same way (#1009)", () => {
   assert.equal(perHourWithin(10.04e9, level), "10.1GB/h");
   const any = {
     resolution: "any",
-    two_hours: { min: "0GB", max: "400GB", target: null },
+    two_hours: { min: "0B", max: "400GB", target: null },
   } as unknown as LevelSummary;
   assert.equal(levelWords(any), "up to 200GB/h");
 });
@@ -416,7 +416,7 @@ test("a measured size reads as `Size::measured` writes it, to three significant 
   assert.equal(sizeLabel(1_234_567_890_123), "1.23TB");
   assert.equal(sizeLabel(12_000_000_000), "12GB");
   assert.equal(sizeLabel(512), "512B");
-  assert.equal(sizeLabel(0), "0GB");
+  assert.equal(sizeLabel(0), "0B");
 });
 
 test("a scan's news names only what is not zero", () => {
