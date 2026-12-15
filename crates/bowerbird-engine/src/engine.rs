@@ -3704,7 +3704,7 @@ impl Engine {
         files: &[DownloadFile],
         now: i64,
     ) -> Option<FileList> {
-        let parsed = bowerbird_parser::for_kind(title.kind).parse(&release.name);
+        let parsed = bowerbird_parser::for_kind(title.kind).parse_release(release);
         if title.kind != Kind::Show || !parsed.is_season_pack() {
             return Some(FileList::Holds);
         }
@@ -5338,7 +5338,7 @@ impl Engine {
             }
         };
         let languages = self.languages(title);
-        let release_in = languages.spoken(languages.of(&parser.parse(&release.name)));
+        let release_in = languages.spoken(languages.of(&parser.parse_release(release)));
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
         let running = &inputs.running;
         let release_running = decide::running_of(title.kind, running, &held_ids);
@@ -5416,7 +5416,7 @@ impl Engine {
                 return refused(Stage::Place, &wanted, refusal, steps);
             }
             steps.push(matched);
-            let mut parsed = parser.parse(&release.name);
+            let mut parsed = parser.parse_release(release);
             let judged_bytes = decide::share(release.bytes, release_running, file_running);
             let own_bytes = pieces
                 .iter()
@@ -6701,7 +6701,7 @@ fn under_another_order(title: &Title, release: &Release, held: &[Part]) -> bool 
     if title.kind != Kind::Show {
         return false;
     }
-    let parsed = bowerbird_parser::for_kind(title.kind).parse(&release.name);
+    let parsed = bowerbird_parser::for_kind(title.kind).parse_release(release);
     let in_pack = |part: &Part| part.season.is_some_and(|s| parsed.seasons.contains(&s));
     parsed.is_season_pack()
         && held.iter().any(|part| part.season.is_some())
@@ -6721,7 +6721,7 @@ fn read_as(
     orders: &[EpisodeOrder],
     files: &[DownloadFile],
 ) -> Vec<(PartId, PartNumber)> {
-    let parsed = bowerbird_parser::for_kind(title.kind).parse(&release.name);
+    let parsed = bowerbird_parser::for_kind(title.kind).parse_release(release);
     let evidence = Evidence::of(&parsed, release.published_at.as_deref());
     let orders = Orders::new(orders, parts);
     if title.kind == Kind::Show && parsed.is_season_pack() {
@@ -7054,6 +7054,7 @@ fn held_file(
         .unwrap_or_else(|| file.path.as_str().rsplit('/').next().unwrap_or_default());
     let named = bowerbird_parser::for_kind(kind)
         .parse(name)
+        .in_category(file.category_language)
         .languages
         .first()
         .copied();
@@ -7588,7 +7589,7 @@ fn shadowed(
     };
     let parts = held.len().max(1) as u64;
     let quality = bowerbird_parser::for_kind(title.kind)
-        .parse(&release.name)
+        .parse_release(release)
         .quality
         .with_size(size.or(release.bytes.map(|bytes| bytes / parts)));
     let event = Event::ReleaseShadowed {

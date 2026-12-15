@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::access::{Access, is_magnet};
 use crate::id::{IndexerId, ReleaseId};
+use crate::language::Language;
 use crate::plugin::ClientDownloadId;
 use crate::title::ExternalIds;
 
@@ -31,6 +32,10 @@ pub struct Release {
     /// Lowercase, when the Indexer gives it.
     #[serde(default)]
     pub info_hash: Option<InfoHash>,
+    /// The audio language its Category states, as Tracker Three's `_hun` ones do.
+    /// Counts only when the name states none.
+    #[serde(default)]
+    pub category_language: Option<Language>,
 }
 
 /// A torrent's v1 id: SHA-1 of its `info` dictionary, lowercase hex as qBittorrent

@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, MediaPathId, PartId, TitleId, UserId};
+use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, ExternalIds, Kind, LibraryPath, OperationError, PartState,
@@ -131,7 +131,7 @@ async fn lib(wanted: bool) -> Lib {
                 header: Default::default(),
                 piece: None,
             };
-            media_file::record_placed(c, &file, HELD, &IndexerId::new("tracker"))
+            media_file::record_placed(c, &file, &release_from("tracker", HELD))
         })
         .await
         .unwrap();

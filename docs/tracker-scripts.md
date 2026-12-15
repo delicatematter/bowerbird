@@ -84,6 +84,7 @@ What is easy to miss:
 - A request's `state` comes back as `response.state`. `next` comes back to `feed_request` or `search_request` as `next` for the following page.
 - A Feed page lists the newest first, and each Listing has a `published_at`. A poll stops at the newest Release it saw last time.
 - A link's query values are markers, or are named in `plain_params`. Any other value drops the Listing, so a key can never be stored.
+- A Category that states the audio language, such as a dubbed one, sets the Listing's `language`. A language the name states wins over it.
 - Throw a failure when the page is not a list of torrents. Bowerbird reads each one differently: the contract says how.
 
 ## 3. Test on a recorded answer

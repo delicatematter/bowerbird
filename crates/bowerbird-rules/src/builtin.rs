@@ -155,6 +155,7 @@ mod tests {
             ids,
             info_url: None,
             info_hash: None,
+            category_language: None,
         }
     }
 
@@ -189,7 +190,7 @@ mod tests {
         title: &Title,
         release: &Release,
     ) -> (Verdict, String) {
-        let parsed = bowerbird_parser::for_kind(title.kind).parse(&release.name);
+        let parsed = bowerbird_parser::for_kind(title.kind).parse_release(release);
         let decision = ChainDecision::of(&Candidate {
             release,
             parsed: &parsed,

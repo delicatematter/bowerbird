@@ -1026,6 +1026,12 @@ export type Listing = {
    */
   info_hash: string | null;
   info_url: string | null;
+  /**
+   * The audio language the site's category states, such as a dubbed-audio category's.
+   * Leave it out when the category says nothing of the audio. A name that states a
+   * language wins over it.
+   */
+  language: Language | null;
   leechers: number | null;
   /** A magnet, or an http(s) URL on the Indexer's hosts. May hold Secret markers. */
   link: string | null;
@@ -2059,6 +2065,11 @@ export type RefusalId = string;
 /** One offering as an Indexer found it. */
 export type Release = {
   bytes: number | null;
+  /**
+   * The audio language its Category states, as Tracker Three's `_hun` ones do.
+   * Counts only when the name states none.
+   */
+  category_language: Language | null;
   /** The same for every sighting: a hash of the Indexer and the name. */
   id: ReleaseId;
   /** What the Indexer says the Release is; often empty. */
@@ -2095,6 +2106,8 @@ export type ReleaseId = string;
 /** What an Indexer would report; size and seeders are optional so a bare name can be tried. */
 export type ReleaseInput = {
   bytes?: number | null;
+  /** The audio language its Tracker's Category states; counts when the name states none. */
+  category_language?: Language | null;
   /** The Release's name. */
   name: string;
   /**

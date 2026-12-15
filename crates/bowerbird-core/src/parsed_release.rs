@@ -45,6 +45,15 @@ impl ParsedRelease {
         self.titles.first().map(String::as_str)
     }
 
+    /// The language a Tracker's Category states counts when the name states none.
+    #[must_use]
+    pub fn in_category(mut self, category_language: Option<Language>) -> Self {
+        if self.languages.is_empty() {
+            self.languages.extend(category_language);
+        }
+        self
+    }
+
     /// Whole seasons with no Part named: every Part of each season in `seasons`. Never season 0
     /// alone: a bare `OVA` or `Special` names one special, not all of them.
     pub fn is_season_pack(&self) -> bool {

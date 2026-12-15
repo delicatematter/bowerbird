@@ -307,6 +307,12 @@
 **Because:** a site may list a hybrid or v2 torrent by either hash, and a cut v2 hash is how libtorrent and qBittorrent show one. A magnet is the Listing's own link or one the site redirected to, never a file served in place of another; a non-torrent the client refuses already.
 **Revisit if:** a site redirects a link to a magnet of another torrent.
 
+### A category's audio language rides on the Listing ([#1781](https://github.com/delicatematter/bowerbird/issues/1781))
+**Chose:** a Listing's optional `language` names the audio language its Category states. The Release keeps it as `category_language`, and so do a Feed reject and a file placed from it. A Release read through `Parser::parse_release` uses it when the name states no language. Tracker Three's `_hun` categories set `hungarian`.
+**Over:** the script writing the language word into the name; passing the category itself for Bowerbird to map.
+**Because:** the name is the Release's id and what a person and the Download client see, so it stays the site's. A category means nothing outside its site; only the script knows which ones state a language.
+**Revisit if:** a site's category states more than one audio track.
+
 ### Used for and Preferred for are Placement rules ([#1526](https://github.com/delicatematter/bowerbird/issues/1526))
 **Chose:** a Tracker's `used_for` and `preferred_for` are lists of Placement rules, as a Media path's `placement`. The Kinds its script's `search` lists bound it; a person's rule narrows it. Preferred is a rung of the ranking right after Level, before size and seeders. A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
 **Over:** a rule shape of their own; folding Preferred into `priority`; dropping such a Feed Release unkept.

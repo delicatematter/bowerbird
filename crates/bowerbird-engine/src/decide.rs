@@ -497,7 +497,7 @@ fn judge(
     order: &TrackerOrder,
     release: Release,
 ) -> Judged {
-    let parsed = parser.parse(&release.name);
+    let parsed = parser.parse_release(&release);
     let language = wanted.languages.of(&parsed);
     let language_place = wanted.languages.place(language);
     let refused = |release: Release, reason: String, ruled_out, held, quality, measured| Judged {
@@ -1098,6 +1098,7 @@ mod tests {
             ids: ExternalIds::default(),
             info_url: None,
             info_hash: None,
+            category_language: None,
         }
     }
 

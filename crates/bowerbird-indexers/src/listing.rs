@@ -4,7 +4,7 @@ use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, Dropped};
 use bowerbird_core::title::imdb_id;
 use bowerbird_core::{
-    Access, DownloadLink, ExternalIds, InfoHash, Release, SecretMarker, mark_unlisted,
+    Access, DownloadLink, ExternalIds, InfoHash, Language, Release, SecretMarker, mark_unlisted,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,11 @@ pub struct Listing {
     /// file whose hash differs refuses the Release.
     #[serde(default)]
     pub info_hash: Option<String>,
+    /// The audio language the site's category states, such as a dubbed-audio category's.
+    /// Leave it out when the category says nothing of the audio. A name that states a
+    /// language wins over it.
+    #[serde(default)]
+    pub language: Option<Language>,
 }
 
 /// What one Site response yields. `next` is handed back unchanged as the next page's
@@ -203,6 +208,7 @@ impl Listing {
             ("ids.tvdb_id", ids.tvdb_id.is_some()),
             ("info_url", self.info_url.is_some()),
             ("info_hash", self.info_hash.is_some()),
+            ("language", self.language.is_some()),
         ]
         .into_iter()
         .filter(|(_, given)| *given)
@@ -378,6 +384,7 @@ impl Contract<'_> {
             },
             info_url,
             info_hash,
+            category_language: listing.language,
         })
     }
 }

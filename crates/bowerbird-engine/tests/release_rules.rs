@@ -257,6 +257,35 @@ async fn the_level_outranks_the_language() {
     assert_eq!(decided.decided_by(), "level");
 }
 
+/// BEHAVIORS.md 4.50 (#1781): a bare name from a category that states Hungarian audio is
+/// Hungarian; a language its name states wins; no category language leaves the name alone.
+#[tokio::test]
+async fn a_category_language_counts_when_the_name_states_none() {
+    use Language::{English, Hungarian, Original};
+    let bare = "Dune.2021.1080p.WEB-DL-DUB";
+    let english = "Dune.2021.1080p.WEB-DL.ENG-DUB";
+    let dubbed = |name| Release {
+        category_language: Some(Hungarian),
+        ..release(name, 5)
+    };
+
+    let decided = Decided::of(vec![dubbed(bare)]).await;
+    assert!(decided.taken.is_empty(), "{:?}", decided.taken);
+    assert_eq!(
+        decided.rule(bare, "languages"),
+        ("reject".into(), "Hungarian audio, not in languages".into())
+    );
+
+    let decided = Decided::in_languages(&[Hungarian], vec![dubbed(bare)]).await;
+    assert_eq!(decided.taken, [bare]);
+
+    let decided = Decided::in_languages(&[English], vec![dubbed(english)]).await;
+    assert_eq!(decided.taken, [english]);
+
+    let decided = Decided::in_languages(&[Original], vec![release(bare, 5)]).await;
+    assert_eq!(decided.taken, [bare]);
+}
+
 /// #1137 is gone: a Release is in the first language it states, so `MULTi.VFF` is French.
 /// `MULTi` or `Dual-Audio` alone states none, so it is the original.
 #[tokio::test]

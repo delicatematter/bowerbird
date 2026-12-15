@@ -665,6 +665,7 @@ mod tests {
                 seeders: None,
                 link: bowerbird_core::DownloadLink::marked("magnet:?", &Default::default()),
                 info_url: None,
+                category_language: None,
                 seen_at: at,
                 passed_over: false,
                 not_listed: false,

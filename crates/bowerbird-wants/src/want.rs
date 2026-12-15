@@ -939,6 +939,7 @@ pub fn with_choosing(
     )?;
     // One row per Release, (Indexer, name), ranked as the Job ranks it; then one per name,
     // its best row's: two Indexers offering the same file are one Release to a person.
+    // A release_id's rows are one Release kept per Part, so they share one category language.
     let mut kept = connection.prepare(
         "SELECT json_extract(body, '$.release.name'),
              json_extract(body, '$.release.indexer_id'),
@@ -947,7 +948,8 @@ pub fn with_choosing(
              max(json_extract(body, '$.quality')), max(json_extract(body, '$.bytes_per_hour')),
              max(json_extract(body, '$.release.info_hash')),
              min(json_extract(body, '$.distance')),
-             max(json_extract(body, '$.release.seeders')), release_id
+             max(json_extract(body, '$.release.seeders')), release_id,
+             max(json_extract(body, '$.release.category_language'))
          FROM collected_release
          WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = ?1)
          GROUP BY release_id",
@@ -979,10 +981,12 @@ pub fn with_choosing(
                         bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
                     };
                     let seeders: Option<i64> = row.get(9)?;
+                    let category_language: Option<String> = row.get(11)?;
                     let rank = Rank::collected(
                         want.want.title.kind,
                         &title_languages,
                         &name,
+                        category_language.and_then(|c| c.parse().ok()),
                         fit,
                         seeders.and_then(|s| u32::try_from(s).ok()),
                         &indexer,

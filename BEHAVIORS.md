@@ -326,6 +326,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_seasons_list_judges_a_pack_for_that_season`; `a_seasons_list_judges_an_aired_pack_as_before` (`crates/bowerbird-engine/tests/readings.rs`)
   - Code: `pick::judge`
   - Mutated: `pick::judge` reading a pack against every missing Part: `a_seasons_list_judges_a_pack_for_that_season` fails
+- **4.50** A release whose name states no language takes the language of its tracker category, when the category states one. On Tracker Three, a category ending in `_hun` holds Hungarian audio. A language the name states wins over the category. A release from a category that states no language is judged by its name alone (4.12).
+  - Tests: `a_category_language_counts_when_the_name_states_none` (`crates/bowerbird-engine/tests/release_rules.rs`); `a_hun_category_carries_hungarian_to_the_release` (`crates/bowerbird-indexers/tests/tracker_three.rs`); `every_built_in_script_yields_its_fixtures_listings` (`crates/bowerbird-indexers/tests/fixtures.rs`), on the hand-written search-dubbed fixture; `a_placed_files_category_language_stays_with_it` (`crates/bowerbird-engine/tests/upgrade_languages.rs`); `a_feed_rejects_category_language_gives_its_reason` (`crates/bowerbird-compare/tests/compare_list.rs`)
+  - Code: `ParsedRelease::in_category`, `Parser::parse_release` (`bowerbird-core`); the Listing's `language` (`bowerbird-indexers/src/listing.rs`); `Release::category_language`, kept on `FeedReject` and `MediaFile`; the `tracker_three` script's `parse`
+  - Mutated: `in_category` adding nothing: `a_category_language_counts_when_the_name_states_none` fails; `in_category` putting the category before the name's language: the same test fails; the `tracker_three` script reading no `_hun` category: `a_hun_category_carries_hungarian_to_the_release` and the fixture test fail; `held_file` ignoring the stored language: `a_placed_files_category_language_stays_with_it` fails; compare_list passing no language: `a_feed_rejects_category_language_gives_its_reason` fails
 
 ## 5. Downloading and placing files
 

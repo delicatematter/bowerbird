@@ -453,7 +453,7 @@ fn pick_parts(
     asked: &[PartId],
     job_parts: &[PartId],
 ) -> Result<Vec<PartId>, String> {
-    let parsed = bowerbird_parser::for_kind(subject.title.kind).parse(&judged.release.name);
+    let parsed = bowerbird_parser::for_kind(subject.title.kind).parse_release(&judged.release);
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let published_at = judged.release.published_at.as_deref();
     let named = decide::named(&parsed, published_at, &subject.parts, &orders, asked);

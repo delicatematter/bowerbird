@@ -286,6 +286,81 @@
                     "null"
                   ]
                 },
+                "language": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "enum": [
+                            "afrikaans",
+                            "albanian",
+                            "arabic",
+                            "bengali",
+                            "bulgarian",
+                            "catalan",
+                            "chinese",
+                            "croatian",
+                            "czech",
+                            "danish",
+                            "dutch",
+                            "english",
+                            "estonian",
+                            "finnish",
+                            "flemish",
+                            "french",
+                            "georgian",
+                            "german",
+                            "greek",
+                            "hebrew",
+                            "hindi",
+                            "hungarian",
+                            "icelandic",
+                            "indonesian",
+                            "irish",
+                            "italian",
+                            "japanese",
+                            "kannada",
+                            "korean",
+                            "latvian",
+                            "lithuanian",
+                            "malayalam",
+                            "marathi",
+                            "mongolian",
+                            "norwegian",
+                            "persian",
+                            "polish",
+                            "portuguese",
+                            "portuguese_br",
+                            "romanian",
+                            "romansh",
+                            "russian",
+                            "serbian",
+                            "slovak",
+                            "spanish",
+                            "spanish_latino",
+                            "swedish",
+                            "tagalog",
+                            "tamil",
+                            "telugu",
+                            "thai",
+                            "turkish",
+                            "ukrainian",
+                            "urdu",
+                            "vietnamese"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "const": "original",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "leechers": {
                   "type": [
                     "integer",

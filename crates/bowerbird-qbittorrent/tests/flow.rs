@@ -261,6 +261,7 @@ fn release(link: String) -> Release {
         ids: ExternalIds::default(),
         info_url: None,
         info_hash: None,
+        category_language: None,
     }
 }
 

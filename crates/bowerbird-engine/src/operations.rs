@@ -1444,7 +1444,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
                 .as_ref()
                 .and_then(|release| release.bytes)
                 .map(Size::from_bytes),
-            release_quality: release.map(|release| parser.parse(&release.name).quality),
+            release_quality: release.map(|release| parser.parse_release(&release).quality),
             replaced: if replaced_files.is_empty() {
                 // A Job recorded before #893: its rows, none taken over.
                 let mut files = Vec::new();

@@ -514,6 +514,7 @@ pub fn release_from(indexer: &str, name: &str) -> Release {
         ids: ExternalIds::default(),
         info_url: None,
         info_hash: None,
+        category_language: None,
     }
 }
 

@@ -876,6 +876,7 @@ impl Group {
                             // A pack's name lists no episodes: count the ones it covers.
                             part_count: Some(part_count),
                             preferred: false,
+                            category_language: reject.category_language,
                         }],
                         on_disk_name: None,
                         on_disk: None,

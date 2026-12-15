@@ -236,11 +236,12 @@ impl World {
 
     /// A Feed reject of `release` for `title`, seen `hours` ago, with `info_url`.
     async fn feed_reject(&self, hours: f64, title: &Title, release: &str, info_url: &str) {
-        self.kept_reject(hours, title, release, info_url, false)
+        self.kept_reject(hours, title, release, info_url, false, None)
             .await;
     }
 
-    /// [`World::feed_reject`], `passed_over` when its Tracker is not used for `title`.
+    /// [`World::feed_reject`], `passed_over` when its Tracker is not used for `title`, from
+    /// a Category that states `category_language`.
     async fn kept_reject(
         &self,
         hours: f64,
@@ -248,6 +249,7 @@ impl World {
         release: &str,
         info_url: &str,
         passed_over: bool,
+        category_language: Option<bowerbird_core::Language>,
     ) {
         let indexer_id = IndexerId::new("tracker");
         let found = Release {
@@ -262,6 +264,7 @@ impl World {
             ids: ExternalIds::default(),
             info_url: Some(info_url.to_owned()),
             info_hash: None,
+            category_language,
         };
         let reject = FeedReject {
             passed_over,
@@ -885,7 +888,14 @@ async fn a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out() {
     let (title, _) = world.film("Glass Orchard", 24).await;
     let name = "Glass.Orchard.2024.1080p-GRP";
     world
-        .kept_reject(10.0, &title, name, "https://tracker.example/t/24", true)
+        .kept_reject(
+            10.0,
+            &title,
+            name,
+            "https://tracker.example/t/24",
+            true,
+            None,
+        )
         .await;
     world.grab(1.0, film(24), name).await;
 
@@ -987,6 +997,28 @@ async fn a_feed_reject_in_the_films_own_language_is_not_explained_as_a_dub() {
     assert_eq!(
         reason("Brass Avenue"),
         "turned down: Korean audio, not in languages",
+        "{list}"
+    );
+}
+
+/// BEHAVIORS.md 4.50 (#1781): a bare name from a Hungarian Category is explained as the
+/// Hungarian dub Decide turned down.
+#[tokio::test]
+async fn a_feed_rejects_category_language_gives_its_reason() {
+    let world = World::new(true);
+    let (title, _) = world.film("Quiet Harbor", 42).await;
+    let name = "Quiet.Harbor.2024.1080p.WEB-DL-GRP";
+    let link = "https://tracker.example/t/42";
+    let hungarian = Some(bowerbird_core::Language::Hungarian);
+    world
+        .kept_reject(20.0, &title, name, link, false, hungarian)
+        .await;
+    world.grab(2.0, film(42), name).await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    assert_eq!(
+        list["items"][0]["missed"]["reason"], "turned down: Hungarian audio, not in languages",
         "{list}"
     );
 }

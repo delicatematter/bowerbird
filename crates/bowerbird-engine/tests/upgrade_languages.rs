@@ -69,6 +69,16 @@ impl Harness {
     /// An open Want for one two-hour episode, held at 1080p, 6 GB, off target: in a file
     /// named `file`, placed from the Release `release_name` when one is given.
     async fn hold(&self, file: &str, release_name: Option<&str>) {
+        self.hold_from(file, release_name, None).await;
+    }
+
+    /// [`Self::hold`], placed from a Release whose Category states `category_language`.
+    async fn hold_from(
+        &self,
+        file: &str,
+        release_name: Option<&str>,
+        category_language: Option<Language>,
+    ) {
         let want = self
             .world
             .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(120))
@@ -81,6 +91,7 @@ impl Harness {
         std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
         std::fs::write(&on_disk, b"").unwrap();
         let release_name = release_name.map(str::to_owned);
+        let category_language = category_language.map(|language| language.as_str());
         self.world
             .store
             .call(move |c| {
@@ -88,9 +99,10 @@ impl Harness {
                 let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
                 let id = common::hold(c, &part, "films", &path, 6 * GB, quality)?;
                 c.execute(
-                    "UPDATE media_file SET body = json_set(body, '$.release_name', ?2)
+                    "UPDATE media_file SET body = json_set(body, '$.release_name', ?2,
+                         '$.category_language', ?3)
                      WHERE id = ?1",
-                    (&id, release_name),
+                    (&id, release_name, category_language),
                 )?;
                 Ok(())
             })
@@ -124,6 +136,22 @@ async fn inside_a_level_the_original_replaces_a_dub_and_a_dub_never_the_original
     let h = Harness::new(ORIGINAL_AND_HUNGARIAN);
     h.hold("Copper Street - S01E01.mkv", Some(original)).await;
     assert!(h.feed(release(dub, 8)).await.is_empty(), "on target, a dub");
+}
+
+/// BEHAVIORS.md 4.50 (#1781): a file placed from a bare-named Release in a Hungarian
+/// Category stays Hungarian, so the original replaces it inside the Level.
+#[tokio::test(start_paused = true)]
+async fn a_placed_files_category_language_stays_with_it() {
+    let original = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
+    let dub = "Copper.Street.S01E01.1080p.WEB-DL-DUB";
+    let h = Harness::new(ORIGINAL_AND_HUNGARIAN);
+    h.hold_from(
+        "Copper Street - S01E01.mkv",
+        Some(dub),
+        Some(Language::Hungarian),
+    )
+    .await;
+    assert_eq!(h.feed(release(original, 6)).await, [original]);
 }
 
 /// A file adopted from disk has no Release: its own name says its language.

@@ -80,7 +80,7 @@ impl Targets {
                 continue;
             }
             let kind = if show { Kind::Show } else { Kind::Film };
-            let parsed = bowerbird_parser::for_kind(kind).parse(&release.name);
+            let parsed = bowerbird_parser::for_kind(kind).parse_release(release);
             for name in &parsed.titles {
                 let indices = self.by_name.get(&comparable(name)).into_iter().flatten();
                 for index in indices {
@@ -420,7 +420,7 @@ impl Engine {
         let parser = bowerbird_parser::for_kind(Kind::Show);
         let mut named: BTreeMap<usize, Vec<(&Release, ParsedRelease)>> = BTreeMap::new();
         for release in releases {
-            let parsed = parser.parse(&release.name);
+            let parsed = parser.parse_release(release);
             let mut shown: Vec<usize> = (parsed.titles.iter())
                 .flat_map(|name| by_name.get(&comparable(name)).into_iter().flatten())
                 .copied()

@@ -381,7 +381,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
 | Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want, one its Tracker is not used for (Passed over), or one naming an episode its show does not list (Not listed). Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
 | Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
-| Category | | `categories`, `site_categories`, `every_category` | A site's own word in a Tracker script's header, mapped to a Kind. A Release carries none. |
+| Category | | `categories`, `site_categories`, `every_category` | A site's own word in a Tracker script's header, mapped to a Kind. A Release carries none, only the audio language a Category states (`Release::category_language`). |
 
 ## Parsing
 
@@ -407,7 +407,7 @@ What the Parser reads from a Release name.
 | Hardcoded subs | `HardcodedSubs` | `hardcoded_subs` | Subtitles burned into the picture. |
 | Release group | | `group` | Who made a Release, usually the `-GROUP` suffix. |
 | Edition | | `edition` | A cut of a film, as written: `Director's Cut`, `IMAX`. |
-| Language | `Language` (`Language::from_code` reads a metadata code), `Spoken` (with its place on Languages) | `language` | An audio language; `original` is the film's own. A Release has one: the first its name states, else `original`. |
+| Language | `Language` (`Language::from_code` reads a metadata code), `Spoken` (with its place on Languages) | `language` | An audio language; `original` is the film's own. A Release has one: the first its name states, else its Category's, else `original`. |
 | Languages | `Languages`, `EngineSettings::languages` | `engine.languages`, the Rule `languages` | The ordered list of Languages taken. An earlier one ranks first inside a Level. |
 
 ## Import

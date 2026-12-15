@@ -11,8 +11,8 @@ use bowerbird_core::id::{IndexerId, MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Container, ReadFailure, Unchecked, unchecked};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    ExternalIds, Incomplete, Kind, LibraryPath, Numbering, Part, PartState, Quality, Resolution,
-    Revision, TagOrigin, date,
+    ExternalIds, Incomplete, Kind, Language, LibraryPath, Numbering, Part, PartState, Quality,
+    Release, Resolution, Revision, TagOrigin, date,
 };
 use bowerbird_store::record::{decode, encode};
 use bowerbird_store::{StoreError, Tables};
@@ -682,6 +682,7 @@ pub fn replace_in_place(
             by_hand: false,
             release_name: None,
             indexer_id: None,
+            category_language: None,
             ..old.clone()
         };
         connection.execute(
@@ -1433,6 +1434,10 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub indexer_id: Option<IndexerId>,
+    /// That Release's `category_language`: a bare-named dub stays a dub once placed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub category_language: Option<Language>,
 }
 
 /// An adopted file is never verified; this records only whether its container is one
@@ -1448,14 +1453,13 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
     record_with(connection, file, false, None)
 }
 
-/// [`record`] for a file a Job placed from the Release named, found on `indexer_id`.
+/// [`record`] for a file a Job placed from `release`.
 pub fn record_placed(
     connection: &Connection,
     file: &NewMediaFile,
-    release_name: &str,
-    indexer_id: &IndexerId,
+    release: &Release,
 ) -> Result<MediaFileId, StoreError> {
-    record_with(connection, file, false, Some((release_name, indexer_id)))
+    record_with(connection, file, false, Some(release))
 }
 
 /// [`record`] for a file a person said the film or episode of.
@@ -1470,7 +1474,7 @@ fn record_with(
     connection: &Connection,
     file: &NewMediaFile,
     by_hand: bool,
-    placed_from: Option<(&str, &IndexerId)>,
+    placed_from: Option<&Release>,
 ) -> Result<MediaFileId, StoreError> {
     make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
     let taken_over: Option<MediaFileId> = connection
@@ -1502,8 +1506,9 @@ fn record_with(
         declared_bytes: None,
         not_found: false,
         by_hand,
-        release_name: placed_from.map(|(name, _)| name.to_owned()),
-        indexer_id: placed_from.map(|(_, indexer_id)| indexer_id.clone()),
+        release_name: placed_from.map(|release| release.name.clone()),
+        indexer_id: placed_from.map(|release| release.indexer_id.clone()),
+        category_language: placed_from.and_then(|release| release.category_language),
     };
     write(connection, &recorded)?;
     Ok(recorded.id)

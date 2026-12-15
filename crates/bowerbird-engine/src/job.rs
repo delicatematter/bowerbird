@@ -507,6 +507,7 @@ impl Ranking {
             self.kind,
             &self.languages,
             &release.name,
+            release.category_language,
             fit,
             release.seeders,
             &release.indexer_id,
@@ -1056,9 +1057,7 @@ pub(crate) fn apply(
             Vec::new()
         };
         let id = match &record.release {
-            Some(release) => {
-                media_file::record_placed(transaction, file, &release.name, &release.indexer_id)?
-            }
+            Some(release) => media_file::record_placed(transaction, file, release)?,
             None => media_file::record(transaction, file)?,
         };
         if !transition.retire {
@@ -2400,6 +2399,7 @@ mod tests {
             ids: ExternalIds::default(),
             info_url: None,
             info_hash: Some("0123456789abcdef0123456789abcdef01234567".parse().unwrap()),
+            category_language: None,
         }
     }
 

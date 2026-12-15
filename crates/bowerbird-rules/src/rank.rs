@@ -6,7 +6,7 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{HashMap, HashSet};
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::{Kind, Languages, text_enum};
+use bowerbird_core::{Kind, Language, Languages, text_enum};
 
 use crate::compiled_profile::Fit;
 
@@ -81,8 +81,8 @@ pub struct Rank {
 }
 
 impl Rank {
-    /// A Release a choosing Job kept, named `name`. Kept per Part, so the Parts rung
-    /// ties at 0.
+    /// A Release a choosing Job kept, named `name`, with its category's language. Kept per
+    /// Part, so the Parts rung ties at 0.
     #[allow(
         clippy::too_many_arguments,
         reason = "a stored row's columns and the Title's two orders"
@@ -91,13 +91,16 @@ impl Rank {
         kind: Kind,
         languages: &Languages,
         name: &str,
+        category_language: Option<Language>,
         fit: Fit,
         seeders: Option<u32>,
         indexer_id: &IndexerId,
         order: &TrackerOrder,
         release_id: ReleaseId,
     ) -> Rank {
-        let parsed = bowerbird_parser::for_kind(kind).parse(name);
+        let parsed = bowerbird_parser::for_kind(kind)
+            .parse(name)
+            .in_category(category_language);
         Rank {
             parts: 0,
             fit: Some(fit),

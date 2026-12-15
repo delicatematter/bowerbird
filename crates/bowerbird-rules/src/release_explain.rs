@@ -64,6 +64,9 @@ pub struct ReleaseInput {
     /// From a Tracker preferred for this film or show (a Tracker's `preferred_for`).
     #[serde(default)]
     pub preferred: bool,
+    /// The audio language its Tracker's Category states; counts when the name states none.
+    #[serde(default)]
+    pub category_language: Option<Language>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -222,8 +225,9 @@ fn explain(
             ids: ExternalIds::default(),
             info_url: None,
             info_hash: None,
+            category_language: given.category_language,
         };
-        let parsed = parser.parse(&release.name);
+        let parsed = parser.parse_release(&release);
         // Decide counts the Parts it holds; explain has no stored Parts, so it trusts the name.
         let named = parsed.numbers.len().max(parsed.absolute_numbers.len());
         let part_count = given
@@ -401,6 +405,7 @@ mod tests {
                     seeders: Some(*seeders),
                     part_count: None,
                     preferred: false,
+                    category_language: None,
                 })
                 .collect(),
             on_disk_name: on_disk.map(|(name, _)| name.to_owned()),
@@ -483,6 +488,7 @@ mod tests {
             seeders: Some(seeders),
             part_count: None,
             preferred,
+            category_language: None,
         };
         let explained = |releases: Vec<ReleaseInput>| {
             let input = ReleaseExplainInput {
@@ -563,6 +569,7 @@ mod tests {
                     seeders: Some(50),
                     part_count: None,
                     preferred: false,
+                    category_language: None,
                 }],
                 on_disk_name: Some(on_disk.to_owned()),
                 on_disk: Some(Size::from_bytes(10 * GB)),

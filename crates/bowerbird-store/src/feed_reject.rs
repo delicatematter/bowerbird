@@ -3,7 +3,7 @@
 //! never seen.
 
 use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
-use bowerbird_core::{DownloadLink, Release, date};
+use bowerbird_core::{DownloadLink, Language, Release, date};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +28,8 @@ pub struct FeedReject {
     /// Secrets stand as markers, as in every stored Release.
     pub link: DownloadLink,
     pub info_url: Option<String>,
+    #[serde(default)]
+    pub category_language: Option<Language>,
     #[serde(with = "date::stored")]
     pub seen_at: i64,
     /// Its Tracker is not used for the Title: Decide never judged it.
@@ -51,6 +53,7 @@ impl FeedReject {
             seeders: release.seeders,
             link: release.link.clone(),
             info_url: release.info_url.clone(),
+            category_language: release.category_language,
             seen_at,
             passed_over: false,
             not_listed: false,
@@ -162,6 +165,7 @@ mod tests {
             ids: ExternalIds::default(),
             info_url: Some("https://tracker.example/t/1".into()),
             info_hash: None,
+            category_language: None,
         };
         FeedReject::of(title, &release, seen_at)
     }
