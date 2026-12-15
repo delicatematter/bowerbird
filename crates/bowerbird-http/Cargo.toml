@@ -26,11 +26,11 @@ webpki-root-certs.workspace = true
 axum.workspace = true
 flate2.workspace = true
 regex.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "io-util"] }
 
 [features]
-# `testing::replay` and the Fixture scrubber, for other crates' tests.
-testing = ["dep:axum", "dep:regex"]
+# `testing::replay`, the stand-in proxy and the Fixture scrubber, for other crates' tests.
+testing = ["dep:axum", "dep:regex", "tokio/io-util"]
 
 [[example]]
 name = "scrub"

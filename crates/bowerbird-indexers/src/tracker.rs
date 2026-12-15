@@ -23,6 +23,11 @@ pub struct Tracker {
     ///
     /// Bowerbird may always reach this host, as well as the hosts its script lists.
     pub url: String,
+    /// An HTTP proxy every call to this site goes through.
+    ///
+    /// As `http://host:port`. If none, Bowerbird reaches the site directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
     /// The script that talks to this site.
     ///
     /// A built-in one or one of your own.
@@ -114,6 +119,9 @@ impl ConfigKind for Tracker {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         errors.extend(url_field::check("url", &self.url, Some("access")));
+        if let Some(proxy) = &self.proxy {
+            errors.extend(url_field::check_proxy("proxy", proxy));
+        }
         if !(1..=MAX_PAGES).contains(&self.max_pages) {
             errors.push(ValidationError::new(
                 "max_pages",
@@ -168,6 +176,31 @@ mod tests {
         let saved = tracker(json!({"priority": 1, "feed": false}));
         assert!(saved.used_for.is_empty());
         assert!(saved.preferred_for.is_empty());
+    }
+
+    /// #1763: a Tracker saved before `proxy` reaches its site directly.
+    #[test]
+    fn a_tracker_saved_before_proxy_reads_with_none() {
+        assert_eq!(tracker(json!({"priority": 1})).proxy, None);
+    }
+
+    /// The refusal names the field, never the address.
+    #[test]
+    fn a_bad_proxy_is_refused_at_save_by_its_field() {
+        let fields = |proxy: &str| -> Vec<String> {
+            let errors = tracker(json!({"proxy": proxy})).validate();
+            assert!(!format!("{errors:?}").contains("s3cr3t"), "{errors:?}");
+            errors.into_iter().map(|error| error.field).collect()
+        };
+        assert_eq!(fields("http://127.0.0.1:3128"), Vec::<String>::new());
+        for proxy in [
+            "socks5://127.0.0.1:1080",
+            "https://127.0.0.1:3128",
+            "http://127.0.0.1",
+            "http://user:s3cr3t@127.0.0.1:3128",
+        ] {
+            assert_eq!(fields(proxy), ["proxy"], "{proxy}");
+        }
     }
 
     #[test]

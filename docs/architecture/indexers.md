@@ -247,6 +247,12 @@
 **Because:** a site out of reach could spend its whole quota on calls it never saw, then stayed refused for the rest of the day once it came back. With the pace still spent, an unreachable site is not asked faster.
 **Revisit if:** a tracker counts a connection that failed in TLS.
 
+### A Tracker's proxy is its own; no client reads the proxy environment ([#1763](https://github.com/delicatematter/bowerbird/issues/1763))
+**Chose:** a Tracker's `proxy` builds that Tracker's own HTTP client, which shares every Rate limit with the rest. Sign-in, Feed, search, link fetch and `indexer_test` all use it. An https request goes through a CONNECT tunnel, so TLS is verified end to end. A proxy that is down or will not open the tunnel fails at connect: the site never saw the call, so it costs no quota and no sign-in. The error names the proxy. No client reads `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`: metadata, the download client, Sonarr and Radarr always go direct. The address is `http://host:port` alone.
+**Over:** a global proxy setting; reqwest's default of reading the environment; SOCKS or an https proxy; a user and password in the address.
+**Because:** a site may be reachable only through a proxy. A local proxy that splits the hello fixes it for that site, and every other host must stay direct. The environment can only send every host through one proxy. A proxy that holds no credential is no Secret, so it is a plain field.
+**Revisit if:** an http:// Tracker needs a proxy. reqwest sends it a plain proxy request, not a tunnel, so a proxy's refusal there reads as the site's own 403.
+
 ### After a restart, calls charged ahead are served as `reserved`, not `used` ([#826](https://github.com/delicatematter/bowerbird/issues/826))
 **Chose:** the row also keeps `quota_made`, the calls made by that write. After a restart `used` is that count and `reserved` the rest of the charge; both count against `left`. A row without `quota_made` reads every charged call as reserved.
 **Over:** serving the charge as `used`, which read 4 calls as 7 after a restart; a write on every call.

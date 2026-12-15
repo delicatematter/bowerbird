@@ -278,6 +278,11 @@ impl Indexers {
             .iter()
             .map(|(access, name)| Ok((access.clone(), self.secret(name)?)))
             .collect::<Result<BTreeMap<String, Plaintext>, OperationError>>()?;
+        // Every Site request and link fetch goes out through the ScriptIndexer's client.
+        let http = match &indexer.proxy {
+            Some(proxy) => self.http.through(proxy)?,
+            None => self.http.clone(),
+        };
         let with_access = WithAccess {
             id: id.clone(),
             indexer: indexer.clone(),
@@ -287,7 +292,7 @@ impl Indexers {
             with_access,
             script,
             Arc::clone(&self.host),
-            self.http.clone(),
+            http,
             self.responses.clone(),
             self.sessions.clone(),
         )
@@ -377,6 +382,7 @@ mod tests {
         let indexer = Tracker {
             on: true,
             url: "https://tracker-one.example/".to_owned(),
+            proxy: None,
             script: TrackerScriptId::new("tracker_one"),
             access: BTreeMap::new(),
             max_pages: 1,
@@ -451,6 +457,7 @@ mod tests {
             let indexer = Tracker {
                 on: true,
                 url: "https://tracker-one.example/".to_owned(),
+                proxy: None,
                 script: TrackerScriptId::new("tracker_one"),
                 access: BTreeMap::new(),
                 max_pages: 1,
@@ -502,6 +509,7 @@ mod tests {
         let indexer = Tracker {
             on: true,
             url: "https://tracker-one.example/".to_owned(),
+            proxy: None,
             script: TrackerScriptId::new("tracker_one"),
             access: BTreeMap::new(),
             max_pages: 1,

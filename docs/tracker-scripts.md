@@ -220,6 +220,7 @@ The same for a built-in script and an added one. The numbers are in the contract
 | Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `url`. A request follows no redirect: the 3xx reaches `parse`. |
 | Secrets | The script sees markers only. A Tracker names only Secrets under `tracker.<its id>.`. |
 | Rate limit | Every request, sign-in step and link fetch waits its turn. The Tracker's `rate_limit` wins, else the script's, else `limits.rate_limit`. It is written `{calls: 10/m, burst: 5, quota: 1000/d}`; the `quota` resets at 00:00 UTC. |
+| Proxy | A Tracker's `proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The script never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |
 | Pages | A Feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the Tracker's `max_pages`. A live `indexer_test` of an unsaved Tracker reads one. |
 | Sign-ins | At most `limits.sign_ins`, like `3/d`, counted by UTC day. A refused one is not tried again until a person acts (below). |
 | Each call | Operations, time, string and response sizes are capped. Past one, the call fails. |

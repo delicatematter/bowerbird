@@ -80,6 +80,7 @@
   "tracker: on": "Use this site.",
   "tracker: preferred_for": "The films and shows its Releases win for, inside a Level.",
   "tracker: priority": "Breaks ties: the lower number wins.",
+  "tracker: proxy": "An HTTP proxy every call to this site goes through.",
   "tracker: rate_limit": "How often to call this site.",
   "tracker: rate_limit.burst": "How many calls may go at once after a quiet spell.",
   "tracker: rate_limit.calls": "How many calls on average, like 10/m.",

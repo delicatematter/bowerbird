@@ -30,8 +30,13 @@ pub enum HttpError {
     Build(reqwest::Error),
     /// The request did not complete. `error` has no URL; the message is its whole
     /// source chain, since reqwest's own Display stops at "error sending request".
-    #[error("{}", request_message(.host, .error))]
-    Request { host: String, error: reqwest::Error },
+    /// `through` is the proxy it went through, by its `host:port`.
+    #[error("{}", request_message(.host, .through.as_deref(), .error))]
+    Request {
+        host: String,
+        through: Option<String>,
+        error: reqwest::Error,
+    },
     #[error("{host} answered {status}")]
     Status { host: String, status: StatusCode },
     /// A [`is_challenge`] page, whatever its status.
@@ -77,7 +82,12 @@ impl HttpError {
                 | RateLimitError::QuotaSpent { .. }
                 | RateLimitError::Unread { .. },
             ) => None,
-            HttpError::Request { host, error } => request_hint(host, error),
+            HttpError::Request {
+                host,
+                through: Some(proxy),
+                error,
+            } if error.is_connect() => proxy_hint(host, proxy, error),
+            HttpError::Request { host, error, .. } => request_hint(host, error),
             HttpError::Status { host, status } => match *status {
                 status if refuses_the_key(status) => Some(format!(
                     "{host} refused: check the key or login in its settings"
@@ -89,12 +99,12 @@ impl HttpError {
     }
 }
 
-fn request_message(host: &str, error: &reqwest::Error) -> String {
+fn request_message(host: &str, through: Option<&str>, error: &reqwest::Error) -> String {
     let chain = cause_chain(error);
-    if host.is_empty() {
-        chain
-    } else {
-        format!("{host}: {chain}")
+    match (host, through) {
+        ("", None) => chain,
+        (host, None) => format!("{host}: {chain}"),
+        (host, Some(proxy)) => format!("{host} through proxy {proxy}: {chain}"),
     }
 }
 
@@ -140,6 +150,22 @@ fn request_hint(host: &str, error: &reqwest::Error) -> Option<String> {
     Some(hint)
 }
 
+/// A connection through `proxy` that never reached `host`.
+fn proxy_hint(host: &str, proxy: &str, error: &reqwest::Error) -> Option<String> {
+    let chain = cause_chain(error).to_lowercase();
+    // A tunnel that never connected says "tunnel error" too: the cause goes first.
+    let hint = if chain.contains("connection refused") {
+        format!("nothing listens at the proxy {proxy}: is it running? check the Tracker's proxy")
+    } else if error.is_timeout() || chain.contains("timed out") {
+        format!("the proxy {proxy} did not answer in time: is it up?")
+    } else if chain.contains("tunnel error") {
+        format!("the proxy {proxy} would not reach {host}: check that it lets the host through")
+    } else {
+        return request_hint(host, error);
+    };
+    Some(hint)
+}
+
 /// A far side that is down or refuses is `unavailable`, whatever the status.
 impl From<HttpError> for OperationError {
     fn from(error: HttpError) -> Self {
@@ -173,6 +199,7 @@ impl From<reqwest::Error> for HttpError {
         let host = error.url().map(authority).unwrap_or_default();
         Self::Request {
             host,
+            through: None,
             error: error.without_url(),
         }
     }
@@ -196,6 +223,7 @@ pub async fn read_body(mut response: Response, limit: usize) -> Result<Vec<u8>, 
             Err(error) => {
                 return Err(HttpError::Request {
                     host,
+                    through: None,
                     error: error.without_url(),
                 });
             }
@@ -245,7 +273,10 @@ pub fn client_builder() -> Result<reqwest::ClientBuilder, HttpError> {
     }
     Ok(reqwest::Client::builder()
         .tls_certs_only(roots)
-        .user_agent(USER_AGENT))
+        .user_agent(USER_AGENT)
+        // reqwest reads HTTP_PROXY and its kin, which send every host through one proxy:
+        // only a Tracker names a proxy (#1763).
+        .no_proxy())
 }
 
 /// A turn [`HttpClient::turn`] gave under a Rate limit, spent by one
@@ -260,6 +291,46 @@ pub struct HttpClient {
     /// Follows no redirect: [`HttpClient::fetch_link`] follows them by hand.
     link_client: reqwest::Client,
     rate_limiter: Arc<RateLimiter>,
+    /// The proxy every request goes through, by its `host:port`, for errors to name.
+    proxy: Option<Arc<str>>,
+}
+
+/// [`HttpClient`]'s two clients, through `proxy` if given.
+fn clients(proxy: Option<&str>) -> Result<(reqwest::Client, reqwest::Client), HttpError> {
+    let builder = || -> Result<reqwest::ClientBuilder, HttpError> {
+        let builder = client_builder()?
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(TIMEOUT)
+            // A Referer repeats the previous address, query and all: an Indexer's key
+            // would reach whatever host it redirects to.
+            .referer(false);
+        let Some(proxy) = proxy else {
+            return Ok(builder);
+        };
+        let proxy = reqwest::Proxy::all(proxy).map_err(HttpError::Build)?;
+        Ok(builder.proxy(proxy))
+    };
+    let client = builder()?
+        // A redirect to a magnet comes back as the 30x, not an error.
+        .redirect(redirect::Policy::custom(|attempt| {
+            let from = attempt.previous().last();
+            if !matches!(attempt.url().scheme(), "http" | "https") {
+                attempt.stop()
+            } else if from.is_some_and(|from| !same_place(from, attempt.url())) {
+                let url = attempt.url();
+                let to = OtherHost(format!("{}://{}", url.scheme(), authority(url)));
+                attempt.error(to)
+            } else {
+                redirect::Policy::default().redirect(attempt)
+            }
+        }))
+        .build()
+        .map_err(HttpError::Build)?;
+    let link_client = builder()?
+        .redirect(redirect::Policy::none())
+        .build()
+        .map_err(HttpError::Build)?;
+    Ok((client, link_client))
 }
 
 /// As many as reqwest's default policy follows.
@@ -270,38 +341,27 @@ const MAX_TORRENT_BYTES: usize = 16 * 1024 * 1024;
 
 impl HttpClient {
     pub fn new() -> Result<Self, HttpError> {
-        let builder = || -> Result<reqwest::ClientBuilder, HttpError> {
-            Ok(client_builder()?
-                .connect_timeout(CONNECT_TIMEOUT)
-                .timeout(TIMEOUT)
-                // A Referer repeats the previous address, query and all: an Indexer's key
-                // would reach whatever host it redirects to.
-                .referer(false))
-        };
-        let client = builder()?
-            // A redirect to a magnet comes back as the 30x, not an error.
-            .redirect(redirect::Policy::custom(|attempt| {
-                let from = attempt.previous().last();
-                if !matches!(attempt.url().scheme(), "http" | "https") {
-                    attempt.stop()
-                } else if from.is_some_and(|from| !same_place(from, attempt.url())) {
-                    let url = attempt.url();
-                    let to = OtherHost(format!("{}://{}", url.scheme(), authority(url)));
-                    attempt.error(to)
-                } else {
-                    redirect::Policy::default().redirect(attempt)
-                }
-            }))
-            .build()
-            .map_err(HttpError::Build)?;
-        let link_client = builder()?
-            .redirect(redirect::Policy::none())
-            .build()
-            .map_err(HttpError::Build)?;
+        let (client, link_client) = clients(None)?;
         Ok(Self {
             client,
             link_client,
             rate_limiter: Arc::new(RateLimiter::new(RateLimit::INDEXER, RATE_LIMIT_MAX_WAIT)),
+            proxy: None,
+        })
+    }
+
+    /// This client with every request sent through the HTTP proxy at `proxy`, under the
+    /// same Rate limits. An https request goes through a CONNECT tunnel, so TLS runs end
+    /// to end with the far side. `proxy` is `http://host:port`, as
+    /// `url_field::check_proxy` lets through.
+    pub fn through(&self, proxy: &str) -> Result<Self, HttpError> {
+        let (client, link_client) = clients(Some(proxy))?;
+        let named = proxy.trim_start_matches("http://").trim_end_matches('/');
+        Ok(Self {
+            client,
+            link_client,
+            rate_limiter: Arc::clone(&self.rate_limiter),
+            proxy: Some(named.into()),
         })
     }
 
@@ -357,7 +417,13 @@ impl HttpClient {
     /// success here; check it.
     pub async fn send(&self, request: RequestBuilder) -> Result<Response, HttpError> {
         let (client, request) = request.build_split();
-        Ok(client.execute(request?).await?)
+        client.execute(request?).await.map_err(|error| {
+            let mut error = HttpError::from(error);
+            if let HttpError::Request { through, .. } = &mut error {
+                *through = self.proxy.as_deref().map(str::to_owned);
+            }
+            error
+        })
     }
 
     /// [`HttpClient::send`] after `key`'s turn. A 429, a 503 with Retry-After, or for a
@@ -703,6 +769,121 @@ mod tests {
 
     fn key() -> RateLimitKey {
         RateLimitKey::Indexer(bowerbird_core::id::IndexerId::new("test"))
+    }
+
+    /// Set in the child [`no_client_reads_the_proxy_environment`] starts.
+    const PROXY_ENV_CHILD: &str = "BOWERBIRD_TEST_PROXY_ENV_CHILD";
+
+    /// #1763: reqwest would send every host through `HTTPS_PROXY` and its kin. The variables
+    /// are set in a child process: setting them here would reach every other test.
+    #[tokio::test]
+    async fn no_client_reads_the_proxy_environment() {
+        if std::env::var_os(PROXY_ENV_CHILD).is_some() {
+            let client = HttpClient::new().unwrap();
+            let plain = client_builder().unwrap().build().unwrap();
+            for url in ["http://tracker.invalid/", "https://tracker.invalid/"] {
+                let _ = client.send(client.request(Method::GET, url)).await;
+                let _ = plain.get(url).send().await;
+            }
+            return;
+        }
+        let proxy = crate::testing::StandInProxy::start(None).await.unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "http_client::tests::no_client_reads_the_proxy_environment",
+            ])
+            .env(PROXY_ENV_CHILD, "1")
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy");
+        for name in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ] {
+            child.env(name, &proxy.url);
+        }
+        let status = tokio::task::spawn_blocking(move || child.status())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(status.success(), "the child failed: {status}");
+        assert_eq!(proxy.asked(), Vec::<String>::new());
+    }
+
+    /// An https request opens a CONNECT tunnel to its own host, and TLS starts with that
+    /// host's name inside it: the proxy never sees the hello.
+    #[tokio::test]
+    async fn an_https_request_tunnels_to_its_host_and_tls_runs_inside() {
+        let far = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let to = far.local_addr().unwrap();
+        let hello = tokio::spawn(async move {
+            use tokio::io::AsyncReadExt as _;
+            let (mut stream, _) = far.accept().await.unwrap();
+            let mut bytes = vec![0; 4096];
+            let read = stream.read(&mut bytes).await.unwrap();
+            bytes.truncate(read);
+            bytes
+        });
+        let proxy = crate::testing::StandInProxy::start(Some(to)).await.unwrap();
+        let client = HttpClient::new().unwrap().through(&proxy.url).unwrap();
+        let request = client.request(Method::GET, "https://tracker.invalid/feed");
+        client.send(request).await.unwrap_err();
+        assert_eq!(proxy.asked(), ["CONNECT tracker.invalid:443"]);
+        let hello = hello.await.unwrap();
+        assert_eq!(hello.first(), Some(&0x16), "a TLS handshake record");
+        let named = hello.windows(15).any(|bytes| bytes == b"tracker.invalid");
+        assert!(named, "the hello names the far host");
+    }
+
+    /// A proxy that is down or will not open the tunnel is named, and the call spends no
+    /// quota: it never reached the site.
+    #[tokio::test]
+    async fn a_proxy_down_or_refusing_is_named_and_spends_nothing() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let down = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let refusing = crate::testing::StandInProxy::start(None).await.unwrap();
+        let shared = link_client();
+        let limit = RateLimit {
+            quota: Some(bowerbird_core::Frequency::new(
+                1,
+                bowerbird_core::Span::days(1),
+            )),
+            ..RateLimit::per_minute(6000, 100)
+        };
+        shared.set_rate_limit(&key(), Some(limit));
+        for (proxy, hint) in [
+            (&down, "nothing listens"),
+            (&refusing.url, "would not reach"),
+        ] {
+            let client = shared.through(proxy).unwrap();
+            let request = client.request(Method::GET, "https://tracker.invalid/");
+            let error = client.send_limited(&key(), request).await.unwrap_err();
+            let error = OperationError::from(error);
+            assert_eq!(error.kind, ErrorKind::Unavailable);
+            let address = proxy.trim_start_matches("http://");
+            let named = format!("tracker.invalid through proxy {address}: ");
+            assert!(error.message.starts_with(&named), "{error:?}");
+            let said = error.hint.unwrap_or_default();
+            assert!(said.contains(hint) && said.contains(address), "{said}");
+        }
+        assert_eq!(refusing.asked(), ["CONNECT tracker.invalid:443"]);
+        assert_eq!(shared.quota(&key()).await.unwrap().left(), 1);
+    }
+
+    /// A proxied client counts against the same Rate limits as the one it came from.
+    #[tokio::test]
+    async fn a_proxied_client_shares_the_rate_limits() {
+        let shared = link_client();
+        let proxied = shared.through("http://127.0.0.1:9").unwrap();
+        let limit = RateLimit::per_minute(7, 3);
+        proxied.set_rate_limit(&key(), Some(limit));
+        assert_eq!(shared.rate_limit(&key()), limit);
     }
 
     /// A link may answer with a redirect to a magnet. The key goes out filled, in the path as

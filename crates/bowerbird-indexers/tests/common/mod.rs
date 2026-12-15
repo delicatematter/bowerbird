@@ -13,7 +13,7 @@ use bowerbird_indexers::{IndexerScripts, Indexers, TABLES, Tracker, TrackerScrip
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::Secrets;
 use bowerbird_store::Store;
-use serde_json::json;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::watch;
 
@@ -45,19 +45,34 @@ pub fn indexers(script: &str, id: &IndexerId, url: &str) -> (Indexers, TempDir) 
 /// [`indexers`] over the Secrets and Store `dir` already holds, as a start would open them,
 /// with its Secrets.
 pub fn open(script: &str, id: &IndexerId, url: &str, dir: &Path) -> (Indexers, Secrets) {
+    open_trackers(script, &[(id.clone(), json!({"url": url}))], dir)
+}
+
+/// [`open`] with a Tracker for each of `trackers`, its fields over the defaults there.
+pub fn open_trackers(
+    script: &str,
+    trackers: &[(IndexerId, Value)],
+    dir: &Path,
+) -> (Indexers, Secrets) {
     let secrets = Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
-    let indexer: Tracker = serde_json::from_value(json!({
-        "script": script, "url": url, "max_pages": 1,
-        "rate_limit": {"calls": "6000/m", "burst": 100},
-        "access": {"username": "username", "password": "password"},
-    }))
-    .unwrap();
+    let items = trackers.iter().map(|(id, fields)| {
+        let mut item = json!({
+            "script": script, "max_pages": 1,
+            "rate_limit": {"calls": "6000/m", "burst": 100},
+            "access": {"username": "username", "password": "password"},
+        });
+        let item_fields = item.as_object_mut().unwrap();
+        item_fields.extend(fields.as_object().unwrap().clone());
+        let tracker: Tracker = serde_json::from_value(item).unwrap();
+        (id.clone(), tracker)
+    });
+    let items: BTreeMap<IndexerId, Tracker> = items.collect();
     let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());
     let none: BTreeMap<TrackerScriptId, TrackerScript> = BTreeMap::new();
     let http = HttpClient::new().unwrap();
     let indexers = Indexers::new(
-        watch::channel(Arc::new(BTreeMap::from([(id.clone(), indexer)]))).1,
+        watch::channel(Arc::new(items)).1,
         IndexerScripts::new(watch::channel(Arc::new(none)).1),
         Arc::new(host),
         http,

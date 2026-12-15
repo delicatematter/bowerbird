@@ -122,7 +122,7 @@ pub struct TrackerScriptContract {
 
 impl Operation for TrackerScriptContract {
     const NAME: &'static str = "tracker_script_contract";
-    const DESCRIPTION: &'static str = "What a Tracker script is written against, for adding one for a site Bowerbird ships no script for: the functions a script defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every script to, and the JSON Schema of a `tracker_script` Config item (`header`). `built_in` lists the scripts Bowerbird ships; name one in the input's `built_in` to get its YAML as a worked example. A script is saved with settings_save as a `tracker_script` Config item, and a Tracker names it in `script`.";
+    const DESCRIPTION: &'static str = "What a Tracker script is written against, for adding one for a site Bowerbird ships no script for: the functions a script defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every script to, and the JSON Schema of a `tracker_script` Config item (`header`). `built_in` lists the scripts Bowerbird ships; name one in the input's `built_in` to get its YAML as a worked example. A script is saved with settings_save as a `tracker_script` Config item, and a Tracker names it in `script`. A Tracker that names a `proxy` sends every Site request and link fetch through it; a script never sees it.";
     const READ_ONLY: bool = true;
     type Input = TrackerScriptContractInput;
     type Output = TrackerScriptContractOutput;

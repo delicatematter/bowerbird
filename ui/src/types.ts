@@ -3025,6 +3025,12 @@ export type Tracker = {
    */
   priority?: number | null;
   /**
+   * An HTTP proxy every call to this site goes through.
+   * 
+   * As `http://host:port`. If none, Bowerbird reaches the site directly.
+   */
+  proxy?: string | null;
+  /**
    * How often to call this site.
    * 
    * If empty, the limit its script sets, or else 10 requests a minute with at most 5 at once.

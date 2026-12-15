@@ -39,9 +39,70 @@ pub fn check(field: &str, value: &str, secret_field: Option<&str>) -> Option<Val
     Some(ValidationError::new(field, message))
 }
 
+const NOT_PROXY: &str = "must be http://host:port, an HTTP proxy's address";
+
+/// Why `value` cannot be `field`'s proxy: anything but `http://host:port` with an optional
+/// `/`. A proxy holds no credential: userinfo is refused. The message never repeats any part
+/// of the value.
+pub fn check_proxy(field: &str, value: &str) -> Option<ValidationError> {
+    let refused = |message: &str| Some(ValidationError::new(field, message));
+    let Ok(url) = Url::parse(value) else {
+        return refused(NOT_PROXY);
+    };
+    if !url.username().is_empty() || url.password().is_some() {
+        return refused("must not hold a user name or password");
+    }
+    // `Url` drops a default port, so `:80` is looked for in the text.
+    let authority = (value.strip_prefix("http://"))
+        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .unwrap_or_default();
+    let has_port = (authority.rsplit_once(':'))
+        .is_some_and(|(_, port)| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()));
+    let bare = url.scheme() == "http"
+        && url.host().is_some()
+        && has_port
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none();
+    if bare { None } else { refused(NOT_PROXY) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_proxy_is_http_a_host_and_a_port_and_nothing_else() {
+        for value in [
+            "http://127.0.0.1:3128",
+            "http://127.0.0.1:3128/",
+            "http://proxy.example:80",
+            "http://[::1]:8080",
+        ] {
+            assert_eq!(check_proxy("proxy", value), None, "{value}");
+        }
+        for value in [
+            "",
+            "127.0.0.1:3128",
+            "https://proxy.example:3128",
+            "socks5://proxy.example:1080",
+            "http://proxy.example",
+            "http://[::1]",
+            "http://proxy.example:3128/path",
+            "http://proxy.example:3128?q=1",
+            "http://proxy.example:3128#f",
+            "http://proxy.example:99999",
+        ] {
+            let error = check_proxy("proxy", value).unwrap();
+            assert_eq!(
+                (error.field.as_str(), error.message.as_str()),
+                ("proxy", NOT_PROXY)
+            );
+        }
+        let error = check_proxy("proxy", "http://someone:s3cr3t@proxy.example:3128").unwrap();
+        assert_eq!(error.message, "must not hold a user name or password");
+        assert!(!format!("{error:?}").contains("s3cr3t"));
+    }
 
     #[test]
     fn a_clean_url_with_a_path_and_port_passes() {
