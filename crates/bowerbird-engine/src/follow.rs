@@ -9,7 +9,7 @@ use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
-use bowerbird_rules::TrackerOrder;
+use bowerbird_rules::{Rank, TrackerOrder};
 use bowerbird_store::feed_reject::{self, FeedReject};
 use bowerbird_store::{StoreError, event_log};
 use bowerbird_wants::want;
@@ -439,6 +439,21 @@ impl Engine {
                 return Ok(started);
             };
             let ids: Vec<_> = judged.iter().map(|j| j.release.id.clone()).collect();
+            // A downloading Job keeps its best alternatives: rank what it kept beside these.
+            // Not `decide::best_first`: `job::offer` merges against the alternatives it reads in its
+            // own transaction, so it needs a Rank per id.
+            let mut ranks: HashMap<ReleaseId, Rank> = HashMap::new();
+            if row.chosen() {
+                let kept = self
+                    .accepted(&target, row.alternatives.clone(), now, Rejects::Skip)
+                    .await?;
+                for kept in kept.iter().flat_map(|kept| &kept.judged) {
+                    ranks.insert(kept.release.id.clone(), kept.rank(&order));
+                }
+            }
+            for judged in &judged {
+                ranks.insert(judged.release.id.clone(), judged.rank(&order));
+            }
             let collect = row.job.choosing().then(|| {
                 let published = |judged: &Judged| {
                     (judged.release.published_at.as_deref())
@@ -466,7 +481,7 @@ impl Engine {
                                 job::collect(&transaction, &job.id, &parts, collect)?;
                                 true
                             }
-                            None => job::offer(&transaction, &job.id, &offered)?,
+                            None => job::offer(&transaction, &job.id, &offered, &ranks)?,
                         };
                     if !joined {
                         let title = want::title(&transaction, &job.title_id)?;

@@ -2157,31 +2157,39 @@ impl JobRow {
 /// Adds `releases` to what a Feed offered the Job while it is [`JobRow::unjudged`], to its
 /// `from_feed` while [`JobRow::unsearched`], or to its `alternatives` while
 /// [`JobRow::chosen`]; answers whether it still was one. A worker that read them before
-/// this sees them moved ([`offered_moved`]) and judges again.
+/// this sees them moved ([`offered_moved`]) and judges again. `alternatives` stay best first
+/// by `ranks`, unranked last; past [`ALTERNATIVES_KEPT`] the worst go, whichever came first
+/// (#1668).
 pub(crate) fn offer(
     connection: &Connection,
     job_id: &JobId,
     releases: &[Release],
+    ranks: &HashMap<ReleaseId, Rank>,
 ) -> Result<bool, StoreError> {
     let row = get(connection, job_id)?;
     let chosen = row.chosen();
     let unsearched = row.unsearched();
-    let (list, most) = if chosen {
-        (row.alternatives, ALTERNATIVES_KEPT)
+    let list = if chosen {
+        row.alternatives
     } else if row.unjudged() {
-        (row.offered, usize::MAX)
+        row.offered
     } else if unsearched {
-        (row.from_feed, usize::MAX)
+        row.from_feed
     } else {
         return Ok(false);
     };
     let mut added = list.clone();
     for release in releases {
-        if added.len() < most && !added.iter().any(|known| known.id == release.id) {
+        if !added.iter().any(|known| known.id == release.id) {
             added.push(release.clone());
         }
     }
-    if added.len() > list.len() {
+    if chosen {
+        added.sort_by(|a, b| ranks.get(&b.id).cmp(&ranks.get(&a.id)));
+        added.truncate(ALTERNATIVES_KEPT);
+    }
+    let ids = |list: &[Release]| list.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+    if ids(&added) != ids(&list) {
         let mut record = read(connection, job_id)?;
         if chosen {
             record.alternatives = added;
@@ -2338,6 +2346,56 @@ mod tests {
             panic!("{:?}", step.step.detail);
         };
         assert_eq!(serde_json::to_value(detail).unwrap()["name"], "collecting");
+    }
+
+    /// #1668: a downloading Job's full list of alternatives keeps the best by rank. A better
+    /// newcomer replaces the worst kept; a worse one is not kept; one no longer ranked goes
+    /// first.
+    #[tokio::test]
+    async fn a_full_list_of_alternatives_keeps_the_best() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let names = store
+            .call(|c| {
+                let (id, _) = started(c)?;
+                let mut record = read(c, &id)?;
+                record.stage = Stage::Fetch;
+                record.release = Some(release("Dune.Taken"));
+                record.alternatives = (0..ALTERNATIVES_KEPT)
+                    .map(|n| release(&format!("Dune.Kept{n:02}")))
+                    .collect();
+                write(c, &record)?;
+                // Indexer priority ranks them, lower first; the last kept is not ranked.
+                let rank = |release: &Release, priority: u32| {
+                    let rank = Rank {
+                        parts: 1,
+                        fit: None,
+                        language: None,
+                        preferred: false,
+                        revision: 1,
+                        seeders: Some(12),
+                        indexer_priority: Some(priority),
+                        release_id: release.id.clone(),
+                    };
+                    (release.id.clone(), rank)
+                };
+                let kept = &record.alternatives;
+                let mut ranks: HashMap<ReleaseId, Rank> = (kept.iter().enumerate())
+                    .take(ALTERNATIVES_KEPT - 1)
+                    .map(|(n, kept)| rank(kept, 100 - u32::try_from(n).unwrap()))
+                    .collect();
+                let (better, worse) = (release("Dune.Better"), release("Dune.Worse"));
+                ranks.extend([rank(&better, 1), rank(&worse, 1000)]);
+                assert!(offer(c, &id, &[worse, better], &ranks)?);
+                Ok(read(c, &id)?.alternatives)
+            })
+            .await
+            .unwrap();
+        let names: Vec<&str> = names.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names.len(), ALTERNATIVES_KEPT);
+        assert_eq!(names[..2], ["Dune.Better", "Dune.Kept18"]);
+        assert_eq!(names.last(), Some(&"Dune.Kept00"));
+        assert!(!names.contains(&"Dune.Worse") && !names.contains(&"Dune.Kept19"));
     }
 
     fn ranking() -> Ranking {

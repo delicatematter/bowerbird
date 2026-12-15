@@ -2310,3 +2310,35 @@ async fn a_feeds_better_release_while_placing_is_taken_after_placing() {
         ]
     );
 }
+
+/// #1668: a search that found many acceptable Releases fills the Job's alternatives. A
+/// Feed's better Release during the download is still kept and taken after placing.
+#[tokio::test]
+async fn a_feeds_better_release_is_kept_beside_a_full_list_of_alternatives() {
+    let h = Harness::new(Way::Feed, profile(two_levels(), "1h")).await;
+    let start = now();
+    let mut found = vec![offer("A", "1080p", 10, start - HOUR)];
+    for n in 0..25 {
+        found.push(offer(&format!("G{n}"), "1080p", 6, start - HOUR));
+    }
+    h.tracker.find(found);
+    h.engine.pace_at(start).await;
+    h.tick(start).await;
+    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
+    let later = start + 10 * MINUTE;
+    h.tracker.publish(vec![offer("B", "2160p", 40, later)]);
+    h.engine.follow(later).await;
+    h.tick(later).await;
+    h.place(later + MINUTE, 10).await;
+    for at in [later + HOUR, later + 2 * HOUR, later + 3 * HOUR] {
+        h.tick(at).await;
+    }
+    assert_eq!(
+        h.taken(),
+        [
+            "Dune.S01E01.1080p.BluRay.x265-A",
+            "Dune.S01E01.2160p.BluRay.x265-B"
+        ],
+        "the Feed's 2160p, once the 1080p is held"
+    );
+}
