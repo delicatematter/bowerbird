@@ -349,11 +349,13 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     let imdb_id = matched["want"]["title"]["ids"]["imdb_id"].as_str();
     let searched_for = format!("imdb={}&page=1", imdb_id.expect("an IMDb id"));
 
-    // Searched on the site, under the Job the search started.
-    engine.start();
+    // Searched on the site, under the Job the search started. Asked before the worker
+    // starts: its first round searches the new Part itself, and want_search then leaves
+    // out a Part a running Job holds (#1538).
     let searched = mcp("want_search", json!({ "want_id": want_id })).await;
     let job_id = searched["jobs"][0]["id"].clone();
     assert!(job_id.is_string(), "{searched}");
+    engine.start();
     until("the site is searched for the Want", async || {
         let asked = asked.lock().expect("not poisoned");
         asked.contains(&searched_for).then_some(())
