@@ -61,7 +61,6 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Download | | `download` | A Release handed to a download client. |
 | Job | `Job`, `JobId`, `JobSummary`, `Placed` | `job`, `job_id`, `job_part` | One attempt to get Parts through the Stages. `JobSummary` is a Job as `job_list` serves it. |
 | Offered | `JobRow::fed` | `job.offered`, `job.found_by` | Releases a Job judges instead of searching: a Feed's, or those the Job `found_by` names found. Only a Feed's wait before choosing. |
-| Take by hand | `Engine::take` | `release_name` on `want_search`, `job.take` | A person names one Release for a Want, and a Job judges it alone. |
 | Fold | `Job::searches` | `searches` | A failed Job that chose nothing replacing the same failed Job before it. |
 | Searched at | `WantDetail::searched_at`, `want::set_searched` | `part.searched_at`, `searched_at` | When a Job last asked the Trackers for a Part, or took a Feed's Releases for it. |
 | Step | | `step` | One plugin invocation within a Stage. |
@@ -223,6 +222,9 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
 | Refusal | `Refusal`, `RefusalId` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `keep`, `refusals` (`WantDetail`: one per Release name, of its missing Parts) | A Release refused for a Part, with the reason; Decide never takes it for that Part again. There is no limit on how many. Not a Rule's reject. |
 | Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `not_started`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `wrong_video`, `unchecked`, `wrong_torrent`. |
+| Best release | `RELEASE_CHOICE_LABEL.best` | | The add dialog's default answer to Release: Decide chooses. |
+| Pick release | `pick.rs`, `Engine::pick`, `PartRecord::picked`, `Job::picked` (stored `JobRecord::picked`), `ReleaseListOutput` | `release_list`, `release_name` (`want_add`, `want_search`), `picked` (`WantDetail`), `job.picked` | A person takes one Release from `release_list`, overruling the Profile and the Rules but `title_match`. Its Job starts at Fetch, taking its Parts from a Job that has not chosen (`job::take_from`). Its file is never bettered, and a failed pick reads needs help, until Search now, another pick or a Profile change. |
+| Pick lists | Memory cache `pick::PickLists`, `KEPT_FOR` | | `release_list`'s answers, kept half an hour for a pick to take with no second search. |
 
 ## Placement
 

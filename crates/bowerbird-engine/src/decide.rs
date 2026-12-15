@@ -58,7 +58,7 @@ impl Judged {
             .or_else(|| self.unmet.and_then(Unmet::level))
     }
 
-    fn rank(&self, priorities: &IndexerPriorities) -> Rank {
+    pub(crate) fn rank(&self, priorities: &IndexerPriorities) -> Rank {
         Rank {
             parts: self.held.len(),
             fit: self.fit,
@@ -89,6 +89,8 @@ pub(crate) struct Held {
     /// Size per Part.
     pub quality: Quality,
     pub measured: Measured,
+    /// A person picked its Release: no Release betters it until they ask again.
+    pub picked: bool,
 }
 
 /// What a Job decides for: its Title and Parts, and every Part of the Title, which a
@@ -110,9 +112,6 @@ pub(crate) struct Wanted<'a> {
     /// Parts that do not count toward done (`counts_toward_done`): a Release that holds
     /// one leaves it alone.
     pub uncounted: &'a HashSet<PartId>,
-    /// A person named the Release (`want_search` with `release_name`): a season pack is
-    /// taken even for one missing episode.
-    pub by_hand: bool,
     /// Its Want is done: a held file is replaced only from a higher Level.
     pub done: bool,
 }
@@ -620,7 +619,7 @@ impl PackParts {
                 Vec::new(),
             );
         }
-        if count < 2 && !wanted.by_hand {
+        if count < 2 {
             let reason = if better.is_empty() {
                 format!(
                     "a full season, and only {} is missing: its own Release is waited for",
@@ -703,6 +702,9 @@ fn upgrade(
     if let Some(other) = sharing.iter().find(|other| !held.contains(other)) {
         let other = find(other).map_or_else(|| format!("part {other}"), label);
         return Err(named(format!("its file also holds {other}")));
+    }
+    if on_disk.picked {
+        return Err(named("its file was picked by hand".into()));
     }
     let upgrade = betters(profile, wanted.done, on_disk, fit);
     if let Some(refusal) = upgrade.refusal() {
@@ -910,7 +912,14 @@ mod tests {
             bytes: Some(gb * GB),
             running: Running::known(120),
         };
-        HashMap::from([(part_id(1), Held { quality, measured })])
+        HashMap::from([(
+            part_id(1),
+            Held {
+                quality,
+                measured,
+                picked: false,
+            },
+        )])
     }
 
     fn run(profile: &CompiledProfile, names: &[&str]) -> (Vec<Judged>, Option<usize>) {
@@ -958,7 +967,6 @@ mod tests {
             running: &running,
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
-            by_hand: false,
             done: false,
         };
         let (judged, best) = decide(&FilmParser, profile, &wanted, priorities, releases);
@@ -999,7 +1007,6 @@ mod tests {
             running: &HashMap::new(),
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
-            by_hand: false,
             done: false,
         };
         let priorities = IndexerPriorities::new();
@@ -1052,7 +1059,6 @@ mod tests {
                 running: &HashMap::new(),
                 holders: &HashMap::from([(part_id(10), holder)]),
                 uncounted: &HashSet::new(),
-                by_hand: false,
                 done: false,
             };
             let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
@@ -1207,6 +1213,7 @@ mod tests {
                 bytes: None,
                 running: Running::assumed_for(Kind::Show, 1),
             },
+            picked: false,
         };
         let both = |tag: &str| {
             HashMap::from([

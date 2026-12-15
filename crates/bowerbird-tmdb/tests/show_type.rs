@@ -55,6 +55,7 @@ async fn surface() -> Surface {
         &bowerbird_wants::testing::no_ask_again(),
         &bowerbird_wants::testing::no_match_at(),
         &bowerbird_wants::want::adopts_nothing(),
+        &bowerbird_wants::testing::no_picks(),
     )
     .unwrap();
     let source: Arc<dyn MetadataSource> =

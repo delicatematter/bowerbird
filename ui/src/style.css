@@ -3618,3 +3618,29 @@ tr.row-link:hover {
     text-align: right;
   }
 }
+
+/* Pick release: the list needs room for its six columns. */
+.dialog:has(.release-pick) {
+  width: min(64rem, 100%);
+}
+
+.pick-list td:first-child,
+.pick-list th:first-child {
+  width: 6rem;
+}
+
+.pick-list tr.on {
+  background: var(--raised);
+}
+
+.pick-list .pill {
+  margin-left: 8px;
+}
+
+.pick-at {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}

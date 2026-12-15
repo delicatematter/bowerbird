@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{IndexerId, JobId, MediaPathId, WantId};
+use crate::id::{IndexerId, JobId, MediaPathId, PartId, WantId};
 use crate::missed::Missed;
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
@@ -52,6 +52,9 @@ pub struct WantDetail {
     pub not_searched: Option<NotSearched>,
     /// Releases refused for its missing Parts, each counted once.
     pub refusals: u32,
+    /// Parts whose Release a person picked: no better one replaces their file, and a failed
+    /// pick leaves them `needs_help`, until the person asks again.
+    pub picked: Vec<PartId>,
     /// RFC 3339, UTC: when the worker's match of a pending Want is due. Absent once matched
     /// and while it waits for a pick.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -69,6 +72,7 @@ impl From<Want> for WantDetail {
             out_date: None,
             not_searched: None,
             refusals: 0,
+            picked: Vec::new(),
             match_at: None,
         }
     }

@@ -49,6 +49,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **1.12** Each request shows one word for where it stands, like needs help, downloading, choosing or missing. The word is the same on every page. The list of requests shows the most urgent first, or what comes out soonest. It leaves out done and cancelled requests unless you ask for them.
   - Tests: `no_tracker_and_no_place_apply_only_with_something_to_search`; `every_operation_serving_a_want_gives_it_the_same_word`; `want_list_hides_done_and_cancelled_unless_named`; `with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_to_search`; `a_want_whose_download_has_no_byte_reads_not_started`; `ui/scripts/words.test.ts`; `ui/scripts/wants-filter.test.ts`
   - Code: `WantState::of`, `WantState::rank` (`bowerbird-core/src/want.rs`); `want_list`'s `states`; `WANT_STATE_LABEL`, `wantLine` (`ui/src/words.ts`)
+- **1.13** When you ask for a film, one season or one episode, you choose Best release or Pick release. Best release is chosen already, and Bowerbird chooses. Pick release searches every tracker once and lists what they have, best first, with the one Bowerbird would take marked Best. A release the profile rules out says why in a word or two. Add stays off until you pick one. A whole show takes Best release only. Its page offers Pick release per film, season or episode, beside Search now.
+  - Tests: `the_list_puts_best_first_and_says_why_others_are_ruled_out`; `pick_release_with_no_release_or_one_not_listed_is_refused_before_adding`; `ui/scripts/release-pick.test.ts`
+  - Code: `release_list` (`bowerbird-engine/src/pick.rs`); `AddDialog` (`ui/src/search.tsx`), `PickPanel` (`ui/src/pages/WantPage.tsx`)
+  - Mutated: `best` on the second row; `pickable` true on every row; the blank check off in `want_add`
 
 ## 2. Quality and profiles
 
@@ -147,6 +151,15 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_season_of_single_episodes_takes_each_from_one_search` (`crates/bowerbird-engine/tests/anime.rs`); `a_double_episode_file_serves_both_parts` (`crates/bowerbird-engine/tests/show_life.rs`)
   - Code: `let_go_starts` (`bowerbird-engine/src/engine.rs`)
   - Mutated: no Jobs started for the episodes the chosen release leaves out
+
+- **4.8** A release you pick is taken even when the profile rules it out, for its level, its size, too few seeders, a dub or burned-in subtitles. A pick never overrules four things: a release for another film or show, one holding episodes you did not ask for, one refused before, and one replacing a file shared with an episode you left out. The file is still checked when it arrives. A pick takes the answers of its list for 30 minutes, with no second search. After that, or after a restart, it searches once more, and a name no tracker lists any more is refused before anything starts. A release a pick may not take is refused before the request is added. A pick takes what it holds from a search that has not chosen yet.
+  - Tests: `a_ruled_out_release_picked_on_add_is_fetched_from_the_list_and_placed`; `a_release_for_another_film_cannot_be_picked`; `a_pick_wins_over_the_search_its_add_started`; `the_only_release_a_full_season_is_said_and_taken_by_hand`
+  - Code: `not_pickable`, `KEPT_FOR` (`bowerbird-engine/src/pick.rs`); `process_and_place` checks a picked file with no profile
+  - Mutated: the kept list ignored, two searches; the profile passed to the check, the file refused; `title_match` made pickable
+- **4.9** A picked file is your choice. No better release replaces it until you search now, pick again or change the profile. A pick that fails does not fall back to another release. A download the client refuses, or one stuck past its limit, or a file that fails its check, leaves it at needs help, with one button for Best release. In shadow mode, a picked release is recorded as a Shadow pick and nothing is added.
+  - Tests: `a_picked_file_is_kept_until_search_now`; `a_pick_the_client_refuses_waits_at_needs_help_and_takes_nothing_else`; `in_shadow_a_picked_release_is_recorded_and_nothing_is_added`; `a_part_stored_without_picked_reads_as_not_picked`
+  - Code: `PartRecord::picked`, `want::available` (`bowerbird-wants/src/want.rs`); `Engine::refuse`, `Engine::watch` (`bowerbird-engine/src/engine.rs`)
+  - Mutated: the `picked` filters in `want::available` and Decide's picked guard both off, the feed replaced it (either alone holds); picks kept by Search now; a refused pick left missing; Shadow's stop at Fetch off
 
 ## 5. Downloading and placing files
 

@@ -470,6 +470,24 @@ pub fn want_of_named(
     }
 }
 
+/// The Title one of `ids` names, if Bowerbird has it.
+pub fn title_of_ids(
+    connection: &Connection,
+    kind: Kind,
+    ids: &ExternalIds,
+) -> Result<Option<TitleId>, StoreError> {
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let named = Named {
+        kind,
+        name: "",
+        year: None,
+        ids,
+    };
+    find_title(connection, &named, None, SameBy::IdOnly)
+}
+
 /// What a repeated want_add names besides the Title's Profile and Scope.
 #[derive(Debug, Clone)]
 pub struct AskAgain {
@@ -574,6 +592,31 @@ pub type AskAgainOf = Arc<
         > + Send
         + Sync,
 >;
+
+/// A pick's answer, awaited off the store.
+type Picking = futures::future::BoxFuture<'static, Result<(), bowerbird_core::OperationError>>;
+
+/// What want_add's `release_name` needs from the engine, which keeps the Trackers' answers.
+#[derive(Clone)]
+pub struct PickOf {
+    /// Before the Want is written: refuses a name no Tracker lists now for the Title, or
+    /// one a pick may not take.
+    pub listed: Arc<dyn Fn(PickCheck) -> Picking + Send + Sync>,
+    /// After: matches the Want if it is not yet, then takes the Release by its name, as
+    /// `want_search`'s `release_name` does.
+    pub take: Arc<dyn Fn(WantId, String) -> Picking + Send + Sync>,
+}
+
+/// The Title a `release_name` is checked for, as want_add would write it.
+pub struct PickCheck {
+    pub kind: Kind,
+    pub ids: ExternalIds,
+    /// The Profile it would be added with, which judges the Release.
+    pub profile_id: ProfileId,
+    /// `daily` searches by air date.
+    pub tags: Vec<Tag>,
+    pub name: String,
+}
 
 /// The Want as it is, or as its `want_fulfilled` left it when that is among `logged`.
 fn snapshot(
@@ -773,6 +816,14 @@ pub fn with_searched_at(connection: &Connection, want: &mut WantDetail) -> Resul
         (&want.want.title.id, PartState::Skipped.as_str()),
         |row| row.get(0),
     )?;
+    Ok(())
+}
+
+/// Fills `picked`.
+pub fn with_picked(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
+    for want in wants {
+        want.picked = picked(connection, &want.want.title.id)?;
+    }
     Ok(())
 }
 
@@ -2049,6 +2100,48 @@ pub fn set_asked(connection: &Connection, id: &PartId, asked: bool) -> Result<()
     Ok(())
 }
 
+/// A Part a person picked for: no better copy is looked for ([`PartRecord::picked`]).
+macro_rules! picked {
+    () => {
+        "coalesce(json_extract(part.body, '$.picked'), 0)"
+    };
+}
+
+/// Marks the Parts [`PartRecord::picked`] or not.
+pub fn set_picked(connection: &Connection, ids: &[PartId], picked: bool) -> Result<(), StoreError> {
+    for id in ids {
+        let Some(mut part) = read_part_if_any(connection, id)? else {
+            continue;
+        };
+        if part.picked != picked {
+            part.picked = picked;
+            write_part(connection, &part)?;
+        }
+    }
+    Ok(())
+}
+
+/// The Title's Parts a person picked for ([`PartRecord::picked`]).
+pub fn picked(connection: &Connection, title_id: &TitleId) -> Result<Vec<PartId>, StoreError> {
+    let records = part_records(
+        connection,
+        concat!("title_id = ?1 AND ", picked!()),
+        [title_id],
+    )?;
+    Ok(records.into_iter().map(|record| record.part.id).collect())
+}
+
+/// Whether a person picked for the Part ([`PartRecord::picked`]).
+pub fn is_picked(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
+    Ok(read_part_if_any(connection, id)?.is_some_and(|part| part.picked))
+}
+
+/// Forgets every pick of the Title: the person asked for the best again.
+pub fn forget_picks(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
+    let ids = picked(connection, title_id)?;
+    set_picked(connection, &ids, false)
+}
+
 /// Those of the Parts still [`PartRecord::asked`].
 pub fn asked(connection: &Connection, ids: &[PartId]) -> Result<HashSet<PartId>, StoreError> {
     let ids: Vec<&str> = ids.iter().map(|id| id.as_str()).collect();
@@ -3314,7 +3407,9 @@ pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError>
             open_want!(),
             ")
              AND NOT EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id
-                 AND json_extract(warning.body, '$.kind') = 'file_gone')"
+                 AND json_extract(warning.body, '$.kind') = 'file_gone')
+             AND NOT ",
+            picked!()
         ),
     )
 }
@@ -3329,7 +3424,9 @@ pub fn available_done(connection: &Connection) -> Result<Vec<WantedPart>, StoreE
             "json_extract(title.body, '$.removed_at') IS NULL
              AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND ",
             done_want!(),
-            ")"
+            ")
+             AND NOT ",
+            picked!()
         ),
     )
 }
@@ -4129,6 +4226,11 @@ pub(crate) struct PartRecord {
     /// cannot place yet keeps the mark, spending no search meanwhile.
     #[serde(default)]
     pub asked: bool,
+    /// A person picked the Release for it (Pick release): its file is their choice, so no
+    /// better Release replaces it, and a pick that fails leaves it `needs_help`. Until the
+    /// person asks again: Search now, another pick, or a Profile change.
+    #[serde(default)]
+    pub picked: bool,
 }
 
 impl PartRecord {
@@ -4142,6 +4244,7 @@ impl PartRecord {
             listed: false,
             dropped: false,
             asked: false,
+            picked: false,
         }
     }
 }
@@ -4464,6 +4567,14 @@ mod tests {
             namesakes: None,
             named_by_folder: false,
         }
+    }
+
+    /// A Part written before #1499 has no `picked`: nobody picked for it.
+    #[test]
+    fn a_part_stored_without_picked_reads_as_not_picked() {
+        let body = r#"{"id":"part_0VdiYHxQU2XywSZjz","title_id":"title_0VdiYHxQU2XywSZjz","state":"available","season":null,"number":null,"name":null,"release_dates":{"cinema":null,"digital":null,"physical":null,"air":null},"absolute":null,"searched_at":null,"running_minutes":null,"download":null,"unlisted_kept":false,"listed":true,"dropped":false,"asked":false}"#;
+        let record: PartRecord = record::decode("part", "part_0VdiYHxQU2XywSZjz", body).unwrap();
+        assert!(!record.picked, "an older Part was never picked");
     }
 
     /// `namesakes` and `named_by_folder` are skipped when unset, so a body without them

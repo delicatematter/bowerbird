@@ -27,6 +27,10 @@ const UNPAGED: &[(&str, &str)] = &[
     ("profile_check", "one Profile"),
     ("profile_list", "Config, written by a person"),
     ("refusal_list", "one Title or Want"),
+    (
+        "release_list",
+        "one search of each Tracker, one row per Release name",
+    ),
     ("release_explain", "the Releases given"),
     ("release_parse", "one name"),
     ("media_path_list", "Config, written by a person"),

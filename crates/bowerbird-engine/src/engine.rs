@@ -136,6 +136,8 @@ pub(crate) struct Inner {
     adds_turned_down: Mutex<Option<AddsTurnedDown>>,
     /// What the Live read asks the client for; the tick fills it.
     pub(crate) fetching: watch::Sender<Fetching>,
+    /// The Trackers' answers `release_list` gave, which a pick takes.
+    pub(crate) pick_lists: Mutex<crate::pick::PickLists>,
     pub(crate) statting: gauges::Statting,
     /// The client's category as `/metrics` shows it.
     pub(crate) transfer: Mutex<Transfer>,
@@ -428,6 +430,7 @@ impl Engine {
                 put_back: AtomicBool::new(false),
                 adds_turned_down: Mutex::default(),
                 fetching: watch::Sender::default(),
+                pick_lists: Mutex::default(),
                 statting,
                 transfer: Mutex::default(),
                 file_work: Mutex::default(),
@@ -1772,7 +1775,7 @@ impl Engine {
     }
 
     /// Refuses a person's search for a Title [`Engine::unplaceable`] names.
-    async fn check_placeable(&self, title_id: &TitleId) -> Result<(), OperationError> {
+    pub(crate) async fn check_placeable(&self, title_id: &TitleId) -> Result<(), OperationError> {
         let unplaceable = self.unplaceable(BTreeSet::from([title_id.clone()])).await?;
         match unplaceable.get(title_id) {
             Some(why) => Err(OperationError::new(ErrorKind::Conflict, why.refusal())),
@@ -1810,7 +1813,7 @@ impl Engine {
             .call(move |c| {
                 let mut started = Vec::new();
                 for (title_id, parts) in starts {
-                    started.extend(job::start(c, &title_id, &[parts], &offered, None)?);
+                    started.extend(job::start(c, &title_id, &[parts], &offered)?);
                 }
                 Ok(started)
             })
@@ -1820,7 +1823,7 @@ impl Engine {
     }
 
     /// Says each Job changed and wakes the worker for them.
-    fn started<'a>(&self, job_ids: impl IntoIterator<Item = &'a JobId>) {
+    pub(crate) fn started<'a>(&self, job_ids: impl IntoIterator<Item = &'a JobId>) {
         let mut any = false;
         for job_id in job_ids {
             any = true;
@@ -1851,50 +1854,6 @@ impl Engine {
         Ok(want.title.id)
     }
 
-    /// One Job for the Want's missing Parts in the seasons the Release's name gives, which
-    /// searches and judges only that Release. It goes the usual way from there; only the
-    /// rule that a season pack is not taken for one missing episode is lifted.
-    pub async fn take(
-        &self,
-        want_id: WantId,
-        release_name: String,
-    ) -> Result<Vec<Job>, OperationError> {
-        let title_id = self.matched_title(want_id).await?;
-        self.check_placeable(&title_id).await?;
-        let id = title_id.clone();
-        let (title, parts) = self
-            .inner
-            .store
-            .call(move |c| Ok((want::title(c, &id)?, want::parts(c, &id)?)))
-            .await?;
-        let parsed = bowerbird_parser::for_kind(title.kind).parse(&release_name);
-        let missing: Vec<PartId> = parts
-            .iter()
-            .filter(|part| part.state == PartState::Missing)
-            .filter(|part| {
-                parsed.seasons.is_empty()
-                    || part.season.is_some_and(|s| parsed.seasons.contains(&s))
-            })
-            .map(|part| part.id.clone())
-            .collect();
-        if missing.is_empty() {
-            return Err(OperationError::new(
-                ErrorKind::Conflict,
-                format!(
-                    "no missing Part of {} that {release_name} would hold",
-                    title.name
-                ),
-            ));
-        }
-        let jobs = self
-            .inner
-            .store
-            .call(move |c| job::start(c, &title_id, &[missing], &[], Some(&release_name)))
-            .await?;
-        self.started(jobs.iter().map(|job| &job.id));
-        Ok(jobs)
-    }
-
     /// Starts a Job for each group [`search_now`] gives, now, and ends a Feed Job's wait for
     /// the Title (`job::ask`).
     pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
@@ -1906,6 +1865,8 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let title = want::title(&transaction, &title_id)?;
+                // Asking for the best again lets picked files be bettered.
+                want::forget_picks(&transaction, &title_id)?;
                 // Asking ends a Feed's wait: its Job searches now and chooses at once.
                 let mut jobs = Vec::new();
                 for row in job::running(&transaction)? {
@@ -1914,14 +1875,7 @@ impl Engine {
                     }
                 }
                 let groups = search_now(&transaction, &profiles, &title)?;
-                jobs.extend(job::start_in(
-                    &transaction,
-                    &title_id,
-                    &groups,
-                    &[],
-                    None,
-                    None,
-                )?);
+                jobs.extend(job::start_in(&transaction, &title_id, &groups, &[], None)?);
                 transaction.commit()?;
                 Ok(jobs)
             })
@@ -2071,6 +2025,10 @@ impl Engine {
                     }
                 }
                 let title = want::set_title_in(&transaction, &title_id, &change)?;
+                // A new Profile is an ask for the best again: picked files may be bettered.
+                if new_profile.is_some() {
+                    want::forget_picks(&transaction, &title_id)?;
+                }
                 // Counted before a Job judged again here moves on to Fetch: that one is taken.
                 let downloading = if new_profile.is_some() {
                     job::running(&transaction)?
@@ -2111,7 +2069,7 @@ impl Engine {
                 }
                 if search {
                     let groups = search_now(&transaction, &profiles, &title)?;
-                    let started = job::start_in(&transaction, &title_id, &groups, &[], None, None)?;
+                    let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
                     did.extend(searching_words(&parts, &started));
                     nudges.extend(started.iter().map(|job| job.id.clone()));
                     jobs.extend(started);
@@ -2449,7 +2407,7 @@ impl Engine {
         now: i64,
         judging: Judging,
     ) -> Transition {
-        let (job, take) = (&running.job, running.take.clone());
+        let job = &running.job;
         let fed = running.fed();
         let plugins = &self.inner.plugins;
         let priorities = decide::priorities(plugins.indexers.as_ref());
@@ -2502,7 +2460,6 @@ impl Engine {
                     &parts,
                     &running.offered,
                     running.found_by.as_ref(),
-                    take.as_deref(),
                     &mut steps,
                 )
                 .await;
@@ -2568,21 +2525,11 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
-        if let Some(name) = &take {
-            releases.retain(|release| release.name.eq_ignore_ascii_case(name));
-            steps.push(NewStepResult::new(
-                Stage::Search,
-                "by hand",
-                StepOutcome::Ok,
-                format!("{name}, {} found", decide::releases_words(releases.len())),
-            ));
-        }
         let found = releases.len();
         let parser = bowerbird_parser::for_kind(title.kind);
         let (decide_title, job_parts) = (title.clone(), job.part_ids.clone());
         let missed_job = job.id.clone();
         let all_parts = parts.clone();
-        let by_hand = take.is_some();
         // Decide parses and judges every Release: CPU work.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
@@ -2595,7 +2542,6 @@ impl Engine {
                 running: &inputs.running,
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
-                by_hand,
                 done: inputs.done,
             };
             let (judged, best) = decide::decide(parser, &profile, &wanted, &priorities, releases);
@@ -2656,7 +2602,6 @@ impl Engine {
             want_id = job.want_id.as_ref().map(tracing::field::display),
             title_id = %title.id,
             ?judging,
-            by_hand,
             found,
             accepted = judged.iter().filter(|j| j.outcome == StepOutcome::Accepted).count(),
             ruled_out = %decide::ruled_out_counts(&judged),
@@ -2770,24 +2715,17 @@ impl Engine {
     /// The Releases a Feed or the Job `found_by` offered, or each Indexer's search: `Err`
     /// names an Indexer that could not be searched. Records a Search step for each; answers
     /// the Indexers searched.
-    #[allow(clippy::too_many_arguments, reason = "the Job's facts a search reads")]
-    async fn gather(
+    pub(crate) async fn gather(
         &self,
         title: &Title,
         held: &[Part],
         parts: &[Part],
         offered: &[Release],
         found_by: Option<&JobId>,
-        take: Option<&str>,
         steps: &mut Vec<NewStepResult>,
     ) -> (Vec<Result<Release, IndexerId>>, BTreeSet<IndexerId>) {
         let plugins = &self.inner.plugins;
-        let mut query = search_query(title, held, parts);
-        if take.is_some() {
-            // A named Release may be a season pack, which an episode's search can miss.
-            query.number = None;
-            query.absolute = None;
-        }
+        let query = search_query(title, held, parts);
         let mut found = Vec::new();
         let indexers = if offered.is_empty() {
             (plugins.indexers)()
@@ -3427,6 +3365,16 @@ impl Engine {
                 {
                     return None;
                 }
+                if job.picked {
+                    let cause = match stuck.kind {
+                        StuckKind::NotStarted => RefusalCause::NotStarted,
+                        StuckKind::Stalled => RefusalCause::Stalled,
+                    };
+                    let reason = stall::reason(stuck.kind, stuck.waited);
+                    return self
+                        .refuse_all(job, title, held, release, Stage::Fetch, (cause, reason))
+                        .await;
+                }
                 return self
                     .replace(running, title, held, release, stuck, now)
                     .await;
@@ -3570,7 +3518,7 @@ impl Engine {
         }
         let mut steps = Vec::new();
         let (found, _) = self
-            .gather(title, held, &parts, &[], None, None, &mut steps)
+            .gather(title, held, &parts, &[], None, &mut steps)
             .await;
         let mut releases: Vec<Release> = found.into_iter().filter_map(Result::ok).collect();
         for known in known {
@@ -3713,7 +3661,6 @@ impl Engine {
                 running: &inputs.running,
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
-                by_hand: false,
                 done: inputs.done,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
@@ -3929,13 +3876,19 @@ impl Engine {
                 ..placed
             });
         }
-        if parts.is_empty() {
+        // A person's pick is never swapped for another Release: they choose what comes next.
+        if parts.is_empty() || job.picked {
+            let part_state = if job.picked {
+                PartState::NeedsHelp
+            } else {
+                PartState::Missing
+            };
             return Some(Transition {
                 events,
                 refused,
                 seed_out,
                 warning,
-                ..ended(stage, JobState::Failed, PartState::Missing, steps)
+                ..ended(stage, JobState::Failed, part_state, steps)
             });
         }
         Some(Transition {
@@ -4388,11 +4341,12 @@ impl Engine {
         if let Err(error) = self.find_moved(&title.id, true).await {
             tracing::warn!(job_id = %job.id, %error, "looking for moved files before placing");
         }
+        // A pick overrules the Profile: Verify still reads the file, but no Level is asked.
         let placing = self
             .place(
                 &job.id,
                 title,
-                profile.as_ref(),
+                profile.as_ref().filter(|_| !job.picked),
                 held.clone(),
                 release,
                 files,
@@ -6022,6 +5976,11 @@ pub(crate) fn decide_inputs(
             sharing.insert(part.id.clone(), others);
         }
     }
+    for part_id in want::picked(connection, &first.title_id)? {
+        if let Some(held) = files.get_mut(&part_id) {
+            held.picked = true;
+        }
+    }
     Ok(DecideInputs {
         on_disk: files,
         sharing,
@@ -6102,6 +6061,7 @@ fn held_file(
     let count = u64::try_from(parts.len()).unwrap_or(u64::MAX);
     let bytes = file.judged_bytes.unwrap_or(file.bytes);
     Held {
+        picked: false,
         quality: file.quality.with_size(Some(bytes / count)),
         measured: Measured {
             bytes: Some(bytes),
@@ -6230,7 +6190,10 @@ pub(crate) fn judge_held(
     part: &WantedPart,
 ) -> Result<HeldJudgment, StoreError> {
     let file = on_disk(connection, &part.part)?;
-    Ok(judge_file(profiles, compiled, &part.profile_id, file))
+    let mut judged = judge_file(profiles, compiled, &part.profile_id, file);
+    // A person's pick is the copy they want: nothing better is looked for.
+    judged.wants_better &= !want::is_picked(connection, &part.part.id)?;
+    Ok(judged)
 }
 
 /// [`judge_held`] for a file already read.
@@ -6270,9 +6233,14 @@ pub fn judged_of(profiles: Profiles) -> want::JudgedOf {
             };
             // Read once per Title, not per Part as `judge_held` does: a page judges many.
             let running = want::running_minutes(connection, &title.id)?;
+            let picked = want::picked(connection, &title.id)?;
             let mut judged = HashMap::new();
             for part in want::parts(connection, &title.id)? {
                 if part.state != PartState::Available {
+                    continue;
+                }
+                if picked.contains(&part.id) {
+                    judged.insert(part.id, bowerbird_core::Judged::GoodEnough);
                     continue;
                 }
                 let file = media_file::on_disk(connection, &part.id)?

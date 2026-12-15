@@ -31,6 +31,7 @@ pub fn register(
     ask_again_of: &want::AskAgainOf,
     match_at_of: &want::MatchAtOf,
     adopt_kept_of: &want::AdoptKeptOf,
+    pick_of: &want::PickOf,
 ) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
@@ -42,6 +43,7 @@ pub fn register(
             ask_again_of: ask_again_of.clone(),
             match_at_of: match_at_of.clone(),
             adopt_kept_of: adopt_kept_of.clone(),
+            pick_of: pick_of.clone(),
         })?
         .register(ProfileList {
             store: store.clone(),
@@ -113,6 +115,11 @@ pub struct WantAddInput {
     /// is searched by air date, one tagged `anime` by its absolute number too.
     #[serde(default)]
     pub tags: Vec<Tag>,
+    /// Pick release: the Release to take, by its name as release_list lists it, in place
+    /// of the one Bowerbird would choose. Needs `ids`. Its Job takes it even when the
+    /// Profile rules it out, and its file is kept as your choice. Absent: Best release.
+    #[serde(default)]
+    pub release_name: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -141,6 +148,7 @@ pub struct WantAdd {
     ask_again_of: want::AskAgainOf,
     match_at_of: want::MatchAtOf,
     adopt_kept_of: want::AdoptKeptOf,
+    pick_of: want::PickOf,
 }
 
 impl Operation for WantAdd {
@@ -158,7 +166,9 @@ impl Operation for WantAdd {
         path is read-only (a conflict naming it and the next step). It answers at once: a Title not matched yet carries only what was given, and \
         gets its year, ids and Parts with want_matched when the worker matches it, one Want a \
         minute, so Wants added together wait their turn: `match_at` says when its turn is \
-        due. want_match matches one now. \
+        due. want_match matches one now. With release_name (Pick release) it is matched at \
+        once and takes that Release as want_search's release_name does; a name no Tracker \
+        lists now, or one a pick may not take, is refused before anything is written. \
         `not_searched: no_tracker`: no Job will search for it until a Tracker is added.";
     type Input = WantAddInput;
     type Output = WantAddOutput;
@@ -176,6 +186,13 @@ impl Operation for WantAdd {
         }
         if let Some(profile_id) = &input.profile_id {
             check_profile(&self.profiles, profile_id)?;
+        }
+        let pick = input.release_name.clone();
+        if pick.as_ref().is_some_and(|name| name.trim().is_empty()) {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "release_name is empty: Pick release needs the Release to take",
+            ));
         }
         if let Some(media_path_id) = &input.media_path_id {
             let media_paths: Vec<MediaPathId> = Library::of(&self.libraries.borrow())
@@ -202,6 +219,28 @@ impl Operation for WantAdd {
             .store
             .call(move |connection| want::want_of_named(connection, kind, &name, year, &ids))
             .await?;
+        if let Some(name) = &pick {
+            let profile_id = match (&input.profile_id, &named) {
+                (Some(profile_id), _) => profile_id.clone(),
+                (None, Some(want_id)) => {
+                    let id = want_id.clone();
+                    let title = self.store.call(move |c| want::get(c, &id)).await?.title;
+                    title.profile_id.ok_or_else(|| {
+                        OperationError::new(ErrorKind::Conflict, "the Title has no Profile")
+                    })?
+                }
+                (None, None) => self.new_want_profile(&context).await?,
+            };
+            let check = want::PickCheck {
+                kind: input.kind,
+                ids: input.ids.clone(),
+                profile_id,
+                tags: input.tags.clone(),
+                name: name.clone(),
+            };
+            (self.pick_of.listed)(check).await?;
+        }
+        let fresh = named.is_none();
         let picked = input.profile_id.clone();
         let mut output = match named {
             Some(want_id) => self.again(&context, want_id, input).await?,
@@ -220,10 +259,28 @@ impl Operation for WantAdd {
                 tracing::warn!(%error, "could not set the New Want Profile");
             }
         }
-        let (served, mut detail) = (self.served.clone(), WantDetail::from(output.want.clone()));
+        if let Some(name) = pick
+            && let Err(error) = (self.pick_of.take)(output.want.id.clone(), name).await
+        {
+            // Checked above, so rare. A Want left open would get Best release, which the
+            // person did not ask for; a Title keeps its one Want, so cancel rather than delete.
+            if fresh {
+                let (bus, id, by) = (
+                    self.bus.clone(),
+                    output.want.id.clone(),
+                    context.caller.to_string(),
+                );
+                self.store
+                    .call(move |c| want::cancel(c, &bus, &id, &by))
+                    .await?;
+            }
+            return Err(error);
+        }
+        let (served, id) = (self.served.clone(), output.want.id.clone());
         let stated = self
             .store
             .call(move |connection| {
+                let mut detail = WantDetail::from(want::get(connection, &id)?);
                 want::with_state(connection, &served, std::slice::from_mut(&mut detail))?;
                 Ok(detail)
             })
@@ -515,6 +572,7 @@ impl Operation for WantList {
                 }
                 want::with_missed(connection, &mut wants)?;
                 want::with_refusals(connection, &mut wants)?;
+                want::with_picked(connection, &mut wants)?;
                 want::with_choosing(connection, &priorities, &mut wants)?;
                 Ok((wants, total))
             })
@@ -656,6 +714,7 @@ impl Operation for WantGet {
                 want::with_searched_at(connection, &mut want)?;
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
                 want::with_refusals(connection, std::slice::from_mut(&mut want))?;
+                want::with_picked(connection, std::slice::from_mut(&mut want))?;
                 want::with_choosing(connection, &priorities, std::slice::from_mut(&mut want))?;
                 want::with_out_date(connection, std::slice::from_mut(&mut want))?;
                 let title_id = &want.want.title.id;

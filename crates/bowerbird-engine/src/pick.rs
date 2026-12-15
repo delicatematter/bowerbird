@@ -1,0 +1,831 @@
+//! Pick release: a person lists what the Trackers have for a film, a season or an episode,
+//! and takes one Release in place of the one Bowerbird would choose. The pick starts its
+//! Job at Fetch, as if Decide had chosen it: there is no second way to choose.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::plugin::PartMetadata;
+use bowerbird_core::{
+    ErrorKind, ExternalIds, Kind, OperationError, Part, PartState, Quality, Release, Size, Tag,
+    Title, date,
+};
+use bowerbird_library::media_file;
+use bowerbird_rules::{CompiledProfile, Unmet};
+use bowerbird_store::StoreError;
+use bowerbird_wants::want;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
+
+use crate::decide::Holder;
+use crate::decide::{self, Judged, Wanted};
+use crate::engine::{DecideInputs, Engine, decide_inputs, judged_step};
+use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
+
+/// How long a list's answers stay good. A pick in that time takes them with no second
+/// search; after it, a pick searches once more. Seeders move within the hour, and a
+/// person reads a list and picks in minutes.
+const KEPT_FOR: Duration = Duration::from_secs(30 * 60);
+
+/// Lists kept at most: every Title a person is picking for at once.
+const KEPT_LISTS: usize = 32;
+
+/// The rule a pick never overrules: a Release for another film or show is not this one.
+const TITLE_MATCH: &str = "title_match";
+
+/// The Trackers' answers to one list.
+struct Kept {
+    at: Instant,
+    of: ListOf,
+    /// The Parts it was listed for, of a stored Title; none for one not added yet.
+    asked: Vec<PartId>,
+    /// The season and episode asked; none for a film or a pick's own search.
+    at_part: Option<(Option<u32>, Option<u32>)>,
+    releases: Vec<Release>,
+    /// Trackers whose search failed.
+    unsearched: Vec<IndexerId>,
+}
+
+/// Whose list: a stored Title, else a film or show by its ids.
+#[derive(Clone)]
+struct ListOf {
+    kind: Kind,
+    ids: ExternalIds,
+    title_id: Option<TitleId>,
+}
+
+impl ListOf {
+    fn of(subject: &Subject) -> Self {
+        Self {
+            kind: subject.title.kind,
+            ids: subject.title.ids.clone(),
+            title_id: subject.saved.then(|| subject.title.id.clone()),
+        }
+    }
+
+    /// The same Title: a stored one by its id, as a matched Want may carry no ids.
+    fn is(&self, other: &ListOf) -> bool {
+        self.kind == other.kind
+            && match (&self.title_id, &other.title_id) {
+                (Some(a), Some(b)) => a == b,
+                _ => same_title(&self.ids, &other.ids),
+            }
+    }
+}
+
+/// The lists the Engine keeps for picks, newest last.
+#[derive(Default)]
+pub(crate) struct PickLists(Vec<Kept>);
+
+impl PickLists {
+    fn keep(&mut self, kept: Kept) {
+        let now = Instant::now();
+        self.0.retain(|old| now.duration_since(old.at) < KEPT_FOR);
+        self.0.push(kept);
+        if self.0.len() > KEPT_LISTS {
+            self.0.remove(0);
+        }
+    }
+
+    /// The newest list still good for the Title and the season and episode asked.
+    fn answers(
+        &self,
+        of: &ListOf,
+        at_part: (Option<u32>, Option<u32>),
+    ) -> Option<(Vec<Release>, Vec<IndexerId>)> {
+        let now = Instant::now();
+        (self.0.iter().rev())
+            .find(|kept| {
+                now.duration_since(kept.at) < KEPT_FOR
+                    && kept.of.is(of)
+                    && kept.at_part == Some(at_part)
+            })
+            .map(|kept| (kept.releases.clone(), kept.unsearched.clone()))
+    }
+
+    /// Every copy named `name` in the newest list still good for the Title, and the Parts
+    /// that list was for.
+    fn copies(&self, of: &ListOf, name: &str) -> Option<(Vec<Release>, Vec<PartId>)> {
+        let now = Instant::now();
+        self.0.iter().rev().find_map(|kept| {
+            if now.duration_since(kept.at) >= KEPT_FOR || !kept.of.is(of) {
+                return None;
+            }
+            let copies: Vec<Release> = (kept.releases.iter())
+                .filter(|release| release.name.eq_ignore_ascii_case(name))
+                .cloned()
+                .collect();
+            (!copies.is_empty()).then(|| (copies, kept.asked.clone()))
+        })
+    }
+}
+
+/// Some id both carry, and it is the same.
+fn same_title(a: &ExternalIds, b: &ExternalIds) -> bool {
+    a.tmdb_id.is_some() && a.tmdb_id == b.tmdb_id
+        || a.tvdb_id.is_some() && a.tvdb_id == b.tvdb_id
+        || a.imdb_id.is_some() && a.imdb_id == b.imdb_id
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseListInput {
+    /// The Want whose Title is listed for. Give this, or `kind` and `ids` for one not added.
+    #[serde(default)]
+    pub want_id: Option<WantId>,
+    /// A film or show not added yet, as want_add takes it.
+    #[serde(default)]
+    pub kind: Option<Kind>,
+    #[serde(default)]
+    pub ids: ExternalIds,
+    /// For one not added: the Profile it would be added with, which judges each Release.
+    #[serde(default)]
+    pub profile_id: Option<ProfileId>,
+    /// For one not added: Tags it would be added with. `daily` searches by air date.
+    #[serde(default)]
+    pub tags: Vec<Tag>,
+    /// A show's season. A show is listed one season, or one episode, at a time.
+    #[serde(default)]
+    pub season: Option<u32>,
+    /// One episode of `season`.
+    #[serde(default)]
+    pub episode: Option<u32>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ReleaseListOutput {
+    /// One row per Release name, best first: the one Best release would take, the rest it
+    /// accepts, then those ruled out.
+    pub releases: Vec<ListedRelease>,
+    /// Trackers whose search failed: what they have is not listed.
+    pub unsearched: Vec<IndexerId>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ListedRelease {
+    pub name: String,
+    /// The Tracker of the copy a pick fetches; another Tracker's copy of the same name is
+    /// the same Release.
+    pub indexer_id: IndexerId,
+    pub quality: Quality,
+    /// Its whole size.
+    pub size: Option<Size>,
+    pub seeders: Option<u32>,
+    /// The one Best release would take.
+    pub best: bool,
+    /// Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
+    pub ruled_out: Option<String>,
+    /// A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
+    /// another film or show, other episodes, a Release refused before or a shared file.
+    pub pickable: bool,
+}
+
+/// What a list or a pick judges against.
+struct Subject {
+    title: Title,
+    parts: Vec<Part>,
+    inputs: DecideInputs,
+    /// Parts a running Job holds.
+    elsewhere: HashSet<PartId>,
+    /// Read from the store, not only looked up.
+    saved: bool,
+}
+
+impl Subject {
+    /// The Parts a pick may bring: those asked for and every one still missing, less the
+    /// skipped and those a running Job holds against a pick. One a search holds is missing.
+    fn job_parts(&self, asked: &[PartId]) -> Vec<PartId> {
+        (self.parts.iter())
+            .filter(|part| {
+                asked.contains(&part.id)
+                    || matches!(
+                        part.state,
+                        PartState::Missing | PartState::NeedsHelp | PartState::Searching
+                    )
+            })
+            .filter(|part| part.state != PartState::Skipped && !self.elsewhere.contains(&part.id))
+            .map(|part| part.id.clone())
+            .collect()
+    }
+
+    fn of(&self, ids: &[PartId]) -> Vec<Part> {
+        (self.parts.iter())
+            .filter(|part| ids.contains(&part.id))
+            .cloned()
+            .collect()
+    }
+}
+
+/// The Parts asked for by season and episode: a film's one, a season's, or one episode.
+fn asked(
+    title: &Title,
+    parts: &[Part],
+    season: Option<u32>,
+    episode: Option<u32>,
+) -> Result<Vec<PartId>, OperationError> {
+    let invalid = |message: &str| OperationError::new(ErrorKind::InvalidInput, message);
+    let picked: Vec<PartId> = match (title.kind.is_show(), season, episode) {
+        (false, None, None) => parts.iter().map(|part| part.id.clone()).collect(),
+        (false, ..) => return Err(invalid("a film has no season or episode")),
+        (true, None, _) => return Err(invalid("give the season: a show is listed by season")),
+        (true, Some(season), episode) => (parts.iter())
+            .filter(|part| part.season == Some(season))
+            .filter(|part| episode.is_none() || part.number == episode)
+            .map(|part| part.id.clone())
+            .collect(),
+    };
+    if picked.is_empty() {
+        return Err(OperationError::new(
+            ErrorKind::NotFound,
+            format!("{} has no such season or episode", title.name),
+        ));
+    }
+    Ok(picked)
+}
+
+/// The Parts a Release's name gives: its seasons and episodes, or every Part of a film.
+fn named(title: &Title, parts: &[Part], name: &str) -> Vec<PartId> {
+    let parsed = bowerbird_parser::for_kind(title.kind).parse(name);
+    (parts.iter())
+        .filter(|part| part.state != PartState::Skipped)
+        .filter(|part| {
+            parsed.seasons.is_empty() || part.season.is_some_and(|s| parsed.seasons.contains(&s))
+        })
+        .filter(|part| {
+            parsed.numbers.is_empty() || part.number.is_some_and(|n| parsed.numbers.contains(&n))
+        })
+        .map(|part| part.id.clone())
+        .collect()
+}
+
+/// Why a pick may not overrule it, in a word or two.
+fn not_pickable(judged: &Judged, subject: &Subject, parts: &[PartId]) -> Option<&'static str> {
+    let other_title = (judged.decision.iter())
+        .flat_map(|decision| decision.rejections())
+        .any(|rejection| rejection.rule == TITLE_MATCH);
+    if other_title {
+        return Some("Other title");
+    }
+    match judged.ruled_out {
+        Some(RuledOut::Parts) => return Some("Other episodes"),
+        Some(RuledOut::Refused) => return Some("Refused"),
+        _ => {}
+    }
+    // Replacing a file that also holds an episode the pick leaves out would lose that one.
+    let shared = parts.iter().any(|part| {
+        (subject.inputs.sharing.get(part))
+            .is_some_and(|others| others.iter().any(|other| !parts.contains(other)))
+    });
+    shared.then_some("Shared file")
+}
+
+/// Why the Profile or a Rule rules it out, in a word or two.
+fn ruled_out_words(judged: &Judged) -> Option<String> {
+    let words = match judged.ruled_out? {
+        RuledOut::Parts => "Other episodes",
+        RuledOut::Refused => "Refused",
+        RuledOut::NotUpgrade => "Not better",
+        RuledOut::OneMissing => "Pack for one",
+        RuledOut::NoLevel => match judged.unmet {
+            Some(Unmet::PreRelease(source)) => return Some(capitalized(source.as_str())),
+            Some(Unmet::Over { .. }) => "Too big",
+            Some(Unmet::Under { .. }) => "Too small",
+            Some(Unmet::Unsized { .. }) => "Size unknown",
+            Some(Unmet::NoLevel(_)) | None => "No level",
+        },
+        RuledOut::Rules => {
+            let rule = (judged.decision.iter())
+                .flat_map(|decision| decision.rejections())
+                .next()
+                .map(|rejection| rejection.rule.as_str());
+            match rule {
+                Some(TITLE_MATCH) => "Other title",
+                Some("min_seeders") => "Few seeders",
+                Some("reject_dub_only") => "Dubbed only",
+                Some("reject_hardcoded_subs") => "Burned-in subs",
+                _ => "Ruled out",
+            }
+        }
+    };
+    Some(words.to_owned())
+}
+
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+/// Every Release judged as Decide would for `job_parts`, and the index of the one it takes.
+fn judge(
+    subject: &Subject,
+    profile: &CompiledProfile,
+    engine: &Engine,
+    job_parts: &[PartId],
+    releases: Vec<Release>,
+) -> (Vec<Judged>, Option<usize>) {
+    let priorities = decide::priorities(engine.inner.plugins.indexers.as_ref());
+    let wanted = Wanted {
+        title: &subject.title,
+        job_parts,
+        parts: &subject.parts,
+        on_disk: &subject.inputs.on_disk,
+        sharing: &subject.inputs.sharing,
+        refused: &subject.inputs.refused,
+        running: &subject.inputs.running,
+        holders: &subject.inputs.holders,
+        uncounted: &subject.inputs.uncounted,
+        done: subject.inputs.done,
+    };
+    let parser = bowerbird_parser::for_kind(subject.title.kind);
+    let (judged, best) = decide::decide(parser, profile, &wanted, &priorities, releases);
+    let mut order: Vec<usize> = (0..judged.len()).collect();
+    // Best first, then the rest Decide accepts, then those ruled out, each by Decide's rank.
+    order.sort_by_key(|&index| {
+        let one = &judged[index];
+        (
+            Some(index) != best.map(|(best, _)| best),
+            one.outcome != StepOutcome::Accepted,
+            std::cmp::Reverse(one.rank(&priorities)),
+        )
+    });
+    let mut sorted: Vec<Option<Judged>> = judged.into_iter().map(Some).collect();
+    let judged: Vec<Judged> = order
+        .into_iter()
+        .filter_map(|index| sorted[index].take())
+        .collect();
+    let best = best.map(|_| 0);
+    (judged, best)
+}
+
+/// The Parts a pick of `judged` brings: those its name holds among `job_parts`.
+fn pick_parts(subject: &Subject, judged: &Judged, job_parts: &[PartId]) -> Vec<PartId> {
+    let parsed = bowerbird_parser::for_kind(subject.title.kind).parse(&judged.release.name);
+    decide::held(
+        &parsed,
+        job_parts,
+        &subject.parts,
+        &subject.inputs.holders,
+        &subject.inputs.uncounted,
+    )
+    .unwrap_or_default()
+    .into_iter()
+    .filter(|part| job_parts.contains(part))
+    .collect()
+}
+
+/// The copy of `name` a pick takes for `asked`, best ranked first, and the Parts it brings.
+fn chosen(
+    engine: &Engine,
+    subject: &Subject,
+    profile: &CompiledProfile,
+    asked: &[PartId],
+    copies: Vec<Release>,
+    name: &str,
+) -> Result<(Judged, Vec<PartId>), OperationError> {
+    if copies.is_empty() {
+        return Err(OperationError::new(
+            ErrorKind::NotFound,
+            format!("no Tracker lists {name} for {} now", subject.title.name),
+        ));
+    }
+    let job_parts = subject.job_parts(asked);
+    let (judged, _) = judge(subject, profile, engine, &job_parts, copies);
+    let mut why_not = None;
+    for one in judged {
+        let parts = pick_parts(subject, &one, &job_parts);
+        match not_pickable(&one, subject, &parts) {
+            Some(why) => {
+                why_not.get_or_insert(format!("{why}: {}", one.reason));
+            }
+            None if parts.is_empty() => {
+                why_not.get_or_insert_with(|| "a download is already running for it".into());
+            }
+            None => return Ok((one, parts)),
+        }
+    }
+    Err(OperationError::new(
+        ErrorKind::Conflict,
+        format!("{name} cannot be picked: {}", why_not.unwrap_or_default()),
+    ))
+}
+
+impl Engine {
+    /// [`ReleaseListInput`]: searches every Tracker once and keeps the answers for a pick.
+    pub(crate) async fn release_list(
+        &self,
+        input: ReleaseListInput,
+    ) -> Result<ReleaseListOutput, OperationError> {
+        let (subject, asked, profile_id) = match (&input.want_id, input.kind) {
+            (Some(want_id), None) => {
+                let title_id = self.matched_title(want_id.clone()).await?;
+                let subject = self.stored(title_id).await?;
+                let asked = asked(&subject.title, &subject.parts, input.season, input.episode)?;
+                let profile_id = subject.title.profile_id.clone().ok_or_else(|| {
+                    OperationError::new(ErrorKind::Conflict, "the Title has no Profile")
+                })?;
+                (subject, asked, profile_id)
+            }
+            (None, Some(kind)) => {
+                let profile_id = input.profile_id.clone().ok_or_else(|| {
+                    OperationError::new(ErrorKind::InvalidInput, "give profile_id")
+                })?;
+                let (season, episode) = (input.season, input.episode);
+                let subject = self
+                    .unsaved(kind, &input.ids, input.tags.clone(), |part| {
+                        (season.is_none() || part.season == season)
+                            && (episode.is_none() || part.number == episode)
+                    })
+                    .await?;
+                let asked = asked(&subject.title, &subject.parts, season, episode)?;
+                (subject, asked, profile_id)
+            }
+            _ => {
+                return Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    "give want_id, or kind and ids",
+                ));
+            }
+        };
+        let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
+        let job_parts = subject.job_parts(&asked);
+        if job_parts.is_empty() {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                "a download is already running for it",
+            ));
+        }
+        let at_part = (input.season, input.episode);
+        let of = ListOf::of(&subject);
+        // Judged again, under another Profile say, the list asks no Tracker twice.
+        let answers = self.inner.pick_lists.lock().await.answers(&of, at_part);
+        let (releases, unsearched) = match answers {
+            Some(answers) => answers,
+            None => {
+                let (releases, unsearched) = self.ask_trackers(&subject, &job_parts).await?;
+                let stored = input.want_id.is_some();
+                self.inner.pick_lists.lock().await.keep(Kept {
+                    at: Instant::now(),
+                    of,
+                    asked: if stored { asked } else { Vec::new() },
+                    at_part: Some(at_part),
+                    releases: releases.clone(),
+                    unsearched: unsearched.clone(),
+                });
+                (releases, unsearched)
+            }
+        };
+        let (judged, best) = judge(&subject, &profile, self, &job_parts, releases);
+        let mut rows: Vec<ListedRelease> = Vec::new();
+        for (index, one) in judged.iter().enumerate() {
+            if rows
+                .iter()
+                .any(|row| row.name.eq_ignore_ascii_case(&one.release.name))
+            {
+                continue;
+            }
+            let parts = pick_parts(&subject, one, &job_parts);
+            rows.push(ListedRelease {
+                name: one.release.name.clone(),
+                indexer_id: one.release.indexer_id.clone(),
+                quality: one.quality,
+                size: one.release.bytes.map(Size::measured),
+                seeders: one.release.seeders,
+                best: best == Some(index),
+                ruled_out: ruled_out_words(one),
+                pickable: not_pickable(one, &subject, &parts).is_none() && !parts.is_empty(),
+            });
+        }
+        Ok(ReleaseListOutput {
+            releases: rows,
+            unsearched,
+        })
+    }
+
+    /// Takes the Release named for the Want's Title, from the newest list still good, else
+    /// from one more search: its Job starts at Fetch, and its Parts are marked picked.
+    pub(crate) async fn pick(
+        &self,
+        want_id: WantId,
+        name: String,
+    ) -> Result<Vec<Job>, OperationError> {
+        let title_id = self.matched_title(want_id).await?;
+        self.check_placeable(&title_id).await?;
+        let subject = self.stored(title_id.clone()).await?;
+        let of = ListOf::of(&subject);
+        let kept = self.inner.pick_lists.lock().await.copies(&of, &name);
+        let (copies, asked) = match kept {
+            Some(kept) => kept,
+            None => {
+                let asked = named(&subject.title, &subject.parts, &name);
+                let copies = self.search_copies(&subject, &asked, &name).await?;
+                (copies, asked)
+            }
+        };
+        let profile_id = (subject.title.profile_id.clone())
+            .ok_or_else(|| OperationError::new(ErrorKind::Conflict, "the Title has no Profile"))?;
+        let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
+        let (chosen, parts) = chosen(self, &subject, &profile, &asked, copies, &name)?;
+        let mut steps = vec![judged_step(&chosen, &profile)];
+        let reason = match ruled_out_words(&chosen) {
+            Some(words) => format!("picked, overruling: {words}"),
+            None => "picked".to_owned(),
+        };
+        let mut step = NewStepResult::new(Stage::Decide, "pick", StepOutcome::Ok, reason);
+        step.release_name = Some(chosen.release.name.clone());
+        steps.push(step);
+        let release = chosen.release;
+        let (job, logged) = self
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let started = job::start_picked(&transaction, &title_id, &parts, &release, &steps)?;
+                transaction.commit()?;
+                Ok(started)
+            })
+            .await?;
+        self.inner.bus.publish(logged);
+        self.started([&job.id]);
+        Ok(vec![job])
+    }
+
+    /// What want_add's `release_name` needs: a check before the Want is written, and the
+    /// pick once it is, matched at once.
+    pub fn pick_of(&self) -> want::PickOf {
+        let (listing, taking) = (self.clone(), self.clone());
+        want::PickOf {
+            listed: Arc::new(move |check| {
+                let engine = listing.clone();
+                Box::pin(async move { engine.listed(check).await })
+            }),
+            take: Arc::new(move |want_id, name| {
+                let engine = taking.clone();
+                Box::pin(async move {
+                    engine.match_now(&want_id).await?;
+                    engine.pick(want_id, name).await.map(|_| ())
+                })
+            }),
+        }
+    }
+
+    /// Refuses a name no Tracker lists now for the Title, or one a pick may not take under
+    /// the Profile it would be added with: a list still good answers, else one more search.
+    async fn listed(&self, check: want::PickCheck) -> Result<(), OperationError> {
+        let want::PickCheck {
+            kind,
+            ids,
+            profile_id,
+            tags,
+            name,
+        } = check;
+        if ids.is_empty() {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "release_name needs the Title's ids",
+            ));
+        }
+        let parsed = bowerbird_parser::for_kind(kind).parse(&name);
+        let subject = self
+            .unsaved(kind, &ids, tags, |part| {
+                (parsed.seasons.is_empty()
+                    || part.season.is_some_and(|s| parsed.seasons.contains(&s)))
+                    && (parsed.numbers.is_empty()
+                        || part.number.is_some_and(|n| parsed.numbers.contains(&n)))
+            })
+            .await?;
+        let asked = named(&subject.title, &subject.parts, &name);
+        let by_ids = ListOf {
+            kind,
+            ids,
+            title_id: None,
+        };
+        let kept = self.inner.pick_lists.lock().await.copies(&by_ids, &name);
+        let copies = match kept {
+            Some((copies, _)) => copies,
+            None => self.search_copies(&subject, &asked, &name).await?,
+        };
+        let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
+        chosen(self, &subject, &profile, &asked, copies, &name).map(|_| ())
+    }
+
+    /// One more search for `asked`, kept for the next pick: the copies named `name`.
+    async fn search_copies(
+        &self,
+        subject: &Subject,
+        asked: &[PartId],
+        name: &str,
+    ) -> Result<Vec<Release>, OperationError> {
+        let (releases, unsearched) = self
+            .ask_trackers(subject, &subject.job_parts(asked))
+            .await?;
+        let copies = (releases.iter())
+            .filter(|release| release.name.eq_ignore_ascii_case(name))
+            .cloned()
+            .collect();
+        self.inner.pick_lists.lock().await.keep(Kept {
+            at: Instant::now(),
+            of: ListOf::of(subject),
+            asked: if subject.saved {
+                asked.to_vec()
+            } else {
+                Vec::new()
+            },
+            at_part: None,
+            releases,
+            unsearched,
+        });
+        Ok(copies)
+    }
+
+    /// Matches the Want by its ids now, if it is not yet: a pick needs its Parts.
+    async fn match_now(&self, want_id: &WantId) -> Result<(), OperationError> {
+        let id = want_id.clone();
+        let current = self.inner.store.call(move |c| want::get(c, &id)).await?;
+        if current.matched {
+            return Ok(());
+        }
+        let source = self.inner.plugins.metadata_source.as_ref();
+        let metadata = source
+            .lookup(current.title.kind, &current.title.ids)
+            .await?;
+        let matched = bowerbird_metadata::with_namesakes(source, metadata).await?;
+        let (bus, id) = (self.inner.bus.clone(), want_id.clone());
+        let adopt_kept_of = media_file::adopt_kept_of(self.inner.library_config.clone());
+        let today = date::today();
+        let written = self
+            .inner
+            .store
+            .call(move |c| {
+                want::match_title(
+                    c,
+                    &bus,
+                    &id,
+                    &matched.metadata,
+                    matched.namesakes,
+                    &today,
+                    &adopt_kept_of,
+                    None,
+                )
+            })
+            .await;
+        match written {
+            Ok(_) => Ok(()),
+            // The worker, woken by the new Want, matched it first: as good.
+            Err(StoreError::Conflict(reason)) => {
+                let id = want_id.clone();
+                let now = self.inner.store.call(move |c| want::get(c, &id)).await?;
+                if now.matched {
+                    Ok(())
+                } else {
+                    Err(StoreError::Conflict(reason).into())
+                }
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// A stored Title, its Parts and what Decide reads of them.
+    async fn stored(&self, title_id: TitleId) -> Result<Subject, OperationError> {
+        Ok(self
+            .inner
+            .store
+            .call(move |c| {
+                let title = want::title(c, &title_id)?;
+                let parts = want::parts(c, &title_id)?;
+                let inputs = decide_inputs(c, &parts)?;
+                // A Job that has not chosen gives its Parts to a pick (`job::start_picked`).
+                let elsewhere = (inputs.holders.iter())
+                    .filter(|(_, holder)| **holder == Holder::Chosen)
+                    .map(|(part_id, _)| part_id.clone())
+                    .collect();
+                Ok(Subject {
+                    title,
+                    parts,
+                    inputs,
+                    elsewhere,
+                    saved: true,
+                })
+            })
+            .await?)
+    }
+
+    /// A film or show not added yet, as the metadata source has it, never stored: the
+    /// Parts `asked` takes missing, the rest skipped. One Bowerbird has is read instead.
+    async fn unsaved(
+        &self,
+        kind: Kind,
+        ids: &ExternalIds,
+        tags: Vec<Tag>,
+        asked: impl Fn(&PartMetadata) -> bool,
+    ) -> Result<Subject, OperationError> {
+        let known_ids = ids.clone();
+        let known = self
+            .inner
+            .store
+            .call(move |c| want::title_of_ids(c, kind, &known_ids))
+            .await?;
+        if let Some(title_id) = known {
+            return self.stored(title_id).await;
+        }
+        let source = self.inner.plugins.metadata_source.as_ref();
+        let metadata = source.lookup(kind, ids).await?;
+        let mut all_tags: Vec<Tag> =
+            bowerbird_core::tag::classify(metadata.kind, metadata.year, &metadata.facts)
+                .into_iter()
+                .collect();
+        for tag in tags {
+            if !all_tags.contains(&tag) {
+                all_tags.push(tag);
+            }
+        }
+        let title = Title {
+            id: TitleId::generate(),
+            kind: metadata.kind,
+            name: metadata.name.clone(),
+            year: metadata.year,
+            ids: metadata.ids.clone(),
+            poster: None,
+            aliases: metadata.aliases.clone(),
+            profile_id: None,
+            never_upgrade: false,
+            removed: false,
+            needs_pick: false,
+            tags: all_tags,
+            show_type: metadata.facts.show_type,
+            status: metadata.status,
+            namesakes: None,
+        };
+        let mut running = HashMap::new();
+        let mut parts = Vec::new();
+        for part in &metadata.parts {
+            let id = PartId::generate();
+            if let Some(minutes) = part.running_minutes {
+                running.insert(id.clone(), minutes);
+            }
+            parts.push(Part {
+                id,
+                title_id: title.id.clone(),
+                state: if asked(part) {
+                    PartState::Missing
+                } else {
+                    PartState::Skipped
+                },
+                season: part.season,
+                number: part.number,
+                name: part.name.clone(),
+                release_dates: part.release_dates.clone(),
+                absolute: part.absolute,
+            });
+        }
+        let inputs = DecideInputs {
+            on_disk: HashMap::new(),
+            sharing: HashMap::new(),
+            refused: HashMap::new(),
+            running,
+            holders: HashMap::new(),
+            uncounted: HashSet::new(),
+            done: false,
+        };
+        Ok(Subject {
+            title,
+            parts,
+            inputs,
+            elsewhere: HashSet::new(),
+            saved: false,
+        })
+    }
+
+    /// Every Tracker's answer for `job_parts`, once; and the Trackers whose search failed.
+    async fn ask_trackers(
+        &self,
+        subject: &Subject,
+        job_parts: &[PartId],
+    ) -> Result<(Vec<Release>, Vec<IndexerId>), OperationError> {
+        if (self.inner.plugins.indexers)().is_empty() {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                "no Tracker to search: add one in Settings",
+            ));
+        }
+        let held = subject.of(job_parts);
+        let mut steps = Vec::new();
+        let (found, _) = self
+            .gather(&subject.title, &held, &subject.parts, &[], None, &mut steps)
+            .await;
+        let mut releases = Vec::new();
+        let mut unsearched = Vec::new();
+        for one in found {
+            match one {
+                Ok(release) => releases.push(release),
+                Err(indexer_id) => unsearched.push(indexer_id),
+            }
+        }
+        Ok((releases, unsearched))
+    }
+}

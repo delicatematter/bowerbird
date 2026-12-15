@@ -21,6 +21,8 @@ import {
 import { named, useNow } from "../live";
 import { Candidates } from "../pick";
 import { ProfileSetting } from "../profile-select";
+import type { PickAt } from "../release-pick";
+import { ReleasePicker } from "../release-picker";
 import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
 import type {
@@ -44,6 +46,7 @@ import type {
 } from "../types";
 import {
   DOWNLOAD_WORDS,
+  RELEASE_CHOICE_LABEL,
   countOf,
   countsWords,
   dateLabel,
@@ -53,6 +56,7 @@ import {
   nameAndYear,
   partNumbers,
   scopeLabel,
+  seasonLabel,
   shortTimeLabel,
   timeLabel,
   withoutYear,
@@ -84,6 +88,7 @@ export function WantPage({ wantId }: { wantId: string }) {
           change.event.name === "config_applied")),
   );
   const [scoping, setScoping] = useState(false);
+  const [picking, setPicking] = useState(false);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
     if (loaded.error.kind === "not_found") return <NotFound />;
@@ -121,6 +126,11 @@ export function WantPage({ wantId }: { wantId: string }) {
           {notice && <p className="notice">{notice}</p>}
           <div className="actions">
             {want.matched && missing.length > 0 && want.state !== "read_only" && <SearchNow want={want} disabled={noTracker} onChanged={refresh} />}
+            {want.matched && want.state !== "read_only" && !picking && (
+              <button type="button" disabled={noTracker} onClick={() => setPicking(true)}>
+                {RELEASE_CHOICE_LABEL.pick}
+              </button>
+            )}
             <WantActions want={want} onChanged={() => navigate("/wants")} />
           </div>
           {title.tags.length > 0 && <Tags tags={title.tags} />}
@@ -149,6 +159,12 @@ export function WantPage({ wantId }: { wantId: string }) {
                 {which(missing.map((part) => part.id)) && `${which(missing.map((part) => part.id))} · `}
                 <Link to="/settings/trackers">No Tracker</Link>
               </dd>
+            </>
+          )}
+          {want.picked.length > 0 && (
+            <>
+              <dt>Picked</dt>
+              <dd>{show ? which(want.picked) : "Yes"}</dd>
             </>
           )}
           {/* With no Tracker, the row above says why; older misses would only confuse. */}
@@ -184,6 +200,18 @@ export function WantPage({ wantId }: { wantId: string }) {
 
       {!want.matched && <MatchPicker want={want} onMatched={() => refresh()} />}
 
+      {picking && (
+        <PickPanel
+          want={want}
+          parts={parts}
+          onDone={(said) => {
+            setPicking(false);
+            refresh(said);
+          }}
+          onClose={() => setPicking(false)}
+        />
+      )}
+
       {want.choosing.map((choosing) => (
         <ChoosingPanel key={choosing.job_id} choosing={choosing} profileId={want.title.profile_id} />
       ))}
@@ -202,7 +230,7 @@ export function WantPage({ wantId }: { wantId: string }) {
         </section>
       )}
 
-      <NeedsHelp parts={parts.filter((part) => part.state === "needs_help")} want={want} onChanged={refresh} />
+      <NeedsHelp parts={parts.filter((part) => part.state === "needs_help")} want={want} picked={want.picked} onChanged={refresh} />
       <Refused titleId={title.id} parts={parts} want={want} onChanged={refresh} />
 
       {scoping && (
@@ -430,6 +458,76 @@ function SearchNow(props: { want: Want; disabled: boolean; onChanged: (notice?: 
   );
 }
 
+/** Pick release on a Want: one season or episode of a show at a time, then the Release. */
+function PickPanel(props: { want: Want; parts: Part[]; onDone: (notice?: string) => void; onClose: () => void }) {
+  const { want, parts, onDone, onClose } = props;
+  const show = isShow(want.title.kind);
+  const wanted = parts.filter((part) => part.state !== "skipped" && part.season != null);
+  const seasons = [...new Set(wanted.map((part) => part.season as number))].sort((a, b) => a - b);
+  const [season, setSeason] = useState<number | undefined>(seasons[0]);
+  const [episode, setEpisode] = useState<number>();
+  const [picked, setPicked] = useState<string>();
+  const { pending: busy, error, run } = useAction();
+  const at: PickAt = show ? { season, episode } : {};
+  const episodes = wanted.filter((part) => part.season === season && part.number != null);
+  const take = () =>
+    run(
+      () => call<WantSearchOutput>("want_search", { want_id: want.id, release_name: picked }),
+      () => onDone(),
+    );
+  return (
+    <section className="panel">
+      <h2>{RELEASE_CHOICE_LABEL.pick}</h2>
+      {show && (
+        <div className="pick-at">
+          <label htmlFor="pick-season">Season</label>
+          <select
+            id="pick-season"
+            value={season}
+            onChange={(e) => {
+              setSeason(Number(e.target.value));
+              setEpisode(undefined);
+              setPicked(undefined);
+            }}
+          >
+            {seasons.map((one) => (
+              <option key={one} value={one}>
+                {seasonLabel(one)}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="pick-episode">Episode</label>
+          <select
+            id="pick-episode"
+            value={episode ?? ""}
+            onChange={(e) => {
+              setEpisode(e.target.value === "" ? undefined : Number(e.target.value));
+              setPicked(undefined);
+            }}
+          >
+            <option value="">Whole season</option>
+            {episodes.map((part) => (
+              <option key={part.id} value={part.number ?? ""}>
+                {episodeCode(part.season, part.number)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {(!show || season !== undefined) && <ReleasePicker of={{ want_id: want.id }} at={at} picked={picked} onPick={setPicked} />}
+      {error && <ErrorBox error={error} />}
+      <div className="actions">
+        <button type="button" className="primary" disabled={busy || !picked} onClick={take}>
+          Take
+        </button>
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /** Clears the Parts' Refusals (keeping them when `keep`), then searches the Want. */
 async function clearAndSearch(partIds: Part["id"][], keep: boolean, want: Want): Promise<string | undefined> {
   for (const part_id of partIds) {
@@ -440,8 +538,10 @@ async function clearAndSearch(partIds: Part["id"][], keep: boolean, want: Want):
 }
 
 /** A Part needs help only for a cause a person fixes. Try again searches once it is, still skipping refused Releases. */
-function NeedsHelp(props: { parts: Part[]; want: Want; onChanged: (notice?: string) => void }) {
-  const { parts, want, onChanged } = props;
+function NeedsHelp(props: { parts: Part[]; want: Want; picked: Part["id"][]; onChanged: (notice?: string) => void }) {
+  const { parts, want, picked, onChanged } = props;
+  // A failed pick waits for the person: trying again means Bowerbird chooses this time.
+  const pickFailed = parts.length > 0 && parts.every((part) => picked.includes(part.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<OperationError>();
   if (parts.length === 0) return null;
@@ -463,7 +563,7 @@ function NeedsHelp(props: { parts: Part[]; want: Want; onChanged: (notice?: stri
     <section className="panel needs-help">
       <h2>Needs help</h2>
       <button type="button" className="primary" disabled={busy} onClick={() => void tryAgain()}>
-        Try again
+        {pickFailed ? RELEASE_CHOICE_LABEL.best : "Try again"}
       </button>
       {error && <ErrorBox error={error} />}
     </section>

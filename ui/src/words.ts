@@ -64,6 +64,9 @@ export const NUMBERING_TAG_HELP: Record<string, string> = {
   anime: "Also searched by its number across all seasons",
 };
 
+/** Pick release's two answers: Bowerbird chooses, or the person does. */
+export const RELEASE_CHOICE_LABEL = { best: "Best release", pick: "Pick release" } as const;
+
 export const isShow = (kind: Kind) => kind === "show";
 
 export const PART_STATE_LABEL: Record<PartState, string> = {
@@ -1154,7 +1157,6 @@ const STEP_WORDS: Record<string, string> = {
   guard: "Kept a file safe",
   placer: "Placed",
   "needs help": "Needs help",
-  "by hand": "Asked for by hand",
   cancel: "Stopped",
   "step aside": "Taken over",
   engine: "Stopped",

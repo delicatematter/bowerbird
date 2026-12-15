@@ -639,6 +639,11 @@ export type Job = {
   id: JobId;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
   part_ids: PartId[];
+  /**
+   * A person picked its Release (Pick release): nothing replaces it, and a refusal or a
+   * Download stuck past its limit ends the Job with its Parts `needs_help`.
+   */
+  picked: boolean;
   /** The chosen Release's id and name. */
   release_id: ReleaseId | null;
   release_name: string | null;
@@ -702,6 +707,11 @@ export type JobSummary = {
   part_ids: PartId[];
   /** Where its Parts sit in a show, in order; empty for a film. */
   part_numbers: PartNumber[];
+  /**
+   * A person picked its Release (Pick release): nothing replaces it, and a refusal or a
+   * Download stuck past its limit ends the Job with its Parts `needs_help`.
+   */
+  picked: boolean;
   /** A succeeded Job's files now; null for any other. */
   placed: Placed | null;
   /** Its Refusals, oldest first. */
@@ -861,6 +871,28 @@ export type LevelSummary = {
 
 /** A path in the Library, relative to its Media path, with `/` between components. */
 export type LibraryPath = string;
+
+export type ListedRelease = {
+  /** The one Best release would take. */
+  best: boolean;
+  /**
+   * The Tracker of the copy a pick fetches; another Tracker's copy of the same name is
+   * the same Release.
+   */
+  indexer_id: IndexerId;
+  name: string;
+  /**
+   * A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
+   * another film or show, other episodes, a Release refused before or a shared file.
+   */
+  pickable: boolean;
+  quality: Quality;
+  /** Why the Profile or a Rule rules it out, in a word or two; null when nothing does. */
+  ruled_out: string | null;
+  seeders: number | null;
+  /** Its whole size. */
+  size: Size | null;
+};
 
 /** What a new Tracker using the script starts from. */
 export type ListedScript = {
@@ -3084,6 +3116,11 @@ export type WantDetail = {
    * is out or none not out yet is dated.
    */
   out_date?: string | null;
+  /**
+   * Parts whose Release a person picked: no better one replaces their file, and a failed
+   * pick leaves them `needs_help`, until the person asks again.
+   */
+  picked: PartId[];
   progress: WantProgress;
   /** The read-only Media path it waits on, while its `state` is `read_only`. */
   read_only_media_path?: MediaPathId | null;
@@ -3567,6 +3604,16 @@ export type ReleaseExplainOutput = {
    * then the rest.
    */
   releases: ExplainedRelease[];
+};
+
+export type ReleaseListOutput = {
+  /**
+   * One row per Release name, best first: the one Best release would take, the rest it
+   * accepts, then those ruled out.
+   */
+  releases: ListedRelease[];
+  /** Trackers whose search failed: what they have is not listed. */
+  unsearched: IndexerId[];
 };
 
 export type ReleaseParseOutput = {
@@ -4599,6 +4646,22 @@ export type ReleaseExplainInput = {
   year?: number | null;
 };
 
+export type ReleaseListInput = {
+  /** One episode of `season`. */
+  episode?: number | null;
+  ids?: ExternalIdsInput;
+  /** A film or show not added yet, as want_add takes it. */
+  kind?: Kind | null;
+  /** For one not added: the Profile it would be added with, which judges each Release. */
+  profile_id?: ProfileId | null;
+  /** A show's season. A show is listed one season, or one episode, at a time. */
+  season?: number | null;
+  /** For one not added: Tags it would be added with. `daily` searches by air date. */
+  tags?: Tag[];
+  /** The Want whose Title is listed for. Give this, or `kind` and `ids` for one not added. */
+  want_id?: WantId | null;
+};
+
 export type ReleaseParseInput = {
   /**
    * How to read `release_name`; `film` when absent. `show` reads seasons, numbers,
@@ -4874,6 +4937,12 @@ export type WantAddInput = {
    */
   profile_id?: ProfileId | null;
   /**
+   * Pick release: the Release to take, by its name as release_list lists it, in place
+   * of the one Bowerbird would choose. Needs `ids`. Its Job takes it even when the
+   * Profile rules it out, and its file is kept as your choice. Absent: Best release.
+   */
+  release_name?: string | null;
+  /**
    * Which Parts to get. Default: all, and Parts announced later too. A Title's Want widens
    * to it; with none named it keeps its own unless cancelled. A film takes only "all".
    */
@@ -4939,9 +5008,10 @@ export type WantSearchInput = {
   /** Say which Parts it would search, start nothing. Not with `release_name`. */
   plan?: boolean;
   /**
-   * Take this Release by its name, as a Job's steps list it: one Job searches for it and
-   * judges it alone, and a season pack is taken even for one missing episode. Only with
-   * `want_id`.
+   * Pick release: take this Release by its name, as release_list or a Job's steps list
+   * it, from release_list's answers while they are good, else from one more search. Its
+   * Job starts at once, even when the Profile rules it out, and its file is kept as your
+   * choice. Only with `want_id`.
    */
   release_name?: string | null;
   /**

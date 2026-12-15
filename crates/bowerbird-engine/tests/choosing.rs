@@ -316,6 +316,7 @@ impl Harness {
             &self.engine.ask_again_of(),
             &self.engine.match_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
+            &self.engine.pick_of(),
         )
         .unwrap();
         let context = bowerbird_core::CallContext {

@@ -39,6 +39,23 @@ pub fn no_match_at() -> crate::want::MatchAtOf {
     Arc::new(|| Box::pin(async { Ok(std::collections::HashMap::new()) }))
 }
 
+/// Refuses every pick: for a test with no engine, which keeps the Trackers' answers.
+pub fn no_picks() -> crate::want::PickOf {
+    fn refused() -> futures::future::BoxFuture<'static, Result<(), bowerbird_core::OperationError>>
+    {
+        Box::pin(async {
+            Err(bowerbird_core::OperationError::new(
+                bowerbird_core::ErrorKind::Internal,
+                "this test has no engine to pick a Release",
+            ))
+        })
+    }
+    crate::want::PickOf {
+        listed: Arc::new(|_| refused()),
+        take: Arc::new(|_, _| refused()),
+    }
+}
+
 /// Judges no file: for a test with no engine, which measures files.
 pub fn nothing_judged() -> crate::want::JudgedOf {
     Arc::new(|_, _| Ok(std::collections::HashMap::new()))

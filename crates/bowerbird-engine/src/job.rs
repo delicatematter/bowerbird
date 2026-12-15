@@ -100,6 +100,9 @@ pub struct Job {
     /// RFC 3339, UTC: when its Release was picked in Shadow and recorded, not fetched. A
     /// running Job at Fetch with this set waits.
     pub shadowed_at: Option<String>,
+    /// A person picked its Release (Pick release): nothing replaces it, and a refusal or a
+    /// Download stuck past its limit ends the Job with its Parts `needs_help`.
+    pub picked: bool,
 }
 
 impl Job {
@@ -128,10 +131,10 @@ pub(crate) struct JobRecord {
     /// The Job whose search found `offered`; none when a Feed did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found_by: Option<JobId>,
-    /// The name of the one Release a person asked for (`want_search` with `release_name`):
-    /// Search judges only that, and a season pack is taken even for one missing episode.
-    /// Kept after a choice: if that Release is refused, the Job ends rather than search wider.
-    pub take: Option<String>,
+    /// A person picked its Release (Pick release, [`start_picked`]): nothing replaces it, and
+    /// a refusal or a stuck Download ends the Job with its Parts `needs_help`.
+    #[serde(default)]
+    pub picked: bool,
     pub client_download_id: Option<ClientDownloadId>,
     /// RFC 3339, UTC. Set when the Job ends with files placed from a Download left in the
     /// client; cleared once Bowerbird removes it or the client no longer has it.
@@ -194,11 +197,11 @@ impl JobRecord {
                 updated_at: self.updated_at,
                 choose_at: self.choose_at,
                 shadowed_at: self.shadowed_at,
+                picked: self.picked,
             },
             release: self.release,
             offered: self.offered,
             found_by: self.found_by,
-            take: self.take,
             replaced: self.replaced,
             replaced_files: self.replaced_files,
             alternatives: self.alternatives,
@@ -401,8 +404,6 @@ pub(crate) struct JobRow {
     /// What a Feed or `found_by` offered it; Search asks the Indexers when empty.
     pub offered: Vec<Release>,
     pub found_by: Option<JobId>,
-    /// The one Release a person asked for by name.
-    pub take: Option<String>,
     /// The media files its placements replaced.
     pub replaced: Vec<MediaFileId>,
     pub replaced_files: Vec<ReplacedFile>,
@@ -576,17 +577,15 @@ pub(crate) struct Applied {
 /// Title's Want if it has one. A `missing` Part goes `searching`; an `available` one is
 /// an upgrade and stays `available`. Parts that already have a running Job, or are in any
 /// other state, are left out of their group. `offered` is what a Feed, or the Job
-/// `found_by`, found for them, judged instead of a search, `take` the one Release a person
-/// asked for.
+/// `found_by`, found for them, judged instead of a search.
 pub(crate) fn start(
     connection: &mut Connection,
     title_id: &TitleId,
     groups: &[Vec<PartId>],
     offered: &[Release],
-    take: Option<&str>,
 ) -> Result<Vec<Job>, StoreError> {
     let transaction = connection.transaction()?;
-    let jobs = start_in(&transaction, title_id, groups, offered, None, take)?;
+    let jobs = start_in(&transaction, title_id, groups, offered, None)?;
     transaction.commit()?;
     Ok(jobs)
 }
@@ -598,7 +597,6 @@ pub(crate) fn start_in(
     groups: &[Vec<PartId>],
     offered: &[Release],
     found_by: Option<&JobId>,
-    take: Option<&str>,
 ) -> Result<Vec<Job>, StoreError> {
     let want_id = want::of_title(transaction, title_id)?.map(|want| want.id);
     let mut ids = Vec::new();
@@ -628,7 +626,7 @@ pub(crate) fn start_in(
                 release: None,
                 offered: offered.to_vec(),
                 found_by: found_by.cloned(),
-                take: take.map(str::to_owned),
+                picked: false,
                 client_download_id: None,
                 seeding_since: None,
                 searches: 1,
@@ -661,6 +659,77 @@ pub(crate) fn start_in(
     }
     metrics::counter!("bowerbird_jobs_started_total").increment(jobs.len() as u64);
     Ok(jobs)
+}
+
+/// A Job for the Release a person picked, running at Fetch as if Decide had chosen it, for
+/// the Parts it holds, which a person picked for. `steps` say what the pick overrules. It
+/// takes its Parts from a Job that has not chosen ([`take_from`]): a person's pick wins over
+/// an automatic search. Logs `release_chosen`; publish it after commit.
+pub(crate) fn start_picked(
+    transaction: &Connection,
+    title_id: &TitleId,
+    parts: &[PartId],
+    release: &Release,
+    steps: &[NewStepResult],
+) -> Result<(Job, LoggedEvent), StoreError> {
+    let id = JobId::generate();
+    let now = date::now_seconds();
+    for part_id in parts {
+        if let Some(other) = held_elsewhere(transaction, None, part_id)? {
+            take_from(transaction, &other, part_id, (&id, Some(release)), now)?;
+        }
+    }
+    let want_id = want::of_title(transaction, title_id)?.map(|want| want.id);
+    let at = date::timestamp(now);
+    write(
+        transaction,
+        &JobRecord {
+            id: id.clone(),
+            title_id: title_id.clone(),
+            want_id: want_id.clone(),
+            stage: Stage::Fetch,
+            state: JobState::Running,
+            release: Some(release.clone()),
+            offered: Vec::new(),
+            found_by: None,
+            picked: true,
+            client_download_id: None,
+            seeding_since: None,
+            searches: 1,
+            started_at: at.clone(),
+            updated_at: at,
+            choose_at: None,
+            replaced: Vec::new(),
+            replaced_files: Vec::new(),
+            seeding_out: Vec::new(),
+            alternatives: Vec::new(),
+            shadowed_at: None,
+            shadowed_over: Some(live_files(transaction, parts)?),
+        },
+    )?;
+    for part_id in parts {
+        hold(transaction, &id, part_id)?;
+        settle(transaction, part_id, PartState::Searching)?;
+    }
+    want::set_picked(transaction, parts, true)?;
+    want::set_searched(transaction, parts, now)?;
+    for step in steps {
+        record_step(transaction, &id, step)?;
+    }
+    let held = (want::parts(transaction, title_id)?.into_iter())
+        .filter(|part| parts.contains(&part.id))
+        .collect();
+    let event = Event::ReleaseChosen {
+        job_id: id.clone(),
+        title: want::title(transaction, title_id)?,
+        want_id,
+        parts: held,
+        release_id: release.id.clone(),
+        release_name: release.name.clone(),
+    };
+    let logged = event_log::append(transaction, &event)?;
+    metrics::counter!("bowerbird_jobs_started_total").increment(1);
+    Ok((get(transaction, &id)?.job, logged))
 }
 
 fn live_files(connection: &Connection, parts: &[PartId]) -> Result<Vec<MediaFileId>, StoreError> {
@@ -930,6 +999,11 @@ pub(crate) fn apply(
     for part_id in refused.iter().map(|(part_id, _)| part_id) {
         want::set_part_state(transaction, part_id, PartState::NeedsHelp)?;
     }
+    // A file is the person's choice only when they picked its Release.
+    let placed: Vec<PartId> = (transition.media_files.iter())
+        .map(|file| file.part_id.clone())
+        .collect();
+    want::set_picked(transaction, &placed, record.picked)?;
     if guarded {
         for part_id in &job.part_ids {
             want::set_part_state(transaction, part_id, PartState::NeedsHelp)?;
@@ -1001,7 +1075,6 @@ pub(crate) fn apply(
             &starts.groups,
             &starts.offered,
             Some(&job.id),
-            None,
         )?
         .into_iter()
         .map(|job| job.id)
@@ -2033,7 +2106,7 @@ mod tests {
         let (title_id, _) = want::title_for(c, Kind::Film, "Dune", Some(2021), &ids)?.unwrap();
         let part_id = want::film_part(c, &title_id)?;
         let parts = [vec![part_id.clone()]];
-        let jobs = start(c, &title_id, &parts, &[release("Dune.Offered")], None)?;
+        let jobs = start(c, &title_id, &parts, &[release("Dune.Offered")])?;
         Ok((jobs[0].id.clone(), part_id))
     }
 

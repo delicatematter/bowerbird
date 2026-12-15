@@ -483,7 +483,6 @@ impl Engine {
                 running: &inputs.running,
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
-                by_hand: false,
                 done: inputs.done,
             };
             let parser = bowerbird_parser::for_kind(title.kind);

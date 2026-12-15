@@ -13,6 +13,7 @@ mod live_progress;
 mod match_attempt;
 mod operations;
 mod pacing;
+mod pick;
 mod placing;
 mod plugins;
 mod refusal;

@@ -42,6 +42,9 @@ pub fn register(
         .register(WantSearch {
             engine: engine.clone(),
         })?
+        .register(ReleaseList {
+            engine: engine.clone(),
+        })?
         .register(TitleSet {
             engine: engine.clone(),
         })?
@@ -542,9 +545,10 @@ pub struct WantSearchInput {
     /// request.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// Take this Release by its name, as a Job's steps list it: one Job searches for it and
-    /// judges it alone, and a season pack is taken even for one missing episode. Only with
-    /// `want_id`.
+    /// Pick release: take this Release by its name, as release_list or a Job's steps list
+    /// it, from release_list's answers while they are good, else from one more search. Its
+    /// Job starts at once, even when the Profile rules it out, and its file is kept as your
+    /// choice. Only with `want_id`.
     #[serde(default)]
     pub release_name: Option<String>,
     /// Say which Parts it would search, start nothing. Not with `release_name`.
@@ -571,9 +575,12 @@ impl Operation for WantSearch {
     const DESCRIPTION: &'static str = "Start Jobs now for the missing Parts of a Want's or a \
         Title's (a season's together), and for each available Part whose Profile still wants \
         better than its file: search, decide and grab. A Part a running Job holds is left out. \
-        The worker does the same on its own schedule. With release_name, take that one \
-        Release by hand, e.g. a full season Bowerbird will not take for one missing episode. \
-        Follow it with job_get. A plan starts nothing and lists the Parts it would search. \
+        The worker does the same on its own schedule. It forgets every pick of the Title: \
+        picked files may be bettered again. With release_name (Pick release), take that one \
+        Release by hand, even one the Profile rules out, e.g. a full season Bowerbird will \
+        not take for one missing episode: nothing replaces it, and if it fails its Parts \
+        read needs_help until you search again. Follow it with job_get. A plan starts \
+        nothing and lists the Parts it would search. \
         With no Tracker, or the Title's Media path read-only, it starts nothing, plan or \
         not, and answers `not_searched` (`no_tracker`, `not_placeable`), as want_get does.";
     type Input = WantSearchInput;
@@ -611,7 +618,7 @@ impl Operation for WantSearch {
             });
         }
         let jobs = match (input.want_id, input.release_name) {
-            (Some(want_id), Some(name)) => self.engine.take(want_id, name).await?,
+            (Some(want_id), Some(name)) => self.engine.pick(want_id, name).await?,
             _ => self.engine.search_title(title_id).await?,
         };
         let part_ids = jobs.iter().flat_map(|job| job.part_ids.clone()).collect();
@@ -620,6 +627,33 @@ impl Operation for WantSearch {
             part_ids,
             not_searched: None,
         })
+    }
+}
+
+pub struct ReleaseList {
+    engine: Engine,
+}
+
+impl Operation for ReleaseList {
+    const NAME: &'static str = "release_list";
+    const DESCRIPTION: &'static str = "Pick release: search every Tracker once for a film, \
+        or a show's season or episode, and list each Release found, best first, the one \
+        Best release would take marked `best`. A row the Profile or a Rule rules out says \
+        why in a word or two and can still be picked; `pickable` is false only for another \
+        film or show, other episodes, a Release refused before, or a shared file. Give \
+        want_id, or for one not added yet kind, ids and profile_id. Starts nothing. The \
+        answers are kept for half an hour: want_add or want_search with release_name \
+        takes them with no second search.";
+    const READ_ONLY: bool = true;
+    type Input = crate::pick::ReleaseListInput;
+    type Output = crate::pick::ReleaseListOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: crate::pick::ReleaseListInput,
+    ) -> Result<crate::pick::ReleaseListOutput, OperationError> {
+        self.engine.release_list(input).await
     }
 }
 

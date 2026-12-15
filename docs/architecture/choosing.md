@@ -124,3 +124,16 @@ Earlier versions: [the long first brainstorm](https://github.com/delicatematter/
 | Season packs are judged per episode: a pack is taken when the episodes it fills or betters number more than one, and replaces only those | a full season still wins for a missing season, but not for one missing episode; an episode already good enough is not downloaded again |
 | Nothing collected is kept past the choice, and at most 100 per Part, the best by Decide's rank without the Parts rung | a choice needs few, and a Feed that floods one title must not grow the store |
 | A Profile change while collecting judges what was collected again with the new levels and takes the best at once; it does not search again ([#370](https://github.com/delicatematter/bowerbird/issues/370), [#1386](https://github.com/delicatematter/bowerbird/issues/1386)) | a change is an ask, and an ask ends the wait. It costs no Tracker call. What the old Profile turned down was never collected, so if nothing collected fits the new one the Job fails and the Part, missing again, is searched at once |
+
+## Pick release, settled in #1499
+
+This is as Radarr and Sonarr have it.
+
+| Settled | Why |
+|---|---|
+| A pick starts its Job at Fetch with the picked Release, as if Decide had chosen it | no second way to choose: Fetch, Verify and Place are the same code |
+| A pick overrules the Profile's levels and size ranges and the Rules `min_seeders`, `reject_dub_only` and `reject_hardcoded_subs`. It never overrules `title_match`, other episodes, a Refusal, or a shared file | the person chose that file. Another Title's Release is never this one, and the last three would lose or misfile a Part |
+| `release_list`'s answers are kept in the Engine's memory for 30 minutes, at most 32 lists; a pick in that time asks no Tracker | seeders move within the hour, and a person reads a list and picks in minutes. Not stored: a restart only costs one more search |
+| Stale or missing answers: the pick searches once more; a name no Tracker lists then is refused before anything is written | a pick never takes a Release no Tracker offers now |
+| `PartRecord::picked` holds the file: no Feed, comb or judge bettering it until Search now, another pick or a Profile change | the person overruled Bowerbird once; it must not overrule them back |
+| A failed pick ends its Job with its Parts needs help; no fallback | a silent fallback takes what the person turned down |

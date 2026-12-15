@@ -23,6 +23,8 @@ import {
 import { dailyBox } from "./daily-tag";
 import { mediaPathPick } from "./media-path-pick";
 import { ProfileSelect } from "./profile-select";
+import { canAdd, pickAtOf, type ReleaseChoice } from "./release-pick";
+import { ReleasePicker } from "./release-picker";
 import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf } from "./scope";
 import { scopeCounts } from "./scope-adding";
@@ -44,6 +46,7 @@ import type {
 import {
   GONE_LABEL,
   NUMBERING_TAG_HELP,
+  RELEASE_CHOICE_LABEL,
   PART_STATE_LABEL,
   WANT_STATE_LABEL,
   kindWord,
@@ -98,6 +101,7 @@ export async function addWant(
   scope?: Scope,
   mediaPathId?: string,
   tags?: Tag[],
+  releaseName?: string,
 ): Promise<{ want: Want }> {
   const want = await call<Want>("want_add", {
     kind: pick.kind,
@@ -108,6 +112,7 @@ export async function addWant(
     profile_id: profileId,
     media_path_id: mediaPathId,
     tags,
+    release_name: releaseName,
   });
   // The add may have changed the user's New Want Profile: the next Add dialog must not start on the old one.
   forget("profile_list");
@@ -178,11 +183,11 @@ export function SearchBar() {
     setOpen(true);
     input.current?.focus();
   };
-  const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[]) => {
+  const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string) => {
     const key = keyOf(pick);
     if (added[key]?.status === "adding" || added[key]?.status === "added") return;
     setAdded((now) => ({ ...now, [key]: { status: "adding" } }));
-    addWant(pick, profileId, scope, mediaPathId, tags).then(
+    addWant(pick, profileId, scope, mediaPathId, tags, releaseName).then(
       (done) => {
         setAdded((now) => ({ ...now, [key]: { status: "added", ...done } }));
         closeDialog();
@@ -428,7 +433,7 @@ export function AddDialog(props: {
   profileId?: string;
   /** Episodes in the Library, from the Title page. */
   held?: PartNumber[];
-  onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[]) => void;
+  onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string) => void;
   onClose: () => void;
   adding: boolean;
   /** Why the last Add was refused. */
@@ -452,6 +457,9 @@ export function AddDialog(props: {
   const [scope, setScope] = useState<Scope>(props.scope ?? { selection: "all", future: true });
   const [media_path, setMediaPath] = useState<string>();
   const [daily, setDaily] = useState<boolean>();
+  const [release, setRelease] = useState<ReleaseChoice>("best");
+  // Kept with what it was listed for: another season or Profile lists other Releases.
+  const [taken, setTaken] = useState<{ listed: string; name: string }>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const held = props.held ?? [];
   const episodes = episodesOf(looked?.title.parts ?? [], held);
@@ -466,7 +474,14 @@ export function AddDialog(props: {
   const picked = media_path ?? offered?.preselected;
   const mediaPathId = picked !== choice?.media_path_id ? picked : undefined;
   const unwritable = !!offered && offered.preselected === undefined;
-  const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable;
+  const ids = idsOf(pick);
+  // A pick needs the Title's ids to search for it, and a show one season or one episode.
+  const pickAt = ids && looked ? pickAtOf(kind, show ? scope : { selection: "all", future: false }) : undefined;
+  const releaseChoice: ReleaseChoice = pickAt ? release : "best";
+  const tags: Tag[] | undefined = show && dailyShow.checked ? ["daily"] : undefined;
+  const listed = JSON.stringify([pickAt, chosen, tags]);
+  const releaseName = taken?.listed === listed ? taken.name : undefined;
+  const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable && canAdd(releaseChoice, releaseName);
   return (
     <Dialog
       label={`Add ${pick.name}`}
@@ -499,7 +514,8 @@ export function AddDialog(props: {
         )
       }
       onSubmit={() =>
-        chosen && onAdd(pick, chosen, show ? scope : undefined, mediaPathId, show && dailyShow.checked ? ["daily"] : undefined)
+        chosen &&
+        onAdd(pick, chosen, show ? scope : undefined, mediaPathId, tags, releaseChoice === "pick" ? releaseName : undefined)
       }
       onClose={onClose}
     >
@@ -539,6 +555,24 @@ export function AddDialog(props: {
             </dd>
           </>
         )}
+        <dt>Release</dt>
+        <dd>
+          <div className="segmented" role="radiogroup" aria-label="Release">
+            {(["best", "pick"] as const).map((one) => (
+              <button
+                key={one}
+                type="button"
+                role="radio"
+                aria-checked={releaseChoice === one}
+                className={releaseChoice === one ? "on" : undefined}
+                disabled={one === "pick" && !pickAt}
+                onClick={() => setRelease(one)}
+              >
+                {RELEASE_CHOICE_LABEL[one]}
+              </button>
+            ))}
+          </div>
+        </dd>
         {show && (
           <>
             <dt>
@@ -557,6 +591,14 @@ export function AddDialog(props: {
           {lookup.status !== "loading" && <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />}
           {episodes.length > 0 && <ScopePreview wanted={wanted} skipped={skipped} />}
         </>
+      )}
+      {releaseChoice === "pick" && pickAt && ids && chosen && (
+        <ReleasePicker
+          of={{ kind, ids, profile_id: chosen, tags }}
+          at={pickAt}
+          picked={releaseName}
+          onPick={(name) => setTaken({ listed, name })}
+        />
       )}
     </Dialog>
   );
