@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::{
@@ -17,11 +18,13 @@ use bowerbird_core::id::{
     IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId,
 };
 use bowerbird_core::plugin::{
-    DownloadClient, IndexerProtocol, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata,
+    DownloadClient, IndexerProtocol, MetadataSource, PartMetadata, ReleaseDates, TitleFacts,
+    TitleMetadata, TitleQuery,
 };
 use bowerbird_core::{
-    DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, PartState, PlacementRule,
-    Profile, Registry, Release, Revision, Scope, Storage, Want, Warning, WarningKind,
+    DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, OperationError, PartState,
+    PlacementRule, Profile, Registry, Release, Revision, Scope, Storage, Want, Warning,
+    WarningKind,
 };
 use bowerbird_engine::{
     DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job, Plugins,
@@ -34,6 +37,7 @@ use bowerbird_settings::{Live, SavedSettings, Settings};
 use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::want::{self, NewWant};
 use bowerbird_wants::{WantSettings, warning};
+use futures::future::BoxFuture;
 use tempfile::TempDir;
 use tokio::sync::watch;
 
@@ -547,5 +551,43 @@ impl Saving {
     /// Saves `key` as `settings_save` does, and asserts that `serve` would not restart.
     pub fn save(&self, key: &str, value: serde_json::Value) {
         bowerbird_settings::testing::save(&self.0, serde_json::json!({ key: value }));
+    }
+}
+
+/// A source with no File cache: every answer is a request.
+pub struct Uncached {
+    source: Arc<dyn MetadataSource>,
+    sent: AtomicU64,
+}
+
+impl Uncached {
+    pub fn new(source: Arc<dyn MetadataSource>) -> Self {
+        Self {
+            source,
+            sent: AtomicU64::new(0),
+        }
+    }
+}
+
+impl MetadataSource for Uncached {
+    fn search<'a>(
+        &'a self,
+        query: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        self.sent.fetch_add(1, Ordering::Relaxed);
+        self.source.search(query)
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        kind: Kind,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        self.sent.fetch_add(1, Ordering::Relaxed);
+        self.source.lookup(kind, ids)
+    }
+
+    fn requests_sent(&self) -> u64 {
+        self.sent.load(Ordering::Relaxed)
     }
 }

@@ -26,7 +26,7 @@ use bowerbird_engine::{
 use bowerbird_rules::Profiles;
 use bowerbird_store::StoreError;
 use bowerbird_wants::want::{self, NewWant};
-use common::World;
+use common::{Uncached, World};
 use rusqlite::OptionalExtension;
 
 /// `hd`: anything but a cam, never replaced. `up`: 1080p aiming at 4 GB an hour, then 720p.
@@ -1449,6 +1449,11 @@ struct ShowLife {
 
 impl ShowLife {
     async fn new(found: &[&str], metadata: Arc<dyn MetadataSource>) -> Self {
+        Self::taking(found, metadata, true).await
+    }
+
+    /// [`ShowLife::new`] with the Want's `future` as given.
+    async fn taking(found: &[&str], metadata: Arc<dyn MetadataSource>, future: bool) -> Self {
         let h = harness(false);
         let indexer = FakeFeed::finding(found.iter().map(|name| release(name)).collect());
         let protocol: Arc<dyn IndexerProtocol> = indexer;
@@ -1463,7 +1468,7 @@ impl ShowLife {
                     year: Some(2024),
                     ids: ExternalIds::default(),
                     scope: Scope {
-                        future: true,
+                        future,
                         ..Scope::default()
                     },
                     profile_id: ProfileId::new("up"),
@@ -1780,6 +1785,122 @@ async fn an_empty_refresh_drops_no_episode() {
         .await;
     assert_ne!(life.state().await, WantState::Available, "not Done");
     assert_eq!(life.events("want_fulfilled").await, 0);
+}
+
+impl ShowLife {
+    /// The source's requests so far after each `title_refresh` run, one run on each of
+    /// `days` counted from now, all on one Engine.
+    async fn lookups(&self, metadata: Arc<dyn MetadataSource>, days: &[i64]) -> Vec<u64> {
+        let counted = Arc::new(Uncached::new(metadata));
+        let engine = self.engine(counted.clone());
+        let start = bowerbird_core::date::now_seconds();
+        let mut seen = Vec::new();
+        for day in days {
+            let at = start + day * 86_400;
+            engine.refresh_shows_since(at).await.unwrap();
+            engine.pace_at(at).await;
+            seen.push(counted.requests_sent());
+        }
+        seen
+    }
+}
+
+/// An open Want's show is
+/// looked up at each daily run.
+#[tokio::test(start_paused = true)]
+async fn an_open_wants_show_is_looked_up_daily() {
+    let listed = [(1, 1, AIRED), (2, 1, AIRED)];
+    let life = ShowLife::new(
+        &[],
+        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+    )
+    .await;
+    assert_eq!(life.state().await, WantState::Searching);
+    let lookups = life
+        .lookups(
+            show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+            &[0, 1],
+        )
+        .await;
+    assert_eq!(lookups, [1, 2]);
+}
+
+/// #1057: a done Want with `future` on is looked up "weekly once ended, as today", so the
+/// show returning reopens it.
+#[tokio::test(start_paused = true)]
+async fn a_done_show_taking_new_episodes_is_looked_up_weekly_once_ended() {
+    let listed = [(1, 1, AIRED), (2, 1, AIRED)];
+    let life = ShowLife::new(
+        &[
+            "Night.Ferry.S01E01.720p.WEB-DL-GROUP",
+            "Night.Ferry.S02E01.720p.WEB-DL-GROUP",
+        ],
+        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+    )
+    .await;
+    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed));
+    life.place_all(&engine).await;
+    life.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &listed))
+        .await;
+    assert_eq!(life.state().await, WantState::Available);
+    let lookups = life
+        .lookups(
+            show_source(NIGHT_FERRY, ShowStatus::Ended, &listed),
+            &[0, 1, 7],
+        )
+        .await;
+    assert_eq!(lookups, [1, 1, 2]);
+}
+
+/// #1057: only "shows whose Want is not done or cancelled, plus done ones with `future`
+/// on" are looked up. A done Want that takes no new episodes waits for nothing.
+#[tokio::test(start_paused = true)]
+async fn a_done_show_taking_no_new_episodes_is_not_looked_up() {
+    let listed = [(1, 1, AIRED), (2, 1, AIRED)];
+    let life = ShowLife::taking(
+        &[
+            "Night.Ferry.S01E01.720p.WEB-DL-GROUP",
+            "Night.Ferry.S02E01.720p.WEB-DL-GROUP",
+        ],
+        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+        false,
+    )
+    .await;
+    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed));
+    life.place_all(&engine).await;
+    assert_eq!(life.state().await, WantState::Available);
+    let lookups = life
+        .lookups(
+            show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+            &[0, 1, 7],
+        )
+        .await;
+    assert_eq!(lookups, [0, 0, 0]);
+}
+
+/// #1057: a cancelled Want's show is not looked up, so its new episodes never surface.
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_show_is_not_looked_up() {
+    let listed = [(1, 1, AIRED), (2, 1, AIRED)];
+    let life = ShowLife::new(
+        &[],
+        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+    )
+    .await;
+    let (bus, want_id) = (life.h.bus.clone(), life.want.id.clone());
+    life.h
+        .store
+        .call(move |c| want::cancel(c, &bus, &want_id, "local"))
+        .await
+        .unwrap();
+    assert_eq!(life.state().await, WantState::Cancelled);
+    let lookups = life
+        .lookups(
+            show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+            &[0, 1, 7],
+        )
+        .await;
+    assert_eq!(lookups, [0, 0, 0]);
 }
 
 /// Issue #1012: the source renames a show whose Want takes new episodes. A refresh takes the

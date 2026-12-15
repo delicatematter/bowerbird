@@ -187,7 +187,7 @@
 **Revisit if:** packs often arrive while singles download; or a pack that betters the season's files with one episode missing should be taken.
 
 ### Show refresh times live in memory
-**Chose:** the worker remembers in memory when it last refreshed each matched show, refreshing each once per `title_refresh` run (daily by default), or at most once a week once its `status` says ended, paced with matches through the same spacing. After a restart nothing is due until the next run.
+**Chose:** the worker remembers in memory when it last refreshed each matched show whose Want is open, or done with `future` on (`want::refreshed_shows`), refreshing each once per `title_refresh` run (daily by default), or at most once a week once its `status` says ended, paced with matches through the same spacing. After a restart nothing is due until the next run.
 **Over:** a table of refresh times.
 **Because:** a refresh is idempotent and cheap behind the File cache, and the pacer spreads the post-restart round.
 **Revisit if:** restarts are frequent and libraries large enough that the round after one matters.

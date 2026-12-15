@@ -1817,19 +1817,28 @@ impl Unlisted {
     }
 }
 
-/// Matched shows still in the Library with a matched Want, done ones too: a refresh keeps
-/// dates current and reopens a done Want when the show returns. Oldest first.
+/// Matched shows still in the Library whose matched Want is open, or done with `future` on
+/// so the show returning reopens it (#1057). A cancelled Want, or a done one taking no new
+/// episodes, waits for nothing a lookup could bring: with `future` off it is done only once
+/// its seasons are closed (`Scope::closed`). Oldest first.
 pub fn refreshed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError> {
     titles_where(
         connection,
-        "json_extract(title.body, '$.kind') != ?1
-         AND (json_extract(title.body, '$.ids.tmdb_id') IS NOT NULL
-             OR json_extract(title.body, '$.ids.tvdb_id') IS NOT NULL
-             OR json_extract(title.body, '$.ids.imdb_id') IS NOT NULL)
-         AND json_extract(title.body, '$.removed_at') IS NULL
-         AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
-             AND json_extract(want.body, '$.matched_at') IS NOT NULL)
-         ORDER BY title.id",
+        concat!(
+            "json_extract(title.body, '$.kind') != ?1
+             AND (json_extract(title.body, '$.ids.tmdb_id') IS NOT NULL
+                 OR json_extract(title.body, '$.ids.tvdb_id') IS NOT NULL
+                 OR json_extract(title.body, '$.ids.imdb_id') IS NOT NULL)
+             AND json_extract(title.body, '$.removed_at') IS NULL
+             AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
+                 AND json_extract(want.body, '$.matched_at') IS NOT NULL
+                 AND (",
+            open_want!(),
+            " OR (",
+            done_want!(),
+            " AND coalesce(json_extract(want.body, '$.future'), 0) = 1)))
+             ORDER BY title.id"
+        ),
         [Kind::Film.as_str()],
     )
 }
@@ -2574,6 +2583,7 @@ macro_rules! done_want {
         "json_extract(want.body, '$.done_at') IS NOT NULL"
     };
 }
+use done_want;
 
 /// The `release_dates` of the Want's Parts not out yet, as one JSON array.
 const UNRELEASED_DATES: &str =

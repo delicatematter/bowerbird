@@ -23,7 +23,7 @@ use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_wants::want::{self, NewWant};
 use bowerbird_wants::warning;
-use common::{World, now};
+use common::{Uncached, World, now};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -421,15 +421,12 @@ async fn a_want_for_the_second_of_a_tie_is_its_own_title_placed_second() {
 #[tokio::test]
 async fn a_folder_id_is_looked_up_and_placed_and_the_plain_folder_takes_the_first() {
     let mut h = Harness::new(1);
-    let source = Arc::new(Uncached {
-        source: FakeMetadataSource {
-            titles: vec![
-                film("Halloween", 2007, 2082, "tt0373883"),
-                film("Halloween", 2007, 900_001, "tt9000001"),
-            ],
-        },
-        sent: AtomicU64::new(0),
-    });
+    let source = Arc::new(Uncached::new(Arc::new(FakeMetadataSource {
+        titles: vec![
+            film("Halloween", 2007, 2082, "tt0373883"),
+            film("Halloween", 2007, 900_001, "tt9000001"),
+        ],
+    })));
     h.catalog = source.clone();
     let engine = h.engine();
     let plain = h.adopt("Halloween", 2007, ExternalIds::default()).await;
@@ -442,14 +439,10 @@ async fn a_folder_id_is_looked_up_and_placed_and_the_plain_folder_takes_the_firs
     };
     let named = h.adopt_from("Halloween", Some(2007), ids, true).await;
     assert_ne!(named, plain, "a Title of its own");
-    let before = source.sent.load(Ordering::Relaxed);
+    let before = source.requests_sent();
     engine.match_adopted_at(now() + 1).await.unwrap();
 
-    assert_eq!(
-        source.sent.load(Ordering::Relaxed) - before,
-        2,
-        "a lookup and a search"
-    );
+    assert_eq!(source.requests_sent() - before, 2, "a lookup and a search");
     let title = h.title(&named).await;
     assert_eq!(title.ids.tmdb_id, Some(900_001), "{title:?}");
     assert_eq!(title.namesakes, Some(Namesakes { place: 2, of: 2 }));
@@ -548,10 +541,7 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
             &format!("tt{}", 9_000_000 + n),
         ));
     }
-    h.catalog = Arc::new(Uncached {
-        source: FakeMetadataSource { titles },
-        sent: AtomicU64::new(0),
-    });
+    h.catalog = Arc::new(Uncached::new(Arc::new(FakeMetadataSource { titles })));
     let mut ids = Vec::new();
     for n in 0..650 {
         ids.push(
@@ -717,35 +707,6 @@ impl MetadataSource for Pausing {
             Some(error) => Box::pin(std::future::ready(Err(error))),
             None => self.source.lookup(kind, ids),
         }
-    }
-
-    fn requests_sent(&self) -> u64 {
-        self.sent.load(Ordering::Relaxed)
-    }
-}
-
-/// A source with no File cache: every answer is a request.
-struct Uncached {
-    source: FakeMetadataSource,
-    sent: AtomicU64,
-}
-
-impl MetadataSource for Uncached {
-    fn search<'a>(
-        &'a self,
-        query: &'a TitleQuery,
-    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
-        self.sent.fetch_add(1, Ordering::Relaxed);
-        self.source.search(query)
-    }
-
-    fn lookup<'a>(
-        &'a self,
-        kind: Kind,
-        ids: &'a ExternalIds,
-    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
-        self.sent.fetch_add(1, Ordering::Relaxed);
-        self.source.lookup(kind, ids)
     }
 
     fn requests_sent(&self) -> u64 {
