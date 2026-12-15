@@ -23,8 +23,8 @@ import {
 import { dailyBox } from "./daily-tag";
 import { mediaPathPick } from "./media-path-pick";
 import { ProfileSelect } from "./profile-select";
-import { canAdd, pickAtOf, type ReleaseChoice } from "./release-pick";
-import { ReleasePicker } from "./release-picker";
+import { addedWith, canAdd, pickAtOf, scopeAt, type ReleaseChoice } from "./release-pick";
+import { ReleasePicker, nothingWords, useReleaseList } from "./release-picker";
 import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf } from "./scope";
 import { scopeCounts } from "./scope-adding";
@@ -475,13 +475,29 @@ export function AddDialog(props: {
   const mediaPathId = picked !== choice?.media_path_id ? picked : undefined;
   const unwritable = !!offered && offered.preselected === undefined;
   const ids = idsOf(pick);
+  const pickScope: Scope = show ? scope : { selection: "all", future: false };
+  // A held episode is out whatever its dates say.
+  const outParts = (looked?.title.parts ?? []).map(({ season, number }, at) => ({
+    season,
+    number,
+    out: !!looked?.out[at] || held.some((one) => one.season === season && one.number === number),
+  }));
   // A pick needs the Title's ids to search for it, and a show one season or one episode.
-  const pickAt = ids && looked ? pickAtOf(kind, show ? scope : { selection: "all", future: false }) : undefined;
-  const releaseChoice: ReleaseChoice = pickAt ? release : "best";
+  const pickAt = ids && looked ? pickAtOf(kind, pickScope, outParts) : undefined;
+  const notOut = !!ids && !!looked && !pickAt && scopeAt(kind, pickScope) !== undefined;
   const tags: Tag[] | undefined = show && dailyShow.checked ? ["daily"] : undefined;
+  const list = useReleaseList(
+    { kind, ids: ids ?? { tmdb_id: null, tvdb_id: null, imdb_id: null }, profile_id: chosen ?? "", tags },
+    pickAt,
+    release === "pick" && !!chosen,
+  );
+  const asked: ReleaseChoice = pickAt ? release : "best";
+  const releaseChoice = addedWith(asked, list.listed);
   const listed = JSON.stringify([pickAt, chosen, tags]);
   const releaseName = taken?.listed === listed ? taken.name : undefined;
-  const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable && canAdd(releaseChoice, releaseName);
+  const ready =
+    !!chosen && lookup.status !== "loading" && !adding && !unwritable && canAdd(asked, list.listed, releaseName);
+  const nothing = notOut ? PART_STATE_LABEL.unreleased : asked === "pick" ? nothingWords(list) : null;
   return (
     <Dialog
       label={`Add ${pick.name}`}
@@ -565,13 +581,14 @@ export function AddDialog(props: {
                 role="radio"
                 aria-checked={releaseChoice === one}
                 className={releaseChoice === one ? "on" : undefined}
-                disabled={one === "pick" && !pickAt}
+                disabled={one === "pick" && (!pickAt || (asked === "pick" && list.listed === "nothing"))}
                 onClick={() => setRelease(one)}
               >
                 {RELEASE_CHOICE_LABEL[one]}
               </button>
             ))}
           </div>
+          {nothing && <span className="muted"> {nothing}</span>}
         </dd>
         {show && (
           <>
@@ -592,13 +609,10 @@ export function AddDialog(props: {
           {episodes.length > 0 && <ScopePreview wanted={wanted} skipped={skipped} />}
         </>
       )}
-      {releaseChoice === "pick" && pickAt && ids && chosen && (
-        <ReleasePicker
-          of={{ kind, ids, profile_id: chosen, tags }}
-          at={pickAt}
-          picked={releaseName}
-          onPick={(name) => setTaken({ listed, name })}
-        />
+      {asked === "pick" && list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
+      {releaseChoice === "pick" && list.loaded.status === "loading" && <Loading />}
+      {releaseChoice === "pick" && list.loaded.status === "ready" && list.loaded.value && (
+        <ReleasePicker list={list.loaded.value} picked={releaseName} onPick={(name) => setTaken({ listed, name })} />
       )}
     </Dialog>
   );

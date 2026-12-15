@@ -3656,6 +3656,11 @@ export type ReleaseExplainOutput = {
 
 export type ReleaseListOutput = {
   /**
+   * False when nothing asked for is out yet: no Tracker was asked, and there is nothing
+   * to pick.
+   */
+  out: boolean;
+  /**
    * One row per Release name, best first: the one Best release would take, the rest it
    * accepts, then those ruled out.
    */
@@ -4004,6 +4009,11 @@ export type TitleLookupOutput = {
    */
   media_paths: MediaPathOffer[];
   /**
+   * One per `title.parts`, in order: out today (`ReleaseDates::is_out`). Pick release
+   * lists only what is out.
+   */
+  out: boolean[];
+  /**
    * Tags it does not have that the source suggests: `daily` for a talk or news show,
    * `anime` for a show the source calls anime. Only offered; pass them to want_add's
    * `tags` or tag_add to take them.
@@ -4177,6 +4187,11 @@ export type WantAddOutput = {
   matched: boolean;
   /** Why no Job will search for it, as want_get says. */
   not_searched: NotSearched | null;
+  /**
+   * With `release_name`: true when that Release is taken, false when there was nothing
+   * to pick and Bowerbird chooses (Best release).
+   */
+  picked?: boolean | null;
   progress: WantProgress;
   scope: Scope;
   /** One word for where it stands, the same in every answer and on every page. */
@@ -4990,7 +5005,8 @@ export type WantAddInput = {
   /**
    * Pick release: the Release to take, by its name as release_list lists it, in place
    * of the one Bowerbird would choose. Needs `ids`. Its Job takes it even when the
-   * Profile rules it out, and its file is kept as your choice. Absent: Best release.
+   * Profile rules it out, and its file is kept as your choice. Absent, or nothing to
+   * pick: Best release.
    */
   release_name?: string | null;
   /**

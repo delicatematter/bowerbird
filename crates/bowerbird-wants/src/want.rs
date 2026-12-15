@@ -596,12 +596,30 @@ pub type AskAgainOf = Arc<
 /// A pick's answer, awaited off the store.
 type Picking = futures::future::BoxFuture<'static, Result<(), bowerbird_core::OperationError>>;
 
+/// What [`PickOf::listed`] found for a `release_name`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickAnswer {
+    /// A Tracker lists it and a pick may take it.
+    Take,
+    /// There is nothing to pick: what the name asks for is not out, or no Tracker lists a
+    /// Release a pick may take. The Want is added on Best release.
+    BestRelease,
+}
+
 /// What want_add's `release_name` needs from the engine, which keeps the Trackers' answers.
 #[derive(Clone)]
 pub struct PickOf {
-    /// Before the Want is written: refuses a name no Tracker lists now for the Title, or
-    /// one a pick may not take.
-    pub listed: Arc<dyn Fn(PickCheck) -> Picking + Send + Sync>,
+    /// Before the Want is written: refuses a name no Tracker lists now for the Title while
+    /// others are listed, or one a pick may not take.
+    pub listed: Arc<
+        dyn Fn(
+                PickCheck,
+            ) -> futures::future::BoxFuture<
+                'static,
+                Result<PickAnswer, bowerbird_core::OperationError>,
+            > + Send
+            + Sync,
+    >,
     /// After: matches the Want if it is not yet, then takes the Release by its name, as
     /// `want_search`'s `release_name` does.
     pub take: Arc<dyn Fn(WantId, String, Caller) -> Picking + Send + Sync>,

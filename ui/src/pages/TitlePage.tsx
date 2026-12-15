@@ -92,7 +92,7 @@ import {
   RELEASE_CHOICE_LABEL,
 } from "../words";
 import type { PickAt } from "../release-pick";
-import { ReleasePicker } from "../release-picker";
+import { ReleasePicker, nothingWords, useReleaseList } from "../release-picker";
 import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
 import { AttemptPick, TitleSearch, picksChanged } from "../unmatched";
@@ -764,6 +764,8 @@ function TitlePick(props: { title: Title; at: PickAt; onClose: () => void }) {
   const { title, at, onClose } = props;
   const [picked, setPicked] = useState<string>();
   const { pending: busy, error, run } = useAction();
+  const list = useReleaseList({ title_id: title.id }, at, true);
+  const nothing = nothingWords(list);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     panel.current?.scrollIntoView({ block: "nearest" });
@@ -777,12 +779,17 @@ function TitlePick(props: { title: Title; at: PickAt; onClose: () => void }) {
         {RELEASE_CHOICE_LABEL.pick}
         {which}
       </h2>
-      <ReleasePicker of={{ title_id: title.id }} at={at} picked={picked} onPick={setPicked} />
+      {list.loaded.status === "loading" && <Loading />}
+      {list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
+      {list.loaded.status === "ready" && list.loaded.value && <ReleasePicker list={list.loaded.value} picked={picked} onPick={setPicked} />}
+      {nothing && <p className="muted">{nothing}</p>}
       {error && <ErrorBox error={error} />}
       <div className="actions">
-        <button type="button" className="primary" disabled={busy || !picked} onClick={take}>
-          Take
-        </button>
+        {list.listed === "some" && (
+          <button type="button" className="primary" disabled={busy || !picked} onClick={take}>
+            Take
+          </button>
+        )}
         <button type="button" onClick={onClose}>
           Close
         </button>

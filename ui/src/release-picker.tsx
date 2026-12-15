@@ -1,33 +1,43 @@
 // Pick release's list: what every Tracker has, best first, one row selected.
 import { call } from "./api";
-import { ErrorBox, Loading, useLoad } from "./common";
+import { useLoad, type Loaded } from "./common";
 import type { ExternalIds, Kind, ListedRelease, ReleaseListOutput, Tag } from "./types";
 import { PART_STATE_LABEL, qualityLead } from "./words";
-import type { PickAt } from "./release-pick";
+import { listedOf, type Listed, type PickAt } from "./release-pick";
 
 /** A Title in the Library, or one not added yet as the add dialog has it. */
 export type ListFor =
   | { title_id: string }
   | { kind: Kind; ids: ExternalIds; profile_id: string; tags?: Tag[] };
 
-export function ReleasePicker(props: {
-  of: ListFor;
-  at: PickAt;
-  picked?: string;
-  onPick: (name: string) => void;
-}) {
-  const { of, at, picked, onPick } = props;
-  const key = `release_list:${JSON.stringify({ ...of, ...at })}`;
+export type ReleaseList = { loaded: Loaded<ReleaseListOutput | undefined>; listed: Listed };
+
+/** The list for `at`, asked only while `on`. */
+export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean): ReleaseList {
+  const asked = on && at !== undefined;
+  const key = asked ? `release_list:${JSON.stringify({ ...of, ...at })}` : "release_list:off";
   // No live refresh: each load asks every Tracker, so it runs only when what is asked changes.
-  const listed = useLoad(key, () => call<ReleaseListOutput>("release_list", { ...of, ...at }), false);
-  if (listed.status === "loading") return <Loading />;
-  if (listed.status === "failed") return <ErrorBox error={listed.error} />;
-  const { releases, unsearched } = listed.value;
+  const loaded = useLoad(key, async () => (asked ? call<ReleaseListOutput>("release_list", { ...of, ...at }) : undefined), false);
+  const listed = listedOf(
+    loaded.status === "ready" ? { status: "ready", releases: loaded.value?.releases ?? [] } : loaded,
+  );
+  return { loaded, listed };
+}
+
+/** Why there is nothing to pick, in a word or two; null while there is. */
+export function nothingWords(list: ReleaseList): string | null {
+  if (list.listed !== "nothing" || list.loaded.status !== "ready" || !list.loaded.value) return null;
+  const { out, releases } = list.loaded.value;
+  if (!out) return PART_STATE_LABEL.unreleased;
+  return releases.length === 0 ? "Nothing found" : "Nothing to pick";
+}
+
+export function ReleasePicker(props: { list: ReleaseListOutput; picked?: string; onPick: (name: string) => void }) {
+  const { list, picked, onPick } = props;
+  const { releases, unsearched } = list;
   return (
     <div className="release-pick">
-      {releases.length === 0 ? (
-        <p className="muted">Nothing found</p>
-      ) : (
+      {releases.length > 0 && (
         <table className="list releases stack pick-list">
           <thead>
             <tr>

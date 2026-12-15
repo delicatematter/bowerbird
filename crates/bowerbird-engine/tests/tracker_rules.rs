@@ -121,9 +121,22 @@ async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
     let world = World::new();
     let shows = tracker(vec![rule(Kind::Show, &[])], Vec::new());
     let engine = engine(&world, &[("shows", &shows)]);
-    let (want, _) = world
+    let (want, part_id) = world
         .matched_film("Glass Orchard", 2019, "p", PartState::Missing, Some(120))
         .await;
+    // Out, or release_list asks no Tracker and never reaches the Used for check.
+    world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.release_dates.digital', '2019-06-01')
+                 WHERE id = ?1",
+                [&part_id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
     let registry = world.registry_with(&profiles(), &engine);
     let context = bowerbird_core::CallContext {
         caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),

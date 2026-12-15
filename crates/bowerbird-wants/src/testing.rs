@@ -41,8 +41,8 @@ pub fn no_match_at() -> crate::want::MatchAtOf {
 
 /// Refuses every pick: for a test with no engine, which keeps the Trackers' answers.
 pub fn no_picks() -> crate::want::PickOf {
-    fn refused() -> futures::future::BoxFuture<'static, Result<(), bowerbird_core::OperationError>>
-    {
+    fn refused<T: Send + 'static>()
+    -> futures::future::BoxFuture<'static, Result<T, bowerbird_core::OperationError>> {
         Box::pin(async {
             Err(bowerbird_core::OperationError::new(
                 bowerbird_core::ErrorKind::Internal,

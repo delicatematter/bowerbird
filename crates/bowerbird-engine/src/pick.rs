@@ -163,6 +163,9 @@ pub struct ReleaseListOutput {
     pub releases: Vec<ListedRelease>,
     /// Trackers whose search failed: what they have is not listed.
     pub unsearched: Vec<IndexerId>,
+    /// False when nothing asked for is out yet: no Tracker was asked, and there is nothing
+    /// to pick.
+    pub out: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -233,6 +236,7 @@ impl Subject {
 }
 
 /// The Parts asked for by season and episode: a film's one, a season's, or one episode.
+/// Empty for a season the source lists nothing of yet.
 fn asked(
     title: &Title,
     parts: &[Part],
@@ -250,13 +254,21 @@ fn asked(
             .map(|part| part.id.clone())
             .collect(),
     };
-    if picked.is_empty() {
-        return Err(OperationError::new(
-            ErrorKind::NotFound,
-            format!("{} has no such season or episode", title.name),
-        ));
-    }
     Ok(picked)
+}
+
+/// Whether one of `asked` is out, so a Release can exist. A Part held or on its way is.
+fn any_out(subject: &Subject, asked: &[PartId]) -> bool {
+    let today = date::today();
+    (subject.parts.iter())
+        .filter(|part| asked.contains(&part.id))
+        .any(|part| {
+            part.release_dates.is_out(&today)
+                || matches!(
+                    part.state,
+                    PartState::Available | PartState::Downloading | PartState::Processing
+                )
+        })
 }
 
 /// The Parts a Release's name gives: its seasons and episodes, or every Part of a film.
@@ -393,6 +405,25 @@ fn pick_parts(subject: &Subject, judged: &Judged, job_parts: &[PartId]) -> Vec<P
     .collect()
 }
 
+/// Whether a pick may take one of `releases` for `asked`.
+fn any_pickable(
+    engine: &Engine,
+    subject: &Subject,
+    profile: &CompiledProfile,
+    asked: &[PartId],
+    releases: Vec<Release>,
+) -> bool {
+    let job_parts = subject.job_parts(asked);
+    let (judged, _) = judge(subject, profile, engine, &job_parts, releases);
+    judged.iter().any(|one| pickable(one, subject, &job_parts))
+}
+
+/// Whether a pick may take `one`: it brings one of `job_parts` and nothing rules it out.
+fn pickable(one: &Judged, subject: &Subject, job_parts: &[PartId]) -> bool {
+    let parts = pick_parts(subject, one, job_parts);
+    !parts.is_empty() && not_pickable(one, subject, &parts).is_none()
+}
+
 /// The copy of `name` a pick takes for `asked`, best ranked first, and the Parts it brings.
 fn chosen(
     engine: &Engine,
@@ -467,6 +498,13 @@ impl Engine {
             }
         };
         let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
+        if !any_out(&subject, &asked) {
+            return Ok(ReleaseListOutput {
+                releases: Vec::new(),
+                unsearched: Vec::new(),
+                out: false,
+            });
+        }
         let job_parts = subject.job_parts(&asked);
         if job_parts.is_empty() {
             return Err(OperationError::new(
@@ -503,7 +541,6 @@ impl Engine {
             {
                 continue;
             }
-            let parts = pick_parts(&subject, one, &job_parts);
             rows.push(ListedRelease {
                 name: one.release.name.clone(),
                 indexer_id: one.release.indexer_id.clone(),
@@ -512,13 +549,14 @@ impl Engine {
                 seeders: one.release.seeders,
                 best: best == Some(index),
                 ruled_out: ruled_out_words(one),
-                pickable: not_pickable(one, &subject, &parts).is_none() && !parts.is_empty(),
+                pickable: pickable(one, &subject, &job_parts),
                 held: (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&one.release.name)),
             });
         }
         Ok(ReleaseListOutput {
             releases: rows,
             unsearched,
+            out: true,
         })
     }
 
@@ -551,7 +589,7 @@ impl Engine {
                 let asked = named(&subject.title, &subject.parts, &name);
                 // Before the search: `job_parts` leaves Skipped Parts out.
                 subject.unskip_asked(&asked);
-                let copies = self.search_copies(&subject, &asked, &name).await?;
+                let (copies, _) = self.search_copies(&subject, &asked, &name).await?;
                 (copies, asked)
             }
         };
@@ -609,9 +647,10 @@ impl Engine {
         }
     }
 
-    /// Refuses a name no Tracker lists now for the Title, or one a pick may not take under
-    /// the Profile it would be added with: a list still good answers, else one more search.
-    async fn listed(&self, check: want::PickCheck) -> Result<(), OperationError> {
+    /// Refuses a name no Tracker lists now for the Title while others a pick may take are
+    /// listed, or one a pick may not take under the Profile it would be added with: a list
+    /// still good answers, else one more search. With nothing to pick, Best release.
+    async fn listed(&self, check: want::PickCheck) -> Result<want::PickAnswer, OperationError> {
         let want::PickCheck {
             kind,
             ids,
@@ -635,27 +674,38 @@ impl Engine {
             })
             .await?;
         let asked = named(&subject.title, &subject.parts, &name);
+        if !any_out(&subject, &asked) {
+            return Ok(want::PickAnswer::BestRelease);
+        }
         let by_ids = ListOf {
             kind,
             ids,
             title_id: None,
         };
+        let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
         let kept = self.inner.pick_lists.lock().await.copies(&by_ids, &name);
         let copies = match kept {
             Some((copies, _)) => copies,
-            None => self.search_copies(&subject, &asked, &name).await?,
+            None => {
+                let (copies, releases) = self.search_copies(&subject, &asked, &name).await?;
+                // A wrong name never becomes another Release; nothing to pick is Best release.
+                if copies.is_empty() && !any_pickable(self, &subject, &profile, &asked, releases) {
+                    return Ok(want::PickAnswer::BestRelease);
+                }
+                copies
+            }
         };
-        let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
-        chosen(self, &subject, &profile, &asked, copies, &name).map(|_| ())
+        chosen(self, &subject, &profile, &asked, copies, &name).map(|_| want::PickAnswer::Take)
     }
 
-    /// One more search for `asked`, kept for the next pick: the copies named `name`.
+    /// One more search for `asked`, kept for the next pick: the copies named `name`, and
+    /// every Release found.
     async fn search_copies(
         &self,
         subject: &Subject,
         asked: &[PartId],
         name: &str,
-    ) -> Result<Vec<Release>, OperationError> {
+    ) -> Result<(Vec<Release>, Vec<Release>), OperationError> {
         let (releases, unsearched) = self
             .ask_trackers(subject, &subject.job_parts(asked))
             .await?;
@@ -672,10 +722,10 @@ impl Engine {
                 Vec::new()
             },
             at_part: None,
-            releases,
+            releases: releases.clone(),
             unsearched,
         });
-        Ok(copies)
+        Ok((copies, releases))
     }
 
     /// Matches the Want by its ids now, if it is not yet: a pick needs its Parts.

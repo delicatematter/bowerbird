@@ -266,6 +266,9 @@ pub struct TitleLookupOutput {
     /// `anime` for a show the source calls anime. Only offered; pass them to want_add's
     /// `tags` or tag_add to take them.
     pub suggested_tags: Vec<Tag>,
+    /// One per `title.parts`, in order: out today (`ReleaseDates::is_out`). Pick release
+    /// lists only what is out.
+    pub out: Vec<bool>,
 }
 
 pub struct TitleLookup {
@@ -363,6 +366,10 @@ impl Operation for TitleLookup {
             .into_iter()
             .filter(|tag| !tags.contains(tag))
             .collect();
+        let today = bowerbird_core::date::today();
+        let out = (title.parts.iter())
+            .map(|part| part.release_dates.is_out(&today))
+            .collect();
         Ok(TitleLookupOutput {
             title,
             tags,
@@ -370,6 +377,7 @@ impl Operation for TitleLookup {
             media_paths,
             known,
             suggested_tags,
+            out,
         })
     }
 }

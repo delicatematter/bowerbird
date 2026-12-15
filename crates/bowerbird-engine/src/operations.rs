@@ -643,8 +643,10 @@ impl Operation for ReleaseList {
         film or show, other episodes, a Release refused before, or a shared file. Give \
         title_id, or for one not added yet kind, ids and profile_id. `held` marks the Release \
         a held file came from, when known. A Title with no Profile is judged under your New \
-        Want Profile. Starts nothing. The answers are kept for half an hour: want_add or \
-        want_search with release_name takes them with no second search.";
+        Want Profile. Starts nothing. With nothing asked for out yet, or a season with no \
+        episodes yet, it asks no Tracker and lists nothing, `out` false. The answers are \
+        kept for half an hour: want_add or want_search with release_name takes them with no \
+        second search.";
     const READ_ONLY: bool = true;
     type Input = crate::pick::ReleaseListInput;
     type Output = crate::pick::ReleaseListOutput;

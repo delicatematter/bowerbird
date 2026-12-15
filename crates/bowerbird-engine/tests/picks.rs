@@ -26,6 +26,9 @@ use serde_json::{Value, json};
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
 const TMDB: u64 = 700_001;
+const SHOW: u64 = 700_002;
+const OUT: &str = "2020-05-01";
+const NOT_OUT: &str = "2099-05-01";
 const BEST: &str = "Larkspur.2020.1080p.WEB-DL-GROUP";
 /// Meets no Level of `hd`.
 const LOW: &str = "Larkspur.2020.720p.WEB-DL-GROUP";
@@ -46,35 +49,71 @@ fn release(name: &str) -> Release {
     }
 }
 
-fn larkspur() -> Arc<FakeMetadataSource> {
+/// Larkspur, out on `digital`, and a show with one season out.
+fn larkspur(digital: &str) -> Arc<FakeMetadataSource> {
     Arc::new(FakeMetadataSource {
-        titles: vec![TitleMetadata {
-            kind: Kind::Film,
-            status: None,
-            name: "Larkspur".into(),
-            year: Some(2020),
-            ids: ExternalIds {
-                tmdb_id: Some(TMDB),
-                ..ExternalIds::default()
-            },
-            parts: vec![bowerbird_core::plugin::PartMetadata {
-                absolute: None,
-                running_minutes: None,
-                season: None,
-                number: None,
-                name: None,
-                release_dates: ReleaseDates {
-                    digital: Some("2020-05-01".into()),
-                    ..ReleaseDates::default()
-                },
-            }],
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            facts: Default::default(),
-        }],
+        titles: vec![larkspur_film(digital), tidewater()],
     })
+}
+
+fn larkspur_film(digital: &str) -> TitleMetadata {
+    TitleMetadata {
+        kind: Kind::Film,
+        status: None,
+        name: "Larkspur".into(),
+        year: Some(2020),
+        ids: ExternalIds {
+            tmdb_id: Some(TMDB),
+            ..ExternalIds::default()
+        },
+        parts: vec![bowerbird_core::plugin::PartMetadata {
+            absolute: None,
+            running_minutes: None,
+            season: None,
+            number: None,
+            name: None,
+            release_dates: ReleaseDates {
+                digital: Some(digital.into()),
+                ..ReleaseDates::default()
+            },
+        }],
+        poster: None,
+        aliases: Vec::new(),
+        original_name: None,
+        overview: None,
+        facts: Default::default(),
+    }
+}
+
+/// A show whose source lists season 1 only.
+fn tidewater() -> TitleMetadata {
+    let episode = |number| bowerbird_core::plugin::PartMetadata {
+        absolute: None,
+        running_minutes: None,
+        season: Some(1),
+        number: Some(number),
+        name: None,
+        release_dates: ReleaseDates {
+            air: Some("2021-03-01".into()),
+            ..ReleaseDates::default()
+        },
+    };
+    TitleMetadata {
+        kind: Kind::Show,
+        status: None,
+        name: "Tidewater".into(),
+        year: Some(2021),
+        ids: ExternalIds {
+            tmdb_id: Some(SHOW),
+            ..ExternalIds::default()
+        },
+        parts: vec![episode(1), episode(2)],
+        poster: None,
+        aliases: Vec::new(),
+        original_name: None,
+        overview: None,
+        facts: Default::default(),
+    }
 }
 
 struct Harness {
@@ -85,11 +124,16 @@ struct Harness {
 
 impl Harness {
     fn new(mode: Mode) -> Self {
+        Self::with(mode, OUT, vec![release(BEST), release(LOW), release(OTHER)])
+    }
+
+    /// Larkspur out on `digital`, and the tracker finding `found`.
+    fn with(mode: Mode, digital: &str, found: Vec<Release>) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
-        tracker.find(vec![release(BEST), release(LOW), release(OTHER)]);
+        tracker.find(found);
         let plugins = Plugins {
-            metadata_source: larkspur(),
+            metadata_source: larkspur(digital),
             indexers: common::indexers(vec![("tracker", tracker.clone())]),
             profiles: profiles(),
             ..world.plugins()
@@ -197,6 +241,7 @@ async fn a_ruled_out_release_picked_on_add_is_fetched_from_the_list_and_placed()
     let h = Harness::new(Mode::default());
     h.list().await;
     let added = h.add(LOW).await.unwrap();
+    assert_eq!(added["picked"], true, "{added:#}");
     h.run(now()).await;
     assert_eq!(
         h.tracker.searches(),
@@ -360,4 +405,47 @@ async fn in_shadow_a_picked_release_is_recorded_and_nothing_is_added() {
         .await
         .unwrap();
     assert_eq!(shadowed, LOW);
+}
+
+/// Mutation: `listed` answers Take with nothing pickable: the add is refused as not listed.
+#[tokio::test(start_paused = true)]
+async fn with_nothing_to_pick_a_named_release_is_added_on_best_release() {
+    for found in [vec![], vec![release(OTHER)]] {
+        let h = Harness::with(Mode::default(), OUT, found);
+        let added = h.add("Larkspur.2020.2160p.WEB-DL-NOBODY").await.unwrap();
+        assert_eq!(added["picked"], false, "{added:#}");
+        h.tracker.find(vec![release(BEST)]);
+        for minute in 1..=3 {
+            h.run(now() + minute * MINUTE).await;
+        }
+        assert_eq!(h.added(), [BEST], "Bowerbird chooses");
+    }
+}
+
+/// Mutation: `any_out` true for every Part: the tracker is searched for a film not out.
+#[tokio::test(start_paused = true)]
+async fn a_film_not_out_lists_nothing_and_is_added_on_best_release() {
+    let h = Harness::with(Mode::default(), NOT_OUT, vec![release(BEST)]);
+    let listed = h.list().await;
+    assert_eq!(listed["releases"], json!([]), "{listed:#}");
+    assert_eq!(listed["out"], false);
+    let added = h.add(BEST).await.unwrap();
+    assert_eq!(added["picked"], false, "{added:#}");
+    for minute in 1..=3 {
+        h.run(now() + minute * MINUTE).await;
+    }
+    assert_eq!(h.want(&added["id"]).await["want"]["state"], "unreleased");
+    assert_eq!(h.tracker.searches(), 0, "nothing out, nothing searched");
+    assert!(h.added().is_empty());
+}
+
+/// Mutation: `asked` refuses a season with no Parts as NotFound.
+#[tokio::test(start_paused = true)]
+async fn a_season_the_source_lists_nothing_of_yet_lists_nothing() {
+    let h = Harness::new(Mode::default());
+    let input = json!({"kind": "show", "ids": {"tmdb_id": SHOW}, "profile_id": "hd", "season": 2});
+    let listed = h.call("release_list", input).await.unwrap();
+    assert_eq!(listed["releases"], json!([]), "{listed:#}");
+    assert_eq!(listed["out"], false);
+    assert_eq!(h.tracker.searches(), 0);
 }

@@ -22,7 +22,7 @@ import { named, useNow } from "../live";
 import { Candidates } from "../pick";
 import { ProfileSetting } from "../profile-select";
 import type { PickAt } from "../release-pick";
-import { ReleasePicker } from "../release-picker";
+import { ReleasePicker, nothingWords, useReleaseList } from "../release-picker";
 import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
 import type {
@@ -161,10 +161,10 @@ export function WantPage({ wantId }: { wantId: string }) {
               </dd>
             </>
           )}
-          {want.picked.length > 0 && (
+          {want.matched && (
             <>
-              <dt>Picked</dt>
-              <dd>{show ? which(want.picked) : "Yes"}</dd>
+              <dt>Release</dt>
+              <dd>{want.picked.length === 0 ? RELEASE_CHOICE_LABEL.best : show ? `Picked ${which(want.picked)}` : "Picked"}</dd>
             </>
           )}
           {/* With no Tracker, the row above says why; older misses would only confuse. */}
@@ -470,6 +470,8 @@ function PickPanel(props: { want: Want; parts: Part[]; onDone: (notice?: string)
   const { pending: busy, error, run } = useAction();
   const at: PickAt = show ? { season, episode } : {};
   const episodes = wanted.filter((part) => part.season === season && part.number != null);
+  const list = useReleaseList({ title_id: want.title.id }, !show || season !== undefined ? at : undefined, true);
+  const nothing = nothingWords(list);
   const take = () =>
     run(
       () => call<WantSearchOutput>("want_search", { want_id: want.id, release_name: picked }),
@@ -514,12 +516,17 @@ function PickPanel(props: { want: Want; parts: Part[]; onDone: (notice?: string)
           </select>
         </div>
       )}
-      {(!show || season !== undefined) && <ReleasePicker of={{ title_id: want.title.id }} at={at} picked={picked} onPick={setPicked} />}
+      {list.loaded.status === "loading" && <Loading />}
+      {list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
+      {list.loaded.status === "ready" && list.loaded.value && <ReleasePicker list={list.loaded.value} picked={picked} onPick={setPicked} />}
+      {nothing && <p className="muted">{nothing}</p>}
       {error && <ErrorBox error={error} />}
       <div className="actions">
-        <button type="button" className="primary" disabled={busy || !picked} onClick={take}>
-          Take
-        </button>
+        {list.listed === "some" && (
+          <button type="button" className="primary" disabled={busy || !picked} onClick={take}>
+            Take
+          </button>
+        )}
         <button type="button" onClick={onClose}>
           Close
         </button>

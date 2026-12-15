@@ -117,7 +117,8 @@ pub struct WantAddInput {
     pub tags: Vec<Tag>,
     /// Pick release: the Release to take, by its name as release_list lists it, in place
     /// of the one Bowerbird would choose. Needs `ids`. Its Job takes it even when the
-    /// Profile rules it out, and its file is kept as your choice. Absent: Best release.
+    /// Profile rules it out, and its file is kept as your choice. Absent, or nothing to
+    /// pick: Best release.
     #[serde(default)]
     pub release_name: Option<String>,
 }
@@ -137,6 +138,10 @@ pub struct WantAddOutput {
     /// RFC 3339, UTC: when the worker's match is due, while it is not matched.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub match_at: Option<String>,
+    /// With `release_name`: true when that Release is taken, false when there was nothing
+    /// to pick and Bowerbird chooses (Best release).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picked: Option<bool>,
 }
 
 pub struct WantAdd {
@@ -167,8 +172,11 @@ impl Operation for WantAdd {
         gets its year, ids and Parts with want_matched when the worker matches it, one Want a \
         minute, so Wants added together wait their turn: `match_at` says when its turn is \
         due. want_match matches one now. With release_name (Pick release) it is matched at \
-        once and takes that Release as want_search's release_name does; a name no Tracker \
-        lists now, or one a pick may not take, is refused before anything is written. \
+        once and takes that Release as want_search's release_name does. When there is \
+        nothing to pick, because what it names is not out or no Tracker lists a Release a \
+        pick may take, it is added on Best release and answers `picked: false`. A name no \
+        Tracker lists while others are listed, or one a pick may not take, is refused \
+        before anything is written. \
         `not_searched: no_tracker`: no Job will search for it until a Tracker is added.";
     type Input = WantAddInput;
     type Output = WantAddOutput;
@@ -219,27 +227,35 @@ impl Operation for WantAdd {
             .store
             .call(move |connection| want::want_of_named(connection, kind, &name, year, &ids))
             .await?;
-        if let Some(name) = &pick {
-            let profile_id = match (&input.profile_id, &named) {
-                (Some(profile_id), _) => profile_id.clone(),
-                (None, Some(want_id)) => {
-                    let id = want_id.clone();
-                    let title = self.store.call(move |c| want::get(c, &id)).await?.title;
-                    title.profile_id.ok_or_else(|| {
-                        OperationError::new(ErrorKind::Conflict, "the Title has no Profile")
-                    })?
+        let asked_pick = pick.is_some();
+        let pick = match pick {
+            Some(name) => {
+                let profile_id = match (&input.profile_id, &named) {
+                    (Some(profile_id), _) => profile_id.clone(),
+                    (None, Some(want_id)) => {
+                        let id = want_id.clone();
+                        let title = self.store.call(move |c| want::get(c, &id)).await?.title;
+                        title.profile_id.ok_or_else(|| {
+                            OperationError::new(ErrorKind::Conflict, "the Title has no Profile")
+                        })?
+                    }
+                    (None, None) => self.new_want_profile(&context).await?,
+                };
+                let check = want::PickCheck {
+                    kind: input.kind,
+                    ids: input.ids.clone(),
+                    profile_id,
+                    tags: input.tags.clone(),
+                    name: name.clone(),
+                };
+                match (self.pick_of.listed)(check).await? {
+                    want::PickAnswer::Take => Some(name),
+                    want::PickAnswer::BestRelease => None,
                 }
-                (None, None) => self.new_want_profile(&context).await?,
-            };
-            let check = want::PickCheck {
-                kind: input.kind,
-                ids: input.ids.clone(),
-                profile_id,
-                tags: input.tags.clone(),
-                name: name.clone(),
-            };
-            (self.pick_of.listed)(check).await?;
-        }
+            }
+            None => None,
+        };
+        let took = asked_pick.then_some(pick.is_some());
         let fresh = named.is_none();
         let picked = input.profile_id.clone();
         let mut output = match named {
@@ -300,6 +316,7 @@ impl Operation for WantAdd {
                 Err(error) => tracing::warn!(%error, "could not read when the match is due"),
             }
         }
+        output.picked = took;
         Ok(output)
     }
 }
@@ -365,6 +382,7 @@ impl WantAdd {
             change: None,
             not_searched: self.not_searched(),
             match_at: None,
+            picked: None,
         })
     }
 
@@ -450,6 +468,7 @@ impl WantAdd {
             change: (!said.is_empty()).then(|| said.join(" · ")),
             not_searched: self.not_searched(),
             match_at: None,
+            picked: None,
         })
     }
 }
