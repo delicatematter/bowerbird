@@ -103,9 +103,9 @@
 **Revisit if:** restarts are frequent enough that their first comb search adds up.
 
 ### The comb asks for a season, then alone for what it left
-**Chose:** when the comb reaches a season with more than one episode missing, or held and wanting better, it asks for the season once (#1641). Each episode that search left wanting goes next, alone, one per comb spacing, ahead of the queue. Which Parts a season search asked for is kept in memory until the comb's minimum interval passes, a day by default (`Comb::after_season`).
-**Over:** one search per held episode; searching the leftovers at once, inside the season's Job; storing the season search.
-**Because:** some Trackers list a season pack only under the season, so episode searches never find it. One season search costs one call per Tracker, not one per episode. Some Trackers list single episodes only under the episode, so a season search alone could miss them for good. Searching the leftovers at the comb's spacing keeps its pace. A restart forgets the leftovers: the queue then asks for their season again, one more call per Tracker.
+**Chose:** when the comb reaches a season with more than one episode missing, or held and wanting better, it asks for the season once (#1641). Each episode that search left wanting goes next, alone, one per comb spacing, ahead of the queue. A search you ask for, or a new Profile, groups the same way and hands its season searches to the comb (#1645). Which Parts a season search asked for is kept in memory until the comb's minimum interval passes, a day by default (`Comb::after_season`).
+**Over:** one search per held episode; searching the leftovers at once, inside the season's Job or the ask; storing the season search.
+**Because:** some Trackers list a season pack only under the season, so episode searches never find it. One season search costs one call per Tracker, not one per episode. Some Trackers list single episodes only under the episode, so a season search alone could miss them for good. Searching the leftovers at the comb's spacing keeps its pace, even after an ask. A restart forgets the leftovers: the queue then asks for their season again, one more call per Tracker.
 **Revisit if:** a Tracker's season search lists single episodes too, so the alone searches only repeat it; or a large backlog no Tracker can fill slows the queue: a season of N leftovers costs N spacings before the queue moves on.
 
 ### Paced starts, not queued requests

@@ -101,8 +101,12 @@ pub(crate) struct Comb {
 }
 
 impl Comb {
-    /// Remembers that one search at `now` asked for the season of `parts`.
+    /// Remembers that one search at `now` asked for the season of `parts`. A search for
+    /// one Part is no season search, so it is not remembered.
     pub fn searched_season(&mut self, now: i64, parts: &[PartId]) {
+        if parts.len() < 2 {
+            return;
+        }
         self.after_season.retain(|(id, _)| !parts.contains(id));
         self.after_season
             .extend(parts.iter().map(|id| (id.clone(), now)));

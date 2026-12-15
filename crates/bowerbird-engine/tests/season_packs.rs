@@ -471,9 +471,9 @@ async fn the_only_release_a_full_season_is_said_and_a_pick_takes_it() {
     assert_eq!(library.available, 5, "four kept, the fifth from the pack");
 }
 
-/// Every episode held at 720p; a search by hand for better starts a Job per episode, and
-/// each finds the 1080p pack, which betters all three. It is downloaded once and replaces
-/// each episode's file.
+/// Every episode held at 720p; a search by hand for better starts one Job for the season
+/// (#1645), which finds the 1080p pack that betters all three. It is downloaded once and
+/// replaces each episode's file.
 #[tokio::test]
 async fn a_search_for_better_takes_the_pack_once() {
     let mut run = Script {
@@ -494,8 +494,8 @@ async fn a_search_for_better_takes_the_pack_once() {
         .await;
     assert_eq!(
         asked["jobs"].as_array().unwrap().len(),
-        3,
-        "one per held episode"
+        1,
+        "one for the season"
     );
     let searches = run.indexer.searches();
     for minute in 1..=30 {
@@ -507,11 +507,7 @@ async fn a_search_for_better_takes_the_pack_once() {
         0,
         "no Job left searching after 30 minutes"
     );
-    assert_eq!(
-        run.indexer.searches() - searches,
-        1,
-        "the Jobs that stepped aside search nothing"
-    );
+    assert_eq!(run.indexer.searches() - searches, 1, "one search");
     assert_eq!(
         run.taken(),
         ["S10E01.720p", "S10E02.720p", "S10E03.720p", "S10.1080p"]
@@ -527,7 +523,7 @@ const HELD_720P: &[Step] = &[
     Feed("S10E03.720p"),
 ];
 
-/// The same through a Profile change: each held file gets its Job, and one takes the pack.
+/// The same through a Profile change: one Job for the season takes the pack.
 #[tokio::test]
 async fn a_profile_change_takes_the_better_pack_once() {
     let mut run = Script {
@@ -540,7 +536,7 @@ async fn a_profile_change_takes_the_better_pack_once() {
     run.indexer.find(vec![release("S10.2160p")]);
     let set = json!({"want_id": run.want_id, "profile_id": "uhd"});
     let changed = run.call("want_set", set).await;
-    assert_eq!(changed["jobs"].as_array().unwrap().len(), 3, "{changed:#}");
+    assert_eq!(changed["jobs"].as_array().unwrap().len(), 1, "{changed:#}");
     run.half_an_hour().await;
     run.took_once(&[], "S10.2160p", 3).await;
 }
@@ -599,8 +595,8 @@ async fn a_restart_after_asking_takes_the_pack_once() {
     .await;
 }
 
-/// Two episodes held at 720p and two missing: one season Job beside two upgrade Jobs. The
-/// pack fills the two and betters the two.
+/// Two episodes held at 720p and two missing: a season Job for the missing beside one for
+/// the held. The pack fills the two and betters the two.
 #[tokio::test]
 async fn a_season_job_beside_upgrades_takes_the_pack_once() {
     let mut run = Script {
@@ -615,7 +611,7 @@ async fn a_season_job_beside_upgrades_takes_the_pack_once() {
     let asked = run
         .call("want_search", json!({"want_id": run.want_id}))
         .await;
-    assert_eq!(asked["jobs"].as_array().unwrap().len(), 3, "{asked:#}");
+    assert_eq!(asked["jobs"].as_array().unwrap().len(), 2, "{asked:#}");
     run.half_an_hour().await;
     run.took_once(&["S10E01.720p", "S10E02.720p"], "S10.1080p", 4)
         .await;

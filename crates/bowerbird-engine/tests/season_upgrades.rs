@@ -1,6 +1,7 @@
 //! Held episodes of one season that want better (#1641): the comb asks for the season once,
 //! as it does for missing episodes (BEHAVIORS.md 3.4). It then asks alone, at its own pace,
-//! for each episode that season search left unsettled.
+//! for each episode that season search left unsettled. A search you ask for
+//! (`want_search`) or a new Profile groups them the same way (#1645).
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -12,13 +13,14 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::PartId;
+use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
-use bowerbird_core::{OperationError, PartState, Release, Title};
+use bowerbird_core::{CallContext, Caller, OperationError, PartState, Registry, Release, Title};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_wants::want;
 use common::{World, now};
 use futures::future::BoxFuture;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 60 * MINUTE;
@@ -87,6 +89,8 @@ struct Harness {
     world: World,
     tracker: Arc<PacksOnly>,
     engine: Engine,
+    registry: Registry,
+    title_id: TitleId,
     parts: Vec<PartId>,
 }
 
@@ -94,6 +98,11 @@ impl Harness {
     /// Season 1 of a show, its ten episodes held at 1080p under a Profile that wants
     /// 2160p; the Tracker's season search finds `pack`.
     async fn new(pack: &str) -> Self {
+        Self::under(pack, "uhd").await
+    }
+
+    /// [`Harness::new`] under `profile`: `hd` wants nothing better than 1080p.
+    async fn under(pack: &str, profile: &str) -> Self {
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let found = vec![Release {
             bytes: None,
@@ -102,24 +111,30 @@ impl Harness {
         let tracker = Arc::new(PacksOnly {
             feed: FakeFeed::finding(found),
         });
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("tracker", tracker.clone())]),
-            profiles: common::profiles(json!({"uhd": {
+        let profiles = common::profiles(json!({
+            "uhd": {
                 "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
                 "choose_after": "0s",
-            }})),
+            },
+            "hd": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+        }));
+        let plugins = Plugins {
+            indexers: common::indexers(vec![("tracker", tracker.clone())]),
+            profiles: profiles.clone(),
             ..world.plugins()
         };
         let engine = world.engine(world.settings(), plugins);
+        let registry = world.registry_with(&profiles, &engine);
         let episodes: Vec<(u32, u32)> = (1..=EPISODES).map(|number| (1, number)).collect();
         let shown = world
-            .matched_show("Quiet Harbor", 2024, "uhd", &episodes, Some(60))
+            .matched_show("Quiet Harbor", 2024, profile, &episodes, Some(60))
             .await;
         let title_id = shown.title.id.clone();
+        let id = title_id.clone();
         let parts = world
             .store
             .call(move |c| {
-                let parts = want::parts(c, &title_id)?;
+                let parts = want::parts(c, &id)?;
                 for part in &parts {
                     want::set_part_state(c, &part.id, PartState::Available)?;
                     let number = part.number.unwrap();
@@ -135,8 +150,17 @@ impl Harness {
             world,
             tracker,
             engine,
+            registry,
+            title_id,
             parts,
         }
+    }
+
+    /// `name` called as a person does.
+    async fn call(&self, name: &str, input: Value) -> Value {
+        let caller = Caller::User(bowerbird_core::id::UserId::generate());
+        let context = CallContext { caller };
+        self.registry.call(context, name, input).await.unwrap()
     }
 
     /// The comb at its own spacing for `hours`, from `start`.
@@ -189,6 +213,33 @@ async fn ten_held_episodes_wanting_better_are_one_season_search() {
 async fn episodes_the_season_search_leaves_are_then_searched_alone() {
     let pack = "Quiet.Harbor.S01E01-08.2160p.WEB-DL-X";
     let h = Harness::new(pack).await;
+    h.comb(now(), 6).await;
+    let asked = [(Some(1), None), (Some(1), Some(9)), (Some(1), Some(10))];
+    assert_eq!(h.tracker.asked(), asked, "the season, then the two it left");
+    assert_eq!(h.taken(), [pack]);
+    assert_eq!(h.held_by(pack).await.len(), 8);
+}
+
+#[tokio::test(start_paused = true)]
+async fn want_search_asks_for_a_season_of_held_episodes_once() {
+    let pack = "Quiet.Harbor.S01.2160p.WEB-DL-X";
+    let h = Harness::new(pack).await;
+    h.call("want_search", json!({ "title_id": h.title_id }))
+        .await;
+    h.comb(now(), 6).await;
+    assert_eq!(h.tracker.asked(), [(Some(1), None)], "one call, not ten");
+    assert_eq!(h.taken(), [pack]);
+    let mut all = h.parts.clone();
+    all.sort();
+    assert_eq!(h.held_by(pack).await, all);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_profiles_season_search_leaves_the_rest_to_be_searched_alone() {
+    let pack = "Quiet.Harbor.S01E01-08.2160p.WEB-DL-X";
+    let h = Harness::under(pack, "hd").await;
+    let input = json!({ "title_id": h.title_id, "profile_id": "uhd" });
+    h.call("title_set", input).await;
     h.comb(now(), 6).await;
     let asked = [(Some(1), None), (Some(1), Some(9)), (Some(1), Some(10))];
     assert_eq!(h.tracker.asked(), asked, "the season, then the two it left");

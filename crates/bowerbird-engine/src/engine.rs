@@ -1736,9 +1736,7 @@ impl Engine {
         if !comb.take(now, spacing) {
             return Ok(());
         }
-        if start.1.len() > 1 {
-            comb.searched_season(now, &start.1);
-        }
+        comb.searched_season(now, &start.1);
         drop(comb);
         tracing::debug!(
             title_id = %start.0,
@@ -1932,7 +1930,7 @@ impl Engine {
         self.check_placeable(&title_id).await?;
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
-        let jobs = self
+        let (mut jobs, started) = self
             .inner
             .store
             .call(move |c| {
@@ -1941,20 +1939,32 @@ impl Engine {
                 // Asking for the best again lets picked files be bettered.
                 want::forget_picks(&transaction, &title_id)?;
                 // Asking ends a Feed's wait: its Job searches now and chooses at once.
-                let mut jobs = Vec::new();
+                let mut asked = Vec::new();
                 for row in job::running(&transaction)? {
                     if row.job.title_id == title_id && job::ask(&transaction, &row.job.id)? {
-                        jobs.push(job::get(&transaction, &row.job.id)?.job);
+                        asked.push(job::get(&transaction, &row.job.id)?.job);
                     }
                 }
                 let groups = search_now(&transaction, &profiles, &languages, &title)?;
-                jobs.extend(job::start_in(&transaction, &title_id, &groups, &[], None)?);
+                let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
                 transaction.commit()?;
-                Ok(jobs)
+                Ok((asked, started))
             })
             .await?;
+        self.searched_seasons(&started).await;
+        jobs.extend(started);
         self.started(jobs.iter().map(|job| &job.id));
         Ok(jobs)
+    }
+
+    /// Hands the comb each season search an ask started, so the comb then searches alone
+    /// what it left wanting, as after its own (BEHAVIORS.md 3.4).
+    async fn searched_seasons(&self, started: &[Job]) {
+        let now = date::now_seconds();
+        let mut comb = self.inner.comb.lock().await;
+        for job in started {
+            comb.searched_season(now, &job.part_ids);
+        }
     }
 
     /// The Parts [`Engine::search_title`] would search now, starting nothing; none, with why,
@@ -2143,13 +2153,16 @@ impl Engine {
                     jobs.push(job::get(&transaction, &running.job.id)?.job);
                     nudges.push(running.job.id);
                 }
-                if search {
+                let searched = if search {
                     let groups = search_now(&transaction, &profiles, &languages, &title)?;
                     let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
                     did.extend(searching_words(&parts, &started));
                     nudges.extend(started.iter().map(|job| job.id.clone()));
-                    jobs.extend(started);
-                }
+                    jobs.extend(started.iter().cloned());
+                    started
+                } else {
+                    Vec::new()
+                };
                 did.extend(unsearched.map(|why| format!("not searched: {}", why.words())));
                 let settings = settings_words(&before, &title);
                 let said = new_profile.map(|to| {
@@ -2190,12 +2203,13 @@ impl Engine {
                     events.push(event_log::append(&transaction, &event)?);
                 }
                 transaction.commit()?;
-                Ok(Some((title, changed, events, nudges)))
+                Ok(Some((title, changed, events, nudges, searched)))
             })
             .await?;
-        let Some((title, changed, events, nudges)) = set else {
+        let Some((title, changed, events, nudges, searched)) = set else {
             return Ok(None);
         };
+        self.searched_seasons(&searched).await;
         for event in events {
             self.inner.bus.publish(event);
         }
@@ -6654,9 +6668,9 @@ pub fn judged_of(profiles: Profiles, languages_of: LanguagesOf) -> want::JudgedO
     })
 }
 
-/// What searching the Title now starts: its missing Parts grouped as the worker groups
-/// them, and each available Part its Want still takes better than its file, alone: while
-/// the Want is open, what its Profile wants better; once done, only a higher Level or an
+/// What searching the Title now starts: its missing Parts, and each available Part its Want
+/// still takes better than its file, grouped as the comb groups them (#1645). While the Want
+/// is open, it takes what its Profile wants better; once done, only a higher Level or an
 /// earlier language (#1365). Parts a running Job holds are left out. The store's thread only.
 fn search_now(
     connection: &rusqlite::Connection,
@@ -6668,8 +6682,7 @@ fn search_now(
     let searched: HashSet<PartId> = want::missing_of(connection, &title.id)?
         .into_iter()
         .collect();
-    let mut missing = Vec::new();
-    let mut upgrades = Vec::new();
+    let mut due = Vec::new();
     for part in &parts {
         if job::held_elsewhere(connection, None, &part.id)?.is_some() {
             continue;
@@ -6678,21 +6691,19 @@ fn search_now(
             // No Want check, unlike the comb's `want::missing`: `let_go` skips a gone Want's
             // unavailable Parts, so a Missing one always has a Want.
             PartState::Missing if searched.contains(&part.id) => {
-                missing.push(part.id.clone());
+                due.push(part.id.clone());
             }
             PartState::Available => {
                 if let Some(file) = media_file::on_disk(connection, &part.id)?
                     && looks_for_better(connection, profiles, order, &part.id, &file)?
                 {
-                    upgrades.push(vec![part.id.clone()]);
+                    due.push(part.id.clone());
                 }
             }
             _ => {}
         }
     }
-    let mut groups = pacing::search_groups(title.numbering(), &parts, &missing);
-    groups.extend(upgrades);
-    Ok(groups)
+    Ok(pacing::search_groups(title.numbering(), &parts, &due))
 }
 
 /// Whether the Part's Want looks for better than `file`, a file the Part held: while open,
