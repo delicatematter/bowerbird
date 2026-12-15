@@ -1,0 +1,173 @@
+//! Pick release on an episode of a later season (BEHAVIORS.md 1.13).
+#![allow(clippy::unwrap_used, reason = "tests")]
+
+mod common;
+
+use std::sync::Arc;
+
+use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
+use bowerbird_core::id::UserId;
+use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
+use bowerbird_core::{CallContext, Caller, ErrorKind, ExternalIds, Kind, Mode, OperationError};
+use bowerbird_engine::{Engine, Plugins};
+use bowerbird_rules::Profiles;
+use common::{World, now};
+use serde_json::{Value, json};
+
+const MINUTE: i64 = 60;
+const SHOW: u64 = 700_102;
+
+fn profiles() -> Profiles {
+    common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}))
+}
+
+/// Two seasons of two episodes, all out.
+fn fernhollow() -> TitleMetadata {
+    let episode = |season, number| PartMetadata {
+        absolute: None,
+        running_minutes: None,
+        season: Some(season),
+        number: Some(number),
+        name: None,
+        release_dates: ReleaseDates {
+            air: Some(format!("202{season}-03-0{number}")),
+            ..ReleaseDates::default()
+        },
+    };
+    TitleMetadata {
+        kind: Kind::Show,
+        status: None,
+        name: "Fernhollow".into(),
+        year: Some(2021),
+        ids: ExternalIds {
+            tmdb_id: Some(SHOW),
+            ..ExternalIds::default()
+        },
+        parts: vec![episode(1, 1), episode(1, 2), episode(2, 1), episode(2, 2)],
+        poster: None,
+        aliases: Vec::new(),
+        original_name: None,
+        overview: None,
+        facts: Default::default(),
+    }
+}
+
+struct Harness {
+    world: World,
+    tracker: Arc<FakeFeed>,
+    engine: Engine,
+}
+
+impl Harness {
+    fn new() -> Self {
+        let world = World::new();
+        let tracker = FakeFeed::new(true);
+        let plugins = Plugins {
+            metadata_source: Arc::new(FakeMetadataSource {
+                titles: vec![fernhollow()],
+            }),
+            indexers: common::indexers(vec![("tracker", tracker.clone())]),
+            profiles: profiles(),
+            ..world.plugins()
+        };
+        let engine = world.engine_as(
+            Mode::default(),
+            world.settings(),
+            plugins,
+            world.library_config.clone(),
+        );
+        Self {
+            world,
+            tracker,
+            engine,
+        }
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
+        let registry = self.world.registry_with(&profiles(), &self.engine);
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, name, input).await
+    }
+
+    async fn run(&self, at: i64) {
+        self.engine.follow(at).await;
+        self.engine.pace_at(at).await;
+        self.engine.tick_at(at).await.unwrap();
+    }
+
+    /// Fernhollow wanted under `hd` and matched; its Title's id.
+    async fn wanted(&self) -> Value {
+        let input = json!({
+            "kind": "show", "name": "Fernhollow", "year": 2021, "ids": {"tmdb_id": SHOW},
+            "profile_id": "hd",
+        });
+        let added = self.call("want_add", input).await.unwrap();
+        let start = now();
+        for minute in 0..3 {
+            self.run(start + minute * MINUTE).await;
+        }
+        let got = self
+            .call("want_get", json!({"want_id": added["id"]}))
+            .await
+            .unwrap();
+        got["want"]["title"]["id"].clone()
+    }
+
+    fn last_asked(&self) -> (Option<u32>, Option<u32>) {
+        let asked = self.tracker.queries().last().cloned().unwrap();
+        (asked.season, asked.number)
+    }
+}
+
+/// Pick release on one episode of season 2 asks the Trackers for that episode, even while
+/// season 1 is still missing.
+#[tokio::test(start_paused = true)]
+async fn listing_an_episode_of_season_2_asks_for_that_episode() {
+    let h = Harness::new();
+    let title_id = h.wanted().await;
+    let input = json!({"title_id": title_id, "season": 2, "episode": 1});
+    h.call("release_list", input).await.unwrap();
+    assert_eq!(h.last_asked(), (Some(2), Some(1)));
+}
+
+/// A list for a whole later season asks for that season, no episode.
+#[tokio::test(start_paused = true)]
+async fn listing_season_2_asks_for_season_2() {
+    let h = Harness::new();
+    let title_id = h.wanted().await;
+    let input = json!({"title_id": title_id, "season": 2});
+    h.call("release_list", input).await.unwrap();
+    assert_eq!(h.last_asked(), (Some(2), None));
+}
+
+/// A pick by name with no list kept searches the episode its name gives, and takes it.
+#[tokio::test(start_paused = true)]
+async fn a_pick_with_no_kept_list_searches_the_episode_its_name_gives() {
+    let h = Harness::new();
+    let title_id = h.wanted().await;
+    let name = "Fernhollow.S02E01.1080p.WEB-DL-GRP";
+    h.tracker.find(vec![common::release_from("tracker", name)]);
+    let input = json!({"title_id": title_id, "release_name": name});
+    let picked = h.call("want_search", input).await.unwrap();
+    assert_eq!(h.last_asked(), (Some(2), Some(1)));
+    assert_eq!(picked["jobs"].as_array().unwrap().len(), 1, "{picked}");
+}
+
+/// A list for an episode a running Job holds is refused, though season 1 is still missing.
+#[tokio::test(start_paused = true)]
+async fn listing_an_episode_a_running_job_holds_is_refused() {
+    let h = Harness::new();
+    let title_id = h.wanted().await;
+    let name = "Fernhollow.S02E01.1080p.WEB-DL-GRP";
+    h.tracker.find(vec![common::release_from("tracker", name)]);
+    let input = json!({"title_id": title_id, "release_name": name});
+    h.call("want_search", input).await.unwrap();
+    let input = json!({"title_id": title_id, "season": 2, "episode": 1});
+    let refused = h.call("release_list", input).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+}

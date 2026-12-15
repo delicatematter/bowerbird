@@ -526,7 +526,7 @@ impl Engine {
             });
         }
         let job_parts = subject.job_parts(&asked);
-        if job_parts.is_empty() {
+        if !asked.iter().any(|part| job_parts.contains(part)) {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
                 "a download is already running for it",
@@ -539,7 +539,7 @@ impl Engine {
         let (releases, unsearched) = match answers {
             Some(answers) => answers,
             None => {
-                let (releases, unsearched) = self.ask_trackers(&subject, &job_parts).await?;
+                let (releases, unsearched) = self.ask_trackers(&subject, &asked).await?;
                 self.inner.pick_lists.lock().await.keep(Kept {
                     at: Instant::now(),
                     of,
@@ -607,7 +607,7 @@ impl Engine {
             }
             None => {
                 let asked = named(&subject.title, &subject.parts, &name)?;
-                // Before the search: `job_parts` leaves Skipped Parts out.
+                // Before `chosen`: `job_parts` leaves Skipped Parts out.
                 subject.unskip_asked(&asked);
                 let (copies, _) = self.search_copies(&subject, &asked, &name).await?;
                 (copies, asked)
@@ -735,9 +735,7 @@ impl Engine {
         asked: &[PartId],
         name: &str,
     ) -> Result<(Vec<Release>, Vec<Release>), OperationError> {
-        let (releases, unsearched) = self
-            .ask_trackers(subject, &subject.job_parts(asked))
-            .await?;
+        let (releases, unsearched) = self.ask_trackers(subject, asked).await?;
         let copies = (releases.iter())
             .filter(|release| release.name.eq_ignore_ascii_case(name))
             .cloned()
@@ -966,11 +964,11 @@ impl Engine {
         })
     }
 
-    /// Every Tracker's answer for `job_parts`, once; and the Trackers whose search failed.
+    /// Every Tracker's answer for the Parts `asked`, once; and the Trackers whose search failed.
     async fn ask_trackers(
         &self,
         subject: &Subject,
-        job_parts: &[PartId],
+        asked: &[PartId],
     ) -> Result<(Vec<Release>, Vec<IndexerId>), OperationError> {
         let indexers = (self.inner.plugins.indexers)();
         if indexers.is_empty() {
@@ -988,7 +986,7 @@ impl Engine {
                 "no Tracker is used for this Title: widen a Tracker's Used for in Settings",
             ));
         }
-        let held = subject.of(job_parts);
+        let held = subject.of(asked);
         let mut steps = Vec::new();
         let now = bowerbird_core::date::now_seconds();
         let (found, _) = self
