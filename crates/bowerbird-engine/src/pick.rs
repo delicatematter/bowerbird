@@ -591,7 +591,6 @@ impl Engine {
         let (releases, unsearched) = match answers {
             Some(answers) => answers,
             None => {
-                // #1753: asked by aired numbers alone, not another order's season.
                 let (releases, unsearched) = self.ask_trackers(&subject, &asked).await?;
                 self.inner.pick_lists.lock().await.keep(Kept {
                     at: Instant::now(),
@@ -1027,7 +1026,8 @@ impl Engine {
         })
     }
 
-    /// Every Tracker's answer for the Parts `asked`, once; and the Trackers whose search failed.
+    /// Every Tracker's answer for the Parts `asked`, asked as a Job's search asks (4.14); and
+    /// the Trackers whose search failed.
     async fn ask_trackers(
         &self,
         subject: &Subject,
@@ -1056,7 +1056,7 @@ impl Engine {
             .gather(
                 &subject.title,
                 &held,
-                &subject.parts,
+                (&subject.parts, Some(&subject.inputs.orders)),
                 (&[], None),
                 &mut steps,
                 now,

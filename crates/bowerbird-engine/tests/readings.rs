@@ -480,7 +480,6 @@ impl Lib {
         self.registry().call(context, name, input).await
     }
 
-    /// `release_list`'s row for `name` among the episode's Releases.
     /// The reasons of every Job step about `name`.
     async fn reasons(&self, name: &str) -> Vec<String> {
         let jobs = self.call("job_list", json!({})).await.unwrap();
@@ -499,10 +498,7 @@ impl Lib {
     async fn listed(&self, season: u32, episode: u32, name: &str) -> Value {
         let input = json!({"title_id": self.title, "season": season, "episode": episode});
         let listed = self.call("release_list", input).await.unwrap();
-        (listed["releases"].as_array().unwrap().iter())
-            .find(|row| row["name"] == name)
-            .unwrap_or_else(|| panic!("{name} not listed: {listed:#}"))
-            .clone()
+        row(&listed, name).clone()
     }
 }
 
@@ -1067,7 +1063,7 @@ async fn a_pack_let_through_whose_files_name_no_episode_is_refused() {
 async fn a_magnet_let_through_waits_for_a_pick() {
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
     let pack = Pack::new(name, 1..=10, false);
-    // Loose: the episode's list asks by aired numbers alone (#1753).
+    // Loose: an episode's tag finds no season pack.
     let mut lib = searched_packs(estate_kings(), season(3), vec![pack], true).await;
     assert!(lib.added().is_empty(), "{:?}", lib.added());
     let row = lib.listed(3, 1, name).await;
@@ -1358,4 +1354,81 @@ async fn a_magnets_pack_is_read_at_completion_with_the_season_as_it_is_then() {
     let reasons = lib.reasons(name).await;
     let unsure = "unsure: S06E01 to S06E16 or alternate S06E01 to alternate S06E16".to_owned();
     assert!(reasons.contains(&unsure), "{reasons:?}");
+}
+
+/// `release_list` for `at`, and the tags it asked the Tracker.
+async fn list_asking(lib: &Lib, at: Value) -> (Value, Vec<String>) {
+    let before = asked(lib).len();
+    let listed = lib.call("release_list", at).await.unwrap();
+    (listed, asked(lib).split_off(before))
+}
+
+/// `listed`'s row for `name`.
+fn row<'a>(listed: &'a Value, name: &str) -> &'a Value {
+    (listed["releases"].as_array().unwrap().iter())
+        .find(|row| row["name"] == name)
+        .unwrap_or_else(|| panic!("{name} not listed: {listed:#}"))
+}
+
+/// An episode's list asks as a search does: aired S3E07 as `S03E07`, then as `alternate`'s
+/// `S01E07`, which finds it. The aired season 1 Job took nothing: S1 has no E07. The common
+/// case lists by one call.
+#[tokio::test]
+async fn an_episodes_list_asks_another_orders_number_after_the_aired_one() {
+    let name = "Estate.Kings.S01E07.720p.WEB-DL-GRP";
+    let lib = searched(estate_kings(), season(1), &[name]).await;
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+    let at = json!({"title_id": lib.title, "season": 3, "episode": 7});
+    let (listed, asked) = list_asking(&lib, at).await;
+    assert_eq!(asked, ["S03E07", "S01E07"]);
+    let found = row(&listed, name);
+    assert_eq!(found["ruled_out"], Value::Null, "{found:#}");
+    assert_eq!(found["pickable"], true, "{found:#}");
+
+    let name = "Copper.Street.S01E04.720p.WEB-DL-GRP";
+    for (orders, agreeing) in [(false, false), (true, true), (true, false)] {
+        let lib = searched(copper_street(orders, agreeing), episode(1, 3), &[name]).await;
+        let at = json!({"title_id": lib.title, "season": 1, "episode": 4});
+        let (listed, asked) = list_asking(&lib, at).await;
+        assert_eq!(asked, ["S01E04"], "orders {orders}, agreeing {agreeing}");
+        assert_eq!(row(&listed, name)["pickable"], true);
+    }
+}
+
+/// A show not added yet has no orders stored: its list asks by the orders its source gives.
+///
+/// Mutation: `ask_trackers` passing `gather` no orders asks `S03E07` alone.
+#[tokio::test]
+async fn a_list_before_the_show_is_added_asks_another_orders_number() {
+    let lib = searched(copper_street(false, false), season(1), &[]).await;
+    let estate = estate_kings();
+    let ids = json!(estate.ids);
+    lib.source.0.lock().unwrap().titles.push(estate);
+    let name = "Estate.Kings.S01E07.720p.WEB-DL-GRP";
+    lib.tracker.find(vec![release(name)]);
+    let at = json!({"kind": "show", "ids": ids, "profile_id": "hd", "season": 3, "episode": 7});
+    let (listed, asked) = list_asking(&lib, at).await;
+    assert_eq!(asked, ["S03E07", "S01E07"]);
+    assert_eq!(row(&listed, name)["pickable"], true);
+}
+
+/// On a search by tag, the season's list finds the pack of [`a_magnet_let_through_waits_for_a_pick`]
+/// as `S01`: Unsure, and a pick from it places the pack under aired S3's numbers.
+#[tokio::test]
+async fn a_seasons_list_offers_a_magnet_let_through_to_pick() {
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=10, false);
+    let mut lib = searched_packs(estate_kings(), season(3), vec![pack], false).await;
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+    let at = json!({"title_id": lib.title, "season": 3});
+    let (listed, asked) = list_asking(&lib, at).await;
+    assert_eq!(asked, ["S03", "S01"]);
+    let found = row(&listed, name);
+    assert_eq!(found["ruled_out"], "Unsure", "{found:#}");
+    assert_eq!(found["pickable"], true, "{found:#}");
+
+    let input = json!({"title_id": lib.title, "release_name": name});
+    lib.call("want_search", input).await.unwrap();
+    lib.settle().await;
+    assert_eq!(lib.placed().await, placed_season(3, 1..=10, name));
 }

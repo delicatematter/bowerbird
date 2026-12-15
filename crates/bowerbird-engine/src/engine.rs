@@ -2633,7 +2633,7 @@ impl Engine {
                 .gather(
                     title,
                     held,
-                    &parts,
+                    (&parts, None),
                     (&running.offered, running.found_by.as_ref()),
                     &mut steps,
                     now,
@@ -2903,21 +2903,23 @@ impl Engine {
 
     /// The Releases a Feed or the Job `found_by` offered, or each Indexer's search: `Err`
     /// names an Indexer that could not be searched. Records a Search step for each; answers
-    /// the Indexers that answered.
+    /// the Indexers that answered. With no `orders` given, the Title's are read from the
+    /// store.
     pub(crate) async fn gather(
         &self,
         title: &Title,
         held: &[Part],
-        parts: &[Part],
+        (parts, orders): (&[Part], Option<&[EpisodeOrder]>),
         (offered, found_by): (&[Release], Option<&JobId>),
         steps: &mut Vec<NewStepResult>,
         now: i64,
     ) -> (Vec<Result<Release, IndexerId>>, BTreeSet<IndexerId>) {
         let plugins = &self.inner.plugins;
         let query = search_query(title, held, parts);
-        let episode_orders = match query.season {
-            Some(_) => self.episode_orders(title).await,
-            None => Vec::new(),
+        let episode_orders = match (query.season, orders) {
+            (None, _) => Vec::new(),
+            (Some(_), Some(orders)) => orders.to_vec(),
+            (Some(_), None) => self.episode_orders(title).await,
         };
         let queries = queries_after(&query, held, &Orders::new(&episode_orders, parts));
         let mut found = Vec::new();
@@ -4041,7 +4043,7 @@ impl Engine {
         }
         let mut steps = Vec::new();
         let (found, _) = self
-            .gather(title, held, &parts, (&[], None), &mut steps, now)
+            .gather(title, held, (&parts, None), (&[], None), &mut steps, now)
             .await;
         let mut releases: Vec<Release> = found.into_iter().filter_map(Result::ok).collect();
         for known in known {
