@@ -35,7 +35,8 @@ pub(crate) fn identify(
 /// Why a matched video is not the wanted episode: its name gives a show and an episode,
 /// and names another show or none of `parts`. A name giving what its Release gave passes,
 /// as Decide already took that name for these Parts; so does a show the Title's name or
-/// an alias [`abbreviates`]. A name without both a show and an episode is taken.
+/// an alias [`abbreviates`], read whole or past a [`group_prefix`]. A name without both a
+/// show and an episode is taken.
 pub(crate) fn names_another(
     title: &Title,
     parts: &[&Part],
@@ -54,7 +55,8 @@ pub(crate) fn names_another(
     let same_show = parsed
         .titles
         .iter()
-        .map(|name| comparable(name))
+        .flat_map(|name| std::iter::once(name.as_str()).chain(group_prefix(name)))
+        .map(comparable)
         .any(|found| names.contains(&found) || own().any(|name| abbreviates(name, &found)));
     if !same_show {
         return Some(format!("names the show {shown:?}, not {:?}", title.name));
@@ -76,6 +78,16 @@ pub(crate) fn names_another(
     let labels = |all: &[FileNumbering]| all.iter().map(label).collect::<Vec<_>>().join(", ");
     (!comparable.is_empty())
         .then(|| format!("names {}, not {}", labels(&named), labels(&comparable)))
+}
+
+/// The show in a scene video's name past its group: `grp-shw` gives `shw`. Scene rips
+/// name the video inside the archive this way, and the group is not always the Release's.
+/// Only a single word before the first `-` is a group; `Loud Meadow-X` is not cut.
+/// Not in the parser: `grp-shw` is told from a hyphenated show name only against the Title.
+fn group_prefix(shown: &str) -> Option<&str> {
+    let (group, show) = shown.split_once('-')?;
+    let word = !group.is_empty() && group.chars().all(char::is_alphanumeric);
+    (word && !show.is_empty()).then_some(show)
 }
 
 /// Every way a file's name may give `part`.
@@ -347,7 +359,7 @@ mod tests {
             ..part(2, 1, 1)
         };
         let release = "Severance.S01E03.1080p.WEB-DL-X";
-        let cases: [(&str, &Part, &str, Option<&str>); 7] = [
+        let cases: [(&str, &Part, &str, Option<&str>); 12] = [
             ("the episode", &wanted, "Severance.S01E03.1080p.mkv", None),
             ("only the show", &wanted, "severance.mkv", None),
             ("no name at all", &wanted, "a1b2c3.mkv", None),
@@ -363,6 +375,36 @@ mod tests {
                 &wanted,
                 "Loud.Meadow.S01E03.mkv",
                 Some("names the show \"Loud Meadow\", not \"Severance\""),
+            ),
+            (
+                "the group, then the show short",
+                &wanted,
+                "kestrel-sev.s01e03.1080p.mkv",
+                None,
+            ),
+            (
+                "the group, then the show whole",
+                &wanted,
+                "kestrel-severance.s01e03.1080p.mkv",
+                None,
+            ),
+            (
+                "the group, then another show",
+                &wanted,
+                "kestrel-loudmeadow.s01e03.1080p.mkv",
+                Some("names the show \"kestrel-loudmeadow\", not \"Severance\""),
+            ),
+            (
+                "the group, then another episode",
+                &wanted,
+                "kestrel-sev.s01e04.1080p.mkv",
+                Some("names S01E04, not S01E03"),
+            ),
+            (
+                "two words before the dash are not a group",
+                &wanted,
+                "Loud Meadow-Severance.S01E03.mkv",
+                Some("names the show \"Loud Meadow-Severance\", not \"Severance\""),
             ),
             (
                 "numbers for a Part known by air date",
