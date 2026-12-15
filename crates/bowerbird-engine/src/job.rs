@@ -999,11 +999,12 @@ pub(crate) fn apply(
                 let by = (&job.id, transition.release.as_ref());
                 let fed = take_from(transaction, &other, part_id, by, now)?;
                 // A Feed shows a Release once: the taker judges what the other had yet to.
+                // Unjudged, so kept past `ALTERNATIVES_KEPT` until the next ranking (#1724).
                 let chosen = transition.release.as_ref().map(|release| &release.id);
                 let fed = fed
                     .into_iter()
                     .filter(|release| chosen != Some(&release.id));
-                add_unknown(&mut record.alternatives, fed, ALTERNATIVES_KEPT);
+                add_unknown(&mut record.alternatives, fed);
                 took_from.push(other);
             }
             hold(transaction, &job.id, part_id)?;
@@ -2237,7 +2238,7 @@ pub(crate) fn offer(
         return Ok(false);
     };
     let mut added = list.clone();
-    add_unknown(&mut added, releases.iter().cloned(), usize::MAX);
+    add_unknown(&mut added, releases.iter().cloned());
     if chosen {
         added.sort_by(|a, b| ranks.get(&b.id).cmp(&ranks.get(&a.id)));
         added.truncate(ALTERNATIVES_KEPT);
@@ -2257,10 +2258,10 @@ pub(crate) fn offer(
     Ok(true)
 }
 
-/// Adds each of `releases` that `list` does not hold yet, while it has fewer than `most`.
-fn add_unknown(list: &mut Vec<Release>, releases: impl IntoIterator<Item = Release>, most: usize) {
+/// Adds each of `releases` that `list` does not hold yet.
+fn add_unknown(list: &mut Vec<Release>, releases: impl IntoIterator<Item = Release>) {
     for release in releases {
-        if list.len() < most && !list.iter().any(|known| known.id == release.id) {
+        if !list.iter().any(|known| known.id == release.id) {
             list.push(release);
         }
     }

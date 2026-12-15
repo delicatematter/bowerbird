@@ -703,6 +703,41 @@ async fn a_pack_taking_an_episode_keeps_the_feeds_release_for_it() {
     assert!(live[1].contains("S10E02 [WEBDL-1080p]"), "{live:#?}");
 }
 
+/// #1724: as above, but the Feed brings 21 packs, so the Job that chooses one already keeps
+/// a full list of alternatives when it takes episode 2. The waiting Job's 1080p single still
+/// betters episode 2 once a pack is placed.
+#[tokio::test]
+async fn a_pack_with_full_alternatives_keeps_the_feeds_release_it_takes() {
+    let mut run = Script {
+        episodes: 3,
+        choose_after: "1h",
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.feed(&["S10E01.720p"]).await;
+    run.feed(&["S10E02.1080p"]).await;
+    let packs: Vec<String> = (0..21).map(|n| format!("S10.720p.P{n:02}")).collect();
+    run.feed(&packs.iter().map(String::as_str).collect::<Vec<_>>())
+        .await;
+    for _ in 0..4 {
+        run.now += 16 * MINUTE;
+        run.engine.follow(run.now).await;
+        run.engine.tick_at(run.now).await.unwrap();
+    }
+    run.finish().await;
+    run.half_an_hour().await;
+    run.finish().await;
+    let taken = run.taken();
+    assert_eq!(taken.len(), 2, "{taken:?}");
+    assert!(taken[0].starts_with("S10.720p"), "{taken:?}");
+    assert_eq!(taken[1], "S10E02.1080p");
+    let mut live = run.live().await;
+    live.sort();
+    assert_eq!(live.len(), 3, "{live:#?}");
+    assert!(live[1].contains("S10E02 [WEBDL-1080p]"), "{live:#?}");
+}
+
 fn name(short: &str) -> String {
     format!("Severance.{short}.WEB-DL-X")
 }
