@@ -1864,26 +1864,67 @@ static PIECE: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
+/// One piece mark in a name: its word, lowercased, and where its number is.
+struct Mark<'a> {
+    word: String,
+    number: regex::Match<'a>,
+}
+
+impl Mark<'_> {
+    /// The name without this mark's number, lowercased: what the set's names share.
+    fn rest(&self, name: &str) -> String {
+        format!(
+            "{}{}",
+            &name[..self.number.start()],
+            &name[self.number.end()..]
+        )
+        .to_lowercase()
+    }
+}
+
+/// Every piece mark in `name`, in order. A title may carry one too (`Part 2`).
+fn marks(name: &str) -> Vec<Mark<'_>> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(captures) = PIECE.captures_at(name, at) {
+        let (Some(word), Some(number)) = (captures.name("word"), captures.name("number")) else {
+            break;
+        };
+        found.push(Mark {
+            word: word.as_str().to_lowercase(),
+            number,
+        });
+        // The next mark may begin with the separator this one ended on.
+        at = number.end();
+    }
+    found
+}
+
 /// The set the film `names[0]` (the largest video) may be a piece of, by index in piece
 /// order: names alike but for one `cd1`-style mark, with the same word, numbered 1 to n
 /// with none missing or twice. With it, what would make the set certainly one film.
-/// Different titles or years differ outside the mark, so they never form a set.
+/// Different titles or years differ outside the mark, so they never form a set. When two
+/// of the name's marks each number a set, which is the piece is unknown: no set.
 pub fn numbered_set(names: &[&str]) -> Option<(Joined, Vec<usize>)> {
-    let piece = |name: &str| {
-        let found = PIECE.captures(name)?;
-        let mark = found.name("number")?;
-        let number: usize = mark.as_str().parse().ok()?;
-        let word = found.name("word")?.as_str().to_lowercase();
-        let rest = format!("{}{}", &name[..mark.start()], &name[mark.end()..]).to_lowercase();
-        Some((word, rest, number))
-    };
-    let (word, rest, _) = piece(names.first()?)?;
+    let first = names.first()?;
+    let mut sets = marks(first)
+        .into_iter()
+        .filter_map(|mark| set_by(names, &mark.word, &mark.rest(first)));
+    let set = sets.next()?;
+    sets.next().is_none().then_some(set)
+}
+
+/// The set of `names` alike but for a mark of `word` where the largest has `rest`.
+fn set_by(names: &[&str], word: &str, rest: &str) -> Option<(Joined, Vec<usize>)> {
     let mut set: Vec<(usize, usize)> = names
         .iter()
         .enumerate()
         .filter_map(|(index, name)| {
-            let (w, r, number) = piece(name)?;
-            (w == word && r == rest).then_some((number, index))
+            let number = marks(name)
+                .into_iter()
+                .find(|mark| mark.word == word && mark.rest(name) == rest)?
+                .number;
+            Some((number.as_str().parse().ok()?, index))
         })
         .collect();
     set.sort_unstable();
@@ -1892,7 +1933,7 @@ pub fn numbered_set(names: &[&str]) -> Option<(Joined, Vec<usize>)> {
         return None;
     }
     // "Part 1" and "Part 2" are as often two films of one story as one film cut in two.
-    let joined = match word.as_str() {
+    let joined = match word {
         "part" | "pt" => Joined::Length,
         _ => Joined::Disc,
     };
@@ -1903,23 +1944,10 @@ pub fn numbered_set(names: &[&str]) -> Option<(Joined, Vec<usize>)> {
 /// cut for several discs. Not `part`, which titles use; not `disk`, which names mount
 /// points (`/mnt/disk2`); not `dvd5` or `dvd9`, which name a disc's size.
 pub fn disc_mark(name: &str) -> bool {
-    let mut at = 0;
-    let mark = |at| {
-        let found = PIECE.captures_at(name, at)?;
-        Some((
-            found.name("word")?.as_str().to_lowercase(),
-            found.name("number")?,
-        ))
-    };
-    while let Some((word, number)) = mark(at) {
-        let size = word == "dvd" && matches!(number.as_str(), "5" | "9");
-        if matches!(word.as_str(), "cd" | "disc" | "dvd") && !size {
-            return true;
-        }
-        // The next mark may begin with the separator this one ended on.
-        at = number.end();
-    }
-    false
+    marks(name).iter().any(|mark| {
+        let size = mark.word == "dvd" && matches!(mark.number.as_str(), "5" | "9");
+        matches!(mark.word.as_str(), "cd" | "disc" | "dvd") && !size
+    })
 }
 
 /// Why numbered files are one film and not several. Anything less is never joined.
@@ -5067,6 +5095,34 @@ mod tests {
                 "mixed extensions",
             ),
             (
+                &[
+                    ("Heat Part 2 (1995) cd2.avi", None),
+                    ("Heat Part 2 (1995) cd1.avi", None),
+                ],
+                Some((
+                    Disc,
+                    &["Heat Part 2 (1995) cd1.avi", "Heat Part 2 (1995) cd2.avi"],
+                )),
+                "a title's part number is not the piece mark",
+            ),
+            (
+                &[
+                    ("Heat Part 2 part1.mkv", Some(30)),
+                    ("Heat Part 2 part2.mkv", Some(28)),
+                ],
+                Some((Length, &["Heat Part 2 part1.mkv", "Heat Part 2 part2.mkv"])),
+                "the part number that differs",
+            ),
+            (
+                &[
+                    ("Heat disc1 cd1.avi", None),
+                    ("Heat disc1 cd2.avi", None),
+                    ("Heat disc2 cd1.avi", None),
+                ],
+                None,
+                "two marks each number a set",
+            ),
+            (
                 &[("Dune Part Two.mkv", None), ("Dune.mkv", None)],
                 None,
                 "a word, not a number",
@@ -5118,6 +5174,24 @@ mod tests {
 
         let (again, _) = scan(&store, &bus, &media_path).await;
         assert!(again.adopted.is_empty(), "{:?}", again.adopted);
+    }
+
+    /// #1676: a film whose title carries `Part 2`, in two discs, is one film of two pieces.
+    #[tokio::test]
+    async fn a_part_2_film_on_two_discs_is_joined() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("films");
+        let pieces = [
+            "Tin Lantern Part 2 (1995)/Tin Lantern Part 2 (1995) - cd1.avi",
+            "Tin Lantern Part 2 (1995)/Tin Lantern Part 2 (1995) - cd2.avi",
+        ];
+        touch(&media_path, pieces[0], 700);
+        touch(&media_path, pieces[1], 690);
+        let store = bowerbird_wants::testing::store(&dir);
+        let bus = EventBus::default();
+        let (taken, unmatched) = scan(&store, &bus, &media_path).await;
+        let paths: Vec<&str> = taken.adopted.iter().map(|a| a.path.as_str()).collect();
+        assert_eq!(paths, pieces, "{unmatched:?}");
     }
 
     /// #1569's neighbor: a gone file comes back only to a Part that holds no other, but the

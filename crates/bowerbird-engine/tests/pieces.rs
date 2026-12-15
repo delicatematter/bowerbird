@@ -228,6 +228,42 @@ async fn a_film_on_two_discs_is_placed_as_both_pieces() {
     assert_eq!(h.live().await, pieces);
 }
 
+/// #1676: a film whose title carries `Part 2`, on two discs: both pieces are placed.
+#[tokio::test]
+async fn a_part_2_film_on_two_discs_is_placed_as_both_pieces() {
+    let h = hunt_for("Dust.Sea.Part.2.2021.1080p.BluRay.x264-GRAINS");
+    h.world
+        .matched_film("Dust Sea Part 2", 2021, "hd", PartState::Missing, Some(112))
+        .await;
+    let (state, steps) = h
+        .complete(&[
+            ("Dust.Sea.Part.2.2021.cd1.avi", avi_running(58, 100)),
+            ("Dust.Sea.Part.2.2021.cd2.avi", avi_running(54, 0)),
+        ])
+        .await;
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(h.files().len(), 2, "{steps:#?}");
+}
+
+/// #1676's neighbor: the files are numbered both by disc and by part, so either could be
+/// the piece mark, and Place refuses.
+#[tokio::test]
+async fn files_numbered_two_ways_are_refused() {
+    let h = hunt_for("Dust.Sea.2021.1080p.BluRay.x264-GRAINS");
+    h.world
+        .matched_film("Dust Sea", 2021, "hd", PartState::Missing, Some(112))
+        .await;
+    let (state, steps) = h
+        .complete(&[
+            ("Dust.Sea.2021.pt1.cd1.avi", avi_running(40, 100)),
+            ("Dust.Sea.2021.pt1.cd2.avi", avi_running(36, 50)),
+            ("Dust.Sea.2021.pt2.cd1.avi", avi_running(36, 0)),
+        ])
+        .await;
+    assert_eq!(state, JobState::Failed, "{steps:#?}");
+    assert!(h.files().is_empty(), "{steps:#?}");
+}
+
 /// #1492: the pieces share one file name, numbered only by their folders. CD1 runs over
 /// half the film and was placed as the film.
 #[tokio::test]
