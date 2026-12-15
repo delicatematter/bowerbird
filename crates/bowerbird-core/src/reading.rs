@@ -7,9 +7,9 @@ use crate::date;
 use crate::id::PartId;
 use crate::parsed_release::ParsedRelease;
 use crate::part::Part;
-use crate::plugin::{EpisodeOrder, EpisodeOrderName};
+use crate::plugin::{EpisodeOrder, EpisodeOrderName, ShowStatus};
 use crate::title::comparable;
-use crate::want::PartNumber;
+use crate::want::{PartNumber, season_closed};
 
 /// An air date is a day, with no hour and no zone.
 const SLACK_DAYS: i64 = 1;
@@ -94,8 +94,52 @@ impl<'n> Evidence<'n> {
 #[derive(Debug, Default)]
 pub struct Orders<'a> {
     by_number: HashMap<(u32, u32), Vec<Reading<'a>>>,
-    /// Each Part's numbers in each order, in the orders' stored order.
-    by_part: HashMap<&'a PartId, Vec<(EpisodeOrderName, u32, u32)>>,
+    /// Each order on its own, in the orders' stored order.
+    by_order: Vec<(EpisodeOrderName, OneOrder<'a>)>,
+}
+
+/// One order's episode by its season and number.
+type OneOrder<'a> = HashMap<(u32, u32), Reading<'a>>;
+
+/// One order's reading of a season pack's file list: `None` is the aired order.
+#[derive(Debug, Clone)]
+pub struct PackReading<'a> {
+    order: Option<EpisodeOrderName>,
+    /// Each file's numbers with the episode they are in this order.
+    pub episodes: Vec<(PartNumber, Reading<'a>)>,
+}
+
+impl<'a> PackReading<'a> {
+    fn parts(&self) -> impl Iterator<Item = &'a Part> + '_ {
+        self.episodes
+            .iter()
+            .filter_map(|(_, reading)| reading.part())
+    }
+
+    fn same(&self, other: &PackReading<'_>) -> bool {
+        self.episodes.len() == other.episodes.len()
+            && (self.episodes.iter().zip(&other.episodes)).all(|((_, a), (_, b))| a.same(b))
+    }
+
+    /// A Part of season 0 under a number of another season.
+    fn places_a_special(&self) -> bool {
+        (self.episodes.iter()).any(|(at, reading)| {
+            at.season != 0 && reading.part().is_some_and(|part| part.season == Some(0))
+        })
+    }
+}
+
+/// What a season pack's file list reads as (#1734).
+#[derive(Debug, Clone)]
+pub enum PackRead<'a> {
+    /// By its aired numbers, as with no orders.
+    Aired,
+    /// Another order's: each Part with the numbers its file carries.
+    Other(Vec<(&'a Part, PartNumber)>),
+    /// The readings that stand; none when no order has every file.
+    Unsure(Vec<PackReading<'a>>),
+    /// Only episodes in no aired season.
+    NoPart,
 }
 
 impl<'a> Orders<'a> {
@@ -109,11 +153,12 @@ impl<'a> Orders<'a> {
             .filter_map(|part| Some((part.tvdb_id?, part)))
             .collect();
         let mut by_number: HashMap<(u32, u32), Vec<Reading<'a>>> = HashMap::new();
-        let mut by_part: HashMap<&'a PartId, Vec<(EpisodeOrderName, u32, u32)>> = HashMap::new();
+        let mut by_order = Vec::new();
         let counted = (orders.iter())
             .filter(|order| order.order != EpisodeOrderName::Absolute)
             .filter(|order| (order.episodes.iter()).any(|e| by_id.contains_key(&e.tvdb_id)));
         for order in counted {
+            let mut own = HashMap::new();
             for episode in &order.episodes {
                 let reading = by_id.get(&episode.tvdb_id).map_or(
                     Reading::Orphan {
@@ -124,10 +169,7 @@ impl<'a> Orders<'a> {
                     },
                     |part| Reading::Part(part),
                 );
-                if let Reading::Part(part) = reading {
-                    let numbers = (order.order, episode.season, episode.number);
-                    by_part.entry(&part.id).or_default().push(numbers);
-                }
+                own.insert((episode.season, episode.number), reading);
                 let readings = by_number
                     .entry((episode.season, episode.number))
                     .or_default();
@@ -135,13 +177,140 @@ impl<'a> Orders<'a> {
                     readings.push(reading);
                 }
             }
+            by_order.push((order.order, own));
         }
-        Self { by_number, by_part }
+        Self {
+            by_number,
+            by_order,
+        }
+    }
+
+    /// A season pack's file list read by the rule in BEHAVIORS 4.15. `today` is a
+    /// `date::days` day; `settle` holds a pick's Parts, or the Job's at Place.
+    pub fn read_pack(
+        &self,
+        parts: &'a [Part],
+        seasons: &[u32],
+        files: &[PartNumber],
+        status: Option<ShowStatus>,
+        today: i64,
+        settle: &[PartId],
+    ) -> PackRead<'a> {
+        if self.by_order.is_empty() {
+            return PackRead::Aired;
+        }
+        let mut numbers: Vec<(u32, u32)> = (files.iter())
+            .filter(|at| seasons.contains(&at.season))
+            .map(|at| (at.season, at.number))
+            .filter(|&(season, number)| {
+                aired(parts, season, number).is_some()
+                    || self.by_number.contains_key(&(season, number))
+            })
+            .collect();
+        numbers.sort_unstable();
+        numbers.dedup();
+        if numbers.is_empty() {
+            return PackRead::Aired;
+        }
+        let at = |(season, number): (u32, u32)| PartNumber { season, number };
+        let aired_reading: Option<PackReading<'a>> = (numbers.iter())
+            .map(|&n| Some((at(n), Reading::Part(aired(parts, n.0, n.1)?))))
+            .collect::<Option<Vec<_>>>()
+            .map(|episodes| PackReading {
+                order: None,
+                episodes,
+            });
+        let fitting = (self.by_order.iter()).filter_map(|(order, own)| {
+            let episodes = (numbers.iter())
+                .map(|&n| Some((at(n), *own.get(&n)?)))
+                .collect::<Option<Vec<_>>>()?;
+            Some((
+                own,
+                PackReading {
+                    order: Some(*order),
+                    episodes,
+                },
+            ))
+        });
+        let mut readings: Vec<PackReading<'a>> = Vec::new();
+        match aired_reading {
+            Some(aired_reading) => {
+                let whole = |own: &OneOrder<'a>| {
+                    let mut held: Vec<(u32, u32)> = (own.keys())
+                        .filter(|(season, _)| numbers.iter().any(|n| n.0 == *season))
+                        .copied()
+                        .collect();
+                    held.sort_unstable();
+                    held == numbers
+                };
+                let others: Vec<PackReading<'a>> = fitting
+                    .filter(|(own, reading)| whole(own) && !reading.same(&aired_reading))
+                    .map(|(_, reading)| reading)
+                    .collect();
+                if others.is_empty() || !part_of_finished(parts, &numbers, status, today) {
+                    return PackRead::Aired;
+                }
+                readings.push(aired_reading);
+                for reading in others {
+                    if !readings.iter().any(|known| known.same(&reading)) {
+                        readings.push(reading);
+                    }
+                }
+            }
+            None => {
+                for (_, reading) in fitting {
+                    if !readings.iter().any(|known| known.same(&reading)) {
+                        readings.push(reading);
+                    }
+                }
+            }
+        }
+        let holds = |all: bool| {
+            let held = |reading: &&PackReading<'a>| {
+                let held = (reading.parts())
+                    .filter(|part| settle.contains(&part.id))
+                    .count();
+                held > 0 && (!all || held == settle.len())
+            };
+            match readings.iter().filter(held).collect::<Vec<_>>().as_slice() {
+                [one] => Some(*one),
+                _ => None,
+            }
+        };
+        let chosen = match (holds(true).or_else(|| holds(false)), readings.as_slice()) {
+            (Some(one), _) => one,
+            (None, [one]) if !one.places_a_special() => one,
+            _ => return PackRead::Unsure(readings),
+        };
+        if chosen.order.is_none() {
+            return PackRead::Aired;
+        }
+        let read: Vec<(&'a Part, PartNumber)> = (chosen.episodes.iter())
+            .filter_map(|(at, reading)| Some((reading.part()?, *at)))
+            .collect();
+        if read.is_empty() {
+            PackRead::NoPart
+        } else {
+            PackRead::Other(read)
+        }
     }
 
     /// `part`'s season and number in each other order that has it, by order.
-    pub fn numbers_of(&self, part: &PartId) -> &[(EpisodeOrderName, u32, u32)] {
-        self.by_part.get(part).map_or(&[], Vec::as_slice)
+    pub fn numbers_of(&self, part: &PartId) -> Vec<(EpisodeOrderName, u32, u32)> {
+        let mut numbers = Vec::new();
+        for (order, own) in &self.by_order {
+            let mut found: Vec<(u32, u32)> = (own.iter())
+                .filter(|(_, reading)| reading.part().is_some_and(|p| &p.id == part))
+                .map(|(&at, _)| at)
+                .collect();
+            found.sort_unstable();
+            numbers.extend(
+                found
+                    .into_iter()
+                    .map(|(season, number)| (*order, season, number)),
+            );
+        }
+        numbers
     }
 
     /// `None` for a name that is not one season and its episode numbers: a pack, an air
@@ -318,6 +487,27 @@ impl<'a> Orders<'a> {
     }
 }
 
+/// Whether the files are only part of their aired seasons, and each of those is Closed with
+/// every episode aired by `today` (a `date::days` day). The source may not list a running
+/// season's later episodes yet.
+fn part_of_finished(
+    parts: &[Part],
+    numbers: &[(u32, u32)],
+    status: Option<ShowStatus>,
+    today: i64,
+) -> bool {
+    let mut seasons: Vec<u32> = numbers.iter().map(|n| n.0).collect();
+    seasons.dedup();
+    let of = |season: u32| (parts.iter()).filter(move |part| part.season == Some(season));
+    let files_in = |season: u32| numbers.iter().filter(|n| n.0 == season).count();
+    let partial = (seasons.iter()).any(|&s| of(s).count() > files_in(s));
+    let finished = |season: u32| {
+        season_closed(season, status, parts)
+            && of(season).all(|part| air_day(part).is_some_and(|aired| aired <= today))
+    };
+    partial && seasons.iter().all(|&s| finished(s))
+}
+
 fn aired(parts: &[Part], season: u32, number: u32) -> Option<&Part> {
     (parts.iter()).find(|part| part.season == Some(season) && part.number == Some(number))
 }
@@ -368,4 +558,61 @@ fn settled<'a>(
     } else {
         Read::Other(part)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::id::TitleId;
+    use crate::part::PartState;
+    use crate::plugin::{OrderedEpisode, ReleaseDates};
+
+    fn part(number: u32) -> Part {
+        Part {
+            id: format!("part_{number:017}").parse().unwrap(),
+            title_id: TitleId::generate(),
+            state: PartState::Missing,
+            season: Some(1),
+            number: Some(number),
+            name: None,
+            release_dates: ReleaseDates {
+                air: Some("2024-02-05".to_owned()),
+                ..ReleaseDates::default()
+            },
+            absolute: None,
+            tvdb_id: Some(500 + u64::from(number)),
+        }
+    }
+
+    /// A bonus video numbered past every order, the aired one included, is no sign of any
+    /// order: a disc order that swaps two episodes reads the pack by its aired numbers.
+    ///
+    /// Mutation: the filter on numbers no order has removed: the pack reads Unsure.
+    #[test]
+    fn a_file_no_order_numbers_says_nothing() {
+        let parts: Vec<Part> = (1..=6).map(part).collect();
+        let swapped = |n: u32| match n {
+            3 => 4,
+            4 => 3,
+            n => n,
+        };
+        let dvd = EpisodeOrder {
+            order: EpisodeOrderName::Dvd,
+            episodes: (1..=6)
+                .map(|n| OrderedEpisode {
+                    tvdb_id: 500 + u64::from(n),
+                    season: 1,
+                    number: swapped(n),
+                })
+                .collect(),
+        };
+        let orders = Orders::new(std::slice::from_ref(&dvd), &parts);
+        let files: Vec<PartNumber> = (1..=6)
+            .chain([99])
+            .map(|number| PartNumber { season: 1, number })
+            .collect();
+        let ended = Some(ShowStatus::Ended);
+        let read = orders.read_pack(&parts, &[1], &files, ended, 30_000, &[]);
+        assert!(matches!(read, PackRead::Aired), "{read:?}");
+    }
 }

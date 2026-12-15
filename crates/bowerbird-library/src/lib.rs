@@ -26,6 +26,7 @@ mod unmatched;
 
 pub use absent::{Absent, absent};
 pub use bowerbird_wants::want::TitleSummary;
+pub use episode_matcher::file_numbers;
 pub use files_name::{FilesName, files_name};
 pub use film_matcher::{Identified, Unmatchable, is_main_video, is_sample};
 pub use library_config::LibraryConfig;
@@ -114,16 +115,17 @@ pub fn runs_whole(runs: Duration, listed: Duration) -> bool {
 }
 
 /// Why the video at `file_name`, matched to `parts`, is another episode or show by its
-/// name. A film's video is not judged by its name.
+/// name. A film's video is not judged by its name. `read_as` as for [`match_files`].
 pub fn names_another(
     title: &Title,
     parts: &[&Part],
     release: &str,
     file_name: &str,
+    read_as: &[(PartId, PartNumber)],
 ) -> Option<String> {
     match title.kind {
         Kind::Film => None,
-        Kind::Show => episode_matcher::names_another(title, parts, release, file_name),
+        Kind::Show => episode_matcher::names_another(title, parts, release, file_name, read_as),
     }
 }
 

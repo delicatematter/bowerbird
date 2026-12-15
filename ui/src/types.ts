@@ -2004,13 +2004,18 @@ export type Refusal = {
   refused_at: string;
   release_id: ReleaseId;
   release_name: string;
+  /**
+   * A season pack whose file list is Unsure (#1734). Best release skips it, and a pick may
+   * still take it.
+   */
+  unsure?: boolean;
 };
 
 /**
  * Why a Release was refused, as one word: what `bowerbird_refusals_total` counts by.
  * The Refusal's reason says the rest.
  */
-export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "processor" | "verify" | "no_video" | "wrong_video" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled";
+export type RefusalCause = "not_added" | "failed" | "stalled" | "vanished" | "short" | "processor" | "verify" | "no_video" | "wrong_video" | "unchecked" | "wrong_torrent" | "not_started" | "other_title" | "canceled" | "unsure";
 
 /** A Refusal's id, `refusal_` and 17 letters or digits. */
 export type RefusalId = string;

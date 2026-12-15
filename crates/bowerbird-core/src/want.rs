@@ -421,11 +421,20 @@ impl Scope {
         if *seasonless && !ended {
             return false;
         }
-        let last = parts.iter().filter_map(|part| part.season).max();
         seasons
             .iter()
-            .all(|&season| ended || (season > 0 && last.is_some_and(|last| last > season)))
+            .all(|&season| season_closed(season, status, parts))
     }
+}
+
+/// Whether a season is Closed: the show has ended, or the season is not 0 and a later
+/// season is listed, dated or not.
+pub fn season_closed(season: u32, status: Option<ShowStatus>, parts: &[Part]) -> bool {
+    status == Some(ShowStatus::Ended)
+        || (season > 0
+            && parts
+                .iter()
+                .any(|part| part.season.is_some_and(|s| s > season)))
 }
 
 /// Whether a Part in the Scope counts toward its Want being done: one the source dropped

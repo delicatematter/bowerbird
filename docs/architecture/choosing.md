@@ -200,7 +200,7 @@ flowchart TD
 
 **Known gap, on purpose:** when Releases follow a numbering no source has, the aired reading is taken, as before. Holding an ordinary late single to catch it (D1) is not built: it needs counts first. An old pack that fits inside the aired season and is whole under no other order is taken by its aired numbers.
 
-A season pack is read by its aired numbers until its file list is read at Grab (#1734).
+A season pack is read by its file list (#1734, below).
 
 ### Search by another order's numbers, settled in #1735
 
@@ -216,3 +216,18 @@ A season pack is read by its aired numbers until its file list is read at Grab (
 | No orders, or orders that agree | 1, as before |
 | Orders that differ, the aired query finds it | 1 |
 | An episode three orders number three ways, nothing found | 3, plus `SxxEyy` for anime |
+
+### A pack's file list, settled in #1734
+
+The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15. Fetch and Place both read it, so the file list and the files placed never disagree.
+
+| Settled | Why |
+|---|---|
+| A torrent file's list is read at Fetch, before the add. A magnet's is read when the Download completes, from the list `watch` reads there already | no extra Tracker or client call. A magnet's list comes from peers after the add, and reading it sooner costs a client call per poll. The cost: an Unsure pack behind a magnet downloads whole before it is refused |
+| A number counts against the aired reading only when another order has it | a bonus or misnumbered file would otherwise hold a pack of a show whose orders agree |
+| A whole season of another order is Unsure only when its aired season is Closed and every episode in it aired | a source lists a running season's later episodes late. By air dates alone, the newest season's half packs would be held |
+| Under another order, the Job takes the episodes the files hold that are missing or searched for, and lets its own go back to missing. Held, downloading and skipped episodes are left out | Fetch cannot judge an upgrade as Decide does. Another Job searching gives its Parts up, as it does to a pack Decide takes |
+| An Unsure pack is a Refusal with `unsure` set, for the Job's Parts. Decide reads it as Unsure, and a pick may take it, like a Blocked Release | Decide reads no file list. Without the mark it would fetch the same torrent file every round |
+| A pick settles an Unsure pack as the one reading that holds every picked episode, else the one that holds any | the episode list shows a pack under its aired reading's episodes, which another reading may hold only in part |
+
+**Known gap:** Decide reads a pack by its aired numbers. A pack whose aired reading holds none of a Job's Parts never reaches Fetch (#1743).

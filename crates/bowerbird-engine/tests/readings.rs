@@ -1,6 +1,6 @@
 //! BEHAVIORS.md 4.13, a Release's numbers read in every Episode order (#1733): the aired
-//! reading stands unless evidence rules it out. Made-up shows from #1518's design, placed by
-//! the real Placer into a temp Media path.
+//! reading stands unless evidence rules it out. 4.15, a season pack's file list (#1734).
+//! Made-up shows from #1518's design, placed by the real Placer into a temp Media path.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -12,6 +12,7 @@
 
 mod common;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
@@ -19,7 +20,7 @@ use bowerbird_core::id::{ProfileId, TitleId, UserId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, EpisodeOrder, EpisodeOrderName, FeedPage, FetchedLink,
     IndexerProtocol, OrderedEpisode, PageToken, PartMetadata, ReleaseDates, SearchQuery,
-    TitleMetadata,
+    TitleMetadata, TorrentFile,
 };
 use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, OperationError, PartNumber, Registry, Release, Scope,
@@ -197,22 +198,84 @@ struct Lib {
     title: TitleId,
     now: i64,
     completed: usize,
+    /// A pack's videos by its Release name.
+    videos: HashMap<String, Vec<String>>,
+}
+
+/// A season pack the Tracker finds: its videos, listed in a torrent file or behind a magnet.
+struct Pack {
+    name: &'static str,
+    videos: Vec<String>,
+    torrent: bool,
+}
+
+impl Pack {
+    /// `S{season}E{n}` for each of `numbers`, named like the pack.
+    fn new(name: &'static str, numbers: impl IntoIterator<Item = u32>, torrent: bool) -> Self {
+        let (show, tags) = name.split_once(".S0").unwrap();
+        let (season, tags) = tags.split_once('.').unwrap();
+        let videos = (numbers.into_iter())
+            .map(|n| format!("{show}.S0{season}E{n:02}.{tags}"))
+            .collect();
+        Self {
+            name,
+            videos,
+            torrent,
+        }
+    }
+}
+
+/// A v1 torrent file listing `videos` under `name`.
+fn torrent(name: &str, videos: &[String]) -> TorrentFile {
+    let files: String = (videos.iter())
+        .map(|video| {
+            let path = format!("{video}.mkv");
+            format!("d6:lengthi1e4:pathl{}:{path}ee", path.len())
+        })
+        .collect();
+    let info = format!(
+        "d5:filesl{files}e4:name{}:{name}12:piece lengthi16384e6:pieces20:{}e",
+        name.len(),
+        "0".repeat(20)
+    );
+    TorrentFile(format!("d4:info{info}e").into_bytes())
 }
 
 impl Lib {
     /// A Want for every episode of `metadata`, specials too, matched and searched once.
     async fn new(metadata: TitleMetadata, found: Vec<Release>) -> Self {
-        let tracker = FakeFeed::new(true);
-        tracker.find(found);
-        Self::wanting(metadata, Selection::All, tracker.clone(), tracker).await
+        Self::with_packs(metadata, found, Vec::new()).await
     }
 
-    /// A Want of `selection`, searched on `tag_search`, which answers from `tracker`.
+    /// [`Lib::new`], the Tracker finding `packs` too.
+    async fn with_packs(
+        metadata: TitleMetadata,
+        mut found: Vec<Release>,
+        packs: Vec<Pack>,
+    ) -> Self {
+        let tracker = FakeFeed::new(true);
+        let mut videos = HashMap::new();
+        for pack in packs {
+            if pack.torrent {
+                let file = torrent(pack.name, &pack.videos);
+                (tracker.torrents.lock().unwrap()).insert(pack.name.to_owned(), file);
+            }
+            found.push(release(pack.name));
+            videos.insert(pack.name.to_owned(), pack.videos);
+        }
+        tracker.find(found);
+        let search = tracker.clone();
+        Self::wanting(metadata, Selection::All, tracker, search, videos).await
+    }
+
+    /// A Want of `selection`, searched on `tag_search`, which answers from `tracker`;
+    /// `videos` as on [`Lib`].
     async fn wanting(
         metadata: TitleMetadata,
         selection: Selection,
         tracker: Arc<FakeFeed>,
         tag_search: Arc<dyn IndexerProtocol>,
+        videos: HashMap<String, Vec<String>>,
     ) -> Self {
         let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let own_folders = OwnFolders::state(world.dir.path())
@@ -254,6 +317,7 @@ impl Lib {
             title: want.title.id,
             now,
             completed: 0,
+            videos,
         };
         lib.engine.pace_at(now).await;
         lib.settle().await;
@@ -295,7 +359,8 @@ impl Lib {
     fn complete_added(&mut self) {
         let added = self.world.client.added();
         for (index, release) in added.iter().enumerate().skip(self.completed) {
-            let videos = files(&release.name);
+            let videos =
+                (self.videos.get(&release.name).cloned()).unwrap_or_else(|| files(&release.name));
             let files = (videos.iter())
                 .map(|video| {
                     let path = self
@@ -363,6 +428,21 @@ impl Lib {
     }
 
     /// `release_list`'s row for `name` among the episode's Releases.
+    /// The reasons of every Job step about `name`.
+    async fn reasons(&self, name: &str) -> Vec<String> {
+        let jobs = self.call("job_list", json!({})).await.unwrap();
+        let mut reasons = Vec::new();
+        for job in jobs["items"].as_array().unwrap() {
+            let got = (self.call("job_get", json!({"job_id": job["id"]})).await).unwrap();
+            for step in got["steps"].as_array().unwrap() {
+                if step["release_name"] == name {
+                    reasons.push(step["reason"].as_str().unwrap().to_owned());
+                }
+            }
+        }
+        reasons
+    }
+
     async fn listed(&self, season: u32, episode: u32, name: &str) -> Value {
         let input = json!({"title_id": self.title, "season": season, "episode": episode});
         let listed = self.call("release_list", input).await.unwrap();
@@ -679,7 +759,7 @@ fn season(season: u32) -> Selection {
 /// A Want of `selection` of `metadata`, searched on a [`TagSearch`] offering `names`.
 async fn searched(metadata: TitleMetadata, selection: Selection, names: &[&str]) -> Lib {
     let (feed, site) = TagSearch::offering(names.iter().map(|name| release(name)).collect(), false);
-    Lib::wanting(metadata, selection, feed, site).await
+    Lib::wanting(metadata, selection, feed, site, HashMap::new()).await
 }
 
 /// Each search's tag: `S03E07`, `S03`.
@@ -778,7 +858,7 @@ async fn another_orders_answer_that_reads_as_the_aired_episode_is_not_taken() {
         ..release("Estate.Kings.S01E03.720p.WEB-DL-GRP")
     };
     let (feed, site) = TagSearch::offering(vec![found], false);
-    let lib = Lib::wanting(estate_kings(), episode(3, 3), feed, site).await;
+    let lib = Lib::wanting(estate_kings(), episode(3, 3), feed, site, HashMap::new()).await;
     assert_eq!(asked(&lib), ["S03E03", "S01E03"]);
     assert!(lib.added().is_empty(), "{:?}", lib.added());
 }
@@ -790,7 +870,7 @@ async fn another_orders_answer_that_reads_as_the_aired_episode_is_not_taken() {
 async fn an_aired_answer_read_as_the_part_asks_no_more() {
     let name = "Estate.Kings.S01E07.720p.WEB-DL-GRP";
     let (feed, site) = TagSearch::offering(vec![release(name)], true);
-    let lib = Lib::wanting(estate_kings(), episode(3, 7), feed, site).await;
+    let lib = Lib::wanting(estate_kings(), episode(3, 7), feed, site, HashMap::new()).await;
     assert_eq!(asked(&lib), ["S03E07"]);
     assert_eq!(lib.placed().await, [format!("S03E07 <- {name}")]);
 }
@@ -853,4 +933,199 @@ async fn a_season_is_asked_by_another_orders_season_after_the_aired_one() {
     )
     .await;
     assert_eq!(asked(&lib), ["S03", "S01"]);
+}
+
+/// Estate Kings with a `dvd` order whose S1 is aired S1, S2 and S3E01 to E02: ten
+/// episodes, as `alternate`'s S1 is.
+fn estate_kings_with_dvd() -> TitleMetadata {
+    let mut metadata = estate_kings();
+    let dvd: Vec<(u32, u32, u64)> = [101, 102, 103, 104, 201, 202, 203, 204, 301, 302]
+        .into_iter()
+        .zip(1..)
+        .map(|(tvdb_id, number)| (1, number, tvdb_id))
+        .collect();
+    metadata.orders.push(order(EpisodeOrderName::Dvd, &dvd));
+    metadata
+}
+
+/// Parcel Planet: aired S6 of 26 from 2015, then S7 of 4. `alternate` S6 holds 16 cut films in
+/// no aired season, and its S7 is aired S7. With `airing`, aired S6 is the last season of a
+/// running show, and `alternate` S7 is its last 4.
+fn parcel_planet(airing: bool) -> TitleMetadata {
+    let mut episodes: Vec<Episode> = Vec::new();
+    for number in 1..=26 {
+        episodes.push((6, number, "2015-01-05", 600 + u64::from(number), None));
+    }
+    let mut alternate: Vec<(u32, u32, u64)> =
+        (1..=16).map(|n| (6, n, 9000 + u64::from(n))).collect();
+    if airing {
+        alternate.extend((1..=4).map(|n| (7, n, 622 + u64::from(n))));
+    } else {
+        for number in 1..=4 {
+            episodes.push((7, number, "2016-01-04", 700 + u64::from(number), None));
+        }
+        alternate.extend((1..=4).map(|n| (7, n, 700 + u64::from(n))));
+    }
+    show(
+        "Parcel Planet",
+        &episodes,
+        vec![order(EpisodeOrderName::Alternate, &alternate)],
+    )
+}
+
+/// `S06E01 <- name` for each of `numbers`.
+fn placed_season(season: u32, numbers: impl IntoIterator<Item = u32>, name: &str) -> Vec<String> {
+    (numbers.into_iter())
+        .map(|n| format!("S{season:02}E{n:02} <- {name}"))
+        .collect()
+}
+
+/// Every Tracker and download client call: searches, links fetched, adds and client reads.
+fn calls(lib: &Lib) -> [usize; 6] {
+    let client = &lib.world.client;
+    [
+        lib.tracker.searches(),
+        lib.tracker.fetched.lock().unwrap().len(),
+        client.added().len(),
+        client.downloads_calls(),
+        client.list_calls(),
+        client.files_calls(),
+    ]
+}
+
+/// Aired S1 has 4 episodes, the torrent file lists 10: the aired reading is out, and
+/// `alternate`'s S1, aired S3, holds every file. The Job moves to aired S3's Parts, and
+/// each file is placed under its aired numbers. Aired S1 goes back to missing, and the
+/// pack is never added for it again.
+///
+/// Mutation: `read_pack` keeping the aired reading when a number lacks it: aired S1 is
+/// placed from E01 to E04.
+#[tokio::test]
+async fn a_pack_whose_files_its_aired_season_lacks_is_the_season_another_order_names() {
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=10, true);
+    let lib = Lib::with_packs(estate_kings(), Vec::new(), vec![pack]).await;
+    assert_eq!(lib.placed().await, placed_season(3, 1..=10, name));
+    assert_eq!(lib.added(), [name]);
+    let reasons = lib.reasons(name).await;
+    let moved = "its files are S03E01 to S03E10".to_owned();
+    assert!(reasons.contains(&moved), "{reasons:?}");
+    let paths = lib.paths().await;
+    let seventh = "Estate Kings (2019)/Season 03/Estate Kings - S03E07 [WEBDL-720p].mkv";
+    assert!(paths.contains(&seventh.to_owned()), "{paths:?}");
+}
+
+/// The same pack behind a magnet: its list is known once the Download completes, and is
+/// read there, before anything is placed.
+#[tokio::test]
+async fn a_magnets_pack_is_read_once_its_files_are_known() {
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=10, false);
+    let lib = Lib::with_packs(estate_kings(), Vec::new(), vec![pack]).await;
+    assert_eq!(lib.placed().await, placed_season(3, 1..=10, name));
+}
+
+/// Both `alternate` and `dvd` have a S1 of 10: Unsure, nothing added, and the aired
+/// episode's list offers it to pick. A hand pick from aired S1E01's list settles it as
+/// the one reading that holds S1E01, `dvd`'s.
+///
+/// Mutation: `read_pack` taking the first fitting order: it is added at once.
+#[tokio::test]
+async fn a_pack_that_fits_two_other_orders_is_unsure_until_a_pick() {
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=10, true);
+    let mut lib = Lib::with_packs(estate_kings_with_dvd(), Vec::new(), vec![pack]).await;
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+    let reasons = lib.reasons(name).await;
+    let unsure = "unsure: S03E01 to S03E10 or S01E01 to S03E02".to_owned();
+    assert!(reasons.contains(&unsure), "{reasons:?}");
+    let row = lib.listed(1, 1, name).await;
+    assert_eq!(row["ruled_out"], "Unsure", "{row:#}");
+    assert_eq!(row["pickable"], true, "{row:#}");
+
+    let input = json!({"title_id": lib.title, "release_name": name});
+    lib.call("want_search", input).await.unwrap();
+    lib.settle().await;
+    let mut expected = placed_season(1, 1..=4, name);
+    expected.extend(placed_season(2, 1..=4, name));
+    expected.extend(placed_season(3, 1..=2, name));
+    assert_eq!(lib.placed().await, expected);
+}
+
+/// 16 files, a whole `alternate` S6 of cut films, and only part of an aired S6 of 26 that
+/// finished airing: Unsure, nothing added.
+///
+/// Mutation: `part_of_finished` always false: aired S6E01 to E16 are placed.
+#[tokio::test]
+async fn a_whole_season_of_another_order_inside_a_finished_aired_season_is_unsure() {
+    let name = "Parcel.Planet.S06.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=16, true);
+    let lib = Lib::with_packs(parcel_planet(false), Vec::new(), vec![pack]).await;
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+    let reasons = lib.reasons(name).await;
+    let unsure = "unsure: S06E01 to S06E16 or alternate S06E01 to alternate S06E16".to_owned();
+    assert!(reasons.contains(&unsure), "{reasons:?}");
+}
+
+/// The same 16 files while aired S6 may still be airing: the last season of a running show.
+/// Taken as a show with no orders takes it, with the same Tracker and download client calls.
+///
+/// Mutation: `part_of_finished` not asking for a later season: nothing is placed with orders.
+#[tokio::test]
+async fn a_half_pack_of_a_season_still_airing_is_taken_as_today() {
+    let name = "Parcel.Planet.S06.720p.WEB-DL-GRP";
+    let mut seen = Vec::new();
+    for orders in [false, true] {
+        let mut metadata = parcel_planet(true);
+        if !orders {
+            metadata.orders.clear();
+        }
+        let pack = Pack::new(name, 1..=16, true);
+        let lib = Lib::with_packs(metadata, Vec::new(), vec![pack]).await;
+        seen.push((lib.placed().await, calls(&lib)));
+    }
+    assert_eq!(seen[0].0, placed_season(6, 1..=16, name));
+    assert_eq!(seen[1], seen[0]);
+}
+
+/// Aired S3 has 5, `dvd`'s S3 has 6 and starts with the special: the fit would place the
+/// special inside a season, so the pack is held whole.
+///
+/// Mutation: `places_a_special` always false: the pack is added.
+#[tokio::test]
+async fn a_pack_whose_fit_would_place_a_special_is_held() {
+    let name = "Room.Nine.S03.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=6, true);
+    let lib = Lib::with_packs(room_nine(), Vec::new(), vec![pack]).await;
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+    let reasons = lib.reasons(name).await;
+    let unsure = "unsure: S00E01 to S03E05".to_owned();
+    assert!(reasons.contains(&unsure), "{reasons:?}");
+}
+
+/// An ordinary show's pack, by torrent file and by magnet: with no orders, orders that
+/// agree, or a disc order that swaps two episodes, it is placed the same, with the same
+/// calls.
+#[tokio::test]
+async fn an_ordinary_shows_pack_is_taken_as_before() {
+    let name = "Copper.Street.S01.720p.WEB-DL-GRP";
+    for torrent in [true, false] {
+        let mut seen = Vec::new();
+        for (orders, agreeing) in [(false, false), (true, true), (true, false)] {
+            let pack = Pack::new(name, 1..=6, torrent);
+            let metadata = copper_street(orders, agreeing);
+            let lib = Lib::with_packs(metadata, Vec::new(), vec![pack]).await;
+            seen.push((lib.placed().await, calls(&lib)));
+        }
+        assert_eq!(
+            seen[0].0,
+            placed_season(1, 1..=6, name),
+            "torrent {torrent}"
+        );
+        assert_eq!(seen[1], seen[0], "orders that agree, torrent {torrent}");
+        assert_eq!(
+            seen[2], seen[0],
+            "a disc order that differs, torrent {torrent}"
+        );
+    }
 }

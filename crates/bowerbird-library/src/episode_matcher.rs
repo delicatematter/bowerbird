@@ -33,8 +33,29 @@ pub(crate) fn identify(
     Err(Unmatchable::NoEpisode)
 }
 
+/// The season and numbers each video's name gives: what a season pack's file list says it
+/// holds (#1734). Samples and extras give none.
+pub fn file_numbers(files: &[DownloadFile]) -> Vec<PartNumber> {
+    (files.iter())
+        .filter(|file| is_main_video(&file.path))
+        .flat_map(|file| {
+            let name = file.path.file_name().unwrap_or_default().to_string_lossy();
+            let parsed = ShowParser.parse(&name);
+            let season = match parsed.seasons.as_slice() {
+                [season] => Some(*season),
+                _ => None,
+            };
+            let numbers = season.map(|season| {
+                (parsed.numbers.iter()).map(move |&number| PartNumber { season, number })
+            });
+            numbers.into_iter().flatten().collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// Why a matched video is not the wanted episode: its name gives a show and an episode,
-/// and names another show or none of `parts`. A name giving what its Release gave passes,
+/// and names another show or none of `parts`, a Part in `read_as` by its numbers there
+/// too. A name giving what its Release gave passes,
 /// as Decide already took that name for these Parts; so does a show the Title's name or
 /// an alias [`abbreviates`], read whole or past a [`group_prefix`]. A name without both a
 /// show and an episode is taken.
@@ -43,6 +64,7 @@ pub(crate) fn names_another(
     parts: &[&Part],
     release: &str,
     file_name: &str,
+    read_as: &[(PartId, PartNumber)],
 ) -> Option<String> {
     let parsed = ShowParser.parse(file_name);
     let named = identify(title.numbering(), None, &parsed).ok()?;
@@ -63,7 +85,13 @@ pub(crate) fn names_another(
         return Some(format!("names the show {shown:?}, not {:?}", title.name));
     }
     let released = identify(title.numbering(), None, &released).unwrap_or_default();
-    let wanted: Vec<FileNumbering> = parts.iter().flat_map(|part| numberings(part)).collect();
+    let read: Vec<FileNumbering> = (read_as.iter())
+        .filter(|(id, _)| parts.iter().any(|part| part.id == *id))
+        .map(|(_, at)| FileNumbering::Numbered(*at))
+        .collect();
+    let wanted: Vec<FileNumbering> = (parts.iter().flat_map(|part| numberings(part)))
+        .chain(read)
+        .collect();
     if named
         .iter()
         .any(|n| released.contains(n) || wanted.contains(n))
@@ -434,7 +462,7 @@ mod tests {
             ),
         ];
         for (name, part, file_name, want) in cases {
-            let got = names_another(&title(), &[part], release, file_name);
+            let got = names_another(&title(), &[part], release, file_name, &[]);
             assert_eq!(got.as_deref(), want, "{name}");
         }
         assert_eq!(
@@ -442,7 +470,8 @@ mod tests {
                 &title(),
                 &[&wanted],
                 "Severance.S01E04.1080p",
-                "Severance.S01E04.mkv"
+                "Severance.S01E04.mkv",
+                &[],
             ),
             None,
             "Decide took the Release's name for the Part"
@@ -452,7 +481,7 @@ mod tests {
             ..title()
         };
         assert_eq!(
-            names_another(&long, &[&wanted], release, "tbbt.s01e03.mkv"),
+            names_another(&long, &[&wanted], release, "tbbt.s01e03.mkv", &[]),
             None,
             "the show abbreviated"
         );
@@ -480,7 +509,7 @@ mod tests {
                 .filter_map(|m| {
                     let part = parts.iter().find(|p| p.id == m.part_id)?;
                     let name = m.path.file_name()?.to_string_lossy();
-                    crate::names_another(&show, &[part], release, &name)
+                    crate::names_another(&show, &[part], release, &name, &[])
                 })
                 .collect::<Vec<_>>()
         };

@@ -15,13 +15,13 @@ use bowerbird_core::plugin::{
     FailingCause, FetchedLink, IndexerProtocol, Placed, PlacementMethod, Processed, RemoveFiles,
     Retire, SearchQuery, SourcePath, Stuck, StuckKind, Unchecked, Unread, cannot_read, unchecked,
 };
-use bowerbird_core::reading::{Evidence, Orders, Read};
+use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Language, Languages, Library,
     LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
     Quality, RefusalCause, Release, SeedingRule, Size, Spoken, Title, TorrentHashes, Want,
-    WarningKind, date,
+    WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -297,6 +297,15 @@ struct Refusing {
     /// Who canceled its Download: the Refusal blocks the Release, and an unreachable client
     /// is retried rather than left holding it.
     blocked_by: Option<String>,
+}
+
+/// What a season pack's file list does to its Job ([`Engine::file_list`]).
+enum FileList {
+    /// As its name reads: the Job's Parts.
+    Holds,
+    /// These Parts in place of the Job's, with the step that says so.
+    HoldsOthers(Vec<Part>, NewStepResult),
+    Refused(Box<Refusing>),
 }
 
 /// [`Engine::let_go`]'s answer: the step to record, and the Download to seed out, if kept.
@@ -3491,6 +3500,33 @@ impl Engine {
                 )
                 .await;
         }
+        // A magnet's list is read once the Download completes (`watch`).
+        let listed = match &fetched {
+            Ok(FetchedLink::Torrent(file)) => torrent_files(&file.0),
+            _ => None,
+        };
+        let holds_others = match listed {
+            Some(files) => match self
+                .file_list(job, title, held, release, &files, now)
+                .await?
+            {
+                FileList::Holds => None,
+                FileList::HoldsOthers(parts, step) => Some((parts, step)),
+                FileList::Refused(refusing) => {
+                    self.indexer_worked(indexer_id, Worked::Link).await;
+                    return self.refuse(job, title, held, release, *refusing).await;
+                }
+            },
+            None => None,
+        };
+        let (held, mut steps, parts) = match &holds_others {
+            Some((parts, step)) => (
+                parts.as_slice(),
+                vec![step.clone()],
+                Some(parts.iter().map(|part| part.id.clone()).collect()),
+            ),
+            None => (held, Vec::new(), None),
+        };
         let added = match fetched {
             Ok(fetched) => {
                 let added = client.add(release, fetched).await;
@@ -3541,14 +3577,11 @@ impl Engine {
                             format!("waiting: its download runs as {other}"),
                         );
                         step.release_name = Some(release.name.clone());
+                        steps.push(step);
                         return Some(Transition {
                             put_off: Some(id),
-                            ..ended(
-                                Stage::Fetch,
-                                JobState::Running,
-                                PartState::Searching,
-                                vec![step],
-                            )
+                            parts,
+                            ..ended(Stage::Fetch, JobState::Running, PartState::Searching, steps)
                         });
                     }
                     Err(error) => {
@@ -3564,6 +3597,7 @@ impl Engine {
                     "sent to the download client",
                 );
                 step.release_name = Some(release.name.clone());
+                steps.push(step);
                 let event = Event::ReleaseGrabbed {
                     job_id: job.id.clone(),
                     title: title.clone(),
@@ -3582,11 +3616,12 @@ impl Engine {
                 Some(Transition {
                     client_download_id: Some(id),
                     events: vec![event],
+                    parts,
                     ..ended(
                         Stage::Fetch,
                         JobState::Running,
                         PartState::Downloading,
-                        vec![step],
+                        steps,
                     )
                 })
             }
@@ -3614,6 +3649,90 @@ impl Engine {
                 .await
             }
         }
+    }
+
+    /// Reads a season pack's `files` against the Title's Episode orders (#1734), before any
+    /// of it is placed. A pick's Parts settle an Unsure list. `None`: the store did not
+    /// answer, and the round tries again.
+    async fn file_list(
+        &self,
+        job: &Job,
+        title: &Title,
+        held: &[Part],
+        release: &Release,
+        files: &[DownloadFile],
+        now: i64,
+    ) -> Option<FileList> {
+        let parsed = bowerbird_parser::for_kind(title.kind).parse(&release.name);
+        if title.kind != Kind::Show || !parsed.is_season_pack() {
+            return Some(FileList::Holds);
+        }
+        let id = title.id.clone();
+        let read = (self.inner.store)
+            .call(move |c| Ok((want::parts(c, &id)?, want::orders(c, &id)?)))
+            .await;
+        let (parts, orders) = match read {
+            Ok(read) => read,
+            Err(error) => {
+                tracing::error!(%error, "reading a Title's Episode orders; retrying");
+                return None;
+            }
+        };
+        if orders.is_empty() {
+            return Some(FileList::Holds);
+        }
+        let numbers = bowerbird_library::file_numbers(files);
+        let settle: &[PartId] = if job.picked { &job.part_ids } else { &[] };
+        let orders = Orders::new(&orders, &parts);
+        let today = now / 86_400;
+        let read = orders.read_pack(
+            &parts,
+            &parsed.seasons,
+            &numbers,
+            title.status,
+            today,
+            settle,
+        );
+        let refused =
+            |cause, reason| Box::new(refusing(Stage::Fetch, held, (cause, reason), Vec::new()));
+        Some(match read {
+            PackRead::Aired => FileList::Holds,
+            PackRead::NoPart => FileList::Refused(refused(
+                RefusalCause::WrongVideo,
+                "its files name no Part".to_owned(),
+            )),
+            PackRead::Other(read) => {
+                let words = decide::span_words(read.iter().map(|(part, _)| decide::label(part)));
+                let holds: Vec<Part> = (read.iter().map(|(part, _)| *part))
+                    .filter(|part| {
+                        job.part_ids.contains(&part.id)
+                            || matches!(part.state, PartState::Missing | PartState::Searching)
+                    })
+                    .cloned()
+                    .collect();
+                if holds.is_empty() {
+                    let reason = format!("its files are {words}, none of them wanted");
+                    FileList::Refused(refused(RefusalCause::WrongVideo, reason))
+                } else if holds.len() == job.part_ids.len()
+                    && holds.iter().all(|part| job.part_ids.contains(&part.id))
+                {
+                    FileList::Holds
+                } else {
+                    let mut step = NewStepResult::new(
+                        Stage::Fetch,
+                        "file list",
+                        StepOutcome::Ok,
+                        format!("its files are {words}"),
+                    );
+                    step.release_name = Some(release.name.clone());
+                    FileList::HoldsOthers(holds, step)
+                }
+            }
+            PackRead::Unsure(readings) => {
+                let reason = format!("unsure: {}", decide::unsure_pack_words(&readings));
+                FileList::Refused(refused(RefusalCause::Unsure, reason))
+            }
+        })
     }
 
     /// Keeps the Download's progress on its Parts while it runs, written when it changed.
@@ -3681,9 +3800,24 @@ impl Engine {
                 match short_of(release, &files) {
                     Some(reason) => (RefusalCause::Short, reason),
                     None => {
+                        // First known here for a magnet; read again here for a torrent file
+                        // (#1749: skip that second read).
+                        let listed = self.file_list(job, title, held, release, &files, now);
+                        let (mut steps, parts) = match listed.await? {
+                            FileList::Holds => (Vec::new(), None),
+                            FileList::HoldsOthers(parts, step) => (
+                                vec![step],
+                                Some(parts.iter().map(|part| part.id.clone()).collect()),
+                            ),
+                            FileList::Refused(refusing) => {
+                                self.inner.watches.lock().await.remove(&job.id);
+                                return self.refuse(job, title, held, release, *refusing).await;
+                            }
+                        };
                         self.inner.watches.lock().await.remove(&job.id);
-                        return Some(Transition {
-                            steps: vec![NewStepResult::new(
+                        steps.insert(
+                            0,
+                            NewStepResult::new(
                                 Stage::Fetch,
                                 "download client",
                                 StepOutcome::Ok,
@@ -3691,7 +3825,11 @@ impl Engine {
                                     1 => "completed, 1 file".to_owned(),
                                     n => format!("completed, {n} files"),
                                 },
-                            )],
+                            ),
+                        );
+                        return Some(Transition {
+                            steps,
+                            parts,
                             ..ended(
                                 Stage::Process,
                                 JobState::Running,
@@ -3987,6 +4125,7 @@ impl Engine {
                     release_name: stuck.name.clone(),
                     reason: "stuck".into(),
                     blocked: false,
+                    unsure: false,
                 });
             }
         }
@@ -4097,6 +4236,7 @@ impl Engine {
                 client_download_id: job.client_download_id.clone(),
                 reason,
                 blocked_by: None,
+                unsure: false,
             }),
             alternatives: Alternatives::Set(alternatives(&accepted, Some(&best.release))),
             starts,
@@ -4209,6 +4349,7 @@ impl Engine {
             client_download_id: job.client_download_id.clone(),
             reason,
             blocked_by,
+            unsure: cause == RefusalCause::Unsure,
         });
         if let Some(mut placed) = placed {
             placed.steps.extend(steps);
@@ -5052,7 +5193,7 @@ impl Engine {
                 return Placing::NeedsHelp(steps);
             }
         };
-        let read_as = read_as(title, release, &held_ids, &all_parts, &orders);
+        let read_as = read_as(title, release, &held_ids, &all_parts, &orders, &files);
         let matches = bowerbird_library::match_files(title, &wanted, &all_parts, &files, &read_as);
         tracing::debug!(
             %job_id,
@@ -5185,7 +5326,7 @@ impl Engine {
             .map(|why| (RefusalCause::NoVideo, why.to_owned()));
             let named = in_pieces.or_else(|| {
                 names.iter().find_map(|name| {
-                    bowerbird_library::names_another(title, &parts, &release.name, name)
+                    bowerbird_library::names_another(title, &parts, &release.name, name, &read_as)
                         .map(|another| (RefusalCause::WrongVideo, another))
                 })
             });
@@ -6486,18 +6627,42 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
 }
 
 /// The Parts of `job_parts` the Release's name gives under another Episode order than the
-/// aired one, with the numbers it gives them: its files carry those numbers. A Job's Parts
-/// settle a reading Decide or a pick chose, should the evidence read otherwise now.
+/// aired one, with the numbers it gives them: its files carry those numbers. A season
+/// pack's are those its `files` give, read as at Fetch (`Orders::read_pack`). A Job's
+/// Parts settle a reading Decide, Fetch or a pick chose, should the evidence read otherwise
+/// now.
 fn read_as(
     title: &Title,
     release: &Release,
     job_parts: &[PartId],
     parts: &[Part],
     orders: &[EpisodeOrder],
+    files: &[DownloadFile],
 ) -> Vec<(PartId, PartNumber)> {
     let parsed = bowerbird_parser::for_kind(title.kind).parse(&release.name);
     let evidence = Evidence::of(&parsed, release.published_at.as_deref());
     let orders = Orders::new(orders, parts);
+    if title.kind == Kind::Show && parsed.is_season_pack() {
+        let numbers = bowerbird_library::file_numbers(files);
+        // Place is passed no clock. The Job's Parts settle the list, so the day matters only
+        // when the orders changed since Fetch.
+        let today = date::now_seconds() / 86_400;
+        let read = orders.read_pack(
+            parts,
+            &parsed.seasons,
+            &numbers,
+            title.status,
+            today,
+            job_parts,
+        );
+        return match read {
+            PackRead::Other(read) => (read.into_iter())
+                .filter(|(part, _)| job_parts.contains(&part.id))
+                .map(|(part, at)| (part.id.clone(), at))
+                .collect(),
+            PackRead::Aired | PackRead::Unsure(_) | PackRead::NoPart => Vec::new(),
+        };
+    }
     let reads = orders.read_numbers(parts, &parsed, evidence, job_parts);
     (reads.into_iter().flatten())
         .filter_map(|(at, read)| match read {
@@ -6530,7 +6695,7 @@ fn queries_after(
     };
     let single = query.number.is_some();
     let numbers: Vec<(EpisodeOrderName, u32, u32)> = (held.iter())
-        .flat_map(|part| orders.numbers_of(&part.id).iter().copied())
+        .flat_map(|part| orders.numbers_of(&part.id))
         .collect();
     let mut names: Vec<EpisodeOrderName> = Vec::new();
     for (name, ..) in &numbers {

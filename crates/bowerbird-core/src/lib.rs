@@ -74,7 +74,7 @@ pub use storage::{FilesystemPreset, Storage};
 pub use tag::{Tag, TagOrigin};
 pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
-pub use torrent_hashes::TorrentHashes;
+pub use torrent_hashes::{TorrentHashes, torrent_files};
 pub use want::{
     Announced, Choosing, CollectedRelease, FileNumbering, Judged, NotSearched, PartActivity,
     PartChange, PartNumber, RunningJob, Scope, Selection, Upgrades, Want, WantDetail, WantFacts,

@@ -38,5 +38,8 @@ text_enum! {
         OtherTitle = "other_title",
         /// A person canceled its Download. A pick may still take it.
         Canceled = "canceled",
+        /// A season pack whose file list reads as other episodes in two Episode orders, or
+        /// fits none. A pick may still take it.
+        Unsure = "unsure",
     }
 }

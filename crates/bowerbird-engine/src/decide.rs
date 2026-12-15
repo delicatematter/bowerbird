@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, JobId, PartId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
-use bowerbird_core::reading::{Evidence, Named, Orders, Reading};
+use bowerbird_core::reading::{Evidence, Named, Orders, PackReading, Reading};
 use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
     PartState, Quality, Release, Spoken, Title, language_words,
@@ -556,6 +556,11 @@ fn judge(
         refused.iter().find(|refused| refused.is(&release.name))
     });
     if let Some(refusal) = refusal {
+        // A pack's file list read Unsure at Fetch: held as Decide holds an Unsure name.
+        if refusal.unsure {
+            let reason = refusal.reason.clone();
+            return refused(release, reason, RuledOut::Unsure, held, quality, measured);
+        }
         let reason = format!("refused before: {}", refusal.reason);
         return refused(release, reason, RuledOut::Refused, held, quality, measured);
     }
@@ -965,15 +970,7 @@ pub(crate) fn absolute_number(part: &Part, parts: &[Part]) -> Option<u32> {
 fn unsure_words(readings: &[Reading<'_>]) -> String {
     let mut labels: Vec<String> = Vec::new();
     for reading in readings {
-        let label = match reading {
-            Reading::Part(part) => label(part),
-            Reading::Orphan {
-                order,
-                season,
-                number,
-                ..
-            } => format!("{order} S{season:02}E{number:02}"),
-        };
+        let label = reading_label(reading);
         if !labels.contains(&label) {
             labels.push(label);
         }
@@ -981,6 +978,38 @@ fn unsure_words(readings: &[Reading<'_>]) -> String {
     match labels.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
         _ => labels.concat(),
+    }
+}
+
+/// "S03E01 to S03E10": the first and last of `labels`.
+pub(crate) fn span_words(labels: impl IntoIterator<Item = String>) -> String {
+    let labels: Vec<String> = labels.into_iter().collect();
+    match labels.as_slice() {
+        [first, .., last] => format!("{first} to {last}"),
+        labels => labels.concat(),
+    }
+}
+
+/// A pack's Unsure readings: "S06E01 to S06E16 or alternate S06E01 to alternate S06E16".
+pub(crate) fn unsure_pack_words(readings: &[PackReading<'_>]) -> String {
+    if readings.is_empty() {
+        return "no Episode order has every file".to_owned();
+    }
+    let words: Vec<String> = (readings.iter())
+        .map(|reading| span_words(reading.episodes.iter().map(|(_, one)| reading_label(one))))
+        .collect();
+    words.join(" or ")
+}
+
+fn reading_label(reading: &Reading<'_>) -> String {
+    match reading {
+        Reading::Part(part) => label(part),
+        Reading::Orphan {
+            order,
+            season,
+            number,
+            ..
+        } => format!("{order} S{season:02}E{number:02}"),
     }
 }
 
@@ -1613,6 +1642,7 @@ mod tests {
                 release_name: name.to_ascii_lowercase(),
                 reason: "stalled: no data for 20 minutes".into(),
                 blocked: false,
+                unsure: false,
             });
             HashMap::from([(part_id(1), refused.collect())])
         };

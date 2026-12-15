@@ -252,6 +252,7 @@ struct FakeDownloads {
     /// How often `downloads` and `list` were called.
     downloads_calls: usize,
     list_calls: usize,
+    files_calls: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -369,6 +370,11 @@ impl FakeDownloadClient {
     pub fn list_calls(&self) -> usize {
         lock(&self.downloads).list_calls
     }
+
+    /// How many `files` calls were made.
+    pub fn files_calls(&self) -> usize {
+        lock(&self.downloads).files_calls
+    }
 }
 
 impl FakeDownloads {
@@ -460,7 +466,8 @@ impl DownloadClient for FakeDownloadClient {
         &'a self,
         id: &'a ClientDownloadId,
     ) -> BoxFuture<'a, Result<Vec<DownloadFile>, OperationError>> {
-        let downloads = lock(&self.downloads);
+        let mut downloads = lock(&self.downloads);
+        downloads.files_calls += 1;
         if let Some(error) = downloads.down.as_ref().or(downloads.files_error.as_ref()) {
             return future::ready(Err(error.clone())).boxed();
         }

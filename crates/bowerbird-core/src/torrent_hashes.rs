@@ -1,8 +1,12 @@
-//! The info hashes a torrent file carries, read from its bencoded `info` dictionary.
+//! The info hashes and the file list a torrent file carries, read from its bencoded `info`
+//! dictionary.
+
+use std::path::PathBuf;
 
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
 
+use crate::plugin::DownloadFile;
 use crate::release::InfoHash;
 
 /// A v1 torrent has a SHA-1 info hash, a v2 one a SHA-256 info hash, a hybrid both. The
@@ -52,6 +56,55 @@ impl TorrentHashes {
     }
 }
 
+/// The files a torrent holds, each path under its `name`: v1's `files` or `length`, else
+/// v2's `file tree`. `None` when it is not a torrent or a file entry does not read.
+pub fn torrent_files(torrent: &[u8]) -> Option<Vec<DownloadFile>> {
+    let info = dict_value(torrent, b"info")?;
+    let name = PathBuf::from(text(dict_value(info, b"name")?)?);
+    if let Some(files) = dict_value(info, b"files") {
+        let mut found = Vec::new();
+        for file in items(files)? {
+            let mut path = name.clone();
+            for piece in items(dict_value(file, b"path")?)? {
+                path.push(text(piece)?);
+            }
+            let bytes = int(dict_value(file, b"length")?)?;
+            found.push(DownloadFile { path, bytes });
+        }
+        return Some(found);
+    }
+    if let Some(length) = dict_value(info, b"length") {
+        let bytes = int(length)?;
+        return Some(vec![DownloadFile { path: name, bytes }]);
+    }
+    let mut found = Vec::new();
+    tree_files(dict_value(info, b"file tree")?, &name, 0, &mut found)?;
+    Some(found)
+}
+
+/// A v2 `file tree`: a folder maps names to folders, and a file is the entry under `""`.
+fn tree_files(
+    tree: &[u8],
+    path: &std::path::Path,
+    depth: usize,
+    found: &mut Vec<DownloadFile>,
+) -> Option<()> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    for (key, value) in entries(tree)? {
+        if key.is_empty() {
+            let bytes = int(dict_value(value, b"length")?)?;
+            let path = path.to_path_buf();
+            found.push(DownloadFile { path, bytes });
+        } else {
+            let name = String::from_utf8_lossy(key);
+            tree_files(value, &path.join(name.as_ref()), depth + 1, found)?;
+        }
+    }
+    Some(())
+}
+
 /// Deep enough for any real torrent, shallow enough that a hostile file cannot overflow
 /// the stack.
 const MAX_DEPTH: usize = 32;
@@ -71,6 +124,50 @@ fn dict_value<'a>(dict: &'a [u8], wanted: &[u8]) -> Option<&'a [u8]> {
         at = value_end;
     }
     None
+}
+
+/// Each key of the dictionary `dict` with its value's raw bytes.
+fn entries(dict: &[u8]) -> Option<Vec<(&[u8], &[u8])>> {
+    if dict.first() != Some(&b'd') {
+        return None;
+    }
+    let mut found = Vec::new();
+    let mut at = 1;
+    while *dict.get(at)? != b'e' {
+        let (key, value_start) = string(dict, at)?;
+        let value_end = skip(dict, value_start, 0)?;
+        found.push((key, dict.get(value_start..value_end)?));
+        at = value_end;
+    }
+    Some(found)
+}
+
+/// The raw bytes of each item of the list `list`.
+fn items(list: &[u8]) -> Option<Vec<&[u8]>> {
+    if list.first() != Some(&b'l') {
+        return None;
+    }
+    let mut found = Vec::new();
+    let mut at = 1;
+    while *list.get(at)? != b'e' {
+        let end = skip(list, at, 0)?;
+        found.push(list.get(at..end)?);
+        at = end;
+    }
+    Some(found)
+}
+
+/// The byte string `value` as text; a name that is not UTF-8 keeps what reads.
+fn text(value: &[u8]) -> Option<String> {
+    let (bytes, _) = string(value, 0)?;
+    Some(String::from_utf8_lossy(bytes).into_owned())
+}
+
+fn int(value: &[u8]) -> Option<u64> {
+    std::str::from_utf8(value.strip_prefix(b"i")?.strip_suffix(b"e")?)
+        .ok()?
+        .parse()
+        .ok()
 }
 
 /// A byte string at `at`: its contents and the index after it.
@@ -151,6 +248,42 @@ mod tests {
         assert!(hybrid.matches(v1) && hybrid.matches(v2));
         assert_eq!(hybrid.best(), v2);
         assert!(!hybrid.matches(&hash("000102030405060708090a0b0c0d0e0f10111213")));
+    }
+
+    #[test]
+    fn a_torrent_lists_its_files_under_its_name() {
+        let names = |torrent: &[u8]| {
+            let files = torrent_files(torrent).unwrap();
+            (files.into_iter())
+                .map(|file| (file.path.display().to_string(), file.bytes))
+                .collect::<Vec<_>>()
+        };
+        let mut v1 =
+            b"d5:filesld6:lengthi7e4:pathl8:Show.mkveed6:lengthi3e4:pathl6:Sample5:s.mkveee"
+                .to_vec();
+        v1.extend_from_slice(b"4:name4:Pack6:pieces20:");
+        v1.extend_from_slice(&[0; 20]);
+        v1.push(b'e');
+        assert_eq!(
+            names(&torrent(&v1)),
+            [
+                ("Pack/Show.mkv".to_owned(), 7),
+                ("Pack/Sample/s.mkv".to_owned(), 3)
+            ]
+        );
+        let single = b"d6:lengthi12e4:name5:a.mkv6:pieces0:e";
+        assert_eq!(names(&torrent(single)), [("a.mkv".to_owned(), 12)]);
+        let v2 = b"d9:file treed5:a.mkvd0:d6:lengthi5eee3:subd5:b.mkvd0:d6:lengthi6eeeee12:meta versioni2e4:name4:Packe";
+        assert_eq!(
+            names(&torrent(v2)),
+            [
+                ("Pack/a.mkv".to_owned(), 5),
+                ("Pack/sub/b.mkv".to_owned(), 6)
+            ]
+        );
+        assert_eq!(torrent_files(b"d4:infod4:name1:ae"), None);
+        let deep = format!("d4:infod4:name1:a9:file tree{}", "d1:a".repeat(100));
+        assert_eq!(torrent_files(deep.as_bytes()), None);
     }
 
     #[test]
