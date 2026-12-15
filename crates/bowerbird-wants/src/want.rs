@@ -1285,7 +1285,8 @@ fn refresh_in(
 /// year, ids, poster, aliases and Tags, and its Parts as a refresh adds them, so what is not
 /// on disk is `skipped`. Publishes `title_changed`. When the entry is another Title's, the
 /// adopted one is merged into it, and that Title comes back with the Parts the refresh added;
-/// when merging could lose something, the match is refused.
+/// when merging could lose something, the match is refused and the adopted one gets a
+/// `not_merged` naming that Title.
 pub fn match_adopted(
     connection: &mut Connection,
     bus: &EventBus,
@@ -1302,13 +1303,23 @@ pub fn match_adopted(
         )));
     }
     let mut record = read_title(&transaction, title_id)?;
-    if let Some((held, adopted)) = joins(&transaction, &record, metadata, namesakes)? {
-        let (title, added, logged) = join(&transaction, held, &adopted, metadata, today, by)?;
+    if let Some((held, matched)) = joins(&transaction, &record, metadata, namesakes)? {
+        let reason = match matched {
+            Ok(adopted) => {
+                let (title, added, logged) =
+                    join(&transaction, held, &adopted, metadata, today, by)?;
+                transaction.commit()?;
+                publish(bus, logged);
+                return Ok((title, Some(added)));
+            }
+            Err(reason) => reason,
+        };
+        // The refusal rolls back, so the Warning commits first.
+        let logged = raise_not_merged(&transaction, &record, &held, &reason)?;
         transaction.commit()?;
-        publish(bus, logged);
-        return Ok((title, Some(added)));
+        publish(bus, logged.into_iter().collect());
+        return Err(already_this(&held.id, metadata, Some(&reason)));
     }
-    // #1614: raise the not_merged naming both here.
     refuse_match(&transaction, &record, metadata, SameBy::placed(namesakes))?;
     record.year = metadata.year.or(record.year);
     let (_, mut logged) = take_match(&transaction, record, metadata, namesakes, today)?;
@@ -1319,15 +1330,19 @@ pub fn match_adopted(
     Ok((title, None))
 }
 
-/// The Title `metadata` names by id, and `adopted` as matched to it, when `adopted` can be
-/// merged into it under [`kept_apart_by`]'s rule (#1539). Its source may never give the id
-/// `adopted` holds, so no refresh of the other would merge them.
+/// The Title an adopted one's match names, and the adopted one as matched, or why not.
+type MatchTarget = (TitleRecord, Result<TitleRecord, String>);
+
+/// The Title `metadata` names, with `adopted` as matched to it when it merges in under
+/// [`kept_apart_by`]'s rule (#1539), or else that rule's reason. Its source may never give
+/// the id `adopted` holds, so no refresh of the other would merge them. `None` leaves the
+/// refusal to [`refuse_match`].
 fn joins(
     transaction: &Connection,
     adopted: &TitleRecord,
     metadata: &TitleMetadata,
     namesakes: Option<Namesakes>,
-) -> Result<Option<(TitleRecord, TitleRecord)>, StoreError> {
+) -> Result<Option<MatchTarget>, StoreError> {
     if adopted.kind.is_show() != metadata.kind.is_show() {
         return Ok(None);
     }
@@ -1343,11 +1358,13 @@ fn joins(
     };
     let mut matched = adopted.clone();
     fill_in(&mut matched, metadata);
-    // A removed Title's files are left alone; joining would hide these too.
-    let joins = !unmatched
-        && held.removed_at.is_none()
-        && kept_apart_by(transaction, &held, &matched)?.is_none();
-    Ok(joins.then_some((held, matched)))
+    // A removed Title's files are left alone; joining would hide these too. No Warning
+    // names a removed Title.
+    if unmatched || held.removed_at.is_some() {
+        return Ok(None);
+    }
+    let apart = kept_apart_by(transaction, &held, &matched)?;
+    Ok(Some((held, apart.map_or(Ok(matched), Err))))
 }
 
 /// Merges `adopted` into `held`, and refreshes `held` from the entry they share. Returns
@@ -1482,12 +1499,20 @@ fn refuse_match(
         )));
     }
     if let Some(same) = named_holder(transaction, record, metadata, same_by)? {
-        return Err(StoreError::Conflict(format!(
-            "title {same} is this {} already",
-            metadata.kind
-        )));
+        return Err(already_this(&same, metadata, None));
     }
     Ok(())
+}
+
+/// The refusal of a match naming `same`, which already is the entry `metadata` names.
+fn already_this(same: &TitleId, metadata: &TitleMetadata, reason: Option<&str>) -> StoreError {
+    let reason = reason
+        .map(|reason| format!(": {reason}"))
+        .unwrap_or_default();
+    StoreError::Conflict(format!(
+        "title {same} is this {} already{reason}",
+        metadata.kind
+    ))
 }
 
 /// Another Title that already is the entry `metadata` names.
@@ -4069,20 +4094,24 @@ fn merge_holders(
         &apart_ids,
     )?);
     for (other, reason) in apart {
-        let message = format!(
-            "{}: not merged with {}: {reason}",
-            name_and_year(&record.name, record.year),
-            name_and_year(&other.name, other.year),
-        );
-        logged.extend(warning::not_merged(
-            transaction,
-            &record.id,
-            &other.id,
-            &reason,
-            message,
-        )?);
+        logged.extend(raise_not_merged(transaction, record, &other, &reason)?);
     }
     Ok((logged, moved))
+}
+
+/// The one `not_merged` about `record` naming `other`, kept apart by `reason`.
+fn raise_not_merged(
+    transaction: &Connection,
+    record: &TitleRecord,
+    other: &TitleRecord,
+    reason: &str,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let message = format!(
+        "{}: not merged with {}: {reason}",
+        name_and_year(&record.name, record.year),
+        name_and_year(&other.name, other.year),
+    );
+    warning::not_merged(transaction, &record.id, &other.id, reason, message)
 }
 
 /// The other Titles of `record`'s film or show side holding one of its ids.

@@ -536,6 +536,83 @@ async fn an_adopted_title_a_person_chose_for_stays_apart() {
     assert_eq!((&title.id, title.ids.tmdb_id), (&scanned, None));
 }
 
+/// Matches the scan's Title to the show by TMDB id, as a background match does.
+async fn match_scanned(
+    world: &World,
+    scanned: &TitleId,
+) -> Result<(), bowerbird_store::StoreError> {
+    let (bus, id) = (world.bus.clone(), scanned.clone());
+    world
+        .store
+        .call(move |c| {
+            let today = bowerbird_core::date::today();
+            want::match_adopted(c, &bus, &id, &show(false), None, &today, None).map(|_| ())
+        })
+        .await
+}
+
+/// #1614: the refused match leaves one `not_merged` on the scan's Title naming the Want's,
+/// however often it is tried.
+#[tokio::test(start_paused = true)]
+async fn an_adopted_title_kept_apart_gets_one_not_merged() {
+    let world = World::new();
+    video(&world, THEIRS);
+    video(&world, OURS);
+
+    let (scanned, wanted) = scan_want_match_adopted(&world, |_, _, _| {}).await;
+    assert!(match_scanned(&world, &scanned).await.is_err());
+
+    assert_eq!(not_merged_raised(&world).await, 1);
+    let open = world.open_warnings(WarningKind::NotMerged).await;
+    assert_eq!(open.len(), 1);
+    let named: Vec<&TitleId> = open[0].titles.iter().map(|title| &title.id).collect();
+    assert_eq!(
+        (open[0].title.as_ref().map(|title| &title.id), named),
+        (Some(&scanned), vec![&wanted])
+    );
+    assert_eq!(open[0].reason.as_deref(), Some("both hold or fetch S01E02"));
+}
+
+/// #1614: once the person's choice is undone, the next match joins the two and closes the
+/// Warning.
+#[tokio::test(start_paused = true)]
+async fn the_join_closes_the_adopted_titles_not_merged() {
+    let world = World::new();
+    let file = format!("{FOLDER}/Season 01/Tin Orchard - S01E02.mkv");
+    video(&world, &file);
+    let (scanned, wanted) = scan_want_match_adopted(&world, |c, id, _| {
+        let change = want::TitleChange {
+            profile_id: None,
+            never_upgrade: Some(true),
+        };
+        want::set_title_in(c, id, &change).unwrap();
+    })
+    .await;
+    let open = world.open_warnings(WarningKind::NotMerged).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(
+        open[0].reason.as_deref(),
+        Some("Tin Orchard (2024) never upgrades")
+    );
+
+    let id = scanned.clone();
+    world
+        .store
+        .call(move |c| {
+            let change = want::TitleChange {
+                profile_id: None,
+                never_upgrade: Some(false),
+            };
+            want::set_title_in(c, &id, &change)
+        })
+        .await
+        .unwrap();
+    match_scanned(&world, &scanned).await.unwrap();
+
+    assert_eq!(titles(&world).await, [wanted]);
+    assert!(world.open_warnings(WarningKind::NotMerged).await.is_empty());
+}
+
 /// #1575: a Want for season 1 takes the scan's S02E01 as `skipped`, so nothing upgrades it,
 /// and its file stays.
 #[tokio::test(start_paused = true)]
