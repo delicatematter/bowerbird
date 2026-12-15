@@ -502,6 +502,7 @@ name = "bowerbird-indexers"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "bowerbird-auth",
  "bowerbird-core",
  "bowerbird-http",
@@ -527,6 +528,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "zeroize",
 ]
 
 [[package]]

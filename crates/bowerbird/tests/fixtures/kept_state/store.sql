@@ -455,6 +455,11 @@ CREATE TABLE feed_reject (
 ) STRICT;
 INSERT INTO feed_reject VALUES('title_0VdiXxYJJoSKKTmfK','release_ZLqO4WSbJlRsRCeY2','2026-12-14T09:45:00Z','{"title_id":"title_0VdiXxYJJoSKKTmfK","release_id":"release_ZLqO4WSbJlRsRCeY2","indexer_id":"example","name":"Salt.Meridian.2021.720p.HDTV.x264-GRP","bytes":1468006400,"seeders":31,"link":"http://127.0.0.1:9/download/42?key=⟦access:key⟧","info_url":"http://127.0.0.1:9/torrents/42","seen_at":"2026-12-14T09:45:00Z"}');
 CREATE INDEX feed_reject_seen_at ON feed_reject (seen_at);
+CREATE TABLE indexer_site_session (
+    indexer_id TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+INSERT INTO indexer_site_session VALUES('example','{"indexer_id":"example","sealed":"bXza1bV6V6B8uF0AHkt5RIewwbsZafHH2wezrY0fotvr4ncoSR/sbxhn9lvdL9FpMCAEktxXcgOkIVOnMPI="}');
 INSERT INTO event VALUES('event_0VdqspNNMO0DrAvJn',90,'2026-12-15T06:58:40Z','shows_refreshed','{"name":"shows_refreshed","by":"user_0VdiXxBmOlyfS6ISf","refreshed":0,"added":0,"redated":0,"failed":[]}');
 CREATE TABLE comb (
     id INTEGER PRIMARY KEY CHECK (id = 1),

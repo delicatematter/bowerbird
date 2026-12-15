@@ -57,7 +57,7 @@
 ### Link Access: a site's own secrets, taken from its answers ([#477](https://github.com/delicatematter/bowerbird/issues/477))
 **Chose:** a header's `link_access` names values the site puts in its links as `name=value`; `send` takes them from every raw Site response (URL, headers and body) before marking it with them and the Access. Kept per Tracker in memory alone, cleared when the Config's Access changes. A link needing one not seen since start fails `unavailable`, so its Job waits for the next poll or search to bring it.
 **Over:** asking the operator for them (three Secrets for Tracker One, #486); letting `parse` hand them over; storing them.
-**Because:** the site already sends them in every torrent's link, as Sonarr relies on, so a person giving them adds a step and a way to get them wrong. Taking them before `parse` keeps the rule that a script sees markers only. Memory alone, as for a Site session: a stored copy protects nothing a stored key does not. A restart costs grabs until the first poll; `unavailable` rather than `forbidden` keeps that from raising `link_refused`.
+**Because:** the site already sends them in every torrent's link, as Sonarr relies on, so a person giving them adds a step and a way to get them wrong. Taking them before `parse` keeps the rule that a script sees markers only. Memory alone: every poll brings them again, so a stored copy would save little. A restart costs grabs until the first poll; `unavailable` rather than `forbidden` keeps that from raising `link_refused`.
 **Revisit if:** a site's answers carry the value only transformed, or a grab after a restart cannot wait for a poll (a Feed turned off with searches rare).
 
 ### Tracker Three's download link from the list page's key ([#472](https://github.com/delicatematter/bowerbird/issues/472))
@@ -66,11 +66,11 @@
 **Because:** one Site request per grab instead of two, and no new protocol step.
 **Revisit if:** Tracker Three's list pages stop carrying the template; grabs would then fail `unavailable` after a restart, or as a site refusal while a stale key is still held.
 
-### A Site session lives in memory alone
-**Chose:** the cookies a form sign-in got live in `SiteSessions`, per Tracker, shared by every build of it so a Config save keeps them; a restart signs in again.
-**Over:** storing them encrypted; storing them hashed.
-**Because:** a hash cannot be replayed, and the cookie must go back to the site as it came. Encrypted at rest needs a key, and a key beside the database protects nothing the person who can read the database lacks. One sign-in per restart costs two Site requests of the day's quota.
-**Revisit if:** restarts become frequent enough that the sign-ins they cost matter to a site's limits, or a site emails the account on every new sign-in.
+### A Site session is kept sealed, so a restart costs no sign-in ([#1799](https://github.com/delicatematter/bowerbird/issues/1799))
+**Chose:** the cookies a form sign-in got live in `SiteSessions`, per Tracker, and in `indexer_site_session`, sealed with the Secrets' key (secrets.md).
+**Over:** memory alone, signing in at every start; a session file in the Secrets folder; an Argon2 hash of the Access beside it, as a Sign-in hold keeps.
+**Because:** an instance may restart often, and a site that sees a new sign-in at each start may answer with a CAPTCHA or a hold; the first poll after a start took 98 seconds. A file in the Secrets folder would show in `secret_list` as a Secret nothing names. Binding the Access into the seal needs no stored hash and no CPU, and a stale session simply fails to open.
+**Revisit if:** sites tie a session to the client's address, so a kept one rarely survives a restart.
 
 ### A Tracker's state is read from what Bowerbird holds, never from the site ([#552](https://github.com/delicatematter/bowerbird/issues/552))
 **Chose:** `tracker_list` serves `standing`, `sign_in_hold` and `refused_until` from the Site session, its stored hold, the site's last answer to a key Tracker ([#1522](https://github.com/delicatematter/bowerbird/issues/1522)) and the Rate limit; Settings adds the Feed's `failing` and `unanswered_since` and picks one word (vocabulary: Tracker state). A session made with an older Access, or locked by a sign-in under way, counts as none.

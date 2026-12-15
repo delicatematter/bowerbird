@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64.workspace = true
 bowerbird-auth.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-http.workspace = true
@@ -30,6 +31,7 @@ serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 bowerbird-http = { workspace = true, features = ["testing"] }

@@ -156,6 +156,26 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_restart_repeats_no_comb_search` (`crates/bowerbird-engine/tests/season_upgrades.rs`)
   - Code: `pacing::Comb`, `comb::read`, `comb::write`, `Engine::comb_state`
   - Mutated: the stored comb not read at start, and the season searches left out of it, each failed `a_restart_repeats_no_comb_search`
+- **3.17** Bowerbird keeps a tracker's sign-in session across a restart. The first call after a start uses it, so a restart costs no sign-in. The tracker shows Signed in from the start.
+  - Tests: `a_restart_with_a_live_session_costs_no_sign_in`
+  - Code: `SiteSessions::settle`, `SiteSessions::keep` (`bowerbird-indexers/src/sign_in.rs`)
+  - Mutated: also 3.20; `settle` not taking the kept cookies failed it
+- **3.18** A kept session the site no longer accepts is dropped, and Bowerbird signs in once.
+  - Tests: `a_kept_session_the_site_ended_costs_one_sign_in`
+  - Code: `ScriptIndexer::session_ended` (`bowerbird-indexers/src/script_protocol.rs`)
+  - Mutated: the ended session not dropped failed it
+- **3.19** A kept session made with another user name or password is dropped unread.
+  - Tests: `a_kept_session_made_with_another_password_is_dropped`
+  - Code: `kept_session::associated` (`bowerbird-indexers/src/kept_session.rs`)
+  - Mutated: the Access left out of the seal failed it
+- **3.20** A kept session is sealed with the key that seals the Secrets. Without that key it opens nothing.
+  - Tests: `a_kept_session_is_unreadable_without_the_key`
+  - Code: `KeptSession::seal` (`bowerbird-indexers/src/kept_session.rs`), `Secrets::seal_value` (`bowerbird-secrets/src/secrets.rs`)
+  - Mutated: the cookies stored unsealed failed it
+- **3.21** A tracker left out of Config loses its kept session: removed, or not loaded at start for a missing key.
+  - Tests: `a_tracker_left_out_of_config_loses_its_kept_session`
+  - Code: `SiteSessions::forget_all_but`, `follow_config` (`bowerbird-indexers/src/indexers.rs`)
+  - Mutated: `forget_all_but` deleting nothing failed it
 
 ## 4. Choosing a release
 

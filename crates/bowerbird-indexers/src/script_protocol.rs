@@ -583,7 +583,9 @@ impl ScriptIndexer {
         );
         match signed_in {
             Ok(jar) => {
-                session.cookies = jar.clone();
+                (self.sessions)
+                    .keep(&self.indexer_id, &mut session, jar.clone())
+                    .await;
                 Ok(jar)
             }
             Err(SignInFailed {
@@ -756,7 +758,9 @@ impl ScriptIndexer {
         let session = self.sessions.of(&self.indexer_id);
         let mut session = session.lock().await;
         if session.cookies == *used {
-            session.cookies = now.clone();
+            (self.sessions)
+                .keep(&self.indexer_id, &mut session, now.clone())
+                .await;
         } else {
             tracing::debug!(indexer_id = %self.indexer_id,
                 "another call replaced the session meanwhile; its cookies stay");
@@ -767,7 +771,9 @@ impl ScriptIndexer {
         let session = self.sessions.of(&self.indexer_id);
         let mut session = session.lock().await;
         if session.cookies == *used {
-            session.cookies = Jar::default();
+            (self.sessions)
+                .keep(&self.indexer_id, &mut session, Jar::default())
+                .await;
         }
     }
 

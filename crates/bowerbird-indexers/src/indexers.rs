@@ -52,12 +52,14 @@ impl Indexers {
     ) -> Self {
         let items = Arc::clone(&config.borrow());
         let applied = apply_rate_limits(&http, &BTreeSet::new(), &items, &scripts);
+        let sessions = SiteSessions::new(store.clone(), secrets.clone());
         // `app` also runs in plain tests, outside any runtime.
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(follow_rate_limits(
+            runtime.spawn(follow_config(
                 config.clone(),
                 scripts.clone(),
                 http.clone(),
+                sessions.clone(),
                 applied,
             ));
         }
@@ -69,7 +71,7 @@ impl Indexers {
             secrets,
             built: Mutex::new(None),
             responses: RecentResponses::default(),
-            sessions: SiteSessions::new(store.clone()),
+            sessions,
             store,
         }
     }
@@ -299,14 +301,17 @@ impl Indexers {
     }
 }
 
-/// Applies again whenever the Indexers or the Indexer scripts change.
-async fn follow_rate_limits(
+/// Applies the Rate limits again whenever the Indexers or the Indexer scripts change, and
+/// drops the Site session of each Indexer no longer in Config, now and after each change.
+async fn follow_config(
     mut config: KindReceiver<Tracker>,
     scripts: IndexerScripts,
     http: HttpClient,
+    sessions: SiteSessions,
     mut applied: BTreeSet<IndexerId>,
 ) {
     let mut script_config = scripts.config().clone();
+    sessions.forget_all_but(applied.clone()).await;
     loop {
         // Scripts whose sender is gone only stop being followed.
         let changed = tokio::select! {
@@ -319,6 +324,7 @@ async fn follow_rate_limits(
         script_config.mark_unchanged();
         let items = Arc::clone(&config.borrow_and_update());
         applied = apply_rate_limits(&http, &applied, &items, &scripts);
+        sessions.forget_all_but(applied.clone()).await;
     }
 }
 

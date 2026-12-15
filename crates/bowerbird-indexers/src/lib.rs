@@ -5,6 +5,7 @@ mod gauges;
 mod host_functions;
 mod html;
 mod indexers;
+mod kept_session;
 mod link_access;
 mod listing;
 mod operations;

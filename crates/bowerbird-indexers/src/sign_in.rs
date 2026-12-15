@@ -1,14 +1,17 @@
-//! Site sessions: the cookies a form sign-in got, kept per Indexer in memory alone, and
-//! its Sign-in hold, stored too.
+//! Site sessions: the cookies a form sign-in got, kept per Indexer in memory and sealed in
+//! the Store, and its Sign-in hold, stored too.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::{Access, Caller, ErrorKind, Event, LoggedEvent, OperationError};
+use bowerbird_secrets::Secrets;
 use bowerbird_store::{Store, event_log};
 use reqwest::header::{HeaderMap, SET_COOKIE};
+use serde::{Deserialize, Serialize};
 
+use crate::kept_session::{self, KeptSession};
 use crate::link_access::LinkAccess;
 use crate::sign_in_hold::{self, Hold, SignInHold, SignInHoldRecord};
 
@@ -31,15 +34,17 @@ pub struct SiteSessions {
     links: LinkAccess,
     keys: Arc<Mutex<HashMap<IndexerId, (Access, KeyAnswer)>>>,
     store: Store,
+    secrets: Secrets,
 }
 
 impl SiteSessions {
-    pub(crate) fn new(store: Store) -> Self {
+    pub(crate) fn new(store: Store, secrets: Secrets) -> Self {
         Self {
             sessions: Arc::default(),
             links: LinkAccess::default(),
             keys: Arc::default(),
             store,
+            secrets,
         }
     }
 
@@ -87,8 +92,8 @@ impl SiteSessions {
     }
 
     /// Makes `session` the one for `access`. On its first use since start, or once the
-    /// Access changed, it starts afresh: with the stored hold when that was made with
-    /// this Access, else with none, and a hold made with another is deleted.
+    /// Access changed, it starts afresh from the Store: with the hold and the kept session
+    /// made with this Access, and either made with another deleted.
     pub(crate) async fn settle(
         &self,
         indexer_id: &IndexerId,
@@ -99,7 +104,16 @@ impl SiteSessions {
             return Ok(());
         }
         let id = indexer_id.clone();
-        let stored = self.store.call(move |c| sign_in_hold::read(c, &id)).await?;
+        let (stored, kept) = (self.store)
+            .call(move |c| {
+                // One that cannot be read costs a sign-in, not every call failing.
+                let kept = kept_session::read(c, &id).unwrap_or_else(|error| {
+                    tracing::warn!(indexer_id = %id, %error, "a kept Site session cannot be read");
+                    None
+                });
+                Ok((sign_in_hold::read(c, &id)?, kept))
+            })
+            .await?;
         let held = match stored {
             Some(stored) if stored.made_with(access).await? => Some(stored.hold()),
             Some(_) => {
@@ -111,12 +125,73 @@ impl SiteSessions {
             }
             None => None,
         };
+        let cookies = match kept.map(|kept| kept.open(&self.secrets, access)) {
+            Some(Some(cookies)) => cookies,
+            Some(None) => {
+                let id = indexer_id.clone();
+                (self.store)
+                    .call(move |c| kept_session::delete(c, &id))
+                    .await?;
+                Jar::default()
+            }
+            None => Jar::default(),
+        };
         *session = SiteSession {
             access: Some(access.clone()),
+            cookies,
             held,
             ..SiteSession::default()
         };
         Ok(())
+    }
+
+    /// Makes `cookies` the session's, sealed in the Store too so a restart keeps it; none
+    /// deletes the kept one. Call only on a settled session.
+    pub(crate) async fn keep(
+        &self,
+        indexer_id: &IndexerId,
+        session: &mut SiteSession,
+        cookies: Jar,
+    ) {
+        let Some(access) = &session.access else {
+            session.cookies = cookies;
+            return;
+        };
+        let id = indexer_id.clone();
+        let written = if cookies.is_empty() {
+            (self.store)
+                .call(move |c| kept_session::delete(c, &id))
+                .await
+        } else {
+            match KeptSession::seal(&self.secrets, indexer_id, access, &cookies) {
+                Some(kept) => {
+                    (self.store)
+                        .call(move |c| kept_session::write(c, &kept))
+                        .await
+                }
+                None => {
+                    tracing::warn!(indexer_id = %indexer_id, "sealing a Site session failed");
+                    Ok(())
+                }
+            }
+        };
+        if let Err(error) = written {
+            tracing::warn!(indexer_id = %indexer_id, %error, "keeping a Site session failed");
+        }
+        session.cookies = cookies;
+    }
+
+    /// Drops the Site session of every Indexer but `ids`, the kept one included: a Tracker
+    /// removed, or left out for a Secret no longer set.
+    pub(crate) async fn forget_all_but(&self, ids: BTreeSet<IndexerId>) {
+        (self.sessions.lock().unwrap_or_else(PoisonError::into_inner))
+            .retain(|id, _| ids.contains(id));
+        let deleted = (self.store)
+            .call(move |c| kept_session::delete_all_but(c, &ids))
+            .await;
+        if let Err(error) = deleted {
+            tracing::warn!(%error, "deleting the Site sessions of removed Trackers failed");
+        }
     }
 
     /// Holds the session's form sign-in, in the Store too so a restart keeps it.
@@ -274,7 +349,8 @@ impl SiteSession {
 
 /// Cookies by name. Domain, path and expiry are left to the site: every request goes to
 /// the Indexer's Hosts, and an expired session shows as the script's `signed_out`.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub(crate) struct Jar(BTreeMap<String, String>);
 
 /// Names only: a value is the Site session.
@@ -396,17 +472,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sessions = SiteSessions::new(
             Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap(),
+            bowerbird_secrets::testing::secrets().1,
         );
         let id = IndexerId::new("two");
         let access = Access::default().with("password", "one");
         let mut session = SiteSession::default();
         sessions.settle(&id, &mut session, &access).await.unwrap();
-        session.cookies = Jar::from_header("sid=x");
+        (sessions.keep(&id, &mut session, Jar::from_header("sid=x"))).await;
         sessions.settle(&id, &mut session, &access).await.unwrap();
         assert!(!session.cookies.is_empty(), "the same access keeps it");
         let two = Access::default().with("password", "two");
         sessions.settle(&id, &mut session, &two).await.unwrap();
         assert!(session.cookies.is_empty());
+        sessions.settle(&id, &mut session, &access).await.unwrap();
+        assert!(session.cookies.is_empty(), "the kept one was deleted");
     }
 
     #[test]

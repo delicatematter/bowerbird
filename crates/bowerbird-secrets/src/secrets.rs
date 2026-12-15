@@ -277,13 +277,23 @@ impl Secrets {
     /// A fresh random nonce, then the ciphertext and tag. The name is the associated
     /// data, so a file under another name does not open.
     fn seal(&self, name: &SecretName, value: &Plaintext) -> Result<Vec<u8>, SecretsError> {
+        self.seal_value(name.as_str().as_bytes(), value)
+    }
+
+    /// Seals `value` as a Secret's file is sealed, with `associated` in place of its name:
+    /// it opens only under the same key and `associated`.
+    pub fn seal_value(
+        &self,
+        associated: &[u8],
+        value: &Plaintext,
+    ) -> Result<Vec<u8>, SecretsError> {
         // Room for the tag, so the plaintext is never left behind by a regrow.
         let mut in_out = Zeroizing::new(Vec::with_capacity(value.expose().len() + TAG_LEN));
         in_out.extend_from_slice(value.expose().as_bytes());
         let nonce = self
             .0
             .key
-            .seal_in_place_append_tag(Aad::from(name.as_str().as_bytes()), &mut *in_out)
+            .seal_in_place_append_tag(Aad::from(associated), &mut *in_out)
             // Its only failure is the nonce's random source.
             .map_err(|_| SecretsError::Random)?;
         let mut sealed = Vec::with_capacity(NONCE_LEN + in_out.len());
@@ -292,34 +302,49 @@ impl Secrets {
         Ok(sealed)
     }
 
+    /// What [`seal_value`](Self::seal_value) sealed; `None` under another key or
+    /// `associated`, or for anything it did not seal.
+    pub fn open_value(&self, associated: &[u8], sealed: &[u8]) -> Option<Plaintext> {
+        text(self.unseal(associated, sealed)?).ok()
+    }
+
+    fn unseal(&self, associated: &[u8], sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+        if sealed.len() < NONCE_LEN + TAG_LEN {
+            return None;
+        }
+        let (nonce, ciphertext) = sealed.split_at(NONCE_LEN);
+        let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
+        let mut in_out = Zeroizing::new(ciphertext.to_vec());
+        let opened = (self.0.key)
+            .open_in_place(nonce, Aad::from(associated), &mut in_out[..])
+            .ok()?
+            .len();
+        in_out.truncate(opened);
+        Some(in_out)
+    }
+
     fn open_file(&self, name: &SecretName, path: &Path) -> Result<Plaintext, SecretsError> {
         let sealed = fs::read(path).map_err(|source| SecretsError::Io {
             path: path.to_owned(),
             source,
         })?;
-        let wrong_key = || SecretsError::WrongKey {
-            key: self.0.key_path.clone(),
-            file: path.to_owned(),
-        };
-        if sealed.len() < NONCE_LEN + TAG_LEN {
-            return Err(wrong_key());
-        }
-        let (nonce, ciphertext) = sealed.split_at(NONCE_LEN);
-        let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| wrong_key())?;
-        let mut in_out = Zeroizing::new(ciphertext.to_vec());
-        let opened = self
-            .0
-            .key
-            .open_in_place(nonce, Aad::from(name.as_str().as_bytes()), &mut in_out[..])
-            .map_err(|_| wrong_key())?
-            .len();
-        in_out.truncate(opened);
-        match String::from_utf8(std::mem::take(&mut *in_out)) {
-            Ok(text) => Ok(Plaintext::new(text)),
-            Err(error) => {
-                error.into_bytes().zeroize();
-                Err(SecretsError::NotText(path.to_owned()))
+        let opened = (self.unseal(name.as_str().as_bytes(), &sealed)).ok_or_else(|| {
+            SecretsError::WrongKey {
+                key: self.0.key_path.clone(),
+                file: path.to_owned(),
             }
+        })?;
+        text(opened).map_err(|()| SecretsError::NotText(path.to_owned()))
+    }
+}
+
+/// Wipes bytes that are not UTF-8.
+fn text(mut opened: Zeroizing<Vec<u8>>) -> Result<Plaintext, ()> {
+    match String::from_utf8(std::mem::take(&mut *opened)) {
+        Ok(text) => Ok(Plaintext::new(text)),
+        Err(error) => {
+            error.into_bytes().zeroize();
+            Err(())
         }
     }
 }

@@ -2,7 +2,7 @@
 
 How [invariant 6](../../INVARIANTS.md), no plaintext secrets, holds.
 
-What this protects: a copy of the secrets folder without the key, such as a backup, opens nothing. Without the key, a copy still shows how many Secrets there are, their names and each value's length. Values are not padded. A screenshot, a log or an answer never shows a value. What it does not: anyone who can read the key folder, or Bowerbird's memory, reads every value.
+What this protects: a copy of the secrets folder without the key, such as a backup, opens nothing. Nor do the Site sessions the database keeps, sealed with the same key ([indexers.md](indexers.md#a-site-session-is-kept-sealed-so-a-restart-costs-no-sign-in-1799)). Without the key, a copy still shows how many Secrets there are, their names and each value's length. Values are not padded. A screenshot, a log or an answer never shows a value. What it does not: anyone who can read the key folder, or Bowerbird's memory, reads every value.
 
 The deployer's key options:
 
