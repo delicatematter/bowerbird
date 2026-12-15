@@ -1,44 +1,5 @@
-//! TheTVDB names languages and countries by three letters; the Classifier reads TMDB's
-//! two. Only the codes the Classifier knows a word for, and the countries most shows come
-//! from: any other is left out, never guessed.
-
-/// ISO 639-2 (either form) to ISO 639-1.
-pub fn language(code: &str) -> Option<&'static str> {
-    Some(match code {
-        "ara" => "ar",
-        "zho" | "chi" => "zh",
-        "ces" | "cze" => "cs",
-        "dan" => "da",
-        "deu" | "ger" => "de",
-        "ell" | "gre" => "el",
-        "eng" => "en",
-        "spa" => "es",
-        "fas" | "per" => "fa",
-        "fin" => "fi",
-        "fra" | "fre" => "fr",
-        "heb" => "he",
-        "hin" => "hi",
-        "hun" => "hu",
-        "ind" => "id",
-        "isl" | "ice" => "is",
-        "ita" => "it",
-        "jpn" => "ja",
-        "kor" => "ko",
-        "nld" | "dut" => "nl",
-        "nor" | "nob" => "no",
-        "pol" => "pl",
-        "por" => "pt",
-        "ron" | "rum" => "ro",
-        "rus" => "ru",
-        "swe" => "sv",
-        "tam" => "ta",
-        "tel" => "te",
-        "tha" => "th",
-        "tur" => "tr",
-        "ukr" => "uk",
-        _ => return None,
-    })
-}
+//! TheTVDB names countries by three letters; the Classifier reads TMDB's two. Only the
+//! countries most shows come from: any other is left out, never guessed.
 
 /// ISO 3166-1 alpha-3, lowercase as TheTVDB sends it, to alpha-2.
 pub fn country(code: &str) -> Option<&'static str> {

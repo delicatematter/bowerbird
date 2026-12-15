@@ -165,7 +165,7 @@ Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `meta
 | Keywords | yes | absent | yes |
 | Studios | production companies / networks | the one network | the one `Studio` |
 | Countries | yes | `originalCountry`, alpha-3 mapped to alpha-2 | absent |
-| Original language | yes | ISO 639-2 mapped to 639-1 | yes |
+| Original language | yes | ISO 639-2, either form, mapped to 639-1 in `language.rs` | yes |
 | Show type | TMDB `type` | from genres: `Talk Show`, `News`, `Mini-Series`, `Reality`, `Documentary`; scripted is never told | n/a |
 | Episodes | TMDB's numbering | TheTVDB's aired order, with its absolute numbers | n/a |
 | Film dates | earliest per release type, any country | n/a | the service's `InCinema`, `DigitalRelease`, `PhysicalRelease` |

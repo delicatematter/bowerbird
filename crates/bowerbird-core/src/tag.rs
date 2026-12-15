@@ -102,7 +102,7 @@ pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<T
         add(country);
     }
     if let Some(code) = &facts.original_language {
-        add(language_name(code).unwrap_or(code));
+        add(Language::from_code(code).map_or(code.as_str(), |language| language.as_str()));
     }
     if let Some(tag) = facts.show_type.and_then(ShowType::tag) {
         add(tag);
@@ -148,68 +148,6 @@ fn named(facts: &TitleFacts, words: &[&str]) -> bool {
         .iter()
         .chain(&facts.keywords)
         .any(|said| words.contains(&Tag::new(said).as_ref().map_or("", Tag::as_str)))
-}
-
-/// ISO 639-1 codes TMDB gives as `original_language`. The Tag is the Language's word, which
-/// `Languages` reads as the Title's own audio.
-fn language_name(code: &str) -> Option<&'static str> {
-    use Language as L;
-    let language = match code {
-        "af" => L::Afrikaans,
-        "ar" => L::Arabic,
-        "bg" => L::Bulgarian,
-        "bn" => L::Bengali,
-        "ca" => L::Catalan,
-        "cn" | "zh" => L::Chinese,
-        "cs" => L::Czech,
-        "da" => L::Danish,
-        "de" => L::German,
-        "el" => L::Greek,
-        "en" => L::English,
-        "es" => L::Spanish,
-        "et" => L::Estonian,
-        "fa" => L::Persian,
-        "fi" => L::Finnish,
-        "fr" => L::French,
-        "ga" => L::Irish,
-        "he" => L::Hebrew,
-        "hi" => L::Hindi,
-        "hr" => L::Croatian,
-        "hu" => L::Hungarian,
-        "id" => L::Indonesian,
-        "is" => L::Icelandic,
-        "it" => L::Italian,
-        "ja" => L::Japanese,
-        "ka" => L::Georgian,
-        "kn" => L::Kannada,
-        "ko" => L::Korean,
-        "lt" => L::Lithuanian,
-        "lv" => L::Latvian,
-        "ml" => L::Malayalam,
-        "mn" => L::Mongolian,
-        "mr" => L::Marathi,
-        "nl" => L::Dutch,
-        "no" | "nb" => L::Norwegian,
-        "pl" => L::Polish,
-        "pt" => L::Portuguese,
-        "rm" => L::Romansh,
-        "ro" => L::Romanian,
-        "ru" => L::Russian,
-        "sk" => L::Slovak,
-        "sq" => L::Albanian,
-        "sr" => L::Serbian,
-        "sv" => L::Swedish,
-        "ta" => L::Tamil,
-        "te" => L::Telugu,
-        "th" => L::Thai,
-        "tl" => L::Tagalog,
-        "tr" => L::Turkish,
-        "uk" => L::Ukrainian,
-        "ur" => L::Urdu,
-        "vi" => L::Vietnamese,
-        _ => return None,
-    };
-    Some(language.as_str())
 }
 
 #[cfg(test)]

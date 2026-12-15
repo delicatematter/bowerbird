@@ -335,6 +335,27 @@ impl World {
         episodes: &[(u32, u32)],
         running: Option<u32>,
     ) -> Want {
+        self.matched_show_with(
+            name,
+            year,
+            profile,
+            episodes,
+            running,
+            TitleFacts::default(),
+        )
+        .await
+    }
+
+    /// [`World::matched_show`] with the metadata's `facts`, which give its Tags.
+    pub async fn matched_show_with(
+        &self,
+        name: &str,
+        year: u16,
+        profile: &str,
+        episodes: &[(u32, u32)],
+        running: Option<u32>,
+        facts: TitleFacts,
+    ) -> Want {
         let (bus, name, profile) = (self.bus.clone(), name.to_owned(), ProfileId::new(profile));
         let metadata = TitleMetadata {
             kind: Kind::Show,
@@ -359,7 +380,7 @@ impl World {
             original_name: None,
             overview: None,
             status: None,
-            facts: TitleFacts::default(),
+            facts,
         };
         self.store
             .call(move |c| {

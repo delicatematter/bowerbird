@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId};
+use bowerbird_core::plugin::TitleFacts;
 use bowerbird_core::{CallContext, Caller, Language, PartState, Release, WantState};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_rules::Profiles;
@@ -244,4 +245,48 @@ async fn by_default_a_file_at_the_top_level_wants_nothing_better() {
         h.comb_a_day(start).await;
         assert_eq!(h.indexer.searches(), 0, "{held}");
     }
+}
+
+/// The show in the language a metadata source names by `code`.
+async fn show_in(h: &Harness, code: &str) {
+    let facts = TitleFacts {
+        original_language: bowerbird_core::Language::two_letter(code).map(str::to_owned),
+        ..TitleFacts::default()
+    };
+    h.world
+        .matched_show_with("Copper Street", 2019, "two", &[(1, 1)], Some(120), facts)
+        .await;
+}
+
+/// #1661: a Release naming the show's own language is the original, from either source's code.
+#[tokio::test(start_paused = true)]
+async fn a_show_takes_a_release_naming_its_own_language() {
+    for (code, word) in [
+        ("mal", "Malayalam"),
+        ("vie", "VIETNAMESE"),
+        ("nno", "NORWEGIAN"),
+    ] {
+        let h = Harness::new(&[Language::Original]);
+        let start = now();
+        h.engine.follow(start).await;
+        show_in(&h, code).await;
+        let name = format!("Copper.Street.S01E01.2160p.WEB-DL.{word}-GROUP");
+        h.feed(start, vec![release(&name)]).await;
+        assert_eq!(h.taken(), [name], "{code}");
+    }
+}
+
+/// Its own language is not every language: a Hindi dub of a Malayalam show is refused.
+#[tokio::test(start_paused = true)]
+async fn a_show_refuses_a_dub_into_another_language() {
+    let h = Harness::new(&[Language::Original]);
+    let start = now();
+    h.engine.follow(start).await;
+    show_in(&h, "mal").await;
+    h.feed(
+        start,
+        vec![release("Copper.Street.S01E01.2160p.WEB-DL.Hindi-GROUP")],
+    )
+    .await;
+    assert_eq!(h.taken(), Vec::<String>::new());
 }

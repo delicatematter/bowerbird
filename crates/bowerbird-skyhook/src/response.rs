@@ -6,7 +6,7 @@ use bowerbird_core::plugin::{
     PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
 };
 use bowerbird_core::title::{aliases, non_empty};
-use bowerbird_core::{ExternalIds, Kind};
+use bowerbird_core::{ExternalIds, Kind, Language};
 use serde::Deserialize;
 
 use crate::codes;
@@ -118,7 +118,7 @@ impl Show {
         let original_language = self
             .original_language
             .as_deref()
-            .and_then(codes::language)
+            .and_then(Language::two_letter)
             .map(str::to_owned);
         let countries = self
             .original_country
@@ -262,5 +262,25 @@ mod tests {
             }
         );
         assert!(looney.parts.len() > 1000);
+    }
+
+    #[test]
+    fn skyhook_codes_the_old_map_lacked_keep_their_language() {
+        let mut lost = Vec::new();
+        for code in [
+            "mal", "vie", "hrv", "lit", "bul", "cat", "slk", "srp", "ben", "urd",
+        ] {
+            let mut show = recorded("show_79168.json");
+            show.original_language = Some(code.into());
+            if show
+                .into_metadata(Kind::Show)
+                .facts
+                .original_language
+                .is_none()
+            {
+                lost.push(code);
+            }
+        }
+        assert!(lost.is_empty(), "no language for {lost:?}");
     }
 }
