@@ -4098,7 +4098,7 @@ impl Engine {
     }
 
     /// One Download is placed as one Title. The Job holds no Download yet, so refusing lets
-    /// go of nothing.
+    /// go of nothing. #1590: a fresh copy added after the removal stays in the client.
     async fn refuse_placed_as(
         &self,
         job: &Job,

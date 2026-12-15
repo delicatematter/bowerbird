@@ -345,7 +345,8 @@ impl FakeDownloadClient {
         );
     }
 
-    /// Every Release handed to `add`, in order.
+    /// Every Release handed to `add`, in order. A re-add of a removed one is a second entry
+    /// under the same id.
     pub fn added(&self) -> Vec<Release> {
         lock(&self.downloads).added.clone()
     }
@@ -395,7 +396,8 @@ impl FakeDownloads {
 impl DownloadClient for FakeDownloadClient {
     /// Ids are `fake-1`, `fake-2`, … in order of adding; each starts `queued`. A Release
     /// it still holds, or one with the same info hash, answers that Download's id, as a
-    /// torrent client keeps one per info hash.
+    /// torrent client keeps one per info hash. One it removed comes back under its old id,
+    /// as qBittorrent's id is the info hash.
     fn add<'a>(
         &'a self,
         release: &'a Release,
@@ -413,16 +415,19 @@ impl DownloadClient for FakeDownloadClient {
         if let Some(error) = error {
             return future::ready(Err(error.clone())).boxed();
         }
-        let held = downloads.statuses.keys().find(|id| {
+        let same = |id: &&ClientDownloadId| {
             downloads.release_of(id).is_some_and(|added| {
                 added.id == release.id
                     || (added.info_hash.is_some() && added.info_hash == release.info_hash)
             })
-        });
-        if let Some(id) = held {
+        };
+        if let Some(id) = downloads.statuses.keys().find(same) {
             return future::ready(Ok(id.clone())).boxed();
         }
-        let id = ClientDownloadId::new(format!("fake-{}", downloads.added.len()));
+        let id = match downloads.removed.iter().find(same) {
+            Some(removed) => removed.clone(),
+            None => ClientDownloadId::new(format!("fake-{}", downloads.added.len())),
+        };
         if downloads.adds_unlisted {
             return future::ready(Ok(id)).boxed();
         }

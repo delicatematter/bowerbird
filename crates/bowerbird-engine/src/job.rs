@@ -159,6 +159,10 @@ pub(crate) struct JobRecord {
     /// RFC 3339, UTC. Set when the Job ends with files placed from a Download left in the
     /// client; cleared once Bowerbird removes it or the client no longer has it.
     pub seeding_since: Option<String>,
+    /// Files were placed from `client_download_id`. Unlike `seeding_since` it outlives the
+    /// Download, so another Title's Job never places the same torrent (#1553).
+    #[serde(default)]
+    pub placed: bool,
     pub searches: u32,
     pub started_at: String,
     pub updated_at: String,
@@ -670,6 +674,7 @@ pub(crate) fn start_in(
                 picked: false,
                 client_download_id: None,
                 seeding_since: None,
+                placed: false,
                 searches: 1,
                 started_at: now.clone(),
                 updated_at: now,
@@ -738,6 +743,7 @@ pub(crate) fn start_picked(
             picked: true,
             client_download_id: None,
             seeding_since: None,
+            placed: false,
             searches: 1,
             started_at: at.clone(),
             updated_at: at,
@@ -917,6 +923,7 @@ pub(crate) fn apply(
     }
     if seeding {
         record.seeding_since = Some(date::timestamp(now));
+        record.placed = true;
     }
     if let Some(out) = &transition.seed_out {
         record.seeding_out.push(SeedingOut {
@@ -1460,6 +1467,9 @@ pub(crate) fn stop_seeding(
             .retain(|out| out.client_download_id != *id);
     } else if record.client_download_id.as_ref() == Some(id) {
         record.seeding_since = None;
+        // A record from before `placed` was stored keeps guarding once `seeding_since` is
+        // cleared. Only records still seeding at upgrade are covered.
+        record.placed = true;
     }
     write(&transaction, &record)?;
     if let Some(step) = step {
@@ -1501,7 +1511,7 @@ pub(crate) fn settle(
 /// The Title of each Job other than `except` that holds the Download: running with it, or
 /// placed from it and seeding. A torrent client keeps one Download per info hash, so a Job
 /// that let go of it may share it with one that took the same torrent from another Indexer
-/// (#1044). `other_title_holder` repeats these clauses for Fetch.
+/// (#1044).
 pub(crate) fn download_holders(
     connection: &Connection,
     client_download_id: &ClientDownloadId,
@@ -1529,25 +1539,27 @@ pub(crate) fn download_holders(
 pub(crate) enum OtherTitleHolds {
     /// Its Job runs with it, so whether it places from it is not known yet.
     Running,
-    /// Its Job succeeded with it, or ended with files placed from it and still seeding.
+    /// Its Job succeeded with it, or ended with files placed from it.
     Placed,
 }
 
 /// A Job of a Title other than `title_id` that runs with the Download or placed from it,
-/// placed first. A Job that let go of it with nothing placed does not count (#1528). The
-/// holder clauses follow `download_holders`; a change to one belongs in both.
+/// placed first. A Job that let go of it with nothing placed does not count (#1528).
+/// Unlike `download_holders`, a placed Job counts after the client no longer has the
+/// Download: a torrent client answers a later add of the same torrent with the same id.
+/// It counts until retention prunes its record.
 pub(crate) fn other_title_holder(
     connection: &Connection,
     client_download_id: &ClientDownloadId,
     title_id: &TitleId,
 ) -> Result<Option<(TitleId, OtherTitleHolds)>, StoreError> {
-    // #1553: a Failed Job that placed some Parts stops counting once `stop_seeding` clears
-    // its `seeding_since`.
+    // `seeding_since` covers a record stored before `placed`.
     let found = connection
         .query_row(
             "SELECT title_id, json_extract(body, '$.state') = ?3 AS running FROM job
              WHERE title_id != ?1 AND json_extract(body, '$.client_download_id') = ?2
                  AND (json_extract(body, '$.state') IN (?3, ?4)
+                     OR json_extract(body, '$.placed') = 1
                      OR json_extract(body, '$.seeding_since') IS NOT NULL)
              ORDER BY running LIMIT 1",
             (
@@ -2346,6 +2358,37 @@ mod tests {
             .await
             .unwrap();
         assert!(record.replaced_files.is_empty());
+    }
+
+    /// A Failed Job stored before `placed`, seeding a Download it placed from, still holds it
+    /// for its Title once it stops seeding (#1553).
+    #[tokio::test]
+    async fn an_older_seeding_job_holds_its_download_after_seeding() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let (older, holder) = store
+            .call(|c| {
+                let (id, _) = started(c)?;
+                c.execute(
+                    "UPDATE job SET body = json_remove(json_set(body, '$.state', 'failed',
+                         '$.client_download_id', 'abc',
+                         '$.seeding_since', '2026-12-14T10:00:00Z'), '$.placed')
+                     WHERE id = ?1",
+                    [&id],
+                )?;
+                let older = read(c, &id)?;
+                let download = ClientDownloadId::new("abc");
+                stop_seeding(c, &id, &download, true, None)?;
+                let other = TitleId::generate();
+                Ok((older, other_title_holder(c, &download, &other)?))
+            })
+            .await
+            .unwrap();
+        assert!(!older.placed);
+        assert_eq!(
+            holder.map(|(_, holds)| holds),
+            Some(OtherTitleHolds::Placed)
+        );
     }
 
     /// A Shadow pick's `shadowed_at` and `shadowed_over` read back; a record written before

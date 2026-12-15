@@ -802,6 +802,119 @@ async fn a_download_placed_for_another_title_and_removed_is_refused_after_the_wa
     assert_eq!(h.client.added().len(), 2, "never added after the wait");
 }
 
+/// #1553: a Job placed two of a season's three episodes from a Download, ended Failed, and its
+/// rule removed the Download at once. Another Title's Release carrying the same torrent is
+/// refused: the client answers its add with the removed Download's id.
+#[tokio::test]
+async fn a_download_partly_placed_for_another_title_is_refused_after_its_removal() {
+    let h = removing_at_once();
+    let start = now();
+    h.engine.follow(start).await;
+    let season = [(1, 1), (1, 2), (1, 3)];
+    h.matched_show("Glass Harbor", 1984, "hd", &season, None)
+        .await;
+    h.matched_show("Glass Harbor", 2021, "hd", &season, None)
+        .await;
+    h.run(start).await;
+    let (pack, other) = (
+        "Glass.Harbor.1984.S01.1080p.BluRay.x264-OLD",
+        "Glass.Harbor.2021.S01.1080p.BluRay.x264-NEW",
+    );
+    h.indexer.publish([carrying(pack, 3)]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    // The third episode's file is missing: the Job places two and ends Failed.
+    let episodes = vec![episode(pack, 1), episode(pack, 2)];
+    h.client.complete(&fake_1(), episodes.clone());
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(h.client.removed(), [fake_1()], "0s removes it once placed");
+    assert_eq!(h.live().await.len(), 2);
+
+    h.indexer.publish([carrying(other, 3)]);
+    h.engine.follow(start + 30 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.client.complete(&fake_1(), episodes);
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    let live = h.live().await;
+    assert_eq!(live.len(), 2, "{live:#?}");
+    assert!(live.iter().all(|path| path.contains("(1984)")), "{live:#?}");
+    let refusals = h.refusals().await;
+    assert!(
+        refusals.contains(&(
+            other.to_owned(),
+            "its download was placed as Glass Harbor (1984)".to_owned()
+        )),
+        "{refusals:?}"
+    );
+}
+
+/// The nearest case #1528 guards: a Job that placed nothing from a Download it let go of
+/// does not hold it, after its rule removed it.
+#[tokio::test]
+async fn a_download_another_title_placed_nothing_from_is_taken_after_its_removal() {
+    let h = removing_at_once();
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Glass Harbor", 1984).await;
+    h.wanted("Glass Harbor", 2021).await;
+    h.run(start).await;
+    let (old, new) = (
+        "Glass.Harbor.1984.1080p.BluRay.x264-OLD",
+        "Glass.Harbor.2021.1080p.BluRay.x264-NEW",
+    );
+    // Far larger than the file it holds: Process refuses it as short.
+    h.indexer.publish([carrying(old, 8000)]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.client.complete(&fake_1(), vec![video(new)]);
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(h.client.removed(), [fake_1()], "0s removes it once refused");
+    assert!(h.live().await.is_empty());
+
+    h.indexer.publish([carrying(new, 1)]);
+    h.engine.follow(start + 30 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.client.complete(&fake_1(), vec![video(new)]);
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    let live = h.live().await;
+    assert_eq!(live.len(), 1, "{live:#?}");
+    assert!(live[0].contains("(2021)"), "{live:#?}");
+}
+
+/// Its Tracker's rule removes a Download as soon as nothing holds it (`seed_time: 0s`).
+fn removing_at_once() -> Harness {
+    let world = World::new();
+    let indexer = FakeFeed::new(true);
+    let plugins = Plugins {
+        seeding_rules: common::fixed(common::managed(None, Some(0), SeedingWhen::Any)),
+        ..plugins(&world, common::indexers(vec![("tracker", indexer.clone())]))
+    };
+    let engine = world.engine(world.settings(), plugins);
+    Harness {
+        world,
+        indexer,
+        engine,
+    }
+}
+
+/// Episode `number` of the 1984 season pack `pack`, its name without the year as a pack's
+/// files often are; 1000 bytes.
+fn episode(pack: &str, number: u32) -> bowerbird_core::plugin::DownloadFile {
+    let name = pack.replace(".1984.S01.", &format!(".S01E{number:02}."));
+    bowerbird_core::plugin::DownloadFile {
+        path: format!("/downloads/{pack}/{name}.mkv").into(),
+        bytes: 1000,
+    }
+}
+
 /// A Release carrying the one torrent the tests share, `bytes` large.
 fn carrying(name: &str, bytes: u64) -> Release {
     let hash: bowerbird_core::InfoHash = format!("{:040x}", 7).parse().unwrap();
