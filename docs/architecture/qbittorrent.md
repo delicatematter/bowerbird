@@ -63,6 +63,12 @@ The client waits up to 2.5 s for an added torrent to be listed: qBittorrent answ
 **Because:** a Warning is raised by the state it describes, never by a read, and the worker only needs the client while a Job fetches or a Download is watched. A client that goes down while nothing is downloading raises nothing until a Job needs it; the Downloads page still says `down`.
 **Revisit if:** people miss a down client before a Want waits on it.
 
+### The worker waits for the client at start
+**Chose:** before its first round, the worker lists the client until it answers, with the Start tries between (#1738). It records nothing; the round's own calls decide `client_unavailable`. An answer qBittorrent sent that Bowerbird cannot read is marked `down`, so it does not wait.
+**Over:** letting the first round's call raise the Warning; holding the Warning back while rounds run.
+**Because:** at a host's start the network, or qBittorrent itself, comes up a moment after Bowerbird. Each such start showed a Warning that the next round closed. Holding back the Warning while rounds run needs a second state for one minute of a start. The cost: the first round's searches, and a person's act, wait through up to 75 seconds of tries.
+**Revisit if:** work that needs no client, such as a search, must start the moment Bowerbird does.
+
 ### A refused login is `unavailable` marked `refused`
 **Chose:** a wrong password, a ban or an unset password Secret stays `ErrorKind::Unavailable`, marked with `OperationError.client_state` (`refused`, `off`); pages read the Client state, never the message (#840).
 **Over:** `unauthenticated` or `forbidden` for a refused login.

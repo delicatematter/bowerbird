@@ -664,6 +664,7 @@ dependencies = [
  "bowerbird-secrets",
  "bowerbird-settings",
  "futures",
+ "http",
  "reqwest",
  "schemars",
  "serde",

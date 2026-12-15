@@ -5,6 +5,7 @@
 mod common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{EventId, UserId};
@@ -17,6 +18,7 @@ use bowerbird_store::event_log;
 use bowerbird_wants::warning;
 use common::World;
 use serde_json::json;
+use tokio::time::Instant;
 
 fn engine(world: &World, feed: &Arc<FakeFeed>, client: bool) -> Engine {
     let indexer: Arc<dyn IndexerProtocol> = feed.clone();
@@ -288,4 +290,89 @@ async fn a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back(
     let back = world.open_warnings(WarningKind::ClientUnavailable).await;
     assert_ne!(back[0].id.to_string(), id);
     assert_eq!(shown(&world).await, [back[0].id.to_string()], "back again");
+}
+
+fn no_answer() -> OperationError {
+    OperationError::new(ErrorKind::Unavailable, "connection refused")
+}
+
+/// Starts the wait for the client that `Engine::start` makes before its first round.
+fn wait_for_client(engine: &Engine) -> tokio::task::JoinHandle<()> {
+    let engine = engine.clone();
+    tokio::spawn(async move { engine.wait_for_client().await })
+}
+
+/// Whether the wait still runs `seconds` from now.
+async fn waits_past(waiting: &mut tokio::task::JoinHandle<()>, seconds: u64) -> bool {
+    tokio::time::timeout(Duration::from_secs(seconds), waiting)
+        .await
+        .is_err()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_answers_a_moment_after_a_start_raises_no_warning() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed, true);
+    world.client.set_down(Some(no_answer()));
+    let started = Instant::now();
+    let mut waiting = wait_for_client(&engine);
+    assert!(waits_past(&mut waiting, 20).await);
+    world.client.set_down(None);
+    waiting.await.unwrap();
+    // At 0, 5, 15 and 35 s: the fourth answers.
+    assert_eq!(world.client.list_calls(), 4);
+    assert!(started.elapsed() < Duration::from_secs(60));
+    engine.tick().await.unwrap();
+    assert!(
+        world
+            .open_warnings(WarningKind::ClientUnavailable)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_never_answers_after_a_start_is_one_warning_after_the_tries() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed, true);
+    world.client.set_down(Some(no_answer()));
+    let mut waiting = wait_for_client(&engine);
+    assert!(
+        waits_past(&mut waiting, 74).await,
+        "the last wait ends at 75 s"
+    );
+    waiting.await.unwrap();
+    assert_eq!(world.client.list_calls(), 5, "one try and four more");
+    assert!(
+        world
+            .open_warnings(WarningKind::ClientUnavailable)
+            .await
+            .is_empty(),
+        "the wait records nothing"
+    );
+    engine.tick().await.unwrap();
+    engine.tick().await.unwrap();
+    let open = world.open_warnings(WarningKind::ClientUnavailable).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].client, Some(ClientState::Down));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_login_at_start_is_a_warning_without_the_tries() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed, true);
+    let refused = OperationError::new(ErrorKind::Unavailable, "login refused")
+        .client_state(ClientState::Refused);
+    world.client.set_down(Some(refused));
+    let started = Instant::now();
+    engine.wait_for_client().await;
+    assert_eq!(started.elapsed(), Duration::ZERO);
+    assert_eq!(world.client.list_calls(), 1);
+    engine.tick().await.unwrap();
+    let open = world.open_warnings(WarningKind::ClientUnavailable).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].client, Some(ClientState::Refused));
 }

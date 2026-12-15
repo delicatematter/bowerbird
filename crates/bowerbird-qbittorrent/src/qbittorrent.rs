@@ -522,6 +522,7 @@ fn added_by(body: &str) -> Result<bool, OperationError> {
             ErrorKind::Unavailable,
             format!("unreadable torrents/add answer: {error}"),
         )
+        .client_state(ClientState::Down)
     })?;
     Ok(answer.success_count + answer.pending_count > 0)
 }
@@ -551,6 +552,8 @@ async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, OperationEr
             ErrorKind::Unavailable,
             format!("qBittorrent sent JSON Bowerbird cannot read: {error}"),
         )
+        // Down, but an answer: not tried again at start (#1738).
+        .client_state(ClientState::Down)
     })
 }
 
@@ -613,6 +616,18 @@ mod tests {
         assert!(added_by(pending).unwrap(), "5.2 on, 202");
         let error = added_by("<html>proxy error</html>").unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
+        assert_eq!(
+            error.client_state,
+            Some(ClientState::Down),
+            "an answer, not a missed one"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_list_is_an_answer_marked_down() {
+        let response = Response::from(http::Response::new("<html>proxy error</html>"));
+        let error = parse::<Vec<TorrentInfo>>(response).await.unwrap_err();
+        assert_eq!(error.client_state, Some(ClientState::Down), "{error:?}");
     }
 
     #[test]

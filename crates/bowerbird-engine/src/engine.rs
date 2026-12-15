@@ -16,6 +16,7 @@ use bowerbird_core::plugin::{
     Retire, SearchQuery, SourcePath, Stuck, StuckKind, Unchecked, Unread, cannot_read, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, Read};
+use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Language, Languages, Library,
     LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
@@ -551,6 +552,7 @@ impl Engine {
             engine.remove_placing_leftovers().await;
             engine.remove_unpack_folders(None).await;
             engine.check_client_configured().await;
+            engine.wait_for_client().await;
             loop {
                 engine.pace().await;
                 if let Err(error) = engine.round_at(date::now_seconds()).await {
@@ -4575,6 +4577,22 @@ impl Engine {
             ))
             .await;
         }
+    }
+
+    /// At start, before the first round: lists the client until it answers, or
+    /// [`START_WAITS`] are spent, so a client or network that comes up a moment after
+    /// Bowerbird raises no `client_unavailable` (#1738). Records nothing: the first round's
+    /// own calls decide the Warning. Only a missed answer (no `client_state`) waits; a
+    /// refusal or an unreadable answer goes straight to the round.
+    pub async fn wait_for_client(&self) {
+        let Some(client) = (self.inner.plugins.download_client)() else {
+            return;
+        };
+        let missed = |listed: &Result<Vec<ClientDownload>, OperationError>| {
+            matches!(listed, Err(error)
+                if error.kind == ErrorKind::Unavailable && error.client_state.is_none())
+        };
+        let _ = start::tried("download client", &START_WAITS, missed, || client.list()).await;
     }
 
     /// What the client says of the Download: from the tick's poll when it asked, else
