@@ -271,20 +271,21 @@ fn any_out(subject: &Subject, asked: &[PartId]) -> bool {
         })
 }
 
-/// The Parts a Release's name gives: its seasons and episodes, or every Part of a film.
+/// The Parts a Release's name gives, read as Decide reads it, or every Part when it names none.
 /// Skipped Parts count: a pick asks for them (`want::ask_pick`). A name for a season or
 /// episode the Title lacks is refused: it is a mistake, not a Release that is not out yet.
 fn named(title: &Title, parts: &[Part], name: &str) -> Result<Vec<PartId>, OperationError> {
     let parsed = bowerbird_parser::for_kind(title.kind).parse(name);
-    let named: Vec<PartId> = (parts.iter())
-        .filter(|part| {
-            parsed.seasons.is_empty() || part.season.is_some_and(|s| parsed.seasons.contains(&s))
-        })
-        .filter(|part| {
-            parsed.numbers.is_empty() || part.number.is_some_and(|n| parsed.numbers.contains(&n))
-        })
-        .map(|part| part.id.clone())
-        .collect();
+    let names_none = parsed.seasons.is_empty()
+        && parsed.numbers.is_empty()
+        && parsed.absolute_numbers.is_empty()
+        && parsed.air_date.is_none();
+    let named: Vec<PartId> = if names_none {
+        parts.iter().map(|part| part.id.clone()).collect()
+    } else {
+        let named = decide::episodes_named(&parsed, parts);
+        named.into_iter().map(|part| part.id.clone()).collect()
+    };
     if named.is_empty() {
         return Err(OperationError::new(
             ErrorKind::NotFound,

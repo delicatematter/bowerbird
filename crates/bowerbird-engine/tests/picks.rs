@@ -501,6 +501,19 @@ async fn a_name_for_a_season_or_episode_the_show_lacks_is_refused() {
     assert_eq!(h.tracker.searches(), 0);
 }
 
+/// #1613. Mutation: `named` ignores `absolute_numbers`: both names ask for every Part.
+#[tokio::test(start_paused = true)]
+async fn a_name_by_absolute_number_names_its_one_episode() {
+    let h = Harness::new(Mode::default());
+    let refused = h.add_show("Tidewater - 07 [1080p]").await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::NotFound, "{refused:?}");
+    assert!(refused.message.contains("names no season"), "{refused:?}");
+
+    let added = h.add_show("Tidewater - 03 [1080p]").await.unwrap();
+    assert_eq!(added["picked"], false, "episode 3 is not out: {added:#}");
+    assert_eq!(h.tracker.searches(), 0, "nothing out, nothing searched");
+}
+
 /// Mutation: `listed` refuses a Part not out: the add is refused.
 #[tokio::test(start_paused = true)]
 async fn a_name_for_an_episode_not_out_yet_is_added_on_best_release() {

@@ -827,7 +827,7 @@ pub(crate) fn held(
 
 /// The episodes among `parts` that `parsed` names: a season pack's season, an air date,
 /// episode numbers or Absolute numbers.
-fn episodes_named<'a>(parsed: &ParsedRelease, parts: &'a [Part]) -> Vec<&'a Part> {
+pub(crate) fn episodes_named<'a>(parsed: &ParsedRelease, parts: &'a [Part]) -> Vec<&'a Part> {
     let pack = parsed.is_season_pack();
     let absolutes = AbsoluteNumbers::from_parts(parts);
     let holds = |other: &&Part| -> bool {
