@@ -192,6 +192,10 @@ pub(crate) struct JobRecord {
     /// A person asked to cancel its Download; the worker does it at its next round.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancel: Option<DownloadCancel>,
+    /// The Download another Title's Job runs with, which this one waits on at Fetch: kept
+    /// so a restart asks no Tracker for the link again (#1687).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub put_off: Option<ClientDownloadId>,
 }
 
 /// A cancel a person asked for, of the one Download it names: a Job that has since moved
@@ -248,6 +252,7 @@ impl JobRecord {
             alternatives: self.alternatives,
             shadowed_over: self.shadowed_over.unwrap_or_default(),
             cancel: self.cancel,
+            put_off: self.put_off,
         }
     }
 }
@@ -453,6 +458,7 @@ pub(crate) struct JobRow {
     pub alternatives: Vec<Release>,
     pub shadowed_over: Vec<MediaFileId>,
     pub cancel: Option<DownloadCancel>,
+    pub put_off: Option<ClientDownloadId>,
 }
 
 /// A Release a choosing Job keeps for one of its Parts until it chooses.
@@ -555,6 +561,8 @@ pub(crate) struct Transition {
     pub warning: Option<NewWarning>,
     /// Its Release is a Shadow choice: sets `shadowed_at`. A Job leaving Fetch forgets it.
     pub shadowed: bool,
+    /// The Job waits at Fetch on this Download; `None` ends a wait.
+    pub put_off: Option<ClientDownloadId>,
 }
 
 /// [`SeedingOut`] before it is dated.
@@ -690,6 +698,7 @@ pub(crate) fn start_in(
                 shadowed_at: None,
                 shadowed_over: None,
                 cancel: None,
+                put_off: None,
             },
         )?;
         for (part_id, state) in parts {
@@ -760,6 +769,7 @@ pub(crate) fn start_picked(
             shadowed_at: None,
             shadowed_over: Some(live_files(transaction, parts)?),
             cancel: None,
+            put_off: None,
         },
     )?;
     for part_id in parts {
@@ -940,6 +950,8 @@ pub(crate) fn apply(
     }) {
         record.cancel = None;
     }
+    // Written on every transition, not kept when `None`: that is how a wait ends.
+    record.put_off = transition.put_off.clone();
     if seeding {
         record.seeding_since = Some(date::timestamp(now));
         record.placed = true;
@@ -2480,6 +2492,7 @@ mod tests {
             starts: None,
             warning: None,
             shadowed: false,
+            put_off: None,
         }
     }
 
@@ -2603,6 +2616,27 @@ mod tests {
             )
         );
         assert_eq!(decided.shadowed_over, Some(Vec::new()));
+    }
+
+    /// A record without the key waits on nothing; a stored wait reads back.
+    #[tokio::test]
+    async fn a_stored_put_off_reads_back_and_an_older_record_has_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let (older, waiting) = store
+            .call(|c| {
+                let (id, _) = started(c)?;
+                let older = read(c, &id)?;
+                c.execute(
+                    "UPDATE job SET body = json_set(body, '$.put_off', 'hash-1') WHERE id = ?1",
+                    [&id],
+                )?;
+                Ok((older, read(c, &id)?))
+            })
+            .await
+            .unwrap();
+        assert_eq!(older.put_off, None);
+        assert_eq!(waiting.put_off, Some(ClientDownloadId::new("hash-1")));
     }
 
     /// What a Job seeds out is read back after a restart in the shape it is stored (#990),

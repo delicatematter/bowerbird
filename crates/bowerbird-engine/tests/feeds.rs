@@ -756,6 +756,57 @@ async fn a_download_another_titles_job_lets_go_of_is_taken_after_the_wait() {
     );
 }
 
+/// #1687: a wait survives a restart. The fresh Engine asks the Tracker for nothing and
+/// writes no second waiting step, and still takes the Download once the wait is over.
+/// Fails with the wait kept in memory: the link is fetched again after the restart.
+#[tokio::test]
+async fn a_wait_on_another_titles_download_survives_a_restart() {
+    let h = harness(FakeFeed::new(true));
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Glass Harbor", 1984).await;
+    h.wanted("Glass Harbor", 2021).await;
+    h.run(start).await;
+    let (old, new) = (
+        "Glass.Harbor.1984.1080p.BluRay.x264-OLD",
+        "Glass.Harbor.2021.1080p.BluRay.x264-NEW",
+    );
+    h.indexer.publish([carrying(old, 8000)]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.engine.tick().await.unwrap();
+    h.indexer.publish([carrying(new, 1)]);
+    h.engine.follow(start + 30 * MINUTE).await;
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(h.waiting_steps().await, 1, "the 2021 Job waits");
+    assert_eq!(h.fetched(new), 1);
+
+    let h = Harness {
+        engine: engine(&h.world, &h.indexer),
+        ..h
+    };
+    for _ in 0..3 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(
+        h.fetched(new),
+        1,
+        "the restart asks the Tracker for nothing"
+    );
+    assert_eq!(h.waiting_steps().await, 1, "no second waiting step");
+
+    h.client.complete(&fake_1(), vec![video(new)]);
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(h.fetched(new), 2, "the wait over, it adds it again");
+    let live = h.live().await;
+    assert_eq!(live.len(), 1, "{live:#?}");
+    assert!(live[0].contains("(2021)"), "{live:#?}");
+}
+
 /// #1679: the 1984 Job's Download never gets a byte, and nothing else is found for the
 /// 1984 film, so it stays (5.2). The 2021 Job's best Release is the same torrent, so it
 /// waits. The 2021 film has another Release. After a day without a byte, a Job holding that

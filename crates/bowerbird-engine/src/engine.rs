@@ -135,9 +135,6 @@ pub(crate) struct Inner {
     refresh_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
-    /// The Download each Job waits on at Fetch while another Title's Job runs with it. Kept in
-    /// memory: after a restart the Job adds the Release again and learns the id anew (#1687).
-    put_off: Mutex<HashMap<JobId, ClientDownloadId>>,
     /// Each stuck Download's `stuck`, for the Live read, which never reads the store.
     pub(crate) stuck: Mutex<HashMap<ClientDownloadId, Stuck>>,
     /// Whether the first round has put back to work the Parts `refusal::back_to_work` finds.
@@ -472,7 +469,6 @@ impl Engine {
                 missing_search_since: Mutex::default(),
                 refresh_since: Mutex::default(),
                 watches: Mutex::default(),
-                put_off: Mutex::default(),
                 stuck: Mutex::default(),
                 put_back: AtomicBool::new(false),
                 adds_turned_down: Mutex::default(),
@@ -861,7 +857,6 @@ impl Engine {
         let running = self.inner.store.call(|c| job::running(c)).await?;
         let runs = |id: &JobId| running.iter().any(|row| row.job.id == *id);
         self.inner.watches.lock().await.retain(|id, _| runs(id));
-        self.inner.put_off.lock().await.retain(|id, _| runs(id));
         self.inner.stuck.lock().await.retain(|id, _| {
             (running.iter()).any(|row| row.job.client_download_id.as_ref() == Some(id))
         });
@@ -3392,15 +3387,14 @@ impl Engine {
             }));
         };
         // While another Title's Job runs with the Download, the store answers, not the Tracker.
-        let waited = self.inner.put_off.lock().await.get(&job.id).cloned();
-        if let Some(waited) = waited {
-            match self.held_for_another(&waited, &title.id).await {
+        if let Some(waited) = &running.put_off {
+            match self.held_for_another(waited, &title.id).await {
                 // Its Job keeps a stuck Download while nothing else fits its own Title, so
                 // this Job judges it as if it held it (#1679). It holds nothing in the
                 // client, so neither path lets go of the Download.
                 Ok(Some((_, OtherTitleHolds::Running, holder))) => {
                     let stuck = self.stuck_past_limits(&holder).await?;
-                    let transition = if job.picked {
+                    let mut transition = if job.picked {
                         let refused = stuck.refused();
                         self.refuse_all(job, title, held, release, Stage::Fetch, refused)
                             .await
@@ -3408,24 +3402,23 @@ impl Engine {
                         self.replace(running, title, held, release, stuck, now)
                             .await
                     }?;
-                    if transition.refused.is_some() {
-                        self.inner.put_off.lock().await.remove(&job.id);
+                    // A replacement always refuses, so taking one ends the wait.
+                    if transition.refused.is_none() {
+                        transition.put_off = Some(waited.clone());
                     }
                     return Some(transition);
                 }
                 Ok(Some((other, OtherTitleHolds::Placed, _))) => {
-                    self.inner.put_off.lock().await.remove(&job.id);
                     let job = &Job {
-                        client_download_id: Some(waited),
+                        client_download_id: Some(waited.clone()),
                         ..job.clone()
                     };
                     return self
                         .refuse_placed_as(job, title, held, release, &other)
                         .await;
                 }
-                Ok(None) => {
-                    self.inner.put_off.lock().await.remove(&job.id);
-                }
+                // The next transition, without `put_off`, ends the wait (`job::apply` writes it on every transition).
+                Ok(None) => {}
                 Err(error) => {
                     tracing::error!(%error, "reading which Jobs hold a Download; retrying");
                     return None;
@@ -3518,10 +3511,9 @@ impl Engine {
                             .await;
                     }
                     // That Job may yet refuse it, so this one waits rather than refuse for
-                    // good. The round advances this Job again at once, and only the `put_off`
-                    // entry stops it fetching in a loop.
+                    // good. The round advances this Job again at once, and only the stored
+                    // `put_off` stops it fetching in a loop, also after a restart.
                     Ok(Some((other, OtherTitleHolds::Running, _))) => {
-                        self.inner.put_off.lock().await.insert(job.id.clone(), id);
                         let mut step = NewStepResult::new(
                             Stage::Fetch,
                             "download client",
@@ -3529,12 +3521,15 @@ impl Engine {
                             format!("waiting: its download runs as {other}"),
                         );
                         step.release_name = Some(release.name.clone());
-                        return Some(ended(
-                            Stage::Fetch,
-                            JobState::Running,
-                            PartState::Searching,
-                            vec![step],
-                        ));
+                        return Some(Transition {
+                            put_off: Some(id),
+                            ..ended(
+                                Stage::Fetch,
+                                JobState::Running,
+                                PartState::Searching,
+                                vec![step],
+                            )
+                        });
                     }
                     Err(error) => {
                         // Adding again next tick answers the same id.
@@ -7076,6 +7071,7 @@ fn ended(
         starts: None,
         warning: None,
         shadowed: false,
+        put_off: None,
     }
 }
 
