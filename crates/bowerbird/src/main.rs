@@ -13,6 +13,8 @@ mod frequency_rewrite;
 #[cfg(test)]
 mod fresh_metadata;
 #[cfg(test)]
+mod import;
+#[cfg(test)]
 mod lists;
 #[cfg(test)]
 mod logs;

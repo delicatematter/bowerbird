@@ -17,13 +17,13 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
 use bowerbird_core::id::{IndexerId, JobId, MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacementMethod,
-    Placer, Retire, SourcePath, StorageProbe,
+    ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadFile, IndexerProtocol,
+    Placed, PlacementMethod, Placer, ReadFailure, Retire, SourcePath, StorageProbe,
 };
-use bowerbird_core::{Mode, OperationError, PartState, Release};
+use bowerbird_core::{Mode, OperationError, PartState, Release, WarningKind};
 use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Plugins, StepOutcome, StepResult,
 };
@@ -65,6 +65,21 @@ fn lib_with(
     delete_removed: bool,
     placer: impl FnOnce(&Path) -> Arc<dyn Placer>,
 ) -> Lib {
+    lib_reading(
+        media_paths,
+        delete_removed,
+        placer,
+        Arc::new(FakeContainerReader),
+    )
+}
+
+/// [`lib_with`], reading what a video's headers say with `reader`.
+fn lib_reading(
+    media_paths: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>,
+    delete_removed: bool,
+    placer: impl FnOnce(&Path) -> Arc<dyn Placer>,
+    reader: Arc<dyn ContainerReader>,
+) -> Lib {
     let mut world = World::with_media_paths(|dir| {
         let media_paths = media_paths(dir);
         if media_paths.is_empty() {
@@ -91,6 +106,7 @@ fn lib_with(
         }})),
         placer: placer(world.dir.path()),
         processor: Some(Arc::new(Unpack)),
+        container_reader: reader,
         ..world.plugins()
     };
     let settings = EngineSettings {
@@ -1963,4 +1979,177 @@ async fn an_unpack_cut_short_is_cleared_and_the_next_run_places() {
         ]
     );
     assert_eq!(tree(&lib, "downloads"), download);
+}
+
+/// Reads a video's length from its name: each `(marker, minutes)` whose marker the name holds.
+/// Other videos say nothing.
+struct Lengths(Vec<(&'static str, u64)>);
+
+impl ContainerReader for Lengths {
+    fn read<'a>(&'a self, path: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
+        let name = path.to_string_lossy();
+        let minutes = self.0.iter().find(|(marker, _)| name.contains(marker));
+        let container = minutes.map(|(_, minutes)| Container {
+            duration: Some(std::time::Duration::from_secs(minutes * 60)),
+            ..Container::default()
+        });
+        Box::pin(std::future::ready(Ok(container)))
+    }
+}
+
+/// BEHAVIORS.md 8.9: a scan joins `cd1` and `cd2` of 50 minutes each into one copy, and an
+/// upgrade replaces both. The trailer beside them stays, and a scan after finds nothing gone.
+#[tokio::test]
+async fn a_scanned_film_in_pieces_is_upgraded_whole() {
+    let reader = Arc::new(Lengths(vec![("- cd", 50)]));
+    let lib = lib_reading(|_| Vec::new(), false, |_| Arc::new(FilePlacer), reader);
+    let (title, part) = lib.film("Dune", 2021).await;
+    let pieces = ["cd1", "cd2"].map(|piece| format!("Dune (2021)/Dune (2021) - {piece}.mkv"));
+    for piece in &pieces {
+        lib.write(&format!("films/{piece}"), OLD);
+    }
+    let trailer = "films/Dune (2021)/Dune (2021)-trailer.mkv";
+    lib.write(trailer, trailer.as_bytes());
+
+    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
+    let films = &scanned.media_paths[&MediaPathId::new("films")];
+    assert_eq!(
+        (films.adopted, films.unmatched),
+        (2, 0),
+        "a file each: {films:?}"
+    );
+    assert_eq!(
+        lib.live().await,
+        pieces.clone().map(|p| format!("films:{p}"))
+    );
+
+    lib.write("downloads/dune.mkv", NEW);
+    let (job, steps) = lib
+        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+        .await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    for piece in &pieces {
+        assert!(
+            !lib.path(format!("films/{piece}")).exists(),
+            "{piece} stayed"
+        );
+    }
+    assert_eq!(read(&lib.path(trailer)), trailer.as_bytes());
+    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
+    assert_eq!(lib.state(&part).await, PartState::Available);
+    assert!(
+        lib.open_warnings(WarningKind::VideosBeside)
+            .await
+            .is_empty()
+    );
+
+    let again = lib.engine.scan_library().await.unwrap().unwrap();
+    let films = &again.media_paths[&MediaPathId::new("films")];
+    assert_eq!(
+        (films.adopted, films.known, films.gone),
+        (0, 1, 0),
+        "{films:?}"
+    );
+    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
+    assert!(lib.open_warnings(WarningKind::FileGone).await.is_empty());
+}
+
+/// BEHAVIORS.md 8.9: numbered files not clearly one film (two pieces of feature length, or
+/// `Part` pieces of unknown length) are not joined. The largest is the film. An upgrade
+/// replaces only it; the other stays, named in a Warning. A scan after does not make the
+/// other the film's copy, so no later upgrade deletes it.
+#[tokio::test]
+async fn a_scanned_set_not_clearly_one_film_keeps_its_other_film_at_an_upgrade() {
+    for (piece, reader) in [
+        ("cd", Lengths(vec![("- cd", 100)])),
+        ("Part ", Lengths(Vec::new())),
+    ] {
+        let reader = Arc::new(reader);
+        let lib = lib_reading(|_| Vec::new(), false, |_| Arc::new(FilePlacer), reader);
+        let (title, part) = lib.film("Dune", 2021).await;
+        let one = format!("Dune (2021)/Dune (2021) - {piece}1.mkv");
+        let two_name = format!("Dune (2021) - {piece}2.mkv");
+        let two = format!("Dune (2021)/{two_name}");
+        let second: &[u8] = b"the second film, a little smaller";
+        lib.write(
+            &format!("films/{one}"),
+            b"the first film, the largest of the two",
+        );
+        lib.write(&format!("films/{two}"), second);
+
+        let scanned = lib.engine.scan_library().await.unwrap().unwrap();
+        let films = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!(
+            (films.adopted, films.unmatched),
+            (1, 1),
+            "{piece}: {films:?}"
+        );
+        assert_eq!(
+            films.first_unmatched[0].reason,
+            bowerbird_library::Unmatchable::ExtraVideo,
+            "{piece}"
+        );
+        assert_eq!(lib.live().await, [format!("films:{one}")], "{piece}");
+
+        lib.write("downloads/dune.mkv", NEW);
+        let (job, steps) = lib
+            .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+            .await;
+        assert_eq!(job.state, JobState::Succeeded, "{piece}: {steps:#?}");
+        assert!(!lib.path(format!("films/{one}")).exists(), "{piece}");
+        assert_eq!(read(&lib.path(format!("films/{two}"))), second, "{piece}");
+        let beside = lib.open_warnings(WarningKind::VideosBeside).await;
+        assert_eq!(beside.len(), 1, "{piece}: {beside:#?}");
+        assert!(
+            beside[0].message.contains(&two_name),
+            "{piece}: {}",
+            beside[0].message
+        );
+        assert_eq!(lib.state(&part).await, PartState::Available);
+
+        lib.engine.scan_library().await.unwrap().unwrap();
+        assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{piece}");
+        assert_eq!(read(&lib.path(format!("films/{two}"))), second, "{piece}");
+    }
+}
+
+/// Once the film's own file is gone, the scan that finds it gone takes in the video it had
+/// listed `extra_video` beside it (library.md).
+#[tokio::test]
+async fn an_extra_is_taken_in_once_the_films_file_is_gone() {
+    let reader = Arc::new(Lengths(vec![("- cd", 100)]));
+    let lib = lib_reading(
+        |_| Vec::new(),
+        false,
+        |_| Arc::new(FilePlacer),
+        reader.clone(),
+    );
+    lib.film("Dune", 2021).await;
+    let one = "Dune (2021)/Dune (2021) - cd1.mkv";
+    let two = "Dune (2021)/Dune (2021) - cd2.mkv";
+    lib.write(
+        &format!("films/{one}"),
+        b"the first film, the largest of the two",
+    );
+    lib.write(
+        &format!("films/{two}"),
+        b"the second film, a little smaller",
+    );
+    lib.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(lib.live().await, [format!("films:{one}")]);
+
+    std::fs::remove_file(lib.path(format!("films/{one}"))).unwrap();
+    let scan = bowerbird_library::LibraryScan::new(
+        lib.store.clone(),
+        lib.bus.clone(),
+        lib.library_config.clone(),
+        reader,
+    );
+    // The one file of the Media path is gone: more than `max_gone` allows unconfirmed.
+    let input = bowerbird_library::LibraryScanInput {
+        confirm_gone: true,
+        ..Default::default()
+    };
+    scan.scan(input).await.unwrap();
+    assert_eq!(lib.live().await, [format!("films:{two}")]);
 }

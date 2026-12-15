@@ -864,7 +864,19 @@ mod tests {
                 .collect(),
         };
         let media_path_id = MediaPathId::new("media");
-        media_file::adopt(connection, &media_path_id, Vec::new(), vec![show], true).unwrap();
+        let known_extras = media_file::KnownExtras {
+            extras: &std::collections::HashSet::new(),
+            gone: &[],
+        };
+        media_file::adopt(
+            connection,
+            &media_path_id,
+            Vec::new(),
+            vec![show],
+            true,
+            &known_extras,
+        )
+        .unwrap();
     }
 
     fn titles(connection: &Connection) -> u32 {
@@ -1070,7 +1082,19 @@ mod tests {
                     revision: Default::default(),
                 }],
             };
-            media_file::adopt(connection, &media_path_id, Vec::new(), vec![show], true).unwrap();
+            let known_extras = media_file::KnownExtras {
+                extras: &std::collections::HashSet::new(),
+                gone: &[],
+            };
+            media_file::adopt(
+                connection,
+                &media_path_id,
+                Vec::new(),
+                vec![show],
+                true,
+                &known_extras,
+            )
+            .unwrap();
             assert_eq!(files_of(connection, &title.id), [EPISODES[0]]);
 
             // Sonarr says the file is S01E02.

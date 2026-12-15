@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode, Uri, header};
+use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 
 /// Fixture bodies by their path below the fixtures folder, `/`-separated.
@@ -16,6 +16,7 @@ type Recorded = Arc<HashMap<String, Vec<u8>>>;
 
 /// A call the server received.
 pub struct Call {
+    pub method: Method,
     pub path: String,
     pub query: HashMap<String, String>,
     pub headers: HeaderMap,
@@ -63,6 +64,7 @@ struct Replay<A> {
 
 async fn respond<A>(
     State(replay): State<Arc<Replay<A>>>,
+    method: Method,
     uri: Uri,
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
@@ -71,6 +73,7 @@ where
     A: Fn(&Call) -> Answer + Send + Sync + 'static,
 {
     let call = Call {
+        method,
         path: uri.path().to_owned(),
         query,
         headers,

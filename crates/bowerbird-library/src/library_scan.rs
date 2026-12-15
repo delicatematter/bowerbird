@@ -1069,12 +1069,21 @@ fn record_scan(
         media_file::fill_resolution(&transaction, media_path_id, &found.path, found.resolution)?;
     }
     let reads = std::mem::take(&mut walked.reads);
+    let known_extras: HashSet<LibraryPath> = listed_unmatched(&transaction, media_path_id)?
+        .into_iter()
+        .filter(|listed| listed.reason == Unmatchable::ExtraVideo)
+        .map(|listed| listed.path)
+        .collect();
     let mut adoption = media_file::adopt(
         &transaction,
         media_path_id,
         walked.films,
         walked.shows,
         options.auto_adopt,
+        &media_file::KnownExtras {
+            extras: &known_extras,
+            gone,
+        },
     )?;
     // After adopting, so a new file's rows are there to fill.
     for (path, read) in reads {
@@ -4730,6 +4739,68 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+
+    /// BEHAVIORS.md 8.3: a file a scan could not place is picked as a show's episode. It is
+    /// that episode's file from then on, and no scan lists it again.
+    #[tokio::test]
+    async fn a_person_picks_the_show_and_episode_a_file_holds() {
+        use crate::unmatched::{LibraryAdopt, LibraryAdoptInput};
+        use bowerbird_core::{CallContext, Caller};
+
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        touch(&media_path, "Kantine/folge eins.mkv", 2000);
+        let store = store_in(dir.path());
+        let scanner = scanner(&store, &[("media", media_path)], Tagged(BTreeMap::new()));
+        let media = MediaPathId::new("media");
+        let first = scanner.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(first.media_paths[&media].unmatched, 1);
+
+        let adopt = LibraryAdopt {
+            store: store.clone(),
+            bus: EventBus::default(),
+            library_config: scanner.library_config.clone(),
+        };
+        let input = |episode| LibraryAdoptInput {
+            media_path_id: media.clone(),
+            path: LibraryPath::new("Kantine/folge eins.mkv"),
+            kind: Kind::Show,
+            name: "The Canteen".into(),
+            year: Some(2019),
+            ids: ExternalIds {
+                tvdb_id: Some(900_031),
+                ..Default::default()
+            },
+            episode,
+        };
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let unnamed = adopt.call(context(), input(None)).await.unwrap_err();
+        assert!(unnamed.message.contains("names no episode"), "{unnamed:?}");
+        let episode = PartNumber {
+            season: 1,
+            number: 1,
+        };
+        let adopted = adopt.call(context(), input(Some(episode))).await.unwrap();
+        assert_eq!(
+            (adopted.title.kind, adopted.title.ids.tvdb_id),
+            (Kind::Show, Some(900_031))
+        );
+        let [one] = adopted.adopted.as_slice() else {
+            panic!("{:?}", adopted.adopted);
+        };
+        let part_id = one.part_id.clone();
+        let part = store.call(move |c| want::part(c, &part_id)).await.unwrap();
+        assert_eq!(
+            (part.season, part.number, part.state),
+            (Some(1), Some(1), PartState::Available)
+        );
+
+        let again = scanner.scan(LibraryScanInput::default()).await.unwrap();
+        let again = &again.media_paths[&media];
+        assert_eq!((again.unmatched, again.known), (0, 1), "{again:?}");
     }
 
     /// #865: ignoring again changes and logs nothing; what is ignored is listed and taken

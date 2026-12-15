@@ -5,7 +5,7 @@ mod common;
 use std::time::Duration;
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{Event, Nudge};
+use bowerbird_core::{Event, Mode, Nudge};
 use bowerbird_library::LibraryConfig;
 use bowerbird_store::event_log;
 use common::{World, library};
@@ -40,10 +40,26 @@ async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<MediaP
     .ok()
 }
 
-/// The poll is 30 seconds; the scan comes at the change, and only of the added path.
+/// The poll is 30 seconds; the scan comes at the change, and only of the added path. In
+/// Shadow too: a scan writes nothing to the library (BEHAVIORS.md 8.2).
 #[tokio::test]
 async fn a_media_path_added_is_scanned_at_once() {
-    let world = World::new();
+    for mode in [Mode::Active, Mode::Shadow] {
+        let mut world = World::new();
+        world.mode = mode;
+        scanned_before(&world).await;
+        let scan = scan_after_adding_shows(&world, Duration::from_secs(5)).await;
+        assert_eq!(
+            scan.expect("a scan starts at once").as_str(),
+            "shows",
+            "{mode:?}"
+        );
+    }
+}
+
+/// Logs one `library_scanned`, so the Library counts as scanned before.
+#[allow(clippy::unwrap_used, reason = "test helper")]
+async fn scanned_before(world: &World) {
     let scanned = Event::LibraryScanned {
         media_path_id: MediaPathId::new("films"),
         titles: 0,
@@ -59,8 +75,6 @@ async fn a_media_path_added_is_scanned_at_once() {
         .call(move |c| event_log::append(c, &scanned))
         .await
         .unwrap();
-    let scan = scan_after_adding_shows(&world, Duration::from_secs(5)).await;
-    assert_eq!(scan.expect("a scan starts at once").as_str(), "shows");
 }
 
 /// Onboarding's First scan step comes after Import (import.md).

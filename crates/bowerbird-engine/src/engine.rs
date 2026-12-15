@@ -451,26 +451,26 @@ impl Engine {
     pub fn start(&self) {
         let poll = Duration::from_secs(self.inner.settings.get().poll_interval_seconds.max(1));
         // A probe writes a file into each Media path, and creates a new one's folder: Shadow
-        // writes nothing there.
-        if !self.inner.mode.is_shadow() {
-            // Apart from Jobs: probing a slow disk never holds them up.
-            let library = self.clone();
-            let mut changes = self.inner.library_config.config().clone();
-            // Read now: a path added from here on is one to scan.
-            let mut probes = MediaPathProbes {
-                library: self.inner.library_config.library(),
-                ..MediaPathProbes::default()
-            };
-            tokio::spawn(async move {
-                loop {
-                    library.probe_media_paths(&mut probes).await;
-                    tokio::select! {
-                        Ok(()) = changes.changed() => {}
-                        () = tokio::time::sleep(poll) => {}
-                    }
+        // writes nothing there. A scan writes nothing, so an added Media path is scanned in
+        // either mode.
+        let probing = !self.inner.mode.is_shadow();
+        // Apart from Jobs: probing or scanning a slow disk never holds them up.
+        let library = self.clone();
+        let mut changes = self.inner.library_config.config().clone();
+        // Read now: a path added from here on is one to scan.
+        let mut probes = MediaPathProbes {
+            library: self.inner.library_config.library(),
+            ..MediaPathProbes::default()
+        };
+        tokio::spawn(async move {
+            loop {
+                library.probe_media_paths(&mut probes, probing).await;
+                tokio::select! {
+                    Ok(()) = changes.changed() => {}
+                    () = tokio::time::sleep(poll) => {}
                 }
-            });
-        }
+            }
+        });
         // Apart too, every second: a large library fills in at the budget's pace, not one
         // batch per poll.
         let adopted = self.clone();
@@ -526,8 +526,8 @@ impl Engine {
     /// later). A missing folder is created first when the Media path has never held a file. A
     /// failure is logged once until it changes. A path added since `probes.library` is
     /// scanned once probed, unless the Library was never scanned: then Onboarding's First
-    /// scan step scans it, after Import (import.md).
-    async fn probe_media_paths(&self, probes: &mut MediaPathProbes) {
+    /// scan step scans it, after Import (import.md). Without `probing`, it only scans.
+    async fn probe_media_paths(&self, probes: &mut MediaPathProbes, probing: bool) {
         const RETRY: Duration = Duration::from_secs(600);
         let Some(library) = self.inner.library_config.library() else {
             return;
@@ -553,92 +553,93 @@ impl Engine {
                 .collect();
             probes.library = Some(library.clone());
         }
-        for media_path in &library.media_paths {
-            let media_path_id = &media_path.id;
-            let exists = folder_exists(&media_path.path).await;
-            if let Some(last) = probes.media_paths.get(media_path_id)
-                && !last.due
-                && last.path == media_path.path
-                && last
-                    .failed
-                    .as_ref()
-                    .is_none_or(|failed| failed.existed == exists && failed.at.elapsed() < RETRY)
-            {
-                continue;
-            }
-            if !exists {
-                self.create_root_folder(media_path_id, &media_path.path)
-                    .await;
-            }
-            let found = self
-                .inner
-                .plugins
-                .placer
-                .probe(media_path.path.clone())
-                .await
-                .map_err(|error| error.message);
-            let before = probes
-                .media_paths
-                .get(media_path_id)
-                .and_then(|last| last.failed.clone());
-            let failed = match &found {
-                // Probed again like a failure, in case it is remounted, but said once.
-                Ok(found) if found.read_only => {
-                    const READ_ONLY: &str = "read-only";
-                    if before
-                        .as_ref()
-                        .is_none_or(|before| before.error != READ_ONLY)
-                    {
-                        tracing::info!(media_path = %media_path_id, "a Media path is read-only; nothing is placed there");
-                    }
-                    Some(ProbeFailure {
-                        at: Instant::now(),
-                        existed: true,
-                        error: READ_ONLY.to_owned(),
+        if probing {
+            for media_path in &library.media_paths {
+                let media_path_id = &media_path.id;
+                let exists = folder_exists(&media_path.path).await;
+                if let Some(last) = probes.media_paths.get(media_path_id)
+                    && !last.due
+                    && last.path == media_path.path
+                    && last.failed.as_ref().is_none_or(|failed| {
+                        failed.existed == exists && failed.at.elapsed() < RETRY
                     })
+                {
+                    continue;
                 }
-                Ok(found) => {
-                    tracing::info!(media_path = %media_path_id, filesystem = %found.filesystem,
+                if !exists {
+                    self.create_root_folder(media_path_id, &media_path.path)
+                        .await;
+                }
+                let found = self
+                    .inner
+                    .plugins
+                    .placer
+                    .probe(media_path.path.clone())
+                    .await
+                    .map_err(|error| error.message);
+                let before = probes
+                    .media_paths
+                    .get(media_path_id)
+                    .and_then(|last| last.failed.clone());
+                let failed = match &found {
+                    // Probed again like a failure, in case it is remounted, but said once.
+                    Ok(found) if found.read_only => {
+                        const READ_ONLY: &str = "read-only";
+                        if before
+                            .as_ref()
+                            .is_none_or(|before| before.error != READ_ONLY)
+                        {
+                            tracing::info!(media_path = %media_path_id, "a Media path is read-only; nothing is placed there");
+                        }
+                        Some(ProbeFailure {
+                            at: Instant::now(),
+                            existed: true,
+                            error: READ_ONLY.to_owned(),
+                        })
+                    }
+                    Ok(found) => {
+                        tracing::info!(media_path = %media_path_id, filesystem = %found.filesystem,
                         methods = ?found.methods, "probed a Media path's storage");
-                    None
-                }
-                Err(error) => {
-                    if before.as_ref().is_none_or(|before| before.error != *error) {
-                        tracing::warn!(media_path = %media_path_id, %error, "probing a Media path's storage");
+                        None
                     }
-                    Some(ProbeFailure {
-                        at: Instant::now(),
-                        existed: folder_exists(&media_path.path).await,
-                        error: error.clone(),
-                    })
-                }
-            };
-            probes.media_paths.insert(
-                media_path_id.clone(),
-                LastProbe {
-                    path: media_path.path.clone(),
-                    due: false,
-                    failed,
-                },
-            );
-            let (id, path) = (media_path_id.clone(), media_path.path.clone());
-            let recorded = self
-                .inner
-                .store
-                .call(move |c| media_path_storage::record(c, &id, &path, &found))
-                .await;
-            match recorded {
-                Ok(closed) => {
-                    if !closed.is_empty() {
-                        // The Wants headed for it may search now.
-                        self.inner.wake.notify_one();
+                    Err(error) => {
+                        if before.as_ref().is_none_or(|before| before.error != *error) {
+                            tracing::warn!(media_path = %media_path_id, %error, "probing a Media path's storage");
+                        }
+                        Some(ProbeFailure {
+                            at: Instant::now(),
+                            existed: folder_exists(&media_path.path).await,
+                            error: error.clone(),
+                        })
                     }
-                    for event in closed {
-                        self.inner.bus.publish(event);
+                };
+                probes.media_paths.insert(
+                    media_path_id.clone(),
+                    LastProbe {
+                        path: media_path.path.clone(),
+                        due: false,
+                        failed,
+                    },
+                );
+                let (id, path) = (media_path_id.clone(), media_path.path.clone());
+                let recorded = self
+                    .inner
+                    .store
+                    .call(move |c| media_path_storage::record(c, &id, &path, &found))
+                    .await;
+                match recorded {
+                    Ok(closed) => {
+                        if !closed.is_empty() {
+                            // The Wants headed for it may search now.
+                            self.inner.wake.notify_one();
+                        }
+                        for event in closed {
+                            self.inner.bus.publish(event);
+                        }
                     }
-                }
-                Err(error) => {
-                    tracing::error!(media_path = %media_path_id, %error, "recording a Media path's probe")
+                    Err(error) => {
+                        tracing::error!(media_path = %media_path_id, %error, "recording a Media path's probe")
+                    }
                 }
             }
         }

@@ -264,8 +264,14 @@
 **Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (BEHAVIORS.md 8.9). A wrong refusal only lists a piece as an extra. Different years or titles differ outside the number, so they never form a set; a length that cannot be read proves nothing. Place runs the same rule on a Download's videos ([placement.md](placement.md)), so it never places a set the scan would split.
 **Revisit if:** a `part` set should join once the match's running time says it adds up to the film; or split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Media path's top level, which the walk does not join.
 
+### A video set aside as an extra stays one
+**Chose:** a video the last scan listed `extra_video` is not recorded as its film's file while that film still holds a file in the same folder (`KnownExtras`). A file gone in the same scan does not count as held.
+**Over:** never recording a second file beside a film's own; re-deciding each scan by size alone.
+**Because:** an upgrade can place a file smaller than the other film beside it. The walk then calls the other film the largest, and the scan recorded it as the film's second file, which the next upgrade deleted (BEHAVIORS.md 8.9). Never recording a second file would also stop a file put back where an upgrade deleted one (#1328), and a better copy put beside the old one, from being taken in.
+**Revisit if:** #1480 finds a rule that tells a second copy from a second film: a video never listed, dropped in beside a held film between two scans, is still recorded as its file.
+
 ### The worker scans a Media path as soon as Config adds it
-**Chose:** the worker's probe loop wakes on every Library change; a Media path it had not seen, or whose path changed, is probed and then scanned alone. A start scans nothing: the `library_scan` Schedule does.
+**Chose:** the worker's probe loop wakes on every Library change; a Media path it had not seen, or whose path changed, is probed and then scanned alone. In Shadow it is scanned without the probe, which writes a file. A start scans nothing: the `library_scan` Schedule does.
 **Over:** the Settings page calling `library_scan` after its save.
 **Because:** a Media path added by Onboarding, Settings or an agent is scanned the same way, and a page that closes mid-save leaves no path unscanned. The page shows the scan from its `scan` nudges and `media_path_list`.
 
