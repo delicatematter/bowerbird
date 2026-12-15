@@ -273,10 +273,11 @@ fn any_out(subject: &Subject, asked: &[PartId]) -> bool {
 }
 
 /// The Parts a Release's name gives: its seasons and episodes, or every Part of a film.
-/// Skipped Parts count: a pick asks for them (`want::ask_pick`).
-fn named(title: &Title, parts: &[Part], name: &str) -> Vec<PartId> {
+/// Skipped Parts count: a pick asks for them (`want::ask_pick`). A name for a season or
+/// episode the Title lacks is refused: it is a mistake, not a Release that is not out yet.
+fn named(title: &Title, parts: &[Part], name: &str) -> Result<Vec<PartId>, OperationError> {
     let parsed = bowerbird_parser::for_kind(title.kind).parse(name);
-    (parts.iter())
+    let named: Vec<PartId> = (parts.iter())
         .filter(|part| {
             parsed.seasons.is_empty() || part.season.is_some_and(|s| parsed.seasons.contains(&s))
         })
@@ -284,7 +285,17 @@ fn named(title: &Title, parts: &[Part], name: &str) -> Vec<PartId> {
             parsed.numbers.is_empty() || part.number.is_some_and(|n| parsed.numbers.contains(&n))
         })
         .map(|part| part.id.clone())
-        .collect()
+        .collect();
+    if named.is_empty() {
+        return Err(OperationError::new(
+            ErrorKind::NotFound,
+            format!(
+                "{name} names no season or episode {} has: check the season and episode",
+                title.name
+            ),
+        ));
+    }
+    Ok(named)
 }
 
 /// Why a pick may not overrule it, in a word or two.
@@ -600,7 +611,7 @@ impl Engine {
                 (copies, asked)
             }
             None => {
-                let asked = named(&subject.title, &subject.parts, &name);
+                let asked = named(&subject.title, &subject.parts, &name)?;
                 // Before the search: `job_parts` leaves Skipped Parts out.
                 subject.unskip_asked(&asked);
                 let (copies, _) = self.search_copies(&subject, &asked, &name).await?;
@@ -663,7 +674,8 @@ impl Engine {
 
     /// Refuses a name no Tracker lists now for the Title while others a pick may take are
     /// listed, or one a pick may not take under the Profile it would be added with: a list
-    /// still good answers, else one more search. With nothing to pick, Best release.
+    /// still good answers, else one more search. With nothing out or nothing to pick, Best
+    /// release.
     async fn listed(&self, check: want::PickCheck) -> Result<want::PickAnswer, OperationError> {
         let want::PickCheck {
             kind,
@@ -687,7 +699,7 @@ impl Engine {
                         || part.number.is_some_and(|n| parsed.numbers.contains(&n)))
             })
             .await?;
-        let asked = named(&subject.title, &subject.parts, &name);
+        let asked = named(&subject.title, &subject.parts, &name)?;
         if !any_out(&subject, &asked) {
             return Ok(want::PickAnswer::BestRelease);
         }

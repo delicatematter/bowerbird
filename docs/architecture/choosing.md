@@ -142,6 +142,7 @@ This is as Radarr and Sonarr have it.
 | The held mark comes from `MediaFile::release_name`, written when a Job places the file | stored with the file it names, it survives a restart; an adopted file or one placed before has none, so its row reads unknown |
 | With nothing to pick, Pick release is Best release: nothing asked for is out, or no Tracker lists a Release a pick may take ([#1532](https://github.com/delicatematter/bowerbird/issues/1532)) | the project: no Want waits on a person. Nothing was turned down, so Bowerbird choosing later overrules nobody |
 | `want_add` with a `release_name` no Tracker lists is refused while others a pick may take are listed; it falls back only when nothing is pickable | a wrong name is a mistake the caller can fix now. Falling back would take a Release the caller never named |
+| A `release_name` for a season or episode the Title lacks is refused, by `want_add` and `want_search` alike ([#1576](https://github.com/delicatematter/bowerbird/issues/1576)) | not out yet needs a Part with a date. The source lists a new season's episodes before they air, so no Part means a mistake. A season announced with no episodes listed is refused too, and the caller adds on Best release |
 
 ## Cancel a download, settled in #1517
 

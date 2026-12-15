@@ -85,16 +85,16 @@ fn larkspur_film(digital: &str) -> TitleMetadata {
     }
 }
 
-/// A show whose source lists season 1 only.
+/// A show whose source lists season 1 only: two episodes out and a third not.
 fn tidewater() -> TitleMetadata {
-    let episode = |number| bowerbird_core::plugin::PartMetadata {
+    let episode = |number, air: &str| bowerbird_core::plugin::PartMetadata {
         absolute: None,
         running_minutes: None,
         season: Some(1),
         number: Some(number),
         name: None,
         release_dates: ReleaseDates {
-            air: Some("2021-03-01".into()),
+            air: Some(air.into()),
             ..ReleaseDates::default()
         },
     };
@@ -107,7 +107,11 @@ fn tidewater() -> TitleMetadata {
             tmdb_id: Some(SHOW),
             ..ExternalIds::default()
         },
-        parts: vec![episode(1), episode(2)],
+        parts: vec![
+            episode(1, "2021-03-01"),
+            episode(2, "2021-03-08"),
+            episode(3, NOT_OUT),
+        ],
         poster: None,
         aliases: Vec::new(),
         original_name: None,
@@ -167,6 +171,14 @@ impl Harness {
     async fn add(&self, release_name: &str) -> Result<Value, OperationError> {
         let input = json!({
             "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
+            "profile_id": "hd", "release_name": release_name,
+        });
+        self.call("want_add", input).await
+    }
+
+    async fn add_show(&self, release_name: &str) -> Result<Value, OperationError> {
+        let input = json!({
+            "kind": "show", "name": "Tidewater", "year": 2021, "ids": {"tmdb_id": SHOW},
             "profile_id": "hd", "release_name": release_name,
         });
         self.call("want_add", input).await
@@ -448,6 +460,58 @@ async fn a_season_the_source_lists_nothing_of_yet_lists_nothing() {
     assert_eq!(listed["releases"], json!([]), "{listed:#}");
     assert_eq!(listed["out"], false);
     assert_eq!(h.tracker.searches(), 0);
+}
+
+/// #1576. Mutation: `named` refuses no empty list: the Want is added on Best release.
+#[tokio::test(start_paused = true)]
+async fn a_name_for_a_season_or_episode_the_show_lacks_is_refused() {
+    let h = Harness::new(Mode::default());
+    for name in [
+        "Tidewater.S07.1080p.WEB-DL-GROUP",
+        "Tidewater.S01E09.1080p.WEB-DL-GROUP",
+    ] {
+        let refused = h.add_show(name).await.unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::NotFound, "{refused:?}");
+        assert!(refused.message.contains("Tidewater"), "{refused:?}");
+    }
+    let listed = h.call("want_list", json!({})).await.unwrap();
+    assert_eq!(listed["total"], 0, "nothing written: {listed}");
+    assert_eq!(h.tracker.searches(), 0);
+}
+
+/// Mutation: `listed` refuses a Part not out: the add is refused.
+#[tokio::test(start_paused = true)]
+async fn a_name_for_an_episode_not_out_yet_is_added_on_best_release() {
+    let h = Harness::new(Mode::default());
+    let added = h
+        .add_show("Tidewater.S01E03.1080p.WEB-DL-GROUP")
+        .await
+        .unwrap();
+    assert_eq!(added["picked"], false, "{added:#}");
+    assert_eq!(h.tracker.searches(), 0, "nothing out, nothing searched");
+}
+
+/// Mutation: `named` refuses no empty list: the Tracker is searched for season 7.
+#[tokio::test(start_paused = true)]
+async fn want_search_with_a_name_for_a_season_the_show_lacks_is_refused() {
+    let h = Harness::with(Mode::default(), OUT, Vec::new());
+    let input = json!({
+        "kind": "show", "name": "Tidewater", "year": 2021, "ids": {"tmdb_id": SHOW},
+        "profile_id": "hd",
+    });
+    let added = h.call("want_add", input).await.unwrap();
+    for minute in 1..=3 {
+        h.run(now() + minute * MINUTE).await;
+    }
+    let searched = h.tracker.searches();
+    let input = json!({"want_id": added["id"], "release_name": "Tidewater.S07.1080p.WEB-DL-GROUP"});
+    let refused = h.call("want_search", input).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::NotFound, "{refused:?}");
+    assert_eq!(
+        h.tracker.searches(),
+        searched,
+        "no search for a season it lacks"
+    );
 }
 
 impl Harness {

@@ -178,8 +178,8 @@ impl Operation for WantAdd {
         once and takes that Release as want_search's release_name does. When there is \
         nothing to pick, because what it names is not out or no Tracker lists a Release a \
         pick may take, it is added on Best release and answers `picked: false`. A name no \
-        Tracker lists while others are listed, or one a pick may not take, is refused \
-        before anything is written. \
+        Tracker lists while others are listed, one a pick may not take, or one for a season \
+        or episode the Title lacks, is refused before anything is written. \
         `not_searched: no_tracker`: no Job will search for it until a Tracker is added.";
     type Input = WantAddInput;
     type Output = WantAddOutput;
