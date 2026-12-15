@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
@@ -18,6 +19,7 @@ use bowerbird_secrets::{SecretName, Secrets};
 use bowerbird_settings::SavedSettings;
 use bowerbird_store::Store;
 use serde_json::Value;
+use tokio::time::Instant;
 
 pub const KEY: &str = "hand-written-key";
 
@@ -26,6 +28,10 @@ pub const KEY: &str = "hand-written-key";
 pub struct StandIn {
     answer: Arc<AtomicUsize>,
     asked: Arc<Mutex<Vec<(String, String)>>>,
+    /// History calls answer 503 until then, on the test's clock.
+    down_until: Arc<Mutex<Option<Instant>>>,
+    /// When each history call came, answered or not.
+    tried: Arc<Mutex<Vec<Instant>>>,
 }
 
 impl StandIn {
@@ -45,6 +51,16 @@ impl StandIn {
         let n = self.answer.load(Ordering::SeqCst);
         let name = match call.path.split('/').collect::<Vec<_>>().as_slice() {
             ["", source, "api", "v3", "history", "since"] => {
+                let now = Instant::now();
+                self.tried.lock().unwrap().push(now);
+                if self
+                    .down_until
+                    .lock()
+                    .unwrap()
+                    .is_some_and(|until| now < until)
+                {
+                    return Answer::Made(StatusCode::SERVICE_UNAVAILABLE.into_response());
+                }
                 let asked = call.query.get("date").cloned().unwrap_or_default();
                 self.asked.lock().unwrap().push((source.to_string(), asked));
                 format!("{source}/history-{n}.json")
@@ -58,6 +74,15 @@ impl StandIn {
 
     pub fn set(&self, n: usize) {
         self.answer.store(n, Ordering::SeqCst);
+    }
+
+    /// History calls answer 503 for `down` from now.
+    pub fn down_for(&self, down: Duration) {
+        *self.down_until.lock().unwrap() = Some(Instant::now() + down);
+    }
+
+    pub fn tried(&self) -> Vec<Instant> {
+        self.tried.lock().unwrap().clone()
     }
 
     pub fn asked(&self) -> Vec<(String, String)> {

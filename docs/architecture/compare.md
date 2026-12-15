@@ -13,6 +13,12 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Over:** a log line only.
 **Because:** otherwise only the log says why Compare is empty (#1701).
 
+### Only the start poll tries a read again
+**Chose:** in the poll at start, a read with no answer or an error answer is tried again after 5, 10, 20 and 40 seconds. Only then is it a Warning. Later polls try once.
+**Over:** trying again in every poll.
+**Because:** at a host's start the network, or Sonarr itself, comes up a moment after Bowerbird (#1737). Each start raised two Warnings that held for 15 minutes. Later, a source that does not answer is news, and the next poll is the next try. A refused key or an unreadable answer is an answer, so it is not tried again.
+**Revisit if:** a short outage mid-run raises Warnings people learn to ignore.
+
 ### History is read by time, not by page
 **Chose:** each poll asks `/api/v3/history/since` from a minute before the newest record kept (the first time, from when reading began). Each record is kept once by source and id, and `compare_read` moves in the same transaction.
 **Over:** the paged `/api/v3/history`, resumed by page number.

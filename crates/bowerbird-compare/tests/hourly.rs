@@ -57,6 +57,68 @@ async fn a_failed_read_at_start_is_a_warning_and_the_poller_reads_every_poll_aft
     );
 }
 
+/// #1737: at a host's start the network comes up a moment after Bowerbird.
+#[tokio::test(start_paused = true)]
+async fn a_source_that_answers_a_moment_after_a_start_raises_no_warning() {
+    hold_clock();
+    let stand_in = StandIn::default();
+    let url = stand_in.serve().await;
+    let world = World::new();
+    let mut nudges = world.bus.subscribe_nudges();
+    let sonarr = Some(format!("{url}/sonarr"));
+    stand_in.set(1);
+    stand_in.down_for(Duration::from_secs(20));
+    let started = tokio::time::Instant::now();
+    world.poller(sonarr.clone(), None).start();
+    until_tried(&stand_in, 4).await;
+    poll_ends(&mut nudges).await;
+
+    let tried = stand_in.tried();
+    assert_eq!(tried.len(), 4, "the fourth try answers");
+    assert!(tried[3] - started < Duration::from_secs(60));
+    assert_eq!(world.warnings().await, Vec::<Value>::new());
+    let list = world.compare_list(sonarr, None).await;
+    assert!(list["reads"]["sonarr"]["read_at"].is_string(), "{list}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_source_that_never_answers_after_a_start_is_one_warning_after_the_tries() {
+    hold_clock();
+    let stand_in = StandIn::default();
+    let url = stand_in.serve().await;
+    let world = World::new();
+    let mut nudges = world.bus.subscribe_nudges();
+    stand_in.set(1);
+    stand_in.down_for(POLL_EVERY * 2);
+    world.poller(Some(format!("{url}/sonarr")), None).start();
+    until_tried(&stand_in, 4).await;
+    assert_eq!(world.warnings().await, Vec::<Value>::new(), "not yet");
+
+    until_tried(&stand_in, 5).await;
+    poll_ends(&mut nudges).await;
+    let warnings = world.warnings().await;
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0]["kind"], "history_unreadable");
+    assert_eq!(stand_in.tried().len(), 5);
+}
+
+/// Moves the clock a second at a time until the stand-in has had `tries` history calls.
+async fn until_tried(stand_in: &StandIn, tries: usize) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while stand_in.tried().len() < tries {
+        assert!(
+            Instant::now() < deadline,
+            "{} tries",
+            stand_in.tried().len()
+        );
+        // Room for the last call's answer to come back before the clock moves on.
+        for _ in 0..1000 {
+            tokio::task::yield_now().await;
+        }
+        tokio::time::advance(Duration::from_secs(1)).await;
+    }
+}
+
 /// An idle runtime moves the paused clock to its next timer, which fires the HTTP client's
 /// timeouts while a real socket answers. A task that never parks keeps it for `advance`.
 fn hold_clock() {
@@ -69,7 +131,7 @@ fn hold_clock() {
 
 /// Waits, in real time, until a poll and any Import it ran have ended.
 async fn poll_ends(nudges: &mut Receiver<Nudge>) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     let (mut polled, mut importing) = (false, false);
     while !polled || importing {
         match nudges.try_recv() {

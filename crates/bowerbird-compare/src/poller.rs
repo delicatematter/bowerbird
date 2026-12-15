@@ -21,6 +21,16 @@ pub const IMPORT_EVERY: u64 = 4;
 /// the same second is not missed, and the overlap is kept once.
 const OVERLAP: i64 = 60;
 
+/// The waits between tries of a start poll's read that got no answer or an error answer:
+/// at a host's start the network, or the source itself, comes up a moment after Bowerbird
+/// (#1737). Per source, the tries must end well before `POLL_EVERY`.
+const START_WAITS: [Duration; 4] = [
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+    Duration::from_secs(20),
+    Duration::from_secs(40),
+];
+
 /// Shadow's loop: every `POLL_EVERY` it keeps what each stored Sonarr and Radarr's history
 /// gained, and every `IMPORT_EVERY` polls runs the Import over them, so what they started
 /// monitoring gets its Want.
@@ -76,12 +86,13 @@ impl Poller {
 
     /// Poll `round`, counted from 0 at start.
     pub async fn round(&mut self, round: u64) {
+        let waits: &[Duration] = if round == 0 { &START_WAITS } else { &[] };
         let mut read = Vec::new();
         for source in [ImportSource::Sonarr, ImportSource::Radarr] {
             let Some(access) = self.access(source) else {
                 continue;
             };
-            match self.read(source, &access).await {
+            match self.read(source, &access, waits).await {
                 Ok(true) => {
                     self.failing.remove(&source);
                     self.warning(source, None).await;
@@ -150,8 +161,14 @@ impl Poller {
         }
     }
 
-    /// False when the store failed.
-    async fn read(&self, source: ImportSource, access: &ArrAccess) -> Result<bool, Reached> {
+    /// False when the store failed. A read with no answer or an error answer is tried again after each
+    /// of `waits`.
+    async fn read(
+        &self,
+        source: ImportSource,
+        access: &ArrAccess,
+        waits: &[Duration],
+    ) -> Result<bool, Reached> {
         let arr = Arr::new(source, access.clone(), self.http.clone()).map_err(|_| Reached::Down)?;
         let now = date::now_seconds();
         let read_to = self
@@ -173,7 +190,19 @@ impl Poller {
             }
             ImportSource::Radarr => params.push(("includeMovie", "true".to_owned())),
         }
-        let answer: Vec<serde_json::Value> = arr.read("/api/v3/history/since", &params).await?;
+        let mut waits = waits.iter();
+        let answer: Vec<serde_json::Value> = loop {
+            match arr.read("/api/v3/history/since", &params).await {
+                Err(Reached::Down) if let Some(wait) = waits.next() => {
+                    tracing::debug!(
+                        source = source.as_str(),
+                        "compare history did not answer; trying again"
+                    );
+                    tokio::time::sleep(*wait).await;
+                }
+                answer => break answer?,
+            }
+        };
         let answered = answer.len();
         // One record of a shape this build cannot read must not stop the others.
         let read: Vec<TheirRecord> = answer
