@@ -869,6 +869,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   no_media_path: "No Media path",
   file_incomplete: "Incomplete",
   not_merged: "Not merged",
+  tracker_unavailable: "Not answering",
 };
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
@@ -886,6 +887,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   no_media_path: "closed",
   file_incomplete: "closed",
   not_merged: "closed",
+  tracker_unavailable: "closed",
 };
 
 /** A Warning's pill: a `client_unavailable` says the client's state. */
@@ -916,7 +918,7 @@ export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
 /**
  * Not set up when `tracker_list` lacks it (not saved, or Config ignores it); else the first that holds: switched
  * off (its item's `on`), a Sign-in hold, a key the site refused, the Rate limit refusing calls, the Feed's failing
- * cause or failed last poll, a Site session, a key the site answered.
+ * cause, its polls and searches unanswered, a Site session, a key the site answered.
  */
 export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined, on: boolean): TrackerState {
   if (!listed) return "unset";
@@ -925,7 +927,7 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
   if (listed.standing === "refused") return "refused";
   if (listed.refused_until) return "paused";
   if (feed?.failing) return "failing";
-  if (feed?.polled_at && feed.error) return "down";
+  if (feed?.unanswered_since) return "down";
   if (listed.standing === "signed_in" || listed.standing === "working") return listed.standing;
   return "ready";
 }

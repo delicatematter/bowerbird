@@ -1,0 +1,160 @@
+//! A Tracker that has not answered for an hour raises one `tracker_unavailable`, closed at
+//! its first answer; its Feed reads `unanswered_since` meanwhile, with a Feed or without
+//! (#1642). On a clock the tests move.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+
+mod common;
+
+use std::sync::Arc;
+
+use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::id::IndexerId;
+use bowerbird_core::{Event, LoggedEvent, PartState, WarningKind};
+use bowerbird_engine::{Engine, Feed, Plugins};
+use common::{World, now};
+use serde_json::json;
+use tokio::sync::broadcast;
+
+const MINUTE: i64 = 60;
+const HOUR: i64 = 3600;
+const DAY: i64 = 24 * HOUR;
+
+struct Harness {
+    world: World,
+    tracker: Arc<FakeFeed>,
+    engine: Engine,
+    events: broadcast::Receiver<LoggedEvent>,
+}
+
+impl Harness {
+    /// The one Tracker, `has_feed` or not, down.
+    fn down(has_feed: bool) -> Self {
+        let world = World::new();
+        let tracker = FakeFeed::new(has_feed);
+        *tracker.down.lock().unwrap() = true;
+        let plugins = Plugins {
+            indexers: common::indexers(vec![("tracker", tracker.clone())]),
+            profiles: common::profiles(json!({"hd": {
+                "levels": [{ "resolution": "any" }],
+                "choose_after": "0s",
+            }})),
+            ..world.plugins()
+        };
+        let engine = world.engine(world.settings(), plugins);
+        let events = world.bus.subscribe();
+        Self {
+            world,
+            tracker,
+            engine,
+            events,
+        }
+    }
+
+    fn answer(&self) {
+        *self.tracker.down.lock().unwrap() = false;
+    }
+
+    async fn feed(&self) -> Feed {
+        let feeds = self.engine.feeds().await.unwrap();
+        let tracker = IndexerId::new("tracker");
+        feeds.into_iter().find(|f| f.indexer_id == tracker).unwrap()
+    }
+
+    /// The open `tracker_unavailable`s' Trackers.
+    async fn open(&self) -> Vec<Option<IndexerId>> {
+        let open = self.world.open_warnings(WarningKind::TrackerUnavailable);
+        open.await.into_iter().map(|open| open.indexer_id).collect()
+    }
+
+    /// The `tracker_unavailable`s raised and closed since last asked.
+    fn raised_and_closed(&mut self) -> (usize, usize) {
+        let (mut raised, mut closed) = (0, 0);
+        while let Ok(logged) = self.events.try_recv() {
+            match logged.event {
+                Event::WarningRaised { warning }
+                    if warning.kind == WarningKind::TrackerUnavailable =>
+                {
+                    raised += 1;
+                }
+                Event::WarningClosed { warning }
+                    if warning.kind == WarningKind::TrackerUnavailable =>
+                {
+                    closed += 1;
+                }
+                _ => {}
+            }
+        }
+        (raised, closed)
+    }
+
+    async fn run(&self, now: i64) {
+        self.engine.pace_at(now).await;
+        self.engine.tick_at(now).await.unwrap();
+    }
+}
+
+/// Fifty-nine minutes of failed polls raise nothing, an hour raises one, a second hour no
+/// second, and the first answer closes it.
+#[tokio::test]
+async fn a_tracker_unanswered_for_an_hour_raises_one_warning_its_first_answer_closes() {
+    let mut h = Harness::down(true);
+    let start = now();
+    h.engine.follow(start).await;
+    let since = bowerbird_core::date::timestamp(start);
+    assert_eq!(h.feed().await.unanswered_since, Some(since.clone()));
+    h.engine.follow(start + 59 * MINUTE).await;
+    assert_eq!(h.raised_and_closed(), (0, 0), "under an hour");
+    assert!(h.open().await.is_empty());
+
+    h.engine.follow(start + HOUR).await;
+    assert_eq!(h.raised_and_closed(), (1, 0), "an hour");
+    assert_eq!(h.open().await, [Some(IndexerId::new("tracker"))]);
+    for minutes in [75, 90, 120] {
+        h.engine.follow(start + minutes * MINUTE).await;
+    }
+    assert_eq!(
+        h.raised_and_closed(),
+        (0, 0),
+        "a second hour raises no second"
+    );
+    assert_eq!(h.feed().await.unanswered_since, Some(since));
+
+    h.answer();
+    h.engine.follow(start + 2 * HOUR + MINUTE).await;
+    assert_eq!(h.raised_and_closed(), (0, 1), "the first answer closes it");
+    assert!(h.open().await.is_empty());
+    assert_eq!(h.feed().await.unanswered_since, None);
+}
+
+/// A Tracker with no Feed reads unanswered from its failed searches, and they raise its
+/// Warning as a Feed's polls do.
+#[tokio::test]
+async fn a_tracker_with_no_feed_whose_searches_fail_reads_unanswered() {
+    let mut h = Harness::down(false);
+    h.world
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    let start = now();
+    h.run(start).await;
+    assert_eq!(h.tracker.searches(), 1, "searched once when wanted");
+    let feed = h.feed().await;
+    assert!(!feed.has_feed);
+    assert_eq!(
+        feed.unanswered_since,
+        Some(bowerbird_core::date::timestamp(start))
+    );
+    assert_eq!(h.raised_and_closed(), (0, 0));
+
+    h.run(start + DAY + MINUTE).await;
+    assert_eq!(h.tracker.searches(), 2, "searched again after a day");
+    assert_eq!(h.raised_and_closed(), (1, 0));
+
+    h.answer();
+    h.run(start + 2 * DAY + 2 * MINUTE).await;
+    assert_eq!(h.tracker.searches(), 3);
+    assert_eq!(h.raised_and_closed(), (0, 1));
+    assert_eq!(h.feed().await.unanswered_since, None);
+}

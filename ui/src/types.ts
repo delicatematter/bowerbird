@@ -497,6 +497,11 @@ export type Feed = {
   polled_at: string | null;
   /** New Releases the last poll read, and how many of those started a Job. */
   seen: number;
+  /**
+   * RFC 3339, UTC: since when its Feed polls and searches have gone unanswered; null
+   * once one answers.
+   */
+  unanswered_since: string | null;
 };
 
 /**
@@ -3251,7 +3256,7 @@ export type Warning = {
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
-  /** The Indexer an `indexer_failing` is about. */
+  /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
   /** The Media path a `scan_refused` or `read_only` is about. */
@@ -3275,7 +3280,8 @@ export type Warning = {
   raised_at: string;
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
-   * `client_unavailable` or `not_merged`; a `file_incomplete`'s expected and found.
+   * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
+   * expected and found.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -3303,7 +3309,7 @@ export type WarningDetail = {
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
-  /** The Indexer an `indexer_failing` is about. */
+  /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
   /** The Media path a `scan_refused` or `read_only` is about. */
@@ -3327,7 +3333,8 @@ export type WarningDetail = {
   raised_at: string;
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
-   * `client_unavailable` or `not_merged`; a `file_incomplete`'s expected and found.
+   * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
+   * expected and found.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -3352,7 +3359,7 @@ export type WarningDetail = {
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable";
 
 /** An item a save wrote. */
 export type Written = {
@@ -4326,7 +4333,7 @@ export type WarningDismissOutput = {
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
-  /** The Indexer an `indexer_failing` is about. */
+  /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
   /** The Media path a `scan_refused` or `read_only` is about. */
@@ -4350,7 +4357,8 @@ export type WarningDismissOutput = {
   raised_at: string;
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
-   * `client_unavailable` or `not_merged`; a `file_incomplete`'s expected and found.
+   * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
+   * expected and found.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */
@@ -4375,7 +4383,7 @@ export type WarningGetOutput = {
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
-  /** The Indexer an `indexer_failing` is about. */
+  /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
   /** The Media path a `scan_refused` or `read_only` is about. */
@@ -4399,7 +4407,8 @@ export type WarningGetOutput = {
   raised_at: string;
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
-   * `client_unavailable` or `not_merged`; a `file_incomplete`'s expected and found.
+   * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
+   * expected and found.
    */
   reason: string | null;
   /** The Release a `file_incomplete` refused; absent for a file a scan found. */

@@ -15,8 +15,8 @@ use bowerbird_store::{StoreError, event_log};
 use bowerbird_wants::want;
 
 use crate::decide::{self, Judged, Wanted};
-use crate::engine::failing_cause;
 use crate::engine::{Engine, decide_inputs, missing_or_wanting_better, wanting_better_when_done};
+use crate::engine::{failing_cause, unanswered};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::job::{self, JobRow, Ranking, StepOutcome};
 
@@ -214,6 +214,8 @@ impl Engine {
                 .increment(1);
             if let Some(cause) = failing_cause(&error) {
                 self.indexer_failed(id, cause, error.message.clone()).await;
+            } else if unanswered(&error) {
+                self.tracker_unanswered(id, &error.message, now).await;
             }
             row.error = Some(error.message);
             let put_id = id.clone();
@@ -676,6 +678,9 @@ impl Engine {
                 polled_at: row.polled_at.map(date::timestamp),
                 error: row.error,
                 failing: stored.and_then(|stored| stored.failing.clone()),
+                unanswered_since: stored
+                    .and_then(|stored| stored.unanswered_since)
+                    .map(date::timestamp),
                 seen: row.seen,
                 matched: row.matched,
                 dropped: row.dropped,

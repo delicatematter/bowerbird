@@ -66,6 +66,11 @@ const NO_CLIENT: &str = "no download client configured";
 /// the client turning down adds.
 const RETRY_SECONDS: i64 = 600;
 
+/// How long a Tracker goes unanswered before its `tracker_unavailable` is raised. A site
+/// down for minutes fixes itself and needs nobody; an hour spans several Feed polls, so a
+/// person hears of an outage that runs through a night (#1642).
+const UNANSWERED_FOR: i64 = 3600;
+
 /// Walks Jobs through the Stages. Cheap to clone.
 #[derive(Clone)]
 pub struct Engine {
@@ -2539,9 +2544,9 @@ impl Engine {
                     title,
                     held,
                     &parts,
-                    &running.offered,
-                    running.found_by.as_ref(),
+                    (&running.offered, running.found_by.as_ref()),
                     &mut steps,
+                    now,
                 )
                 .await;
             asked = searched;
@@ -2813,9 +2818,9 @@ impl Engine {
         title: &Title,
         held: &[Part],
         parts: &[Part],
-        offered: &[Release],
-        found_by: Option<&JobId>,
+        (offered, found_by): (&[Release], Option<&JobId>),
         steps: &mut Vec<NewStepResult>,
+        now: i64,
     ) -> (Vec<Result<Release, IndexerId>>, BTreeSet<IndexerId>) {
         let plugins = &self.inner.plugins;
         let query = search_query(title, held, parts);
@@ -2834,7 +2839,7 @@ impl Engine {
         for (id, indexer) in &indexers {
             let step = format!("indexer {id}");
             let Some(first) = self
-                .search_on(id, indexer.as_ref(), &query, &step, steps)
+                .search_on(id, indexer.as_ref(), &query, &step, steps, now)
                 .await
             else {
                 found.push(Err(id.clone()));
@@ -2851,7 +2856,7 @@ impl Engine {
                 };
                 let step = format!("indexer {id} (SxxEyy)");
                 second = (self
-                    .search_on(id, indexer.as_ref(), &asked, &step, steps)
+                    .search_on(id, indexer.as_ref(), &asked, &step, steps, now)
                     .await)
                     .unwrap_or_default();
                 // A Tracker that ignores the episode tag answers the same twice.
@@ -2892,6 +2897,7 @@ impl Engine {
         query: &SearchQuery,
         step: &str,
         steps: &mut Vec<NewStepResult>,
+        now: i64,
     ) -> Option<Vec<Release>> {
         match indexer.search(query).await {
             Ok(releases) => {
@@ -2911,6 +2917,8 @@ impl Engine {
                     .increment(1);
                 if let Some(cause) = failing_cause(&error) {
                     self.indexer_failed(id, cause, error.message.clone()).await;
+                } else if unanswered(&error) {
+                    self.tracker_unanswered(id, &error.message, now).await;
                 }
                 let mut step = NewStepResult::failed(Stage::Search, step, error);
                 step.detail = Some(Box::new(StepDetail::Searched {
@@ -2943,7 +2951,7 @@ impl Engine {
     }
 
     /// Marks the Indexer failing for `cause`: its `indexer_failing` Warning raised or
-    /// reworded.
+    /// reworded. The site answered, so its `tracker_unavailable` closes.
     pub(crate) async fn indexer_failed(
         &self,
         indexer_id: &IndexerId,
@@ -2958,14 +2966,22 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 feed::failed(&transaction, &id, cause, &reason, now)?;
-                let logged = warning::indexer_failing(&transaction, &id, cause.words(), &reason)?;
+                let mut logged = Vec::from_iter(warning::indexer_failing(
+                    &transaction,
+                    &id,
+                    cause.words(),
+                    &reason,
+                )?);
+                if feed::answered(&transaction, &id)? {
+                    logged.extend(warning::tracker_answering(&transaction, &id)?);
+                }
                 transaction.commit()?;
                 Ok(logged)
             })
             .await;
         match logged {
             Ok(logged) => {
-                if let Some(logged) = logged {
+                for logged in logged {
                     self.inner.bus.publish(logged);
                 }
                 self.inner.bus.nudge(Nudge::Feed {
@@ -2977,7 +2993,7 @@ impl Engine {
     }
 
     /// Clears the Indexer's failing, and closes its Warning, if what `worked` disproves
-    /// the cause.
+    /// the cause. The site answered, so its `tracker_unavailable` closes.
     pub(crate) async fn indexer_worked(&self, indexer_id: &IndexerId, worked: Worked) {
         let id = indexer_id.clone();
         let cleared = self
@@ -2985,10 +3001,18 @@ impl Engine {
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                if !feed::worked(&transaction, &id, worked)? {
+                let failing = feed::worked(&transaction, &id, worked)?;
+                let unanswered = feed::answered(&transaction, &id)?;
+                if !failing && !unanswered {
                     return Ok(None);
                 }
-                let closed = warning::indexer_working(&transaction, &id)?;
+                let mut closed = Vec::new();
+                if failing {
+                    closed.extend(warning::indexer_working(&transaction, &id)?);
+                }
+                if unanswered {
+                    closed.extend(warning::tracker_answering(&transaction, &id)?);
+                }
                 transaction.commit()?;
                 Ok(Some(closed))
             })
@@ -3009,13 +3033,57 @@ impl Engine {
         }
     }
 
-    /// Closes the `indexer_failing` of each Indexer no longer configured or off, and clears its
-    /// failing: no poll or search runs for it again to do so (#430).
+    /// A Feed poll or search at `now` went unanswered with `error`: raises the Tracker's
+    /// `tracker_unavailable` once none has answered for [`UNANSWERED_FOR`].
+    pub(crate) async fn tracker_unanswered(&self, indexer_id: &IndexerId, error: &str, now: i64) {
+        let (id, error) = (indexer_id.clone(), error.to_owned());
+        let raised = self
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let since = feed::unanswered(&transaction, &id, now)?;
+                let raised = if now.saturating_sub(since) >= UNANSWERED_FOR {
+                    warning::tracker_unavailable(&transaction, &id, since, &error)?
+                } else {
+                    None
+                };
+                transaction.commit()?;
+                Ok(raised)
+            })
+            .await;
+        match raised {
+            Ok(raised) => {
+                if let Some(logged) = raised {
+                    self.inner.bus.publish(logged);
+                }
+                self.inner.bus.nudge(Nudge::Feed {
+                    indexer_id: indexer_id.clone(),
+                });
+            }
+            Err(error) => tracing::error!(%indexer_id, %error, "recording the Tracker unanswered"),
+        }
+    }
+
+    /// Closes the `indexer_failing` and `tracker_unavailable` of each Indexer no longer
+    /// configured or off, and clears its failing and `unanswered_since`: no poll or search
+    /// runs for it again to do so (#430).
     async fn forget_removed_indexers(&self) {
         let failing = match self
             .inner
             .store
-            .call(|c| warning::failing_indexers(c))
+            .call(|c| {
+                let mut warned = warning::failing_indexers(c)?;
+                warned.extend(warning::unavailable_trackers(c)?);
+                // Under an hour unanswered there is no Warning yet, only the Feed's field.
+                warned.extend(
+                    feed::all(c)?
+                        .into_iter()
+                        .filter(|stored| stored.unanswered_since.is_some())
+                        .map(|stored| stored.indexer_id),
+                );
+                Ok(warned)
+            })
             .await
         {
             Ok(failing) if failing.is_empty() => return,
@@ -3026,7 +3094,7 @@ impl Engine {
             }
         };
         let configured = (self.inner.plugins.indexers)();
-        let removed: Vec<IndexerId> = failing
+        let removed: BTreeSet<IndexerId> = failing
             .into_iter()
             .filter(|id| !configured.contains_key(id))
             .collect();
@@ -3042,6 +3110,7 @@ impl Engine {
                 for id in &removed {
                     feed::removed(&transaction, id)?;
                     closed.extend(warning::indexer_working(&transaction, id)?);
+                    closed.extend(warning::tracker_answering(&transaction, id)?);
                 }
                 transaction.commit()?;
                 Ok(closed)
@@ -3669,7 +3738,7 @@ impl Engine {
         }
         let mut steps = Vec::new();
         let (found, _) = self
-            .gather(title, held, &parts, &[], None, &mut steps)
+            .gather(title, held, &parts, (&[], None), &mut steps, now)
             .await;
         let mut releases: Vec<Release> = found.into_iter().filter_map(Result::ok).collect();
         for known in known {
@@ -6040,6 +6109,14 @@ fn lost_to<T>(stage: Stage, error: OperationError) -> Result<Option<T>, Lost> {
             step: NewStepResult::failed(stage, "download client", error),
         })),
     }
+}
+
+/// Whether a failed Feed poll or search went unanswered: any `unavailable` with no failing
+/// cause and no Rate limit wait, such as a timeout, a reset connection or a 5xx.
+pub(crate) fn unanswered(error: &OperationError) -> bool {
+    error.kind == ErrorKind::Unavailable
+        && error.retry_after.is_none()
+        && failing_cause(error).is_none()
 }
 
 /// What a failed Feed poll or search makes its Indexer failing for; none when the site is

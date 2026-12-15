@@ -990,8 +990,16 @@ impl Engine {
         }
         let held = subject.of(job_parts);
         let mut steps = Vec::new();
+        let now = bowerbird_core::date::now_seconds();
         let (found, _) = self
-            .gather(&subject.title, &held, &subject.parts, &[], None, &mut steps)
+            .gather(
+                &subject.title,
+                &held,
+                &subject.parts,
+                (&[], None),
+                &mut steps,
+                now,
+            )
             .await;
         let mut releases = Vec::new();
         let mut unsearched = Vec::new();

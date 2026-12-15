@@ -24,7 +24,7 @@ pub struct Warning {
     /// The Metadata source a `metadata_unavailable` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata_source: Option<MetadataSourceName>,
-    /// The Indexer an `indexer_failing` is about.
+    /// The Tracker an `indexer_failing` or `tracker_unavailable` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indexer_id: Option<IndexerId>,
     /// Where the download client stands, for a `client_unavailable`.
@@ -39,7 +39,8 @@ pub struct Warning {
     /// `release_name` is set.
     pub paths: Vec<String>,
     /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
-    /// `client_unavailable` or `not_merged`; a `file_incomplete`'s expected and found.
+    /// `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
+    /// expected and found.
     pub reason: Option<String>,
     /// The Release a `file_incomplete` refused; absent for a file a scan found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,6 +128,10 @@ text_enum! {
         /// named in `titles`. Raised once per pair. It takes no answer: it closes when a later
         /// match or refresh no longer finds the two apart, or either Title is removed.
         NotMerged = "not_merged",
+        /// A Tracker's Feed polls and searches have gone unanswered for an hour (a timeout,
+        /// a reset connection, a 5xx): one per Tracker. It takes no answer: its next answer
+        /// closes it, or the Tracker leaving Config.
+        TrackerUnavailable = "tracker_unavailable",
     }
 }
 
@@ -157,7 +162,8 @@ impl WarningKind {
             | Self::ClientUnavailable
             | Self::NoMediaPath
             | Self::FileIncomplete
-            | Self::NotMerged => &[],
+            | Self::NotMerged
+            | Self::TrackerUnavailable => &[],
         }
     }
 }

@@ -230,6 +230,7 @@ test("what a person sets up reads Tracker, never Indexer (#1225)", () => {
   assert.equal(configItemWords("tracker_script", "lantern"), "Tracker script lantern");
   assert.equal(DECIDED_BY_WORDS.indexer, "tracker priority");
   assert.equal(WARNING_KIND_LABEL.indexer_failing, "Failing");
+  assert.equal(WARNING_KIND_LABEL.tracker_unavailable, "Not answering");
 });
 
 test("a Tracker's state: not set up unlisted, then off, sign-in held, refused, paused, failing, down, signed in, working, ready", () => {
@@ -244,7 +245,11 @@ test("a Tracker's state: not set up unlisted, then off, sign-in held, refused, p
   assert.equal(trackerState(listed({ standing: "refused", ...paused }), feed({ failing: "x" }), true), "refused");
   assert.equal(trackerState(listed(paused), feed({ failing: "x" }), true), "paused");
   assert.equal(trackerState(listed(), feed({ failing: "x", error: "y" }), true), "failing");
-  assert.equal(trackerState(listed({ standing: "signed_in" }), feed({ error: "y" }), true), "down");
+  const unanswered = { unanswered_since: "2026-12-13T03:00:00Z" };
+  assert.equal(trackerState(listed({ standing: "refused" }), feed(unanswered), true), "refused");
+  assert.equal(trackerState(listed({ standing: "signed_in" }), feed(unanswered), true), "down");
+  assert.equal(trackerState(listed(), feed({ has_feed: false, polled_at: null, ...unanswered }), true), "down");
+  assert.equal(trackerState(listed({ standing: "working" }), feed({ error: "y" }), true), "working", "a search answered since the poll failed");
   assert.equal(trackerState(listed({ standing: "signed_in" }), feed({}), true), "signed_in");
   assert.equal(trackerState(listed({ standing: "working" }), feed({}), true), "working");
   assert.equal(trackerState(listed(), undefined, true), "ready");

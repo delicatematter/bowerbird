@@ -45,6 +45,10 @@ pub(crate) struct FeedRecord {
     #[serde(with = "date::stored_option")]
     pub failed_at: Option<i64>,
     pub failing_cause: Option<FailingCause>,
+    /// When the first of its calls since its last answer went unanswered: kept by
+    /// [`unanswered`] and [`answered`].
+    #[serde(default, with = "date::stored_option")]
+    pub unanswered_since: Option<i64>,
 }
 
 impl FeedRecord {
@@ -89,6 +93,9 @@ pub struct Feed {
     pub error: Option<String>,
     /// Why the Indexer is failing, for any cause.
     pub failing: Option<String>,
+    /// RFC 3339, UTC: since when its Feed polls and searches have gone unanswered; null
+    /// once one answers.
+    pub unanswered_since: Option<String>,
     /// New Releases the last poll read, and how many of those started a Job.
     pub seen: u32,
     pub matched: u32,
@@ -168,8 +175,37 @@ pub(crate) fn get(
             failing: None,
             failed_at: None,
             failing_cause: None,
+            unanswered_since: None,
         }),
     }
+}
+
+/// Records a call at `now` that went unanswered. Returns since when none has answered.
+pub(crate) fn unanswered(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+    now: i64,
+) -> Result<i64, StoreError> {
+    let mut stored = get(connection, indexer_id)?;
+    if let Some(since) = stored.unanswered_since {
+        return Ok(since);
+    }
+    stored.unanswered_since = Some(now);
+    write(connection, &stored)?;
+    Ok(now)
+}
+
+/// Records an answer. Returns whether calls had gone unanswered before it.
+pub(crate) fn answered(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+) -> Result<bool, StoreError> {
+    let mut stored = get(connection, indexer_id)?;
+    if stored.unanswered_since.take().is_none() {
+        return Ok(false);
+    }
+    write(connection, &stored)?;
+    Ok(true)
 }
 
 /// Records that the Indexer is failing for `cause` at `now`.
@@ -208,7 +244,9 @@ pub(crate) fn worked(
 /// Clears whatever [`failed`] recorded: the Indexer left Config, so one added again under
 /// its name starts clean.
 pub(crate) fn removed(connection: &Connection, indexer_id: &IndexerId) -> Result<(), StoreError> {
-    clear_failing(connection, get(connection, indexer_id)?)
+    let mut stored = get(connection, indexer_id)?;
+    stored.unanswered_since = None;
+    clear_failing(connection, stored)
 }
 
 fn clear_failing(connection: &Connection, mut stored: FeedRecord) -> Result<(), StoreError> {
@@ -316,6 +354,15 @@ mod tests {
 
     fn names(read: &Read) -> Vec<&str> {
         read.releases.iter().map(|r| r.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_feed_stored_before_unanswered_since_decodes() {
+        let body = r#"{"indexer_id":"feed","row":{"cursor":null,"polled_at":"2026-12-14T23:00:00Z",
+            "error":"timed out","succeeded_at":null,"seen":0,"matched":0,"dropped":{},
+            "gap_opened_at":null},"failing":null,"failed_at":null,"failing_cause":null}"#;
+        let stored: FeedRecord = record::decode("feed", "feed", body).unwrap();
+        assert_eq!(stored.unanswered_since, None);
     }
 
     #[test]

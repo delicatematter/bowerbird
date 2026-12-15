@@ -37,7 +37,7 @@ pub enum Subject {
     MediaPath(MediaPathId),
     /// A `metadata_unavailable`'s.
     MetadataSource(MetadataSourceName),
-    /// An `indexer_failing`'s.
+    /// An `indexer_failing`'s or `tracker_unavailable`'s.
     Indexer(IndexerId),
     /// A `client_unavailable`'s: there is one download client.
     DownloadClient,
@@ -584,6 +584,48 @@ pub fn indexer_working(
         .collect()
 }
 
+/// Raises the Tracker's `tracker_unavailable` unless one is open, logging `warning_raised`
+/// in the caller's transaction. `error` is the failure that raised it.
+pub fn tracker_unavailable(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+    since: i64,
+    error: &str,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let subject = Subject::Indexer(indexer_id.clone());
+    let kind = WarningKind::TrackerUnavailable;
+    if !open_ids(connection, &subject, kind)?.is_empty() {
+        return Ok(None);
+    }
+    let since = date::timestamp(since);
+    let new = NewWarning {
+        kind,
+        subject,
+        want_id: None,
+        part_ids: Vec::new(),
+        paths: Vec::new(),
+        reason: Some(error.to_owned()),
+        client: None,
+        release_id: None,
+        release_name: None,
+        message: format!("{indexer_id}: not answering since {since}: {error}"),
+    };
+    insert(connection, &new, Vec::new()).map(Some)
+}
+
+/// The Tracker answered: closes its `tracker_unavailable`, if open, logging `warning_closed`
+/// in the caller's transaction.
+pub fn tracker_answering(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let subject = Subject::Indexer(indexer_id.clone());
+    open_about(connection, &subject, WarningKind::TrackerUnavailable)?
+        .iter()
+        .map(|warning| close(connection, &warning.id))
+        .collect()
+}
+
 /// Raises the download client's `client_unavailable`, or rewords the open one when its
 /// `state` or `reason` changed. A reworded one keeps its `raised_at`: it has been
 /// unavailable since then. Logs `warning_raised` in the caller's transaction; `None` when
@@ -738,15 +780,25 @@ pub fn close_not_merged_of(
 
 /// The Indexers with an open `indexer_failing` (a closed Warning is deleted).
 pub fn failing_indexers(connection: &Connection) -> Result<Vec<IndexerId>, StoreError> {
+    indexers_warned(connection, WarningKind::IndexerFailing)
+}
+
+/// The Trackers with an open `tracker_unavailable`.
+pub fn unavailable_trackers(connection: &Connection) -> Result<Vec<IndexerId>, StoreError> {
+    indexers_warned(connection, WarningKind::TrackerUnavailable)
+}
+
+fn indexers_warned(
+    connection: &Connection,
+    kind: WarningKind,
+) -> Result<Vec<IndexerId>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT DISTINCT json_extract(body, '$.indexer_id') FROM warning
          WHERE json_extract(body, '$.kind') = ?1
            AND json_extract(body, '$.indexer_id') IS NOT NULL",
     )?;
     let ids = statement
-        .query_map([WarningKind::IndexerFailing.as_str()], |row| {
-            row.get::<_, String>(0)
-        })?
+        .query_map([kind.as_str()], |row| row.get::<_, String>(0))?
         .map(|id| id.map(IndexerId::new))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(ids)

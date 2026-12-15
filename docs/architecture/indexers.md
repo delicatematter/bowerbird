@@ -73,7 +73,7 @@
 **Revisit if:** restarts become frequent enough that the sign-ins they cost matter to a site's limits, or a site emails the account on every new sign-in.
 
 ### A Tracker's state is read from what Bowerbird holds, never from the site ([#552](https://github.com/delicatematter/bowerbird/issues/552))
-**Chose:** `tracker_list` serves `standing`, `sign_in_hold` and `refused_until` from the Site session, its stored hold, the site's last answer to a key Tracker ([#1522](https://github.com/delicatematter/bowerbird/issues/1522)) and the Rate limit; Settings adds the Feed's `failing` and `error` and picks one word (vocabulary: Tracker state). A session made with an older Access, or locked by a sign-in under way, counts as none.
+**Chose:** `tracker_list` serves `standing`, `sign_in_hold` and `refused_until` from the Site session, its stored hold, the site's last answer to a key Tracker ([#1522](https://github.com/delicatematter/bowerbird/issues/1522)) and the Rate limit; Settings adds the Feed's `failing` and `unanswered_since` and picks one word (vocabulary: Tracker state). A session made with an older Access, or locked by a sign-in under way, counts as none.
 **Over:** a test call per Tracker; one state computed in `bowerbird-indexers`; waiting on the session's lock.
 **Because:** a call to show a page spends the quota and can lock an account. The Feed lives in the Engine, which the indexers crate cannot name. A sign-in holds the lock across Site requests and Rate limit waits, so waiting could stall the page for minutes; while it runs the Tracker can still be searched, which `ready` says.
 **Revisit if:** a state needs a fact only a call to the site gives.
@@ -196,8 +196,14 @@
 | `link_refused` | 401, 403 on a Release link | a grab | yes | a grab |
 
 **Over:** the Feed's `error` alone; a Warning per failed poll.
-**Because:** each cause is a person's job (a key, or the script) and recurs on every call until fixed, so with no grab due nobody would hear of it. A site merely down (5xx, a timeout, 429) fixes itself, even when the script cannot read its error page: the Feed's `error` and `bowerbird_feed_poll_failing` say so, searches fail `unavailable`, no Warning. A poll asks for no link, so it cannot clear `link_refused` (#382). `changed` and `mostly_dropped` ride on `OperationError::indexer_failing` rather than new `ErrorKind`s: to every other surface they are `unavailable`, and only the Engine acts on the cause.
+**Because:** each cause is a person's job (a key, or the script) and recurs on every call until fixed, so with no grab due nobody would hear of it. A site merely down (5xx, a timeout, 429) fixes itself, even when the script cannot read its error page: the Feed's `error` and `bowerbird_feed_poll_failing` say so, searches fail `unavailable`, no Warning for under an hour ([#1642](https://github.com/delicatematter/bowerbird/issues/1642)). A poll asks for no link, so it cannot clear `link_refused` (#382). `changed` and `mostly_dropped` ride on `OperationError::indexer_failing` rather than new `ErrorKind`s: to every other surface they are `unavailable`, and only the Engine acts on the cause.
 **Revisit if:** a script's Feed fails while its search works, which flips the Warning on each; or a site signs out its Feed while its links still work.
+
+### An hour unanswered is one Warning ([#1642](https://github.com/delicatematter/bowerbird/issues/1642))
+**Chose:** a Feed poll or search failing `unavailable` with no failing cause and no Rate limit wait goes unanswered. The first one stores `unanswered_since` beside the Feed, for a Tracker with a Feed or without. The row reads Not answering at once. A failure an hour or more after it raises one `tracker_unavailable` (`UNANSWERED_FOR`). Any answer clears both: a page, a link, or a failure with a cause, such as a refused key.
+**Over:** a Warning at the first failure; a setting for the hour; the row reading the Feed's last poll alone.
+**Because:** a site down for minutes fixes itself, as the rule above says. A night of reset connections does not, and nobody heard of it. An hour spans several Feed polls. A Tracker with no Feed is called only by searches, so its failed searches must count the same. The check runs at a failure, so a Tracker searched once a day raises at its next failed search.
+**Revisit if:** a Tracker is searched so rarely that the Warning comes too late to matter; or a site answers 503 with Retry-After all night, which counts as a Rate limit wait and so never raises.
 
 ### Release id rule C
 **Chose:** `ReleaseId::with_site_id` hashes the Tracker's id, the name and, when the Listing has one, its `site_id`; without one the bytes hashed are exactly `ReleaseId::of`'s.
