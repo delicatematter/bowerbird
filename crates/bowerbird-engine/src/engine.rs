@@ -10,10 +10,10 @@ use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{
-    ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath, DownloadClient,
-    DownloadFile, DownloadProgress, DownloadState, FailingCause, FetchedLink, IndexerProtocol,
-    Placed, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery, SourcePath, Stuck,
-    StuckKind, Unchecked, Unread, unchecked,
+    Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
+    DownloadClient, DownloadFile, DownloadProgress, DownloadState, FailingCause, FetchedLink,
+    IndexerProtocol, Placed, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery,
+    SourcePath, Stuck, StuckKind, Unchecked, Unread, cannot_read, unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Library, LibraryPath, Mode,
@@ -4432,7 +4432,9 @@ impl Engine {
 
     /// Places each matched video once and records it for every Part it holds. Ends well
     /// only when every held Part still wanted has a file. Parts the Matcher found no video
-    /// for refuse the Release; any other failure needs help.
+    /// for refuse the Release, as do bytes the Processor or Verify read and found wrong;
+    /// any other failure needs help, a file Bowerbird cannot read at all among them
+    /// ([`Blame`]).
     #[allow(
         clippy::too_many_arguments,
         reason = "one placement's parts, passed once"
@@ -4756,6 +4758,15 @@ impl Engine {
                         let reason = verify::unchecked_reason(why).to_owned();
                         Err((RefusalCause::Unchecked, reason, None))
                     }
+                }
+                Err(error) if Blame::of_unchecked(error.why) == Blame::Person => {
+                    steps.push(NewStepResult::new(
+                        Stage::Place,
+                        "verify",
+                        StepOutcome::Failed,
+                        cannot_read(&error),
+                    ));
+                    return Placing::NeedsHelp(steps);
                 }
                 Err(error) => {
                     // On disk: the client lists the size the file should have.

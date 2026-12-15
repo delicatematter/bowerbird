@@ -3,7 +3,7 @@ use std::io::{self, BufReader, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::confined;
-use bowerbird_core::plugin::{DownloadFile, Processed, Processor, Unread};
+use bowerbird_core::plugin::{Blame, DownloadFile, Processed, Processor, Unread, cannot_read};
 use bowerbird_core::{ErrorKind, OperationError, Size};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -110,13 +110,15 @@ fn unpack(dir: &Path, archives: &[DownloadFile]) -> Result<Unpacked, OperationEr
 
 /// Opens every set first, so nothing is written unless the Media path has room for all
 /// of them. A set that cannot be opened or extracted is left unread and nothing of it is
-/// kept: whether the Release needs it is the engine's call, after matching. An `Err` is
-/// the Unpack folder's fault (I/O, space), never the Release's.
+/// kept: whether the Release needs it is the engine's call, after matching. An `Err` is a
+/// person's to fix, never the Release's: an archive Bowerbird cannot read, or the Unpack
+/// folder's I/O or space.
 fn unpack_level(dir: &Path, archives: &[DownloadFile]) -> Result<Unpacked, OperationError> {
     let mut sets = Vec::new();
     let mut unread = Vec::new();
     let mut with_first = Vec::new();
     let mut later_volumes = Vec::new();
+    // Opening writes nothing, so an `Extract::Io` below never comes.
     for file in archives {
         let path = &file.path;
         let name = file_name(path);
@@ -127,9 +129,18 @@ fn unpack_level(dir: &Path, archives: &[DownloadFile]) -> Result<Unpacked, Opera
                     later_volumes.push(path);
                     continue;
                 }
-                Err(reason) => Err(format!("{name}: {reason}")),
+                Err(Extract::Refused(reason)) => Err(format!("{name}: {reason}")),
+                Err(Extract::CannotRead(error) | Extract::Io(error)) => {
+                    return Err(cannot_read_at(path, &error));
+                }
             },
-            Some(Archive::Zip) => open_zip(path).map_err(|reason| format!("{name}: {reason}")),
+            Some(Archive::Zip) => match open_zip(path) {
+                Ok(set) => Ok(set),
+                Err(Extract::Refused(reason)) => Err(format!("{name}: {reason}")),
+                Err(Extract::CannotRead(error) | Extract::Io(error)) => {
+                    return Err(cannot_read_at(path, &error));
+                }
+            },
             Some(Archive::SevenZip) => Err(format!("{name}: 7z archive, not unpacked")),
             None => continue,
         };
@@ -208,6 +219,9 @@ fn unpack_level(dir: &Path, archives: &[DownloadFile]) -> Result<Unpacked, Opera
                             None
                         }
                         Err(Extract::Refused(reason)) => Some((reason, Some(&target))),
+                        Err(Extract::CannotRead(error)) => {
+                            return Err(cannot_read_at(path, &error));
+                        }
                         Err(Extract::Io(error)) => {
                             return Err(unavailable("writing", &target, &error));
                         }
@@ -302,8 +316,36 @@ enum Reader {
 enum Extract {
     /// The archive's fault: damaged, or a feature not read.
     Refused(String),
+    /// Reading the archive failed: [`Blame::Person`].
+    CannotRead(io::Error),
     /// Writing the Unpack folder failed.
     Io(io::Error),
+}
+
+impl Extract {
+    fn reading(error: io::Error) -> Self {
+        match Blame::of_io(&error) {
+            Blame::Person => Self::CannotRead(error),
+            Blame::Release => Self::Refused(error.to_string()),
+        }
+    }
+
+    fn rar(error: rar_reader::Error) -> Self {
+        match error {
+            rar_reader::Error::Output(error) => Self::Io(error),
+            rar_reader::Error::Io(error) if Blame::of_io(&error) == Blame::Person => {
+                Self::CannotRead(error)
+            }
+            error => Self::Refused(rar_reason(&error)),
+        }
+    }
+
+    fn zip(error: zip::result::ZipError) -> Self {
+        match error {
+            zip::result::ZipError::Io(error) => Self::reading(error),
+            error => Self::Refused(error.to_string()),
+        }
+    }
 }
 
 impl Reader {
@@ -311,27 +353,27 @@ impl Reader {
         match self {
             Self::Rar(archive) => match archive.extract(index, out) {
                 Ok(_) => Ok(()),
-                Err(rar_reader::Error::Output(error)) => Err(Extract::Io(error)),
-                Err(error) => Err(Extract::Refused(rar_reason(&error))),
+                Err(error) => Err(Extract::rar(error)),
             },
             Self::Zip(archive) => {
-                let mut member = archive
-                    .by_index(index)
-                    .map_err(|error| Extract::Refused(error.to_string()))?;
+                let mut member = archive.by_index(index).map_err(Extract::zip)?;
                 // The space check trusts the declared size; never write past it.
                 let declared = member.size();
-                let written = io::copy(
-                    &mut io::Read::take(&mut member, declared.saturating_add(1)),
-                    out,
-                )
-                .map_err(|error| {
-                    // A read error is the archive's (a bad CRC surfaces here too).
-                    if error.kind() == io::ErrorKind::InvalidData {
-                        Extract::Refused(error.to_string())
-                    } else {
-                        Extract::Io(error)
-                    }
-                })?;
+                let mut member = io::Read::take(&mut member, declared.saturating_add(1));
+                // Copied by hand: a read error (a bad CRC is `InvalidData`) is sorted by
+                // Blame, a write error is the Unpack folder's.
+                let mut buffer = vec![0; 1 << 16];
+                let mut written = 0u64;
+                loop {
+                    let read = match io::Read::read(&mut member, &mut buffer) {
+                        Ok(0) => break,
+                        Ok(read) => read,
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                        Err(error) => return Err(Extract::reading(error)),
+                    };
+                    out.write_all(&buffer[..read]).map_err(Extract::Io)?;
+                    written += read as u64;
+                }
                 if written > declared {
                     return Err(Extract::Refused(
                         "damaged: longer than its header says".to_owned(),
@@ -353,20 +395,23 @@ fn rar_limits() -> rar_reader::Limits {
 }
 
 /// `Ok(None)` for a later volume of a set, which its first volume reads.
-fn open_rar(path: &Path) -> Result<Option<Set>, String> {
+fn open_rar(path: &Path) -> Result<Option<Set>, Extract> {
     let archive = match rar_reader::Archive::open_path(path, rar_limits()) {
         Ok(archive) => archive,
         Err(rar_reader::Error::NotFirstVolume) => return Ok(None),
-        Err(error) => return Err(rar_reason(&error)),
+        Err(error) => return Err(Extract::rar(error)),
     };
     let mut members = Vec::new();
     for (index, entry) in archive.entries().iter().enumerate() {
         if !entry.is_file() || !wanted(&entry.name) {
             continue;
         }
-        let path = entry
-            .sanitized_path()
-            .map_err(|_| format!("{} would be written outside the Unpack folder", entry.name))?;
+        let path = entry.sanitized_path().map_err(|_| {
+            Extract::Refused(format!(
+                "{} would be written outside the Unpack folder",
+                entry.name
+            ))
+        })?;
         members.push(Member {
             index,
             name: entry.name.clone(),
@@ -381,25 +426,22 @@ fn open_rar(path: &Path) -> Result<Option<Set>, String> {
     }))
 }
 
-fn open_zip(path: &Path) -> Result<Set, String> {
-    let file = File::open(path).map_err(|error| error.to_string())?;
-    let mut archive =
-        zip::ZipArchive::new(BufReader::new(file)).map_err(|error| error.to_string())?;
+fn open_zip(path: &Path) -> Result<Set, Extract> {
+    let file = File::open(path).map_err(Extract::reading)?;
+    let mut archive = zip::ZipArchive::new(BufReader::new(file)).map_err(Extract::zip)?;
     let mut members = Vec::new();
     for index in 0..archive.len() {
-        let member = archive
-            .by_index_raw(index)
-            .map_err(|error| error.to_string())?;
+        let member = archive.by_index_raw(index).map_err(Extract::zip)?;
         let name = member
             .name()
-            .map_err(|error| error.to_string())?
+            .map_err(|error| Extract::Refused(error.to_string()))?
             .into_owned();
         if member.is_dir() || !wanted(&name) {
             continue;
         }
-        let path = member
-            .enclosed_name()
-            .ok_or_else(|| format!("{name} would be written outside the Unpack folder"))?;
+        let path = member.enclosed_name().ok_or_else(|| {
+            Extract::Refused(format!("{name} would be written outside the Unpack folder"))
+        })?;
         members.push(Member {
             index,
             name,
@@ -436,6 +478,13 @@ fn free_bytes(dir: &Path) -> Result<u64, OperationError> {
     bowerbird_library::gauges::space(dir)
         .map(|space| space.free)
         .map_err(|error| unavailable("checking free space in", dir, &error))
+}
+
+fn cannot_read_at(path: &Path, error: &io::Error) -> OperationError {
+    OperationError::new(
+        ErrorKind::Unavailable,
+        cannot_read(&format_args!("reading {}: {error}", path.display())),
+    )
 }
 
 fn unavailable(doing: &str, path: &Path, error: &io::Error) -> OperationError {
@@ -794,6 +843,63 @@ mod tests {
                 "{free} free, {needed} needed"
             );
         }
+    }
+
+    /// An archive Bowerbird cannot read is a person's to fix (an `Err`); one whose bytes it
+    /// read and found wrong is left unread for the engine to judge.
+    #[test]
+    fn an_archive_bowerbird_cannot_read_is_not_refused() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let seeding = tempfile::tempdir().unwrap();
+        let into = tempfile::tempdir().unwrap();
+        let mut files = lay_out(
+            seeding.path(),
+            &vec![
+                ("locked.rar".to_owned(), RAR.to_vec()),
+                ("locked.zip".to_owned(), zip_of(&[("a.mkv", VIDEO)])),
+            ],
+        );
+        for file in &files {
+            std::fs::set_permissions(&file.path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        for name in ["not-mounted/film.rar", "not-mounted/film.zip"] {
+            files.push(DownloadFile {
+                path: seeding.path().join(name),
+                bytes: 1,
+            });
+        }
+        for file in &files {
+            // Root reads a file whatever its mode.
+            if File::open(&file.path).is_ok() {
+                continue;
+            }
+            let Err(error) = unpack(into.path(), std::slice::from_ref(file)) else {
+                panic!("{} was unpacked", file.path.display());
+            };
+            assert_eq!(
+                error.kind,
+                ErrorKind::Unavailable,
+                "{}",
+                file.path.display()
+            );
+            assert!(
+                error
+                    .message
+                    .starts_with(&format!("reading {}: ", file.path.display()))
+                    && error.message.contains("path mapping"),
+                "{}",
+                error.message
+            );
+        }
+        let zip = zip_of(&[("Film.2021.mkv", VIDEO)]);
+        let cut_short = lay_out(
+            seeding.path(),
+            &vec![("cut.zip".to_owned(), zip[..zip.len() / 2].to_vec())],
+        );
+        let Ok(unpacked) = unpack(into.path(), &cut_short) else {
+            panic!("a zip cut short is the Release's");
+        };
+        assert_eq!(unpacked.unread.len(), 1, "a zip cut short is left unread");
     }
 
     #[test]

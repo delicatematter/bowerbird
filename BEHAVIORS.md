@@ -218,9 +218,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 ## 7. When things go wrong
 
 - **7.1** Bad releases alone never stop Bowerbird. It asks for help only for what a person must fix, like a file it cannot name or place. It says what failed, and searches again once you tell it to try again. The film or show page lists every release given up on, and why.
-  - Tests: `ten_refusals_in_a_row_and_the_eleventh_is_taken`; `a_part_an_old_build_stopped_after_refusals_goes_back_to_work`; `a_job_whose_placing_failed_reads_needs_help`; `a_film_it_could_not_place_is_searched_again_once_told_to_try_again`
-  - Code: `refusal::back_to_work`, `refusal_clear { keep }`
-  - Mutated: no limit: an eleventh refused too; `refusal_clear` leaving the Part in needs help
+  - Tests: `ten_refusals_in_a_row_and_the_eleventh_is_taken`; `a_part_an_old_build_stopped_after_refusals_goes_back_to_work`; `a_job_whose_placing_failed_reads_needs_help`; `a_film_it_could_not_place_is_searched_again_once_told_to_try_again`; `an_archive_bowerbird_cannot_see_refuses_no_release`; `a_video_bowerbird_cannot_see_refuses_no_release`; `once_the_files_can_be_read_a_retry_places_the_same_download`; `a_damaged_file_bowerbird_can_read_still_refuses_its_release`; `an_archive_bowerbird_cannot_read_is_not_refused`; `blame_table`
+  - Code: `refusal::back_to_work`, `refusal_clear { keep }`, `Blame`
+  - Mutated: no limit: an eleventh refused too; `refusal_clear` leaving the Part in needs help; a video that cannot be opened blamed on the Release
 - **7.2** A failed upgrade never costs you the file you already have.
   - Tests: `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `an_upgrade_under_the_same_name_whose_rename_fails_keeps_the_old_file`; `a_failed_upgrade_under_the_same_name_keeps_the_held_file` (`crates/bowerbird-placer/src/placement.rs`); `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_restart_while_collecting_chooses_on_time`
 - **7.3** A request for which nothing acceptable is ever found stays active and keeps being looked for. It says why its last search took nothing: how many releases there were, why they were turned down, and the best of them with what it lacked.

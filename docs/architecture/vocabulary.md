@@ -161,7 +161,7 @@ Rust `PartState`, column `state`.
 | `downloading` | Release grabbed, in the download client. |
 | `processing` | Unpack, verify, match, place. |
 | `available` | In the Library. |
-| `needs_help` | A cause a person fixes: a Processor error, naming or the Placer failed, or the Guard would not place. Not searched until `refusal_clear`. Refused Releases never send a Part here. |
+| `needs_help` | A cause a person fixes: a Processor error, a Download's file Bowerbird cannot read, naming or the Placer failed, or the Guard would not place. Not searched until `refusal_clear`. Refused Releases never send a Part here. |
 | `skipped` | Outside the Want's Scope, or its file is gone. |
 
 **Out** (`ReleaseDates::is_out`, `out_day`, `out_date`): a Part is out once Releases can exist: its digital or physical date, the day after its air date (UTC), or 90 days after cinema.
@@ -301,7 +301,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Verify | `verify` | `verify` | Checking each matched video's container before Place: readable, long enough for its running time, and meeting a Level at its real resolution and length. |
 | Unchecked | `Unchecked`, `plugin::unchecked`, `ReadFailure` | `unchecked`, `engine.place_unchecked`, `cannot_open`, `empty`, `cut_short`, `declared_bytes` | A video whose container Bowerbird did not read. `empty`: 0 bytes. `cut_short`: its container says it is larger (`declared_bytes`) than it is, a download that never finished. |
 | Incomplete | `Incomplete`, `media_file::incomplete` | `file_incomplete` | A video too short, with no doubt in it: its container says more bytes should be there, or it runs under half the time listed for its Parts. An empty one out of an unpack is a failed unpack. ([why](process.md#too-short-only-with-no-doubt-in-it-and-a-warning-when-it-is)) |
-| Refuse | `Processed::Refused` | `rejected` | Giving up on a Release the client cannot read or that cannot give its Parts what it claimed; it becomes a Refusal. |
+| Refuse | `Processed::Refused` | `rejected` | Giving up on a Release whose bytes are wrong or that cannot give its Parts what it claimed; it becomes a Refusal. |
+| Blame | `Blame`, `cannot_read` | | Who acts when a finished Download's file fails to read. `Release`: the bytes are wrong, and the Release is refused. `Person`: Bowerbird cannot read the file at all (not where the client says, a permission, the disk), and the Part needs help. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer`; `FakeFeed` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
 | Wait | | | How a test waits: for a condition up to a deadline, never for a length of time. |
 | Local run | | `local/` | Bowerbird built from this checkout beside a real qBittorrent, to check what CI does not (#456). |

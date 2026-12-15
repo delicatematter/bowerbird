@@ -2,6 +2,7 @@
 //! trait is object-safe, so Config and Scripts can hand the engine `Arc<dyn Trait>` at
 //! runtime. Failures are `OperationError`s, so a Step's error reaches every surface as is.
 
+mod blame;
 mod container_reader;
 mod download_client;
 mod indexer_protocol;
@@ -11,6 +12,7 @@ mod placer;
 mod processor;
 mod rule;
 
+pub use blame::{Blame, cannot_read};
 pub use container_reader::{
     Container, ContainerReader, Picture, ReadFailure, Unchecked, unchecked,
 };
