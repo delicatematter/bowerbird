@@ -673,6 +673,36 @@ async fn a_season_arriving_one_by_one_takes_the_pack_once() {
     }
 }
 
+/// #1669: a 720p episode, a 1080p episode, then a 720p pack, each from a Feed while the
+/// Jobs collect. The first Job chooses the pack and takes episode 2 from the Job still
+/// waiting on the 1080p single. Once the pack is placed, that single betters episode 2.
+#[tokio::test]
+async fn a_pack_taking_an_episode_keeps_the_feeds_release_for_it() {
+    let mut run = Script {
+        episodes: 3,
+        choose_after: "1h",
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.feed(&["S10E01.720p"]).await;
+    run.feed(&["S10E02.1080p"]).await;
+    run.feed(&["S10.720p"]).await;
+    for _ in 0..4 {
+        run.now += 16 * MINUTE;
+        run.engine.follow(run.now).await;
+        run.engine.tick_at(run.now).await.unwrap();
+    }
+    run.finish().await;
+    run.half_an_hour().await;
+    run.finish().await;
+    assert_eq!(run.taken(), ["S10.720p", "S10E02.1080p"]);
+    let mut live = run.live().await;
+    live.sort();
+    assert_eq!(live.len(), 3, "{live:#?}");
+    assert!(live[1].contains("S10E02 [WEBDL-1080p]"), "{live:#?}");
+}
+
 fn name(short: &str) -> String {
     format!("Severance.{short}.WEB-DL-X")
 }

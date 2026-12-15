@@ -141,14 +141,14 @@ pub(crate) struct JobRecord {
     /// The chosen Release. Its link holds Secret markers, never a key.
     pub release: Option<Release>,
     /// Releases a Feed or another Job found: Search judges these instead of asking the
-    /// Indexers. Emptied once a Release is chosen, so a Refusal searches for real, and when a
-    /// person asks for a search, so it searches.
+    /// Indexers. Emptied once a Release is chosen, so a Refusal searches for real, and moved
+    /// to `from_feed` when a person asks for a search.
     pub offered: Vec<Release>,
     /// The Job whose search found `offered`; none when a Feed did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found_by: Option<JobId>,
-    /// Releases a Feed brought while it was [`JobRow::unsearched`]: judged with what it
-    /// finds, then forgotten (#1489).
+    /// Releases a Feed brought while it was [`JobRow::unsearched`], or [`ask`] moved from
+    /// `offered`: judged with what it finds, then forgotten (#1489).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub from_feed: Vec<Release>,
     /// A person picked its Release (Pick release, [`start_picked`]): nothing replaces it, and
@@ -727,6 +727,7 @@ pub(crate) fn start_picked(
     let now = date::now_seconds();
     for part_id in parts {
         if let Some(other) = held_elsewhere(transaction, None, part_id)? {
+            // Its Feed's Releases are dropped: nothing betters a picked file.
             take_from(transaction, &other, part_id, (&id, Some(release)), now)?;
         }
     }
@@ -970,7 +971,13 @@ pub(crate) fn apply(
         for part_id in kept {
             if let Some(other) = held_elsewhere(transaction, Some(&job.id), part_id)? {
                 let by = (&job.id, transition.release.as_ref());
-                take_from(transaction, &other, part_id, by, now)?;
+                let fed = take_from(transaction, &other, part_id, by, now)?;
+                // A Feed shows a Release once: the taker judges what the other had yet to.
+                let chosen = transition.release.as_ref().map(|release| &release.id);
+                let fed = fed
+                    .into_iter()
+                    .filter(|release| chosen != Some(&release.id));
+                add_unknown(&mut record.alternatives, fed, ALTERNATIVES_KEPT);
                 took_from.push(other);
             }
             hold(transaction, &job.id, part_id)?;
@@ -1172,14 +1179,15 @@ pub(crate) fn apply(
 
 /// Takes `part_id` from `other`, a Job that has not chosen, for the Job `by` and the Release it
 /// chose; `other` ends `canceled` once it holds no Part. A Job that has chosen keeps its
-/// Parts: Decide leaves them out, so a claim on one was judged on a stale read.
+/// Parts: Decide leaves them out, so a claim on one was judged on a stale read. Answers the
+/// Feed's Releases `other` had yet to judge, which may be for the Part taken (#1669).
 fn take_from(
     transaction: &Connection,
     other: &JobId,
     part_id: &PartId,
     (by, release): (&JobId, Option<&Release>),
     now: i64,
-) -> Result<(), StoreError> {
+) -> Result<Vec<Release>, StoreError> {
     let mut record = read(transaction, other)?;
     // Unreachable: every caller checks `claim_moved` first. Kept so a stale claim never
     // takes a Part from a Job that chose.
@@ -1197,6 +1205,10 @@ fn take_from(
     );
     step.release_name = release.map(|release| release.name.clone());
     record_step(transaction, other, &step)?;
+    let mut fed = record.from_feed.clone();
+    if record.found_by.is_none() {
+        fed.extend(record.offered.iter().cloned());
+    }
     let keeps: i64 = transaction.query_row(
         "SELECT count(*) FROM job_part WHERE job_id = ?1 AND part_id != ?2",
         (other, part_id),
@@ -1207,7 +1219,7 @@ fn take_from(
             "DELETE FROM job_part WHERE job_id = ?1 AND part_id = ?2",
             (other, part_id),
         )?;
-        return Ok(());
+        return Ok(fed);
     }
     // Its last Part's row stays as its history: an ended Job holds nothing. It ends here, not
     // through a Transition and `apply`, because `apply` is already running for the taker in
@@ -1218,7 +1230,7 @@ fn take_from(
     write(transaction, &record)?;
     metrics::counter!("bowerbird_jobs_finished_total", "state" => JobState::Canceled.as_str())
         .increment(1);
-    Ok(())
+    Ok(fed)
 }
 
 pub(crate) fn replaced_file(file: &media_file::MediaFile) -> ReplacedFile {
@@ -2196,11 +2208,7 @@ pub(crate) fn offer(
         return Ok(false);
     };
     let mut added = list.clone();
-    for release in releases {
-        if !added.iter().any(|known| known.id == release.id) {
-            added.push(release.clone());
-        }
-    }
+    add_unknown(&mut added, releases.iter().cloned(), usize::MAX);
     if chosen {
         added.sort_by(|a, b| ranks.get(&b.id).cmp(&ranks.get(&a.id)));
         added.truncate(ALTERNATIVES_KEPT);
@@ -2218,6 +2226,15 @@ pub(crate) fn offer(
         write(connection, &record)?;
     }
     Ok(true)
+}
+
+/// Adds each of `releases` that `list` does not hold yet, while it has fewer than `most`.
+fn add_unknown(list: &mut Vec<Release>, releases: impl IntoIterator<Item = Release>, most: usize) {
+    for release in releases {
+        if list.len() < most && !list.iter().any(|known| known.id == release.id) {
+            list.push(release);
+        }
+    }
 }
 
 /// Ended Jobs that placed and still hold `alternatives`: each is to be judged as a Feed's
@@ -2284,8 +2301,10 @@ pub(crate) fn ask_cancel(
 }
 
 /// A person or an agent asked for a search while the Feed's Job waits to choose or to judge:
-/// it forgets what the Feed offered, so it searches now and chooses at once, among what it
-/// collected too. Answers whether it was such a Job.
+/// what the Feed offered moves to `from_feed`, so it searches now and chooses at once among
+/// what it finds, the Feed's Releases and what it collected. A Tracker's search often does
+/// not list a new Release yet, and a Feed shows it once (#1669). Answers whether it was such
+/// a Job.
 pub(crate) fn ask(connection: &Connection, job_id: &JobId) -> Result<bool, StoreError> {
     let row = get(connection, job_id)?;
     let waiting = row.job.choosing() || row.unjudged();
@@ -2293,7 +2312,7 @@ pub(crate) fn ask(connection: &Connection, job_id: &JobId) -> Result<bool, Store
         return Ok(false);
     }
     let mut record = read(connection, job_id)?;
-    record.offered.clear();
+    record.from_feed.append(&mut record.offered);
     write(connection, &record)?;
     Ok(true)
 }

@@ -791,6 +791,22 @@ async fn a_search_by_hand_during_a_wait_chooses_at_once() {
     assert_eq!(h.collected().await, 0);
 }
 
+/// #1669: the search a person asks for during a Feed's wait finds a worse Release. The
+/// Feed's Release is still judged with it, and taken at once.
+#[tokio::test]
+async fn a_search_by_hand_that_finds_worse_takes_the_feeds_release_at_once() {
+    let h = Harness::new(Way::Feed, profile(json!([uhd()]), "1h")).await;
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
+    h.tracker.find(vec![offer("B", "2160p", 20, start)]);
+    h.call("want_search", json!({ "title_id": h.title_id }))
+        .await
+        .unwrap();
+    h.tick(start + MINUTE).await;
+    assert_eq!(h.tracker.searches(), 1, "it searched");
+    assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
+}
+
 /// The schedule never ends a Feed's wait: the comb and the missing search skip a Part a
 /// choosing Job holds (#1386).
 #[tokio::test]
@@ -1532,6 +1548,36 @@ async fn a_search_job_judges_a_feed_release_with_what_it_finds() {
     h.tick(start).await;
     assert_eq!(h.tracker.searches(), 1, "searched, not only the Feed's");
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"], "the larger");
+}
+
+/// #1669: a Feed brings a better Release and its Job has not judged it yet. A search asked
+/// now ends the wait. The Tracker's search does not list the Release yet. The search Job
+/// still judges the Feed's Release and takes it.
+#[tokio::test]
+async fn a_search_asked_before_a_feeds_job_judges_keeps_the_feeds_release() {
+    let h = Harness::with_profiles(Way::Feed, held_profiles()).await;
+    h.done_720p(4).await;
+    h.set_title_profile("q").await;
+    let start = now();
+    h.tick(start).await;
+    assert_eq!(
+        h.jobs("running").await,
+        0,
+        "the new Profile's search found nothing"
+    );
+    let later = start + MINUTE;
+    h.tracker.publish(vec![offer("A", "1080p", 8, later)]);
+    h.engine.follow(later).await;
+    assert_eq!(h.jobs("running").await, 1, "the Feed's Job, not yet judged");
+    let answer = h
+        .call("want_search", json!({ "title_id": h.title_id }))
+        .await
+        .unwrap();
+    assert_eq!(answer["jobs"].as_array().map(Vec::len), Some(1), "{answer}");
+    for at in [later, later + HOUR, later + 2 * HOUR] {
+        h.tick(at).await;
+    }
+    assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
 /// Asking again for a done Want reopens it, and that searches at once for its held file its
