@@ -6734,7 +6734,7 @@ fn read_as(
 }
 
 /// The queries a search sends a Tracker after `query`, in turn, each only while nothing found
-/// holds the Parts (BEHAVIORS.md 3.4, 4.14): an anime episode as `SxxEyy`, then each other
+/// holds the Parts (BEHAVIORS.md 3.4, 4.14, 4.24): an anime episode as `SxxEyy`, then each other
 /// Episode order's numbers for `held` where they differ from every earlier query, order by
 /// order. A season group is searched by each season the order spreads it over. A query with
 /// no season (a film, a daily show, an anime batch) has no other order's query.

@@ -220,7 +220,7 @@ A season pack is read by its file list (#1734, below).
 
 ### A pack's file list, settled in #1734
 
-The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15. Fetch and Place both read it, so the file list and the files placed never disagree.
+The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15 and 4.31 to 4.40. Fetch and Place both read it, so the file list and the files placed never disagree.
 
 | Settled | Why |
 |---|---|

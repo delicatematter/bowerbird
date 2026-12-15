@@ -191,7 +191,7 @@ impl<'a> Orders<'a> {
         }
     }
 
-    /// A season pack's file list read by the rule in BEHAVIORS 4.15. `today` is a
+    /// A season pack's file list read by the rule in BEHAVIORS 4.32 to 4.39. `today` is a
     /// `date::days` day; `settle` holds a pick's Parts, or the Job's at Place.
     pub fn read_pack(
         &self,

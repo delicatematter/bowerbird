@@ -1,5 +1,6 @@
-//! BEHAVIORS.md 4.13, a Release's numbers read in every Episode order (#1733): the aired
-//! reading stands unless evidence rules it out. 4.15, a season pack's file list (#1734).
+//! BEHAVIORS.md 4.13 and 4.16 to 4.23, a Release's numbers read in every Episode order
+//! (#1733): the aired reading stands unless evidence rules it out. 4.15 and 4.31 to 4.49, a
+//! season pack's file list (#1734).
 //! Made-up shows from #1518's design, placed by the real Placer into a temp Media path.
 #![allow(
     clippy::unwrap_used,
