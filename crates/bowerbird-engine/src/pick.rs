@@ -394,21 +394,23 @@ fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
     Some(words.to_owned())
 }
 
-/// Every Release judged as Decide would for `job_parts`, and the index of the one it takes.
+/// Every Release judged as Decide would for `job_parts`, a season pack read for `asked`
+/// (`Wanted::pack_for`), and the index of the one it takes.
 fn judge(
     subject: &Subject,
     profile: &CompiledProfile,
     engine: &Engine,
+    asked: &[PartId],
     job_parts: &[PartId],
     releases: Vec<Release>,
 ) -> (Vec<Judged>, Option<usize>) {
     let order = decide::tracker_order(engine.inner.plugins.indexers.as_ref(), &subject.title);
     let languages = engine.languages(&subject.title);
-    // #1762: a pack on a season's list is judged against every missing Part, not that season's.
     let wanted = Wanted {
         title: &subject.title,
         languages: &languages,
         job_parts,
+        pack_for: asked,
         parts: &subject.parts,
         orders: &Orders::new(&subject.inputs.orders, &subject.parts),
         on_disk: &subject.inputs.on_disk,
@@ -454,17 +456,12 @@ fn pick_parts(
     let parsed = bowerbird_parser::for_kind(subject.title.kind).parse(&judged.release.name);
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let published_at = judged.release.published_at.as_deref();
-    let named = match decide::named(&parsed, published_at, &subject.parts, &orders, asked) {
-        Named::Pack { aired, .. } if aired.is_empty() => Named::NoPart,
-        Named::Pack { aired, other } => Named::Parts(decide::pack_parts(&aired, &other, |part| {
-            asked.contains(&part.id)
-        })),
-        named => named,
-    };
+    let named = decide::named(&parsed, published_at, &subject.parts, &orders, asked);
     let parts: Vec<PartId> = decide::held(
         &parsed,
         &named,
         job_parts,
+        asked,
         &subject.parts,
         &subject.inputs.holders,
         &subject.inputs.uncounted,
@@ -488,7 +485,7 @@ fn any_pickable(
     releases: Vec<Release>,
 ) -> bool {
     let job_parts = subject.job_parts(asked);
-    let (judged, _) = judge(subject, profile, engine, &job_parts, releases);
+    let (judged, _) = judge(subject, profile, engine, asked, &job_parts, releases);
     judged
         .iter()
         .any(|one| pickable(one, subject, asked, &job_parts))
@@ -521,7 +518,7 @@ fn chosen(
     }
     let job_parts = subject.job_parts(asked);
     // A copy from a Tracker now off or not used for the Title is left out.
-    let (judged, _) = judge(subject, profile, engine, &job_parts, copies);
+    let (judged, _) = judge(subject, profile, engine, asked, &job_parts, copies);
     if judged.is_empty() {
         return Err(OperationError::new(
             ErrorKind::NotFound,
@@ -625,7 +622,7 @@ impl Engine {
             }
         };
         let held_from = self.held_from(&subject, &asked).await?;
-        let (judged, best) = judge(&subject, &profile, self, &job_parts, releases);
+        let (judged, best) = judge(&subject, &profile, self, &asked, &job_parts, releases);
         let mut rows: Vec<ListedRelease> = Vec::new();
         for (index, one) in judged.iter().enumerate() {
             if rows

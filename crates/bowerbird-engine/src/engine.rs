@@ -2720,6 +2720,7 @@ impl Engine {
                 title: &decide_title,
                 languages: &languages,
                 job_parts: &job_parts,
+                pack_for: &job_parts,
                 parts: &parts,
                 orders: &Orders::new(&inputs.orders, &parts),
                 on_disk: &inputs.on_disk,
@@ -4185,6 +4186,7 @@ impl Engine {
                 title: &title,
                 languages: &languages,
                 job_parts: &job_parts,
+                pack_for: &job_parts,
                 parts: &parts,
                 orders: &Orders::new(&inputs.orders, &parts),
                 on_disk: &inputs.on_disk,
@@ -6811,7 +6813,10 @@ async fn any_held(
         names.iter().any(|(name, published_at)| {
             let parsed = parser.parse(name);
             let named = decide::named(&parsed, published_at.as_deref(), &parts, &orders, &[]);
-            decide::held(&parsed, &named, &job_parts, &parts, &holders, &uncounted).is_ok()
+            decide::held(
+                &parsed, &named, &job_parts, &job_parts, &parts, &holders, &uncounted,
+            )
+            .is_ok()
         })
     })
     .await;

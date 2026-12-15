@@ -137,6 +137,9 @@ pub(crate) struct Wanted<'a> {
     pub title: &'a Title,
     pub languages: &'a Languages,
     pub job_parts: &'a [PartId],
+    /// The Parts a season pack is read for (`pack_parts`). Decide passes `job_parts`; a
+    /// release list passes its own Parts.
+    pub pack_for: &'a [PartId],
     pub parts: &'a [Part],
     /// The Title's other Episode orders, over `parts`.
     pub orders: &'a Orders<'a>,
@@ -525,6 +528,7 @@ fn judge(
         &parsed,
         &named,
         wanted.job_parts,
+        wanted.pack_for,
         wanted.parts,
         wanted.holders,
         wanted.uncounted,
@@ -852,11 +856,12 @@ pub(crate) fn betters(
 /// operator left out, so a pack over a season with skipped episodes loses to the singles.
 /// A Part in `uncounted` is neither held nor refused: an ended show's episode that never
 /// aired does not keep the pack from its season. `named` is [`named`]'s answer for the name:
-/// Unsure when one of its readings is the Job's.
+/// Unsure when one of its readings is the Job's. A season pack is read for `pack_for`.
 pub(crate) fn held(
     parsed: &ParsedRelease,
     named: &Named<'_>,
     job_parts: &[PartId],
+    pack_for: &[PartId],
     parts: &[Part],
     holders: &HashMap<PartId, Holder>,
     uncounted: &HashSet<PartId>,
@@ -882,7 +887,7 @@ pub(crate) fn held(
     let mut held = match named {
         Named::Parts(held) => held.clone(),
         Named::Pack { aired, other } => {
-            pack_parts(aired, other, |part| job_parts.contains(&part.id))
+            pack_parts(aired, other, |part| pack_for.contains(&part.id))
         }
         Named::NoPart => return Err(not_held("names no Part: no aired season has it".into())),
         Named::Unsure(readings) => {
@@ -1066,7 +1071,10 @@ mod tests {
         uncounted: &HashSet<PartId>,
     ) -> Result<Vec<PartId>, String> {
         let named = named(parsed, None, parts, &Orders::default(), &[]);
-        held(parsed, &named, job_parts, parts, holders, uncounted).map_err(|(_, reason)| reason)
+        held(
+            parsed, &named, job_parts, job_parts, parts, holders, uncounted,
+        )
+        .map_err(|(_, reason)| reason)
     }
 
     fn part_id(n: i64) -> PartId {
@@ -1203,6 +1211,7 @@ mod tests {
             title: &title(),
             languages: &Languages::default(),
             job_parts: std::slice::from_ref(&film.id),
+            pack_for: std::slice::from_ref(&film.id),
             parts: std::slice::from_ref(&film),
             on_disk,
             sharing: &HashMap::new(),
@@ -1254,6 +1263,7 @@ mod tests {
             title: &show,
             languages: &Languages::default(),
             job_parts: &[part_id(9), part_id(10)],
+            pack_for: &[part_id(9), part_id(10)],
             parts: &parts,
             on_disk,
             sharing,
@@ -1311,6 +1321,7 @@ mod tests {
                 title: &show,
                 languages: &Languages::default(),
                 job_parts: &[part_id(9)],
+                pack_for: &[part_id(9)],
                 parts: &parts,
                 on_disk: &HashMap::new(),
                 sharing: &HashMap::new(),

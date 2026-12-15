@@ -243,6 +243,7 @@ The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15. Fetch and Place both r
 | A pick by name with no list reads a pack by the same rule (`decide::pack_parts`). The Parts the Want covers stand in for the Job's ([#1754](https://github.com/delicatematter/bowerbird/issues/1754)) | a pick has no Job yet. A season the Want leaves out is not unskipped on the name's number alone |
 | That pick is searched by the name's own number | the Tracker lists the pack under it. Asking the Parts' aired season first could find something else and never ask it |
 | A pick from a list reads a pack for the Parts the list is for ([#1758](https://github.com/delicatematter/bowerbird/issues/1758)) | another season's missing Parts are not the list's. Read against them, an aired season would be picked that the person never looked at |
+| The list's row judges a pack for the same Parts. `decide::held` takes the Parts a pack is read for, so the row and its pick read it once ([#1762](https://github.com/delicatematter/bowerbird/issues/1762)) | a row read against every missing Part could refuse or rank what its pick takes. A pack whose number no aired season has is read as Decide reads it, so the row and the pick agree on it too. A pick by name still refuses such a pack |
 
 | Cost | |
 |---|---|
