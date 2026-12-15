@@ -282,10 +282,12 @@ impl Arr {
 fn film(movie: Movie, tags: Vec<String>) -> SourceItem {
     let files = movie
         .movie_file
-        .and_then(|file| file.path)
-        .map(|path| SourceFile {
-            path: PathBuf::from(path),
-            episodes: Vec::new(),
+        .and_then(|file| {
+            Some(SourceFile {
+                path: PathBuf::from(file.path?),
+                episodes: Vec::new(),
+                cutoff_met: file.quality_cutoff_not_met.map(|not_met| !not_met),
+            })
         })
         .into_iter()
         .collect();
@@ -358,6 +360,7 @@ fn show(
             Some(SourceFile {
                 path: PathBuf::from(file.path?),
                 episodes: in_file.remove(&file.id)?,
+                cutoff_met: file.quality_cutoff_not_met.map(|not_met| !not_met),
             })
         })
         .collect();
@@ -455,8 +458,10 @@ struct Movie {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct MovieFile {
     path: Option<String>,
+    quality_cutoff_not_met: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -507,9 +512,11 @@ struct Episode {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct EpisodeFile {
     id: u64,
     path: Option<String>,
+    quality_cutoff_not_met: Option<bool>,
 }
 
 /// Over hand-written Sonarr and Radarr answers (`tests/fixtures/hand-written/README.md`).
@@ -821,6 +828,15 @@ mod tests {
         assert!(!flatmates.monitored);
         assert_eq!(flatmates.files.len(), 7);
         assert_eq!(count(&flatmates.files, |f| f.episodes.len() == 2), 2);
+        // #1772: their word on each file, the episodes it holds sharing it.
+        let cutoffs: Vec<(Vec<u32>, bool)> = crate::FileCutoff::of(flatmates)
+            .map(|c| (c.episodes.iter().map(|e| e.number).collect(), c.met))
+            .collect();
+        assert_eq!(
+            cutoffs,
+            [(vec![1], true), (vec![2, 3], false)],
+            "none unsaid"
+        );
     }
 
     /// `name titles profile[: unlike]` per source profile in use.

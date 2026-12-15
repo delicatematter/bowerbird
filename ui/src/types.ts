@@ -150,6 +150,8 @@ export type CompareCounts = {
   /** `missed` by cause. */
   missed_by: CompareMissCounts;
   ours: number;
+  /** `ours` by kind and by their cutoff. */
+  ours_by: CompareOursCounts;
   same: number;
 };
 
@@ -204,6 +206,21 @@ export type CompareMissCounts = {
   ruled_out: number;
 };
 
+/** Each Ours row counted once by the kind of its latest choice, and once by their cutoff. */
+export type CompareOursCounts = {
+  /**
+   * The bytes of each Release chosen in the window on an Ours row, each once; a
+   * Release of unknown size adds none.
+   */
+  bytes: number;
+  higher_level: number;
+  met: number;
+  missing: number;
+  no_file: number;
+  not_met: number;
+  same_level: number;
+};
+
 /** How the two sides' choices compare. */
 export type CompareOutcome = "same" | "different" | "missed" | "ours";
 
@@ -236,6 +253,8 @@ export type CompareRow = {
   outcome: CompareOutcome;
   /** The episodes it covers, `S02E01–E10`; absent for a film. */
   parts: string | null;
+  /** Only for `ours`, when the source that holds its Kind is stored. */
+  their_cutoff: TheirCutoff | null;
   /** Their records, oldest first. */
   theirs: TheirLine[];
   /** Bowerbird's Title; absent when it has none with these ids. */
@@ -1621,11 +1640,28 @@ export type OrderedEpisode = {
 export type OurLine = {
   /** RFC 3339. */
   at: string;
+  /** The Release's size; absent when the Tracker did not say. */
+  bytes: number | null;
+  /**
+   * The Level the file held at the choice meets under the Title's Profile today; absent
+   * when it held none or the file meets none.
+   */
+  held_level: string | null;
   job_id: JobId;
+  /**
+   * Absent when it cannot be judged: the Part is gone, its Title has no Profile, or no
+   * step gives the chosen Level.
+   */
+  kind: OursKind | null;
   /** `level 1, 2160p`; absent when no step of the Job judged it. */
   level: string | null;
+  /** Decide's words for it, from the Job's `rule chain` step; absent when none judged it. */
+  reason: string | null;
   release: string;
 };
+
+/** What a Shadow choice does for one Part: fill it, or replace the file it held. */
+export type OursKind = "missing" | "higher_level" | "same_level";
 
 /** What the Parser reads from a Release name. */
 export type ParsedRelease = {
@@ -2730,6 +2766,9 @@ export type TestedResponse = {
   listings?: ListingReport[];
   yields: Yield;
 };
+
+/** Their file for an Ours row: whether their side wants better too. */
+export type TheirCutoff = "met" | "not_met" | "no_file";
 
 /** One record of their history. */
 export type TheirLine = {

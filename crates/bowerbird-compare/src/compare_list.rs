@@ -23,6 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::compare_record;
+use crate::their_cutoff::{self, TheirCutoff};
 use crate::{CompareRecord, CompareSettings, ComparedPart, POLL_EVERY, RecordKind};
 
 const WEEK: i64 = 7 * 86_400;
@@ -127,6 +128,34 @@ pub struct CompareCounts {
     pub ours: u32,
     /// `missed` by cause.
     pub missed_by: CompareMissCounts,
+    /// `ours` by kind and by their cutoff.
+    pub ours_by: CompareOursCounts,
+}
+
+/// Each Ours row counted once by the kind of its latest choice, and once by their cutoff.
+#[derive(Debug, Default, Serialize, JsonSchema)]
+pub struct CompareOursCounts {
+    pub missing: u32,
+    pub higher_level: u32,
+    pub same_level: u32,
+    pub met: u32,
+    pub not_met: u32,
+    pub no_file: u32,
+    /// The bytes of each Release chosen in the window on an Ours row, each once; a
+    /// Release of unknown size adds none.
+    pub bytes: u64,
+}
+
+bowerbird_core::text_enum! {
+    /// What a Shadow choice does for one Part: fill it, or replace the file it held.
+    pub enum OursKind ("ours kind") {
+        /// The Part held no file.
+        Missing = "missing",
+        /// Its Level is above the held file's, or the file meets none.
+        HigherLevel = "higher_level",
+        /// The chosen Level is at or below the held file's.
+        SameLevel = "same_level",
+    }
 }
 
 #[derive(Debug, Default, Serialize, JsonSchema)]
@@ -192,6 +221,16 @@ pub struct OurLine {
     /// RFC 3339.
     pub at: String,
     pub job_id: JobId,
+    /// Absent when it cannot be judged: the Part is gone, its Title has no Profile, or no
+    /// step gives the chosen Level.
+    pub kind: Option<OursKind>,
+    /// The Level the file held at the choice meets under the Title's Profile today; absent
+    /// when it held none or the file meets none.
+    pub held_level: Option<String>,
+    /// Decide's words for it, from the Job's `rule chain` step; absent when none judged it.
+    pub reason: Option<String>,
+    /// The Release's size; absent when the Tracker did not say.
+    pub bytes: Option<u64>,
 }
 
 /// One record of their history.
@@ -276,6 +315,8 @@ pub struct CompareRow {
     pub outcome: CompareOutcome,
     /// Only for `missed`.
     pub missed: Option<CompareMissCause>,
+    /// Only for `ours`, when the source that holds its Kind is stored.
+    pub their_cutoff: Option<TheirCutoff>,
     /// Who chose first and by how long; only when both chose.
     pub first: Option<CompareFirst>,
     /// Bowerbird's choices, oldest first.
@@ -380,6 +421,7 @@ impl Operation for CompareList {
                 } += 1;
             }
         }
+        counts.ours_by = ours_counts(found.iter().map(|(row, _)| row), since);
         let rows: Vec<_> = found
             .into_iter()
             .filter(|(row, _)| input.outcome.is_none_or(|outcome| row.outcome == outcome))
@@ -404,6 +446,35 @@ impl Operation for CompareList {
             page: Page::new(items, total, input.offset),
         })
     }
+}
+
+/// [`CompareOursCounts`] of `rows`, the bytes of choices made since `since`.
+fn ours_counts<'a>(rows: impl Iterator<Item = &'a CompareRow>, since: i64) -> CompareOursCounts {
+    let mut counts = CompareOursCounts::default();
+    let mut fetched: HashSet<(&JobId, &str)> = HashSet::new();
+    for row in rows.filter(|row| row.outcome == CompareOutcome::Ours) {
+        if let Some(kind) = row.ours.last().and_then(|latest| latest.kind) {
+            *match kind {
+                OursKind::Missing => &mut counts.missing,
+                OursKind::HigherLevel => &mut counts.higher_level,
+                OursKind::SameLevel => &mut counts.same_level,
+            } += 1;
+        }
+        if let Some(cutoff) = row.their_cutoff {
+            *match cutoff {
+                TheirCutoff::Met => &mut counts.met,
+                TheirCutoff::NotMet => &mut counts.not_met,
+                TheirCutoff::NoFile => &mut counts.no_file,
+            } += 1;
+        }
+        for line in &row.ours {
+            let chosen = date::seconds(&line.at).is_some_and(|at| at >= since);
+            if chosen && fetched.insert((&line.job_id, &line.release)) {
+                counts.bytes = counts.bytes.saturating_add(line.bytes.unwrap_or(0));
+            }
+        }
+    }
+    counts
 }
 
 impl CompareList {
@@ -594,19 +665,36 @@ fn compare(
 ) -> Result<Vec<(CompareRow, Option<ReleaseExplainInput>)>, StoreError> {
     let from = date::timestamp(since - LOOKBACK);
     let mut joined: BTreeMap<Key, Joined> = BTreeMap::new();
-    for (at, event) in shadow_choices(connection, &from)? {
+    let choices = shadow_choices(connection, &from)?;
+    let job_ids: Vec<&JobId> = (choices.iter())
+        .filter_map(|(_, event)| match event {
+            Event::ReleaseShadowed { job_id, .. } => Some(job_id),
+            _ => None,
+        })
+        .collect();
+    let chosen = chosen_steps(connection, &serde_json::to_string(&job_ids)?)?;
+    for (at, event) in choices {
         let Event::ReleaseShadowed {
             job_id,
             title,
             parts,
             release_name,
             level_name,
+            size,
             ..
         } = event
         else {
             continue;
         };
+        let step = chosen.get(&(job_id.clone(), release_name.clone()));
         for part in parts {
+            let (kind, held_level) = replacing(
+                connection,
+                profiles,
+                &part.id,
+                at,
+                step.and_then(|s| s.level),
+            )?;
             let key = match (title.kind, title.ids.tmdb_id, title.ids.tvdb_id) {
                 (Kind::Film, Some(tmdb_id), _) => Key::Film(tmdb_id),
                 (Kind::Show, _, Some(tvdb_id)) => match (part.season, part.number) {
@@ -634,6 +722,10 @@ fn compare(
                     level: level_name.clone(),
                     at: date::timestamp(at),
                     job_id: job_id.clone(),
+                    kind,
+                    held_level,
+                    reason: step.map(|step| step.reason.clone()),
+                    bytes: size,
                 },
             ));
         }
@@ -692,12 +784,24 @@ fn compare(
             continue;
         };
         let (missed, running_minutes) = why.remove(&key).unzip();
+        let their_cutoff = match key.ids() {
+            Some(part)
+                if outcome == CompareOutcome::Ours
+                    && sources.contains(&their_cutoff::source_of(&part)) =>
+            {
+                their_cutoff::of(connection, &part)?
+            }
+            _ => None,
+        };
         let names = entry.names();
+        // A pack's choice is one line on each episode, which differs where the files do.
         if let Some(group) = groups.last_mut()
             && follows(&group.last, &key)
             && group.names == names
             && group.outcome == outcome
             && group.missed == missed
+            && group.their_cutoff == their_cutoff
+            && group.joined.ours == entry.ours
         {
             group.last = key;
             group.joined.merge(entry);
@@ -709,6 +813,7 @@ fn compare(
             names,
             outcome,
             missed,
+            their_cutoff,
             running_minutes: running_minutes.flatten(),
             joined: entry,
         });
@@ -727,6 +832,7 @@ struct Group {
     names: (Vec<String>, Vec<String>),
     outcome: CompareOutcome,
     missed: Option<Missed>,
+    their_cutoff: Option<TheirCutoff>,
     /// The first Part's.
     running_minutes: Option<u32>,
     joined: Joined,
@@ -797,6 +903,7 @@ impl Group {
             ids: self.first.ids(),
             outcome: self.outcome,
             missed,
+            their_cutoff: self.their_cutoff,
             first: self.joined.first(),
             ours: self.joined.ours.into_iter().map(|(_, line)| line).collect(),
             theirs: (self.joined.theirs.into_iter())
@@ -849,6 +956,72 @@ fn episode_span(season: u32, first: u32, last: u32) -> String {
     } else {
         format!("S{season:02}E{first:02}–E{last:02}")
     }
+}
+
+/// What a Shadow choice made at `at` does for `part_id`, and the held file's Level, judged
+/// against `chosen`, the choice's Level from its step.
+fn replacing(
+    connection: &Connection,
+    profiles: &Profiles,
+    part_id: &PartId,
+    at: i64,
+    chosen: Option<usize>,
+) -> Result<(Option<OursKind>, Option<String>), StoreError> {
+    let Some(file) = media_file::on_disk_at(connection, part_id, &date::timestamp(at))? else {
+        return Ok((Some(OursKind::Missing), None));
+    };
+    let held = match bowerbird_engine::held_level(connection, profiles, part_id, &file) {
+        // A Part removed since, or a Title with no Profile: nothing to judge by.
+        Err(StoreError::NotFound(_)) => return Ok((None, None)),
+        held => held?,
+    };
+    let kind = match (&held, chosen) {
+        (_, None) => None,
+        (None, Some(_)) => Some(OursKind::HigherLevel),
+        (Some((held, _)), Some(chosen)) if chosen < *held => Some(OursKind::HigherLevel),
+        (Some(_), Some(_)) => Some(OursKind::SameLevel),
+    };
+    Ok((kind, held.map(|(_, name)| name)))
+}
+
+/// What a Job's latest accepted `rule chain` step says of a Release it chose.
+struct ChosenStep {
+    /// 1 being best.
+    level: Option<usize>,
+    reason: String,
+}
+
+/// Each (Job, Release name)'s latest accepted `rule chain` step, for the Jobs in `job_ids`.
+fn chosen_steps(
+    connection: &Connection,
+    job_ids: &str,
+) -> Result<HashMap<(JobId, String), ChosenStep>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT job_id, json_extract(body, '$.release_name'), json_extract(body, '$.detail.level'),
+             json_extract(body, '$.reason')
+         FROM step_result
+         WHERE job_id IN (SELECT value FROM json_each(?1))
+             AND json_extract(body, '$.step') = 'rule chain'
+             AND json_extract(body, '$.outcome') = 'accepted'
+         ORDER BY id",
+    )?;
+    let mut rows = statement.query([job_ids])?;
+    let mut chosen = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let Some(name) = row.get::<_, Option<String>>(1)? else {
+            continue;
+        };
+        // Later rows replace earlier: the latest judgment wins.
+        chosen.insert(
+            (row.get(0)?, name),
+            ChosenStep {
+                level: (row.get::<_, Option<u32>>(2)?)
+                    .and_then(|level| usize::try_from(level).ok()),
+                reason: row.get(3)?,
+            },
+        );
+    }
+    Ok(chosen)
 }
 
 /// Every `release_shadowed` from `from` on, with its time.

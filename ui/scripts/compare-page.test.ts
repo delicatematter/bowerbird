@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
-import type { CompareListOutput, CompareReads } from "../src/types.ts";
+import type { CompareListOutput, CompareReads, CompareRow } from "../src/types.ts";
 import { done, load, mount, words } from "./page.ts";
 
 after(done);
@@ -12,7 +12,14 @@ const { Compare } = await load<{ Compare: ComponentType }>("pages/Compare.tsx");
 
 const list = (warnings: number, reads: CompareReads = { radarr: null, sonarr: null }): CompareListOutput => ({
   connected: { radarr: true, sonarr: false },
-  counts: { different: 0, missed: 0, missed_by: {}, ours: 0, same: 0 },
+  counts: {
+    different: 0,
+    missed: 0,
+    missed_by: {},
+    ours: 0,
+    ours_by: { missing: 0, higher_level: 0, same_level: 0, met: 0, not_met: 0, no_file: 0, bytes: 0 },
+    same: 0,
+  },
   items: [],
   next_offset: null,
   reads,
@@ -39,4 +46,46 @@ test("the link to Settings > Warnings names them Warnings, with the open count",
   const link = page.find(/Warnings/, "a");
   assert.equal(words(link), "Warnings 2");
   assert.equal(link.getAttribute("href"), "/settings/warnings");
+});
+
+test("#1772: an Ours row says what it replaces and their cutoff, and the counts head the rows", async () => {
+  const row: CompareRow = {
+    first: null,
+    ids: { kind: "film", tmdb_id: 900001 },
+    missed: null,
+    their_cutoff: "not_met",
+    name: "Paper Lanterns",
+    ours: [
+      {
+        at: new Date(Date.now() - 3_600_000).toISOString(),
+        job_id: "job_01",
+        level: "level 1, 2160p",
+        release: "Paper.Lanterns.2025.2160p.WEB-DL-GRP",
+        kind: "higher_level",
+        held_level: "level 2, 1080p",
+        reason: "level 1, 2160p, better: level 1, 2160p is above level 2, 1080p on disk",
+        bytes: 21_400_000_000,
+      },
+    ],
+    outcome: "ours",
+    parts: null,
+    theirs: [],
+    title_id: "title_01",
+    year: 2025,
+  };
+  const answer: CompareListOutput = {
+    ...list(0),
+    counts: {
+      ...list(0).counts,
+      ours: 1,
+      ours_by: { missing: 0, higher_level: 1, same_level: 0, met: 0, not_met: 1, no_file: 0, bytes: 21_400_000_000 },
+    },
+    items: [row],
+    total: 1,
+  };
+  const page = await mount(Compare, "/compare", { compare_list: answer });
+  const counts = [...page.find("Ours", "div").children].map(words);
+  assert.deepEqual(counts, ["Higher level 1", "Cutoff not met 1", "Size 21.4GB"]);
+  assert.match(words(page.find(/^Higher level\b.*→/, "span")), /^Higher level\W* · level 2, 1080p → level 1, 2160p · 21.4GB · /);
+  assert.equal(words(page.find("Cutoff not met", "span")), "Cutoff not met");
 });

@@ -10,6 +10,8 @@ import {
   filterOf,
   namedWords,
   openedJob,
+  oursCounts,
+  oursLevels,
   pairLines,
   readLines,
   theirHead,
@@ -24,6 +26,10 @@ const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): Our
   job_id: `job_${at.slice(11, 13)}`,
   level: "level 1, 2160p",
   release,
+  kind: "missing",
+  held_level: null,
+  reason: null,
+  bytes: null,
 });
 const theirs = (at: string, event: TheirLine["event"] = "grabbed", source: TheirLine["source"] = "radarr"): TheirLine => ({
   at,
@@ -39,6 +45,7 @@ const row = (outcome: CompareRow["outcome"], more: Partial<CompareRow> = {}): Co
   first: null,
   ids: { kind: "film", tmdb_id: 900001 },
   missed: null,
+  their_cutoff: null,
   name: "Paper Lanterns",
   ours: [],
   outcome,
@@ -200,4 +207,20 @@ test("Go Active lands on serve.mode, on the Settings page that holds it", () => 
   const page = url.pathname.replace("/settings/", "");
   const homes = JSON.parse(readFileSync(new URL("../src/settings-homes.json", import.meta.url), "utf8"));
   assert.ok(homes[page].settings.includes("serve"), page);
+});
+
+test("#1772: a choice over a held file names both Levels; one that fills a missing film names its own", () => {
+  const upgrade = { ...ours("2026-12-14T10:02:00Z"), kind: "higher_level" as const, held_level: "level 2, 1080p" };
+  assert.equal(oursLevels(upgrade), "level 2, 1080p → level 1, 2160p");
+  assert.equal(oursLevels(ours("2026-12-14T10:02:00Z")), "level 1, 2160p");
+  assert.equal(oursLevels({ ...ours("2026-12-14T10:02:00Z"), level: null }), undefined);
+});
+
+test("#1772: the Ours counts leave out each kind and word with none, and sum the bytes", () => {
+  const by = { missing: 3, higher_level: 2, same_level: 0, met: 1, not_met: 0, no_file: 4, bytes: 38_000_000_000 };
+  assert.deepEqual(
+    oursCounts(by).map(({ label, count }) => `${label} ${count}`),
+    ["Missing 3", "Higher level 2", "Cutoff met 1", "No file 4", "Size 38GB"],
+  );
+  assert.deepEqual(oursCounts({ ...by, missing: 0, higher_level: 0, met: 0, no_file: 0, bytes: 0 }), []);
 });

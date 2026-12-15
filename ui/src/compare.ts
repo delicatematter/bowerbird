@@ -2,15 +2,18 @@
 import type {
   CompareConnected,
   CompareFirst,
+  CompareOursCounts,
   CompareOutcome,
   CompareReads,
   CompareRow,
   CompareSide,
   ImportSource,
   OurLine,
+  OursKind,
+  TheirCutoff,
   TheirLine,
 } from "./types";
-import { agoLabel, shortTimeLabel } from "./words.ts";
+import { OURS_KIND_WORDS, THEIR_CUTOFF_WORDS, agoLabel, shortTimeLabel, sizeLabel } from "./words.ts";
 
 export const COMPARE_SIDE_WORDS: Record<CompareSide, string> = {
   bowerbird: "Bowerbird",
@@ -134,6 +137,28 @@ export function theirSides(row: CompareRow): string {
 /** "named S03E01": a line's name gives another episode than the row's. */
 export const namedWords = (line: TheirLine) =>
   line.named_differs && line.named ? `named ${line.named}` : undefined;
+
+/** A choice's Levels: "level 2, 720p → level 1, 1080p" over a held file, else its own. */
+export function oursLevels(line: OurLine): string | undefined {
+  if (line.held_level && line.level) return `${line.held_level} → ${line.level}`;
+  return line.level ?? undefined;
+}
+
+/** The Ours counts by kind, by their cutoff, and the bytes, each kind or word with none left out. */
+export function oursCounts(by: CompareOursCounts): { label: string; count: string }[] {
+  const kinds = (Object.keys(OURS_KIND_WORDS) as OursKind[]).map((kind) => ({
+    label: OURS_KIND_WORDS[kind],
+    count: by[kind],
+  }));
+  const cutoffs = (Object.keys(THEIR_CUTOFF_WORDS) as TheirCutoff[]).map((cutoff) => ({
+    label: THEIR_CUTOFF_WORDS[cutoff],
+    count: by[cutoff],
+  }));
+  return [...kinds, ...cutoffs]
+    .filter(({ count }) => count > 0)
+    .map(({ label, count }) => ({ label, count: String(count) }))
+    .concat(by.bytes > 0 ? [{ label: "Size", count: sizeLabel(by.bytes) }] : []);
+}
 
 /** "Bowerbird 38m": who chose first, and by how much. */
 export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.side]} ${first.by}`;

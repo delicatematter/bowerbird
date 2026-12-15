@@ -367,3 +367,67 @@ async fn a_source_that_answers_late_is_imported_at_once() {
             .is_some()
     );
 }
+
+/// #1772: an Ours row says whether their side wants better for that film too.
+#[tokio::test]
+async fn the_hourly_import_keeps_each_files_cutoff_and_a_whole_read_drops_a_file_gone() {
+    let stand_in = StandIn::default();
+    let url = stand_in.serve().await;
+    let world = World::new();
+    let radarr = Some(format!("{url}/radarr"));
+    for (name, tmdb_id) in [
+        ("Lantern Bay", 910001),
+        ("Quiet Field", 910002),
+        ("Copper Hill", 910003),
+    ] {
+        let release = format!("{}.1080p.WEB-DL-GRP", name.replace(' ', "."));
+        world.shadowed_film(name, tmdb_id, &release).await;
+    }
+    let mut poller = world.poller(None, radarr.clone());
+
+    stand_in.set(3);
+    poller.round(1).await;
+    let list = world.compare_list(None, radarr.clone()).await;
+    assert_eq!(
+        cutoffs(&list),
+        [
+            ("Copper Hill".to_owned(), "no_file".to_owned()),
+            ("Lantern Bay".to_owned(), "met".to_owned()),
+            ("Quiet Field".to_owned(), "not_met".to_owned()),
+        ]
+    );
+    let by = &list["counts"]["ours_by"];
+    assert_eq!([&by["met"], &by["not_met"], &by["no_file"]], [1, 1, 1]);
+
+    stand_in.set(4);
+    poller.round(bowerbird_compare::IMPORT_EVERY).await;
+    let list = world.compare_list(None, radarr.clone()).await;
+    assert_eq!(
+        cutoffs(&list),
+        [
+            ("Copper Hill".to_owned(), "no_file".to_owned()),
+            ("Lantern Bay".to_owned(), "no_file".to_owned()),
+            ("Quiet Field".to_owned(), "met".to_owned()),
+        ],
+        "a file they deleted reads no file"
+    );
+    let list = world.compare_list(None, None).await;
+    assert_eq!(
+        list["items"][0]["their_cutoff"],
+        Value::Null,
+        "no word with Radarr not stored"
+    );
+}
+
+/// Each row's name and their cutoff word, by name.
+fn cutoffs(list: &Value) -> Vec<(String, String)> {
+    let rows = list["items"].as_array().unwrap().iter();
+    let mut rows: Vec<(String, String)> = rows
+        .map(|row| {
+            let word = row["their_cutoff"].as_str().unwrap_or("-");
+            (row["name"].as_str().unwrap().to_owned(), word.to_owned())
+        })
+        .collect();
+    rows.sort();
+    rows
+}

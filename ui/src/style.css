@@ -3541,6 +3541,18 @@ tr.row-link:hover {
   max-width: 100%;
 }
 
+.compare-ours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: -4px 0 16px;
+  font-size: 13px;
+}
+
+.compare-cutoff {
+  font-size: 13px;
+}
+
 /* Each line of a row's two sides shares a grid row, so a pick and a grab within an hour align. */
 .compare-row {
   display: grid;

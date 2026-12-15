@@ -1653,6 +1653,7 @@ mod tests {
                 .map(|(path, number)| SourceFile {
                     path: PathBuf::from("/media").join(path),
                     episodes: vec![PartNumber { season: 1, number }],
+                    cutoff_met: None,
                 })
                 .collect();
             let profile_id = ProfileId::new("1080p");
@@ -1710,6 +1711,7 @@ mod tests {
             item.files = vec![SourceFile {
                 path: PathBuf::from("/media").join(path),
                 episodes: Vec::new(),
+                cutoff_met: None,
             }];
             let counts = run(connection, &[(item.clone(), Vec::new())]);
             let title = want::find(connection, item.kind, &item.name, item.year, &item.ids)?
@@ -1836,12 +1838,14 @@ mod tests {
             elsewhere.files = vec![SourceFile {
                 path: PathBuf::from("/elsewhere/Far Shore.mkv"),
                 episodes: Vec::new(),
+                cutoff_met: None,
             }];
             // Not on disk under a mounted Media path: missing, not elsewhere.
             let mut gone = film("Low Tide", 4, false);
             gone.files = vec![SourceFile {
                 path: PathBuf::from("/srv/media/Low Tide.mkv"),
                 episodes: Vec::new(),
+                cutoff_met: None,
             }];
             let left_out = elsewhere.files.clone();
             let items = [

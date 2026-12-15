@@ -14,6 +14,8 @@ pub use import_item::{
     Brought, FoundFile, ImportCounts, MediaPaths, SkipReason, SkippedItem, import_item,
 };
 pub use import_source::ImportSource;
-pub use monitored::{EpisodeMonitoring, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem};
+pub use monitored::{
+    EpisodeMonitoring, FileCutoff, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem,
+};
 pub use operations::{ImportFound, ImportInput, ImportState, Importer, SourceFound, register};
 pub use source_profile::ProfileMapped;

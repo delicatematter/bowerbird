@@ -125,7 +125,7 @@ impl World {
             "sonarr_api_key": KEY,
         }))
         .unwrap();
-        let state = self.importer.run(input).await.unwrap();
+        let (state, _) = self.importer.run(input).await.unwrap();
         assert!(
             state.error.is_none(),
             "the run went to its end: {:?}",

@@ -3,7 +3,9 @@ import type {
   Span,
   CompareMissCause,
   CompareOutcome,
+  OursKind,
   RecordKind,
+  TheirCutoff,
   ClientState,
   Reached,
   ConfigAction,
@@ -1260,6 +1262,20 @@ export const COMPARE_OUTCOME_HELP: Record<CompareOutcome, string> = {
   different: "Both chose, and the latest choices differ",
   missed: "They grabbed, and Bowerbird chose nothing",
   ours: "Bowerbird chose, and they grabbed nothing",
+};
+
+/** What a Shadow choice does for its film or episode. */
+export const OURS_KIND_WORDS: Record<OursKind, string> = {
+  missing: "Missing",
+  higher_level: "Higher level",
+  same_level: "Same level",
+};
+
+/** Whether their side wants better for an Ours row's film or episode. */
+export const THEIR_CUTOFF_WORDS: Record<TheirCutoff, string> = {
+  met: "Cutoff met",
+  not_met: "Cutoff not met",
+  no_file: "No file",
 };
 
 /** Why Bowerbird chose nothing on a Missed row. */

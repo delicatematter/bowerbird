@@ -147,6 +147,18 @@ impl World {
 
     /// Bowerbird's `release_shadowed` `hours` ago.
     async fn choose(&self, hours: f64, title: &Title, parts: &[Part], release: &str) -> JobId {
+        self.choose_sized(hours, title, parts, release, None).await
+    }
+
+    /// [`World::choose`] of a Release of `size` bytes.
+    async fn choose_sized(
+        &self,
+        hours: f64,
+        title: &Title,
+        parts: &[Part],
+        release: &str,
+        size: Option<u64>,
+    ) -> JobId {
         let job_id = JobId::generate();
         let indexer_id = IndexerId::new("tracker");
         let event = Event::ReleaseShadowed {
@@ -159,7 +171,7 @@ impl World {
             indexer_id,
             level_name: Some("level 1, 1080p".into()),
             quality: Quality::default(),
-            size: None,
+            size,
             replaces: None,
         };
         let at = self.ago(hours);
@@ -302,6 +314,31 @@ impl World {
         })
         .await;
         job_id
+    }
+
+    /// Decide's accepted `rule chain` step of `job_id` for `release`, at `level`.
+    async fn decided(&self, job: (&JobId, &Title), release: &str, level: usize, reason: &str) {
+        let step = json!({
+            "stage": "decide", "step": "rule chain", "outcome": "accepted",
+            "reason": reason, "release_name": release,
+            "detail": {"name": "judged", "level": level},
+            "happened_at": "2026-12-10T08:00:00Z",
+        });
+        let (job_id, title_id) = (job.0.clone(), job.1.id.clone());
+        self.with(move |c| {
+            c.execute(
+                "INSERT INTO job (id, title_id, body) VALUES (?1, ?2, json_object(
+                     'id', ?1, 'title_id', ?2, 'state', 'running', 'stage', 'fetch'))",
+                (&job_id, &title_id),
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO step_result (id, job_id, body) VALUES (?1, ?2, ?3)",
+                (StepResultId::generate(), &job_id, step.to_string()),
+            )
+            .unwrap();
+        })
+        .await;
     }
 
     async fn refuse(&self, part: &Part, release: &str) {
@@ -1410,4 +1447,162 @@ async fn not_listed_is_only_where_the_scope_takes_the_episode_once_listed() {
         ["not_wanted", "not_wanted", "not_wanted", "not_listed"],
         "{list}"
     );
+}
+
+const GB: u64 = 1_000_000_000;
+
+/// #1772: an Ours row says whether it fills a missing Part or replaces a held file, and
+/// with which Levels.
+#[tokio::test]
+async fn an_ours_choice_says_what_it_replaces_and_the_counts_and_bytes_match_the_rows() {
+    let world = World::new(true);
+    // 2 GB/h: the 1080p Profile's level 2.
+    let (upgraded, part) = world.film("Low Tide", 21).await;
+    world.file(&part, Resolution::P720, 4, 10.0).await;
+    let better = "level 1, 1080p, better: level 1, 1080p is above level 2, 720p on disk";
+    let release = "Low.Tide.2024.1080p.WEB-DL-GRP";
+    let job = world
+        .choose_sized(1.0, &upgraded, &[part], release, Some(9 * GB))
+        .await;
+    world.decided((&job, &upgraded), release, 1, better).await;
+    // 4 GB/h: level 1, as the choice.
+    let (same, part) = world.film("Even Keel", 22).await;
+    world.file(&part, Resolution::P1080, 8, 10.0).await;
+    let release = "Even.Keel.2024.1080p.BluRay-GRP";
+    let job = world
+        .choose_sized(2.0, &same, &[part], release, Some(10 * GB))
+        .await;
+    world
+        .decided(
+            (&job, &same),
+            release,
+            1,
+            "level 1, 1080p, better: on target",
+        )
+        .await;
+    let (missing, part) = world.film("Open Field", 23).await;
+    let release = "Open.Field.2024.1080p.WEB-DL-GRP";
+    world
+        .choose_sized(3.0, &missing, &[part], release, Some(5 * GB))
+        .await;
+    // A pack over a held episode and two missing ones: a row each way.
+    let (show, parts) = world.show("Harbor Lights", 60, 3).await;
+    world.file(&parts[0], Resolution::P720, 2, 10.0).await;
+    let release = "Harbor.Lights.S02.1080p.WEB-DL-GRP";
+    let job = world
+        .choose_sized(4.0, &show, &parts, release, Some(12 * GB))
+        .await;
+    world
+        .decided((&job, &show), release, 1, "level 1, 1080p")
+        .await;
+    // Only the choice inside the window adds its bytes.
+    let (twice, part) = world.film("Old Mill", 24).await;
+    world
+        .choose_sized(
+            30.0,
+            &twice,
+            std::slice::from_ref(&part),
+            "Old.Mill.2024.720p-GRP",
+            Some(GB),
+        )
+        .await;
+    world
+        .choose_sized(
+            5.0,
+            &twice,
+            &[part],
+            "Old.Mill.2024.1080p-GRP",
+            Some(2 * GB),
+        )
+        .await;
+
+    // A held file and no step giving the chosen Level: no kind, and not counted.
+    let (unjudged, part) = world.film("Still Water", 25).await;
+    world.file(&part, Resolution::P720, 4, 10.0).await;
+    world
+        .choose(6.0, &unjudged, &[part], "Still.Water.2024.1080p-GRP")
+        .await;
+
+    let since = date::timestamp(world.ago(24.0));
+    let list = world.list(json!({"since": since})).await;
+
+    let rows: Vec<(&str, Option<&str>, &str, &Value, &Value)> = (list["items"].as_array())
+        .unwrap()
+        .iter()
+        .map(|row| {
+            let latest = row["ours"].as_array().unwrap().last().unwrap();
+            (
+                row["name"].as_str().unwrap(),
+                row["parts"].as_str(),
+                latest["kind"].as_str().unwrap_or("-"),
+                &latest["held_level"],
+                &latest["bytes"],
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (
+                "Low Tide",
+                None,
+                "higher_level",
+                &json!("level 2, 720p"),
+                &json!(9 * GB)
+            ),
+            (
+                "Even Keel",
+                None,
+                "same_level",
+                &json!("level 1, 1080p"),
+                &json!(10 * GB)
+            ),
+            ("Open Field", None, "missing", &Value::Null, &json!(5 * GB)),
+            (
+                "Harbor Lights",
+                Some("S02E01"),
+                "higher_level",
+                &json!("level 2, 720p"),
+                &json!(12 * GB)
+            ),
+            (
+                "Harbor Lights",
+                Some("S02E02–E03"),
+                "missing",
+                &Value::Null,
+                &json!(12 * GB)
+            ),
+            ("Old Mill", None, "missing", &Value::Null, &json!(2 * GB)),
+            (
+                "Still Water",
+                None,
+                "-",
+                &json!("level 2, 720p"),
+                &Value::Null
+            ),
+        ],
+        "{list}"
+    );
+    assert_eq!(list["items"][0]["ours"][0]["reason"], better);
+    assert_eq!(
+        list["items"][2]["ours"][0]["reason"],
+        Value::Null,
+        "no step"
+    );
+    let by = &list["counts"]["ours_by"];
+    assert_eq!(
+        [&by["missing"], &by["higher_level"], &by["same_level"]],
+        [3, 2, 1]
+    );
+    assert_eq!(
+        [&by["met"], &by["not_met"], &by["no_file"]],
+        [0, 0, 0],
+        "nothing read of theirs"
+    );
+    assert_eq!(
+        list["items"][0]["their_cutoff"],
+        Value::Null,
+        "nothing read of theirs"
+    );
+    assert_eq!(by["bytes"], (9 + 10 + 5 + 12 + 2) * GB, "the pack once");
 }

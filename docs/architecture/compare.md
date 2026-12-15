@@ -64,6 +64,22 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Because:** a Shadow choice at 23:50 and a grab at 00:10 would read Missed in a window that starts at midnight.
 **Revisit if:** the two sides often pick more than a day apart.
 
+### An Ours choice is judged against the file held at the choice
+**Chose:** the held file is the one recorded by the Shadow choice's time (`media_file::on_disk_at`). `bowerbird_engine::held_level` judges its Level under today's Profile. The chosen Level and Decide's reason come from the Job's latest accepted `rule chain` step for that Release. Higher level needs the chosen Level above the held one, or a held file that meets none.
+**Over:** the Job's `shadowed_over`; reading the held Level out of Decide's reason.
+**Because:** `shadowed_over` holds the files of the Job's latest choice only, and a replaced choice keeps its own row line. Decide stores no held Level, only words. The cost: after a Profile change, a held file can read a Level above the chosen one, which reads Same level.
+**Revisit if:** Profiles change mid-trial and Same level rows look wrong.
+
+### Their cutoff comes from the hourly Import's read
+**Chose:** the Import hands back each file's `qualityCutoffNotMet`, and the poller keeps it in `compare_cutoff`. A whole read replaces a source's set; one stopped short only adds and updates. The row reads their file now.
+**Over:** a read of Compare's own; the file they held at Bowerbird's choice.
+**Because:** the Import already reads every film and episode file each hour. A second read doubles the calls to Sonarr, two per show. Their history keeps no cutoff, so the word at the choice is not there to read. The cost: the word is up to an hour old. `qualityCutoffNotMet` covers quality only, so Cutoff met can still mean they would upgrade for a custom format score.
+
+### Each Release's bytes count once
+**Chose:** `ours_by.bytes` sums each (Job, Release) chosen inside the window on an Ours row.
+**Over:** summing per row.
+**Because:** a pack over held and missing episodes is two rows, and it is one fetch.
+
 ### A name differs only by season and episode
 **Chose:** `named_differs` is true when a name's season and episode cover none of the row's episodes. A pack covers its season. A name with only an Absolute number or an air date never differs.
 **Over:** also comparing Absolute numbers against the Parts'.

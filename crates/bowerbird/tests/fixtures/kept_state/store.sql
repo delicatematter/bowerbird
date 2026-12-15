@@ -358,6 +358,18 @@ CREATE TABLE compare_last_read (
 ) STRICT;
 INSERT INTO compare_last_read VALUES('sonarr','2026-12-12T11:15:00Z');
 INSERT INTO compare_last_read VALUES('radarr','2026-12-12T11:15:00Z');
+CREATE TABLE compare_cutoff (
+    source TEXT NOT NULL,
+    part TEXT NOT NULL,
+    met INTEGER NOT NULL,
+    PRIMARY KEY (source, part)
+) STRICT;
+INSERT INTO compare_cutoff VALUES('radarr','{"kind":"film","tmdb_id":910001}',1);
+CREATE TABLE compare_cutoff_read (
+    source TEXT PRIMARY KEY,
+    read_at TEXT NOT NULL
+) STRICT;
+INSERT INTO compare_cutoff_read VALUES('radarr','2026-12-12T11:00:00Z');
 INSERT INTO title VALUES('title_0VdnWzY06GbcxVzqz','{"id":"title_0VdnWzY06GbcxVzqz","kind":"film","name":"Lantern Harbor","year":2022,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"poster":null,"aliases":[],"show_type":null,"status":null,"profile_id":"4k-preferred","never_upgrade":false,"picked_media_path_id":null,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{"2020s":"classifier","film":"classifier"}}');
 INSERT INTO title VALUES('title_0VdnWzY1RwjrvOwBl','{"id":"title_0VdnWzY1RwjrvOwBl","kind":"film","name":"Quiet Meadow","year":2019,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"poster":null,"aliases":[],"show_type":null,"status":null,"profile_id":"1080p","never_upgrade":false,"picked_media_path_id":null,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{"2010s":"classifier","film":"classifier"}}');
 INSERT INTO title VALUES('title_0VdnWzY462NJ9aJgq','{"id":"title_0VdnWzY462NJ9aJgq","kind":"film","name":"Ember Road","year":2018,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"poster":null,"aliases":[],"show_type":null,"status":null,"profile_id":"1080p","never_upgrade":false,"picked_media_path_id":null,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{"2010s":"classifier","film":"classifier"}}');

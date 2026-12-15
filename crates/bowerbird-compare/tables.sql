@@ -21,3 +21,19 @@ CREATE TABLE IF NOT EXISTS compare_last_read (
 
 -- `compare_list` reads a window of records by time without walking the history.
 CREATE INDEX IF NOT EXISTS compare_record_at ON compare_record (json_extract(body, '$.at'));
+
+-- Whether each file a Sonarr or Radarr holds meets its quality cutoff, by film or episode,
+-- as the hourly Import last read it; `part` is its `ComparedPart` as JSON.
+CREATE TABLE IF NOT EXISTS compare_cutoff (
+    source TEXT NOT NULL,
+    part TEXT NOT NULL,
+    met INTEGER NOT NULL,
+    PRIMARY KEY (source, part)
+) STRICT;
+
+-- When the hourly Import last read all of a source's files: before it, `compare_cutoff`
+-- holds nothing to judge their side by.
+CREATE TABLE IF NOT EXISTS compare_cutoff_read (
+    source TEXT PRIMARY KEY,
+    read_at TEXT NOT NULL
+) STRICT;

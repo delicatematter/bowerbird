@@ -22,7 +22,7 @@ use crate::import_item::{
     ImportCounts, MediaPaths, SkippedItem, find_files, import_item, want_scope,
 };
 use crate::import_source::ImportSource;
-use crate::monitored::{SourceFile, SourceItem};
+use crate::monitored::{FileCutoff, SourceFile, SourceItem};
 use crate::root_folder::{RootFolderFound, RootFolders};
 use crate::source_profile::ProfileMapped;
 
@@ -72,11 +72,15 @@ impl Importer {
         }))
     }
 
-    /// Runs it to the end as Bowerbird, naming no one; refused while one runs.
-    pub async fn run(&self, input: ImportInput) -> Result<ImportState, OperationError> {
+    /// Runs it to the end as Bowerbird, naming no one; refused while one runs. With the
+    /// cutoff of each file read, for Compare.
+    pub async fn run(
+        &self,
+        input: ImportInput,
+    ) -> Result<(ImportState, Vec<FileCutoff>), OperationError> {
         let (arrs, profile_id, _) = self.0.claim(input).await?;
-        Arc::clone(&self.0).run(arrs, profile_id, None).await;
-        Ok(self.0.state.lock().await.clone())
+        let cutoffs = Arc::clone(&self.0).run(arrs, profile_id, None).await;
+        Ok((self.0.state.lock().await.clone(), cutoffs))
     }
 }
 
@@ -241,15 +245,16 @@ impl Shared {
     }
 
     /// Each item in turn, in its own transaction: a run stopped part way keeps what it
-    /// did, and running it again finishes the rest.
+    /// did, and running it again finishes the rest. The cutoff of each file read.
     async fn run(
         self: Arc<Self>,
         arrs: Vec<(Arr, RootFolders)>,
         profile_id: ProfileId,
         by: Option<String>,
-    ) {
+    ) -> Vec<FileCutoff> {
         let media_paths = self.media_paths();
         let mut held_absent = BTreeMap::new();
+        let mut cutoffs = Vec::new();
         let error = match self.list(arrs).await {
             Ok(sources) => {
                 let brought = self.bring_all(
@@ -257,7 +262,7 @@ impl Shared {
                     &media_paths,
                     &profile_id,
                     by.as_deref(),
-                    &mut held_absent,
+                    (&mut held_absent, &mut cutoffs),
                 );
                 brought.await
             }
@@ -299,6 +304,7 @@ impl Shared {
             }
         }
         self.bus.nudge(Nudge::Import { running: false });
+        cutoffs
     }
 
     /// Every source's films or shows, counted before the slow part.
@@ -323,14 +329,14 @@ impl Shared {
     }
 
     /// Why it stopped short, if it did. `held_absent` counts, by Media path, the files
-    /// held under one that may not be mounted.
+    /// held under one that may not be mounted; `cutoffs` gains each file's.
     async fn bring_all(
         &self,
         sources: Vec<(Arr, RootFolders, Listed)>,
         media_paths: &MediaPaths,
         profile_id: &ProfileId,
         by: Option<&str>,
-        held_absent: &mut BTreeMap<MediaPathId, usize>,
+        (held_absent, cutoffs): (&mut BTreeMap<MediaPathId, usize>, &mut Vec<FileCutoff>),
     ) -> Option<OperationError> {
         let in_paths = media_paths.clone();
         let absent = match tokio::task::spawn_blocking(move || in_paths.absent()).await {
@@ -345,6 +351,7 @@ impl Shared {
             while let Some(item) = items.next().await {
                 let brought = match item {
                     Ok(mut item) => {
+                        cutoffs.extend(FileCutoff::of(&item));
                         root_folders.pick_for(&mut item);
                         let mapped = item.quality_profile.and_then(|id| profiles.get(&id));
                         let profile_id = mapped

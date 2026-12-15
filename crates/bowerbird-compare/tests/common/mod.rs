@@ -10,8 +10,10 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use bowerbird_compare::{CompareRecord, CompareSettings, Connection, Poller};
-use bowerbird_core::id::UserId;
-use bowerbird_core::{CallContext, Caller, EventBus, Registry, date};
+use bowerbird_core::id::{EventId, IndexerId, JobId, ProfileId, ReleaseId, UserId};
+use bowerbird_core::{
+    CallContext, Caller, Event, EventBus, ExternalIds, Kind, Quality, Registry, Scope, date,
+};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
 use bowerbird_import::ImportSource;
@@ -201,6 +203,55 @@ impl World {
     pub async fn back_date(&self, update: &'static str) {
         let back = date::timestamp(date::now_seconds() - 31 * 60);
         let call = move |c: &mut rusqlite::Connection| Ok(c.execute(update, [back]).map(drop)?);
+        self.store.call(call).await.unwrap();
+    }
+
+    /// A wanted film with a Shadow choice of `release` an hour ago.
+    pub async fn shadowed_film(&self, name: &str, tmdb_id: u64, release: &str) {
+        let (name, release) = (name.to_owned(), release.to_owned());
+        let call = move |c: &mut rusqlite::Connection| {
+            let input = bowerbird_wants::want::NewWant {
+                kind: Kind::Film,
+                name,
+                year: None,
+                ids: ExternalIds {
+                    tmdb_id: Some(tmdb_id),
+                    ..ExternalIds::default()
+                },
+                scope: Scope::default(),
+                profile_id: ProfileId::new("1080p"),
+            };
+            let title = bowerbird_wants::want::add(c, &EventBus::default(), input, "test")
+                .unwrap()
+                .title;
+            bowerbird_wants::want::film_part(c, &title.id).unwrap();
+            let parts = bowerbird_wants::want::parts(c, &title.id).unwrap();
+            let indexer_id = IndexerId::new("tracker");
+            let event = Event::ReleaseShadowed {
+                job_id: JobId::generate(),
+                title,
+                want_id: None,
+                parts,
+                release_id: ReleaseId::of(&indexer_id, &release),
+                release_name: release,
+                indexer_id,
+                level_name: None,
+                quality: Quality::default(),
+                size: None,
+                replaces: None,
+            };
+            c.execute(
+                "INSERT INTO event (id, seq, happened_at, name, payload)
+                 VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), ?2, ?3, ?4)",
+                (
+                    EventId::generate(),
+                    date::timestamp(date::now_seconds() - 3600),
+                    event.name(),
+                    serde_json::to_string(&event).unwrap(),
+                ),
+            )?;
+            Ok(())
+        };
         self.store.call(call).await.unwrap();
     }
 

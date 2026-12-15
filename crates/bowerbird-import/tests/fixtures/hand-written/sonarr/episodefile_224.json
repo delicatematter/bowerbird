@@ -1,6 +1,6 @@
 [
-{"id": 1031, "path": "/tv/Flatmates/Season 1/Flatmates - S01E01.mkv"},
-{"id": 1032, "path": "/tv/Flatmates/Season 1/Flatmates - S01E02-E03.mkv"},
+{"id": 1031, "path": "/tv/Flatmates/Season 1/Flatmates - S01E01.mkv", "qualityCutoffNotMet": false},
+{"id": 1032, "path": "/tv/Flatmates/Season 1/Flatmates - S01E02-E03.mkv", "qualityCutoffNotMet": true},
 {"id": 1033, "path": "/tv/Flatmates/Season 1/Flatmates - S01E04.mkv"},
 {"id": 1034, "path": "/tv/Flatmates/Season 1/Flatmates - S01E05.mkv"},
 {"id": 1035, "path": "/tv/Flatmates/Season 1/Flatmates - S01E06.mkv"},

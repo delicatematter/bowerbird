@@ -7321,6 +7321,30 @@ pub fn looks_for_better(
     })
 }
 
+/// The Level `file`, a file the Part held, meets under its Title's Profile now: its number,
+/// 1 being best, and name. None when it meets none; `NotFound` when the Part is gone or its
+/// Title has no Profile to judge by. The store's thread only.
+pub fn held_level(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    part_id: &PartId,
+    file: &media_file::MediaFile,
+) -> Result<Option<(usize, String)>, StoreError> {
+    let part = want::part(connection, part_id)?;
+    let title = want::title(connection, &part.title_id)?;
+    let Some(profile) = (title.profile_id.as_ref()).and_then(|id| profiles.compiled(id).ok())
+    else {
+        return Err(StoreError::NotFound(format!(
+            "Profile of Title {}",
+            title.id
+        )));
+    };
+    let running = want::running_minutes(connection, &title.id)?;
+    let held = held_on_disk(connection, &part, file, title.kind, &running)?;
+    Ok((profile.fit(&held.quality, held.measured).ok())
+        .map(|fit| (fit.level + 1, profile.level_name(fit.level))))
+}
+
 /// What `title_set` changed besides the Profile: `never upgrade on`.
 fn settings_words(before: &Title, after: &Title) -> Option<String> {
     (before.never_upgrade != after.never_upgrade).then(|| {

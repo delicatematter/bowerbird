@@ -441,6 +441,8 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Named (Compare) | `NamedNumbers`, `namedWords` | `named`, `named_differs` | What the Release name of their grab numbers, as its Kind's Parser reads it. `named_differs`: its season and episode are none of the row's, the scene numbering gap (#1518). |
 | Compare outcome | `CompareOutcome`, `CompareCounts` | `outcome`, `same`, `different`, `missed`, `ours` | A Compare row's one word, below. |
 | Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `not_listed`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird chose nothing where they grabbed, read at the time of the call, but for the file held at their grab. The first that holds, below. |
+| Ours kind | `OursKind`, `CompareOursCounts`, `bowerbird_engine::held_level` | `kind`, `held_level`, `ours_by`, `missing`, `higher_level`, `same_level` | What a Shadow choice on an Ours row does for its Part: fills it, or replaces the file held at the choice from a higher Level or the same one. Not a media Kind. |
+| Their cutoff | `TheirCutoff`, `FileCutoff` | `their_cutoff`, `compare_cutoff`, `compare_cutoff_read`, `met`, `not_met`, `no_file` | Whether Sonarr or Radarr wants better for an Ours row's film or episode: its file's `qualityCutoffNotMet`, as the hourly Import last read it. |
 | Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out Release: a Job, or a Feed whose reject `release_explain` judges again now unless Passed over. Not the Rules' `RuledOut`. |
 
 | Outcome | snake_case | When |

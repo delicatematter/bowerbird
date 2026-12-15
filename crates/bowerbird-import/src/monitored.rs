@@ -33,6 +33,33 @@ pub struct SourceFile {
     pub path: PathBuf,
     /// The episodes in it; empty for a film.
     pub episodes: Vec<PartNumber>,
+    /// The source says its quality cutoff is met; none when it did not say.
+    pub cutoff_met: Option<bool>,
+}
+
+/// Whether a file's quality cutoff is met, by the ids of its film or show: what Compare
+/// keeps of an Import's read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileCutoff {
+    pub kind: Kind,
+    pub ids: ExternalIds,
+    /// The episodes in it; empty for a film.
+    pub episodes: Vec<PartNumber>,
+    pub met: bool,
+}
+
+impl FileCutoff {
+    /// Each of the item's files whose source said.
+    pub fn of(item: &SourceItem) -> impl Iterator<Item = Self> + '_ {
+        item.files.iter().filter_map(|file| {
+            Some(Self {
+                kind: item.kind,
+                ids: item.ids.clone(),
+                episodes: file.episodes.clone(),
+                met: file.cutoff_met?,
+            })
+        })
+    }
 }
 
 /// Which of a show's seasons and episodes its source monitors.

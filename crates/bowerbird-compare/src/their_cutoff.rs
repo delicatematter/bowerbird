@@ -1,0 +1,115 @@
+//! Whether their side wants better for a film or episode: the quality cutoff of the file
+//! their Sonarr or Radarr holds, as the hourly Import read it.
+
+use bowerbird_core::{Kind, date};
+use bowerbird_import::{FileCutoff, ImportSource};
+use bowerbird_store::StoreError;
+use rusqlite::{Connection, OptionalExtension as _};
+
+use crate::ComparedPart;
+
+bowerbird_core::text_enum! {
+    /// Their file for an Ours row: whether their side wants better too.
+    pub enum TheirCutoff ("their cutoff") {
+        /// Their file meets its quality cutoff: they look for nothing better.
+        Met = "met",
+        /// They look for better.
+        NotMet = "not_met",
+        /// They hold no file.
+        NoFile = "no_file",
+    }
+}
+
+/// The source that holds `part`'s Kind.
+pub(crate) fn source_of(part: &ComparedPart) -> ImportSource {
+    match part {
+        ComparedPart::Film { .. } => ImportSource::Radarr,
+        ComparedPart::Episode { .. } => ImportSource::Sonarr,
+    }
+}
+
+/// Keeps `source`'s cutoffs, read at `read_at`, in one transaction. A whole read replaces
+/// what was kept, so a file they deleted reads no file; a read stopped short only adds and
+/// updates.
+pub(crate) fn keep(
+    connection: &mut Connection,
+    source: ImportSource,
+    cutoffs: &[FileCutoff],
+    whole: bool,
+    read_at: i64,
+) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    if whole {
+        transaction.execute(
+            "DELETE FROM compare_cutoff WHERE source = ?1",
+            [source.as_str()],
+        )?;
+        transaction.execute(
+            "INSERT INTO compare_cutoff_read (source, read_at) VALUES (?1, ?2)
+             ON CONFLICT (source) DO UPDATE SET read_at = excluded.read_at",
+            (source.as_str(), date::timestamp(read_at)),
+        )?;
+    }
+    {
+        let mut upsert = transaction.prepare(
+            "INSERT INTO compare_cutoff (source, part, met) VALUES (?1, ?2, ?3)
+             ON CONFLICT (source, part) DO UPDATE SET met = excluded.met",
+        )?;
+        for cutoff in cutoffs {
+            for part in parts(cutoff)
+                .into_iter()
+                .filter(|part| source_of(part) == source)
+            {
+                upsert.execute((source.as_str(), serde_json::to_string(&part)?, cutoff.met))?;
+            }
+        }
+    }
+    transaction.commit()?;
+    Ok(())
+}
+
+/// The ids a file's cutoff is kept under: its film, or each of its episodes.
+fn parts(cutoff: &FileCutoff) -> Vec<ComparedPart> {
+    match (cutoff.kind, cutoff.ids.tmdb_id, cutoff.ids.tvdb_id) {
+        (Kind::Film, Some(tmdb_id), _) => vec![ComparedPart::Film { tmdb_id }],
+        (Kind::Show, _, Some(tvdb_id)) => (cutoff.episodes.iter())
+            .map(|episode| ComparedPart::Episode {
+                tvdb_id,
+                season: episode.season,
+                number: episode.number,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Their word for `part`, from the source that holds its Kind. None before that source's
+/// first whole read, when a missing row means only that nothing was read.
+pub(crate) fn of(
+    connection: &Connection,
+    part: &ComparedPart,
+) -> Result<Option<TheirCutoff>, StoreError> {
+    let source = source_of(part).as_str();
+    let read = connection
+        .query_row(
+            "SELECT 1 FROM compare_cutoff_read WHERE source = ?1",
+            [source],
+            |_| Ok(()),
+        )
+        .optional()?;
+    if read.is_none() {
+        return Ok(None);
+    }
+    let met: Option<bool> = connection
+        .query_row(
+            "SELECT met FROM compare_cutoff WHERE source = ?1 AND part = ?2",
+            (source, serde_json::to_string(part)?),
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(Some(match met {
+        Some(true) => TheirCutoff::Met,
+        Some(false) => TheirCutoff::NotMet,
+        None => TheirCutoff::NoFile,
+    }))
+}

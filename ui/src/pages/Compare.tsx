@@ -12,6 +12,8 @@ import {
   firstWords,
   namedWords,
   openedJob,
+  oursCounts,
+  oursLevels,
   pairLines,
   readLines,
   rowKey,
@@ -30,10 +32,13 @@ import {
   COMPARE_OUTCOME_HELP,
   COMPARE_OUTCOME_WORDS,
   CHOSE,
+  OURS_KIND_WORDS,
   RECORD_KIND_WORDS,
+  THEIR_CUTOFF_WORDS,
   compareMissWords,
   pillClass,
   shortTimeLabel,
+  sizeLabel,
   timeLabel,
   withoutYear,
 } from "../words";
@@ -122,6 +127,15 @@ function Listed(props: {
           Warnings <span className="figure">{list.warnings}</span>
         </Link>
       </div>
+      {counts.ours > 0 && (
+        <div className="compare-ours" aria-label={COMPARE_OUTCOME_WORDS.ours}>
+          {oursCounts(counts.ours_by).map(({ label, count }) => (
+            <span key={label}>
+              {label} <span className="figure">{count}</span>
+            </span>
+          ))}
+        </div>
+      )}
       {list.total === 0 ? (
         <Empty title={filter.outcome ? "Nothing matches" : "Nothing chosen"} />
       ) : (
@@ -171,11 +185,14 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
           </div>
         ))}
       </div>
-      <div className={`compare-side${row.theirs.length ? "" : " none"}`}>
+      <div className={`compare-side${row.theirs.length || row.their_cutoff ? "" : " none"}`}>
         <span className="side-label">{theirSides(row) || theirs}</span>
         {pairs.map((pair, index) => (
           <div key={index} className="compare-line">
             {pair.theirs && <Theirs line={pair.theirs} now={now} />}
+            {index === 0 && row.their_cutoff && (
+              <span className="compare-cutoff">{THEIR_CUTOFF_WORDS[row.their_cutoff]}</span>
+            )}
           </div>
         ))}
       </div>
@@ -214,7 +231,18 @@ function Ours({ line, now }: { line: OurLine; now: number }) {
         <span className="muted">{CHOSE}</span> <code>{line.release}</code>
       </span>
       <span className="muted compare-detail">
-        {[line.level, shortTimeLabel(line.at, now)].filter(Boolean).join(" · ")}
+        {line.kind && (
+          <>
+            <span className="compare-kind">
+              {OURS_KIND_WORDS[line.kind]}
+              {line.reason && <Help text={line.reason} about={OURS_KIND_WORDS[line.kind]} />}
+            </span>
+            {" · "}
+          </>
+        )}
+        {[oursLevels(line), line.bytes != null && sizeLabel(line.bytes), shortTimeLabel(line.at, now)]
+          .filter(Boolean)
+          .join(" · ")}
       </span>
     </>
   );

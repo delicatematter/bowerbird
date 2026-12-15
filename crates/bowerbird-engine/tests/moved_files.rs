@@ -762,6 +762,7 @@ async fn import_upgrade(lib: &Lib) {
                 files: vec![SourceFile {
                     path: full,
                     episodes: vec![],
+                    cutoff_met: None,
                 }],
                 tags: vec![],
                 root_folder: None,
