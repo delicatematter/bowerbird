@@ -907,3 +907,64 @@ async fn an_aired_file_for_another_episode_still_joins() {
     assert_eq!(state_of(&world, &wanted, 1, 2).await, PartState::Available);
     assert_eq!(state_of(&world, &wanted, 1, 3).await, PartState::Available);
 }
+
+/// Tin Orchard's S01E01 to S01E03 and S02E01, by the ids given, and a Scope of season 1.
+fn two_seasons(tvdb: Option<u64>) -> (TitleMetadata, Scope) {
+    let mut listed = listing(3, Some(TMDB), tvdb);
+    let mut s02 = listed.parts[0].clone();
+    s02.season = Some(2);
+    s02.number = Some(1);
+    s02.release_dates.air = Some("2024-02-01".into());
+    listed.parts.push(s02);
+    let season_one = Scope {
+        selection: Selection::Chosen {
+            seasons: BTreeSet::from([1]),
+            parts: BTreeSet::new(),
+            seasonless: false,
+        },
+        future: false,
+        specials: false,
+    };
+    (listed, season_one)
+}
+
+/// #1658: the Want takes season 1 only, and its listing has S02E01, `skipped`. The scan's
+/// Title holds S02E01; the join gives the Want's S02E01 a file, and it stays `skipped`.
+#[tokio::test(start_paused = true)]
+async fn a_joined_file_on_a_part_outside_the_scope_stays_skipped() {
+    let world = World::new();
+    let file = format!("{FOLDER}/Season 02/Tin Orchard - S02E01.mkv");
+    video(&world, &file);
+    let (listed, season_one) = two_seasons(None);
+    let engine = refreshing(&world, listed.clone());
+    engine.scan_library().await.unwrap().unwrap();
+    let wanted = wanted_listing(&world, listed, season_one).await;
+    assert_eq!(state_of(&world, &wanted, 2, 1).await, PartState::Skipped);
+
+    engine.match_adopted_at(now()).await.unwrap();
+
+    assert_eq!(titles(&world).await, std::slice::from_ref(&wanted));
+    let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
+    assert_eq!((title.id, state), (wanted, PartState::Skipped));
+}
+
+/// #1658: the same through a refresh that brings the scan's TVDB id: the Want's S02E01 gains
+/// the scan's file and stays `skipped`, the file kept.
+#[tokio::test(start_paused = true)]
+async fn a_merged_file_on_a_part_outside_the_scope_stays_skipped() {
+    let world = World::new();
+    let file = format!("{FOLDER}/Season 02/Tin Orchard - S02E01.mkv");
+    video(&world, &file);
+    let (listed, season_one) = two_seasons(Some(TVDB));
+    let engine = refreshing(&world, listed);
+    engine.scan_library().await.unwrap().unwrap();
+    let wanted = wanted_listing(&world, two_seasons(None).0, season_one).await;
+    assert_eq!(state_of(&world, &wanted, 2, 1).await, PartState::Skipped);
+
+    refresh(&world, &engine).await;
+
+    assert_eq!(holders(&world).await, std::slice::from_ref(&wanted));
+    let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
+    assert_eq!((title.id, state), (wanted, PartState::Skipped));
+    assert!(world.path(&file).exists(), "the file stays where it is");
+}

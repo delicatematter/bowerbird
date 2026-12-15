@@ -747,7 +747,8 @@ pub fn match_title(
         today,
     )?;
     let unlisted = warn_unlisted(&transaction, &want.title.id, Some(id), &merged.unlisted)?;
-    // Moved Parts may have a person's `file_gone` answer to keep; settle_moved decides them.
+    // Moved Parts may have a person's `file_gone` answer to keep, and joined ones a file;
+    // settle_moved decides both.
     apply_scope(
         &transaction,
         &want.title.id,
@@ -1176,8 +1177,8 @@ pub struct Refreshed {
 /// Brings a matched Title's name and Parts up to date with its metadata. A renamed Title
 /// keeps its old name as an alias and publishes `title_changed`. A Part the metadata has
 /// and the Title lacks (by season and number) is added as [`Announced::Later`]: its Want's
-/// Scope decides, and without a Want it is `skipped`. A Part merged in from another Title
-/// gets its state as [`settle_moved`] says. An existing Part only
+/// Scope decides, and without a Want it is `skipped`. A Part merged in from another Title,
+/// or given its file, gets its state as [`settle_moved`] says. An existing Part only
 /// gets its new release dates, never a new state, since it may be mid-Job or in the
 /// Library. Parts the metadata dropped stay: a file may hold one.
 ///
@@ -2368,7 +2369,8 @@ pub(crate) fn apply_scope(
     Ok((unskipped, skipped))
 }
 
-/// Gives Parts a [`merge`] moved onto a Want's Title their state under its `scope` (#1575).
+/// Gives Parts a [`merge`] moved onto a Want's Title, or gave a file, their state under its
+/// `scope` (#1575, #1658).
 fn settle_moved(
     connection: &Connection,
     moved: &[PartId],
@@ -4051,7 +4053,7 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
 /// they share, so the other keeps it alone, and `record` gets a `not_merged` Warning naming
 /// the other, unless that one was removed. Call after [`fill_in`]; writes `record`, and logs
 /// one `title_changed` per Title merged, to publish after commit. Returns those Events and
-/// the Parts that moved, for [`settle_moved`].
+/// the Parts [`merge`] returned, for [`settle_moved`].
 fn merge_holders(
     transaction: &Connection,
     record: &mut TitleRecord,
@@ -4278,8 +4280,8 @@ fn has_rows(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
 }
 
 /// Moves `other`'s Parts onto `record`, and drops `other`'s row. A Part `record` has too
-/// gives it its files, and goes; any other moves as it is, and is returned. A person's Tags,
-/// and ids `record` lacks, come along.
+/// gives it its files, and goes; any other moves as it is. Returns the moved Parts and
+/// `record`'s that gained a live file. A person's Tags, and ids `record` lacks, come along.
 fn merge(
     transaction: &Connection,
     record: &mut TitleRecord,
@@ -4306,7 +4308,11 @@ fn merge(
             (&part.id, &same.id),
         )?;
         if has_file(transaction, &same.id)? {
+            // A Want's Scope may leave it out: `settle_moved` decides (#1658).
             set_part_state(transaction, &same.id, PartState::Available)?;
+            if !moved.contains(&same.id) {
+                moved.push(same.id.clone());
+            }
         }
         transaction.execute("DELETE FROM part WHERE id = ?1", [&part.id])?;
     }
