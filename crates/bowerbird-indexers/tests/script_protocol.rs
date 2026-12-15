@@ -56,6 +56,7 @@ async fn site() -> (String, Asked, Arrived) {
         .route("/token", get(token_form).post(token_sign_in))
         .route("/busy", get(busy))
         .route("/down", get(down).post(down))
+        .route("/status/{code}", get(status))
         .with_state(Arc::clone(&asked))
         .layer(middleware::from_fn_with_state(Arc::clone(&arrived), arrive));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -153,6 +154,11 @@ async fn busy() -> (StatusCode, [(&'static str, &'static str); 1]) {
 
 async fn down() -> (StatusCode, &'static str) {
     (StatusCode::SERVICE_UNAVAILABLE, "down for maintenance")
+}
+
+/// An error page with the status its path names.
+async fn status(axum::extract::Path(code): axum::extract::Path<u16>) -> (StatusCode, &'static str) {
+    (StatusCode::from_u16(code).unwrap(), "<html>an error</html>")
 }
 
 /// A form token the site also sets as a cookie, as Tracker Two's `fk` is.
@@ -692,6 +698,56 @@ async fn tracker_list_says_a_key_works_or_is_refused() {
     assert_eq!(standing["keyed"], "working", "{answer}");
     assert_eq!(standing["other"], "refused", "{answer}");
     assert_eq!(standing["public"], "none", "not called: {answer}");
+}
+
+/// A Feed page with status `code`, read by a `parse` that throws nothing, or that throws
+/// `site_said` on any status but 200 as the built-in scripts do.
+fn answering(code: u16, site_said: bool) -> String {
+    let check = if site_said {
+        r#"if response.status != 200 { throw site_said("HTTP " + response.status); }"#
+    } else {
+        ""
+    };
+    format!(
+        r#"
+source: |
+  fn feed_request(feed) {{ #{{ url: url(feed.url, "status/{code}") }} }}
+  fn parse(response) {{ {check} #{{ listings: [] }} }}
+"#
+    )
+}
+
+/// #1652: a 4xx page is the site answering. 401 and 403 refuse the key; any other but 408
+/// and 429 means the script is out of step. A 408 or a 5xx went unanswered.
+#[tokio::test]
+async fn a_4xx_page_is_an_answer() {
+    use ErrorKind::{Forbidden, Unavailable};
+    let changed = Some(FailingCause::Changed);
+    for site_said in [false, true] {
+        for (code, kind, cause, standing) in [
+            (400, Unavailable, changed, "none"),
+            (404, Unavailable, changed, "none"),
+            (410, Unavailable, changed, "none"),
+            (401, Forbidden, None, "refused"),
+            (403, Forbidden, None, "refused"),
+            (408, Unavailable, None, "none"),
+            (500, Unavailable, None, "none"),
+            (503, Unavailable, None, "none"),
+        ] {
+            let script = answering(code, site_said);
+            let run = Run::new(&[("other", &script)]).await;
+            let error = run.indexer("other").feed_page(None).await.unwrap_err();
+            let case = format!("{code}, site_said {site_said}: {error:?}");
+            assert_eq!((error.kind, error.indexer_failing), (kind, cause), "{case}");
+            assert!(error.retry_after.is_none(), "{case}");
+            assert!(error.message.contains(&format!("HTTP {code}")), "{case}");
+            let answer = run.call("tracker_list", json!({})).await.unwrap();
+            let other = (answer["trackers"].as_array().unwrap().iter())
+                .find(|listed| listed["id"] == "other")
+                .unwrap();
+            assert_eq!(other["standing"], standing, "{case}");
+        }
+    }
 }
 
 /// Posts back the form's hidden token, which the script sees only as a marker.

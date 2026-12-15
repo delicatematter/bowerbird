@@ -147,7 +147,7 @@ impl Failure {
 }
 
 /// What any error but a typed failure makes the Indexer read.
-pub(crate) const UNTYPED_ERROR: &str = "Any other error (a Rhai error, a limit hit, a returned value that is not the function's output, a request off the hosts, a Feed not newest first) fails the call `unavailable`, naming the script and function, and makes the Tracker failing (`changed`), with a Warning. A host function's throw on a 5xx or a timeout page reads as the site down: the Tracker is not failing. A page with more than half its Listings dropped makes the Tracker failing (`mostly_dropped`).";
+pub(crate) const UNTYPED_ERROR: &str = "Any other error (a Rhai error, a limit hit, a returned value that is not the function's output, a request off the hosts, a Feed not newest first) fails the call `unavailable`, naming the script and function, and makes the Tracker failing (`changed`), with a Warning. A host function's throw on a 5xx, 408 or 429 page reads as the site down: the Tracker is not failing. On a 401 or 403 page it reads as `signed_out`, on any other 4xx page as `changed`. A page with more than half its Listings dropped makes the Tracker failing (`mostly_dropped`).";
 
 pub(crate) const FAILURES: &[Failure] = &[
     Failure {
@@ -158,7 +158,7 @@ pub(crate) const FAILURES: &[Failure] = &[
     Failure {
         name: "site_said",
         when: "The site answered with an error of its own: down for maintenance, a call limit, a refusal that is not about who is asking.",
-        reads: "The call fails `unavailable` with the message as the Feed's `error`, as a site down does; the next poll or search tries again. The Tracker is not failing.",
+        reads: "The call fails `unavailable` with the message as the Feed's `error`, as a site down does; the next poll or search tries again. The Tracker is not failing. From `parse` on a 4xx page the status decides: 401 and 403 read as `signed_out`; any other but 408 and 429 makes the Tracker failing (`changed`).",
     },
     Failure {
         name: "changed",

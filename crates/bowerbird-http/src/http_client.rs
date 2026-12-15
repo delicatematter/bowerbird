@@ -523,22 +523,32 @@ async fn read_torrent(response: Response) -> Result<FetchedLink, OperationError>
     }
 }
 
+/// A 401 or 403: the site refused who is asking, so the key or session is at fault.
+pub fn refuses_the_key(status: StatusCode) -> bool {
+    matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+}
+
+/// A 4xx that recurs until a person acts. 408 and 429 are the site asking for patience
+/// and fix themselves, as a 5xx does.
+pub fn refused_for_good(status: StatusCode) -> bool {
+    status.is_client_error()
+        && status != StatusCode::REQUEST_TIMEOUT
+        && status != StatusCode::TOO_MANY_REQUESTS
+}
+
 /// A wrong or expired key is the Indexer's fault, not the Release's: `forbidden`. Any
-/// other 4xx means the link expired or was removed, and retrying it every poll would never
-/// end; 408 and 429 are transient, as in `SinkError::is_permanent`, and a 5xx is the
-/// Indexer being down. The messages name no Release: the Engine says so once per reason.
+/// other 4xx `refused_for_good` means the link expired or was removed, and retrying it
+/// every poll would never end. The messages name no Release: the Engine says so once per
+/// reason.
 fn link_refused(url: &reqwest::Url, status: StatusCode) -> OperationError {
     let error = HttpError::status(url, status);
-    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+    if refuses_the_key(status) {
         return OperationError::new(
             ErrorKind::Forbidden,
             format!("{error} for a Release link: check its key"),
         );
     }
-    if status.is_client_error()
-        && status != StatusCode::REQUEST_TIMEOUT
-        && status != StatusCode::TOO_MANY_REQUESTS
-    {
+    if refused_for_good(status) {
         return OperationError::new(
             ErrorKind::InvalidInput,
             format!("the Tracker refused the link: {error}"),

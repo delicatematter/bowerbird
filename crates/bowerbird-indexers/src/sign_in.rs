@@ -215,7 +215,7 @@ bowerbird_core::text_enum! {
         SignedIn = "signed_in",
         /// No form sign-in, and the site's last answer was a page.
         Working = "working",
-        /// No form sign-in, and the site's last answer was `signed_out`.
+        /// No form sign-in, and the site's last answer was `signed_out`, a 401 or a 403.
         Refused = "refused",
         /// A Sign-in hold: no form sign-in is tried.
         SignInHeld = "sign_in_held",

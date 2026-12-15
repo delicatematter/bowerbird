@@ -70,8 +70,9 @@ crate::text_enum! {
         LinkRefused = "link_refused",
         /// It refused a Feed poll or search: 401, 403, a script's `signed_out`.
         Refused = "refused",
-        /// Its script answered `changed`, or failed on its own (indexers.md, "One rule for
-        /// when an Indexer is failing").
+        /// Its script answered `changed` or failed on its own, or a page came back with a
+        /// 4xx but 401, 403, 408 and 429 (indexers.md, "One rule for when a Tracker is
+        /// failing").
         Changed = "changed",
         /// The contract check dropped most of a page.
         MostlyDropped = "mostly_dropped",

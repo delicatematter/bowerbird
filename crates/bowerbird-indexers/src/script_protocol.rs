@@ -9,13 +9,15 @@ use bowerbird_core::plugin::{
     Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
 };
 use bowerbird_core::{Access, ErrorKind, Kind, OperationError, Release, SecretMarker, Title};
-use bowerbird_http::{HttpClient, HttpError, RateLimitKey, read_body};
+use bowerbird_http::{
+    HttpClient, HttpError, RateLimitKey, read_body, refused_for_good, refuses_the_key,
+};
 use bowerbird_script::{Script, ScriptError, ScriptHost};
 use bowerbird_secrets::Plaintext;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use reqwest::Method;
 use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue};
+use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use url::Url;
@@ -232,8 +234,8 @@ impl ScriptIndexer {
             self.responses
                 .keep(&self.indexer_id, function, &request, &response);
             let parsed = self.call_raw::<Value>("parse", json!(response)).await?;
-            if let (true, Some(used), Err(error)) = (sign_in_again, &used, &parsed)
-                && thrown(error) == Some("signed_out")
+            if let (true, Some(used)) = (sign_in_again, &used)
+                && signed_out(response.status, &parsed)
             {
                 tracing::debug!(indexer_id = %self.indexer_id, function,
                     "the site ended the session; signing in again");
@@ -244,10 +246,11 @@ impl ScriptIndexer {
             break (response.status, parsed, used.is_some());
         };
         let ok = (200..300).contains(&status);
+        let refused = signed_out(status, &parsed);
         if !self.signs_in {
             // Anything else (a 503, a script fault) says nothing of the key.
             let answer = match &parsed {
-                Err(error) if thrown(error) == Some("signed_out") => Some(KeyAnswer::SignedOut),
+                _ if refused => Some(KeyAnswer::SignedOut),
                 Ok(_) if ok => Some(KeyAnswer::Page),
                 _ => None,
             };
@@ -265,20 +268,19 @@ impl ScriptIndexer {
             took_ms = started.elapsed().as_millis(),
             "called a Tracker"
         );
-        // On an error page a typed failure the script threw (`signed_out`) still wins, but
-        // any other parse failure is the site's outage, not the script's fault.
+        // `site_said` is how scripts pass on any non-200, so on an error page it defers to
+        // the status, as an untyped host function's error (`json` on a 503's page) does.
         let page = match parsed {
+            _ if refused => {
+                let message = parsed.as_ref().err().and_then(thrown_message);
+                return Err(signed_out_error(&said(status, message), signed_in));
+            }
             Ok(page) if ok => self.listing_page(page)?,
-            // A host function's error (`json` on a 503's page) is thrown too, but untyped.
-            Err(error) if ok || thrown(&error).is_some() => {
+            Err(error) if ok || !matches!(thrown(&error), None | Some("site_said")) => {
                 return Err(self.script_failure("parse", error, signed_in));
             }
-            _ => {
-                return Err(OperationError::new(
-                    ErrorKind::Unavailable,
-                    format!("the site said: HTTP {status}"),
-                ));
-            }
+            Err(error) => return Err(error_page(status, thrown_message(&error))),
+            Ok(_) => return Err(error_page(status, None)),
         };
         let access = self.access_now();
         let contract = Contract {
@@ -361,15 +363,7 @@ impl ScriptIndexer {
             Some((failure, message))
         });
         match typed {
-            Some(("signed_out", message)) if signed_in => OperationError::new(
-                ErrorKind::Forbidden,
-                format!("signed out: the site ended a fresh session: {message}"),
-            )
-            .with_hint("sign in to the site in a browser to see why"),
-            Some(("signed_out", message)) => {
-                OperationError::new(ErrorKind::Forbidden, format!("signed out: {message}"))
-                    .with_hint("check the Tracker's access: a key may have expired")
-            }
+            Some(("signed_out", message)) => signed_out_error(message, signed_in),
             Some(("challenge", message)) => challenged(message),
             Some(("site_said", message)) => {
                 OperationError::new(ErrorKind::Unavailable, format!("the site said: {message}"))
@@ -864,6 +858,52 @@ fn challenged(message: &str) -> OperationError {
     .with_hint("turn off the second factor or CAPTCHA for this account, then clear the hold")
 }
 
+/// `signed_in` when the refused request went with a Site session.
+fn signed_out_error(message: &str, signed_in: bool) -> OperationError {
+    if signed_in {
+        return OperationError::new(
+            ErrorKind::Forbidden,
+            format!("signed out: the site ended a fresh session: {message}"),
+        )
+        .with_hint("sign in to the site in a browser to see why");
+    }
+    OperationError::new(ErrorKind::Forbidden, format!("signed out: {message}"))
+        .with_hint("check the Tracker's access: a key may have expired")
+}
+
+/// Whether a page refused who is asking: the script's `signed_out`, or a 401 or 403 the
+/// script threw nothing of its own on but `site_said`.
+fn signed_out(status: u16, parsed: &Result<Value, ScriptError>) -> bool {
+    let by_status = StatusCode::from_u16(status).is_ok_and(refuses_the_key);
+    match parsed {
+        Err(error) => match thrown(error) {
+            Some("signed_out") => true,
+            None | Some("site_said") => by_status,
+            Some(_) => false,
+        },
+        Ok(_) => by_status,
+    }
+}
+
+/// The script's message on an error page, or its status.
+fn said(status: u16, message: Option<&str>) -> String {
+    message.map_or_else(|| format!("HTTP {status}"), str::to_owned)
+}
+
+/// A page that is no listing and refused no one, by its status. A 4xx `refused_for_good`
+/// is the site answering a request it does not take, such as a moved path: the script is
+/// out of step until a person fixes it (#1652).
+fn error_page(status: u16, message: Option<&str>) -> OperationError {
+    let said = said(status, message);
+    let error = OperationError::new(ErrorKind::Unavailable, format!("the site said: {said}"));
+    if StatusCode::from_u16(status).is_ok_and(refused_for_good) {
+        return error
+            .with_hint(REPAIR)
+            .indexer_failing(FailingCause::Changed);
+    }
+    error
+}
+
 fn to_input(input: &impl serde::Serialize) -> Result<Value, OperationError> {
     serde_json::to_value(input)
         .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
@@ -872,6 +912,10 @@ fn to_input(input: &impl serde::Serialize) -> Result<Value, OperationError> {
 /// The typed failure a script threw, by name.
 fn thrown(error: &ScriptError) -> Option<&str> {
     error.thrown.as_ref()?.get("failure")?.as_str()
+}
+
+fn thrown_message(error: &ScriptError) -> Option<&str> {
+    error.thrown.as_ref()?.get("message")?.as_str()
 }
 
 /// Every string in `value` with its markers filled.

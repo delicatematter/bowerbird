@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard};
 
 pub use http_client::{
     HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, Turn, USER_AGENT, client_builder,
-    read_body,
+    read_body, refused_for_good, refuses_the_key,
 };
 pub use metadata_client::{MetadataClient, SourceKey};
 pub use rate_limiter::{
