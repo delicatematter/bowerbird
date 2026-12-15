@@ -1,30 +1,16 @@
 // node --test scripts/
-// #1435, #917. The real pages render here from loaded answers, as they draw before any re-read.
+// #1435, #917. The Tracker pages say each script's origin, and for a Config script who saved it and when.
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { createElement, type FunctionComponent } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { createServer } from "vite";
+import { after, test } from "node:test";
+import { createElement, type ComponentType } from "react";
+import { done, load, mount, type Page, words } from "./page.ts";
 import type { ConfigListOutput, ConfigSchemaOutput, FeedListOutput, ListedScript, TrackerListOutput } from "../src/types.ts";
 
-// The browser globals the pages' modules touch as they load. Nothing here runs an effect.
-Object.assign(globalThis, {
-  window: globalThis,
-  addEventListener: () => {},
-  history: { scrollRestoration: "auto", pushState: () => {}, replaceState: () => {} },
-  location: { pathname: "/settings/trackers", search: "" },
-  localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
-});
+after(done);
 
-const vite = await createServer({ configFile: false, logLevel: "error", server: { middlewareMode: true }, appType: "custom" });
-const load = (path: string) => vite.ssrLoadModule(path) as Promise<Record<string, unknown>>;
-const { remember } = (await load("/src/common.tsx")) as { remember: (key: string, value: unknown) => void };
-const { Trackers } = (await load("/src/pages/Trackers.tsx")) as { Trackers: FunctionComponent };
-const { TrackerPage } = (await load("/src/pages/TrackerPage.tsx")) as { TrackerPage: FunctionComponent<{ id: string }> };
-const { shortTimeLabel } = (await load("/src/words.ts")) as {
-  shortTimeLabel: (rfc3339: string, now: number) => string;
-};
-await vite.close();
+const { Trackers } = await load<{ Trackers: ComponentType }>("pages/Trackers.tsx");
+const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
+const { shortTimeLabel } = await load<{ shortTimeLabel: (rfc3339: string, now: number) => string }>("words.ts");
 
 const SAVED_AT = "2026-12-12T09:30:00Z";
 const script = (id: string, origin: ListedScript["origin"], by?: string): ListedScript => ({
@@ -46,51 +32,47 @@ const trackerList: TrackerListOutput = {
 const configList = (kind: string, ids: string[]): ConfigListOutput => ({
   kinds: [{ kind, folder: `${kind}s`, items: ids.map((id) => ({ id, errors: [], item: kind === "tracker" ? { script: id } : { source: "" } })) }],
 });
-remember("tracker_list", trackerList);
-remember("config_list:tracker", configList("tracker", ["lanternhall", "quietarchive", "paperdocks"]));
-remember("config_list:tracker_script", configList("tracker_script", ["quietarchive", "paperdocks"]));
-remember("feed_list", { feeds: [] } satisfies FeedListOutput);
-remember("config_schema", { fields: { tracker: [] }, kinds: {} } satisfies ConfigSchemaOutput);
+const answers = {
+  tracker_list: trackerList,
+  config_list: ({ kind }: Record<string, unknown>) =>
+    configList(String(kind), { tracker: ["lanternhall", "quietarchive", "paperdocks"], tracker_script: ["quietarchive", "paperdocks"] }[String(kind)] ?? []),
+  feed_list: { feeds: [] } satisfies FeedListOutput,
+  config_schema: { fields: { tracker: [] }, kinds: {} } satisfies ConfigSchemaOutput,
+};
 
-const text = (html: string) =>
-  html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&#x27;/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
-/** The row marked `data-item="<kind>/<id>"`, as text. */
-function itemText(html: string, item: string): string {
-  const start = html.lastIndexOf("<", html.indexOf(`data-item="${item}"`));
-  assert.ok(html.includes(`data-item="${item}"`), `${item} is drawn`);
-  return text(html.slice(start, html.indexOf("</tr>", start)));
+/** The row marked `data-item="<kind>/<id>"`. */
+function item(page: Page, id: string): HTMLElement {
+  const [row] = page.findAll((e) => e.dataset.item === id);
+  assert.ok(row, `${id} is drawn`);
+  return row;
 }
+/** The text of each child: textContent runs adjacent cells together. */
+const parts = (element: Element) => [...element.children].map(words);
 /** Who saved it and when, as #1217's page draws it: `agent-1 · 12 Dec`. */
 const saver = (name: string) => `${name} · ${shortTimeLabel(SAVED_AT, Date.now())}`;
 
-test("the Tracker list marks an added script and a replacing one, and a built-in one not at all", () => {
-  const html = renderToStaticMarkup(createElement(Trackers));
-  assert.doesNotMatch(itemText(html, "tracker/lanternhall"), /Added|Replaces built-in|Built in/);
-  assert.match(itemText(html, "tracker/quietarchive"), /quietarchive Added/);
-  assert.match(itemText(html, "tracker/paperdocks"), /paperdocks Replaces built-in/);
+test("the Tracker list marks an added script and a replacing one, and a built-in one not at all", async () => {
+  const page = await mount(Trackers, "/settings/trackers", answers);
+  assert.doesNotMatch(words(item(page, "tracker/lanternhall")), /Added|Replaces built-in|Built in/);
+  assert.match(words(item(page, "tracker/quietarchive")), /quietarchive Added/);
+  assert.match(words(item(page, "tracker/paperdocks")), /paperdocks Replaces built-in/);
 });
 
-test("the list's Scripts say each Config script's word, who saved it and when", () => {
-  const html = renderToStaticMarkup(createElement(Trackers));
-  const added = itemText(html, "tracker_script/quietarchive");
-  assert.equal(added, `Site quietarchive Added ${saver("agent-one")} Remove…`);
-  const replacing = itemText(html, "tracker_script/paperdocks");
-  assert.equal(replacing, `Site paperdocks Replaces built-in ${saver("Ada")} Remove…`);
-  assert.equal(html.includes('data-item="tracker_script/lanternhall"'), false, "a built-in script is no Config item");
+test("the list's Scripts say each Config script's word, who saved it and when", async () => {
+  const page = await mount(Trackers, "/settings/trackers", answers);
+  assert.deepEqual(parts(item(page, "tracker_script/quietarchive")), ["Site quietarchive", "Added", saver("agent-one"), "Remove…"]);
+  assert.deepEqual(parts(item(page, "tracker_script/paperdocks")), ["Site paperdocks", "Replaces built-in", saver("Ada"), "Remove…"]);
+  assert.equal(page.findAll((e) => e.dataset.item === "tracker_script/lanternhall").length, 0, "a built-in script is no Config item");
 });
 
-test("a Tracker's page says its script's word, and for a Config script who saved it and when", () => {
-  const origin = (id: string) => {
-    const html = renderToStaticMarkup(createElement(TrackerPage, { id }));
-    assert.ok(html.includes('class="tracker-script-origin"'), `${id}: the script's origin is drawn`);
-    const start = html.lastIndexOf("<", html.indexOf('class="tracker-script-origin"'));
-    return text(html.slice(start, html.indexOf("</p>", start)));
+test("a Tracker's page says its script's word, and for a Config script who saved it and when", async () => {
+  const origin = async (id: string) => {
+    const page = await mount(() => createElement(TrackerPage, { id }), `/settings/trackers/${id}`, answers);
+    const [line] = page.findAll((e) => e.classList.contains("tracker-script-origin"));
+    assert.ok(line, `${id}: the script's origin is drawn`);
+    return parts(line);
   };
-  assert.equal(origin("lanternhall"), "Built in");
-  assert.equal(origin("quietarchive"), `Added ${saver("agent-one")}`);
-  assert.equal(origin("paperdocks"), `Replaces built-in ${saver("Ada")}`);
+  assert.deepEqual(await origin("lanternhall"), ["Built in"]);
+  assert.deepEqual(await origin("quietarchive"), ["Added", saver("agent-one")]);
+  assert.deepEqual(await origin("paperdocks"), ["Replaces built-in", saver("Ada")]);
 });
