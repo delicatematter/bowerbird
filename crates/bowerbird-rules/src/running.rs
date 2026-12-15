@@ -1,6 +1,6 @@
 //! Sizes per hour of running time, which is what a Level's numbers are.
 
-use bowerbird_core::Kind;
+use bowerbird_core::{Kind, Span};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +25,11 @@ impl Running {
             minutes,
             assumed: false,
         }
+    }
+
+    /// A Span to the nearest whole minute, half up, as a metadata source gives running times.
+    pub fn minutes_of(span: Span) -> u32 {
+        u32::try_from(span.seconds().saturating_add(30) / 60).unwrap_or(u32::MAX)
     }
 
     /// `parts` Parts of unknown running time.

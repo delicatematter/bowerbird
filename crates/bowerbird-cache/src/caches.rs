@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
+use bowerbird_core::Span;
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -34,7 +35,7 @@ pub struct CacheUsage {
     /// File caches only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes: Option<u64>,
-    pub ttl_seconds: u64,
+    pub ttl: Span,
     /// Since the process started.
     pub hits: u64,
     pub misses: u64,

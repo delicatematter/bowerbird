@@ -9,7 +9,7 @@ use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
 use bowerbird_core::{
     CallContext, ErrorKind, Library, LoggedEvent, Mode, NoInput, Operation, OperationError,
-    PlacementRule, Storage, Tag, Title, WarningKind, date,
+    PlacementRule, Size, Storage, Tag, Title, WarningKind, date,
 };
 use bowerbird_store::record::{decode, encode};
 use bowerbird_store::{Store, StoreError};
@@ -358,10 +358,10 @@ pub struct MediaPathStatus {
     /// Room left on its filesystem ([`crate::gauges::Space`]), read on each call. Absent when
     /// the folder cannot be read or does not answer in 2 s.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub free_bytes: Option<u64>,
-    /// Its filesystem's size; absent with `free_bytes`.
+    pub free: Option<Size>,
+    /// Its filesystem's size; absent with `free`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub total_bytes: Option<u64>,
+    pub total: Option<Size>,
 }
 
 pub struct MediaPathList {
@@ -387,7 +387,7 @@ impl Operation for MediaPathList {
         Media path or one of Bowerbird's own folders, which no scan or placement touches. `held` \
         counts the Held Titles with a live file in the Media path, its live files and their \
         bytes; the top-level `held` is all Media paths together, a Title in two counted once. \
-        `free_bytes` and `total_bytes` are its filesystem's room left and size, read on each \
+        `free` and `total` are its filesystem's room left and size, read on each \
         call, absent when the folder cannot be read or does not answer in 2 s. With no Library \
         yet, there is no Media path. `tags` is every Tag some Title shows: what a rule may name.";
     const READ_ONLY: bool = true;
@@ -472,8 +472,8 @@ impl Operation for MediaPathList {
                 last_scan,
                 refused,
                 held,
-                free_bytes: space.map(|s| s.free),
-                total_bytes: space.map(|s| s.total),
+                free: space.map(|s| Size::from_bytes(s.free)),
+                total: space.map(|s| Size::from_bytes(s.total)),
             });
         }
         Ok(MediaPathListOutput {

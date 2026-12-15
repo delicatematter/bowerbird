@@ -1,8 +1,8 @@
 // A choosing Job's Releases, best first: on the Want page and in an open Job's story.
 import { useChoices } from "./common";
 import { TrackerNames } from "./tracker-names";
-import type { Choosing, ProfileSummary } from "./types";
-import { levelWords, perHourWithin, qualityLead, sizeLabel, timeLabel } from "./words";
+import type { Choosing, LevelSummary, ProfileSummary, Rate } from "./types";
+import { levelWords, perHourWithin, qualityLead, rateBytes, sizeLabel, timeLabel } from "./words";
 
 export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; profileId: string | null }) {
   const choices = useChoices();
@@ -35,7 +35,7 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
             <td data-label="Quality">{seen.quality ? qualityLead(seen.quality) : ""}</td>
             <td data-label="Size">{seen.quality?.size != null ? sizeLabel(seen.quality.size) : ""}</td>
             <td data-label="Per hour">
-              {seen.bytes_per_hour != null ? perHourWithin(seen.bytes_per_hour, profile?.levels[seen.level - 1]) : ""}
+              {rateWithin(seen.rate, profile?.levels[seen.level - 1])}
             </td>
             <td data-label="Level">
               {level(seen.level)}
@@ -50,4 +50,10 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
       </tbody>
     </table>
   );
+}
+
+/** A collected Release's Rate, written on the side of its Level's range it is on. */
+function rateWithin(rate: Rate | null, level?: LevelSummary): string {
+  const bytes = rate ? rateBytes(rate) : null;
+  return bytes == null ? "" : perHourWithin(bytes, level);
 }

@@ -5,7 +5,7 @@ import { Ago, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { onChange } from "./live";
 import type { GoneCounts, ScanRefusal } from "./types";
-import { countOf, errorWords, sizeLabel } from "./words";
+import { countOf, errorWords, sizeTextLabel, sizeLabel } from "./words";
 
 type Running = Record<string, boolean>;
 
@@ -114,8 +114,8 @@ export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; fig
           </>
         ) : (
           figures && <>
-            {one?.free_bytes != null && one.total_bytes != null && (
-              <> · {sizeLabel(one.free_bytes)} free of {sizeLabel(one.total_bytes)}</>
+            {one?.free && one.total && (
+              <> · {sizeTextLabel(one.free)} free of {sizeTextLabel(one.total)}</>
             )}
             {" · "}
             {latest ? (

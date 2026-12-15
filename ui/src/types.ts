@@ -64,7 +64,7 @@ export type CacheUsage = {
   kind: CacheKind;
   misses: number;
   name: string;
-  ttl_seconds: number;
+  ttl: Span;
 };
 
 /** A Caller's name, and whether it is removed. */
@@ -122,8 +122,6 @@ export type Codec = "xvid" | "divx" | "mpeg2" | "vc1" | "h264" | "h265" | "h266"
 
 /** One Release a choosing Job has kept: one row per name, however many Indexers offer it. */
 export type CollectedRelease = {
-  /** Its size against the running time of the Parts it holds. */
-  bytes_per_hour: number | null;
   /** Every Indexer that offered it. */
   indexers: IndexerId[];
   /** Distinct, from the Releases of this name. */
@@ -136,6 +134,8 @@ export type CollectedRelease = {
   published_at: string;
   /** Size per Part. */
   quality: Quality | null;
+  /** Its size against the running time of the Parts it holds. */
+  rate: Rate | null;
 };
 
 /** Each source, true when its connection is stored. */
@@ -280,7 +280,7 @@ export type DatedPart = {
   queued: boolean;
   release_dates: ReleaseDates;
   /** From the metadata source; absent when it gives none. */
-  running_minutes?: number | null;
+  running?: Span | null;
   /**
    * Shows numbered by season; `None` for a film, and for a show Part a scan adopted by
    * air date or Absolute number before any match.
@@ -723,13 +723,13 @@ export type JobSummary = {
   placed: Placed | null;
   /** Its Refusals, oldest first. */
   refusals: JobRefusal[];
-  /** The chosen Release's whole size, when the Tracker said. */
-  release_bytes: number | null;
   /** The chosen Release's id and name. */
   release_id: ReleaseId | null;
   release_name: string | null;
   /** The chosen Release's Quality, as its name says. */
   release_quality: Quality | null;
+  /** The chosen Release's whole size, when the Tracker said. */
+  release_size: Size | null;
   /** The files its placements replaced, as they were: what an upgrade took the place of. */
   replaced: ReplacedFile[];
   /**
@@ -1484,7 +1484,7 @@ export type MediaPathStatus = {
    * Room left on its filesystem ([`crate::gauges::Space`]), read on each call. Absent when
    * the folder cannot be read or does not answer in 2 s.
    */
-  free_bytes?: number | null;
+  free?: Size | null;
   /** What the store holds in it now, not what the last scan saw. */
   held: MediaPathHeld;
   /** The last scan of the path. Absent until scanned. */
@@ -1503,8 +1503,8 @@ export type MediaPathStatus = {
   refused?: ScanRefusal | null;
   /** As Config gives it; unset fields mean the probe decides. */
   storage: Storage;
-  /** Its filesystem's size; absent with `free_bytes`. */
-  total_bytes?: number | null;
+  /** Its filesystem's size; absent with `free`. */
+  total?: Size | null;
 };
 
 /** A Media path and how many Titles `title_list` lists under it. */
@@ -4689,8 +4689,11 @@ export type ProfileCheckInput = {
   quality?: QualityInput | null;
   /** A release or file name to read the quality from. Give this or `quality`. */
   release_name?: string | null;
-  /** The running time of all it holds. Absent: 120 minutes a film, 45 an episode. */
-  running_minutes?: number | null;
+  /**
+   * The running time of all it holds, like `2h10m`. Absent: `2h` a film, `45m` an
+   * episode.
+   */
+  running?: Span | null;
 };
 
 export type ProfileListInput = Record<string, never>;
@@ -4715,7 +4718,7 @@ export type ReleaseExplainInput = {
   /** The name of the film or show the releases are wanted for. */
   name: string;
   /** The size of the file on disk, which places it in a Level. */
-  on_disk_bytes?: number | null;
+  on_disk?: Size | null;
   /**
    * The name of the file already in the Library, e.g. `Alien (1979) [WEBDL-720p].mkv`.
    * Given, each Release says whether it is better.
@@ -4731,10 +4734,10 @@ export type ReleaseExplainInput = {
   /** The Releases to judge and rank. */
   releases: ReleaseInput[];
   /**
-   * The running time of the film, or of one episode. Absent: 120 minutes a film, 45 an
-   * episode.
+   * The running time of the film, or of one episode, like `2h10m`. Absent: `2h` a film,
+   * `45m` an episode.
    */
-  running_minutes?: number | null;
+  running?: Span | null;
   /** The film's year, which a Release name must match. */
   year?: number | null;
 };

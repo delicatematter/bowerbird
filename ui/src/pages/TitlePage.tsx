@@ -62,6 +62,7 @@ import {
   headerLabels,
   minutesLabel,
   revisionWord,
+  spanMinutes,
   upgradeWord,
   downloadsLabel,
   episodeCode,
@@ -202,6 +203,8 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     if (job) upgrades.set(part_id, job);
   }
 
+  const filmMinutes = spanMinutes(parts[0]?.running);
+
   if (title.removed) {
     return (
       <Empty title={`${title.name} · Removed`}>
@@ -222,8 +225,8 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
             <KindTag kind={title.kind} />
             {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
             {show && title.status && <span>{SHOW_STATUS_LABEL[title.status]}</span>}
-            {!show && parts[0]?.running_minutes != null && (
-              <span className="figure">{minutesLabel(parts[0].running_minutes)}</span>
+            {!show && filmMinutes != null && (
+              <span className="figure">{minutesLabel(filmMinutes)}</span>
             )}
             {title.ids.tmdb_id != null && (
               <a
@@ -649,7 +652,7 @@ function Facts(props: {
           current={title.never_upgrade ? null : (title.profile_id ?? "")}
           onChoose={want ? (profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id }) : undefined}
           onNever={() => call<TitleSetOutput>("title_set", { title_id: title.id, never_upgrade: true })}
-          minutes={part?.running_minutes}
+          minutes={spanMinutes(part?.running)}
           beside={held && <UpgradePill file={held} profiled={!title.never_upgrade && title.profile_id != null} />}
         />
       </dd>

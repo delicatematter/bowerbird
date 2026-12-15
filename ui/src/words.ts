@@ -390,6 +390,18 @@ export function sizeLabel(bytes: number): string {
   return sizeText(Math.floor((whole + Math.floor(step / 2)) / step) * step);
 }
 
+/** A served Size as `sizeLabel` writes it; empty for none. */
+export function sizeTextLabel(size: Size | null | undefined): string {
+  const bytes = size ? sizeBytes(size) : null;
+  return bytes == null ? "" : sizeLabel(bytes);
+}
+
+/** A served Span's whole minutes, as a running time shows; undefined for none. */
+export function spanMinutes(span: Span | null | undefined): number | undefined {
+  const seconds = span ? spanSeconds(span) : null;
+  return seconds == null ? undefined : Math.round(seconds / 60);
+}
+
 /** The place of the third significant digit of `bytes`: 1 below 1,000. */
 function thirdDigit(bytes: number): number {
   let step = 1;

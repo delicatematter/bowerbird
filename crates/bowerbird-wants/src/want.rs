@@ -17,8 +17,8 @@ use bowerbird_core::title::{comparable, name_and_year};
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, Choosing, CollectedRelease, Event, EventBus, ExternalIds,
     FileNumbering, Judged, Kind, Language, Languages, LoggedEvent, Missed, Namesakes, NotSearched,
-    Part, PartActivity, PartChange, PartNumber, PartState, Resolution, RunningJob, Scope,
-    Selection, Tag, TagOrigin, Title, Upgrades, Want, WantDetail, WantFacts, WantProgress,
+    Part, PartActivity, PartChange, PartNumber, PartState, Rate, Resolution, RunningJob, Scope,
+    Selection, Size, Tag, TagOrigin, Title, Upgrades, Want, WantDetail, WantFacts, WantProgress,
     WantState, WarningKind, counts_toward_done, date,
 };
 use bowerbird_rules::{Fit, Profiles, Rank, TrackerOrder};
@@ -977,7 +977,9 @@ pub fn with_choosing(
                         quality: quality
                             .map(|q| serde_json::from_str(&q).map_err(|e| invalid(5, e)))
                             .transpose()?,
-                        bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
+                        rate: bytes_per_hour
+                            .and_then(|b| u64::try_from(b).ok())
+                            .map(|b| Rate::per_hour(Size::from_bytes(b))),
                         info_hashes: info_hash.and_then(|h| h.parse().ok()).into_iter().collect(),
                     };
                     Ok((rank, release))

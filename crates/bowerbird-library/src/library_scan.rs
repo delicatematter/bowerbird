@@ -3885,8 +3885,8 @@ mod tests {
                 // Read from the disk now, which other processes are writing to.
                 for media_path in shown.as_array_mut().unwrap() {
                     let media_path = media_path.as_object_mut().unwrap();
-                    media_path.remove("free_bytes");
-                    media_path.remove("total_bytes");
+                    media_path.remove("free");
+                    media_path.remove("total");
                 }
                 (shown, gauges)
             }
@@ -4104,13 +4104,13 @@ mod tests {
         let films = &listed.status("films");
         assert!(
             films
-                .free_bytes
-                .zip(films.total_bytes)
-                .is_some_and(|(free, total)| free <= total && total > 0),
+                .free
+                .zip(films.total)
+                .is_some_and(|(free, total)| free <= total && total.bytes() > 0),
             "{films:?}"
         );
         let empty = &listed.status("empty");
-        assert_eq!((empty.free_bytes, empty.total_bytes), (None, None));
+        assert_eq!((empty.free, empty.total), (None, None));
     }
 
     /// Before setup there is no Library: `media_path_list` answers no Media path, not an error.

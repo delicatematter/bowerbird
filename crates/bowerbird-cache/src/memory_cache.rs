@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use bowerbird_core::Span;
 use futures::future::{self, BoxFuture};
 
 use crate::caches::{AnyCache, CacheKind, CacheUsage};
@@ -129,7 +130,7 @@ impl<K, V> Inner<K, V> {
             kind: CacheKind::Memory,
             entries: lock::lock_or_reset(&self.entries).len() as u64,
             bytes: None,
-            ttl_seconds: self.ttl.as_secs(),
+            ttl: Span::from_seconds(self.ttl.as_secs()),
             hits: self.hits.load(Ordering::Relaxed),
             misses: self.misses.load(Ordering::Relaxed),
         }

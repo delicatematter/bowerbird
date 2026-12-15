@@ -80,7 +80,7 @@ function Check({ profile }: { profile: string }) {
     setError(undefined);
     const input: Record<string, unknown> = { profile_id: profile, release_name: name.trim() };
     if (Number(gb) > 0) input.bytes = Math.round(Number(gb) * 1e9);
-    if (Number(minutes) > 0) input.running_minutes = Math.round(Number(minutes));
+    if (Number(minutes) > 0) input.running = `${Math.round(Number(minutes))}m`;
     call<ProfileCheckOutput>("profile_check", input)
       .then(setResult)
       .catch((e: unknown) => {

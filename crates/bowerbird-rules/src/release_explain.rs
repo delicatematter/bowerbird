@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bowerbird_core::{
     CallContext, DownloadLink, ErrorKind, ExternalIds, Kind, Language, Languages, Operation,
-    OperationError, ParsedRelease, Quality, Release, Tag, Title, language_words,
+    OperationError, ParsedRelease, Quality, Release, Size, Span, Tag, Title, language_words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -28,10 +28,10 @@ pub struct ReleaseExplainInput {
     /// How to read the names; `film` when absent.
     #[serde(default)]
     pub kind: Option<Kind>,
-    /// The running time of the film, or of one episode. Absent: 120 minutes a film, 45 an
-    /// episode.
+    /// The running time of the film, or of one episode, like `2h10m`. Absent: `2h` a film,
+    /// `45m` an episode.
     #[serde(default)]
-    pub running_minutes: Option<u32>,
+    pub running: Option<Span>,
     /// The Releases to judge and rank.
     pub releases: Vec<ReleaseInput>,
     /// The name of the file already in the Library, e.g. `Alien (1979) [WEBDL-720p].mkv`.
@@ -40,7 +40,7 @@ pub struct ReleaseExplainInput {
     pub on_disk_name: Option<String>,
     /// The size of the file on disk, which places it in a Level.
     #[serde(default)]
-    pub on_disk_bytes: Option<u64>,
+    pub on_disk: Option<Size>,
     /// The film's or show's own language, e.g. `korean`: a Release in it is `original`, not
     /// a dub, as for a Title tagged with it.
     #[serde(default)]
@@ -168,7 +168,7 @@ fn explain(
     let running = |parts: usize| {
         Running::of(
             kind,
-            std::iter::repeat_n(input.running_minutes, parts.max(1)),
+            std::iter::repeat_n(input.running.map(Running::minutes_of), parts.max(1)),
         )
     };
     // Not stored: the Title exists only for this explanation.
@@ -194,9 +194,9 @@ fn explain(
     let languages = Languages::new(languages, &title);
     let on_disk = input.on_disk_name.as_deref().map(|name| {
         let parsed = parser.parse(name);
-        let quality = parsed.quality.with_size(input.on_disk_bytes);
+        let quality = parsed.quality.with_size(input.on_disk.map(Size::bytes));
         let measured = Measured {
-            bytes: input.on_disk_bytes,
+            bytes: input.on_disk.map(Size::bytes),
             running: running(1),
         };
         (quality, measured, languages.spoken(languages.of(&parsed)))
@@ -380,7 +380,7 @@ mod tests {
             name: "Alien".to_owned(),
             year: Some(1979),
             kind: None,
-            running_minutes: Some(120),
+            running: Some(Span::hours(2)),
             releases: names
                 .iter()
                 .map(|(name, bytes, seeders)| ReleaseInput {
@@ -392,7 +392,7 @@ mod tests {
                 })
                 .collect(),
             on_disk_name: on_disk.map(|(name, _)| name.to_owned()),
-            on_disk_bytes: on_disk.map(|(_, bytes)| bytes),
+            on_disk: on_disk.map(|(_, bytes)| Size::from_bytes(bytes)),
             original_language: None,
         };
         explain(&compiled, &[Language::Original], &input).unwrap()
@@ -478,10 +478,10 @@ mod tests {
                 name: "Glass Orchard".to_owned(),
                 year: Some(2019),
                 kind: None,
-                running_minutes: Some(120),
+                running: Some(Span::hours(2)),
                 releases,
                 on_disk_name: None,
-                on_disk_bytes: None,
+                on_disk: None,
                 original_language: None,
             };
             explain(&compiled, &[Language::Original], &input).unwrap()
@@ -544,7 +544,7 @@ mod tests {
                 name: "Glass Orchard".to_owned(),
                 year: Some(2019),
                 kind: None,
-                running_minutes: Some(120),
+                running: Some(Span::hours(2)),
                 releases: vec![ReleaseInput {
                     name: release.to_owned(),
                     bytes: Some(10 * GB),
@@ -553,7 +553,7 @@ mod tests {
                     preferred: false,
                 }],
                 on_disk_name: Some(on_disk.to_owned()),
-                on_disk_bytes: Some(10 * GB),
+                on_disk: Some(Size::from_bytes(10 * GB)),
                 original_language: Some(Language::Korean),
             };
             let languages = [Language::Original, Language::Hungarian];

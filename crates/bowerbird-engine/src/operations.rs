@@ -9,7 +9,7 @@ use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, LibraryPath, Limit, NoInput, NotSearched, Offset,
     Operation, OperationError, Page, Part, PartNumber, PartState, Quality, Registry, RegistryError,
-    ReplacedFile, Resolution, Tag, Title, Want, Warning, WarningAnswer, WarningKind, date,
+    ReplacedFile, Resolution, Size, Tag, Title, Want, Warning, WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::media_file::{self, MediaFile};
@@ -1154,7 +1154,7 @@ impl Operation for TitleGet {
         `parts_available` of `parts_out_all`: every episode out, `skipped` ones too, and a \
         Special only once wanted or held; the seasons' `parts_out_all` add up to the \
         Title's. A season's Parts (release \
-        dates, `out_date`, `running_minutes`) and their media files are served only when \
+        dates, `out_date`, `running`) and their media files are served only when \
         asked: `seasons` reads only those seasons, each with its Parts; `held_or_wanted` \
         serves the Parts of every season with one not `skipped`. A film's one Part is always \
         served. Each media file has what its headers say \
@@ -1342,7 +1342,7 @@ pub struct JobSummary {
     /// The chosen Release's Tracker.
     pub indexer_id: Option<IndexerId>,
     /// The chosen Release's whole size, when the Tracker said.
-    pub release_bytes: Option<u64>,
+    pub release_size: Option<Size>,
     /// The chosen Release's Quality, as its name says.
     pub release_quality: Option<Quality>,
     /// The files its placements replaced, as they were: what an upgrade took the place of.
@@ -1416,7 +1416,10 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
         summaries.push(JobSummary {
             placed: placed(connection, &job)?,
             indexer_id: release.as_ref().map(|release| release.indexer_id.clone()),
-            release_bytes: release.as_ref().and_then(|release| release.bytes),
+            release_size: release
+                .as_ref()
+                .and_then(|release| release.bytes)
+                .map(Size::from_bytes),
             release_quality: release.map(|release| parser.parse(&release.name).quality),
             replaced: if replaced_files.is_empty() {
                 // A Job recorded before #893: its rows, none taken over.

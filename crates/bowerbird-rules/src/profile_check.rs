@@ -1,5 +1,7 @@
 use bowerbird_core::id::ProfileId;
-use bowerbird_core::{CallContext, ErrorKind, Kind, Operation, OperationError, Profile, Quality};
+use bowerbird_core::{
+    CallContext, ErrorKind, Kind, Operation, OperationError, Profile, Quality, Span,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -28,9 +30,10 @@ pub struct ProfileCheckInput {
     /// How many films or episodes the release holds; 1 when absent.
     #[serde(default)]
     pub part_count: Option<u32>,
-    /// The running time of all it holds. Absent: 120 minutes a film, 45 an episode.
+    /// The running time of all it holds, like `2h10m`. Absent: `2h` a film, `45m` an
+    /// episode.
     #[serde(default)]
-    pub running_minutes: Option<u32>,
+    pub running: Option<Span>,
     /// How to read `release_name`; `film` when absent.
     #[serde(default)]
     pub kind: Option<Kind>,
@@ -97,8 +100,8 @@ impl Operation for ProfileCheck {
             (None, None) => return Err(invalid("give `release_name` or `quality`")),
         };
         let quality = quality.with_size(bytes.map(|bytes| bytes / u64::from(parts)));
-        let running = match input.running_minutes {
-            Some(minutes) => Running::known(minutes),
+        let running = match input.running {
+            Some(span) => Running::known(Running::minutes_of(span)),
             None => Running::assumed_for(kind, parts as usize),
         };
         let measured = Measured { bytes, running };
@@ -152,11 +155,30 @@ mod tests {
             quality: None,
             bytes: Some(bytes),
             part_count: None,
-            running_minutes: Some(60),
+            running: Some(Span::hours(1)),
             kind: Some(Kind::Show),
         };
         let check = ProfileCheck::new(Profiles::builtin());
         check.call(context, input).await.unwrap().level
+    }
+
+    /// #1486: the running time is a Span, to the nearest minute; the old key is refused.
+    #[tokio::test]
+    async fn a_running_time_is_a_span() {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        let input: ProfileCheckInput = serde_json::from_value(serde_json::json!({
+            "profile_id": "1080p",
+            "release_name": "Film.2020.1080p.WEB-DL-A",
+            "bytes": 3_000_000_000_u64,
+            "running": "1h29m31s",
+        }))
+        .unwrap();
+        let check = ProfileCheck::new(Profiles::builtin());
+        let out = check.call(context, input).await.unwrap();
+        assert_eq!(out.running, Running::known(90));
+        assert_eq!(out.per_hour.as_deref(), Some("2GB/h"));
     }
 
     /// 1080p web episodes run 1.8 to 6 GB/h (#951).

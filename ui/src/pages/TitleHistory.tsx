@@ -4,7 +4,7 @@ import { Help } from "../help";
 import { type LiveMessage, named } from "../live";
 import { TrackerName } from "../tracker-names";
 import type { JobListOutput, JobSummary, ReplacedFile, Title } from "../types";
-import { countOf, pillClass, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeLabel, timeLabel } from "../words";
+import { countOf, pillClass, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeTextLabel, timeLabel } from "../words";
 
 function refreshes(title: Title) {
   return (change: LiveMessage) =>
@@ -71,7 +71,7 @@ function Row({ job }: { job: JobSummary }) {
       </td>
       <td data-label="Quality">{job.release_quality && qualityLabel(job.release_quality)}</td>
       <td data-label="Size" className="num">
-        {job.release_bytes != null && sizeLabel(job.release_bytes)}
+        {sizeTextLabel(job.release_size)}
       </td>
       <td data-label="Tracker">{job.indexer_id && <TrackerName id={job.indexer_id} />}</td>
       <td data-label="Replaced">

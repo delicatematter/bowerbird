@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Feed, LevelSummary, ListedTracker, Missed, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
+  sizeTextLabel,
+  spanMinutes,
   choiceWords,
   CLIENT_STATE_WORDS,
   configItemWords,
@@ -491,5 +493,14 @@ test("a name that carries its year shows the year once", () => {
   assert.equal(nameAndYear("The Quiet Harbor (2018)", null), "The Quiet Harbor (2018)");
   assert.equal(withoutYear("The Quiet Harbor (2018)", 2018), "The Quiet Harbor");
   assert.equal(withoutYear("The Quiet Harbor (UK)", 2018), "The Quiet Harbor (UK)");
+});
+
+// #1486: a served measured value carries its unit in the value, not the key.
+test("a served Size and Span read as a page writes them", () => {
+  assert.equal(sizeTextLabel("450.412345678GB"), "450GB");
+  assert.equal(sizeTextLabel(null), "");
+  assert.equal(spanMinutes("2h11m"), 131);
+  assert.equal(spanMinutes("1h30s"), 61);
+  assert.equal(spanMinutes(undefined), undefined);
 });
 

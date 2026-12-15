@@ -80,6 +80,22 @@ No settings key held a size or a share. A Profile or `library.yaml` written with
 **Over:** `Size::measured`, which rounds to three digits.
 **Because:** these are not measured. The page halves them back into the Rates as saved, so `2.123456789GB/h` must not read `2.125GB/h` (#828).
 
+### A served measured value names no unit; a stored record served whole keeps its name
+**Chose:** a measured value served by a type that is only served is a `Size`, `Span` or `Rate` under a plain key (#1486). Renamed, with no alias:
+
+| Type | Was | Is |
+|---|---|---|
+| `CacheUsage` | `ttl_seconds` | `ttl` |
+| `CollectedRelease` | `bytes_per_hour` | `rate` |
+| `JobSummary` | `release_bytes` | `release_size` |
+| `MediaPathStatus` | `free_bytes`, `total_bytes` | `free`, `total` |
+| `DatedPart` | `running_minutes` | `running` |
+| `profile_check`, `release_explain` input | `running_minutes`, `on_disk_bytes` | `running`, `on_disk` |
+
+Each is exact, not `Size::measured`; a page rounds it. Three stored records are served whole and keep their stored names: `DownloadFigures`' `bytes_per_second` and `upload_bytes_per_second` (a Download's progress, kept on its Part), `MediaFile`'s `declared_bytes` and `running_seconds`, and `PartMetadata`'s `running_minutes` (a match attempt's candidates).
+**Over:** a served copy of each of those three records under new names; renaming them in the store.
+**Because:** renaming a stored key is agreed with the maintainers first ([rust.md](../conventions/rust.md#stored-records)). A second type per record would be two shapes of one thing to keep in step.
+
 ### A count per time is a Frequency, and a quota counts a day
 **Chose:** a count per length of time is a `Frequency`, a whole count, `/` and a Span, the `1` of a one-unit Span left out: `4/h`, `10/m`, `1/2h` (#1281). Renamed, with no alias:
 

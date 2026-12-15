@@ -4,7 +4,7 @@ use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, WantId, Warnin
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Offset, Operation, OperationError, Page, Part, PartActivity, PartChange,
-    PartState, Registry, RegistryError, Scope, Tag, Want, WantDetail, WantState, Warning,
+    PartState, Registry, RegistryError, Scope, Span, Tag, Want, WantDetail, WantState, Warning,
     WarningDetail, WarningKind, date,
 };
 use bowerbird_rules::{LanguagesOf, ProfileSummary, Profiles};
@@ -663,7 +663,7 @@ pub struct DatedPart {
     pub out: bool,
     /// From the metadata source; absent when it gives none.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub running_minutes: Option<u32>,
+    pub running: Option<Span>,
     /// Searching, its Job choosing among Releases: its Want counts it `choosing`.
     pub choosing: bool,
     /// Its Release taken, its Download not started: its Want counts it `queued`.
@@ -686,7 +686,7 @@ pub fn by_season(
         let dated = DatedPart {
             out_date: part.release_dates.out_date(),
             out: part.is_out(today),
-            running_minutes: running.get(&part.id).copied(),
+            running: running.get(&part.id).map(|minutes| Span::minutes(*minutes)),
             choosing: adds.is_some_and(|a| a.choosing),
             queued: adds.is_some_and(|a| a.queued),
             shadowed: adds.is_some_and(|a| a.shadowed),
@@ -719,7 +719,7 @@ impl Operation for WantGet {
     const NAME: &'static str = "want_get";
     const DESCRIPTION: &'static str = "Get one Want: its Title, Profile, Scope and \
         progress, with the Parts in its Scope (`skipped: true` adds the rest), each with its \
-        release dates, `out_date` and `running_minutes`; the Want's `out_date` is the soonest of its Parts not out yet. `needs_pick`: its name fits several Titles; \
+        release dates, `out_date` and `running`; the Want's `out_date` is the soonest of its Parts not out yet. `needs_pick`: its name fits several Titles; \
         match_attempt_list has them, want_match with a tmdb_id picks one. \
         `state`, `progress`, `refusals` and `match_at` as want_list serves them. \
         `missed` says why the last search of a missing film or episode took nothing: \

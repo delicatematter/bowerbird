@@ -58,6 +58,7 @@ import {
   scopeLabel,
   seasonLabel,
   shortTimeLabel,
+  spanMinutes,
   timeLabel,
   withoutYear,
 } from "../words";
@@ -135,7 +136,7 @@ export function WantPage({ wantId }: { wantId: string }) {
           </div>
           {title.tags.length > 0 && <Tags tags={title.tags} />}
         </div>
-        <Facts want={want} files={got.media_files.length} minutes={show ? undefined : parts[0]?.running_minutes}>
+        <Facts want={want} files={got.media_files.length} minutes={show ? undefined : spanMinutes(parts[0]?.running)}>
           {show && want.matched && (
             <>
               <dt>Episodes</dt>

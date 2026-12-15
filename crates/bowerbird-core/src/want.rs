@@ -9,6 +9,7 @@ use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
 use crate::plugin::ShowStatus;
 use crate::release::InfoHash;
+use crate::size::Rate;
 use crate::text_enum;
 use crate::title::Title;
 
@@ -138,7 +139,7 @@ pub struct CollectedRelease {
     // #437: required once the engine's `collected_release.quality` is NOT NULL.
     pub quality: Option<Quality>,
     /// Its size against the running time of the Parts it holds.
-    pub bytes_per_hour: Option<u64>,
+    pub rate: Option<Rate>,
     /// Distinct, from the Releases of this name.
     pub info_hashes: Vec<InfoHash>,
 }

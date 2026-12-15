@@ -33,8 +33,8 @@ const lastScan = (at: string) => ({ adopted: 0, at, gone: 0, known: 0, seconds: 
 const MOVIES = mediaPath("movies", {
   held: { bytes: 9.4 * GB, files: 6, titles: 6 },
   last_scan: lastScan(hoursAgo(3)),
-  free_bytes: 450.4 * GB,
-  total_bytes: 994.7 * GB,
+  free: "450.412345678GB",
+  total: "994.7GB",
 });
 const SERIES = mediaPath("series", { held: { bytes: 49.5 * GB, files: 41, titles: 11 }, last_scan: lastScan(hoursAgo(5)) });
 

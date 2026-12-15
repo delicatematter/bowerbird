@@ -710,7 +710,7 @@ impl Group {
                             Key::Film(_) => Kind::Film,
                             _ => Kind::Show,
                         }),
-                        running_minutes: self.running_minutes,
+                        running: self.running_minutes.map(Span::minutes),
                         releases: vec![ReleaseInput {
                             name: reject.name.clone(),
                             bytes: reject.bytes,
@@ -720,7 +720,7 @@ impl Group {
                             preferred: false,
                         }],
                         on_disk_name: None,
-                        on_disk_bytes: None,
+                        on_disk: None,
                         original_language: title.own_language,
                     })
                 });
