@@ -175,7 +175,7 @@ Rust `JobState`, column `state`.
 | `running` | Not done; the worker picks it up, also after a restart. |
 | `succeeded` | Every Part it holds that is still wanted is in the Library. |
 | `failed` | Ended without some of its Parts; the last step result says why. |
-| `cancelled` | Stopped at a Step boundary: no Part it holds is wanted any more. |
+| `cancelled` | Stopped at a Step boundary: no Part it holds is wanted any more, or a season pack another Job chose took them all (its `step aside` step). |
 
 **Job outcome words** (`jobWord`): the one word a page shows for a Job.
 

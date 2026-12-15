@@ -38,7 +38,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex, Notify, watch};
 use tokio::time::Instant as TokioInstant;
 
-use crate::decide::{self, Held, Judged, Wanted};
+use crate::decide::{self, Held, Holder, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
 use crate::feed::{self, Worked};
@@ -194,6 +194,8 @@ fn wakes_worker(event: &Event) -> bool {
 /// What one advance did: the worker keeps going while a Job moves.
 enum Advanced {
     Moved,
+    /// Moved, taking Parts from these Jobs.
+    TookFrom(Vec<JobId>),
     /// Waiting on something outside: a Download, or a client that is down.
     Waiting,
 }
@@ -737,12 +739,22 @@ impl Engine {
             (running.iter()).any(|row| row.job.client_download_id.as_ref() == Some(id))
         });
         let polled = self.poll(&running).await;
+        // Jobs another took Parts from this round: their rows above are stale.
+        let mut took_from = HashSet::new();
         for mut job in running {
+            if took_from.contains(&job.job.id) {
+                let id = job.job.id.clone();
+                job = self.inner.store.call(move |c| job::get(c, &id)).await?;
+                if job.job.state != JobState::Running {
+                    continue;
+                }
+            }
             loop {
                 let id = job.job.id.clone();
                 match self.advance(&job, &polled, now).await {
                     Ok(Advanced::Waiting) => break,
                     Ok(Advanced::Moved) => {}
+                    Ok(Advanced::TookFrom(ids)) => took_from.extend(ids),
                     Err(error) => {
                         tracing::error!(job_id = %id, %error, "advancing a Job");
                         break;
@@ -1962,8 +1974,16 @@ impl Engine {
                 let mut events = Vec::new();
                 let mut nudges = Vec::new();
                 for (running, _, transition) in rejudged {
-                    // The worker may have chosen meanwhile; its choice stands.
-                    if !job::get(&transaction, &running.job.id)?.job.choosing() {
+                    // The worker may have chosen meanwhile; its choice stands. One whose
+                    // Parts a Job judged here took, or that would take a Part a Job chose
+                    // for, is left to the worker, which judges it again at `choose_at`.
+                    if !job::get(&transaction, &running.job.id)?.job.choosing()
+                        || job::claim_moved(
+                            &transaction,
+                            &running.job,
+                            transition.parts.as_deref(),
+                        )?
+                    {
                         continue;
                     }
                     did.push(rejudged_words(&transition));
@@ -1971,6 +1991,7 @@ impl Engine {
                     let applied = job::apply(&transaction, &running.job, transition, None, now)?;
                     events.extend(applied.events);
                     nudges.extend(applied.folded);
+                    nudges.extend(applied.took_from);
                     jobs.push(job::get(&transaction, &running.job.id)?.job);
                     nudges.push(running.job.id);
                 }
@@ -2215,9 +2236,10 @@ impl Engine {
         let job = job.clone();
         let job_id = job.id.clone();
         let offered = running.offered.clone();
+        let claims = transition.parts.clone();
         let library_config = self.inner.library_config.clone();
-        // The Profile, `choose_at` or what a Feed offered may have moved while this judged
-        // outside the store (#397, #847).
+        // The Profile, `choose_at`, what a Feed offered or the Parts another Job holds may
+        // have moved while this judged outside the store (#397, #847, #1446).
         let applied = self
             .inner
             .store
@@ -2225,7 +2247,8 @@ impl Engine {
                 let transaction = c.transaction()?;
                 if let Some(profile_id) = &profile_judged
                     && (job::judged_stale(&transaction, &job, profile_id.as_ref())?
-                        || job::offered_moved(&transaction, &job.id, &offered)?)
+                        || job::offered_moved(&transaction, &job.id, &offered)?
+                        || job::claim_moved(&transaction, &job, claims.as_deref())?)
                 {
                     return Ok(None);
                 }
@@ -2251,6 +2274,7 @@ impl Engine {
             self.inner.bus.nudge(Nudge::Job { job_id });
         }
         self.started(applied.started.iter());
+        self.started(applied.took_from.iter());
         self.inner.bus.nudge(Nudge::Job { job_id });
         if title.kind == Kind::Film
             && let Some(file) = applied.upgraded.first()
@@ -2260,7 +2284,11 @@ impl Engine {
                 tracing::warn!(title_id = %title.id, %error, "raising a videos_beside Warning");
             }
         }
-        Ok(Advanced::Moved)
+        if applied.took_from.is_empty() {
+            Ok(Advanced::Moved)
+        } else {
+            Ok(Advanced::TookFrom(applied.took_from))
+        }
     }
 
     /// Run again from the top after a restart: searching twice is harmless, and the step
@@ -2419,7 +2447,7 @@ impl Engine {
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,
                 running: &inputs.running,
-                shadowed: &inputs.shadowed,
+                holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
                 by_hand,
                 done: inputs.done,
@@ -3537,7 +3565,7 @@ impl Engine {
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,
                 running: &inputs.running,
-                shadowed: &inputs.shadowed,
+                holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
                 by_hand: false,
                 done: inputs.done,
@@ -5540,16 +5568,24 @@ async fn any_held(title: &Title, held: &[Part], parts: &[Part], releases: &[Rele
     let job_parts: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
     let parts = parts.to_vec();
     // No `uncounted`: a batch refused only for one costs a second search, never a miss.
-    let uncounted = HashSet::new();
+    // No `holders` either: this asks only whether the first search found the Parts at all.
+    let (holders, uncounted) = (HashMap::new(), HashSet::new());
     let names: Vec<String> = releases
         .iter()
         .map(|release| release.name.clone())
         .collect();
     // Decide parses and judges every Release: CPU work.
     let checked = tokio::task::spawn_blocking(move || {
-        names
-            .iter()
-            .any(|name| decide::held(&parser.parse(name), &job_parts, &parts, &uncounted).is_ok())
+        names.iter().any(|name| {
+            decide::held(
+                &parser.parse(name),
+                &job_parts,
+                &parts,
+                &holders,
+                &uncounted,
+            )
+            .is_ok()
+        })
     })
     .await;
     checked.unwrap_or_else(|error| {
@@ -5603,13 +5639,13 @@ fn job_starts(
 
 /// What Decide reads besides the Releases: each `available` Part's file, the Parts a
 /// multi-episode file shares, the Refusals of every Part, each Part's running time, the
-/// Parts held with a Shadow pick, and whether the Title's Want is done.
+/// Parts running Jobs hold, and whether the Title's Want is done.
 pub(crate) struct DecideInputs {
     pub on_disk: HashMap<PartId, Held>,
     pub sharing: HashMap<PartId, Vec<PartId>>,
     pub refused: HashMap<PartId, Vec<Refused>>,
     pub running: HashMap<PartId, u32>,
-    pub shadowed: HashSet<PartId>,
+    pub holders: HashMap<PartId, Holder>,
     pub uncounted: HashSet<PartId>,
     pub done: bool,
 }
@@ -5620,13 +5656,14 @@ pub(crate) fn decide_inputs(
 ) -> Result<DecideInputs, StoreError> {
     let every_part: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
     let refused = refusal::refused(connection, &every_part)?;
+    let holders = job::holders(connection, &every_part)?;
     let Some(first) = parts.first() else {
         return Ok(DecideInputs {
             on_disk: HashMap::new(),
             sharing: HashMap::new(),
             refused,
             running: HashMap::new(),
-            shadowed: HashSet::new(),
+            holders,
             uncounted: HashSet::new(),
             done: false,
         });
@@ -5663,18 +5700,12 @@ pub(crate) fn decide_inputs(
             sharing.insert(part.id.clone(), others);
         }
     }
-    let mut shadowed = HashSet::new();
-    for part in parts {
-        if want::shadowed(connection, &part.id)? {
-            shadowed.insert(part.id.clone());
-        }
-    }
     Ok(DecideInputs {
         on_disk: files,
         sharing,
         refused,
         running,
-        shadowed,
+        holders,
         uncounted,
         done,
     })

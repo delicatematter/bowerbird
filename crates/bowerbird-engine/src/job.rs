@@ -26,6 +26,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::decide::{self, Holder};
 use crate::pacing::PastJob;
 use crate::refusal::{self, NewRefusal};
 
@@ -53,7 +54,8 @@ text_enum! {
         Succeeded = "succeeded",
         /// Ended without some of its Parts; the last step result says which and why.
         Failed = "failed",
-        /// Stopped at a Step boundary: every Part it holds is no longer wanted.
+        /// Stopped at a Step boundary: every Part it holds is no longer wanted, or another
+        /// Job took them for its Release.
         Cancelled = "cancelled",
     }
 }
@@ -551,6 +553,9 @@ pub(crate) const SHADOW_STEP: &str = "shadow";
 /// The Step that records a Part gone `needs_help`.
 pub(crate) const NEEDS_HELP_STEP: &str = "needs help";
 
+/// The Step that records a Part another Job took for its Release.
+pub(crate) const STEP_ASIDE_STEP: &str = "step aside";
+
 /// What `apply` wrote that the engine acts on after the commit.
 #[derive(Debug, Default)]
 pub(crate) struct Applied {
@@ -563,6 +568,8 @@ pub(crate) struct Applied {
     pub folded: Option<JobId>,
     /// The Jobs `Transition::starts` started.
     pub started: Vec<JobId>,
+    /// The Jobs it took Parts from, none of which had chosen.
+    pub took_from: Vec<JobId>,
 }
 
 /// One Job per group of the Title's Parts given, each `running` at Search, for the
@@ -673,6 +680,57 @@ fn hold(connection: &Connection, job_id: &JobId, part_id: &PartId) -> Result<(),
     Ok(())
 }
 
+/// Each of `parts` a running Job holds, by whether that Job has chosen its Release.
+pub(crate) fn holders(
+    connection: &Connection,
+    parts: &[PartId],
+) -> Result<HashMap<PartId, Holder>, StoreError> {
+    let ids: Vec<&str> = parts.iter().map(PartId::as_str).collect();
+    let mut statement = connection.prepare(
+        "SELECT job_part.part_id, json_extract(job.body, '$.stage') IN ('search', 'decide')
+         FROM job_part JOIN job ON job.id = job_part.job_id
+         WHERE json_extract(job.body, '$.state') = 'running'
+             AND job_part.part_id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
+        Ok((row.get::<_, PartId>(0)?, row.get::<_, bool>(1)?))
+    })?;
+    let mut holders = HashMap::new();
+    for row in rows {
+        let (part_id, choosing) = row?;
+        let holder = if choosing {
+            Holder::Unchosen
+        } else {
+            Holder::Chosen
+        };
+        holders.insert(part_id, holder);
+    }
+    Ok(holders)
+}
+
+/// Whether what `job` judged no longer holds: it does not run with the Parts it was read
+/// with, as another Job took some, or of the Parts it now `claims` one is held by a Job
+/// that chose since. Either way it judges again on a fresh read, so a claim never fails
+/// twice for the same reason.
+pub(crate) fn claim_moved(
+    transaction: &Connection,
+    job: &Job,
+    claims: Option<&[PartId]>,
+) -> Result<bool, StoreError> {
+    let now = get(transaction, &job.id)?.job;
+    let (mut was, mut is) = (job.part_ids.clone(), now.part_ids);
+    was.sort_unstable();
+    is.sort_unstable();
+    if now.state != JobState::Running || was != is {
+        return Ok(true);
+    }
+    let claims = claims.unwrap_or_default();
+    let others = holders(transaction, claims)?;
+    Ok(claims
+        .iter()
+        .any(|part| decide::elsewhere(part, &job.part_ids, &others) == Some(Holder::Chosen)))
+}
+
 /// The running Job other than `job_id` that holds the Part: one Part, one running Job.
 pub(crate) fn held_elsewhere(
     connection: &Connection,
@@ -771,12 +829,13 @@ pub(crate) fn apply(
         refusal::record(transaction, &job.id, refused)?;
     }
     let mut parts = job.part_ids.clone();
+    let mut took_from = Vec::new();
     if let Some(kept) = &transition.parts {
         for part_id in kept {
             if let Some(other) = held_elsewhere(transaction, Some(&job.id), part_id)? {
-                return Err(StoreError::Conflict(format!(
-                    "part {part_id} is held by job {other}"
-                )));
+                let by = (&job.id, transition.release.as_ref());
+                take_from(transaction, &other, part_id, by, now)?;
+                took_from.push(other);
             }
             hold(transaction, &job.id, part_id)?;
         }
@@ -951,7 +1010,59 @@ pub(crate) fn apply(
         upgraded,
         folded,
         started,
+        took_from,
     })
+}
+
+/// Takes `part_id` from `other`, a Job that has not chosen, for the Job `by` and the Release it
+/// chose; `other` ends `cancelled` once it holds no Part. A Job that has chosen keeps its
+/// Parts: Decide leaves them out, so a claim on one was judged on a stale read.
+fn take_from(
+    transaction: &Connection,
+    other: &JobId,
+    part_id: &PartId,
+    (by, release): (&JobId, Option<&Release>),
+    now: i64,
+) -> Result<(), StoreError> {
+    let mut record = read(transaction, other)?;
+    // Unreachable: every caller checks `claim_moved` first. Kept so a stale claim never
+    // takes a Part from a Job that chose.
+    if !matches!(record.stage, Stage::Search | Stage::Decide) {
+        return Err(StoreError::Conflict(format!(
+            "part {part_id} is held by job {other}"
+        )));
+    }
+    let label = decide::label(&want::part(transaction, part_id)?);
+    let mut step = NewStepResult::new(
+        record.stage,
+        STEP_ASIDE_STEP,
+        StepOutcome::Ok,
+        format!("job {by} takes {label}"),
+    );
+    step.release_name = release.map(|release| release.name.clone());
+    record_step(transaction, other, &step)?;
+    let keeps: i64 = transaction.query_row(
+        "SELECT count(*) FROM job_part WHERE job_id = ?1 AND part_id != ?2",
+        (other, part_id),
+        |row| row.get(0),
+    )?;
+    if keeps > 0 {
+        transaction.execute(
+            "DELETE FROM job_part WHERE job_id = ?1 AND part_id = ?2",
+            (other, part_id),
+        )?;
+        return Ok(());
+    }
+    // Its last Part's row stays as its history: an ended Job holds nothing. It ends here, not
+    // through a Transition and `apply`, because `apply` is already running for the taker in
+    // this transaction. Its `collected_release` rows stay until the next tick's
+    // `forget_stale_collected`, harmless as it no longer chooses.
+    record.state = JobState::Cancelled;
+    record.updated_at = date::timestamp(now);
+    write(transaction, &record)?;
+    metrics::counter!("bowerbird_jobs_finished_total", "state" => JobState::Cancelled.as_str())
+        .increment(1);
+    Ok(())
 }
 
 pub(crate) fn replaced_file(file: &media_file::MediaFile) -> ReplacedFile {

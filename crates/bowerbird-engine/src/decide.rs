@@ -105,9 +105,8 @@ pub(crate) struct Wanted<'a> {
     pub refused: &'a HashMap<PartId, Vec<Refused>>,
     /// Each Part's running time, where the metadata source gave one.
     pub running: &'a HashMap<PartId, u32>,
-    /// Parts another Job holds with a Shadow pick: found, as in Active they would be
-    /// downloading.
-    pub shadowed: &'a HashSet<PartId>,
+    /// The Parts running Jobs hold; the Job's own are in `job_parts`.
+    pub holders: &'a HashMap<PartId, Holder>,
     /// Parts that do not count toward done (`counts_toward_done`): a Release that holds
     /// one leaves it alone.
     pub uncounted: &'a HashSet<PartId>,
@@ -118,11 +117,32 @@ pub(crate) struct Wanted<'a> {
     pub done: bool,
 }
 
+/// How a running Job holds a Part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Holder {
+    /// At Search or Decide: a season pack another Job chooses takes the Part from it.
+    Unchosen,
+    /// Its Release is chosen, a Shadow pick too: the Part stays with it.
+    Chosen,
+}
+
 impl Wanted<'_> {
     /// The running time of `parts` together, each unknown one assumed.
     pub fn running_of(&self, parts: &[PartId]) -> Running {
         running_of(self.title.kind, self.running, parts)
     }
+}
+
+/// How a running Job other than the deciding one holds `part`, if one does.
+pub(crate) fn elsewhere(
+    part: &PartId,
+    job_parts: &[PartId],
+    holders: &HashMap<PartId, Holder>,
+) -> Option<Holder> {
+    if job_parts.contains(part) {
+        return None;
+    }
+    holders.get(part).copied()
 }
 
 /// The running time of `parts` together, each unknown one assumed for its Kind.
@@ -406,7 +426,13 @@ fn judge(
         quality,
         measured,
     };
-    let mut held = match held(&parsed, wanted.job_parts, wanted.parts, wanted.uncounted) {
+    let mut held = match held(
+        &parsed,
+        wanted.job_parts,
+        wanted.parts,
+        wanted.holders,
+        wanted.uncounted,
+    ) {
         Ok(held) => held,
         Err(reason) => {
             let quality = parsed.quality.with_size(release.bytes);
@@ -530,14 +556,12 @@ fn judge(
     }
 }
 
-/// A season pack's Parts but those held by another Job: the missing ones, and those with
-/// a file.
+/// A season pack's Parts but those another Job has chosen a Release for: the missing ones,
+/// and those with a file. Those of a Job that has not chosen are the pack's to take, whichever
+/// Job found it (#1446, #1458).
 struct PackParts {
     missing: Vec<PartId>,
     with_file: Vec<PartId>,
-    /// Missing Parts another Job is still searching for: they count toward "more than one",
-    /// as that Job has found nothing, but stay with it, as one Part has one Job.
-    searched_elsewhere: usize,
 }
 
 impl PackParts {
@@ -545,22 +569,23 @@ impl PackParts {
         let mut pack = Self {
             missing: Vec::new(),
             with_file: Vec::new(),
-            searched_elsewhere: 0,
         };
         for part in wanted.parts.iter().filter(|part| held.contains(&part.id)) {
+            if elsewhere(&part.id, wanted.job_parts, wanted.holders) == Some(Holder::Chosen) {
+                continue;
+            }
             if part.state == PartState::Available {
                 pack.with_file.push(part.id.clone());
-            } else if !elsewhere(part, wanted.job_parts) {
+            } else {
                 pack.missing.push(part.id.clone());
-            } else if part.state == PartState::Searching && !wanted.shadowed.contains(&part.id) {
-                pack.searched_elsewhere += 1;
             }
         }
         pack
     }
 
-    /// Judged per episode: a pack is taken when the episodes it would fill or better
-    /// number more than one, and it brings only those; the rest keep their files.
+    /// Judged per episode, for every episode it would serve, not the Job's alone: a pack
+    /// is taken when the episodes it would fill or better number more than one, and it
+    /// brings only those; the rest keep their files.
     fn judge(
         &self,
         profile: &CompiledProfile,
@@ -583,9 +608,9 @@ impl PackParts {
                 }
             }
         }
-        let count = self.missing.len() + self.searched_elsewhere + better.len();
         let mut taking: Vec<PartId> = self.missing.iter().chain(&better).cloned().collect();
         taking.sort_unstable();
+        let count = taking.len();
         if taking.is_empty() {
             let reason = first_refusal.unwrap_or_else(|| "nothing it holds is wanted".into());
             return (
@@ -625,15 +650,6 @@ impl PackParts {
         );
         (StepOutcome::Accepted, why.join("; "), None, taking)
     }
-}
-
-/// Another Job holds the Part: it is searching, downloading or being placed.
-fn elsewhere(part: &Part, job_parts: &[PartId]) -> bool {
-    !job_parts.contains(&part.id)
-        && matches!(
-            part.state,
-            PartState::Searching | PartState::Downloading | PartState::Processing
-        )
 }
 
 /// "S10E04 and S10E05".
@@ -708,14 +724,15 @@ pub(crate) fn betters(profile: &CompiledProfile, done: bool, held: &Held, fit: &
 /// The Parts a Release holds, at least one of the Job's among them, or why it is
 /// refused. A film Release holds the film. Every Part it holds must be wanted or
 /// available, and one outside the Job must not be another Job's, but a season pack leaves
-/// those on their way to that Job: a file that also holds a skipped episode brings back
-/// what the operator left out, so a pack over a season with skipped episodes loses to the
-/// singles. A Part in `uncounted` is neither held nor refused: an ended show's episode that
-/// never aired does not keep the pack from its season.
+/// those to [`PackParts`]: a file that also holds a skipped episode brings back what the
+/// operator left out, so a pack over a season with skipped episodes loses to the singles.
+/// A Part in `uncounted` is neither held nor refused: an ended show's episode that never
+/// aired does not keep the pack from its season.
 pub(crate) fn held(
     parsed: &ParsedRelease,
     job_parts: &[PartId],
     parts: &[Part],
+    holders: &HashMap<PartId, Holder>,
     uncounted: &HashSet<PartId>,
 ) -> Result<Vec<PartId>, String> {
     let own: Vec<&Part> = parts.iter().filter(|p| job_parts.contains(&p.id)).collect();
@@ -745,18 +762,18 @@ pub(crate) fn held(
         let in_job = job_parts.contains(&part.id);
         let refused = match part.state {
             PartState::Skipped => true,
+            _ if elsewhere(&part.id, job_parts, holders).is_some() => !pack,
             PartState::Missing | PartState::Available => false,
-            _ if pack && elsewhere(part, job_parts) => false,
             // The Job's own Parts are `searching`; anyone else's belong to another Job.
             _ => !in_job,
         };
         if refused {
             let also = if in_job { "" } else { "also " };
-            return Err(format!(
-                "{also}holds {}, which is {}",
-                label(part),
-                part.state
-            ));
+            let state = match part.state {
+                PartState::Available => "being upgraded".to_owned(),
+                state => state.to_string(),
+            };
+            return Err(format!("{also}holds {}, which is {state}", label(part)));
         }
     }
     Ok(held.iter().map(|part| part.id.clone()).collect())
@@ -939,7 +956,7 @@ mod tests {
             sharing: &HashMap::new(),
             refused,
             running: &running,
-            shadowed: &HashSet::new(),
+            holders: &HashMap::new(),
             uncounted: &HashSet::new(),
             by_hand: false,
             done: false,
@@ -980,7 +997,7 @@ mod tests {
             sharing,
             refused: &HashMap::new(),
             running: &HashMap::new(),
-            shadowed: &HashSet::new(),
+            holders: &HashMap::new(),
             uncounted: &HashSet::new(),
             by_hand: false,
             done: false,
@@ -1009,10 +1026,11 @@ mod tests {
         }
     }
 
-    /// An episode another Job holds with a Shadow pick is found, as in Active it would be
-    /// downloading: one missing episode alone takes no pack (#1236).
+    /// An episode another Job chose a Release for, a Shadow pick too, is found: one missing
+    /// episode alone takes no pack (#1236). One whose Job has not chosen is the pack's to
+    /// take (#1458).
     #[test]
-    fn a_pack_counts_a_shadow_pick_elsewhere_as_found() {
+    fn a_pack_takes_an_undecided_jobs_episode_and_leaves_a_chosen_one() {
         let parts = [
             part(9, Some(4), Some(1), PartState::Searching),
             part(10, Some(4), Some(2), PartState::Searching),
@@ -1023,7 +1041,7 @@ mod tests {
             year: None,
             ..title()
         };
-        let judge_pack = |shadowed: &HashSet<PartId>| {
+        let judge_pack = |holder: Holder| {
             let wanted = Wanted {
                 title: &show,
                 job_parts: &[part_id(9)],
@@ -1032,20 +1050,21 @@ mod tests {
                 sharing: &HashMap::new(),
                 refused: &HashMap::new(),
                 running: &HashMap::new(),
-                shadowed,
+                holders: &HashMap::from([(part_id(10), holder)]),
                 uncounted: &HashSet::new(),
                 by_hand: false,
                 done: false,
             };
             let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
             let priorities = IndexerPriorities::new();
-            let (judged, _) = decide(&ShowParser, &by_resolution(), &wanted, &priorities, pack);
-            judged[0].outcome
+            let (mut judged, _) = decide(&ShowParser, &by_resolution(), &wanted, &priorities, pack);
+            judged.remove(0)
         };
-        let searched = judge_pack(&HashSet::new());
-        assert_eq!(searched, StepOutcome::Accepted, "S04E02 is still searched");
-        let shadowed = judge_pack(&HashSet::from([part_id(10)]));
-        assert_eq!(shadowed, StepOutcome::Rejected);
+        let choosing = judge_pack(Holder::Unchosen);
+        assert_eq!(choosing.outcome, StepOutcome::Accepted);
+        assert_eq!(choosing.held, [part_id(9), part_id(10)]);
+        let chosen = judge_pack(Holder::Chosen);
+        assert_eq!(chosen.outcome, StepOutcome::Rejected);
     }
 
     #[test]
@@ -1098,6 +1117,12 @@ mod tests {
                 Err("also holds S01E03, which is skipped"),
             ),
             ("Show.S02.1080p.WEB-DL-G", &[5], Ok(&[4, 5])),
+            // S02E01's file is another Job's to upgrade.
+            (
+                "Show.S02E01E02.1080p.WEB-DL-G",
+                &[5],
+                Err("also holds S02E01, which is being upgraded"),
+            ),
             // S03E03 is on its way: `judge` leaves it to its Job.
             ("Show.S03.1080p.WEB-DL-G", &[6, 7], Ok(&[6, 7, 8])),
             (
@@ -1127,10 +1152,11 @@ mod tests {
             ),
             ("Show.1080p.WEB-DL-G", &[1], Err("names no episode")),
         ];
+        let holders = HashMap::from([(part_id(4), Holder::Unchosen), (part_id(8), Holder::Chosen)]);
         for (name, job_parts, expected) in cases {
             let parsed = ShowParser.parse(name);
             let job_parts: Vec<PartId> = job_parts.iter().map(|id| part_id(*id)).collect();
-            let held = held(&parsed, &job_parts, &parts, &uncounted);
+            let held = held(&parsed, &job_parts, &parts, &holders, &uncounted);
             let expected = expected
                 .map(|ids| ids.iter().map(|id| part_id(*id)).collect::<Vec<_>>())
                 .map_err(str::to_owned);
@@ -1139,7 +1165,13 @@ mod tests {
         let parsed = FilmParser.parse("Dune.2021.1080p.WEB-DL-G");
         let film = [part(11, None, None, Missing)];
         assert_eq!(
-            held(&parsed, &[film[0].id.clone()], &film, &uncounted),
+            held(
+                &parsed,
+                &[film[0].id.clone()],
+                &film,
+                &HashMap::new(),
+                &uncounted
+            ),
             Ok(vec![part_id(11)])
         );
     }
@@ -1235,7 +1267,13 @@ mod tests {
         let parsed = ShowParser.parse("[SubsPlease] Frieren - 03 (1080p) [ABCD1234].mkv");
         assert_eq!(parsed.absolute_numbers, [3], "{parsed:?}");
         assert_eq!(
-            held(&parsed, &[parts[3].id.clone()], &parts, &HashSet::new()),
+            held(
+                &parsed,
+                &[parts[3].id.clone()],
+                &parts,
+                &HashMap::new(),
+                &HashSet::new()
+            ),
             Ok(vec![part_id(4)])
         );
     }

@@ -22,6 +22,7 @@ use bowerbird_core::{
     ExternalIds, Kind, PartNumber, PartState, Release, Scope, Selection, WantDetail, WantState,
 };
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_rules::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use serde_json::{Value, json};
@@ -70,6 +71,10 @@ struct Script {
     steps: &'static [Step],
     /// What is downloaded, in order.
     taken: &'static [&'static str],
+    /// The Profile's `choose_after`; empty is `0s`.
+    choose_after: &'static str,
+    /// The Scope takes no episode announced later, so the Want is done once all are held.
+    closed: bool,
 }
 
 /// The example of #325: five episodes; 1, 2, 4, 3, the full season, then 5.
@@ -469,6 +474,212 @@ async fn the_only_release_a_full_season_is_said_and_taken_by_hand() {
     assert_eq!(library.available, 5, "four kept, the fifth from the pack");
 }
 
+/// Every episode held at 720p; a search by hand for better starts a Job per episode, and
+/// each finds the 1080p pack, which betters all three. It is downloaded once and replaces
+/// each episode's file.
+#[tokio::test]
+async fn a_search_for_better_takes_the_pack_once() {
+    let mut run = Script {
+        episodes: 3,
+        steps: &[
+            Feed("S10E01.720p"),
+            Feed("S10E02.720p"),
+            Feed("S10E03.720p"),
+        ],
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.play().await;
+    run.indexer.find(vec![release("S10.1080p")]);
+    let asked = run
+        .call("want_search", json!({"want_id": run.want_id}))
+        .await;
+    assert_eq!(
+        asked["jobs"].as_array().unwrap().len(),
+        3,
+        "one per held episode"
+    );
+    let searches = run.indexer.searches();
+    for minute in 1..=30 {
+        run.engine.tick_at(run.now + minute * MINUTE).await.unwrap();
+    }
+    run.finish().await;
+    assert_eq!(
+        run.searching().await,
+        0,
+        "no Job left searching after 30 minutes"
+    );
+    assert_eq!(
+        run.indexer.searches() - searches,
+        1,
+        "the Jobs that stepped aside search nothing"
+    );
+    assert_eq!(
+        run.taken(),
+        ["S10E01.720p", "S10E02.720p", "S10E03.720p", "S10.1080p"]
+    );
+    let live = run.live().await;
+    assert_eq!(live.len(), 3, "{live:#?}");
+    assert!(live.iter().all(|f| f.contains("1080p")), "{live:#?}");
+}
+
+const HELD_720P: &[Step] = &[
+    Feed("S10E01.720p"),
+    Feed("S10E02.720p"),
+    Feed("S10E03.720p"),
+];
+
+/// The same through a Profile change: each held file gets its Job, and one takes the pack.
+#[tokio::test]
+async fn a_profile_change_takes_the_better_pack_once() {
+    let mut run = Script {
+        episodes: 3,
+        held: &[1, 2, 3],
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.indexer.find(vec![release("S10.2160p")]);
+    let set = json!({"want_id": run.want_id, "profile_id": "uhd"});
+    let changed = run.call("want_set", set).await;
+    assert_eq!(changed["jobs"].as_array().unwrap().len(), 3, "{changed:#}");
+    run.half_an_hour().await;
+    run.took_once(&[], "S10.2160p", 3).await;
+}
+
+/// The same through asking again for a done Want with a wider Scope, which reopens it.
+#[tokio::test]
+async fn a_done_want_asked_again_takes_the_better_pack_once() {
+    let mut run = Script {
+        episodes: 3,
+        steps: HELD_720P,
+        closed: true,
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.play().await;
+    assert_eq!(run.library().await.state, Some(WantState::Available));
+    run.indexer.find(vec![release("S10.1080p")]);
+    let again = json!({"kind": "show", "name": "Severance", "year": 2022,
+                       "scope": {"selection": "all", "future": true}});
+    let asked = run.call("want_add", again).await;
+    assert!(
+        asked["change"].as_str().unwrap().contains("searching"),
+        "{asked:#}"
+    );
+    run.half_an_hour().await;
+    run.took_once(
+        &["S10E01.720p", "S10E02.720p", "S10E03.720p"],
+        "S10.1080p",
+        3,
+    )
+    .await;
+}
+
+/// A restart between the ask and the first tick changes nothing.
+#[tokio::test]
+async fn a_restart_after_asking_takes_the_pack_once() {
+    let mut run = Script {
+        episodes: 3,
+        steps: HELD_720P,
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.play().await;
+    run.indexer.find(vec![release("S10.1080p")]);
+    run.call("want_search", json!({"want_id": run.want_id}))
+        .await;
+    run.engine = run.restarted();
+    run.half_an_hour().await;
+    run.took_once(
+        &["S10E01.720p", "S10E02.720p", "S10E03.720p"],
+        "S10.1080p",
+        3,
+    )
+    .await;
+}
+
+/// Two episodes held at 720p and two missing: one season Job beside two upgrade Jobs. The
+/// pack fills the two and betters the two.
+#[tokio::test]
+async fn a_season_job_beside_upgrades_takes_the_pack_once() {
+    let mut run = Script {
+        episodes: 4,
+        steps: &[Feed("S10E01.720p"), Feed("S10E02.720p")],
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.play().await;
+    run.indexer.find(vec![release("S10.1080p")]);
+    let asked = run
+        .call("want_search", json!({"want_id": run.want_id}))
+        .await;
+    assert_eq!(asked["jobs"].as_array().unwrap().len(), 3, "{asked:#}");
+    run.half_an_hour().await;
+    run.took_once(&["S10E01.720p", "S10E02.720p"], "S10.1080p", 4)
+        .await;
+}
+
+/// A streaming season drops at once: two singles in one poll, then the pack and the other
+/// singles in the next, all within the hour the Profile collects for. The full season wins,
+/// and it is downloaded once.
+#[tokio::test]
+async fn a_season_dropped_at_once_takes_the_pack_once() {
+    let mut run = Script {
+        episodes: 5,
+        choose_after: "1h",
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.feed(&["S10E01.1080p", "S10E02.1080p"]).await;
+    run.feed(&["S10.1080p", "S10E03.1080p", "S10E04.1080p", "S10E05.1080p"])
+        .await;
+    for _ in 0..8 {
+        run.now += 16 * MINUTE;
+        run.engine.follow(run.now).await;
+        run.engine.tick_at(run.now).await.unwrap();
+        run.engine.tick_at(run.now).await.unwrap();
+    }
+    run.finish().await;
+    let mut taken = run.taken();
+    taken.dedup();
+    assert_eq!(taken, ["S10.1080p"], "{:?}", run.taken());
+    assert_eq!(run.library().await.available, 5);
+}
+
+/// The same with each Release in a poll of its own, and across a restart while the Jobs
+/// collect.
+#[tokio::test]
+async fn a_season_arriving_one_by_one_takes_the_pack_once() {
+    for restart in [false, true] {
+        let mut run = Script {
+            episodes: 3,
+            choose_after: "1h",
+            ..Script::default()
+        }
+        .start()
+        .await;
+        run.feed(&["S10E01.1080p"]).await;
+        run.feed(&["S10E02.1080p"]).await;
+        if restart {
+            run.engine = run.restarted();
+        }
+        run.feed(&["S10.1080p"]).await;
+        run.feed(&["S10E03.1080p"]).await;
+        for _ in 0..4 {
+            run.now += 16 * MINUTE;
+            run.engine.follow(run.now).await;
+            run.engine.tick_at(run.now).await.unwrap();
+        }
+        run.took_once(&[], "S10.1080p", 3).await;
+    }
+}
+
 fn name(short: &str) -> String {
     format!("Severance.{short}.WEB-DL-X")
 }
@@ -492,6 +703,7 @@ struct Run {
     /// Downloads before the script: the held episodes.
     before: usize,
     steps: Vec<Step>,
+    choose_after: &'static str,
 }
 
 impl std::ops::Deref for Run {
@@ -570,25 +782,26 @@ impl Script {
         };
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let indexer = FakeFeed::new(true);
-        let engine = engine(&world, &indexer, &metadata);
+        let engine = engine(&world, &indexer, &metadata, self.choose_after);
         let input = NewWant {
             kind: Kind::Show,
             name: "Severance".into(),
             year: Some(2022),
             ids: ExternalIds::default(),
-            scope: if self.wanted.is_empty() {
-                Scope::default()
-            } else {
-                Scope {
-                    selection: Selection::Chosen {
+            scope: Scope {
+                selection: if self.wanted.is_empty() {
+                    Selection::default()
+                } else {
+                    Selection::Chosen {
                         seasons: BTreeSet::new(),
                         parts: (self.wanted.iter())
                             .map(|&number| PartNumber { season: 10, number })
                             .collect(),
                         seasonless: false,
-                    },
-                    ..Scope::default()
-                }
+                    }
+                },
+                future: !self.closed,
+                ..Scope::default()
             },
             profile_id: ProfileId::new("hd"),
         };
@@ -607,6 +820,7 @@ impl Script {
             finished: 0,
             before: 0,
             steps: self.steps.to_vec(),
+            choose_after: self.choose_after,
         };
         // Matched, and searched once as a new Want: nothing is out yet.
         run.engine.pace_at(run.now).await;
@@ -620,25 +834,50 @@ impl Script {
     }
 }
 
-/// Chosen at once, so each tick here is one decision.
-fn engine(world: &World, indexer: &Arc<FakeFeed>, metadata: &TitleMetadata) -> Engine {
+/// Chosen at once unless `choose_after` says otherwise, so each tick here is one decision.
+fn engine(
+    world: &World,
+    indexer: &Arc<FakeFeed>,
+    metadata: &TitleMetadata,
+    choose_after: &str,
+) -> Engine {
     let plugins = Plugins {
         metadata_source: Arc::new(FakeMetadataSource {
             titles: vec![metadata.clone()],
         }),
         indexers: common::indexers(vec![("tracker", indexer.clone())]),
-        profiles: common::profiles(json!({"hd": {
-            "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            "choose_after": "0s",
-        }})),
+        profiles: profiles(choose_after),
         ..world.plugins()
     };
     world.engine(world.settings(), plugins)
 }
 
+fn profiles(choose_after: &str) -> Profiles {
+    let choose_after = if choose_after.is_empty() {
+        "0s"
+    } else {
+        choose_after
+    };
+    common::profiles(json!({
+        "hd": {
+            "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
+            "choose_after": choose_after,
+        },
+        "uhd": {
+            "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
+            "choose_after": choose_after,
+        },
+    }))
+}
+
 impl Run {
     fn restarted(&self) -> Engine {
-        engine(&self.world, &self.indexer, &self.metadata)
+        engine(
+            &self.world,
+            &self.indexer,
+            &self.metadata,
+            self.choose_after,
+        )
     }
 
     async fn play(&mut self) {
@@ -719,8 +958,9 @@ impl Run {
     }
 
     async fn call(&self, operation: &str, input: Value) -> Value {
-        let mut registry = bowerbird_core::Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
+        let registry = self
+            .world
+            .registry_with(&profiles(self.choose_after), &self.engine);
         let context = bowerbird_core::CallContext {
             caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
@@ -745,6 +985,46 @@ impl Run {
         let steps = job["steps"].as_array().unwrap();
         let choose = steps.iter().rfind(|step| step["step"] == "choose").unwrap();
         choose["reason"].as_str().unwrap().to_owned()
+    }
+
+    /// A tick a minute for half an hour, then every Download finishes.
+    async fn half_an_hour(&mut self) {
+        for minute in 1..=30 {
+            self.engine
+                .tick_at(self.now + minute * MINUTE)
+                .await
+                .unwrap();
+        }
+        self.finish().await;
+    }
+
+    /// No Job is left choosing, `pack` was downloaded once after `before`, and each of the
+    /// `files` live files has its resolution.
+    async fn took_once(&mut self, before: &[&str], pack: &str, files: usize) {
+        self.finish().await;
+        assert_eq!(self.searching().await, 0, "a Job is left choosing");
+        let mut taken = before.to_vec();
+        taken.push(pack);
+        assert_eq!(self.taken(), taken, "downloaded");
+        let live = self.live().await;
+        assert_eq!(live.len(), files, "{live:#?}");
+        let resolution = pack.split('.').nth(1).unwrap();
+        assert!(live.iter().all(|f| f.contains(resolution)), "{live:#?}");
+    }
+
+    /// Running Jobs at Search or Decide.
+    async fn searching(&self) -> i64 {
+        self.store
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT count(*) FROM job WHERE json_extract(body, '$.state') = 'running'
+                     AND json_extract(body, '$.stage') IN ('search', 'decide')",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
     }
 
     async fn library(&self) -> Placed {

@@ -1156,6 +1156,7 @@ const STEP_WORDS: Record<string, string> = {
   "needs help": "Needs help",
   "by hand": "Asked for by hand",
   cancel: "Stopped",
+  "step aside": "Taken over",
   engine: "Stopped",
 };
 
