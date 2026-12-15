@@ -465,9 +465,12 @@ fn adopt(
         if elsewhere && !media_file::by_hand(connection, &file.media_path_id, &file.path)? {
             let left = media_file::relink(connection, &file.media_path_id, &file.path, &part_ids)?;
             for part_id in left {
+                if want::delete_seasonless_guess(connection, &part_id)? {
+                    continue;
+                }
                 let part = want::part(connection, &part_id)?;
                 // As when its file goes from disk; the Want's widen below asks again for one
-                // in its Scope. #1496: an emptied seasonless Part stays on the Title.
+                // in its Scope.
                 if part.state == PartState::Available
                     && media_file::live(connection, &part_id)?.is_empty()
                 {
@@ -863,6 +866,10 @@ mod tests {
                 })
                 .collect(),
         };
+        adopt_show(connection, show);
+    }
+
+    fn adopt_show(connection: &Connection, show: media_file::FoundShow) {
         let media_path_id = MediaPathId::new("media");
         let known_extras = media_file::KnownExtras {
             extras: &std::collections::HashSet::new(),
@@ -1244,6 +1251,116 @@ mod tests {
             };
             assert_eq!(state_of(1), PartState::Missing);
             assert_eq!(state_of(2), PartState::Available);
+            Ok(())
+        })
+        .await;
+    }
+
+    const ANIME: [&str; 2] = [
+        "Copper Street US/Copper Street - 02.mkv",
+        "Copper Street US/Copper Street - 02 v2.mkv",
+    ];
+
+    /// A scan of an unmatched show reads each file's bare number as its Absolute number.
+    fn scan_anime(connection: &Connection, paths: &[&str]) -> TitleId {
+        let show = media_file::FoundShow {
+            folder: LibraryPath::new("Copper Street US"),
+            numbering: Numbering::Absolute,
+            name: "Copper Street US".into(),
+            year: None,
+            folder_ids: None,
+            episodes: paths
+                .iter()
+                .map(|path| media_file::FoundEpisode {
+                    path: LibraryPath::new(*path),
+                    bytes: 1000,
+                    parts: vec![FileNumbering::Absolute(2)],
+                    quality: Default::default(),
+                    revision: Default::default(),
+                })
+                .collect(),
+        };
+        adopt_show(connection, show);
+        let path = LibraryPath::new(paths[0]);
+        media_file::titles_at(connection, &MediaPathId::new("media"), &path)
+            .unwrap()
+            .remove(0)
+    }
+
+    /// Each Part of the Title by season, number and state.
+    fn parts_of(connection: &Connection, title_id: &TitleId) -> Vec<(Option<u32>, u32, PartState)> {
+        let parts = want::parts(connection, title_id).unwrap();
+        let mut parts: Vec<_> = parts
+            .into_iter()
+            .map(|part| (part.season, part.number.unwrap(), part.state))
+            .collect();
+        parts.sort_by_key(|&(season, number, _)| (season, number));
+        parts
+    }
+
+    /// Sonarr only monitors S01E02.
+    fn second_only() -> SourceItem {
+        let mut item = copper_street();
+        let show = item.show.as_mut().unwrap();
+        show.seasons[0].episodes[0].monitored = false;
+        show.seasons[0].episodes[0].has_file = false;
+        item
+    }
+
+    /// A scan put an anime file on a seasonless Part by its bare number; Sonarr names it
+    /// S01E02. The seasonless Part, a scan's guess left with nothing, goes: no stray episode
+    /// stays after the match (#1496).
+    #[tokio::test]
+    async fn a_move_leaves_no_empty_seasonless_part() {
+        with_store(|connection| {
+            let title_id = scan_anime(connection, &ANIME[..1]);
+            assert_eq!(
+                parts_of(connection, &title_id),
+                [(None, 2, PartState::Available)]
+            );
+
+            let items = [(second_only(), vec![found(ANIME[0], &[(1, 2)])])];
+            let first = run(connection, &items);
+            assert_eq!(first.files_moved, 1, "{first:?}");
+            assert_eq!(
+                parts_of(connection, &title_id),
+                [(Some(1), 2, PartState::Available)]
+            );
+
+            ended(connection, &title_id)?;
+            let parts = parts_of(connection, &title_id);
+            assert_eq!(
+                parts,
+                [
+                    (Some(1), 1, PartState::Skipped),
+                    (Some(1), 2, PartState::Available),
+                    (Some(2), 1, PartState::Skipped),
+                ]
+            );
+            let counts = want::PartCounts::of(&want::parts(connection, &title_id)?, "2026-12-14");
+            assert_eq!((counts.parts_out, counts.parts_available), (1, 1));
+            assert_eq!(state(connection, &title_id), WantState::Available);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// The scan read two files as the same bare number; Sonarr names one. The seasonless
+    /// Part still holds the other, so it stays, `available`.
+    #[tokio::test]
+    async fn a_seasonless_part_that_still_holds_a_file_stays() {
+        with_store(|connection| {
+            let title_id = scan_anime(connection, &ANIME);
+            let items = [(second_only(), vec![found(ANIME[0], &[(1, 2)])])];
+            run(connection, &items);
+            assert_eq!(
+                parts_of(connection, &title_id),
+                [
+                    (None, 2, PartState::Available),
+                    (Some(1), 2, PartState::Available),
+                ]
+            );
+            assert_eq!(files_of(connection, &title_id), [ANIME[1], ANIME[0]]);
             Ok(())
         })
         .await;

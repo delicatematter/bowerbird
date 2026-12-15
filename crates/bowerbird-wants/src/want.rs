@@ -3865,6 +3865,26 @@ pub fn film_part(connection: &Connection, title_id: &TitleId) -> Result<PartId, 
     Ok(part.part.id)
 }
 
+/// Deletes a seasonless Part that no file row (gone ones too), Job or refusal, collected
+/// Release or open Warning names: a scan's reading of a file name that a move proved
+/// wrong. Kept, it stays a stray `skipped` episode, since the match pairs the metadata's
+/// episode with the numbered Part (#1496). Returns whether it went.
+pub fn delete_seasonless_guess(
+    connection: &Connection,
+    part_id: &PartId,
+) -> Result<bool, StoreError> {
+    Ok(connection.execute(
+        "DELETE FROM part WHERE id = ?1 AND json_extract(body, '$.season') IS NULL
+             AND NOT EXISTS (SELECT 1 FROM media_file WHERE part_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM job_part WHERE part_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM refusal WHERE part_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM collected_release WHERE part_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM warning, json_each(warning.body, '$.part_ids')
+                 WHERE json_each.value = ?1)",
+        [part_id],
+    )? == 1)
+}
+
 /// The show's Part the file names; created `missing` if the Title has none. A Part known
 /// only by air date or Absolute number is seasonless until a match gives it the metadata's
 /// season and number; until then an absolute one holds its Absolute number in `number`.
@@ -4667,6 +4687,78 @@ mod tests {
         let body = r#"{"id":"part_0VdiYHxQU2XywSZjz","title_id":"title_0VdiYHxQU2XywSZjz","state":"available","season":null,"number":null,"name":null,"release_dates":{"cinema":null,"digital":null,"physical":null,"air":null},"absolute":null,"searched_at":null,"running_minutes":null,"download":null,"unlisted_kept":false,"listed":true,"dropped":false,"asked":false}"#;
         let record: PartRecord = record::decode("part", "part_0VdiYHxQU2XywSZjz", body).unwrap();
         assert!(!record.picked, "an older Part was never picked");
+    }
+
+    /// A seasonless Part goes only when nothing names it: a numbered one, one with a gone
+    /// file row, one a Job, a refusal or an open Warning names all stay.
+    #[tokio::test]
+    async fn only_a_seasonless_part_nothing_names_is_deleted() {
+        let kept = with_store(|connection| {
+            let title = bare_title(TitleId::generate().to_string(), Kind::Show, "Copper");
+            write_title(connection, &title)?;
+            let part = |numbering| show_part(connection, &title.id, &numbering).unwrap();
+            let free = part(FileNumbering::Absolute(1));
+            let numbered = part(FileNumbering::Numbered(PartNumber {
+                season: 1,
+                number: 2,
+            }));
+            let gone = part(FileNumbering::Absolute(3));
+            connection.execute(
+                "INSERT INTO media_file (id, part_id, media_path_id, path, body)
+                     VALUES ('a', ?1, 'media', 'Copper - 03.mkv',
+                         json_object('gone_at', '2026-12-01T00:00:00Z'))",
+                [&gone],
+            )?;
+            let in_job = part(FileNumbering::Absolute(4));
+            testing::job(
+                connection,
+                "job_1",
+                title.id.as_str(),
+                &[in_job.as_str()],
+                "running",
+                0,
+            );
+            let warned = part(FileNumbering::Absolute(5));
+            warning::raise(
+                connection,
+                &warning::NewWarning {
+                    kind: WarningKind::PartsUnlisted,
+                    subject: warning::Subject::Title(title.id.clone()),
+                    want_id: None,
+                    part_ids: vec![warned.clone()],
+                    paths: Vec::new(),
+                    reason: None,
+                    client: None,
+                    release_id: None,
+                    release_name: None,
+                    message: "unlisted".into(),
+                },
+            )?;
+            let refused = part(FileNumbering::Absolute(6));
+            connection.execute(
+                "INSERT INTO refusal (id, part_id, job_id, body)
+                     VALUES ('refusal_1', ?1, 'job_1', '{}')",
+                [&refused],
+            )?;
+            let mut kept = Vec::new();
+            for id in [&free, &numbered, &gone, &in_job, &warned, &refused] {
+                let deleted = delete_seasonless_guess(connection, id)?;
+                kept.push((deleted, read_part_if_any(connection, id)?.is_some()));
+            }
+            Ok(kept)
+        })
+        .await;
+        assert_eq!(
+            kept,
+            [
+                (true, false),
+                (false, true),
+                (false, true),
+                (false, true),
+                (false, true),
+                (false, true)
+            ]
+        );
     }
 
     /// `namesakes` and `named_by_folder` are skipped when unset, so a body without them
