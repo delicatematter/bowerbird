@@ -861,6 +861,80 @@ async fn a_download_partly_placed_for_another_title_is_refused_after_its_removal
     );
 }
 
+/// #1590
+#[tokio::test]
+async fn a_refused_add_of_a_download_placed_for_another_title_leaves_no_copy() {
+    let h = removing_at_once();
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Glass Harbor", 1984).await;
+    h.wanted("Glass Harbor", 2021).await;
+    h.run(start).await;
+    let (old, new) = (
+        "Glass.Harbor.1984.1080p.BluRay.x264-OLD",
+        "Glass.Harbor.2021.1080p.BluRay.x264-NEW",
+    );
+    h.indexer.publish([carrying(old, 1)]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.client.complete(&fake_1(), vec![video(old)]);
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(h.client.removed(), [fake_1()], "0s removes it once placed");
+
+    h.indexer.publish([carrying(new, 1)]);
+    h.engine.follow(start + 30 * MINUTE).await;
+    for _ in 0..2 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(h.client.added().len(), 2, "the 2021 Job added it again");
+    assert_eq!(
+        h.refusals().await,
+        [(
+            new.to_owned(),
+            "its download was placed as Glass Harbor (1984)".to_owned()
+        )]
+    );
+    assert_eq!(
+        h.client.removed(),
+        [fake_1(), fake_1()],
+        "the fresh copy is removed"
+    );
+}
+
+/// #1590
+#[tokio::test]
+async fn a_refused_add_keeps_a_download_another_title_still_seeds() {
+    let h = harness(FakeFeed::new(true));
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Glass Harbor", 1984).await;
+    h.wanted("Glass Harbor", 2021).await;
+    h.run(start).await;
+    let (old, new) = (
+        "Glass.Harbor.1984.1080p.BluRay.x264-OLD",
+        "Glass.Harbor.2021.1080p.BluRay.x264-NEW",
+    );
+    h.indexer.publish([carrying(old, 1)]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    h.client.complete(&fake_1(), vec![video(old)]);
+    for _ in 0..4 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(h.live().await.len(), 1, "the 1984 Job placed it");
+
+    h.indexer.publish([carrying(new, 1)]);
+    h.engine.follow(start + 30 * MINUTE).await;
+    for _ in 0..2 {
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(h.client.added().len(), 2, "the 2021 Job added it again");
+    assert_eq!(h.refusals().await.len(), 1);
+    assert!(h.client.removed().is_empty(), "the 1984 Job seeds it");
+}
+
 /// The nearest case #1528 guards: a Job that placed nothing from a Download it let go of
 /// does not hold it, after its rule removed it.
 #[tokio::test]

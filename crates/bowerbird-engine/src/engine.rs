@@ -3226,6 +3226,10 @@ impl Engine {
                 Ok(Some((_, OtherTitleHolds::Running))) => return None,
                 Ok(Some((other, OtherTitleHolds::Placed))) => {
                     self.inner.put_off.lock().await.remove(&job.id);
+                    let job = &Job {
+                        client_download_id: Some(waited),
+                        ..job.clone()
+                    };
                     return self
                         .refuse_placed_as(job, title, held, release, &other)
                         .await;
@@ -3307,6 +3311,10 @@ impl Engine {
                 match self.held_for_another(&id, &title.id).await {
                     Ok(None) => {}
                     Ok(Some((other, OtherTitleHolds::Placed))) => {
+                        let job = &Job {
+                            client_download_id: Some(id),
+                            ..job.clone()
+                        };
                         return self
                             .refuse_placed_as(job, title, held, release, &other)
                             .await;
@@ -4131,8 +4139,7 @@ impl Engine {
         }))
     }
 
-    /// One Download is placed as one Title. The Job holds no Download yet, so refusing lets
-    /// go of nothing. #1590: a fresh copy added after the removal stays in the client.
+    /// One Download is placed as one Title; the fresh copy the add made is let go (#1590).
     async fn refuse_placed_as(
         &self,
         job: &Job,
