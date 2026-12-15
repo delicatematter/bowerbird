@@ -25,6 +25,10 @@ pub const IMPORT_EVERY: u64 = 4;
 /// the same second is not missed, and the overlap is kept once.
 const OVERLAP: i64 = 60;
 
+/// How far back a source's history is first read: their grabs are judged at once instead of
+/// waiting for both sides to act on the same film or episode.
+pub(crate) const READ_BACK: i64 = 30 * 86_400;
+
 /// Shadow's loop: every `POLL_EVERY` it keeps what each stored Sonarr and Radarr's history
 /// gained, and every `IMPORT_EVERY` polls runs the Import over them, so what they started
 /// monitoring gets its Want.
@@ -169,14 +173,19 @@ impl Poller {
             .store
             .call(move |connection| compare_record::read_to(connection, source, now))
             .await;
-        let read_to = match read_to {
+        let (read_to, answered) = match read_to {
             Ok(read_to) => read_to,
             Err(error) => {
                 tracing::error!(%error, source = source.as_str(), "reading the compare read point");
                 return Ok(false);
             }
         };
-        let mut params = vec![("date", date::timestamp(read_to - OVERLAP))];
+        let from = if answered {
+            read_to - OVERLAP
+        } else {
+            (read_to - OVERLAP).min(now - READ_BACK)
+        };
+        let mut params = vec![("date", date::timestamp(from))];
         match source {
             ImportSource::Sonarr => {
                 params.push(("includeSeries", "true".to_owned()));

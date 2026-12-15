@@ -8,7 +8,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, sorting by creation. Things defined in Config are named by their file. |
+| Id | `WantId`, `bowerbird_core::id`, `made_at` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, sorting by creation; `made_at` reads when it was made. Things defined in Config are named by their file. |
 | Want | `Want`, `WantId`, `WantDetail`, `WantSort` | `want`, `want_id` | A Title's one request, for its whole life: a Scope, under the Title's Profile. `WantDetail` is a Want as `want_get` and `want_list` serve it. Crate `bowerbird-wants`, with Titles, Parts and Warnings. |
 | Change | `engine::Changed` | `change` | What a write changed and did, in a few words, on its Event and its answer; null when nothing changed. A write without one says why in `EXEMPT` (`repeats.rs`). Not a Config change. |
 | Not searched | `NotSearched` | `not_searched`, `no_tracker`, `read_only`, `no_place` | Why a Want's Parts cannot be searched now. |
@@ -436,6 +436,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Compare page | `Compare`, `pairLines`, `showsCompare` | `/compare` | The page over `compare_list`, in Activity's place in the header while in Shadow. A Shadow choice and a grab within an hour share a line. |
 | Compare record | `CompareRecord`, `RecordKind`, `ComparedPart` | `compare_record`, `grabbed`, `imported`, `failed`, `deleted` | One record of their history the comparison reads, keyed by source and their record id; `deleted`: their file replaced by an upgrade. |
 | Read point | `compare_record::read_to` | `compare_read`, `read_to` | How far a source's history is read: its newest record, or when reading began. |
+| Read back | `READ_BACK` | | A read of a source that never answered, from 30 days back. |
 | Last read | `compare_record::last_read`, `CompareRead`, `CompareReads` | `compare_last_read`, `read_at`, `reads`, `late` | When a source's history last answered. `late`: over two polls ago, or never since its first poll began. On the Compare page as Late. |
 | Compare row | `CompareRow`, `CompareFirst`, `OurLine`, `TheirLine` | `compare_list`, `first` | One film, or a run of episodes, joined by TMDB id or by TVDB id with season and episode. `first`: which side chose first, and by how long. |
 | Named (Compare) | `NamedNumbers`, `namedWords` | `named`, `named_differs` | What the Release name of their grab numbers, as its Kind's Parser reads it. `named_differs`: its season and episode are none of the row's, the scene numbering gap (#1518). |
@@ -444,6 +445,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Ours kind | `OursKind`, `CompareOursCounts`, `bowerbird_engine::held_level` | `kind`, `held_level`, `ours_by`, `missing`, `higher_level`, `same_level` | What a Shadow choice on an Ours row does for its Part: fills it, or replaces the file held at the choice from a higher Level or the same one. Not a media Kind. |
 | Their cutoff | `TheirCutoff`, `FileCutoff` | `their_cutoff`, `compare_cutoff`, `compare_cutoff_read`, `met`, `not_met`, `no_file` | Whether Sonarr or Radarr wants better for an Ours row's film or episode: its file's `qualityCutoffNotMet`, as the hourly Import last read it. |
 | Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out Release: a Job, or a Feed whose reject `release_explain` judges again now unless Passed over. Not the Rules' `RuledOut`. |
+| Compare verdict | `CompareVerdict`, `CompareVerdictCounts`, `bowerbird_rules::judge`, `OnDisk`, `compareVerdictWords`, `verdictCounts` | `verdict`, `not_seen_by`, `takes`, `turned_down` (`by`, `turned_down_by`), `other_title`, `other_part` | What Bowerbird makes of a Not seen row's Release, judged now as `release_explain` judges a name, with the stored Title and the file held at their grab: Takes, Turned down (by a Rule, `level` or `upgrade`), Other title, Other episode. Not the Rules' Verdict. |
 
 | Outcome | snake_case | When |
 |---|---|---|
@@ -456,11 +458,11 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 |---|---|---|
 | Not wanted | `not_wanted` | No Title or no Want has the id, its Want is canceled, the Part is outside the Want's Scope, or the Want looked for nothing better than the file held at their grab. |
 | Not matched | `not_matched` | Its Want waits for a metadata match. |
-| Not listed | `not_listed` | No Part has the episode yet, and the Want's Scope takes it once a refresh lists it. Also `FeedReject::not_listed`: a Feed Release kept because the source still did not list it after a refresh past the File cache at the poll (`Engine::refresh_not_listed`). |
+| Not listed | `not_listed` | No Part has the episode yet, and the Want's Scope takes it once a refresh lists it; or, where it would read Not seen, its Part was made after their grab and its Title before. Also `FeedReject::not_listed`: a Feed Release kept because the source still did not list it after a refresh past the File cache at the poll (`Engine::refresh_not_listed`). |
 | Refused | `refused` | A Refusal names their Release. |
 | Ruled out | `ruled_out` | A Job judged their Release and took another or none, or a Feed showed it and Decide turned it down or passed it over. |
 | Choosing | `choosing` | A Job judged their Release and is still choosing. |
-| Not seen | `not_seen` | No Refusal, Job judgment or Feed reject names their Release. |
+| Not seen | `not_seen` | No Refusal, Job judgment or Feed reject names their Release. It carries a Compare verdict. |
 
 ## Operations and surfaces
 

@@ -3553,6 +3553,21 @@ tr.row-link:hover {
   font-size: 13px;
 }
 
+.compare-verdicts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin: -6px 0 16px;
+  font-size: 13px;
+}
+
+.compare-verdict {
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--rule);
+}
+
 /* Each line of a row's two sides shares a grid row, so a pick and a grab within an hour align. */
 .compare-row {
   display: grid;

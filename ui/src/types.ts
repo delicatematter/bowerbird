@@ -194,6 +194,8 @@ export type CompareMissCause = {
   job_id: JobId;
 } | {
   cause: "not_seen";
+  /** Absent with no grab of theirs, or no Profile to judge by. */
+  verdict: CompareVerdict | null;
 };
 
 export type CompareMissCounts = {
@@ -201,6 +203,8 @@ export type CompareMissCounts = {
   not_listed: number;
   not_matched: number;
   not_seen: number;
+  /** `not_seen` by verdict. */
+  not_seen_by: CompareVerdictCounts;
   not_wanted: number;
   refused: number;
   ruled_out: number;
@@ -263,6 +267,41 @@ export type CompareRow = {
 };
 
 export type CompareSide = "bowerbird" | "sonarr" | "radarr";
+
+/**
+ * Bowerbird's verdict on their Release, judged now as `release_explain` judges a name, with
+ * the Title's aliases and Tags and the file held at their grab.
+ */
+export type CompareVerdict = {
+  /** `level 1, 1080p, on target`. */
+  level: string;
+  verdict: "takes";
+} | {
+  /**
+   * The Rule's name, `level` when it meets no Level, or `upgrade` when it is not
+   * better than the file held at their grab.
+   */
+  by: string;
+  /** The Level it meets; absent when it meets none. */
+  level: string | null;
+  reason: string;
+  verdict: "turned_down";
+} | {
+  reason: string;
+  verdict: "other_title";
+} | {
+  named: string;
+  verdict: "other_part";
+};
+
+export type CompareVerdictCounts = {
+  other_part: number;
+  other_title: number;
+  takes: number;
+  turned_down: number;
+  /** `turned_down` by what turned it down, as `by` names it. */
+  turned_down_by: Record<string, number>;
+};
 
 /** The ids both sides hold for a film or an episode. */
 export type ComparedPart = {

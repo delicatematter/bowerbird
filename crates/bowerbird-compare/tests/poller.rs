@@ -14,6 +14,8 @@ use bowerbird_wants::want;
 use common::{StandIn, World, at, since};
 use serde_json::{Value, json};
 
+const READ_BACK: i64 = 30 * 86_400;
+
 #[tokio::test]
 async fn a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate() {
     let stand_in = StandIn::default();
@@ -29,8 +31,8 @@ async fn a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate() 
     for (_, asked) in &first {
         let asked = at(asked);
         assert!(
-            (started - 61..=started - 59).contains(&asked),
-            "the first read starts a minute before it began: {first:?}"
+            (started - READ_BACK - 1..=started - READ_BACK + 1).contains(&asked),
+            "the first read starts 30 days back: {first:?}"
         );
     }
     // 104 is a rename.
@@ -67,6 +69,7 @@ async fn a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate() 
             at: at("2026-12-10T08:00:00Z"),
             release_name: "Quiet.Harbour.S02E01.1080p.WEB-DL.DDP5.1.H.264-GRP".into(),
             quality: Some("WEBDL-1080p".into()),
+            bytes: Some(1_500_000_000),
             part: episode(1),
             indexer: Some("Example Tracker (Prowlarr)".into()),
             guid: Some("https://tracker.example/torrents.php?id=5001&torrentid=60001".into()),
@@ -225,19 +228,22 @@ async fn a_restart_mid_read_goes_on_from_where_each_source_was() {
         .await;
     assert_eq!(world.ids(ImportSource::Sonarr).await, [101, 102, 103]);
     assert_eq!(world.ids(ImportSource::Radarr).await, Vec::<i64>::new());
-    let radarr_from = world.read_to(ImportSource::Radarr).await;
     stand_in.asked();
 
     stand_in.set(2);
     let mut next = world.poller(Some(format!("{url}/sonarr")), Some(format!("{url}/radarr")));
+    let started = date::now_seconds();
     next.round(1).await;
+    let asked = stand_in.asked();
     assert_eq!(
-        stand_in.asked(),
-        [
-            ("sonarr".to_owned(), since("2026-12-10T08:30:00Z")),
-            ("radarr".to_owned(), date::timestamp(radarr_from - 60)),
-        ],
-        "Sonarr from its newest record, Radarr from when reading it first began"
+        asked[0],
+        ("sonarr".to_owned(), since("2026-12-10T08:30:00Z")),
+        "Sonarr from its newest record"
+    );
+    let radarr_from = at(&asked[1].1);
+    assert!(
+        (started - READ_BACK - 1..=started - READ_BACK + 1).contains(&radarr_from),
+        "Radarr, never answered, from 30 days back: {asked:?}"
     );
     assert_eq!(
         world.ids(ImportSource::Sonarr).await,
@@ -430,4 +436,101 @@ fn cutoffs(list: &Value) -> Vec<(String, String)> {
         .collect();
     rows.sort();
     rows
+}
+
+/// #1771: a source with no last read is read back 30 days. Every record is kept once, and
+/// one kept without its size gains it.
+#[tokio::test]
+async fn a_source_with_no_last_read_is_read_back_and_a_kept_record_gains_its_size() {
+    let stand_in = StandIn::default();
+    let url = stand_in.serve().await;
+    let world = World::new();
+    let mut poller = world.poller(Some(format!("{url}/sonarr")), None);
+    stand_in.set(1);
+    poller.round(1).await;
+    stand_in.asked();
+    // Its last read cleared by hand, its records kept without a size.
+    world
+        .store
+        .call(|c| {
+            c.execute("DELETE FROM compare_last_read", [])?;
+            c.execute(
+                "UPDATE compare_record SET body = json_remove(body, '$.bytes')",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(world.kept(ImportSource::Sonarr).await[0].1.bytes, None);
+
+    let started = date::now_seconds();
+    poller.round(2).await;
+    let asked = at(&stand_in.asked()[0].1);
+    assert!(
+        (started - READ_BACK - 1..=started - READ_BACK + 1).contains(&asked),
+        "read back 30 days"
+    );
+    assert_eq!(world.ids(ImportSource::Sonarr).await, [101, 102, 103]);
+    let kept = world.kept(ImportSource::Sonarr).await;
+    assert_eq!(kept[0].1.bytes, Some(1_500_000_000), "gained its size");
+
+    stand_in.set(2);
+    poller.round(3).await;
+    assert_eq!(
+        stand_in.asked(),
+        [("sonarr".to_owned(), since("2026-12-10T08:30:00Z"))],
+        "once: then from the newest record"
+    );
+    assert_eq!(
+        world.ids(ImportSource::Sonarr).await,
+        [101, 102, 103, 105, 106]
+    );
+}
+
+/// #1771: a grab read back is judged at once, with no Tracker: Bowerbird reads only its name
+/// and size from their history.
+#[tokio::test]
+async fn a_first_read_judges_their_grabs_with_no_tracker() {
+    let stand_in = StandIn::default();
+    let url = stand_in.serve().await;
+    let world = World::new();
+    world
+        .store
+        .call(|c| {
+            let input = want::NewWant {
+                kind: Kind::Film,
+                name: "Paper Lanterns".into(),
+                year: Some(2025),
+                ids: ExternalIds {
+                    tmdb_id: Some(910101),
+                    ..ExternalIds::default()
+                },
+                scope: bowerbird_core::Scope::default(),
+                profile_id: ProfileId::new("4k"),
+            };
+            let bus = bowerbird_core::EventBus::default();
+            let title = want::add(c, &bus, input, "test")?.title;
+            want::film_part(c, &title.id)?;
+            c.execute(
+                "UPDATE want SET body = json_set(body, '$.matched_at', '2026-01-01T00:00:00Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let radarr = Some(format!("{url}/radarr"));
+    stand_in.set(1);
+    world.poller(None, radarr.clone()).round(1).await;
+
+    let input = json!({"since": "2026-12-01T00:00:00Z", "outcome": "missed"});
+    let list = world.compare_list_with(None, radarr, input).await;
+    let row = &list["items"][0];
+    assert_eq!(row["name"], "Paper Lanterns", "{list}");
+    assert_eq!(
+        row["missed"],
+        json!({"cause": "not_seen", "verdict": {"verdict": "takes", "level": "level 1, 2160p"}}),
+        "{list}"
+    );
 }

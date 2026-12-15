@@ -27,6 +27,8 @@ struct World {
     store: Store,
     registry: Registry,
     now: i64,
+    /// The size each grab of theirs gives.
+    bytes: Option<u64>,
 }
 
 impl World {
@@ -64,6 +66,7 @@ impl World {
             store,
             registry,
             now: date::now_seconds(),
+            bytes: None,
         }
     }
 
@@ -207,6 +210,7 @@ impl World {
             at: self.ago(hours),
             release_name: release.to_owned(),
             quality: Some("WEBDL-1080p".into()),
+            bytes: self.bytes,
             part,
             indexer: Some("Their Indexer".into()),
             guid: guid.map(str::to_owned),
@@ -771,7 +775,8 @@ async fn missed_says_why_and_each_cause_is_counted() {
             &json!({"cause": "ruled_out", "by": {"kind": "job", "job_id": held},
                 "judged_at": "2026-12-10T08:00:00Z",
                 "reason": null, "beaten_by": "Amber.Coast.2024.1080p-BEST"}),
-            &json!({"cause": "not_seen"}),
+            &json!({"cause": "not_seen", "verdict": {"verdict": "turned_down", "by": "level",
+                "level": null, "reason": "meets no level: 1080p, of unknown size, and level 1, 1080p has a size range"}}),
             &json!({"cause": "choosing", "job_id": choosing}),
             &json!({"cause": "ruled_out", "by": {"kind": "job", "job_id": beaten},
                 "judged_at": "2026-12-10T08:00:00Z",
@@ -787,7 +792,8 @@ async fn missed_says_why_and_each_cause_is_counted() {
     assert_eq!(
         list["counts"]["missed_by"],
         json!({"not_wanted": 1, "not_matched": 1, "not_listed": 1, "refused": 1,
-            "ruled_out": 3, "choosing": 1, "not_seen": 1})
+            "ruled_out": 3, "choosing": 1, "not_seen": 1, "not_seen_by": {"takes": 0,
+                "turned_down": 1, "other_title": 0, "other_part": 0, "turned_down_by": {"level": 1}}})
     );
     assert_eq!(list["items"][1]["theirs"][0]["indexer"], "Their Indexer");
 }
@@ -861,7 +867,7 @@ async fn a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer(
     assert!(judged_at(&missed[1]["judged_at"]), "{list}");
     assert!(judged_at(&missed[2]["judged_at"]), "{list}");
     let seen_at = |hours| json!(date::timestamp(world.ago(hours)));
-    assert_eq!(missed[0], &json!({"cause": "not_seen"}));
+    assert_eq!(missed[0]["cause"], "not_seen");
     assert_eq!(
         missed[1],
         &json!({"cause": "ruled_out",
@@ -1637,4 +1643,377 @@ async fn an_ours_choice_says_what_it_replaces_and_the_counts_and_bytes_match_the
         "nothing read of theirs"
     );
     assert_eq!(by["bytes"], (9 + 10 + 5 + 12 + 2) * GB, "the pack once");
+}
+
+/// Each Missed row's name and verdict.
+fn verdicts(list: &Value) -> Vec<(String, Value)> {
+    let items = list["items"].as_array().unwrap().iter();
+    items
+        .map(|row| {
+            let name = row["name"].as_str().unwrap_or("-").to_owned();
+            (name, row["missed"]["verdict"].clone())
+        })
+        .collect()
+}
+
+/// #1771: a Not seen grab carries Bowerbird's verdict on their Release, judged with the
+/// Title's aliases and Tags and the file held at their grab, and each verdict is counted.
+#[tokio::test]
+async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
+    let mut world = World::new(true);
+    // The 1080p Profile; a two-hour film; 10 GB is 5 GB/h, its target.
+    world.bytes = Some(10 * GB);
+    world.film("Kite Field", 31).await;
+    world
+        .grab(9.0, film(31), "Kite.Field.2024.1080p.WEB-DL.x264-GRP")
+        .await;
+    let (title, _) = world.film("Paper Moon", 32).await;
+    let id = title.id.clone();
+    world
+        .with(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.aliases', json('[\"Lune de Papier\"]'))
+                 WHERE id = ?1",
+                [&id],
+            )
+            .unwrap();
+        })
+        .await;
+    world
+        .grab(8.0, film(32), "Lune.de.Papier.2024.1080p.WEB-DL.x264-GRP")
+        .await;
+    let (title, _) = world.film("Night Garden", 33).await;
+    let id = title.id.clone();
+    world
+        .with(move |c| {
+            let tag = bowerbird_core::Tag::new("korean").unwrap();
+            bowerbird_wants::tag::set(c, &id, &tag, bowerbird_core::TagOrigin::Added).unwrap();
+        })
+        .await;
+    world
+        .grab(
+            7.0,
+            film(33),
+            "Night.Garden.2024.KOREAN.1080p.WEB-DL.x264-GRP",
+        )
+        .await;
+    world.film("Salt Road", 34).await;
+    world
+        .grab(6.0, film(34), "Salt.Road.2024.1080p.HC.WEB-DL.x264-GRP")
+        .await;
+    world.film("Iron Bridge", 35).await;
+    world
+        .grab(5.0, film(35), "Copper.Bridge.2024.1080p.WEB-DL.x264-GRP")
+        .await;
+    // 7 GB/h held, off target, so wanted better; 8 GB/h is farther off.
+    let (_, part) = world.film("Long Shore", 36).await;
+    world.file(&part, Resolution::P1080, 14, 10.0).await;
+    world.bytes = Some(16 * GB);
+    world
+        .grab(4.0, film(36), "Long.Shore.2024.1080p.WEB-DL.x264-GRP")
+        .await;
+    // Taken over a held 1080p file too large for any Level.
+    let (_, part) = world.film("Wide Shore", 37).await;
+    world.file(&part, Resolution::P1080, 22, 10.0).await;
+    world.bytes = Some(10 * GB);
+    world
+        .grab(3.0, film(37), "Wide.Shore.2024.1080p.WEB-DL.x264-GRP")
+        .await;
+    world.bytes = Some(30 * GB);
+    world.film("High Tide", 38).await;
+    world
+        .grab(2.0, film(38), "High.Tide.2024.2160p.WEB-DL.x265-GRP")
+        .await;
+    world.bytes = Some(2 * GB);
+    world.show("Quiet Harbour", 39, 2).await;
+    world
+        .grab(
+            1.0,
+            episode(39, 2),
+            "Quiet.Harbour.S02E05.1080p.WEB-DL.x264-GRP",
+        )
+        .await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    let takes = json!({"verdict": "takes", "level": "level 1, 1080p, on target"});
+    let turned_down = |by: &str, level: Value, reason: &str| json!({"verdict": "turned_down", "by": by, "level": level, "reason": reason});
+    let level_1 = json!("level 1, 1080p");
+    assert_eq!(
+        verdicts(&list),
+        [
+            (
+                "Quiet Harbour".to_owned(),
+                json!({"verdict": "other_part", "named": "S02E05"})
+            ),
+            (
+                "High Tide".to_owned(),
+                turned_down(
+                    "level",
+                    Value::Null,
+                    "meets no level: WEB-DL 2160p, HEVC, 30GB, no level for 2160p"
+                )
+            ),
+            ("Wide Shore".to_owned(), takes.clone()),
+            (
+                "Long Shore".to_owned(),
+                turned_down(
+                    "upgrade",
+                    level_1.clone(),
+                    "not better: level 1, 1080p, as on disk, and neither is on target \
+                     (8GB/h against 7GB/h on disk)"
+                )
+            ),
+            (
+                "Iron Bridge".to_owned(),
+                json!({"verdict": "other_title",
+                    "reason": "names \"Copper Bridge\", not \"Iron Bridge\""})
+            ),
+            (
+                "Salt Road".to_owned(),
+                turned_down(
+                    "reject_hardcoded_subs",
+                    json!("level 1, 1080p, on target"),
+                    "turned down: hardcoded subtitles"
+                )
+            ),
+            ("Night Garden".to_owned(), takes.clone()),
+            ("Paper Moon".to_owned(), takes.clone()),
+            ("Kite Field".to_owned(), takes),
+        ],
+        "{list}"
+    );
+    assert_eq!(
+        list["counts"]["missed_by"]["not_seen_by"],
+        json!({"takes": 4, "turned_down": 3, "other_title": 1, "other_part": 1,
+            "turned_down_by": {"level": 1, "reject_hardcoded_subs": 1, "upgrade": 1}})
+    );
+}
+
+/// The id of a `prefix` made at `seconds`, as `generate` would have made it.
+fn id_made_at(prefix: &str, seconds: i64) -> String {
+    const ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let mut millis = u64::try_from(seconds * 1000).unwrap();
+    let mut time = [b'0'; 8];
+    for digit in time.iter_mut().rev() {
+        *digit = ALPHABET[usize::try_from(millis % 62).unwrap()];
+        millis /= 62;
+    }
+    format!(
+        "{prefix}_{}000000000",
+        String::from_utf8(time.to_vec()).unwrap()
+    )
+}
+
+/// #1771: an episode Bowerbird listed only after their grab, of a Title it had then, reads
+/// Not listed, not Not seen. A Title made after their grab is judged instead.
+#[tokio::test]
+async fn an_episode_listed_after_their_grab_reads_not_listed() {
+    let world = World::new(true);
+    let (_, parts) = world.show("Silver Reach", 41, 2).await;
+    // Listed an hour after a grab half an hour from now.
+    let part_id = parts[1].id.clone();
+    let later = id_made_at("part", world.now + 2 * HOUR);
+    world
+        .with(move |c| {
+            c.execute(
+                "UPDATE part SET id = ?2, body = json_set(body, '$.id', ?2) WHERE id = ?1",
+                (&part_id, &later),
+            )
+            .unwrap();
+        })
+        .await;
+    world
+        .grab(-1.0, episode(41, 2), "Silver.Reach.S02E02.1080p-GRP")
+        .await;
+    // Listed with its Title, both after the grab.
+    world.show("Copper Reach", 42, 1).await;
+    world
+        .grab(1.0, episode(42, 1), "Copper.Reach.S02E01.1080p-GRP")
+        .await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    assert_eq!(causes(&list), ["not_listed", "not_seen"], "{list}");
+}
+
+/// #1771: a read back makes thousands of rows; each page judges every Not seen one for the
+/// counts, and the pages hold each row once.
+#[tokio::test]
+async fn compare_list_pages_through_thousands_of_judged_rows() {
+    const ROWS: u32 = 2000;
+    const PAGE: u32 = 500;
+    let mut world = World::new(true);
+    world.bytes = Some(2 * GB);
+    world.show("Long Harbour", 51, ROWS).await;
+    let now = world.now;
+    world
+        .with(move |c| {
+            let mut insert = c
+                .prepare("INSERT INTO compare_record (source, id, body) VALUES ('sonarr', ?1, ?2)")
+                .unwrap();
+            for number in 1..=ROWS {
+                let record = CompareRecord {
+                    kind: RecordKind::Grabbed,
+                    at: now - i64::from(number) * 60,
+                    // A group each, so no two episodes fold.
+                    release_name: format!("Long.Harbour.S02E{number:02}.1080p.WEB-DL-G{number}"),
+                    quality: None,
+                    bytes: Some(2 * GB),
+                    part: episode(51, number),
+                    indexer: None,
+                    guid: None,
+                    download_url: None,
+                    info_url: None,
+                    download_id: None,
+                };
+                let body = serde_json::to_string(&record).unwrap();
+                insert.execute((number, body)).unwrap();
+            }
+        })
+        .await;
+
+    let mut names = std::collections::HashSet::new();
+    for page in 0..ROWS / PAGE {
+        let list = world
+            .list(json!({"outcome": "missed", "offset": page * PAGE, "limit": PAGE}))
+            .await;
+        assert_eq!(list["total"], ROWS);
+        assert_eq!(list["counts"]["missed_by"]["not_seen_by"]["takes"], ROWS);
+        for (name, verdict) in verdicts(&list) {
+            assert_eq!(verdict["verdict"], "takes", "{name}");
+        }
+        for row in list["items"].as_array().unwrap() {
+            assert!(names.insert(row["parts"].as_str().unwrap().to_owned()));
+        }
+    }
+    assert_eq!(names.len(), ROWS as usize);
+}
+
+impl World {
+    /// One file of `gb` holding every Part of `parts`, `hours` ago; its container gives two
+    /// hours.
+    async fn shared_file(&self, parts: &[Part], gb: u64, hours: f64) {
+        let at = date::timestamp(self.ago(hours));
+        let parts: Vec<_> = parts.iter().map(|part| part.id.clone()).collect();
+        self.with(move |c| {
+            for part_id in &parts {
+                held(c, part_id);
+                let file = NewMediaFile {
+                    part_id: part_id.clone(),
+                    media_path_id: MediaPathId::new("shows"),
+                    path: LibraryPath::new("Show/S02E01-E02.mkv"),
+                    bytes: gb * GB,
+                    quality: Quality {
+                        resolution: Some(Resolution::P1080),
+                        ..Quality::default()
+                    },
+                    revision: Revision::default(),
+                    unchecked: None,
+                    judged_bytes: None,
+                    header: Header {
+                        running_seconds: Some(7200),
+                        ..Header::default()
+                    },
+                    piece: None,
+                };
+                let id = media_file::record(c, &file).unwrap();
+                c.execute(
+                    "UPDATE media_file SET body = json_set(body, '$.added_at', ?2) WHERE id = ?1",
+                    (&id, &at),
+                )
+                .unwrap();
+            }
+        })
+        .await;
+    }
+}
+
+/// #1771: a held two-episode file is measured as Decide measures it: its bytes split across
+/// its episodes, over its container's running time. 6 GB over two hours is 3 GB/h held;
+/// their 2 GB episode is 2.7 GB/h, farther off the 5 GB/h target, so not better. Measured
+/// whole over one listed episode, the file would read 8 GB/h and theirs Takes.
+#[tokio::test]
+async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
+    let mut world = World::new(true);
+    let (_, parts) = world.show("Twin Harbour", 61, 2).await;
+    world.shared_file(&parts, 6, 10.0).await;
+    world.bytes = Some(2 * GB);
+    world
+        .grab(
+            1.0,
+            episode(61, 1),
+            "Twin.Harbour.S02E01.1080p.WEB-DL.x264-GRP",
+        )
+        .await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    let verdict = &list["items"][0]["missed"]["verdict"];
+    assert_eq!(verdict["verdict"], "turned_down", "{list}");
+    assert_eq!(verdict["by"], "upgrade", "{list}");
+    assert!(
+        verdict["reason"]
+            .as_str()
+            .unwrap()
+            .contains("3GB/h on disk"),
+        "{list}"
+    );
+}
+
+/// #1771: a season pack grabbed over two episodes, each with its own held file, folds into
+/// one row judged for both: the files differ, the grab does not.
+#[tokio::test]
+async fn a_pack_grabbed_over_two_held_episodes_reads_one_judged_row() {
+    let mut world = World::new(true);
+    let (_, parts) = world.show("Grey Harbour", 62, 2).await;
+    // 1 and 2 GB over two hours each: under 1.8 GB/h, so each is wanted better.
+    world.file(&parts[0], Resolution::P1080, 1, 10.0).await;
+    world.file(&parts[1], Resolution::P1080, 2, 10.0).await;
+    world.bytes = Some(4 * GB);
+    for number in 1..=2 {
+        world
+            .grab(
+                1.0,
+                episode(62, number),
+                "Grey.Harbour.S02.1080p.WEB-DL.x264-GRP",
+            )
+            .await;
+    }
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{list}");
+    assert_eq!(items[0]["parts"], "S02E01–E02", "{list}");
+    assert_eq!(items[0]["missed"]["verdict"]["verdict"], "takes", "{list}");
+    assert_eq!(list["counts"]["missed_by"]["not_seen"], 1, "{list}");
+}
+
+/// #1771: a Not seen row whose Title's Profile is gone carries no verdict.
+#[tokio::test]
+async fn a_not_seen_row_with_no_profile_has_a_null_verdict() {
+    let world = World::new(true);
+    let (title, _) = world.film("Bare Field", 63).await;
+    let id = title.id.clone();
+    world
+        .with(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.profile_id', 'gone') WHERE id = ?1",
+                [&id],
+            )
+            .unwrap();
+        })
+        .await;
+    world
+        .grab(1.0, film(63), "Bare.Field.2024.1080p.WEB-DL.x264-GRP")
+        .await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    assert_eq!(
+        list["items"][0]["missed"],
+        json!({"cause": "not_seen", "verdict": null}),
+        "{list}"
+    );
 }

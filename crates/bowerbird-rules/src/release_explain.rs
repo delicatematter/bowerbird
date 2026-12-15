@@ -166,19 +166,22 @@ impl Operation for ReleaseExplain {
     }
 }
 
+/// The file a Release would replace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnDisk {
+    /// The first language its Release's name, else its Category, states.
+    pub named: Option<Language>,
+    /// With its size per Part.
+    pub quality: Quality,
+    pub measured: Measured,
+}
+
 fn explain(
     profile: &CompiledProfile,
     languages: &[Language],
     input: &ReleaseExplainInput,
 ) -> Result<Vec<ExplainedRelease>, OperationError> {
     let kind = input.kind.unwrap_or(Kind::Film);
-    let parser = bowerbird_parser::for_kind(kind);
-    let running = |parts: usize| {
-        Running::of(
-            kind,
-            std::iter::repeat_n(input.running.map(Running::minutes_of), parts.max(1)),
-        )
-    };
     // Not stored: the Title exists only for this explanation.
     let title = Title {
         id: TitleId::generate(),
@@ -201,18 +204,54 @@ fn explain(
         status: None,
         namesakes: None,
     };
-    let languages = Languages::new(languages, &title);
-    let on_disk = input.on_disk_name.as_deref().map(|name| {
-        let parsed = parser.parse(name);
-        let quality = parsed.quality.with_size(input.on_disk.map(Size::bytes));
-        let measured = Measured {
-            bytes: input.on_disk.map(Size::bytes),
-            running: running(1),
-        };
-        (quality, measured, languages.spoken(languages.of(&parsed)))
+    let bytes = input.on_disk.map(Size::bytes);
+    let on_disk = input.on_disk_name.as_ref().map(|name| {
+        let parsed = bowerbird_parser::for_kind(kind).parse(name);
+        OnDisk {
+            named: parsed.languages.first().copied(),
+            quality: parsed.quality.with_size(bytes),
+            measured: Measured {
+                bytes,
+                running: Running::of(kind, [input.running.map(Running::minutes_of)]),
+            },
+        }
     });
-    let mut explained = Vec::with_capacity(input.releases.len());
-    for given in &input.releases {
+    Ok(judge(
+        profile,
+        languages,
+        &title,
+        input.running,
+        &input.releases,
+        on_disk.as_ref(),
+    ))
+}
+
+/// Judges and ranks `releases` for `title`: its names, aliases and Tags count. Given
+/// `on_disk`, each says whether it is better. `release_explain`'s one path, which Compare
+/// also judges a Release of theirs by.
+pub fn judge(
+    profile: &CompiledProfile,
+    languages: &[Language],
+    title: &Title,
+    running: Option<Span>,
+    releases: &[ReleaseInput],
+    on_disk: Option<&OnDisk>,
+) -> Vec<ExplainedRelease> {
+    let kind = title.kind;
+    let parser = bowerbird_parser::for_kind(kind);
+    let running = |parts: usize| {
+        Running::of(
+            kind,
+            std::iter::repeat_n(running.map(Running::minutes_of), parts.max(1)),
+        )
+    };
+    let languages = Languages::new(languages, title);
+    let on_disk = on_disk.map(|on_disk| {
+        let spoken = languages.spoken(languages.of_first(on_disk.named));
+        (on_disk.quality, on_disk.measured, spoken)
+    });
+    let mut explained = Vec::with_capacity(releases.len());
+    for given in releases {
         let release = Release {
             id: ReleaseId::of(&IndexerId::new("explain"), &given.name),
             indexer_id: IndexerId::new("explain"),
@@ -256,7 +295,7 @@ fn explain(
         let decision = ChainDecision::of(&Candidate {
             release: &release,
             parsed: &parsed,
-            title: &title,
+            title,
             same_named: &[],
             languages: &languages,
         });
@@ -296,7 +335,7 @@ fn explain(
         });
     }
     rank(&mut explained, &|level| profile.takes_largest(level));
-    Ok(explained)
+    explained
 }
 
 /// `level 1, 2160p, on target`.
@@ -309,6 +348,11 @@ fn fit_words(profile: &CompiledProfile, fit: &Fit) -> String {
 }
 
 impl ExplainedRelease {
+    /// `level 1, 2160p, on target`; empty when it meets no Level.
+    pub fn level_name(&self) -> &str {
+        &self.level_name
+    }
+
     fn takeable(&self) -> bool {
         self.ranked.fit.is_some()
             && self.decision.verdict == Verdict::Accept

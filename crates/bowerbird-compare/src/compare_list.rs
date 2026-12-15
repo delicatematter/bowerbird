@@ -9,11 +9,13 @@ use bowerbird_core::plugin::Verdict;
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, Kind, Language, Languages, Limit, Offset, Operation,
-    OperationError, Page, PartState, Span, date,
+    OperationError, Page, PartState, Span, Title, date,
 };
 use bowerbird_import::ImportSource;
 use bowerbird_library::media_file;
-use bowerbird_rules::{Profiles, ReleaseExplain, ReleaseExplainInput, ReleaseInput};
+use bowerbird_rules::{
+    CompiledProfile, OnDisk, Profiles, ReleaseExplain, ReleaseExplainInput, ReleaseInput,
+};
 use bowerbird_settings::Live;
 use bowerbird_store::feed_reject::{self, FeedReject};
 use bowerbird_store::{Store, StoreError, record};
@@ -102,7 +104,35 @@ pub enum CompareMissCause {
     /// A Job judged their Release and is still choosing.
     Choosing { job_id: JobId },
     /// No Release Bowerbird stores has their name.
-    NotSeen,
+    NotSeen {
+        /// Absent with no grab of theirs, or no Profile to judge by.
+        verdict: Option<CompareVerdict>,
+    },
+}
+
+/// Bowerbird's verdict on their Release, judged now as `release_explain` judges a name, with
+/// the Title's aliases and Tags and the file held at their grab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(tag = "verdict", rename_all = "snake_case")]
+pub enum CompareVerdict {
+    /// Taken, over the file held at their grab when there was one.
+    Takes {
+        /// `level 1, 1080p, on target`.
+        level: String,
+    },
+    /// Turned down by a Rule, the Profile's Levels or the file held at their grab.
+    TurnedDown {
+        /// The Rule's name, `level` when it meets no Level, or `upgrade` when it is not
+        /// better than the file held at their grab.
+        by: String,
+        /// The Level it meets; absent when it meets none.
+        level: Option<String>,
+        reason: String,
+    },
+    /// Its name reads to another Title (the Rule `title_match`).
+    OtherTitle { reason: String },
+    /// Its name's season and episode are none of the row's.
+    OtherPart { named: String },
 }
 
 /// Where their Release was ruled out.
@@ -167,6 +197,18 @@ pub struct CompareMissCounts {
     pub ruled_out: u32,
     pub choosing: u32,
     pub not_seen: u32,
+    /// `not_seen` by verdict.
+    pub not_seen_by: CompareVerdictCounts,
+}
+
+#[derive(Debug, Default, Serialize, JsonSchema)]
+pub struct CompareVerdictCounts {
+    pub takes: u32,
+    pub turned_down: u32,
+    pub other_title: u32,
+    pub other_part: u32,
+    /// `turned_down` by what turned it down, as `by` names it.
+    pub turned_down_by: BTreeMap<String, u32>,
 }
 
 /// Each source, true when its connection is stored.
@@ -253,6 +295,8 @@ pub struct TheirLine {
     /// The site's links (`guid`, info URL) a Feed reject is matched by.
     #[serde(skip)]
     links: Vec<String>,
+    #[serde(skip)]
+    bytes: Option<u64>,
     #[serde(skip)]
     numbers: NamedNumbers,
 }
@@ -378,8 +422,8 @@ impl Operation for CompareList {
         .into_iter()
         .filter_map(|(on, source)| on.then_some(source))
         .collect();
-        let profiles = self.explain.profiles().clone();
-        let languages = self.explain.languages();
+        let (profiles, languages) = (self.explain.profiles(), self.explain.languages());
+        let (store_profiles, store_languages) = (profiles.clone(), languages.clone());
         let (found, warnings, reads) = self
             .store
             .call(move |connection| {
@@ -394,12 +438,23 @@ impl Operation for CompareList {
                     sonarr: read(ImportSource::Sonarr)?,
                     radarr: read(ImportSource::Radarr)?,
                 };
-                let found = compare(connection, &profiles, &languages, since, &sources)?;
+                let found = compare(
+                    connection,
+                    &store_profiles,
+                    &store_languages,
+                    since,
+                    &sources,
+                )?;
                 let warnings: u32 =
                     connection.query_row("SELECT count(*) FROM warning", [], |row| row.get(0))?;
                 Ok((found, warnings, reads))
             })
             .await?;
+        // Parses and judges every Not seen row, for the counts: CPU work, off the store.
+        let profiles = profiles.clone();
+        let found = tokio::task::spawn_blocking(move || judge_unseen(&profiles, &languages, found))
+            .await
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
         let mut counts = CompareCounts::default();
         for (row, _) in &found {
             *match row.outcome {
@@ -417,7 +472,22 @@ impl Operation for CompareList {
                     CompareMissCause::Refused => &mut by.refused,
                     CompareMissCause::RuledOut { .. } => &mut by.ruled_out,
                     CompareMissCause::Choosing { .. } => &mut by.choosing,
-                    CompareMissCause::NotSeen => &mut by.not_seen,
+                    CompareMissCause::NotSeen { .. } => &mut by.not_seen,
+                } += 1;
+            }
+            if let Some(CompareMissCause::NotSeen {
+                verdict: Some(verdict),
+            }) = &row.missed
+            {
+                let by = &mut counts.missed_by.not_seen_by;
+                *match verdict {
+                    CompareVerdict::Takes { .. } => &mut by.takes,
+                    CompareVerdict::TurnedDown { by: rule, .. } => {
+                        *by.turned_down_by.entry(rule.clone()).or_default() += 1;
+                        &mut by.turned_down
+                    }
+                    CompareVerdict::OtherTitle { .. } => &mut by.other_title,
+                    CompareVerdict::OtherPart { .. } => &mut by.other_part,
                 } += 1;
             }
         }
@@ -430,8 +500,8 @@ impl Operation for CompareList {
         let start = usize::try_from(input.offset.get()).unwrap_or(usize::MAX);
         let limit = usize::try_from(input.limit.get()).unwrap_or(usize::MAX);
         let mut items = Vec::new();
-        for (mut row, explain) in rows.into_iter().skip(start).take(limit) {
-            if let Some(explain) = explain
+        for (mut row, pending) in rows.into_iter().skip(start).take(limit) {
+            if let Pending::Feed(explain) = pending
                 && let Some(CompareMissCause::RuledOut { reason, .. }) = &mut row.missed
             {
                 *reason = self.feed_reason(&context, explain).await;
@@ -545,24 +615,13 @@ impl Key {
     }
 }
 
-/// A Title as a row names it.
-#[derive(Debug, Clone)]
-struct RowTitle {
-    id: TitleId,
-    name: String,
-    year: Option<u16>,
-    profile_id: Option<ProfileId>,
-    /// A Release in one is `original`, as Decide reads it.
-    own_languages: Vec<Language>,
-}
-
 /// One film or episode before folding: its lines with their Unix times.
 #[derive(Debug, Default)]
 struct Joined {
     ours: Vec<(i64, OurLine)>,
     theirs: Vec<(i64, TheirLine)>,
     /// From a choice's Event, for a Title found by no id.
-    title: Option<RowTitle>,
+    title: Option<Title>,
 }
 
 impl Joined {
@@ -662,7 +721,7 @@ fn compare(
     languages: &[Language],
     since: i64,
     sources: &[ImportSource],
-) -> Result<Vec<(CompareRow, Option<ReleaseExplainInput>)>, StoreError> {
+) -> Result<Vec<(CompareRow, Pending)>, StoreError> {
     let from = date::timestamp(since - LOOKBACK);
     let mut joined: BTreeMap<Key, Joined> = BTreeMap::new();
     let choices = shadow_choices(connection, &from)?;
@@ -708,13 +767,7 @@ fn compare(
                 _ => Key::Part(part.id.to_string()),
             };
             let entry = joined.entry(key).or_default();
-            entry.title.get_or_insert_with(|| RowTitle {
-                id: title.id.clone(),
-                name: title.name.clone(),
-                year: title.year,
-                profile_id: title.profile_id.clone(),
-                own_languages: Languages::own(&title.tags),
-            });
+            entry.title.get_or_insert_with(|| title.clone());
             entry.ours.push((
                 at,
                 OurLine {
@@ -755,6 +808,7 @@ fn compare(
                         .into_iter()
                         .flatten()
                         .collect(),
+                    bytes: record.bytes,
                     numbers,
                 },
             ));
@@ -838,14 +892,61 @@ struct Group {
     joined: Joined,
 }
 
+/// What is judged off the store once a row is made.
+enum Pending {
+    Nothing,
+    /// A Feed reject's reason, by `release_explain`, for the rows served only.
+    Feed(ReleaseExplainInput),
+    /// A Not seen row's verdict, for every row: the counts read it.
+    Unseen(Box<Judging>),
+}
+
+/// Their Release as a Not seen row judges it.
+struct Judging {
+    title: Title,
+    running: Option<Span>,
+    release: ReleaseInput,
+    held: Option<OnDisk>,
+    /// What their name numbers when that is none of the row's episodes.
+    other_part: Option<String>,
+}
+
 impl Group {
-    /// A Feed reject's reason is left to `release_explain`, which runs off the store and
-    /// only for the rows served.
-    fn row(self) -> (CompareRow, Option<ReleaseExplainInput>) {
+    fn row(self) -> (CompareRow, Pending) {
         let title = self.joined.title.as_ref();
         let part_count = self.part_count();
-        let (missed, explain) = match self.missed {
-            Some(Missed::Known(cause)) => (Some(cause), None),
+        let first = self.joined.first();
+        let theirs: Vec<TheirLine> = (self.joined.theirs.into_iter())
+            .map(|(_, line)| TheirLine {
+                named_differs: line.numbers.differs(&self.first, &self.last),
+                ..line
+            })
+            .collect();
+        let (missed, pending) = match self.missed {
+            Some(Missed::Known(cause)) => (Some(cause), Pending::Nothing),
+            Some(Missed::Unseen(unseen)) => {
+                let latest = (theirs.iter().rev()).find(|line| line.event == RecordKind::Grabbed);
+                let pending = title.map_or(Pending::Nothing, |title| {
+                    Pending::Unseen(Box::new(Judging {
+                        title: title.clone(),
+                        running: self.running_minutes.map(Span::minutes),
+                        release: ReleaseInput {
+                            name: unseen.name,
+                            bytes: unseen.bytes,
+                            seeders: None,
+                            part_count: Some(part_count),
+                            preferred: false,
+                            // Their history names no Category of ours.
+                            category_language: None,
+                        },
+                        held: unseen.held,
+                        other_part: latest
+                            .filter(|line| line.named_differs)
+                            .and_then(|line| line.named.clone()),
+                    }))
+                });
+                (Some(CompareMissCause::NotSeen { verdict: None }), pending)
+            }
             Some(Missed::Feed(reject)) if reject.passed_over => {
                 let cause = CompareMissCause::RuledOut {
                     by: RuledOutBy::Feed {
@@ -856,7 +957,7 @@ impl Group {
                     reason: Some(NOT_USED_FOR.to_owned()),
                     beaten_by: None,
                 };
-                (Some(cause), None)
+                (Some(cause), Pending::Nothing)
             }
             Some(Missed::Feed(reject)) => {
                 let explain = title.and_then(|title| {
@@ -880,7 +981,7 @@ impl Group {
                         }],
                         on_disk_name: None,
                         on_disk: None,
-                        own_languages: title.own_languages.clone(),
+                        own_languages: Languages::own(&title.tags),
                     })
                 });
                 let cause = CompareMissCause::RuledOut {
@@ -892,9 +993,9 @@ impl Group {
                     reason: None,
                     beaten_by: None,
                 };
-                (Some(cause), explain)
+                (Some(cause), explain.map_or(Pending::Nothing, Pending::Feed))
             }
-            None => (None, None),
+            None => (None, Pending::Nothing),
         };
         let row = CompareRow {
             title_id: title.map(|title| title.id.clone()),
@@ -905,16 +1006,11 @@ impl Group {
             outcome: self.outcome,
             missed,
             their_cutoff: self.their_cutoff,
-            first: self.joined.first(),
+            first,
             ours: self.joined.ours.into_iter().map(|(_, line)| line).collect(),
-            theirs: (self.joined.theirs.into_iter())
-                .map(|(_, line)| TheirLine {
-                    named_differs: line.numbers.differs(&self.first, &self.last),
-                    ..line
-                })
-                .collect(),
+            theirs,
         };
-        (row, explain)
+        (row, pending)
     }
 
     fn part_count(&self) -> u32 {
@@ -1084,8 +1180,8 @@ fn their_records(
 
 #[derive(Default)]
 struct Titles {
-    films: HashMap<u64, RowTitle>,
-    shows: HashMap<u64, RowTitle>,
+    films: HashMap<u64, Title>,
+    shows: HashMap<u64, Title>,
 }
 
 /// The Titles the keys' ids name; a removed Title is left out.
@@ -1119,16 +1215,7 @@ fn titles<'a>(
             (&mut titles.shows, title.ids.tvdb_id)
         };
         if let Some(id) = id {
-            map.insert(
-                id,
-                RowTitle {
-                    own_languages: Languages::own(&title.tags),
-                    id: title.id,
-                    name: title.name,
-                    year: title.year,
-                    profile_id: title.profile_id,
-                },
-            );
+            map.insert(id, title);
         }
     }
     Ok(titles)
@@ -1144,21 +1231,41 @@ struct Wanted {
     running_minutes: Option<u32>,
 }
 
-/// A Missed key's cause, or the Feed reject that names their Release. A season pack's
-/// episodes share one reject, so they fold on it.
+/// A Missed key's cause, or the Feed reject that names their Release, or what judges a Not
+/// seen one. A season pack's episodes share one reject or grab, so they fold on it.
 #[derive(Debug, Clone, PartialEq)]
 enum Missed {
     Known(CompareMissCause),
     Feed(Box<FeedReject>),
+    Unseen(Box<Unseen>),
+}
+
+/// Their latest grab of a Not seen key, and the file held then.
+#[derive(Debug, Clone)]
+struct Unseen {
+    name: String,
+    bytes: Option<u64>,
+    held: Option<OnDisk>,
+}
+
+/// A season pack's episodes each hold their own file, so `held` is left out: they fold on
+/// the grab, and the group keeps its first episode's file.
+impl PartialEq for Unseen {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && self.bytes == other.bytes
+    }
 }
 
 /// One Missed key still to look up: its Part, and their latest grab.
 struct LookedUp<'a> {
     key: Key,
     part: &'a Wanted,
-    title: &'a RowTitle,
+    title: &'a Title,
+    /// Lowercased.
     name: String,
-    links: &'a [String],
+    grab: &'a TheirLine,
+    at: i64,
+    held: Option<OnDisk>,
 }
 
 /// Each Missed key's cause: one read of Wants, Parts, Refusals and the Jobs' judgments
@@ -1211,10 +1318,11 @@ fn why_missed(
             },
         };
         let grab = entry.grabs().max_by_key(|(at, _)| *at);
+        let mut held = None;
         let cause = match (cause, part, grab) {
             (None, Some(part), Some((at, _))) => {
-                let held = media_file::on_disk_at(connection, &part.part_id, &date::timestamp(at))?;
-                match held {
+                let file = media_file::on_disk_at(connection, &part.part_id, &date::timestamp(at))?;
+                match file {
                     Some(file)
                         if !bowerbird_engine::looks_for_better(
                             connection,
@@ -1226,7 +1334,14 @@ fn why_missed(
                     {
                         Some(CompareMissCause::NotWanted)
                     }
-                    _ => None,
+                    file => {
+                        held = (file.as_ref())
+                            .map(|file| {
+                                bowerbird_engine::held_measured(connection, &part.part_id, file)
+                            })
+                            .transpose()?;
+                        None
+                    }
                 }
             }
             (cause, _, _) => cause,
@@ -1235,15 +1350,17 @@ fn why_missed(
             (Some(cause), _, _) => {
                 known(key, cause);
             }
-            (None, Some(part), Some((_, grab))) => looked_up.push(LookedUp {
+            (None, Some(part), Some((at, grab))) => looked_up.push(LookedUp {
                 key: (*key).clone(),
                 part,
                 title,
                 name: grab.release.to_lowercase(),
-                links: &grab.links,
+                grab,
+                at,
+                held,
             }),
             (None, _, _) => {
-                known(key, CompareMissCause::NotSeen);
+                known(key, CompareMissCause::NotSeen { verdict: None });
             }
         }
     }
@@ -1268,17 +1385,106 @@ fn why_missed(
                     slot.insert(feed_reject::for_title(connection, &it.title.id)?)
                 }
             };
-            match feed_match(rejects, &it.name, it.links) {
+            match feed_match(rejects, &it.name, &it.grab.links) {
                 Some(reject) => (
                     Missed::Feed(Box::new(reject.clone())),
                     it.part.running_minutes,
                 ),
-                None => (Missed::Known(CompareMissCause::NotSeen), None),
+                None if listed_after(it.title, &it.part.part_id, it.at) => {
+                    (Missed::Known(CompareMissCause::NotListed), None)
+                }
+                None => (
+                    Missed::Unseen(Box::new(Unseen {
+                        name: it.grab.release.clone(),
+                        bytes: it.grab.bytes,
+                        held: it.held,
+                    })),
+                    it.part.running_minutes,
+                ),
             }
         };
         why.insert(it.key, cause);
     }
     Ok(why)
+}
+
+/// Bowerbird had the Title at their grab `at` but listed the Part only after: ids sort by
+/// when they were made. A Title made after their grab, as one their history is read back
+/// for, is judged instead.
+fn listed_after(title: &Title, part_id: &PartId, at: i64) -> bool {
+    title.id.made_at().is_some_and(|made| made <= at)
+        && part_id.made_at().is_some_and(|made| made > at)
+}
+
+/// Fills each Not seen row's verdict: one compile of each Profile.
+fn judge_unseen(
+    profiles: &Profiles,
+    languages: &[Language],
+    rows: Vec<(CompareRow, Pending)>,
+) -> Vec<(CompareRow, Pending)> {
+    let mut compiled: HashMap<ProfileId, Option<CompiledProfile>> = HashMap::new();
+    rows.into_iter()
+        .map(|(mut row, pending)| {
+            let Pending::Unseen(judging) = pending else {
+                return (row, pending);
+            };
+            let profile = (judging.title.profile_id.as_ref()).and_then(|id| {
+                compiled
+                    .entry(id.clone())
+                    .or_insert_with(|| profiles.compiled(id).ok())
+                    .as_ref()
+            });
+            let verdict = profile.and_then(|profile| verdict(profile, languages, &judging));
+            row.missed = Some(CompareMissCause::NotSeen { verdict });
+            (row, Pending::Nothing)
+        })
+        .collect()
+}
+
+/// The first that holds: their name numbers another episode, it reads to another Title,
+/// it meets no Level, a Rule turns it down, it is not better than the file held, else taken.
+fn verdict(
+    profile: &CompiledProfile,
+    languages: &[Language],
+    judging: &Judging,
+) -> Option<CompareVerdict> {
+    if let Some(named) = &judging.other_part {
+        return Some(CompareVerdict::OtherPart {
+            named: named.clone(),
+        });
+    }
+    let judged = bowerbird_rules::judge(
+        profile,
+        languages,
+        &judging.title,
+        judging.running,
+        std::slice::from_ref(&judging.release),
+        judging.held.as_ref(),
+    );
+    let release = judged.into_iter().next()?;
+    let rejections: Vec<_> = release.decision.rejections().collect();
+    if let Some(other) = rejections.iter().find(|r| r.rule == "title_match") {
+        return Some(CompareVerdict::OtherTitle {
+            reason: other.decision.reason.clone(),
+        });
+    }
+    let by = if release.level.is_none() {
+        "level"
+    } else if let Some(rejected) = rejections.first() {
+        &rejected.rule
+    } else if (release.upgrade.as_ref()).is_some_and(|upgrade| !upgrade.is_upgrade) {
+        "upgrade"
+    } else {
+        return Some(CompareVerdict::Takes {
+            level: release.level_name().to_owned(),
+        });
+    };
+    let level = Some(release.level_name().to_owned()).filter(|words| !words.is_empty());
+    Some(CompareVerdict::TurnedDown {
+        by: by.to_owned(),
+        level,
+        reason: release.why.clone(),
+    })
 }
 
 /// The newest Feed reject with one of their site links, else the newest with their name,

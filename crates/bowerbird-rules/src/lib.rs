@@ -23,8 +23,8 @@ pub use profile_summary::{LevelSummary, ProfileSummary, TwoHours};
 pub use profiles::{ProfileOrigin, Profiles};
 pub use rank::{DecidedBy, Rank, TrackerOrder};
 pub use release_explain::{
-    ExplainedRelease, LanguagesOf, ReleaseExplain, ReleaseExplainInput, ReleaseExplainOutput,
-    ReleaseInput,
+    ExplainedRelease, LanguagesOf, OnDisk, ReleaseExplain, ReleaseExplainInput,
+    ReleaseExplainOutput, ReleaseInput, judge,
 };
 pub use rule_chain::{ChainDecision, RULE_CHAIN, RuleDecision};
 pub use running::{Measured, Running};

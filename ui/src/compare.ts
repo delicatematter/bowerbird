@@ -7,13 +7,21 @@ import type {
   CompareReads,
   CompareRow,
   CompareSide,
+  CompareVerdictCounts,
   ImportSource,
   OurLine,
   OursKind,
   TheirCutoff,
   TheirLine,
 } from "./types";
-import { OURS_KIND_WORDS, THEIR_CUTOFF_WORDS, agoLabel, shortTimeLabel, sizeLabel } from "./words.ts";
+import {
+  COMPARE_VERDICT_WORDS,
+  OURS_KIND_WORDS,
+  THEIR_CUTOFF_WORDS,
+  agoLabel,
+  shortTimeLabel,
+  sizeLabel,
+} from "./words.ts";
 
 export const COMPARE_SIDE_WORDS: Record<CompareSide, string> = {
   bowerbird: "Bowerbird",
@@ -132,6 +140,19 @@ export function theirSides(row: CompareRow): string {
   return SOURCES.filter((source) => row.theirs.some((line) => line.source === source))
     .map((source) => COMPARE_SIDE_WORDS[source])
     .join(" · ");
+}
+
+/** The Not seen rows by verdict; Turned down's question mark counts what turned them down. */
+export function verdictCounts(counts: CompareVerdictCounts): { word: string; count: number; help?: string }[] {
+  const by = Object.entries(counts.turned_down_by)
+    .map(([rule, count]) => `${rule} ${count}`)
+    .join(" · ");
+  return [
+    { word: COMPARE_VERDICT_WORDS.takes, count: counts.takes },
+    { word: COMPARE_VERDICT_WORDS.turned_down, count: counts.turned_down, help: by || undefined },
+    { word: COMPARE_VERDICT_WORDS.other_title, count: counts.other_title },
+    { word: COMPARE_VERDICT_WORDS.other_part, count: counts.other_part },
+  ];
 }
 
 /** "named S03E01": a line's name gives another episode than the row's. */

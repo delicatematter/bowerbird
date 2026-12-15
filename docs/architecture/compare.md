@@ -20,10 +20,16 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Revisit if:** a short outage mid-run raises Warnings people learn to ignore.
 
 ### History is read by time, not by page
-**Chose:** each poll asks `/api/v3/history/since` from a minute before the newest record kept (the first time, from when reading began). Each record is kept once by source and id, and `compare_read` moves in the same transaction.
+**Chose:** each poll asks `/api/v3/history/since` from a minute before the newest record kept (the first time, from 30 days back). Each record is kept once by source and id, and `compare_read` moves in the same transaction.
 **Over:** the paged `/api/v3/history`, resumed by page number.
 **Because:** a restart or a new build must neither read a record twice nor skip one. Pages are offsets: deleting a series deletes its history and shifts every later page. A time is a key, and the minute's overlap covers a record written late in the same second. A quarter hour of history is a small answer.
 **Revisit if:** a poller is down long enough that one answer gets large (it is read whole, up to 256 MiB).
+
+### Their history is read back 30 days
+**Chose:** a source with no `compare_last_read` row, one that never answered, starts its read 30 days back. A record kept without its size gains it when read again.
+**Over:** reading back at every start; a table marking the read back done; a setting; waiting for both sides to act on the same film or episode.
+**Because:** their history holds weeks of grabs, and judging their names costs no Tracker call (#1771). A read back at every start fetches weeks of records, each with its show and episode attached. The last read already says a source answered, in the transaction that keeps its records. A store that read before this is read back by deleting its `compare_last_read` rows. Adding a size to a kept body changes no stored shape.
+**Revisit if:** 30 days of a large library nears the 256 MiB answer limit.
 
 ### The last read is stored
 **Chose:** each poll that answers writes its time to `compare_last_read`, in the transaction that moves `compare_read`. `compare_list` serves both and `late`.
@@ -31,7 +37,7 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Because:** the read point stays put on a quiet night, so it cannot tell a quiet night from a stopped reader. A time in memory is lost at a restart, and a source down since then would have no last read to show. A new table needs no change to a stored one.
 
 ### What is kept of a history record
-**Chose:** `grabbed`, `downloadFolderImported` (`imported`), `downloadFailed` (`failed`) and a file deleted for `Upgrade` (`deleted`). Each keeps the ids that join it, the release name, Quality, indexer name, `guid`, `downloadUrl`, info URL and download id. Links are kept with their secret parameters redacted. Renames, ignored downloads, folder imports and other deletes are left out.
+**Chose:** `grabbed`, `downloadFolderImported` (`imported`), `downloadFailed` (`failed`) and a file deleted for `Upgrade` (`deleted`). Each keeps the ids that join it, the release name, Quality, size, indexer name, `guid`, `downloadUrl`, info URL and download id. Links are kept with their secret parameters redacted. Renames, ignored downloads, folder imports and other deletes are left out.
 **Because:** Missed must say whether Bowerbird saw their Release (#1234). That match uses the site's own id where they give one, else the name. A Prowlarr or tracker link carries a key or passkey, which the store must not hold.
 
 ### A row is joined by ids both sides hold
@@ -45,6 +51,17 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Over:** also looking it up in `release_seen`; asking `release_explain` for a Job's Release too; matching a Feed reject by their indexer's name; giving `release_explain` the file on disk.
 **Because:** a Job's stored step says why it lost when it was judged; a Feed reject keeps no verdict except `passed_over` (wants.md), so only `release_explain` can answer. It cannot see the aliases or the Indexer, so a reject it would take has no reason rather than a winner's words. The `release_seen` ids hash our Tracker id and the site's torrent id, and their history gives neither. Their indexer's name is theirs, not our Tracker id; a site link names the Tracker already.
 **Revisit if:** their links rarely equal ours, so a name match picks another Tracker's copy.
+
+### A Not seen row carries a verdict on their Release
+**Chose:** `compare_list` judges each Not seen row's Release through `bowerbird_rules::judge`, the path `release_explain` uses. It gives the stored Title (aliases, Tags), their grab's size, the row's Part count and the file held at their grab. It judges every row off the store, because the counts read them all.
+**Over:** a judge of Compare's own; judging only the rows served; asking a Tracker.
+**Because:** one path keeps one set of rules (#1771). The held file is measured by `bowerbird_engine::held_measured`, Decide's measure: a multi-episode file's bytes split across its Parts, over its own running time when its container gives one. The costs: the Rule `same_named` sees no other Title, so a name two Titles share reads Takes where Decide refuses it. The held file is weighed as an open Want weighs one, so a done Want's same-Level upgrade can read Takes.
+**Revisit if:** the trial shows a verdict and Decide disagree.
+
+### Not listed is read from when the Part was made
+**Chose:** a Not seen row reads Not listed when its Title's id was made before their grab and its Part's id after. Ids sort by when they were made (`made_at`).
+**Over:** a stored listing time; reading every Part as listed always.
+**Because:** the store keeps no listing time, and a new field would be empty on every Part already stored. A Title made after their grab, as a read back's mostly are, is judged instead: Bowerbird did not know it then. The cost: a Part made again under a new id reads the newer time.
 
 ### Not wanted is read from the Want now
 **Chose:** Not wanted is read from the Want's Scope as it is now, before every other cause. A Part narrowed out of the Scope reads Not wanted because `apply_scope` skips it.

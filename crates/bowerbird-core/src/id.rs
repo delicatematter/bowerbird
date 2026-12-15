@@ -182,8 +182,26 @@ macro_rules! generated_id {
             pub fn generate() -> Self {
                 Self(format!("{}_{}", Self::PREFIX, generate_body()))
             }
+
+            /// When it was made, in Unix seconds, read from its body.
+            pub fn made_at(&self) -> Option<i64> {
+                made_at(&self.0)
+            }
         }
     )+};
+}
+
+/// The Unix seconds an id body's first `TIME_LENGTH` digits hold.
+fn made_at(id: &str) -> Option<i64> {
+    let body = id.get(id.len().checked_sub(BODY_LENGTH)?..)?;
+    let millis = body
+        .bytes()
+        .take(TIME_LENGTH)
+        .try_fold(0_i64, |sum, byte| {
+            let digit = ALPHABET.iter().position(|&b| b == byte)?;
+            sum.checked_mul(62)?.checked_add(i64::try_from(digit).ok()?)
+        })?;
+    Some(millis / 1000)
 }
 
 macro_rules! config_id {
@@ -442,6 +460,15 @@ mod tests {
             assert!(next > previous, "{next} after {previous}");
             previous = next;
         }
+    }
+
+    #[test]
+    fn an_id_tells_when_it_was_made() {
+        let body = IdGenerator::new().next(1_765_000_001_999, 42);
+        assert_eq!(made_at(&format!("media_file_{body}")), Some(1_765_000_001));
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let made = PartId::generate().made_at().unwrap();
+        assert!(made.abs_diff(i64::try_from(now.as_secs()).unwrap()) <= 1);
     }
 
     #[test]

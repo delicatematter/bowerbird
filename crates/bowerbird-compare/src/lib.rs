@@ -11,7 +11,8 @@ mod their_cutoff;
 pub use compare_list::{
     CompareConnected, CompareCounts, CompareFirst, CompareListInput, CompareListOutput,
     CompareMissCause, CompareMissCounts, CompareOursCounts, CompareOutcome, CompareRead,
-    CompareReads, CompareRow, CompareSide, OurLine, OursKind, RuledOutBy, TheirLine,
+    CompareReads, CompareRow, CompareSide, CompareVerdict, CompareVerdictCounts, OurLine, OursKind,
+    RuledOutBy, TheirLine,
 };
 pub use compare_record::{CompareRecord, ComparedPart, RecordKind, list};
 pub use compare_settings::{CompareSettings, Connection};

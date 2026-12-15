@@ -21,6 +21,7 @@ import {
   sinceInput,
   theirHead,
   theirSides,
+  verdictCounts,
   type CompareFilter,
 } from "../compare";
 import { Help } from "../help";
@@ -30,12 +31,14 @@ import type { CompareListOutput, CompareMissCause, CompareRow, JobGetOutput, Our
 import {
   BOWERBIRD,
   COMPARE_OUTCOME_HELP,
+  COMPARE_MISS_WORDS,
   COMPARE_OUTCOME_WORDS,
   CHOSE,
   OURS_KIND_WORDS,
   RECORD_KIND_WORDS,
   THEIR_CUTOFF_WORDS,
   compareMissWords,
+  compareVerdictWords,
   pillClass,
   shortTimeLabel,
   sizeLabel,
@@ -136,6 +139,17 @@ function Listed(props: {
           ))}
         </div>
       )}
+      {counts.missed_by.not_seen > 0 && (
+        <div className="compare-verdicts" aria-label="Not seen">
+          <span className="muted">{COMPARE_MISS_WORDS.not_seen}</span>
+          {verdictCounts(counts.missed_by.not_seen_by).map(({ word, count, help }) => (
+            <span key={word}>
+              {word} <span className="figure">{count}</span>
+              {help && <Help text={help} about={word} />}
+            </span>
+          ))}
+        </div>
+      )}
       {list.total === 0 ? (
         <Empty title={filter.outcome ? "Nothing matches" : "Nothing chosen"} />
       ) : (
@@ -216,10 +230,17 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
 
 function Cause({ missed }: { missed: CompareMissCause }) {
   const { word, help } = compareMissWords(missed);
+  const verdict = missed.cause === "not_seen" && missed.verdict ? compareVerdictWords(missed.verdict) : undefined;
   return (
     <span className="compare-cause">
       {word}
       <Help text={help} about={word} />
+      {verdict && (
+        <span className="compare-verdict">
+          {verdict.word}
+          <Help text={verdict.help} about={verdict.word} />
+        </span>
+      )}
     </span>
   );
 }

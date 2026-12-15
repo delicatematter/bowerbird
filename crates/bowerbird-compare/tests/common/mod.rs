@@ -156,6 +156,17 @@ impl World {
     /// `compare_list`'s answer over this store, with `sonarr` and `radarr` stored as for
     /// [`Self::poller`].
     pub async fn compare_list(&self, sonarr: Option<String>, radarr: Option<String>) -> Value {
+        self.compare_list_with(sonarr, radarr, serde_json::json!({}))
+            .await
+    }
+
+    /// [`Self::compare_list`] given `input`.
+    pub async fn compare_list_with(
+        &self,
+        sonarr: Option<String>,
+        radarr: Option<String>,
+        input: Value,
+    ) -> Value {
         let (_dir, _saved, live) = bowerbird_settings::testing::started(&settings(sonarr, radarr));
         let mut registry = Registry::default();
         let languages = Arc::new(|| vec![bowerbird_core::Language::Original]);
@@ -172,10 +183,7 @@ impl World {
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };
-        registry
-            .call(context, "compare_list", serde_json::json!({}))
-            .await
-            .unwrap()
+        registry.call(context, "compare_list", input).await.unwrap()
     }
 
     pub async fn kept(&self, source: ImportSource) -> Vec<(i64, CompareRecord)> {

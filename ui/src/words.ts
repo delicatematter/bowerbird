@@ -2,6 +2,7 @@
 import type {
   Span,
   CompareMissCause,
+  CompareVerdict,
   CompareOutcome,
   OursKind,
   RecordKind,
@@ -1303,6 +1304,25 @@ export const COMPARE_MISS_HELP: Record<CompareMissCause["cause"], string> = {
 export function compareMissWords(missed: CompareMissCause): { word: string; help: string } {
   const help = missed.cause === "ruled_out" && missed.reason ? missed.reason : COMPARE_MISS_HELP[missed.cause];
   return { word: COMPARE_MISS_WORDS[missed.cause], help };
+}
+
+/** Bowerbird's verdict on a Not seen row's Release. */
+export const COMPARE_VERDICT_WORDS: Record<CompareVerdict["verdict"], string> = {
+  takes: "Takes",
+  turned_down: "Turned down",
+  other_title: "Other title",
+  other_part: "Other episode",
+};
+
+/** A verdict's word, and behind its question mark the Level, the reason or the episode named. */
+export function compareVerdictWords(verdict: CompareVerdict): { word: string; help: string } {
+  const help =
+    verdict.verdict === "takes"
+      ? verdict.level
+      : verdict.verdict === "other_part"
+        ? `named ${verdict.named}`
+        : verdict.reason;
+  return { word: COMPARE_VERDICT_WORDS[verdict.verdict], help };
 }
 
 /** What a line of theirs records. */

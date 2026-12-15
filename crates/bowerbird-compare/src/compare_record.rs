@@ -17,6 +17,9 @@ pub struct CompareRecord {
     pub release_name: String,
     /// Their Quality's name, e.g. `WEBDL-1080p`.
     pub quality: Option<String>,
+    /// Their `size`: a grab's Release, or the file deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
     pub part: ComparedPart,
     /// Their indexer's name, as they call it.
     pub indexer: Option<String>,
@@ -143,6 +146,7 @@ impl TheirRecord {
             kind,
             at: self.at()?,
             quality: self.quality.as_ref().map(|q| q.quality.name.clone()),
+            bytes: data("size").and_then(|size| size.parse().ok()),
             part,
             indexer: data("indexer"),
             guid: link("guid"),
@@ -154,12 +158,13 @@ impl TheirRecord {
     }
 }
 
-/// Where `source`'s next read starts from, first set to `now`.
+/// Where `source`'s next read starts from, first set to `now`, and whether its history has
+/// answered before.
 pub(crate) fn read_to(
     connection: &Connection,
     source: ImportSource,
     now: i64,
-) -> Result<i64, StoreError> {
+) -> Result<(i64, bool), StoreError> {
     connection.execute(
         "INSERT INTO compare_read (source, read_to) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
         (source.as_str(), date::timestamp(now)),
@@ -169,12 +174,20 @@ pub(crate) fn read_to(
         [source.as_str()],
         |row| row.get(0),
     )?;
-    Ok(date::seconds(&read_to).unwrap_or(now))
+    let answered = connection
+        .query_row(
+            "SELECT 1 FROM compare_last_read WHERE source = ?1",
+            [source.as_str()],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    Ok((date::seconds(&read_to).unwrap_or(now), answered))
 }
 
 /// Keeps the records not kept before, moves the read point to `newest`, the newest record
 /// read, kept or not, and the last read to `read_at`; in one transaction, so a stop between
-/// them never happens. How many were new.
+/// them never happens. How many were new or gained their size.
 pub(crate) fn keep(
     connection: &mut Connection,
     source: ImportSource,
@@ -185,9 +198,12 @@ pub(crate) fn keep(
     let transaction = connection.transaction()?;
     let mut new = 0;
     {
+        // A record kept before `bytes` was read gains it when read again.
         let mut insert = transaction.prepare(
             "INSERT INTO compare_record (source, id, body) VALUES (?1, ?2, ?3)
-             ON CONFLICT DO NOTHING",
+             ON CONFLICT DO UPDATE SET body = excluded.body
+             WHERE json_extract(compare_record.body, '$.bytes') IS NULL
+                 AND json_extract(excluded.body, '$.bytes') IS NOT NULL",
         )?;
         for (id, kept) in records {
             new += insert.execute((source.as_str(), id, record::encode(kept)?))?;

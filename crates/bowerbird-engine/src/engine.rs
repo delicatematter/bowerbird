@@ -33,7 +33,7 @@ use bowerbird_library::{
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{
-    CompiledProfile, LanguagesOf, Measured, Preferred, Profiles, Running, TrackerOrder,
+    CompiledProfile, LanguagesOf, Measured, OnDisk, Preferred, Profiles, Running, TrackerOrder,
 };
 use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError, event_log};
@@ -7406,6 +7406,24 @@ pub fn held_level(
     let held = held_on_disk(connection, &part, file, title.kind, &running)?;
     Ok((profile.fit(&held.quality, held.measured).ok())
         .map(|fit| (fit.level + 1, profile.level_name(fit.level))))
+}
+
+/// `file` held for `part_id` as `release_explain` judges one, measured as Decide measures
+/// it: [`looks_for_better`]'s file.
+pub fn held_measured(
+    connection: &rusqlite::Connection,
+    part_id: &PartId,
+    file: &media_file::MediaFile,
+) -> Result<OnDisk, StoreError> {
+    let part = want::part(connection, part_id)?;
+    let title = want::title(connection, &part.title_id)?;
+    let running = want::running_minutes(connection, &title.id)?;
+    let held = held_on_disk(connection, &part, file, title.kind, &running)?;
+    Ok(OnDisk {
+        named: held.named,
+        quality: held.quality,
+        measured: held.measured,
+    })
 }
 
 /// What `title_set` changed besides the Profile: `never upgrade on`.

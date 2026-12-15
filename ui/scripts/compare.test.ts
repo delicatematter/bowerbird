@@ -16,10 +16,17 @@ import {
   readLines,
   theirHead,
   theirSides,
+  verdictCounts,
 } from "../src/compare.ts";
 import { showsCompare } from "../src/nav.ts";
-import type { CompareMissCause, CompareRow, OurLine, TheirLine } from "../src/types.ts";
-import { COMPARE_OUTCOME_HELP, COMPARE_MISS_HELP, COMPARE_MISS_WORDS, compareMissWords } from "../src/words.ts";
+import type { CompareMissCause, CompareRow, CompareVerdict, OurLine, TheirLine } from "../src/types.ts";
+import {
+  COMPARE_OUTCOME_HELP,
+  COMPARE_MISS_HELP,
+  COMPARE_MISS_WORDS,
+  compareMissWords,
+  compareVerdictWords,
+} from "../src/words.ts";
 
 const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): OurLine => ({
   at,
@@ -175,7 +182,7 @@ test("Missed says its cause in a word, the Rule's reason behind the question mar
     { cause: "refused" },
     { cause: "ruled_out", by: { kind: "job", job_id: "job_07" }, judged_at: "2026-12-12T03:00:00Z", reason: null, beaten_by: "Other.Release-GRP" },
     { cause: "choosing", job_id: "job_08" },
-    { cause: "not_seen" },
+    { cause: "not_seen", verdict: null },
   ];
   assert.deepEqual(
     causes.map((cause) => compareMissWords(cause).word),
@@ -186,11 +193,40 @@ test("Missed says its cause in a word, the Rule's reason behind the question mar
   assert.equal(Object.keys(COMPARE_MISS_WORDS).length, causes.length);
 });
 
+test("a Not seen verdict is a word, with the Level, the reason or the episode named behind it", () => {
+  const verdicts: CompareVerdict[] = [
+    { verdict: "takes", level: "level 1, 1080p, on target" },
+    { verdict: "turned_down", by: "languages", level: "level 1, 1080p", reason: "turned down: Korean audio, not in languages" },
+    { verdict: "other_title", reason: 'names "Copper Bridge", not "Iron Bridge"' },
+    { verdict: "other_part", named: "S02E05" },
+  ];
+  assert.deepEqual(
+    verdicts.map(compareVerdictWords),
+    [
+      { word: "Takes", help: "level 1, 1080p, on target" },
+      { word: "Turned down", help: "turned down: Korean audio, not in languages" },
+      { word: "Other title", help: 'names "Copper Bridge", not "Iron Bridge"' },
+      { word: "Other episode", help: "named S02E05" },
+    ],
+  );
+});
+
+test("the Not seen counts name what turned each down", () => {
+  const counts = { takes: 4, turned_down: 3, other_title: 1, other_part: 0, turned_down_by: { level: 2, upgrade: 1 } };
+  assert.deepEqual(verdictCounts(counts), [
+    { word: "Takes", count: 4 },
+    { word: "Turned down", count: 3, help: "level 2 · upgrade 1" },
+    { word: "Other title", count: 1 },
+    { word: "Other episode", count: 0 },
+  ]);
+  assert.equal(verdictCounts({ ...counts, turned_down: 0, turned_down_by: {} })[1].help, undefined);
+});
+
 test("opening a row shows the Job behind a miss's cause, else behind the latest pick", () => {
   assert.equal(openedJob(ROWS.missed), "job_07");
   assert.equal(openedJob(ROWS.different), "job_06");
   assert.equal(openedJob(ROWS.ours), "job_19");
-  assert.equal(openedJob(row("missed", { missed: { cause: "not_seen" }, theirs: ROWS.missed.theirs })), undefined);
+  assert.equal(openedJob(row("missed", { missed: { cause: "not_seen", verdict: null }, theirs: ROWS.missed.theirs })), undefined);
   const feed: CompareMissCause = {
     cause: "ruled_out",
     by: { kind: "feed", indexer_id: "tracker", seen_at: "2026-12-12T02:00:00Z" },
