@@ -402,10 +402,12 @@ impl Schedules {
                     .map(|event| event_log::append(&transaction, &event))
                     .transpose()?;
                 transaction.commit()?;
+                // Released while the store's one connection is held: whoever reads the run
+                // as ended finds the Schedule free to run again (#1588).
+                drop(claim);
                 Ok(logged)
             })
             .await;
-        drop(claim);
         match logged {
             Ok(Some(logged)) => self.inner.bus.publish(logged),
             Ok(None) => self.inner.bus.nudge(nudge),
@@ -816,6 +818,57 @@ mod tests {
         holder.await.unwrap().unwrap();
         let listed = schedules.list().await.unwrap();
         assert_eq!(listed[0].running_since, None);
+    }
+
+    /// A run that reads as ended leaves its Schedule free, even before `finish` resumes: a
+    /// `schedule_run` right after is not refused (#1588).
+    #[tokio::test]
+    async fn a_run_read_as_ended_leaves_the_schedule_free() {
+        use std::task::Poll;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let nothing = work(|_| async { Ok(Outcome::nothing_if(true, "")) });
+        let schedules =
+            Schedules::new(store.clone(), EventBus::default(), move |_| nothing.clone());
+        let listed = schedules.list().await.unwrap();
+        let (id, name) = (listed[0].id.clone(), listed[0].name);
+        let now = date::now_seconds();
+        let claim = schedules.claim(name, now).unwrap();
+
+        // The store held, so `finish`'s write cannot land within its first poll.
+        let (locked, held) = tokio::sync::oneshot::channel();
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        let holder = tokio::spawn(store.call(move |_| {
+            let _ = locked.send(());
+            let _ = released.blocking_recv();
+            Ok(())
+        }));
+        held.await.unwrap();
+        let run_id = ScheduleRunId::generate();
+        let ok = Ok(Outcome::nothing_if(true, ""));
+        let finish = schedules.finish(id, claim, run_id.clone(), now, None, ok);
+        let mut finish = std::pin::pin!(finish);
+        let first = std::future::poll_fn(|cx| Poll::Ready(finish.as_mut().poll(cx))).await;
+        assert!(first.is_pending());
+        release.send(()).unwrap();
+        holder.await.unwrap().unwrap();
+
+        // `finish` is not polled again: only its write has run.
+        let ended = async {
+            loop {
+                let id = run_id.clone();
+                let run = store.call(move |c| read_run(c, &id)).await.unwrap();
+                if run.is_some_and(|run| run.finished_at.is_some()) {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), ended)
+            .await
+            .expect("the run never read as ended");
+        assert!(!schedules.is_running(name));
     }
 
     /// Claimed, its run not yet written: not running yet (#831).
