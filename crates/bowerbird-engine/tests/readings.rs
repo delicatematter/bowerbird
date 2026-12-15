@@ -1495,3 +1495,35 @@ async fn a_seasons_list_offers_a_magnet_let_through_to_pick() {
     lib.settle().await;
     assert_eq!(lib.placed().await, placed_season(3, 1..=10, name));
 }
+
+/// A Want of aired S1 and S3, which nothing is found for. Then aired S3's list finds the
+/// `S01` pack as `alternate`'s S1, and a person picks it. The pick reads the pack for aired
+/// S3 alone: missing aired S1 is not picked, and no Job asks for it.
+///
+/// Mutation: `pick_parts` reading the pack against every missing Part: aired S1 reads picked.
+#[tokio::test]
+async fn a_pick_from_a_seasons_list_reads_a_pack_for_that_season() {
+    let selection = Selection::Chosen {
+        seasons: [1, 3].into_iter().collect(),
+        parts: std::iter::empty::<PartNumber>().collect(),
+        seasonless: false,
+    };
+    let mut lib = searched_packs(estate_kings(), selection, Vec::new(), false).await;
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=10, true);
+    let file = torrent(pack.name, &pack.videos);
+    (lib.tracker.torrents.lock().unwrap()).insert(pack.name.to_owned(), file);
+    lib.tracker.find(vec![release(pack.name)]);
+    lib.videos.insert(pack.name.to_owned(), pack.videos);
+    let at = json!({"title_id": lib.title, "season": 3});
+    let listed = lib.call("release_list", at).await.unwrap();
+    assert_eq!(row(&listed, name)["pickable"], true, "{listed:#}");
+
+    let input = json!({"title_id": lib.title, "release_name": name});
+    let picked = lib.call("want_search", input).await.unwrap();
+    let s1 = ["missing"; 4];
+    assert_eq!(states(&lib, 1).await, s1, "{picked:#}");
+    lib.settle().await;
+    assert_eq!(lib.placed().await, placed_season(3, 1..=10, name));
+    assert_eq!(states(&lib, 1).await, s1);
+}

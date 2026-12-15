@@ -404,6 +404,7 @@ fn judge(
 ) -> (Vec<Judged>, Option<usize>) {
     let order = decide::tracker_order(engine.inner.plugins.indexers.as_ref(), &subject.title);
     let languages = engine.languages(&subject.title);
+    // #1762: a pack on a season's list is judged against every missing Part, not that season's.
     let wanted = Wanted {
         title: &subject.title,
         languages: &languages,
@@ -442,7 +443,8 @@ fn judge(
 }
 
 /// The Parts a pick of `judged` brings: those its name holds among `job_parts`. Else why
-/// it brings none. A pick for `asked` settles an Unsure name as the reading among them.
+/// it brings none. A pick for `asked` settles an Unsure name as the reading among them, and
+/// reads a season pack for `asked`, as Decide reads one for a Job.
 fn pick_parts(
     subject: &Subject,
     judged: &Judged,
@@ -452,8 +454,13 @@ fn pick_parts(
     let parsed = bowerbird_parser::for_kind(subject.title.kind).parse(&judged.release.name);
     let orders = Orders::new(&subject.inputs.orders, &subject.parts);
     let published_at = judged.release.published_at.as_deref();
-    let named = decide::named(&parsed, published_at, &subject.parts, &orders, asked);
-    // #1758: a season pack is read against `job_parts`, not the `asked` season's Parts.
+    let named = match decide::named(&parsed, published_at, &subject.parts, &orders, asked) {
+        Named::Pack { aired, .. } if aired.is_empty() => Named::NoPart,
+        Named::Pack { aired, other } => Named::Parts(decide::pack_parts(&aired, &other, |part| {
+            asked.contains(&part.id)
+        })),
+        named => named,
+    };
     let parts: Vec<PartId> = decide::held(
         &parsed,
         &named,

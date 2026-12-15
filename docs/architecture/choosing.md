@@ -242,6 +242,7 @@ The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15. Fetch and Place both r
 | A magnet is Unsure before the add, unless picked | its list is known only after the whole season downloads |
 | A pick by name with no list reads a pack by the same rule (`decide::pack_parts`). The Parts the Want covers stand in for the Job's ([#1754](https://github.com/delicatematter/bowerbird/issues/1754)) | a pick has no Job yet. A season the Want leaves out is not unskipped on the name's number alone |
 | That pick is searched by the name's own number | the Tracker lists the pack under it. Asking the Parts' aired season first could find something else and never ask it |
+| A pick from a list reads a pack for the Parts the list is for ([#1758](https://github.com/delicatematter/bowerbird/issues/1758)) | another season's missing Parts are not the list's. Read against them, an aired season would be picked that the person never looked at |
 
 | Cost | |
 |---|---|
