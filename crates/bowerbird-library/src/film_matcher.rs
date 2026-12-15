@@ -209,8 +209,15 @@ fn is_extra(path: &Path) -> bool {
     EXTRA_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix)) || is_sample(path)
 }
 
+fn file_name(path: &Path) -> &str {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+}
+
 /// A film's one Part gets the largest video that is not a sample or an extra, or every
-/// piece of the numbered set it is one of, by the scan's rule on file names.
+/// piece of the numbered set it is one of, by the scan's rule on file names, or on folder
+/// and file name together.
 pub(crate) fn match_files(parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
     let Some(part) = parts.iter().find(|part| part.season.is_none()) else {
         return Vec::new();
@@ -220,16 +227,18 @@ pub(crate) fn match_files(parts: &[Part], files: &[DownloadFile]) -> Vec<FileMat
         .filter(|file| is_main_video(&file.path))
         .collect();
     films.sort_by_key(|file| std::cmp::Reverse(file.bytes));
-    let names: Vec<&str> = films
+    let names: Vec<&str> = films.iter().map(|file| file_name(&file.path)).collect();
+    // `CD1/film.avi` and `CD2/film.avi` carry the number in the folder only (#1492).
+    // A matching key, so a space: the engine's `folder/name` is display text.
+    let in_folders: Vec<String> = films
         .iter()
         .map(|file| {
-            file.path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or_default()
+            let folder = file.path.parent().map(file_name).unwrap_or("");
+            format!("{folder} {}", file_name(&file.path))
         })
         .collect();
-    let (joined, set) = match numbered_set(&names) {
+    let in_folders: Vec<&str> = in_folders.iter().map(String::as_str).collect();
+    let (joined, set) = match numbered_set(&names).or_else(|| numbered_set(&in_folders)) {
         Some((joined, set)) => (Some(joined), set),
         None if films.is_empty() => return Vec::new(),
         None => (None, vec![0]),
@@ -448,8 +457,33 @@ mod tests {
 
         // A disc image is the film.
         let iso = [file("/dl/Dune/Dune.2021.iso", 40_000_000_000)];
-        let matches = match_files(&[part], &iso);
+        let matches = match_files(std::slice::from_ref(&part), &iso);
         assert_eq!(matches[0].path, PathBuf::from("/dl/Dune/Dune.2021.iso"));
+
+        // Numbered by folder only: every piece, in folder order.
+        let in_folders = [
+            file("/dl/Heat/CD2/heat.avi", 700_000_000),
+            file("/dl/Heat/CD1/heat.avi", 600_000_000),
+        ];
+        let matches = match_files(std::slice::from_ref(&part), &in_folders);
+        let pieces: Vec<_> = matches
+            .iter()
+            .map(|m| (m.path.clone(), m.piece.map(|(_, n)| n)))
+            .collect();
+        assert_eq!(
+            pieces,
+            vec![
+                (PathBuf::from("/dl/Heat/CD1/heat.avi"), Some(1)),
+                (PathBuf::from("/dl/Heat/CD2/heat.avi"), Some(2)),
+            ]
+        );
+
+        // A file with no folder is no set: the largest is the film.
+        let loose = [file("heat.avi", 700_000_000), file("cd1.avi", 1)];
+        let matches = match_files(&[part], &loose);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].path, PathBuf::from("heat.avi"));
+        assert_eq!(matches[0].piece, None);
     }
 
     /// Folder, file, written title, written year, has ids; then the name and year, or why

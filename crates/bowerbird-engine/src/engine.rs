@@ -4784,7 +4784,22 @@ impl Engine {
                         .into()
                 })
                 .collect();
-            let file_name = names.join(" + ");
+            // Pieces numbered only by their folders share a file name (#1492).
+            let alike = names.iter().skip(1).any(|name| *name == names[0]);
+            let shown_names: Vec<String> = if alike {
+                pieces
+                    .iter()
+                    .zip(&names)
+                    .map(|((path, _), name)| {
+                        let folder = path.parent().and_then(Path::file_name);
+                        let folder = folder.unwrap_or_default().to_string_lossy();
+                        format!("{folder}/{name}")
+                    })
+                    .collect()
+            } else {
+                names.clone()
+            };
+            let file_name = shown_names.join(" + ");
             let joined = pieces[0].1.map(|(joined, _)| joined);
             let named = names.iter().find_map(|name| {
                 bowerbird_library::names_another(title, &parts, &release.name, name)
@@ -4873,7 +4888,7 @@ impl Engine {
                 }
                 Some((index, None)) => {
                     let path = &pieces[index].0;
-                    shown_name.clone_from(&names[index]);
+                    shown_name.clone_from(&shown_names[index]);
                     let why = unchecked(path).unwrap_or(Unchecked::Container);
                     unchecked_why = Some(why);
                     // A piece unread cannot show its set is one film.
@@ -4901,7 +4916,7 @@ impl Engine {
                 }
                 Some((index, Some(error))) => {
                     let path = &pieces[index].0;
-                    shown_name.clone_from(&names[index]);
+                    shown_name.clone_from(&shown_names[index]);
                     // On disk: the client lists the size the file should have.
                     let size = tokio::fs::metadata(path)
                         .await

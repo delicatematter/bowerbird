@@ -213,6 +213,77 @@ async fn a_film_on_two_discs_is_placed_as_both_pieces() {
     assert_eq!(h.live().await, pieces);
 }
 
+/// #1492: the pieces share one file name, numbered only by their folders. CD1 runs over
+/// half the film and was placed as the film.
+#[tokio::test]
+async fn pieces_numbered_by_their_folders_are_placed_as_both() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[
+            ("CD1/grains-dustsea.avi", avi_running(58, 100)),
+            ("CD2/grains-dustsea.avi", avi_running(54, 0)),
+        ])
+        .await;
+    assert_eq!(h.files(), [CD1, CD2], "{steps:#?}");
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(h.want_state().await, WantState::Available);
+    assert!(
+        steps.contains(
+            &"verify Ok: CD1/grains-dustsea.avi + CD2/grains-dustsea.avi: 1h 52m, 1920x800"
+                .to_owned()
+        ),
+        "{steps:#?}"
+    );
+    let pieces = vec![(CD1.to_owned(), Some(1)), (CD2.to_owned(), Some(2))];
+    assert_eq!(h.live().await, pieces);
+    let scanned = h.engine.scan_library().await.unwrap().unwrap();
+    let media = scanned.media_paths.values().next().unwrap();
+    assert_eq!(
+        (media.refused.as_ref(), media.unmatched, media.known),
+        (None, 0, 1)
+    );
+    assert_eq!(h.live().await, pieces);
+}
+
+/// Two feature-length videos numbered by folder are two films, not one cut in two.
+#[tokio::test]
+async fn two_films_numbered_by_their_folders_are_refused() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[
+            ("Disc 1/grains-dustsea.avi", avi_running(112, 100)),
+            ("Disc 2/grains-dustsea.avi", avi_running(100, 0)),
+        ])
+        .await;
+    assert!(h.files().is_empty(), "{steps:#?}");
+    assert_ne!(state, JobState::Succeeded);
+    assert!(
+        steps.contains(
+            &"verify Rejected: Disc 1/grains-dustsea.avi + Disc 2/grains-dustsea.avi: \
+              numbered pieces, not certainly one film"
+                .to_owned()
+        ),
+        "{steps:#?}"
+    );
+}
+
+/// The same file name in folders without a number is the film and a copy, not pieces.
+#[tokio::test]
+async fn alike_names_in_unnumbered_folders_place_the_largest() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[
+            ("Main/grains-dustsea.avi", avi_running(112, 100)),
+            ("Extras/grains-dustsea.avi", avi_running(54, 0)),
+        ])
+        .await;
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(
+        h.files(),
+        ["Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p].avi"]
+    );
+}
+
 /// Each piece is over the sample floor, but together they run 50 of 112 minutes.
 #[tokio::test]
 async fn pieces_under_half_the_film_together_are_refused() {
