@@ -101,20 +101,45 @@ pub(crate) fn min_seeders(candidate: &Candidate<'_>) -> Decision {
     }
 }
 
-/// A name that tags languages but neither the original nor English is a dub. A name with
-/// no language tag is taken to carry the original audio, as release naming assumes.
+/// A name that tags languages but neither the Title's own nor English is a dub. Its own is
+/// `original` or a language its Tags name, as the Classifier tags the metadata's original
+/// language. A name with no language tag is taken to carry the original audio.
 pub(crate) fn reject_dub_only(candidate: &Candidate<'_>) -> Decision {
-    const KEEP: [Language; 2] = [Language::Original, Language::English];
     let languages = &candidate.parsed.languages;
     if languages.is_empty() {
         return Decision::accept("no language tagged");
     }
+    let own = own_languages(candidate.title);
+    let kept = |language: &Language| {
+        matches!(language, Language::Original | Language::English) || own.contains(&base(*language))
+    };
     let names: Vec<String> = languages.iter().map(|l| language_words(*l)).collect();
     let names = names.join(", ");
-    if languages.iter().any(|l| KEEP.contains(l)) {
+    if languages.iter().any(kept) {
         Decision::accept(format!("audio: {names}"))
     } else {
         Decision::reject(format!("dubbed only, in {names}"))
+    }
+}
+
+/// Country Tags are ISO codes (`de`), so only a Tag spelled as a Language's word counts.
+fn own_languages(title: &Title) -> Vec<Language> {
+    title
+        .tags
+        .iter()
+        .filter_map(|tag| tag.as_str().parse::<Language>().ok())
+        .filter(|language| *language != Language::Original)
+        .map(base)
+        .collect()
+}
+
+/// The metadata's original language has no region: a Brazilian film is `portuguese`.
+fn base(language: Language) -> Language {
+    match language {
+        Language::PortugueseBr => Language::Portuguese,
+        Language::SpanishLatino => Language::Spanish,
+        Language::Flemish => Language::Dutch,
+        other => other,
     }
 }
 
@@ -260,6 +285,40 @@ mod tests {
         let name = "Amelie.2001.1080p.BluRay-G";
         let (verdict_of, reason) = verdict("title_match", &amelie, &release_named(name));
         assert_eq!(verdict_of, Accept, "without the accent: {reason}");
+    }
+
+    /// #1449: a regional variant of the Title's own language is kept; a country Tag spelled
+    /// like a language code is no language.
+    #[test]
+    fn the_titles_own_language_includes_its_regional_variants() {
+        use Verdict::{Accept, Reject};
+        let none = ExternalIds::default();
+        let mut film = title(Kind::Film, "Made Up Film", 2023, &[], none.clone());
+        for (tags, name, want) in [
+            (
+                &["portuguese", "br"][..],
+                "Made.Up.Film.2023.PT-BR.1080p.WEB-DL-GRP",
+                Accept,
+            ),
+            (
+                &["spanish", "mx"],
+                "Made.Up.Film.2023.LATINO.1080p.WEB-DL-GRP",
+                Accept,
+            ),
+            (
+                &["korean", "kr", "de"],
+                "Made.Up.Film.2023.GERMAN.1080p.WEB-DL-GRP",
+                Reject,
+            ),
+        ] {
+            film.tags = tags
+                .iter()
+                .filter_map(|t| bowerbird_core::Tag::new(t))
+                .collect();
+            let release = release(name, GIB, none.clone());
+            let (verdict, reason) = verdict("reject_dub_only", &film, &release);
+            assert_eq!(verdict, want, "{name}: {reason}");
+        }
     }
 
     /// #1374: a lone `HUN` on an HD release passes; on an SD one it is still a dub.

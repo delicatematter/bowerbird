@@ -6,6 +6,7 @@ use std::fmt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::language::Language;
 use crate::plugin::{ShowType, TitleFacts};
 use crate::text_enum;
 use crate::title::{Kind, Numbering};
@@ -149,42 +150,66 @@ fn named(facts: &TitleFacts, words: &[&str]) -> bool {
         .any(|said| words.contains(&Tag::new(said).as_ref().map_or("", Tag::as_str)))
 }
 
-/// ISO 639-1 codes TMDB gives as `original_language`, as the words Release names use.
+/// ISO 639-1 codes TMDB gives as `original_language`. The Tag is the Language's word, which
+/// `reject_dub_only` reads as the Title's own audio.
 fn language_name(code: &str) -> Option<&'static str> {
-    Some(match code {
-        "ar" => "arabic",
-        "cn" | "zh" => "chinese",
-        "cs" => "czech",
-        "da" => "danish",
-        "de" => "german",
-        "el" => "greek",
-        "en" => "english",
-        "es" => "spanish",
-        "fa" => "persian",
-        "fi" => "finnish",
-        "fr" => "french",
-        "he" => "hebrew",
-        "hi" => "hindi",
-        "hu" => "hungarian",
-        "id" => "indonesian",
-        "is" => "icelandic",
-        "it" => "italian",
-        "ja" => "japanese",
-        "ko" => "korean",
-        "nl" => "dutch",
-        "no" | "nb" => "norwegian",
-        "pl" => "polish",
-        "pt" => "portuguese",
-        "ro" => "romanian",
-        "ru" => "russian",
-        "sv" => "swedish",
-        "ta" => "tamil",
-        "te" => "telugu",
-        "th" => "thai",
-        "tr" => "turkish",
-        "uk" => "ukrainian",
+    use Language as L;
+    let language = match code {
+        "af" => L::Afrikaans,
+        "ar" => L::Arabic,
+        "bg" => L::Bulgarian,
+        "bn" => L::Bengali,
+        "ca" => L::Catalan,
+        "cn" | "zh" => L::Chinese,
+        "cs" => L::Czech,
+        "da" => L::Danish,
+        "de" => L::German,
+        "el" => L::Greek,
+        "en" => L::English,
+        "es" => L::Spanish,
+        "et" => L::Estonian,
+        "fa" => L::Persian,
+        "fi" => L::Finnish,
+        "fr" => L::French,
+        "ga" => L::Irish,
+        "he" => L::Hebrew,
+        "hi" => L::Hindi,
+        "hr" => L::Croatian,
+        "hu" => L::Hungarian,
+        "id" => L::Indonesian,
+        "is" => L::Icelandic,
+        "it" => L::Italian,
+        "ja" => L::Japanese,
+        "ka" => L::Georgian,
+        "kn" => L::Kannada,
+        "ko" => L::Korean,
+        "lt" => L::Lithuanian,
+        "lv" => L::Latvian,
+        "ml" => L::Malayalam,
+        "mn" => L::Mongolian,
+        "mr" => L::Marathi,
+        "nl" => L::Dutch,
+        "no" | "nb" => L::Norwegian,
+        "pl" => L::Polish,
+        "pt" => L::Portuguese,
+        "rm" => L::Romansh,
+        "ro" => L::Romanian,
+        "ru" => L::Russian,
+        "sk" => L::Slovak,
+        "sq" => L::Albanian,
+        "sr" => L::Serbian,
+        "sv" => L::Swedish,
+        "ta" => L::Tamil,
+        "te" => L::Telugu,
+        "th" => L::Thai,
+        "tl" => L::Tagalog,
+        "tr" => L::Turkish,
+        "uk" => L::Ukrainian,
+        "ur" => L::Urdu,
+        "vi" => L::Vietnamese,
         _ => return None,
-    })
+    };
+    Some(language.as_str())
 }
 
 #[cfg(test)]

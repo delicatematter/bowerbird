@@ -1,5 +1,5 @@
 //! BEHAVIORS.md 4.1, 4.2 and 4.3 (#996): the Rules on seeders, dubs and a film's year, and seeders
-//! in the ranking, through a search for Dune (2021) and the Job's `job_get` steps.
+//! in the ranking, through a search for a film and the Job's `job_get` steps.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -8,8 +8,11 @@
 mod common;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::{Kind, PartState, Release};
+use bowerbird_core::id::{ProfileId, TitleId};
+use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleFacts, TitleMetadata};
+use bowerbird_core::{ExternalIds, Kind, PartState, Release, Scope};
 use bowerbird_engine::Plugins;
+use bowerbird_wants::want::{self, NewWant};
 use common::World;
 use serde_json::{Value, json};
 
@@ -20,7 +23,7 @@ fn release(name: &str, seeders: u32) -> Release {
     }
 }
 
-/// What one search for Dune (2021) under a 1080p Profile took, and its Job's steps.
+/// What one search under a 1080p Profile took, and its Job's steps.
 struct Decided {
     taken: Vec<String>,
     steps: Vec<Value>,
@@ -51,15 +54,6 @@ impl Decided {
                 }
             }
         }
-        let plugins = Plugins {
-            indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
-            profiles: common::profiles(json!({"hd": {
-                "levels": [{ "resolution": "1080p" }],
-                "choose_after": "0s",
-            }})),
-            ..world.plugins()
-        };
-        let engine = world.engine(world.settings(), plugins);
         let (want, _) = world
             .matched_film(name, year, "hd", PartState::Missing, None)
             .await;
@@ -75,7 +69,27 @@ impl Decided {
             })
             .await
             .unwrap();
-        let jobs = engine.search_title(want.title.id).await.unwrap();
+        Self::search(&world, want.title.id, releases).await
+    }
+
+    /// Quiet Harbor (2019), matched to metadata giving `original_language`.
+    async fn in_language(original_language: Option<&str>, releases: Vec<Release>) -> Self {
+        let world = World::new();
+        let title = quiet_harbor(&world, original_language).await;
+        Self::search(&world, title, releases).await
+    }
+
+    async fn search(world: &World, title: TitleId, releases: Vec<Release>) -> Self {
+        let plugins = Plugins {
+            indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
+            profiles: common::profiles(json!({"hd": {
+                "levels": [{ "resolution": "1080p" }],
+                "choose_after": "0s",
+            }})),
+            ..world.plugins()
+        };
+        let engine = world.engine(world.settings(), plugins);
+        let jobs = engine.search_title(title).await.unwrap();
         engine.tick_at(common::now()).await.unwrap();
         let output = world.job_output(&engine, &jobs[0]).await;
         let taken = world.client.added().into_iter().map(|r| r.name).collect();
@@ -287,4 +301,145 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
         let decided = Decided::beside(film, &[other], vec![release(yearless, 50)]).await;
         assert_eq!(decided.taken, [yearless], "beside {other:?}");
     }
+}
+
+/// A film in its own language: the only release names that language.
+#[tokio::test]
+async fn a_release_in_the_films_own_language_is_not_a_dub() {
+    let name = "Quiet.Harbor.2019.KOREAN.1080p.BluRay.x264-GRP";
+    let world = World::new();
+    let title = quiet_harbor(&world, Some("ko")).await;
+    let id = title.clone();
+    let tags = world
+        .store
+        .call(move |c| want::title(c, &id))
+        .await
+        .unwrap()
+        .tags;
+    assert!(tags.iter().any(|t| t.as_str() == "korean"), "{tags:?}");
+    let decided = Decided::search(&world, title, vec![release(name, 20)]).await;
+    assert_eq!(decided.taken, [name], "{:#?}", decided.steps);
+}
+
+/// A Want for the made-up film Quiet Harbor (2019), matched to metadata that gives
+/// `original_language`, out and missing.
+async fn quiet_harbor(world: &World, original_language: Option<&str>) -> TitleId {
+    let bus = world.bus.clone();
+    let original_language = original_language.map(str::to_owned);
+    world
+        .store
+        .call(move |c| {
+            let new = NewWant {
+                kind: Kind::Film,
+                name: "Quiet Harbor".into(),
+                year: Some(2019),
+                ids: ExternalIds::default(),
+                scope: Scope::default(),
+                profile_id: ProfileId::new("hd"),
+            };
+            let want = want::add(c, &bus, new, "local")?;
+            let metadata = TitleMetadata {
+                kind: Kind::Film,
+                name: "Quiet Harbor".into(),
+                year: Some(2019),
+                ids: ExternalIds::default(),
+                parts: vec![PartMetadata {
+                    release_dates: ReleaseDates {
+                        digital: Some("2020-01-01".into()),
+                        ..ReleaseDates::default()
+                    },
+                    ..PartMetadata::default()
+                }],
+                poster: None,
+                aliases: Vec::new(),
+                original_name: None,
+                overview: None,
+                status: None,
+                facts: TitleFacts {
+                    original_language,
+                    ..TitleFacts::default()
+                },
+            };
+            let today = bowerbird_core::date::today();
+            let adopts = want::adopts_nothing();
+            want::match_title(c, &bus, &want.id, &metadata, None, &today, &adopts, None)
+        })
+        .await
+        .unwrap()
+        .title
+        .id
+}
+
+/// #1449: a Release keeps the Title's own language, read from its language Tag. Another
+/// language alone is still a dub, whatever the Title's own.
+#[tokio::test]
+async fn the_titles_own_language_is_kept_and_others_alone_are_dubs() {
+    // Original language, Release name, verdict, reason.
+    let cases = [
+        (
+            "ko",
+            "Quiet.Harbor.2019.KOREAN.1080p.BluRay.x264-GRP",
+            "accept",
+            "audio: Korean",
+        ),
+        (
+            "ko",
+            "Quiet.Harbor.2019.KOREAN.ENGLISH.1080p.BluRay.x264-GRP",
+            "accept",
+            "audio: Korean, English",
+        ),
+        (
+            "ko",
+            "Quiet.Harbor.2019.GERMAN.DL.1080p.BluRay.x264-GRP",
+            "accept",
+            "audio: German, Original",
+        ),
+        (
+            "ko",
+            "Quiet.Harbor.2019.GERMAN.1080p.BluRay.x264-GRP",
+            "reject",
+            "dubbed only, in German",
+        ),
+        (
+            "ko",
+            "Quiet.Harbor.2019.GERMAN.FRENCH.KOREAN.1080p.BluRay.x264-GRP",
+            "accept",
+            "audio: German, French, Korean",
+        ),
+        (
+            "en",
+            "Quiet.Harbor.2019.GERMAN.FRENCH.1080p.BluRay.x264-GRP",
+            "reject",
+            "dubbed only, in German, French",
+        ),
+        (
+            "en",
+            "Quiet.Harbor.2019.KOREAN.1080p.BluRay.x264-GRP",
+            "reject",
+            "dubbed only, in Korean",
+        ),
+    ];
+    for (original, name, verdict, reason) in cases {
+        let decided = Decided::in_language(Some(original), vec![release(name, 5)]).await;
+        assert_eq!(
+            decided.rule(name, "reject_dub_only"),
+            (verdict.to_owned(), reason.to_owned()),
+            "{original}: {name}"
+        );
+        let taken: &[&str] = if verdict == "accept" { &[name] } else { &[] };
+        assert_eq!(decided.taken, taken, "{original}: {name}");
+    }
+}
+
+/// With no original language from the metadata, a name tagging only one non-English
+/// language is a dub, as before #1449: most such names are dubs.
+#[tokio::test]
+async fn without_an_original_language_a_lone_foreign_language_is_a_dub() {
+    let name = "Quiet.Harbor.2019.KOREAN.1080p.BluRay.x264-GRP";
+    let decided = Decided::in_language(None, vec![release(name, 5)]).await;
+    assert!(decided.taken.is_empty(), "{:?}", decided.taken);
+    assert_eq!(
+        decided.rule(name, "reject_dub_only"),
+        ("reject".into(), "dubbed only, in Korean".into())
+    );
 }

@@ -59,11 +59,11 @@
 **Because:** a wrong film placed in silence is the worst choosing fault, and both Wants then read done. Running time cannot settle it: Verify refuses only a file under half the listed running time, so a 2-hour film passes as a 137-minute one, and a remake often runs as long as the original. Publish date cannot either: a Title keeps only a year, and a Feed's Releases are all new. The fetch check is the second line: two Releases naming different years can carry one torrent, and the client answers both adds with one Download. A running holder only puts the Release off, because a Refusal is for good and that Job may yet refuse the Download as the wrong film (#1528).
 **Revisit if:** Trackers often strip the year of films that have a known same-named Title, so they are never taken.
 
-### Dub-only keeps original and English
-**Chose:** `reject_dub_only` keeps `original` and `english`; `original` is the tag, not the Title's language.
-**Over:** matching the Title's original language.
-**Because:** the Title keeps its original language only as a Tag, which the Rule does not read. A FRENCH release of a French film is rejected.
-**Revisit if:** the Title stores its original language.
+### Dub-only keeps the Title's own language and English
+**Chose:** `reject_dub_only` keeps `original`, `english` and the Title's own language (#1449). The own language is any Language word among the Title's Tags; the Classifier tags it from the metadata's original language. A regional variant counts as its language: `PT-BR` for a `portuguese` film. Without such a Tag, a lone non-English language is a dub.
+**Over:** a new stored field for the original language; reading ISO codes among the Tags.
+**Because:** a matched Title already carries the Tag, so the store needs no new field. Country Tags are ISO codes (`de`), so a code Tag would read Germany as German. With no original language known, a lone language tag is far more often a dub than an original.
+**Revisit if:** a person's added language Tag lets a dub through, or a foreign film without a language Tag goes unfilled.
 
 ### `MULTi` and `DUAL` mean the original is there
 **Chose:** the parser reads `MULTi`, `DUAL` and `Dual-Audio` as `original`, so `MULTi.VFF` passes `reject_dub_only` (#1137).
