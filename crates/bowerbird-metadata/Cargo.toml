@@ -25,4 +25,5 @@ workspace = true
 
 [dev-dependencies]
 bowerbird-core = { workspace = true, features = ["fake"] }
+bowerbird-settings = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

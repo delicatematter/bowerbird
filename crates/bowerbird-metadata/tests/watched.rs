@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError, WarningKind};
-use bowerbird_metadata::Watched;
+use bowerbird_metadata::{MetadataSettings, Routing, Watched};
+use bowerbird_settings::Live;
 use bowerbird_store::Store;
 use bowerbird_wants::warning;
 use futures::FutureExt as _;
@@ -61,6 +62,7 @@ async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
     let watched = Watched::new(
         MetadataSourceName::Skyhook,
         Arc::clone(&flaky) as Arc<dyn MetadataSource>,
+        Routing::new(Live::fixed(MetadataSettings::default()), || false),
         store.clone(),
         EventBus::default(),
     );
@@ -83,4 +85,51 @@ async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
     assert_eq!(answered.unwrap_err().kind, ErrorKind::NotFound);
     let open = store.call(|c| warning::list(c)).await.unwrap();
     assert!(open.is_empty(), "not found is an answer: {open:#?}");
+}
+
+#[tokio::test]
+async fn a_warning_closes_once_no_call_goes_to_its_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_wants::TABLES]).unwrap();
+    let bus = EventBus::default();
+    let keyed = Arc::new(AtomicBool::new(true));
+    let routing = {
+        let keyed = Arc::clone(&keyed);
+        Routing::new(Live::fixed(MetadataSettings::default()), move || {
+            keyed.load(Ordering::Relaxed)
+        })
+    };
+    let watched = Watched::new(
+        MetadataSourceName::Tvdb,
+        Arc::new(Flaky::default()),
+        routing.clone(),
+        store.clone(),
+        bus.clone(),
+    );
+    let query = TitleQuery {
+        kind: Kind::Show,
+        name: "Harbor Lights".into(),
+        year: None,
+    };
+    let close = || {
+        let (routing, bus) = (routing.clone(), bus.clone());
+        store.call(move |c| routing.close_unrouted(c, &bus))
+    };
+
+    assert!(watched.search(&query).await.is_err());
+    close().await.unwrap();
+    let open = store.call(|c| warning::list(c)).await.unwrap();
+    assert_eq!(open.len(), 1, "shows still go there: {open:#?}");
+
+    keyed.store(false, Ordering::Relaxed);
+    close().await.unwrap();
+    let open = store.call(|c| warning::list(c)).await.unwrap();
+    assert!(open.is_empty(), "the key is cleared: {open:#?}");
+
+    assert!(
+        watched.search(&query).await.is_err(),
+        "a call already on its way"
+    );
+    let open = store.call(|c| warning::list(c)).await.unwrap();
+    assert!(open.is_empty(), "raises nothing once moved off: {open:#?}");
 }

@@ -194,7 +194,7 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Revisit if:** search or matching read the orders often enough that reading the row costs.
 
 ### Skyhook and Radarr's metadata service beside TMDB
-**Chose:** two more `MetadataSource`s behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer.
+**Chose:** two more `MetadataSource`s behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer. Settings that send no call to the source close it too (`Routing::follow`), at start and after each save.
 **Over:** a TMDB key for every install; one source for both Kinds; filling missing fields from the other source.
 **Because:** shows numbered as TheTVDB numbers them match most release names (Friends: 236 episodes to TMDB's 228), and neither source needs a key. Absent beats guessed: a Tag or a date from the wrong source misleads Decide.
 **Revisit if:** either service asks apps other than Sonarr and Radarr to stop.

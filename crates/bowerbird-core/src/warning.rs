@@ -96,7 +96,7 @@ text_enum! {
         /// that succeeds closes it.
         ScanRefused = "scan_refused",
         /// A Metadata source refused Bowerbird or did not answer. It takes no answer: the
-        /// next call it answers closes it.
+        /// next call it answers closes it, and so do settings that send no call there.
         MetadataUnavailable = "metadata_unavailable",
         /// A match or refresh found episodes held on disk that the Metadata source does not
         /// list: a scan numbered them as the source never did, or the source dropped them,

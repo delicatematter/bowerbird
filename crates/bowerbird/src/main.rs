@@ -324,7 +324,8 @@ fn app(
 
 /// Every Metadata source, behind the one `metadata` and `tvdb.api_key` pick at each call.
 /// TMDB's and TheTVDB's sections are claimed, chosen or not. Every source but TMDB raises a
-/// `metadata_unavailable` Warning through `Watched` while it refuses or is down.
+/// `metadata_unavailable` Warning through `Watched` while it refuses or is down, and
+/// `Routing::follow` closes it once no call goes there.
 fn metadata_source(
     settings: &mut Settings,
     http: &HttpClient,
@@ -334,8 +335,7 @@ fn metadata_source(
     secrets: &Secrets,
     sources: SourceConstants,
 ) -> anyhow::Result<Arc<dyn MetadataSource>> {
-    use bowerbird_metadata::{Sources, Watched};
-    let chosen = settings.section()?;
+    use bowerbird_metadata::{Routing, Sources, Watched};
     let SourceConstants {
         radarr,
         skyhook,
@@ -349,13 +349,28 @@ fn metadata_source(
         caches,
         secrets.clone(),
     )?;
+    let tvdb_settings: Live<bowerbird_tvdb::TvdbSettings> = settings.section()?;
+    let keyed = tvdb_settings.clone();
+    let routing = Routing::new(settings.section()?, move || keyed.get().api_key.is_some());
+    // `app` also runs in plain tests, outside any runtime.
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        let follow = routing
+            .clone()
+            .follow(tvdb_settings.clone(), store.clone(), bus.clone());
+        runtime.spawn(follow);
+    }
     let watched = |name, source: Arc<dyn MetadataSource>| -> Arc<dyn MetadataSource> {
-        Arc::new(Watched::new(name, source, store.clone(), bus.clone()))
+        let routing = routing.clone();
+        Arc::new(Watched::new(
+            name,
+            source,
+            routing,
+            store.clone(),
+            bus.clone(),
+        ))
     };
     let radarr = bowerbird_radarr_metadata::RadarrMetadata::new(radarr, http.clone(), caches)?;
     let skyhook = bowerbird_skyhook::Skyhook::new(skyhook, http.clone(), caches)?;
-    let tvdb_settings: Live<bowerbird_tvdb::TvdbSettings> = settings.section()?;
-    let keyed = tvdb_settings.clone();
     let tvdb = bowerbird_tvdb::Tvdb::new(
         tvdb_settings,
         tvdb_url.as_deref().unwrap_or(bowerbird_tvdb::API),
@@ -364,12 +379,11 @@ fn metadata_source(
         secrets.clone(),
     )?;
     Ok(Arc::new(Sources {
-        chosen,
         tmdb: Arc::new(tmdb),
         radarr_metadata: watched(MetadataSourceName::RadarrMetadata, Arc::new(radarr)),
         skyhook: watched(MetadataSourceName::Skyhook, Arc::new(skyhook)),
         tvdb: watched(MetadataSourceName::Tvdb, Arc::new(tvdb)),
-        tvdb_keyed: Box::new(move || keyed.get().api_key.is_some()),
+        routing,
     }))
 }
 

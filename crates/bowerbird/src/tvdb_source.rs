@@ -133,6 +133,18 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
         .unwrap_or_else(|| panic!("no Warning: {warnings}"));
     assert_eq!(unavailable["metadata_source"], "tvdb", "{unavailable}");
 
+    // #1723: shows go back to Skyhook, so TheTVDB never answers to close it.
+    let cleared = ok(&app, "settings_save", json!({"reset": ["tvdb.api_key"]})).await;
+    assert_eq!(cleared["errors"], json!([]), "{cleared}");
+    crate::test_router::until("the Warning closes", async || {
+        let warnings = ok(&app, "warning_list", json!({})).await;
+        let items = warnings["items"].as_array().cloned().unwrap_or_default();
+        (!items.iter().any(|w| w["kind"] == "metadata_unavailable")).then_some(())
+    })
+    .await;
+    let futurama = first_show(&app, "Futurama").await;
+    assert_eq!(futurama["name"], "Futurama", "Skyhook again");
+
     let logged = logs.finish();
     let mut answered = String::new();
     for name in ["settings_get", "secret_list", "event_list", "warning_list"] {

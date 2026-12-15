@@ -278,7 +278,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 
 | Term | Rust trait | snake_case | Meaning |
 |---|---|---|---|
-| Metadata source | `MetadataSource`, `MetadataSourceName`, `Sources`, `Watched`, `FilmSource`, `ShowSource`, `MetadataSettings`, `MetadataClient`, `SourceKey` | `metadata_source`, `metadata.films`, `metadata.shows` | Where a Title's Parts and dates come from: films from `metadata.films` (`radarr_metadata` by default, or `tmdb`), shows from `metadata.shows` (`skyhook` by default, or `tmdb`). Under `skyhook`, `tvdb.api_key` picks TheTVDB over Skyhook. [metadata.md](metadata.md). |
+| Metadata source | `MetadataSource`, `MetadataSourceName`, `Sources`, `Routing`, `Watched`, `FilmSource`, `ShowSource`, `MetadataSettings`, `MetadataClient`, `SourceKey` | `metadata_source`, `metadata.films`, `metadata.shows` | Where a Title's Parts and dates come from: films from `metadata.films` (`radarr_metadata` by default, or `tmdb`), shows from `metadata.shows` (`skyhook` by default, or `tmdb`). Under `skyhook`, `tvdb.api_key` picks TheTVDB over Skyhook. [metadata.md](metadata.md). |
 | TMDB | `Tmdb`, `TmdbSettings` | `tmdb` | The Movie Database, for films and shows; needs `tmdb.api_key`. Crate `bowerbird-tmdb`. |
 | Skyhook | `Skyhook`, `SkyhookSettings` | `skyhook` | Sonarr's keyless service over TheTVDB's data, for shows. Crate `bowerbird-skyhook`. `SkyhookSettings` holds constants, not a Settings section. |
 | TheTVDB | `Tvdb`, `TvdbSettings` | `tvdb`, `tvdb.api_key`, `tvdb.pin` | TheTVDB's own API, read with the user's key (and PIN, for a subscriber key), for shows. Crate `bowerbird-tvdb`, which also holds TheTVDB's words for countries and genres (`codes`). |

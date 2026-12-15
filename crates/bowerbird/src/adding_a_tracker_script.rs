@@ -3,7 +3,6 @@
 //! from what Bowerbird does.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use axum::Router;
 use axum::http::{HeaderMap, StatusCode, Uri};
@@ -244,25 +243,13 @@ async fn stand_in(body: String, key: String) -> (String, Arc<Mutex<Vec<String>>>
     (url, asked)
 }
 
-/// Polls `check` until it answers, failing after 30 seconds.
-async fn until<T>(what: &str, mut check: impl AsyncFnMut() -> Option<T>) -> T {
-    let mut every = tokio::time::interval(Duration::from_millis(50));
-    let found = tokio::time::timeout(Duration::from_secs(30), async {
-        loop {
-            every.tick().await;
-            if let Some(done) = check().await {
-                return done;
-            }
-        }
-    });
-    found.await.unwrap_or_else(|_| panic!("{what}"))
-}
-
 /// #917's "Done when": an agent with only a Token adds a Tracker for a site Bowerbird ships
 /// no script for, through MCP alone, and a Want is searched on it.
 #[tokio::test]
 async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
-    use crate::test_router::{AGENT, PUBLIC_URL_SETTING, router_of, session_of, token_of, tool};
+    use crate::test_router::{
+        AGENT, PUBLIC_URL_SETTING, router_of, session_of, token_of, tool, until,
+    };
 
     let dir = tempfile::tempdir().expect("temp dir");
     let state = dir.path().join("state");

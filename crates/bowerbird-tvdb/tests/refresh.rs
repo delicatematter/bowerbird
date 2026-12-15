@@ -9,7 +9,8 @@ use bowerbird_core::id::{MediaFileId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{EpisodeOrderName, MetadataSource, MetadataSourceName, TitleQuery};
 use bowerbird_core::{EventBus, ExternalIds, Kind, Part, Scope, Selection, WarningKind};
 use bowerbird_http::HttpClient;
-use bowerbird_metadata::Watched;
+use bowerbird_metadata::{MetadataSettings, Routing, Watched};
+use bowerbird_settings::Live;
 use bowerbird_store::Store;
 use bowerbird_tvdb::testing::{self, KEY};
 use bowerbird_tvdb::{Tvdb, TvdbSettings};
@@ -179,9 +180,11 @@ async fn a_show_read_from_skyhook_gains_episode_ids_and_orders_and_keeps_its_fil
 #[tokio::test]
 async fn a_wrong_key_raises_a_warning_naming_thetvdb() {
     let world = world("made-up-wrong-key").await;
+    let routing = Routing::new(Live::fixed(MetadataSettings::default()), || true);
     let watched = Watched::new(
         MetadataSourceName::Tvdb,
         Arc::new(world.tvdb),
+        routing,
         world.store.clone(),
         world.bus.clone(),
     );

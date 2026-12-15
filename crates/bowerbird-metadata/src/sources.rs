@@ -3,39 +3,114 @@ use std::sync::Arc;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Frequency, Kind, OperationError};
 use bowerbird_settings::Live;
-use bowerbird_store::Store;
+use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::warning;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
 use crate::metadata_settings::{FilmSource, MetadataSettings, ShowSource};
 
-/// Every Metadata source behind one `MetadataSource`: every operation and the worker ask
-/// it, and `metadata` picks by Kind at each call. A call in flight keeps its source.
-pub struct Sources {
-    pub chosen: Live<MetadataSettings>,
-    pub tmdb: Arc<dyn MetadataSource>,
-    pub radarr_metadata: Arc<dyn MetadataSource>,
-    pub skyhook: Arc<dyn MetadataSource>,
-    /// Serves `metadata.shows: skyhook` while `tvdb_keyed` says `tvdb.api_key` is set.
-    pub tvdb: Arc<dyn MetadataSource>,
-    pub tvdb_keyed: Box<dyn Fn() -> bool + Send + Sync>,
+/// Which Metadata source a call goes to now. `tvdb_keyed` is a closure, not the tvdb `Live`,
+/// so this crate need not depend on bowerbird-tvdb; `follow` takes that `Live` to watch it.
+#[derive(Clone)]
+pub struct Routing {
+    chosen: Live<MetadataSettings>,
+    tvdb_keyed: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
-impl Sources {
-    fn films(&self) -> &dyn MetadataSource {
-        match self.chosen.get().films {
-            FilmSource::Tmdb => self.tmdb.as_ref(),
-            FilmSource::RadarrMetadata => self.radarr_metadata.as_ref(),
+impl Routing {
+    pub fn new(
+        chosen: Live<MetadataSettings>,
+        tvdb_keyed: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            chosen,
+            tvdb_keyed: Arc::new(tvdb_keyed),
         }
     }
 
-    fn shows(&self) -> &dyn MetadataSource {
-        match self.chosen.get().shows {
-            ShowSource::Tmdb => self.tmdb.as_ref(),
-            ShowSource::Skyhook if (self.tvdb_keyed)() => self.tvdb.as_ref(),
-            ShowSource::Skyhook => self.skyhook.as_ref(),
+    fn films(&self) -> MetadataSourceName {
+        match self.chosen.get().films {
+            FilmSource::Tmdb => MetadataSourceName::Tmdb,
+            FilmSource::RadarrMetadata => MetadataSourceName::RadarrMetadata,
         }
+    }
+
+    fn shows(&self) -> MetadataSourceName {
+        match self.chosen.get().shows {
+            ShowSource::Tmdb => MetadataSourceName::Tmdb,
+            ShowSource::Skyhook if (self.tvdb_keyed)() => MetadataSourceName::Tvdb,
+            ShowSource::Skyhook => MetadataSourceName::Skyhook,
+        }
+    }
+
+    /// Whether films or shows go to `source` now.
+    pub fn routes(&self, source: MetadataSourceName) -> bool {
+        self.films() == source || self.shows() == source
+    }
+
+    /// Closes the `metadata_unavailable` of every source no call goes to now: nothing would
+    /// ever close it, since only a source's answer does.
+    pub fn close_unrouted(
+        &self,
+        connection: &mut rusqlite::Connection,
+        bus: &EventBus,
+    ) -> Result<(), StoreError> {
+        for &source in MetadataSourceName::ALL {
+            if !self.routes(source) {
+                warning::source_available(connection, bus, source)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// [`Self::close_unrouted`] at start, then after each save of `metadata` or of
+    /// `tvdb`, whose key `tvdb_keyed` reads.
+    pub async fn follow<T: Send + Sync>(self, mut tvdb: Live<T>, store: Store, bus: EventBus) {
+        let mut chosen = self.chosen.clone();
+        loop {
+            let (routing, bus) = (self.clone(), bus.clone());
+            let closed = store
+                .call(move |connection| routing.close_unrouted(connection, &bus))
+                .await;
+            if let Err(error) = closed {
+                tracing::warn!(%error, "metadata Warnings not closed");
+            }
+            tokio::select! {
+                true = chosen.changed() => {}
+                true = tvdb.changed() => {}
+                else => return,
+            }
+        }
+    }
+}
+
+/// Every Metadata source behind one `MetadataSource`: every operation and the worker ask
+/// it, and `routing` picks by Kind at each call. A call in flight keeps its source.
+pub struct Sources {
+    pub routing: Routing,
+    pub tmdb: Arc<dyn MetadataSource>,
+    pub radarr_metadata: Arc<dyn MetadataSource>,
+    pub skyhook: Arc<dyn MetadataSource>,
+    pub tvdb: Arc<dyn MetadataSource>,
+}
+
+impl Sources {
+    fn source(&self, name: MetadataSourceName) -> &dyn MetadataSource {
+        match name {
+            MetadataSourceName::Tmdb => self.tmdb.as_ref(),
+            MetadataSourceName::RadarrMetadata => self.radarr_metadata.as_ref(),
+            MetadataSourceName::Skyhook => self.skyhook.as_ref(),
+            MetadataSourceName::Tvdb => self.tvdb.as_ref(),
+        }
+    }
+
+    fn films(&self) -> &dyn MetadataSource {
+        self.source(self.routing.films())
+    }
+
+    fn shows(&self) -> &dyn MetadataSource {
+        self.source(self.routing.shows())
     }
 
     fn of(&self, kind: Kind) -> &dyn MetadataSource {
@@ -87,10 +162,12 @@ impl MetadataSource for Sources {
 }
 
 /// A source whose refusal or outage raises a `metadata_unavailable` Warning, closed by
-/// its next answer. Not found, or a bad question, is an answer.
+/// its next answer. Not found, or a bad question, is an answer. A refusal that ends after
+/// `routing` moved off the source raises nothing.
 pub struct Watched {
     name: MetadataSourceName,
     source: Arc<dyn MetadataSource>,
+    routing: Routing,
     store: Store,
     bus: EventBus,
 }
@@ -99,12 +176,14 @@ impl Watched {
     pub fn new(
         name: MetadataSourceName,
         source: Arc<dyn MetadataSource>,
+        routing: Routing,
         store: Store,
         bus: EventBus,
     ) -> Self {
         Self {
             name,
             source,
+            routing,
             store,
             bus,
         }
@@ -126,8 +205,14 @@ impl Watched {
                     None => message,
                 };
                 let reason = error.message.clone();
+                let routing = self.routing.clone();
+                // Asked on the one connection, so `close_unrouted` after a settings change
+                // either sees this Warning or this sees the new routing.
                 self.store
                     .call(move |connection| {
+                        if !routing.routes(name) {
+                            return Ok(());
+                        }
                         warning::source_unavailable(connection, &bus, name, reason, message)
                     })
                     .await

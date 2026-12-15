@@ -199,3 +199,17 @@ pub(crate) async fn tool(
     }
     Ok(serde_json::from_str(&text).expect("JSON"))
 }
+
+/// Polls `check` until it answers, failing after 30 seconds.
+pub(crate) async fn until<T>(what: &str, mut check: impl AsyncFnMut() -> Option<T>) -> T {
+    let mut every = tokio::time::interval(std::time::Duration::from_millis(50));
+    let found = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            every.tick().await;
+            if let Some(done) = check().await {
+                return done;
+            }
+        }
+    });
+    found.await.unwrap_or_else(|_| panic!("{what}"))
+}
