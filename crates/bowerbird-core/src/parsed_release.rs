@@ -35,6 +35,9 @@ pub struct ParsedRelease {
     /// The `2` of `S03 Part 2` or `S03 Vol.2`: some of the season's Parts, not which.
     #[serde(default)]
     pub season_part: Option<u32>,
+    /// The words between a show's numbering and its tags, read as the episode's name.
+    #[serde(default)]
+    pub episode_name: Option<String>,
 }
 
 impl ParsedRelease {

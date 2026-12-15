@@ -1,6 +1,7 @@
 //! Episodes: each Part of a show is one video file.
 
 use bowerbird_core::FileNumbering;
+use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::{DownloadFile, Parser};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{AbsoluteNumbers, Numbering, ParsedRelease, Part, PartNumber, Title};
@@ -140,11 +141,13 @@ fn spells(words: &[Vec<char>], found: &[char], first: bool) -> bool {
 /// and number, its air date, or, given `absolutes` (a show tagged `anime`), its Absolute
 /// number in a name with no season and number. A lone video for a lone Part is taken
 /// whatever its name says: a single-episode download often names only the show.
-/// [`names_another`] refuses one whose name says another episode.
+/// [`names_another`] refuses one whose name says another episode. A Part in `read_as` is
+/// held by the video named its numbers there, not by its own.
 pub(crate) fn match_files(
     absolutes: Option<&AbsoluteNumbers>,
     parts: &[Part],
     files: &[DownloadFile],
+    read_as: &[(PartId, PartNumber)],
 ) -> Vec<FileMatch> {
     let videos: Vec<&DownloadFile> = files.iter().filter(|f| is_main_video(&f.path)).collect();
     if let ([part], [video]) = (parts, videos.as_slice()) {
@@ -163,9 +166,13 @@ pub(crate) fn match_files(
         .collect();
     let mut matches = Vec::new();
     for part in parts {
+        let (season, number) = match read_as.iter().find(|(id, _)| *id == part.id) {
+            Some((_, at)) => (Some(at.season), Some(at.number)),
+            None => (part.season, part.number),
+        };
         let holding = named.iter().filter(|(_, parsed)| {
-            let numbered = part.season.is_some_and(|s| parsed.seasons.contains(&s))
-                && part.number.is_some_and(|n| parsed.numbers.contains(&n));
+            let numbered = season.is_some_and(|s| parsed.seasons.contains(&s))
+                && number.is_some_and(|n| parsed.numbers.contains(&n));
             let aired = parsed.air_date.is_some() && parsed.air_date == part.release_dates.air;
             let absolute = parsed.numbers.is_empty()
                 && absolutes
@@ -244,7 +251,7 @@ mod tests {
         all_parts: &[Part],
         files: &[DownloadFile],
     ) -> Vec<(i64, String)> {
-        let found = crate::match_files(title, parts, all_parts, files);
+        let found = crate::match_files(title, parts, all_parts, files, &[]);
         found
             .into_iter()
             .map(|m| {
@@ -283,7 +290,7 @@ mod tests {
             file("/dl/x/Severance.S01E01.part1.avi", 100),
             file("/dl/x/Severance.S01E01.part2.avi", 90),
         ];
-        let found = crate::match_files(&title(), &[part(1, 1, 1)], &[part(1, 1, 1)], &pieces);
+        let found = crate::match_files(&title(), &[part(1, 1, 1)], &[part(1, 1, 1)], &pieces, &[]);
         let numbers: Vec<u32> = found
             .iter()
             .filter_map(|m| m.piece.map(|(_, n)| n))
@@ -466,7 +473,7 @@ mod tests {
                 file(&format!("/dl/p/{second}"), 100),
                 file("/dl/p/Quiet.Harbor.Night.Shift.S01E03.1080p.mkv", 100),
             ];
-            let matches = crate::match_files(&show, &parts, &parts, &files);
+            let matches = crate::match_files(&show, &parts, &parts, &files, &[]);
             assert_eq!(matches.len(), 3, "{second}");
             matches
                 .iter()

@@ -938,7 +938,8 @@ export type ListedRelease = {
   quality: Quality;
   /**
    * Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
-   * `Blocked`: a person canceled its Download, and a pick may still take it.
+   * `Blocked`: a person canceled its Download, and a pick may still take it. `Unsure`: its
+   * numbers read as several episodes, and a pick settles it for this one.
    */
   ruled_out: string | null;
   seeders: number | null;
@@ -1630,6 +1631,8 @@ export type ParsedRelease = {
   air_date: string | null;
   /** As written, e.g. `Director's Cut`. */
   edition: string | null;
+  /** The words between a show's numbering and its tags, read as the episode's name. */
+  episode_name: string | null;
   group: string | null;
   hardcoded_subs: HardcodedSubs | null;
   /** Audio languages named in the release, in order of appearance. */
@@ -2102,7 +2105,7 @@ export type RuleDecision = {
 };
 
 /** Why Decide rejected a Release. */
-export type RuledOut = "parts" | "refused" | "rules" | "no_level" | "not_upgrade" | "one_missing";
+export type RuledOut = "parts" | "refused" | "rules" | "no_level" | "not_upgrade" | "one_missing" | "unsure";
 
 /** Where their Release was ruled out. */
 export type RuledOutBy = {
@@ -3733,6 +3736,8 @@ export type ReleaseParseOutput = {
   air_date: string | null;
   /** As written, e.g. `Director's Cut`. */
   edition: string | null;
+  /** The words between a show's numbering and its tags, read as the episode's name. */
+  episode_name: string | null;
   group: string | null;
   hardcoded_subs: HardcodedSubs | null;
   /** Audio languages named in the release, in order of appearance. */

@@ -159,3 +159,45 @@ This is as Radarr and Sonarr have it.
 | The Download is removed with its files at once, even complete, and not seeded out | the person asked for it gone. The confirm names the Tracker and what came down, so they see the cost first |
 | Picking a Blocked Release by hand leaves the block | the issue says the block for Bowerbird's own choice stays. `refusal_clear` lifts it |
 | A canceled pick is no longer picked: its Job and its Parts with no file drop `picked`. A held file keeps its own mark (#1666) | the person turned it down. Best release takes over, and its file must not read as their choice. An earlier pick of the held file was not turned down |
+
+## Readings, settled in #1733
+
+The design is [#1518's comment](https://github.com/delicatematter/bowerbird/issues/1518) "Design for piece 2", and the comment under it wins where they differ. A **reading** is one Episode order's episode for a name's season and number. The aired order numbers the Parts; the others come from the Title's `orders`, joined by Episode id.
+
+```mermaid
+flowchart TD
+  N[A single names SaEb] --> O{Another order reads it as another episode}
+  O -- no --> T0[As before: the aired numbers]
+  O -- yes --> A{An aired episode has SaEb}
+  A -- no --> L{Evidence picks one, or one Part that is no special}
+  L -- yes --> T1[That episode]
+  L -- "only orphans" --> R[Names no Part]
+  L -- no --> U[Unsure]
+  A -- yes --> E{Evidence rules the aired reading out, or picks another}
+  E -- no --> T2[The aired reading]
+  E -- "one other" --> T3[That episode]
+  E -- "two ways, or none left" --> U
+```
+
+| Settled | Why |
+|---|---|
+| The aired reading stands unless evidence rules it out | measured: of many aired numbers another order gives to another episode, about 822 Releases follow the aired order. Holding every number the orders disagree on would hold about forty right takes for each wrong one it stops |
+| Evidence is the publish time against air dates, and an episode name after the number. A source word such as BluRay is not | disc rips followed the aired order wherever orders differed |
+| The time rule: published more than a day before the aired episode aired. The day is slack for an air date with no hour or zone | a Release cannot be an episode that had not aired. Its cost: a copy out two days early, of a show whose orders differ, is read as another episode or held |
+| Fresh: within 3 days after exactly one other reading aired, and the aired episode aired more than 30 days before | a streaming drop and a WEB single come out within days. The 30 days keep a late copy of last week's episode, on a show with a disc swap, on its aired numbers |
+| Lone: a number the aired order lacks is the one Part the other orders agree on. Never a special | specials are where orders and Releases disagree most; a special needs time or a name |
+| Unsure is a Release's outcome, `RuledOut::Unsure`, with a reason naming the readings. Not a Warning | it is no fault, and a person settles it with a pick from one episode's list |
+| A hand pick settles an Unsure Release for the episode it was picked for | it names a Release, not a map;  |
+| Place reads the file's numbers by the reading that names the Job's Part, the evidence's when several do | the file carries the Release's numbers; the Job holds the Part its reading chose, a pick's too |
+| A fill from a source with no orders keeps the last; a rematch clears them | Skyhook once the key is cleared, or a local fill, says nothing of orders, and wrong placements would come back silently (D3) |
+| An order none of whose episodes is a Part counts for nothing | after a fill from a source without Episode ids, every episode of it would be an orphan |
+| `absolute` gives no reading | names write absolute numbers bare; the anime path reads them |
+
+| Cost | |
+|---|---|
+| A show with no orders | none: no index is built, and each Release reads as before |
+| A show with orders | one index per judging, built from the orders; per Release, one lookup per number. No Tracker call. The orders come with the Title read Decide already makes, and with the Parts Place already reads |
+
+**Known gap, on purpose:** when Releases follow a numbering no source has, the aired reading is taken, as before. Holding an ordinary late single to catch it (D1) is not built: it needs counts first. An old pack that fits inside the aired season and is whole under no other order is taken by its aired numbers.
+
+A season pack is read by its aired numbers until its file list is read at Grab (#1734). Search asks another order's number only after the aired one finds nothing (#1735).

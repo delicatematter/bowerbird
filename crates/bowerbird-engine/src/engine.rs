@@ -11,15 +11,16 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
-    DownloadClient, DownloadFile, DownloadProgress, DownloadState, FailingCause, FetchedLink,
-    IndexerProtocol, Placed, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery,
-    SourcePath, Stuck, StuckKind, Unchecked, Unread, cannot_read, unchecked,
+    DownloadClient, DownloadFile, DownloadProgress, DownloadState, EpisodeOrder, FailingCause,
+    FetchedLink, IndexerProtocol, Placed, PlacementMethod, Processed, RemoveFiles, Retire,
+    SearchQuery, SourcePath, Stuck, StuckKind, Unchecked, Unread, cannot_read, unchecked,
 };
+use bowerbird_core::reading::{Evidence, Orders, Read};
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Language, Languages, Library,
-    LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartState, Quality,
-    RefusalCause, Release, SeedingRule, Size, Spoken, Title, TorrentHashes, Want, WarningKind,
-    date,
+    LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
+    Quality, RefusalCause, Release, SeedingRule, Size, Spoken, Title, TorrentHashes, Want,
+    WarningKind, date,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -2709,6 +2710,7 @@ impl Engine {
                 languages: &languages,
                 job_parts: &job_parts,
                 parts: &parts,
+                orders: &Orders::new(&inputs.orders, &parts),
                 on_disk: &inputs.on_disk,
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,
@@ -3981,6 +3983,7 @@ impl Engine {
                 languages: &languages,
                 job_parts: &job_parts,
                 parts: &parts,
+                orders: &Orders::new(&inputs.orders, &parts),
                 on_disk: &inputs.on_disk,
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,
@@ -5005,14 +5008,18 @@ impl Engine {
             .filter(|part| part.state != PartState::Skipped)
             .collect();
         let id = title.id.clone();
-        let all_parts = match self.inner.store.call(move |c| want::parts(c, &id)).await {
-            Ok(parts) => parts,
+        let read = (self.inner.store)
+            .call(move |c| Ok((want::parts(c, &id)?, want::orders(c, &id)?)))
+            .await;
+        let (all_parts, orders) = match read {
+            Ok(read) => read,
             Err(error) => {
                 steps.push(NewStepResult::failed(Stage::Place, "store", error.into()));
                 return Placing::NeedsHelp(steps);
             }
         };
-        let matches = bowerbird_library::match_files(title, &wanted, &all_parts, &files);
+        let read_as = read_as(title, release, &held_ids, &all_parts, &orders);
+        let matches = bowerbird_library::match_files(title, &wanted, &all_parts, &files, &read_as);
         tracing::debug!(
             %job_id,
             title_id = %title.id,
@@ -6444,6 +6451,28 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
     }
 }
 
+/// The Parts of `job_parts` the Release's name gives under another Episode order than the
+/// aired one, with the numbers it gives them: its files carry those numbers. A Job's Parts
+/// settle a reading Decide or a pick chose, should the evidence read otherwise now.
+fn read_as(
+    title: &Title,
+    release: &Release,
+    job_parts: &[PartId],
+    parts: &[Part],
+    orders: &[EpisodeOrder],
+) -> Vec<(PartId, PartNumber)> {
+    let parsed = bowerbird_parser::for_kind(title.kind).parse(&release.name);
+    let evidence = Evidence::of(&parsed, release.published_at.as_deref());
+    let orders = Orders::new(orders, parts);
+    let reads = orders.read_numbers(parts, &parsed, evidence, job_parts);
+    (reads.into_iter().flatten())
+        .filter_map(|(at, read)| match read {
+            Read::Other(part) if job_parts.contains(&part.id) => Some((part.id.clone(), at)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Whether any of `releases` holds a Part of `held` (`decide::held`).
 async fn any_held(title: &Title, held: &[Part], parts: &[Part], releases: &[Release]) -> bool {
     let parser = bowerbird_parser::for_kind(title.kind);
@@ -6458,15 +6487,12 @@ async fn any_held(title: &Title, held: &[Part], parts: &[Part], releases: &[Rele
         .collect();
     // Decide parses and judges every Release: CPU work.
     let checked = tokio::task::spawn_blocking(move || {
+        // #1735: search asks another order's number when the aired one finds nothing.
+        let orders = Orders::default();
         names.iter().any(|name| {
-            decide::held(
-                &parser.parse(name),
-                &job_parts,
-                &parts,
-                &holders,
-                &uncounted,
-            )
-            .is_ok()
+            let parsed = parser.parse(name);
+            let named = decide::named(&parsed, None, &parts, &orders, &[]);
+            decide::held(&parsed, &named, &job_parts, &parts, &holders, &uncounted).is_ok()
         })
     })
     .await;
@@ -6528,6 +6554,8 @@ pub(crate) struct DecideInputs {
     pub uncounted: HashSet<PartId>,
     pub done: bool,
     pub same_named: Vec<Title>,
+    /// The Title's other Episode orders.
+    pub orders: Vec<EpisodeOrder>,
 }
 
 pub(crate) fn decide_inputs(
@@ -6547,9 +6575,10 @@ pub(crate) fn decide_inputs(
             uncounted: HashSet::new(),
             done: false,
             same_named: Vec::new(),
+            orders: Vec::new(),
         });
     };
-    let title = want::title(connection, &first.title_id)?;
+    let (title, orders) = want::title_and_orders(connection, &first.title_id)?;
     let kind = title.kind;
     let done = want::is_done(connection, &first.title_id)?;
     let uncounted = (want::activity(connection, &first.title_id)?.into_iter())
@@ -6596,6 +6625,7 @@ pub(crate) fn decide_inputs(
         uncounted,
         done,
         same_named: want::same_named(connection, &title)?,
+        orders,
     })
 }
 

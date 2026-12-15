@@ -44,11 +44,12 @@ impl Parser for ShowParser {
         let tail = &body[words.words[found.end - 1].end..];
         let full = name::strip_extension(name.trim());
         let quality = quality::quality(full);
+        let (episode_name, languages) = language::after_episode(tail, group.as_deref());
         ParsedRelease {
             titles,
             year,
             edition: None,
-            languages: language::after_episode(tail, group.as_deref()),
+            languages,
             quality,
             revision: quality::revision(full),
             group,
@@ -58,6 +59,7 @@ impl Parser for ShowParser {
             absolute_numbers: found.absolute_numbers,
             air_date: found.air_date,
             season_part: found.season_part,
+            episode_name,
         }
     }
 }
@@ -895,8 +897,32 @@ mod tests {
                 absolute_numbers: Vec::new(),
                 air_date: None,
                 season_part: None,
+                episode_name: None,
             }
         );
+    }
+
+    /// #1733: the words between the numbering and the tags, split where the audio language
+    /// is read.
+    #[test]
+    fn the_words_after_the_episode_tag_may_be_its_name() {
+        let cases = [
+            (
+                "Harbor.Lights.S01E01.The.French.Lesson.1080p.WEB.H264-GRP",
+                Some("The French Lesson"),
+            ),
+            (
+                "Harbor.Lights.S01E01.Night.Ferry.GERMAN.DL.1080p.WEB.H264-GRP",
+                Some("Night Ferry"),
+            ),
+            ("Harbor Lights S02E05 - Low Tide [1080p]", Some("Low Tide")),
+            ("Harbor.Lights.S02E05.1080p.WEB.H264-GRP", None),
+            ("Harbor.Lights.S02E05E06.720p.HDTV.x264-GRP", None),
+        ];
+        for (name, episode_name) in cases {
+            let parsed = ShowParser.parse(name);
+            assert_eq!(parsed.episode_name.as_deref(), episode_name, "{name}");
+        }
     }
 
     /// #1184: a bare far-future number is part of the name.

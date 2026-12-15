@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::part;
-use bowerbird_core::plugin::PartMetadata;
+use bowerbird_core::plugin::{EpisodeOrder, PartMetadata};
+use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::{
     Caller, ErrorKind, ExternalIds, Kind, OperationError, Part, PartState, Quality, Release, Size,
     Tag, Title, date, language_words,
@@ -182,7 +183,8 @@ pub struct ListedRelease {
     /// The one Best release would take.
     pub best: bool,
     /// Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
-    /// `Blocked`: a person canceled its Download, and a pick may still take it.
+    /// `Blocked`: a person canceled its Download, and a pick may still take it. `Unsure`: its
+    /// numbers read as several episodes, and a pick settles it for this one.
     pub ruled_out: Option<String>,
     /// A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
     /// another film or show, other episodes, a Release refused before or a shared file.
@@ -277,9 +279,15 @@ fn any_out(subject: &Subject, asked: &[PartId]) -> bool {
 }
 
 /// The Parts a Release's name gives, read as Decide reads it, or every Part when it names none.
-/// Skipped Parts count: a pick asks for them (`want::ask_pick`). A name for a season or
-/// episode the Title lacks is refused: it is a mistake, not a Release that is not out yet.
-fn named(title: &Title, parts: &[Part], name: &str) -> Result<Vec<PartId>, OperationError> {
+/// An Unsure name gives every Part one of its readings is. Skipped Parts count: a pick asks
+/// for them (`want::ask_pick`). A name for a season or episode the Title lacks is refused: it
+/// is a mistake, not a Release that is not out yet.
+fn named(
+    title: &Title,
+    parts: &[Part],
+    orders: &[EpisodeOrder],
+    name: &str,
+) -> Result<Vec<PartId>, OperationError> {
     let parsed = bowerbird_parser::for_kind(title.kind).parse(name);
     let names_none = parsed.seasons.is_empty()
         && parsed.numbers.is_empty()
@@ -288,7 +296,12 @@ fn named(title: &Title, parts: &[Part], name: &str) -> Result<Vec<PartId>, Opera
     let named: Vec<PartId> = if names_none {
         parts.iter().map(|part| part.id.clone()).collect()
     } else {
-        let named = decide::episodes_named(&parsed, parts);
+        let orders = Orders::new(orders, parts);
+        let named = match decide::named(&parsed, None, parts, &orders, &[]) {
+            Named::Parts(named) => named,
+            Named::Unsure(readings) => readings.iter().filter_map(Reading::part).collect(),
+            Named::NoPart => Vec::new(),
+        };
         named.into_iter().map(|part| part.id.clone()).collect()
     };
     if named.is_empty() {
@@ -381,6 +394,7 @@ fn judge(
         languages: &languages,
         job_parts,
         parts: &subject.parts,
+        orders: &Orders::new(&subject.inputs.orders, &subject.parts),
         on_disk: &subject.inputs.on_disk,
         sharing: &subject.inputs.sharing,
         refused: &subject.inputs.refused,
@@ -413,20 +427,26 @@ fn judge(
 }
 
 /// The Parts a pick of `judged` brings: those its name holds among `job_parts`. Else why
-/// it brings none.
+/// it brings none. A pick for `asked` settles an Unsure name as the reading among them.
 fn pick_parts(
     subject: &Subject,
     judged: &Judged,
+    asked: &[PartId],
     job_parts: &[PartId],
 ) -> Result<Vec<PartId>, String> {
     let parsed = bowerbird_parser::for_kind(subject.title.kind).parse(&judged.release.name);
+    let orders = Orders::new(&subject.inputs.orders, &subject.parts);
+    let published_at = judged.release.published_at.as_deref();
+    let named = decide::named(&parsed, published_at, &subject.parts, &orders, asked);
     let parts: Vec<PartId> = decide::held(
         &parsed,
+        &named,
         job_parts,
         &subject.parts,
         &subject.inputs.holders,
         &subject.inputs.uncounted,
-    )?
+    )
+    .map_err(|(_, reason)| reason)?
     .into_iter()
     .filter(|part| job_parts.contains(part))
     .collect();
@@ -446,12 +466,15 @@ fn any_pickable(
 ) -> bool {
     let job_parts = subject.job_parts(asked);
     let (judged, _) = judge(subject, profile, engine, &job_parts, releases);
-    judged.iter().any(|one| pickable(one, subject, &job_parts))
+    judged
+        .iter()
+        .any(|one| pickable(one, subject, asked, &job_parts))
 }
 
-/// Whether a pick may take `one`: it brings one of `job_parts` and nothing rules it out.
-fn pickable(one: &Judged, subject: &Subject, job_parts: &[PartId]) -> bool {
-    pick_parts(subject, one, job_parts)
+/// Whether a pick for `asked` may take `one`: it brings one of `job_parts` and nothing rules
+/// it out.
+fn pickable(one: &Judged, subject: &Subject, asked: &[PartId], job_parts: &[PartId]) -> bool {
+    pick_parts(subject, one, asked, job_parts)
         .is_ok_and(|parts| not_pickable(one, subject, &parts).is_none())
 }
 
@@ -464,7 +487,10 @@ fn chosen(
     copies: Vec<Release>,
     name: &str,
 ) -> Result<(Judged, Vec<PartId>), OperationError> {
-    if named(&subject.title, &subject.parts, name).is_ok_and(|named| subject.running(&named)) {
+    let orders = &subject.inputs.orders;
+    if named(&subject.title, &subject.parts, orders, name)
+        .is_ok_and(|named| subject.running(&named))
+    {
         return Err(OperationError::new(
             ErrorKind::Conflict,
             format!("{name} cannot be picked: a download is already running for it"),
@@ -481,7 +507,7 @@ fn chosen(
     }
     let mut why_not = None;
     for one in judged {
-        let parts = pick_parts(subject, &one, &job_parts);
+        let parts = pick_parts(subject, &one, asked, &job_parts);
         let held = parts.as_deref().unwrap_or_default();
         match (not_pickable(&one, subject, held), parts) {
             (Some(why), _) => {
@@ -593,7 +619,7 @@ impl Engine {
                 seeders: one.release.seeders,
                 best: best == Some(index),
                 ruled_out: ruled_out_words(one, &subject),
-                pickable: pickable(one, &subject, &job_parts),
+                pickable: pickable(one, &subject, &asked, &job_parts),
                 held: (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&one.release.name)),
             });
         }
@@ -630,7 +656,8 @@ impl Engine {
                 (copies, asked)
             }
             None => {
-                let asked = named(&subject.title, &subject.parts, &name)?;
+                let orders = &subject.inputs.orders;
+                let asked = named(&subject.title, &subject.parts, orders, &name)?;
                 // Before `chosen`: `job_parts` leaves Skipped Parts out.
                 subject.unskip_asked(&asked);
                 let (copies, _) = self.search_copies(&subject, &asked, &name).await?;
@@ -726,7 +753,12 @@ impl Engine {
                         || part.number.is_some_and(|n| parsed.numbers.contains(&n)))
             })
             .await?;
-        let asked = named(&subject.title, &subject.parts, &name)?;
+        let asked = named(
+            &subject.title,
+            &subject.parts,
+            &subject.inputs.orders,
+            &name,
+        )?;
         if !any_out(&subject, &asked) {
             return Ok(want::PickAnswer::BestRelease);
         }
@@ -981,6 +1013,7 @@ impl Engine {
             uncounted: HashSet::new(),
             done: false,
             same_named,
+            orders: metadata.orders.clone(),
         };
         Ok(Subject {
             title,

@@ -188,10 +188,10 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Revisit if:** TheTVDB starts refusing tokens for reasons a new one does not fix.
 
 ### Episode orders live on the Title's row, not on `Title`
-**Chose:** a show's other orders (`dvd`, `absolute`, `alternate`, `regional`, `alternate_dvd`, `alternate_two`, the API's `altdvd` and `alttwo`) are kept on its stored row, each episode by Episode id, and `title_get` serves them. Only the orders the show's seasons name are read: one call per page of 500 episodes. A match or refresh replaces them whole; a source that gives none clears them. Each Part keeps its Episode id from TheTVDB or Skyhook, cleared like its Absolute number when the source stops giving one.
+**Chose:** a show's other orders (`dvd`, `absolute`, `alternate`, `regional`, `alternate_dvd`, `alternate_two`, the API's `altdvd` and `alttwo`) are kept on its stored row, each episode by Episode id, and `title_get` serves them. Only the orders the show's seasons name are read: one call per page of 500 episodes. A match or refresh replaces them; a source that gives none keeps the last, and a rematch clears them ([choosing.md](choosing.md#readings-settled-in-1733)). Each Part keeps its Episode id from TheTVDB or Skyhook, cleared like its Absolute number when the source stops giving one.
 **Over:** a field on `Title`; a table of its own; a column per order on each Part.
 **Because:** every Event that holds a Title would copy a long show's orders whole. A table needs its own row in the kept-state fixture and a delete beside the Title's, for data only `title_get` and the next piece of #1518 read. The orders are TheTVDB's, joined by its ids, so nothing else needs them on a Part.
-**Revisit if:** search or matching read the orders often enough that reading the row costs.
+**Revisit if:** search or matching read the orders often enough that reading the row costs. Decide reads them with the Title it already reads, and Place with the Parts.
 
 ### Skyhook and Radarr's metadata service beside TMDB
 **Chose:** two more `MetadataSource`s behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer. Settings that send no call to the source close it too (`Routing::follow`), at start and after each save.

@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, JobId, PartId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
+use bowerbird_core::reading::{Evidence, Named, Orders, Reading};
 use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
     PartState, Quality, Release, Spoken, Title, language_words,
@@ -135,6 +136,8 @@ pub(crate) struct Wanted<'a> {
     pub languages: &'a Languages,
     pub job_parts: &'a [PartId],
     pub parts: &'a [Part],
+    /// The Title's other Episode orders, over `parts`.
+    pub orders: &'a Orders<'a>,
     /// The newest live media file of each `available` Part.
     pub on_disk: &'a HashMap<PartId, Held>,
     /// For a Part in `on_disk` whose file is multi-episode, the other Parts it holds.
@@ -496,25 +499,26 @@ fn judge(
         quality,
         measured,
     };
+    let named = named(
+        &parsed,
+        release.published_at.as_deref(),
+        wanted.parts,
+        wanted.orders,
+        &[],
+    );
     let mut held = match held(
         &parsed,
+        &named,
         wanted.job_parts,
         wanted.parts,
         wanted.holders,
         wanted.uncounted,
     ) {
         Ok(held) => held,
-        Err(reason) => {
+        Err((ruled_out, reason)) => {
             let quality = parsed.quality.with_size(release.bytes);
             let measured = own_measure(&parsed, wanted, release.bytes);
-            return refused(
-                release,
-                reason,
-                RuledOut::Parts,
-                Vec::new(),
-                quality,
-                measured,
-            );
+            return refused(release, reason, ruled_out, Vec::new(), quality, measured);
         }
     };
     let parts = held.len().max(1) as u64;
@@ -819,36 +823,53 @@ pub(crate) fn betters(
 /// those to [`PackParts`]: a file that also holds a skipped episode brings back what the
 /// operator left out, so a pack over a season with skipped episodes loses to the singles.
 /// A Part in `uncounted` is neither held nor refused: an ended show's episode that never
-/// aired does not keep the pack from its season.
+/// aired does not keep the pack from its season. `named` is [`named`]'s answer for the name:
+/// Unsure when one of its readings is the Job's.
 pub(crate) fn held(
     parsed: &ParsedRelease,
+    named: &Named<'_>,
     job_parts: &[PartId],
     parts: &[Part],
     holders: &HashMap<PartId, Holder>,
     uncounted: &HashSet<PartId>,
-) -> Result<Vec<PartId>, String> {
+) -> Result<Vec<PartId>, (RuledOut, String)> {
+    let not_held = |reason: String| (RuledOut::Parts, reason);
     let own: Vec<&Part> = parts.iter().filter(|p| job_parts.contains(&p.id)).collect();
     if own.iter().all(|part| part.season.is_none()) {
         return Ok(job_parts.to_vec());
     }
     if parsed.season_part.is_some() {
-        return Err("part of a season, without naming which episodes".into());
+        return Err(not_held(
+            "part of a season, without naming which episodes".into(),
+        ));
     }
     let pack = parsed.is_season_pack();
-    let named = pack
+    let names_some = pack
         || parsed.air_date.is_some()
         || !parsed.numbers.is_empty()
         || !parsed.absolute_numbers.is_empty();
-    if !named {
-        return Err("names no episode".into());
+    if !names_some {
+        return Err(not_held("names no episode".into()));
     }
-    let mut held = episodes_named(parsed, parts);
+    let mut held = match named {
+        Named::Parts(held) => held.clone(),
+        Named::NoPart => return Err(not_held("names no Part: no aired season has it".into())),
+        Named::Unsure(readings) => {
+            let own =
+                (readings.iter().filter_map(Reading::part)).any(|p| job_parts.contains(&p.id));
+            if own {
+                let reason = format!("unsure: {}", unsure_words(readings));
+                return Err((RuledOut::Unsure, reason));
+            }
+            Vec::new()
+        }
+    };
     held.retain(|part| !uncounted.contains(&part.id));
     if !held.iter().any(|part| job_parts.contains(&part.id)) {
-        return Err(match own.as_slice() {
+        return Err(not_held(match own.as_slice() {
             [part] => format!("does not hold {}", label(part)),
             own => format!("holds none of the Job's {} Parts", own.len()),
-        });
+        }));
     }
     for part in &held {
         let in_job = job_parts.contains(&part.id);
@@ -865,14 +886,32 @@ pub(crate) fn held(
                 PartState::Available => "being upgraded".to_owned(),
                 state => state.to_string(),
             };
-            return Err(format!("{also}holds {}, which is {state}", label(part)));
+            return Err(not_held(format!(
+                "{also}holds {}, which is {state}",
+                label(part)
+            )));
         }
     }
     Ok(held.iter().map(|part| part.id.clone()).collect())
 }
 
-/// The episodes among `parts` that `parsed` names: a season pack's season, an air date,
-/// episode numbers or Absolute numbers.
+/// The episodes among `parts` that `parsed` names, its season and numbers read in every one
+/// of `orders` (`reading`). `published_at` is the Release's. `settle`: see
+/// [`Orders::read_numbers`].
+pub(crate) fn named<'a>(
+    parsed: &ParsedRelease,
+    published_at: Option<&str>,
+    parts: &'a [Part],
+    orders: &Orders<'a>,
+    settle: &[PartId],
+) -> Named<'a> {
+    let evidence = Evidence::of(parsed, published_at);
+    (orders.read_name(parts, parsed, evidence, settle))
+        .unwrap_or_else(|| Named::Parts(episodes_named(parsed, parts)))
+}
+
+/// The episodes among `parts` that `parsed` names in the aired order: a season pack's
+/// season, an air date, episode numbers or Absolute numbers.
 pub(crate) fn episodes_named<'a>(parsed: &ParsedRelease, parts: &'a [Part]) -> Vec<&'a Part> {
     let pack = parsed.is_season_pack();
     let absolutes = AbsoluteNumbers::from_parts(parts);
@@ -899,6 +938,29 @@ pub(crate) fn absolute_number(part: &Part, parts: &[Part]) -> Option<u32> {
     AbsoluteNumbers::from_parts(parts).of(part.season, part.number)
 }
 
+/// "S03E01 or S00E01", each reading once.
+fn unsure_words(readings: &[Reading<'_>]) -> String {
+    let mut labels: Vec<String> = Vec::new();
+    for reading in readings {
+        let label = match reading {
+            Reading::Part(part) => label(part),
+            Reading::Orphan {
+                order,
+                season,
+                number,
+                ..
+            } => format!("{order} S{season:02}E{number:02}"),
+        };
+        if !labels.contains(&label) {
+            labels.push(label);
+        }
+    }
+    match labels.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => labels.concat(),
+    }
+}
+
 pub(crate) fn label(part: &Part) -> String {
     match (part.season, part.number) {
         (Some(season), Some(number)) => format!("S{season:02}E{number:02}"),
@@ -918,6 +980,18 @@ mod tests {
     use super::*;
 
     const GB: u64 = 1_000_000_000;
+
+    /// [`held`] for a show with no Episode orders.
+    fn held_aired(
+        parsed: &ParsedRelease,
+        job_parts: &[PartId],
+        parts: &[Part],
+        holders: &HashMap<PartId, Holder>,
+        uncounted: &HashSet<PartId>,
+    ) -> Result<Vec<PartId>, String> {
+        let named = named(parsed, None, parts, &Orders::default(), &[]);
+        held(parsed, &named, job_parts, parts, holders, uncounted).map_err(|(_, reason)| reason)
+    }
 
     fn part_id(n: i64) -> PartId {
         format!("part_{n:017}").parse().unwrap()
@@ -1062,6 +1136,7 @@ mod tests {
             uncounted: &HashSet::new(),
             done: false,
             same_named: &[],
+            orders: &Orders::default(),
         };
         let used = trackers_of(&releases);
         let (judged, best) = decide(&FilmParser, profile, &wanted, order, &used, releases);
@@ -1112,6 +1187,7 @@ mod tests {
             uncounted: &HashSet::new(),
             done: false,
             same_named: &[],
+            orders: &Orders::default(),
         };
         let (order, used) = (TrackerOrder::default(), trackers_of(&releases));
         let (judged, best) = decide(
@@ -1168,6 +1244,7 @@ mod tests {
                 uncounted: &HashSet::new(),
                 done: false,
                 same_named: &[],
+                orders: &Orders::default(),
             };
             let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
             let (order, used) = (TrackerOrder::default(), trackers_of(&pack));
@@ -1271,7 +1348,7 @@ mod tests {
         for (name, job_parts, expected) in cases {
             let parsed = ShowParser.parse(name);
             let job_parts: Vec<PartId> = job_parts.iter().map(|id| part_id(*id)).collect();
-            let held = held(&parsed, &job_parts, &parts, &holders, &uncounted);
+            let held = held_aired(&parsed, &job_parts, &parts, &holders, &uncounted);
             let expected = expected
                 .map(|ids| ids.iter().map(|id| part_id(*id)).collect::<Vec<_>>())
                 .map_err(str::to_owned);
@@ -1280,7 +1357,7 @@ mod tests {
         let parsed = FilmParser.parse("Dune.2021.1080p.WEB-DL-G");
         let film = [part(11, None, None, Missing)];
         assert_eq!(
-            held(
+            held_aired(
                 &parsed,
                 &[film[0].id.clone()],
                 &film,
@@ -1385,7 +1462,7 @@ mod tests {
         let parsed = ShowParser.parse("[SubsPlease] Frieren - 03 (1080p) [ABCD1234].mkv");
         assert_eq!(parsed.absolute_numbers, [3], "{parsed:?}");
         assert_eq!(
-            held(
+            held_aired(
                 &parsed,
                 &[parts[3].id.clone()],
                 &parts,

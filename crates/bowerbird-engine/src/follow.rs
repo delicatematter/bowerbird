@@ -7,6 +7,7 @@ use std::sync::Arc;
 use bowerbird_core::date;
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Dropped, IndexerProtocol};
+use bowerbird_core::reading::Orders;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
 use bowerbird_rules::{Rank, TrackerOrder};
@@ -559,6 +560,7 @@ impl Engine {
                 languages: &languages,
                 job_parts: &wanted,
                 parts: &parts,
+                orders: &Orders::new(&inputs.orders, &parts),
                 on_disk: &inputs.on_disk,
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,

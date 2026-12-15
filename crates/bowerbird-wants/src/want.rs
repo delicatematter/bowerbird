@@ -1456,6 +1456,7 @@ pub fn rematch(
     record.year = metadata.year;
     record.ids = metadata.ids.clone();
     record.poster = None;
+    record.orders.clear();
     // What the old entry listed, or a person kept, says nothing of the new one.
     for part in &before {
         let mut part = read_part(&transaction, &part.id)?;
@@ -4046,7 +4047,11 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
     }
     title.show_type = metadata.facts.show_type;
     title.status = metadata.status;
-    title.orders.clone_from(&metadata.orders);
+    // A source with no orders (Skyhook once the key is cleared, a local fill) says nothing of
+    // them: the last stay until a rematch clears them (#1733).
+    if !metadata.orders.is_empty() {
+        title.orders.clone_from(&metadata.orders);
+    }
     title.metadata_at = Some(date::timestamp(date::now_seconds()));
     tag::replace_classified(
         title,
@@ -4748,6 +4753,15 @@ pub fn orders(connection: &Connection, id: &TitleId) -> Result<Vec<EpisodeOrder>
     Ok(read_title(connection, id)?.orders)
 }
 
+/// [`title`] and [`orders`] in one read, for Decide.
+pub fn title_and_orders(
+    connection: &Connection,
+    id: &TitleId,
+) -> Result<(Title, Vec<EpisodeOrder>), StoreError> {
+    let record = read_title(connection, id)?;
+    Ok((record.title(), record.orders))
+}
+
 /// The one write of a Title.
 pub(crate) fn write_title(connection: &Connection, title: &TitleRecord) -> Result<(), StoreError> {
     if title.never_upgrade && title.profile_id.is_some() {
@@ -5155,6 +5169,7 @@ pub(crate) fn invalid(
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::plugin::{EpisodeOrderName, OrderedEpisode};
     use bowerbird_core::{PartNumber, WarningAnswer, WarningKind};
 
     use super::*;
@@ -6020,6 +6035,46 @@ mod tests {
                 |row| row.get(0),
             )?;
             assert_eq!(change, "reopened");
+            Ok(())
+        })
+        .await;
+    }
+
+    /// #1733: Skyhook once the key is cleared, or a local fill, gives no Episode orders and
+    /// says nothing of them; another entry's orders are not this one's.
+    #[tokio::test]
+    async fn a_fill_with_no_orders_keeps_the_last_until_a_rematch() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let mut metadata = show_metadata();
+            metadata.orders = vec![EpisodeOrder {
+                order: EpisodeOrderName::Dvd,
+                episodes: vec![OrderedEpisode {
+                    tvdb_id: 9,
+                    season: 1,
+                    number: 2,
+                }],
+            }];
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                TODAY,
+                &adopts_nothing(),
+                None,
+            )?;
+            let title_id = want.title.id.clone();
+            let kept = metadata.orders.clone();
+            metadata.orders = Vec::new();
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert_eq!(orders(connection, &title_id)?, kept);
+
+            metadata.ids.tmdb_id = Some(95_397);
+            rematch(connection, &bus, &title_id, &metadata, TODAY, None)?;
+            assert_eq!(orders(connection, &title_id)?, []);
             Ok(())
         })
         .await;

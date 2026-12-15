@@ -53,7 +53,7 @@ use std::time::Duration;
 
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::DownloadFile;
-use bowerbird_core::{AbsoluteNumbers, Kind, Numbering, Part, Title};
+use bowerbird_core::{AbsoluteNumbers, Kind, Numbering, Part, PartNumber, Title};
 
 /// A file the Matcher assigned to a Part.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,19 +68,22 @@ pub struct FileMatch {
 /// The Matcher: a Download's files to the Title's Parts, a film's by `film_matcher`, every
 /// show Kind's by `episode_matcher`. Files no Part claims (samples, extras, NFOs) are left
 /// out; a Part with no file is one the Download did not deliver. `all_parts` is all the
-/// Title's Parts: a show tagged `anime` counts its Absolute numbers across them.
+/// Title's Parts: a show tagged `anime` counts its Absolute numbers across them. `read_as`
+/// gives a Part its Release named by another Episode order's numbers, which its file
+/// carries in place of the Part's own.
 pub fn match_files(
     title: &Title,
     parts: &[Part],
     all_parts: &[Part],
     files: &[DownloadFile],
+    read_as: &[(PartId, PartNumber)],
 ) -> Vec<FileMatch> {
     match title.kind {
         Kind::Film => film_matcher::match_files(parts, files),
         Kind::Show => {
             let absolutes = (title.numbering() == Numbering::Absolute)
                 .then(|| AbsoluteNumbers::from_parts(all_parts));
-            episode_matcher::match_files(absolutes.as_ref(), parts, files)
+            episode_matcher::match_files(absolutes.as_ref(), parts, files, read_as)
         }
     }
 }

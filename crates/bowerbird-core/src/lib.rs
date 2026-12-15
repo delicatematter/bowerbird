@@ -24,6 +24,7 @@ pub mod part;
 pub mod path_mapping;
 pub mod plugin;
 pub mod profile;
+pub mod reading;
 mod refusal_cause;
 pub mod release;
 pub mod schedule;
