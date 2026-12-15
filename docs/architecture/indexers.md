@@ -186,7 +186,7 @@
 **Revisit if:** repair needs a response from before a restart.
 
 ### One rule for when a Tracker is failing
-**Chose:** the causes below. While failing, the Tracker has one `indexer_failing` Warning, reworded if the cause changes, its message holding the error that raised or reworded it; `bowerbird_indexer_failing` is 1. The worker closes it with its failing once the Tracker leaves Config (#430).
+**Chose:** the causes below. While failing, the Tracker has one `indexer_failing` Warning, its message holding the latest failure; a new cause also clears its dismissal, new words alone do not (#1785); `bowerbird_indexer_failing` is 1. The worker closes it with its failing once the Tracker leaves Config (#430).
 
 | Cause | When | Raised by | Jobs wait for links | Cleared by |
 |---|---|---|---|---|

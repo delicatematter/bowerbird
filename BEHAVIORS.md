@@ -451,6 +451,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_restart_keeps_the_open_warning_until_the_client_answers`; `a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back`; `a_dismissed_file_gone_shows_again_when_another_file_goes`; `ui/scripts/library-warnings.test.ts`
   - Code: `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-wants/src/warning.rs`); `WarningLines` (`ui/src/pages/Warnings.tsx`)
   - Mutated: a reworded Warning keeping its dismissal; a new one of the same kind and subject keeping the open one's; the Library list asking without `dismissed: false`, and the Library without its Warning lines: each failed `ui/scripts/library-warnings.test.ts`
+- **7.7** A tracker's open problem says its latest failure. It stays the same problem.
+  - Tests: `an_open_failing_warning_follows_the_latest_failure` (`crates/bowerbird-engine/tests/script_errors.rs`)
+  - Code: `warning::indexer_failing`, `raise_or_reword` (`bowerbird-wants/src/warning.rs`)
+  - Mutated: new words alone rewording nothing (the second failure kept the first's words); the cause's words always put before the failure (the lead said twice)
 
 ## 8. Your existing library
 

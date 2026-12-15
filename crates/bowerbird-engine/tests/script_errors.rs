@@ -232,6 +232,48 @@ async fn a_script_error_is_failing() {
     }
 }
 
+/// BEHAVIORS.md 7.7: a Tracker failing a second way rewords its open Warning under the same
+/// id, with its lead said once (#1785).
+#[tokio::test]
+async fn an_open_failing_warning_follows_the_latest_failure() {
+    let mut site = Site::new().await;
+    let asks = |what: &str| {
+        latest(&format!(
+            "fn parse(response) {{ throw challenge(\"{what}\"); }}"
+        ))
+    };
+    let start = common::now();
+    let mut said = Vec::new();
+    for (minutes, what) in [(0, "a browser check"), (15, "a CAPTCHA"), (30, "a CAPTCHA")] {
+        site.poll(&asks(what), start + minutes * MINUTE).await;
+        let open = site.world.open_warnings(WarningKind::IndexerFailing).await;
+        let [open] = open.as_slice() else {
+            panic!("{what}: {open:?}")
+        };
+        assert_eq!(open.reason.as_deref(), Some("signed out"), "{what}");
+        said.push((open.id.clone(), open.message.clone()));
+    }
+    let message = |what| format!("tracker: signed out: the site asks for {what}");
+    let id = said[0].0.clone();
+    assert_eq!(
+        said,
+        [
+            (id.clone(), message("a browser check")),
+            (id.clone(), message("a CAPTCHA")),
+            (id, message("a CAPTCHA")),
+        ]
+    );
+    let mut raised = 0;
+    while let Ok(logged) = site.events.try_recv() {
+        if let Event::WarningRaised { warning } = logged.event
+            && warning.kind == WarningKind::IndexerFailing
+        {
+            raised += 1;
+        }
+    }
+    assert_eq!(raised, 2, "raised, then reworded once");
+}
+
 /// A site that answers 503 or does not answer at all is down, not failing.
 #[tokio::test]
 async fn a_site_down_is_not_failing() {

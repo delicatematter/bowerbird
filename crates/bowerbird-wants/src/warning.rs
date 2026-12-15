@@ -6,7 +6,8 @@
 //! open one as it is (`still_wanted`, `scan_refused` with the same cause) does not.
 //! An open `indexer_failing` or `client_unavailable` whose cause changed, or a `no_media_path`
 //! whose Titles changed, is reworded in place, clearing a dismissal; `scan_refused` instead closes the old Warning and raises
-//! a new one.
+//! a new one. An open Warning reworded with the same cause takes the new words in place and
+//! keeps its dismissal.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -507,11 +508,10 @@ pub fn source_available(
     Ok(closed)
 }
 
-/// Raises the Indexer's `indexer_failing`, or rewords the open one when `reason`
-/// changed: one per Indexer, raised when it started failing. Logs `warning_raised` in
-/// the caller's transaction; `None` when the open one already says so. `error`, the
-/// failure that raised or reworded it, goes in the message; a new one alone rewords
-/// nothing, or every poll of a script failing differently would log a Warning.
+/// Raises the Indexer's `indexer_failing`, or rewords the open one to `error`, its
+/// latest failure: one per Indexer, raised when it started failing. Logs
+/// `warning_raised` in the caller's transaction; `None` when the open one already says
+/// so. A refusal's `error` already leads with `reason`, so it is not said twice.
 pub fn indexer_failing(
     connection: &Connection,
     indexer_id: &IndexerId,
@@ -519,7 +519,11 @@ pub fn indexer_failing(
     error: &str,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     let subject = Subject::Indexer(indexer_id.clone());
-    let message = format!("{indexer_id}: {reason}: {error}");
+    let message = if error.starts_with(&format!("{reason}: ")) {
+        format!("{indexer_id}: {error}")
+    } else {
+        format!("{indexer_id}: {reason}: {error}")
+    };
     raise_or_reword(
         connection,
         (subject, &[]),
@@ -530,8 +534,9 @@ pub fn indexer_failing(
 }
 
 /// Raises a Warning of `kind` about `subject` naming `titles`, or rewords the open one
-/// naming them under the same id when `reason` or `client` changed, clearing its
-/// dismissal. `None` when the open one already says so.
+/// naming them under the same id when `reason`, `client` or `message` changed. A new
+/// `reason` or `client` clears its dismissal; new words alone do not, as the problem is
+/// the same. `None` when the open one already says so.
 fn raise_or_reword(
     connection: &Connection,
     (subject, titles): (Subject, &[TitleId]),
@@ -561,13 +566,18 @@ fn raise_or_reword(
         return insert(connection, &new, titles.to_vec()).map(Some);
     };
     let mut record = read(connection, &open)?;
-    if record.reason.as_deref() == Some(reason) && record.client == client {
+    let same_problem = record.reason.as_deref() == Some(reason) && record.client == client;
+    // Words that change every poll (a `MostlyDropped` count) log a `warning_raised` each poll:
+    // #1785 wants the open Warning to say the latest failure.
+    if same_problem && record.message == message {
         return Ok(None);
     }
     record.message = message;
-    record.reason = Some(reason.to_owned());
-    record.client = client;
-    record.dismissed = None;
+    if !same_problem {
+        record.reason = Some(reason.to_owned());
+        record.client = client;
+        record.dismissed = None;
+    }
     write(connection, &record)?;
     let warning = get(connection, &open)?;
     event_log::append(connection, &Event::WarningRaised { warning }).map(Some)
@@ -782,7 +792,7 @@ pub fn no_media_path(
 }
 
 /// Raises a `not_merged` about `title_id` naming `other`, or rewords the open one when
-/// `reason` changed: one per pair. `None` when the open one already says so.
+/// `reason` or its words changed: one per pair. `None` when the open one already says so.
 pub fn not_merged(
     connection: &Connection,
     title_id: &TitleId,
