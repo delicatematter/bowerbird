@@ -903,6 +903,216 @@ mod tests {
         assert_eq!(unpacked.unread.len(), 1, "a zip cut short is left unread");
     }
 
+    /// A member past `u32::MAX`, which RAR 4 holds only in its `LHD_LARGE` high words.
+    const LARGE: u64 = (1 << 32) + 2048;
+    /// CRC-32 of [`LARGE`] zero bytes.
+    const LARGE_CRC: u32 = 0xc544_b974;
+
+    /// A RAR 4 header, its CRC-16 (CRC-32's low half) filled in.
+    fn rar4_block(kind: u8, flags: u16, fields: &[u8]) -> Vec<u8> {
+        let size = u16::try_from(7 + fields.len()).unwrap();
+        let mut block = vec![0, 0, kind];
+        block.extend(flags.to_le_bytes());
+        block.extend(size.to_le_bytes());
+        block.extend(fields);
+        let crc = crc32fast::hash(&block[2..]) as u16;
+        block[..2].copy_from_slice(&crc.to_le_bytes());
+        block
+    }
+
+    /// A stored RAR 4 archive of one [`LARGE`] zero-filled member: its headers before the
+    /// member's bytes and after them.
+    fn rar4_large(name: &str) -> (Vec<u8>, Vec<u8>) {
+        const LHD_LARGE: u16 = 0x0100;
+        const LONG_BLOCK: u16 = 0x8000;
+        let mut head = b"Rar!\x1a\x07\x00".to_vec();
+        head.extend(rar4_block(0x73, 0, &[0; 6]));
+        let low = (LARGE as u32).to_le_bytes();
+        let high = ((LARGE >> 32) as u32).to_le_bytes();
+        let mut file = Vec::new();
+        file.extend(low); // packed
+        file.extend(low); // unpacked
+        file.push(3); // Unix
+        file.extend(LARGE_CRC.to_le_bytes());
+        file.extend([0; 4]); // DOS time
+        file.push(29); // unpack version
+        file.push(0x30); // stored
+        file.extend(u16::try_from(name.len()).unwrap().to_le_bytes());
+        file.extend(0o100_644u32.to_le_bytes());
+        file.extend(high); // packed
+        file.extend(high); // unpacked
+        file.extend(name.as_bytes());
+        head.extend(rar4_block(0x74, LONG_BLOCK | LHD_LARGE, &file));
+        (head, rar4_block(0x7b, 0x4000, &[]))
+    }
+
+    fn vint(mut n: u64) -> Vec<u8> {
+        let mut out = Vec::new();
+        while n >= 0x80 {
+            out.push((n as u8) | 0x80);
+            n >>= 7;
+        }
+        out.push(n as u8);
+        out
+    }
+
+    /// A RAR 5 block: CRC-32 of the size and body, then both.
+    fn rar5_block(body: &[u8]) -> Vec<u8> {
+        let mut sized = vint(body.len() as u64);
+        sized.extend(body);
+        let mut block = crc32fast::hash(&sized).to_le_bytes().to_vec();
+        block.extend(sized);
+        block
+    }
+
+    /// As [`rar4_large`], in RAR 5.
+    fn rar5_large(name: &str) -> (Vec<u8>, Vec<u8>) {
+        const HFL_DATA: u8 = 0x02;
+        const FILE_CRC32: u8 = 0x04;
+        let mut head = b"Rar!\x1a\x07\x01\x00".to_vec();
+        head.extend(rar5_block(&[1, 0, 0]));
+        let mut file = vec![2, HFL_DATA];
+        file.extend(vint(LARGE));
+        file.push(FILE_CRC32);
+        file.extend(vint(LARGE));
+        file.extend(vint(0o644));
+        file.extend(LARGE_CRC.to_le_bytes());
+        file.push(0); // stored
+        file.push(1); // Unix
+        file.extend(vint(name.len() as u64));
+        file.extend(name.as_bytes());
+        head.extend(rar5_block(&file));
+        (head, rar5_block(&[5, 0, 0]))
+    }
+
+    /// Writes `head`, a hole of [`LARGE`] bytes, then `tail`: the archive takes a few KB of
+    /// disk.
+    fn sparse(path: &Path, (head, tail): (Vec<u8>, Vec<u8>)) {
+        let mut file = File::create(path).unwrap();
+        file.write_all(&head).unwrap();
+        file.set_len(head.len() as u64 + LARGE).unwrap();
+        io::Seek::seek(&mut file, io::SeekFrom::End(0)).unwrap();
+        file.write_all(&tail).unwrap();
+    }
+
+    /// The member is read whole and its CRC checked, into a sink: placing it would write
+    /// 4 GiB for each run of the tests.
+    #[test]
+    fn a_rar_member_over_4_gib_is_read_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        for (format, archive) in [
+            ("RAR 4", rar4_large("Film.2021.2160p.mkv")),
+            ("RAR 5", rar5_large("Film.2021.2160p.mkv")),
+        ] {
+            let path = dir.path().join("film.rar");
+            sparse(&path, archive);
+            let Ok(Some(mut set)) = open_rar(&path) else {
+                panic!("{format}: not opened");
+            };
+            let [member] = &set.members[..] else {
+                panic!("{format}: {} members", set.members.len());
+            };
+            assert_eq!(member.bytes, LARGE, "{format}");
+            let index = member.index;
+            match set.reader.extract(index, &mut io::sink()) {
+                Ok(()) => {}
+                Err(Extract::Unread(reason)) => panic!("{format}: {reason}"),
+                Err(Extract::CannotRead(error) | Extract::Io(error)) => panic!("{format}: {error}"),
+            }
+        }
+    }
+
+    /// Renames the member of a libarchive RAR 4 volume, whose one file header follows a
+    /// 13-byte main header and has no `LHD_LARGE`.
+    fn rar4_renamed(volume: &[u8], to: &str) -> Vec<u8> {
+        let mut volume = volume.to_vec();
+        let header = 7 + 13;
+        assert_eq!(volume[header + 2], 0x74, "a file header");
+        let size = usize::from(u16::from_le_bytes([volume[header + 5], volume[header + 6]]));
+        let name = header + 7 + 25;
+        assert_eq!(
+            usize::from(volume[header + 7 + 19]),
+            to.len(),
+            "same length"
+        );
+        volume[name..name + to.len()].copy_from_slice(to.as_bytes());
+        let crc = crc32fast::hash(&volume[header + 2..header + size]) as u16;
+        volume[header..header + 2].copy_from_slice(&crc.to_le_bytes());
+        volume
+    }
+
+    /// Renames the member of libarchive's RAR 5 file, `test.bin` in its second block; both
+    /// blocks' sizes fit a one-byte vint.
+    fn rar5_renamed(archive: &[u8], to: &str) -> Vec<u8> {
+        let mut archive = archive.to_vec();
+        let main = 8;
+        let file = main + 4 + 1 + usize::from(archive[main + 4]);
+        let body = file + 4;
+        let end = body + 1 + usize::from(archive[body]);
+        let name = archive.windows(8).position(|w| w == b"test.bin").unwrap();
+        assert!(name < end, "the name is in the file block");
+        assert_eq!(to.len(), 8, "same length");
+        archive[name..name + 8].copy_from_slice(to.as_bytes());
+        let crc = crc32fast::hash(&archive[body..end]);
+        archive[file..body].copy_from_slice(&crc.to_le_bytes());
+        archive
+    }
+
+    #[test]
+    fn a_compressed_rar_set_is_placed() {
+        let rar4_volumes = [
+            &include_bytes!(
+                "../tests/fixtures/rar/libarchive/test_rar_multivolume_single_file.part1.rar"
+            )[..],
+            include_bytes!(
+                "../tests/fixtures/rar/libarchive/test_rar_multivolume_single_file.part2.rar"
+            ),
+            include_bytes!(
+                "../tests/fixtures/rar/libarchive/test_rar_multivolume_single_file.part3.rar"
+            ),
+        ];
+        let rar4: Download = rar4_volumes
+            .iter()
+            .enumerate()
+            .map(|(i, volume)| {
+                (
+                    format!("film.part{}.rar", i + 1),
+                    rar4_renamed(volume, "Film.2021.720p.x264-A.mkv"),
+                )
+            })
+            .collect();
+        let rar5 = rar5_renamed(
+            include_bytes!("../tests/fixtures/rar/libarchive/test_read_format_rar5_compressed.rar"),
+            "Film.mkv",
+        );
+        for (format, download, video, bytes) in [
+            ("RAR 4", rar4, "Film.2021.720p.x264-A.mkv", 20111),
+            (
+                "RAR 5",
+                vec![("film.rar".to_owned(), rar5)],
+                "Film.mkv",
+                1200,
+            ),
+        ] {
+            let seeding = tempfile::tempdir().unwrap();
+            let into = tempfile::tempdir().unwrap();
+            let files = lay_out(seeding.path(), &download);
+            let unpacked = unpack(into.path(), &files).unwrap();
+            let reasons: Vec<_> = unpacked.unread.iter().map(|u| &u.reason).collect();
+            assert!(reasons.is_empty(), "{format}: {reasons:?}");
+            let placed = into.path().join(video);
+            assert_eq!(
+                unpacked.made,
+                [DownloadFile {
+                    path: placed.clone(),
+                    bytes
+                }],
+                "{format}"
+            );
+            assert_eq!(std::fs::metadata(&placed).unwrap().len(), bytes, "{format}");
+        }
+    }
+
     #[test]
     fn archives_by_name() {
         for (name, want) in [

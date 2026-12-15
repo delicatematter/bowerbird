@@ -30,6 +30,12 @@
 **Because:** every agent worktree has its own `target/`, and together they filled the disk. Full debug info and incremental data were over half of a `target/`; nobody here steps through a debugger, and line tables keep file and line in panics and backtraces of our code. sccache, which agents use, cannot cache an incremental crate, so incremental off lets it cache the workspace across worktrees. A plain `cargo build` resolves features without the tests' dev-dependencies (tokio `test-util`), so it recompiled the whole workspace a second time.
 **Revisit if:** someone needs a debugger (set `CARGO_PROFILE_DEV_DEBUG=full` for that build), or edit-rebuild loops without sccache get slow.
 
+### rar-reader optimized in dev
+**Chose:** `opt-level = 3` for rar-reader in the dev profile.
+**Over:** the dev default, unoptimized.
+**Because:** Unpack's test of a member over 4 GiB reads and checks all of it. Unoptimized, that took 40 s of CPU, not 4. A debug build unpacking a real set gains the same.
+**Revisit if:** the 4 GiB test goes, or Unpack moves off rar-reader.
+
 ### Known vulnerabilities: checked on every PR and daily on main
 **Chose:** `cargo deny check` and `pnpm audit --prod` in ci.yml; both again daily in `advisories.yml`, which opens or updates one open `security` issue titled `Known vulnerability: <ids>`.
 **Over:** auditing dev dependencies too; one issue per failure.

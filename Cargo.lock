@@ -644,6 +644,7 @@ version = "0.1.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-library",
+ "crc32fast",
  "futures",
  "rar-reader",
  "tempfile",

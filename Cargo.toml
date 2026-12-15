@@ -47,6 +47,8 @@ argon2 = "0.6"
 aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "form"] }
 base64 = "0.23"
+# Tests only: CRC of hand-built RAR headers.
+crc32fast = "1"
 clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context", "string"] }
 # Tests only: gzip-encoded replay answers.
 flate2 = "1"
@@ -112,6 +114,10 @@ incremental = false
 
 [profile.dev.package."*"]
 debug = false
+
+# Why: docs/architecture/build.md, "rar-reader optimized in dev".
+[profile.dev.package.rar-reader]
+opt-level = 3
 
 [profile.release]
 strip = true
