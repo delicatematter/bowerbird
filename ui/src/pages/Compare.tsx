@@ -108,8 +108,8 @@ function Listed(props: {
             );
           })}
         </div>
-        <Link to="/settings/warnings" className="compare-errors">
-          Errors <span className="figure">{list.warnings}</span>
+        <Link to="/settings/warnings" className="compare-warnings">
+          Warnings <span className="figure">{list.warnings}</span>
         </Link>
       </div>
       {list.total === 0 ? (
