@@ -2,22 +2,33 @@
 #![allow(dead_code, reason = "each test binary uses its part")]
 
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use bowerbird_compare::{CompareRecord, CompareSettings, Connection, Poller};
-use bowerbird_core::id::{EventId, IndexerId, JobId, ProfileId, ReleaseId, UserId};
-use bowerbird_core::{
-    CallContext, Caller, Event, EventBus, ExternalIds, Kind, Quality, Registry, Scope, date,
+use bowerbird_core::fake::{
+    FakeContainerReader, FakeDownloadClient, FakeFeed, FakeMetadataSource, FakePlacer,
 };
+use bowerbird_core::id::{
+    EventId, IndexerId, JobId, LibraryId, MediaPathId, ProfileId, ReleaseId, UserId,
+};
+use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::{
+    CallContext, Caller, Event, EventBus, ExternalIds, Kind, Library, MediaPath, Mode,
+    PlacementRule, Quality, Registry, Scope, Storage, date,
+};
+use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, TrackerSettings};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
 use bowerbird_import::ImportSource;
+use bowerbird_library::LibraryConfig;
+use bowerbird_rules::Profiles;
 use bowerbird_secrets::{SecretName, Secrets};
+use bowerbird_settings::Live;
 use bowerbird_settings::SavedSettings;
 use bowerbird_store::Store;
 use serde_json::Value;
@@ -34,18 +45,34 @@ pub struct StandIn {
     down_until: Arc<Mutex<Option<Instant>>>,
     /// When each history call came, answered or not.
     tried: Arc<Mutex<Vec<Instant>>>,
+    /// History leaves out records before the asked `date`, as Sonarr and Radarr do. The
+    /// hand-written answers' records predate any read, so it is off for them.
+    since_date: Arc<AtomicBool>,
 }
 
 impl StandIn {
     pub async fn serve(&self) -> String {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hand-written");
+        self.serve_from(dir).await
+    }
+
+    /// [`Self::serve`] from answers in `dir`, laid out as the hand-written ones.
+    pub async fn serve_from(&self, dir: PathBuf) -> String {
         let this = self.clone();
-        replay(dir, move |call| this.answer(call)).await.unwrap()
+        let answers = dir.clone();
+        replay(dir, move |call| this.answer(&answers, call))
+            .await
+            .unwrap()
+    }
+
+    /// History leaves out records before the asked `date` from now on.
+    pub fn since_date(&self) {
+        self.since_date.store(true, Ordering::SeqCst);
     }
 
     /// `/<source>/api/v3/<endpoint>` is `<source>/<endpoint>.json`; history and the film
     /// list are numbered.
-    fn answer(&self, call: &Call) -> Answer {
+    fn answer(&self, dir: &Path, call: &Call) -> Answer {
         let key = call.headers.get("x-api-key").and_then(|k| k.to_str().ok());
         if key != Some(KEY) {
             return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
@@ -64,8 +91,27 @@ impl StandIn {
                     return Answer::Made(StatusCode::SERVICE_UNAVAILABLE.into_response());
                 }
                 let asked = call.query.get("date").cloned().unwrap_or_default();
-                self.asked.lock().unwrap().push((source.to_string(), asked));
-                format!("{source}/history-{n}.json")
+                self.asked
+                    .lock()
+                    .unwrap()
+                    .push((source.to_string(), asked.clone()));
+                let name = format!("{source}/history-{n}.json");
+                if !self.since_date.load(Ordering::SeqCst) {
+                    return Answer::Recorded(name, StatusCode::OK);
+                }
+                let from = date::seconds(&asked).unwrap();
+                let records: Vec<Value> =
+                    serde_json::from_slice(&std::fs::read(dir.join(&name)).unwrap()).unwrap();
+                let since: Vec<Value> = records
+                    .into_iter()
+                    .filter(|record| {
+                        record["date"]
+                            .as_str()
+                            .and_then(date::seconds)
+                            .is_some_and(|at| at >= from)
+                    })
+                    .collect();
+                return Answer::Made(axum::Json(since).into_response());
             }
             ["", "radarr", "api", "v3", "movie"] => format!("radarr/movie-{n}.json"),
             ["", source, "api", "v3", endpoint] => format!("{source}/{endpoint}.json"),
@@ -99,10 +145,19 @@ pub struct World {
     pub bus: EventBus,
     importer: bowerbird_import::Importer,
     http: HttpClient,
+    /// Bowerbird's one Tracker, which every search finds `found` on.
+    pub tracker: Arc<FakeFeed>,
+    engine: Engine,
 }
 
 impl World {
+    /// A Library with no Media path.
     pub fn new() -> Self {
+        Self::with_media_path(None)
+    }
+
+    /// A Library whose one Media path, `films`, is `media_path` and takes films and shows.
+    pub fn with_media_path(media_path: Option<PathBuf>) -> Self {
         let store_dir = tempfile::tempdir().unwrap();
         let store = bowerbird_wants::testing::store(&store_dir);
         let (secrets_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[
@@ -111,13 +166,36 @@ impl World {
         ]);
         let http = HttpClient::new().unwrap();
         let bus = EventBus::default();
-        let libraries = tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1;
-        let importer = bowerbird_import::Importer::new(
-            &http,
-            &store,
-            &bus,
-            &bowerbird_rules::Profiles::builtin(),
-            &bowerbird_library::LibraryConfig::new(libraries),
+        let libraries = tokio::sync::watch::channel(library(media_path)).1;
+        let library_config = LibraryConfig::new(libraries);
+        let profiles = Profiles::builtin();
+        let importer =
+            bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
+        let tracker = FakeFeed::finding(Vec::new());
+        let indexer: Arc<dyn IndexerProtocol> = tracker.clone();
+        let indexers = BTreeMap::from([(IndexerId::new("tracker"), indexer)]);
+        let client = Arc::new(FakeDownloadClient::default());
+        let plugins = Plugins {
+            metadata_source: Arc::new(FakeMetadataSource::default()),
+            indexers: Arc::new(move || indexers.clone()),
+            profiles,
+            download_client: Arc::new(move || Some(client.clone() as _)),
+            processor: None,
+            container_reader: Arc::new(FakeContainerReader),
+            placer: Arc::new(FakePlacer::default()),
+            seeding_rules: Arc::new(|_| bowerbird_core::SeedingRule::UNMANAGED),
+        };
+        let engine = Engine::new(
+            Live::fixed(EngineSettings::default()),
+            Live::fixed(DownloadSettings::default()),
+            Live::fixed(bowerbird_wants::WantSettings::default()),
+            Live::fixed(TrackerSettings::default()),
+            store.clone(),
+            bus.clone(),
+            plugins,
+            library_config,
+            Default::default(),
+            Mode::Shadow,
         );
         Self {
             _dirs: (store_dir, secrets_dir),
@@ -126,6 +204,8 @@ impl World {
             bus,
             importer,
             http,
+            tracker,
+            engine,
         }
     }
 
@@ -142,6 +222,7 @@ impl World {
         radarr: Option<String>,
     ) -> (tempfile::TempDir, SavedSettings, Poller) {
         let (dir, saved, live) = bowerbird_settings::testing::started(&settings(sonarr, radarr));
+        let languages = Arc::new(|| vec![bowerbird_core::Language::Original]);
         let poller = Poller::new(
             live,
             &self.http,
@@ -149,6 +230,9 @@ impl World {
             &self.store,
             &self.bus,
             self.importer.clone(),
+            &self.engine,
+            &Profiles::builtin(),
+            languages,
         );
         (dir, saved, poller)
     }
@@ -298,4 +382,28 @@ pub fn at(timestamp: &str) -> i64 {
 
 pub fn since(timestamp: &str) -> String {
     date::timestamp(at(timestamp) - 60)
+}
+
+/// A Library of one Media path, `films`, taking films and shows; none without a path.
+fn library(media_path: Option<PathBuf>) -> Arc<BTreeMap<LibraryId, Library>> {
+    let Some(path) = media_path else {
+        return Arc::new(BTreeMap::new());
+    };
+    let every = |kind| PlacementRule {
+        kind,
+        tags: Vec::new(),
+    };
+    let library = Library {
+        media_paths: vec![MediaPath {
+            id: MediaPathId::new("films"),
+            path,
+            storage: Storage::default(),
+            placement: vec![every(Kind::Film), every(Kind::Show)],
+        }],
+        max_gone: bowerbird_core::Percent::whole(10),
+        auto_adopt: true,
+        adopted_profile: None,
+        adopted_follow: false,
+    };
+    Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]))
 }

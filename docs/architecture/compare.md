@@ -3,7 +3,7 @@
 Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://github.com/delicatematter/bowerbird/issues/1234)). Crate `bowerbird-compare`. The engine never calls it.
 
 ### The poller is the crate's own loop, not a Schedule
-**Chose:** `Poller` runs only in Shadow, started from `main.rs`. It reads history every 15 minutes and runs the Import every hour.
+**Chose:** `Poller` runs only in Shadow, started from `main.rs`. It reads history every 15 minutes, imports what was added since, and runs the whole Import every hour.
 **Over:** a sixth Schedule.
 **Because:** Schedules are a fixed list shown in both modes. One that only Shadow runs would need a mode check in Schedules (invariant 7). The cost: no "run now".
 **Revisit if:** people want to read their history on demand.
@@ -102,3 +102,14 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Over:** also comparing Absolute numbers against the Parts'.
 **Because:** a row is keyed by season and episode, and the scene numbering gap (#1518) is about seasons. Absolute numbers would need each Part's from the store, and anime already follows the source's (#1349). `named` still shows them, so an agent can count them by eye.
 **Revisit if:** the trial shows anime grabs filed under another episode than their number.
+
+### Compare searches for a grab Bowerbird has no choice for
+**Chose:** one search per grab (a film, an episode, or a pack's episodes of one season) through `Engine::release_list_held_at`: the Release list's own operation, judged against the file held at their grab. Only where Bowerbird holds a file now, wanted better than the one held at their grab, and made no Shadow choice from a day before it. Only for grabs since reading began (`compare_began`) and within a day: the first read goes back 30 days (Read back), and those grabs cost no Tracker call. Kept per record in `compare_search`, so no grab is searched twice.
+**Over:** leaving it to the engine; a ranking of Compare's own; searching every Missed grab.
+**Because:** a film added there is grabbed within a minute, and its file is often there before the next poll. The engine then never searches it, and the row read Missed with nothing to compare (#1774). A Part still missing is the engine's own to search: a Compare search there would ask the Trackers twice. A Title not matched yet has no episode Parts, so its grab waits for a later poll. Older history is left alone, since what the Trackers list has moved on.
+**Revisit if:** the engine is often slower than their download, so a missing film's row has neither side's choice.
+
+### A search that takes nothing is the Missed cause
+**Chose:** ruled out `by` `search`, with the reason their Release was ruled out when it was among the answers. Their Release not among the answers reads Not seen, on the row and on their line (`seen: false`). A search refused, or with a Tracker that failed, claims neither: `seen` is null and the row keeps its other cause.
+**Over:** matching their indexer's name to one of Bowerbird's Trackers.
+**Because:** their indexer's name is theirs, not a Tracker id (see 'Why a grab was missed'). Whether the search listed their name is what Bowerbird can measure, and it is what keeps a Release only they could see from reading as a fault of the choice. A Tracker that did not answer may carry it, so only a full answer says Not seen.

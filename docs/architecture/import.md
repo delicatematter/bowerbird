@@ -12,6 +12,12 @@
 **Because:** both usually mount the library at the same paths (#101), and Bowerbird never moves what a library holds (BEHAVIORS.md 8.11).
 **Revisit if:** a Radarr or Sonarr in another container mounts the library elsewhere, so every file shows as outside.
 
+### Each Shadow poll imports what was added since
+**Chose:** between hourly runs, each Compare poll lists each source's films or shows and runs the Import over those `added` at or after the last import began, less a minute. Nothing added starts no run.
+**Over:** the hourly run alone; taking a film from their grab's history record.
+**Because:** they search the moment something is added and grab within a minute, while the hourly run brought it after their file was in (#1774). An addition they have not grabbed still gets its Want, so the engine searches it as early. The list is one call per source, as the full run makes. The cost: `import_get` shows the small run as the last.
+**Revisit if:** a large source's list is slow to answer every 15 minutes.
+
 ### A source's root folder picks its Titles' Media path
 **Chose:** each film's and show's `rootFolderPath` is matched to a Media path, which becomes the Title's pick (`picked_media_path_id`) unless it has one, so a Want goes where the source kept it. No Tag is added. `import_check` lists each root folder with its count and Media path.
 

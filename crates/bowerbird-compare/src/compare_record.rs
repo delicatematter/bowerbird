@@ -159,7 +159,7 @@ impl TheirRecord {
 }
 
 /// Where `source`'s next read starts from, first set to `now`, and whether its history has
-/// answered before.
+/// answered before. The first call also marks when reading began.
 pub(crate) fn read_to(
     connection: &Connection,
     source: ImportSource,
@@ -167,6 +167,10 @@ pub(crate) fn read_to(
 ) -> Result<(i64, bool), StoreError> {
     connection.execute(
         "INSERT INTO compare_read (source, read_to) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+        (source.as_str(), date::timestamp(now)),
+    )?;
+    connection.execute(
+        "INSERT INTO compare_began (source, began_at) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
         (source.as_str(), date::timestamp(now)),
     )?;
     let read_to: String = connection.query_row(

@@ -189,7 +189,7 @@ export function openedJob(row: CompareRow): string | undefined {
   const missed = row.missed;
   if (missed?.cause === "choosing") return missed.job_id;
   if (missed?.cause === "ruled_out" && missed.by.kind === "job") return missed.by.job_id;
-  return row.ours[row.ours.length - 1]?.job_id;
+  return [...row.ours].reverse().find((line) => line.job_id)?.job_id ?? undefined;
 }
 
 /** A row by what it is, not where it sits: a new row on top keeps the opened one open. */

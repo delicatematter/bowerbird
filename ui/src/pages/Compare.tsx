@@ -37,6 +37,7 @@ import {
   OURS_KIND_WORDS,
   RECORD_KIND_WORDS,
   THEIR_CUTOFF_WORDS,
+  WOULD_TAKE,
   compareMissWords,
   compareVerdictWords,
   pillClass,
@@ -249,7 +250,7 @@ function Ours({ line, now }: { line: OurLine; now: number }) {
   return (
     <>
       <span className="compare-release">
-        <span className="muted">{CHOSE}</span> <code>{line.release}</code>
+        <span className="muted">{line.job_id ? CHOSE : WOULD_TAKE}</span> <code>{line.release}</code>
       </span>
       <span className="muted compare-detail">
         {line.kind && (
@@ -276,7 +277,9 @@ function Theirs({ line, now }: { line: TheirLine; now: number }) {
         <span className="muted">{RECORD_KIND_WORDS[line.event]}</span> <code>{line.release}</code>
       </span>
       <span className="muted compare-detail">
-        {[namedWords(line), line.quality, line.indexer, shortTimeLabel(line.at, now)].filter(Boolean).join(" · ")}
+        {[namedWords(line), line.quality, line.indexer, line.seen === false && COMPARE_MISS_WORDS.not_seen, shortTimeLabel(line.at, now)]
+          .filter(Boolean)
+          .join(" · ")}
       </span>
     </>
   );

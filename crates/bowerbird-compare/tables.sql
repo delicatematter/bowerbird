@@ -37,3 +37,19 @@ CREATE TABLE IF NOT EXISTS compare_cutoff_read (
     source TEXT PRIMARY KEY,
     read_at TEXT NOT NULL
 ) STRICT;
+
+-- When each source's history was first read. The first read goes back 30 days, but a grab
+-- before this is never searched for.
+CREATE TABLE IF NOT EXISTS compare_began (
+    source TEXT PRIMARY KEY,
+    began_at TEXT NOT NULL
+) STRICT;
+
+-- Compare's own search for a grab of theirs, keyed by the grab's record; `body` is its
+-- `CompareSearch`. A pack's records share one search.
+CREATE TABLE IF NOT EXISTS compare_search (
+    source TEXT NOT NULL,
+    id INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    PRIMARY KEY (source, id)
+) STRICT;

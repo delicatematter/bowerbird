@@ -418,6 +418,36 @@ async fn a_failed_pick_leaves_the_held_file_not_picked() {
     assert_eq!(upgradable, 1, "a Feed may upgrade it");
 }
 
+/// #1774: listed as at a time before the file was recorded, the film reads as holding
+/// nothing then, so Best release takes the 1080p it now holds.
+/// Mutation: `stored_at` ignoring `held_at`: nothing is Best.
+#[tokio::test]
+async fn a_list_held_at_a_time_before_the_file_judges_as_none_was_held() {
+    let lib = lib(true).await;
+    let best = |listed: &Value| {
+        (listed["releases"].as_array().unwrap().iter())
+            .find(|row| row["best"] == true)
+            .map(|row| row["name"].clone())
+    };
+    assert_eq!(
+        best(&lib.list().await),
+        None,
+        "nothing betters the 1080p held"
+    );
+    let input = bowerbird_engine::ReleaseListInput {
+        title_id: Some(lib.title.clone()),
+        kind: None,
+        ids: ExternalIds::default(),
+        profile_id: None,
+        tags: Vec::new(),
+        season: None,
+        episode: None,
+    };
+    let then = lib.engine.release_list_held_at(input, now() - DAY).await;
+    let then = serde_json::to_value(then.unwrap()).unwrap();
+    assert_eq!(best(&then), Some(json!(HELD)), "{then:#}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_pick_the_client_refuses_leaves_the_held_file_not_picked() {
     let lib = lib(true).await;

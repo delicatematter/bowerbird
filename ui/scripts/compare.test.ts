@@ -42,6 +42,7 @@ const theirs = (at: string, event: TheirLine["event"] = "grabbed", source: Their
   at,
   event,
   indexer: "Made-up Tracker",
+  seen: null,
   named: null,
   named_differs: false,
   quality: "WEBDL-2160p",
@@ -235,6 +236,9 @@ test("opening a row shows the Job behind a miss's cause, else behind the latest 
     beaten_by: null,
   };
   assert.equal(openedJob(row("missed", { missed: feed, theirs: ROWS.missed.theirs })), undefined);
+  const searched: OurLine = { ...ours("2026-12-14T10:40:00Z"), job_id: null };
+  assert.equal(openedJob(row("different", { ours: [searched], theirs: ROWS.missed.theirs })), undefined);
+  assert.equal(openedJob(row("different", { ours: [ours("2026-12-14T06:00:00Z"), searched] })), "job_06");
 });
 
 test("Go Active lands on serve.mode, on the Settings page that holds it", () => {

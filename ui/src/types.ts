@@ -1681,9 +1681,12 @@ export type OrderedEpisode = {
   tvdb_id: number;
 };
 
-/** One Shadow choice of Bowerbird's, from its `release_shadowed`. */
+/**
+ * One Shadow choice of Bowerbird's, from its `release_shadowed`, or what Compare's own
+ * search for their grab would have taken.
+ */
 export type OurLine = {
-  /** RFC 3339. */
+  /** RFC 3339. A search's is their grab's. */
   at: string;
   /** The Release's size; absent when the Tracker did not say. */
   bytes: number | null;
@@ -1692,10 +1695,11 @@ export type OurLine = {
    * when it held none or the file meets none.
    */
   held_level: string | null;
-  job_id: JobId;
+  /** Absent for a search's. */
+  job_id: JobId | null;
   /**
    * Absent when it cannot be judged: the Part is gone, its Title has no Profile, or no
-   * step gives the chosen Level.
+   * step gives the chosen Level, and for a search's.
    */
   kind: OursKind | null;
   /** `level 1, 2160p`; absent when no step of the Job judged it. */
@@ -2215,6 +2219,8 @@ export type RuledOutBy = {
   kind: "feed";
   /** When the Feed showed it, RFC 3339. */
   seen_at: string;
+} | {
+  kind: "search";
 };
 
 /**
@@ -2841,6 +2847,11 @@ export type TheirLine = {
   /** Their Quality's name, e.g. `WEBDL-1080p`. */
   quality: string | null;
   release: string;
+  /**
+   * Compare's search for this grab saw their Release on Bowerbird's Trackers; absent
+   * when it did not search, or no Tracker answered.
+   */
+  seen: boolean | null;
   source: ImportSource;
 };
 

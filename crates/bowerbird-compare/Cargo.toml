@@ -27,6 +27,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
+bowerbird-core = { workspace = true, features = ["fake"] }
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }

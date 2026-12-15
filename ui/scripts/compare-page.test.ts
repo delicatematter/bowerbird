@@ -41,6 +41,45 @@ test("#1640: a source read four minutes ago says how far, one that stopped reads
   assert.equal(sonarr.querySelector(".pill"), null);
 });
 
+test("#1774: a searched line reads would take, and their grab its Trackers lack reads Not seen", async () => {
+  const at = new Date(Date.now() - 600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const searched: CompareListOutput = {
+    ...list(0),
+    counts: { different: 1, missed: 0, missed_by: {}, ours: 0, same: 0 },
+    total: 1,
+    items: [
+      {
+        first: null,
+        ids: { kind: "film", tmdb_id: 900001 },
+        missed: null,
+        name: "Paper Lanterns",
+        outcome: "different",
+        parts: null,
+        title_id: "title_01",
+        year: 2025,
+        ours: [{ at, job_id: null, level: null, release: "Paper.Lanterns.2025.2160p.REMUX-OURS" }],
+        theirs: [
+          {
+            at,
+            event: "grabbed",
+            indexer: "Made-up Tracker",
+            seen: false,
+            named: null,
+            named_differs: false,
+            quality: "WEBDL-2160p",
+            release: "Paper.Lanterns.2025.2160p.WEB-DL-THEM",
+            source: "radarr",
+          },
+        ],
+      },
+    ],
+  } as CompareListOutput;
+  const page = await mount(Compare, "/compare", { compare_list: searched });
+  assert.equal(words(page.find(/OURS$/, "span")), "would take Paper.Lanterns.2025.2160p.REMUX-OURS");
+  assert.match(page.text(), /Made-up Tracker · Not seen · /);
+  assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "Open").length, 0);
+});
+
 test("the link to Settings > Warnings names them Warnings, with the open count", async () => {
   const page = await mount(Compare, "/compare", { compare_list: list(2) });
   const link = page.find(/Warnings/, "a");

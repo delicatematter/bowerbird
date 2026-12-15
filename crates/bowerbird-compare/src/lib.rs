@@ -3,6 +3,7 @@
 
 mod compare_list;
 mod compare_record;
+mod compare_search;
 mod compare_settings;
 mod operations;
 mod poller;
@@ -15,6 +16,7 @@ pub use compare_list::{
     RuledOutBy, TheirLine,
 };
 pub use compare_record::{CompareRecord, ComparedPart, RecordKind, list};
+pub use compare_search::{CompareSearch, searches};
 pub use compare_settings::{CompareSettings, Connection};
 pub use operations::{CompareTestOutput, register};
 pub use poller::{IMPORT_EVERY, POLL_EVERY, Poller};

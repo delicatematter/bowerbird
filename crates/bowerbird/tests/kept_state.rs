@@ -123,6 +123,13 @@ fn every_kept_compare_record_decodes() {
     }
 }
 
+#[test]
+fn every_kept_compare_search_decodes() {
+    let store = fixture_store();
+    let kept = bowerbird_compare::searches(&store, bowerbird_import::ImportSource::Radarr);
+    assert_eq!(kept.unwrap().len(), 1);
+}
+
 /// Through `feed_reject::for_title`, the read `compare_list` makes.
 #[test]
 fn every_kept_feed_reject_decodes() {

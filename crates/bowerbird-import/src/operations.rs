@@ -82,6 +82,33 @@ impl Importer {
         let cutoffs = Arc::clone(&self.0).run(arrs, profile_id, None).await;
         Ok((self.0.state.lock().await.clone(), cutoffs))
     }
+
+    /// [`Self::run`] over only the films and shows added there at or after `since`, Unix
+    /// seconds. None when nothing was: then no run starts, and `import_get` keeps the last.
+    /// A part read gives no cutoffs: Compare keeps only a whole read's.
+    pub async fn run_added(
+        &self,
+        input: ImportInput,
+        since: i64,
+    ) -> Result<Option<ImportState>, OperationError> {
+        let (arrs, profile_id) = self.0.arrs(input)?;
+        let mut sources = Vec::new();
+        for (arr, root_folders) in arrs {
+            let listed = arr.list().await?.added_since(since);
+            if listed.len() > 0 {
+                sources.push((arr, root_folders, listed));
+            }
+        }
+        if sources.is_empty() {
+            return Ok(None);
+        }
+        self.0.start().await?;
+        self.0.count(&sources).await;
+        Arc::clone(&self.0)
+            .bring_in(Ok(sources), profile_id, None)
+            .await;
+        Ok(Some(self.0.state.lock().await.clone()))
+    }
 }
 
 struct Shared {
@@ -222,6 +249,11 @@ impl Shared {
         input: ImportInput,
     ) -> Result<(Vec<(Arr, RootFolders)>, ProfileId, ImportState), OperationError> {
         let (arrs, profile_id) = self.arrs(input)?;
+        let started = self.start().await?;
+        Ok((arrs, profile_id, started))
+    }
+
+    async fn start(&self) -> Result<ImportState, OperationError> {
         let mut state = self.state.lock().await;
         if state.running {
             return Err(
@@ -237,7 +269,7 @@ impl Shared {
         let started = state.clone();
         drop(state);
         self.bus.nudge(Nudge::Import { running: true });
-        Ok((arrs, profile_id, started))
+        Ok(started)
     }
 
     fn media_paths(&self) -> MediaPaths {
@@ -252,10 +284,21 @@ impl Shared {
         profile_id: ProfileId,
         by: Option<String>,
     ) -> Vec<FileCutoff> {
+        let listed = self.list(arrs).await;
+        self.bring_in(listed, profile_id, by).await
+    }
+
+    /// The rest of a run once its sources are listed and counted.
+    async fn bring_in(
+        self: Arc<Self>,
+        listed: Result<Vec<(Arr, RootFolders, Listed)>, OperationError>,
+        profile_id: ProfileId,
+        by: Option<String>,
+    ) -> Vec<FileCutoff> {
         let media_paths = self.media_paths();
         let mut held_absent = BTreeMap::new();
         let mut cutoffs = Vec::new();
-        let error = match self.list(arrs).await {
+        let error = match listed {
             Ok(sources) => {
                 let brought = self.bring_all(
                     sources,
@@ -315,17 +358,24 @@ impl Shared {
         let mut sources = Vec::new();
         for (arr, root_folders) in arrs {
             let listed = arr.list().await?;
-            {
-                let mut state = self.state.lock().await;
+            sources.push((arr, root_folders, listed));
+        }
+        self.count(&sources).await;
+        Ok(sources)
+    }
+
+    /// Counts the films and shows listed, before the slow part.
+    async fn count(&self, sources: &[(Arr, RootFolders, Listed)]) {
+        {
+            let mut state = self.state.lock().await;
+            for (arr, _, listed) in sources {
                 match arr.source() {
                     ImportSource::Radarr => state.counts.films += count(listed.len()),
                     ImportSource::Sonarr => state.counts.shows += count(listed.len()),
                 }
             }
-            sources.push((arr, root_folders, listed));
         }
         self.bus.nudge(Nudge::Import { running: true });
-        Ok(sources)
     }
 
     /// Why it stopped short, if it did. `held_absent` counts, by Media path, the files

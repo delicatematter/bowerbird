@@ -1335,3 +1335,6 @@ export const RECORD_KIND_WORDS: Record<RecordKind, string> = {
 
 /** What a line of Bowerbird's records. */
 export const CHOSE = "chose";
+
+/** A line from Compare's own search for their grab: what Bowerbird would have taken. */
+export const WOULD_TAKE = "would take";

@@ -25,14 +25,16 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::compare_record;
+use crate::compare_search::{self, CompareSearch};
 use crate::their_cutoff::{self, TheirCutoff};
 use crate::{CompareRecord, CompareSettings, ComparedPart, POLL_EVERY, RecordKind};
 
 const WEEK: i64 = 7 * 86_400;
 
 /// Lines are read from this long before `since`, so a choice just before the window still
-/// counts against the other side's choice inside it.
-const LOOKBACK: i64 = 86_400;
+/// counts against the other side's choice inside it. A Compare search's no-choice window
+/// shares it.
+pub(crate) const LOOKBACK: i64 = 86_400;
 
 /// One missed poll can be a slow answer; two is a reader that stopped.
 const LATE_AFTER: i64 = 2 * POLL_EVERY.as_secs().cast_signed();
@@ -148,6 +150,8 @@ pub enum RuledOutBy {
         /// When the Feed showed it, RFC 3339.
         seen_at: String,
     },
+    /// Compare's own search for their grab, which would have taken nothing.
+    Search,
 }
 
 #[derive(Debug, Default, Serialize, JsonSchema)]
@@ -254,17 +258,19 @@ pub struct CompareFirst {
     pub by: Span,
 }
 
-/// One Shadow choice of Bowerbird's, from its `release_shadowed`.
+/// One Shadow choice of Bowerbird's, from its `release_shadowed`, or what Compare's own
+/// search for their grab would have taken.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct OurLine {
     pub release: String,
     /// `level 1, 2160p`; absent when no step of the Job judged it.
     pub level: Option<String>,
-    /// RFC 3339.
+    /// RFC 3339. A search's is their grab's.
     pub at: String,
-    pub job_id: JobId,
+    /// Absent for a search's.
+    pub job_id: Option<JobId>,
     /// Absent when it cannot be judged: the Part is gone, its Title has no Profile, or no
-    /// step gives the chosen Level.
+    /// step gives the chosen Level, and for a search's.
     pub kind: Option<OursKind>,
     /// The Level the file held at the choice meets under the Title's Profile today; absent
     /// when it held none or the file meets none.
@@ -292,6 +298,9 @@ pub struct TheirLine {
     pub indexer: Option<String>,
     /// RFC 3339.
     pub at: String,
+    /// Compare's search for this grab saw their Release on Bowerbird's Trackers; absent
+    /// when it did not search, or no Tracker answered.
+    pub seen: Option<bool>,
     /// The site's links (`guid`, info URL) a Feed reject is matched by.
     #[serde(skip)]
     links: Vec<String>,
@@ -521,7 +530,7 @@ impl Operation for CompareList {
 /// [`CompareOursCounts`] of `rows`, the bytes of choices made since `since`.
 fn ours_counts<'a>(rows: impl Iterator<Item = &'a CompareRow>, since: i64) -> CompareOursCounts {
     let mut counts = CompareOursCounts::default();
-    let mut fetched: HashSet<(&JobId, &str)> = HashSet::new();
+    let mut fetched: HashSet<(&Option<JobId>, &str)> = HashSet::new();
     for row in rows.filter(|row| row.outcome == CompareOutcome::Ours) {
         if let Some(kind) = row.ours.last().and_then(|latest| latest.kind) {
             *match kind {
@@ -622,6 +631,8 @@ struct Joined {
     theirs: Vec<(i64, TheirLine)>,
     /// From a choice's Event, for a Title found by no id.
     title: Option<Title>,
+    /// Compare's searches for their grabs, by the grab's time.
+    searched: Vec<(i64, CompareSearch)>,
 }
 
 impl Joined {
@@ -651,8 +662,30 @@ impl Joined {
         })
     }
 
+    /// The cause a search for their latest grab gives when it would have taken nothing;
+    /// none when no Tracker answered it.
+    fn searched_none(&self) -> Option<CompareMissCause> {
+        let (_, search) = self.searched.iter().max_by_key(|(at, _)| *at)?;
+        if search.took.is_some() {
+            return None;
+        }
+        match search.seen? {
+            false => Some(CompareMissCause::NotSeen { verdict: None }),
+            true => Some(CompareMissCause::RuledOut {
+                by: RuledOutBy::Search,
+                judged_at: date::timestamp(search.at),
+                reason: search.their_ruled_out.clone(),
+                beaten_by: None,
+            }),
+        }
+    }
+
+    /// A search's line came after their grab, so it never says who chose first.
     fn first(&self) -> Option<CompareFirst> {
-        let ours = self.choices().map(|(at, _)| at).min()?;
+        let ours = (self.ours.iter())
+            .filter(|(_, line)| line.job_id.is_some())
+            .map(|(at, _)| *at)
+            .min()?;
         let (theirs, line) = self.grabs().min_by_key(|(at, _)| *at)?;
         let side = if ours <= theirs {
             CompareSide::Bowerbird
@@ -692,6 +725,11 @@ impl Joined {
         for line in other.theirs {
             if !self.theirs.contains(&line) {
                 self.theirs.push(line);
+            }
+        }
+        for search in other.searched {
+            if !self.searched.contains(&search) {
+                self.searched.push(search);
             }
         }
         self.ours.sort_by_key(|(at, _)| *at);
@@ -774,7 +812,7 @@ fn compare(
                     release: release_name.clone(),
                     level: level_name.clone(),
                     at: date::timestamp(at),
-                    job_id: job_id.clone(),
+                    job_id: Some(job_id.clone()),
                     kind,
                     held_level,
                     reason: step.map(|step| step.reason.clone()),
@@ -783,35 +821,53 @@ fn compare(
             ));
         }
     }
-    for (source, record) in their_records(connection, &from, sources)? {
+    let searches = compare_search::kept(connection, &from)?;
+    for (source, id, record) in their_records(connection, &from, sources)? {
         let kind = match record.part {
             ComparedPart::Episode { .. } => Kind::Show,
             ComparedPart::Film { .. } => Kind::Film,
         };
         let (named, numbers) = NamedNumbers::read(kind, &record.release_name);
-        joined
-            .entry(Key::of(&record.part))
-            .or_default()
-            .theirs
-            .push((
-                record.at,
-                TheirLine {
-                    source,
-                    event: record.kind,
-                    release: record.release_name,
-                    named,
-                    named_differs: false,
-                    quality: record.quality,
-                    indexer: record.indexer,
-                    at: date::timestamp(record.at),
-                    links: [record.guid, record.info_url]
-                        .into_iter()
-                        .flatten()
-                        .collect(),
-                    bytes: record.bytes,
-                    numbers,
-                },
-            ));
+        let entry = joined.entry(Key::of(&record.part)).or_default();
+        let search = searches.get(&(source, id));
+        if let Some(search) = search {
+            if let Some(took) = &search.took {
+                entry.ours.push((
+                    record.at,
+                    OurLine {
+                        release: took.clone(),
+                        level: None,
+                        at: date::timestamp(record.at),
+                        job_id: None,
+                        kind: None,
+                        held_level: None,
+                        reason: None,
+                        bytes: None,
+                    },
+                ));
+            }
+            entry.searched.push((record.at, search.clone()));
+        }
+        entry.theirs.push((
+            record.at,
+            TheirLine {
+                source,
+                event: record.kind,
+                release: record.release_name,
+                named,
+                named_differs: false,
+                quality: record.quality,
+                indexer: record.indexer,
+                at: date::timestamp(record.at),
+                seen: search.and_then(|search| search.seen),
+                links: [record.guid, record.info_url]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+                bytes: record.bytes,
+                numbers,
+            },
+        ));
     }
     joined.retain(|_, entry| entry.chose_since(since));
     let titles = titles(connection, joined.keys())?;
@@ -831,6 +887,21 @@ fn compare(
         .filter(|(_, entry)| entry.outcome() == Some(CompareOutcome::Missed))
         .collect();
     let mut why = why_missed(connection, profiles, languages, &missed)?;
+    // A search that would have taken nothing says why itself. A row already Not seen keeps
+    // its verdict.
+    for (key, entry) in &missed {
+        let Some(cause) = entry.searched_none() else {
+            continue;
+        };
+        let known = why.get(*key);
+        if matches!(cause, CompareMissCause::NotSeen { .. })
+            && matches!(known, Some((Missed::Unseen(_), _)))
+        {
+            continue;
+        }
+        let running = known.and_then(|(_, running)| *running);
+        why.insert((*key).clone(), (Missed::Known(cause), running));
+    }
     // Consecutive episodes whose sides name the same Releases fold into one row.
     let mut groups: Vec<Group> = Vec::new();
     for (key, entry) in joined {
@@ -1122,7 +1193,10 @@ fn chosen_steps(
 }
 
 /// Every `release_shadowed` from `from` on, with its time.
-fn shadow_choices(connection: &Connection, from: &str) -> Result<Vec<(i64, Event)>, StoreError> {
+pub(crate) fn shadow_choices(
+    connection: &Connection,
+    from: &str,
+) -> Result<Vec<(i64, Event)>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, happened_at, payload FROM event
          WHERE name = 'release_shadowed' AND happened_at >= ?1 ORDER BY seq",
@@ -1150,7 +1224,7 @@ fn their_records(
     connection: &Connection,
     from: &str,
     sources: &[ImportSource],
-) -> Result<Vec<(ImportSource, CompareRecord)>, StoreError> {
+) -> Result<Vec<(ImportSource, i64, CompareRecord)>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT source, id, body FROM compare_record WHERE json_extract(body, '$.at') >= ?1",
     )?;
@@ -1173,7 +1247,7 @@ fn their_records(
             continue;
         };
         let record = record::decode("compare_record", &id.to_string(), &body)?;
-        records.push((source, record));
+        records.push((source, id, record));
     }
     Ok(records)
 }

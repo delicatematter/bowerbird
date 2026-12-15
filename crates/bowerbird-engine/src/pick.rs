@@ -24,7 +24,7 @@ use tokio::time::Instant;
 
 use crate::decide::Holder;
 use crate::decide::{self, Judged, Wanted};
-use crate::engine::{DecideInputs, Engine, decide_inputs, judged_step};
+use crate::engine::{DecideInputs, Engine, decide_inputs_at, judged_step};
 use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
 
 /// How long a list's answers stay good. A pick in that time takes them with no second
@@ -552,10 +552,31 @@ impl Engine {
         caller: &Caller,
         input: ReleaseListInput,
     ) -> Result<ReleaseListOutput, OperationError> {
+        self.list_releases(Some(caller), input, None).await
+    }
+
+    /// `release_list` for a stored Title, each Part judged against the file it held at
+    /// `at`, Unix seconds: none where it held none then. A Title with no Profile is
+    /// refused, as no caller's New Want Profile stands in.
+    pub async fn release_list_held_at(
+        &self,
+        input: ReleaseListInput,
+        at: i64,
+    ) -> Result<ReleaseListOutput, OperationError> {
+        self.list_releases(None, input, Some(date::timestamp(at)))
+            .await
+    }
+
+    async fn list_releases(
+        &self,
+        caller: Option<&Caller>,
+        input: ReleaseListInput,
+        held_at: Option<String>,
+    ) -> Result<ReleaseListOutput, OperationError> {
         let stored = input.title_id.is_some();
         let (subject, asked, out, profile_id) = match (input.title_id, input.kind) {
             (Some(title_id), None) => {
-                let mut subject = self.stored(title_id).await?;
+                let mut subject = self.stored_at(title_id, held_at).await?;
                 let asked = asked(&subject.title, &subject.parts, input.season, input.episode)?;
                 // Before unskipping: a Part read missing for the pick is not out by that.
                 let out = any_out(&subject, &asked);
@@ -684,7 +705,7 @@ impl Engine {
                 (copies, asked)
             }
         };
-        let profile_id = self.profile_of(&subject.title, caller).await?;
+        let profile_id = self.profile_of(&subject.title, Some(caller)).await?;
         let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
         let (chosen, parts) = chosen(self, &subject, &profile, &asked, copies, &name)?;
         let mut steps = vec![judged_step(&chosen, &profile)];
@@ -912,12 +933,17 @@ impl Engine {
     async fn profile_of(
         &self,
         title: &Title,
-        caller: &Caller,
+        caller: Option<&Caller>,
     ) -> Result<ProfileId, OperationError> {
         if let Some(profile_id) = &title.profile_id {
             return Ok(profile_id.clone());
         }
-        let caller = caller.clone();
+        let Some(caller) = caller.cloned() else {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                format!("{} has no Profile", title.name),
+            ));
+        };
         let profiles = self.inner.plugins.profiles.clone();
         Ok(self
             .inner
@@ -928,13 +954,22 @@ impl Engine {
 
     /// A stored Title, its Parts and what Decide reads of them.
     async fn stored(&self, title_id: TitleId) -> Result<Subject, OperationError> {
+        self.stored_at(title_id, None).await
+    }
+
+    /// [`Self::stored`], each file the one held at `held_at` when given.
+    async fn stored_at(
+        &self,
+        title_id: TitleId,
+        held_at: Option<String>,
+    ) -> Result<Subject, OperationError> {
         Ok(self
             .inner
             .store
             .call(move |c| {
                 let title = want::title(c, &title_id)?;
                 let parts = want::parts(c, &title_id)?;
-                let inputs = decide_inputs(c, &parts)?;
+                let inputs = decide_inputs_at(c, &parts, held_at.as_deref())?;
                 // A Job that has not chosen gives its Parts to a pick (`job::start_picked`).
                 let elsewhere = (inputs.holders.iter())
                     .filter(|(_, holder)| **holder == Holder::Chosen)

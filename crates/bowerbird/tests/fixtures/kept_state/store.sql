@@ -370,6 +370,19 @@ CREATE TABLE compare_cutoff_read (
     read_at TEXT NOT NULL
 ) STRICT;
 INSERT INTO compare_cutoff_read VALUES('radarr','2026-12-12T11:00:00Z');
+CREATE TABLE compare_began (
+    source TEXT PRIMARY KEY,
+    began_at TEXT NOT NULL
+) STRICT;
+INSERT INTO compare_began VALUES('sonarr','2026-12-10T07:00:00Z');
+INSERT INTO compare_began VALUES('radarr','2026-12-12T10:00:00Z');
+CREATE TABLE compare_search (
+    source TEXT NOT NULL,
+    id INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    PRIMARY KEY (source, id)
+) STRICT;
+INSERT INTO compare_search VALUES('radarr',201,'{"at":"2026-12-12T10:45:00Z","took":"Paper.Lanterns.2025.2160p.BluRay.REMUX.HEVC-OURS","seen":false,"their_ruled_out":null}');
 INSERT INTO title VALUES('title_0VdnWzY06GbcxVzqz','{"id":"title_0VdnWzY06GbcxVzqz","kind":"film","name":"Lantern Harbor","year":2022,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"poster":null,"aliases":[],"show_type":null,"status":null,"profile_id":"4k-preferred","never_upgrade":false,"picked_media_path_id":null,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{"2020s":"classifier","film":"classifier"}}');
 INSERT INTO title VALUES('title_0VdnWzY1RwjrvOwBl','{"id":"title_0VdnWzY1RwjrvOwBl","kind":"film","name":"Quiet Meadow","year":2019,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"poster":null,"aliases":[],"show_type":null,"status":null,"profile_id":"1080p","never_upgrade":false,"picked_media_path_id":null,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{"2010s":"classifier","film":"classifier"}}');
 INSERT INTO title VALUES('title_0VdnWzY462NJ9aJgq','{"id":"title_0VdnWzY462NJ9aJgq","kind":"film","name":"Ember Road","year":2018,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"poster":null,"aliases":[],"show_type":null,"status":null,"profile_id":"1080p","never_upgrade":false,"picked_media_path_id":null,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{"2010s":"classifier","film":"classifier"}}');

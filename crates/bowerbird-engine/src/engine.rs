@@ -6967,6 +6967,15 @@ pub(crate) fn decide_inputs(
     connection: &rusqlite::Connection,
     parts: &[Part],
 ) -> Result<DecideInputs, StoreError> {
+    decide_inputs_at(connection, parts, None)
+}
+
+/// [`decide_inputs`], each file the one held at `held_at`, RFC 3339, when given.
+pub(crate) fn decide_inputs_at(
+    connection: &rusqlite::Connection,
+    parts: &[Part],
+    held_at: Option<&str>,
+) -> Result<DecideInputs, StoreError> {
     let every_part: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
     let refused = refusal::refused(connection, &every_part)?;
     let holders = job::holders(connection, &every_part)?;
@@ -6996,7 +7005,11 @@ pub(crate) fn decide_inputs(
         .iter()
         .filter(|part| part.state == PartState::Available);
     for part in available {
-        let Some(file) = media_file::on_disk(connection, &part.id)? else {
+        let file = match held_at {
+            Some(at) => media_file::on_disk_at(connection, &part.id, at)?,
+            None => media_file::on_disk(connection, &part.id)?,
+        };
+        let Some(file) = file else {
             continue;
         };
         // A file too short is no copy to better: any Release that fits replaces it.

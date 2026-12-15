@@ -1,12 +1,14 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{ErrorKind, EventBus, Nudge, date};
+use bowerbird_engine::Engine;
 use bowerbird_http::HttpClient;
 use bowerbird_import::{
     ApiKey, Arr, ArrAccess, FileCutoff, ImportInput, ImportSource, Importer, Reached,
 };
+use bowerbird_rules::{LanguagesOf, Profiles};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
 use bowerbird_store::Store;
@@ -14,6 +16,7 @@ use bowerbird_wants::warning;
 
 use crate::CompareSettings;
 use crate::compare_record::{self, CompareRecord, TheirRecord};
+use crate::compare_search::{self, CompareSearch};
 use crate::their_cutoff;
 
 pub const POLL_EVERY: Duration = Duration::from_secs(15 * 60);
@@ -30,8 +33,9 @@ const OVERLAP: i64 = 60;
 pub(crate) const READ_BACK: i64 = 30 * 86_400;
 
 /// Shadow's loop: every `POLL_EVERY` it keeps what each stored Sonarr and Radarr's history
-/// gained, and every `IMPORT_EVERY` polls runs the Import over them, so what they started
-/// monitoring gets its Want.
+/// gained, imports what they added since the last poll, and searches for their new grabs
+/// Bowerbird has no choice for. Every `IMPORT_EVERY` polls it runs the whole Import, so what
+/// they started monitoring gets its Want.
 pub struct Poller {
     settings: Live<CompareSettings>,
     http: HttpClient,
@@ -39,15 +43,20 @@ pub struct Poller {
     store: Store,
     bus: EventBus,
     importer: Importer,
+    engine: Engine,
+    profiles: Profiles,
+    languages: LanguagesOf,
     /// Each failing source's cause, so a WARN is logged only when it starts or changes.
     failing: HashMap<ImportSource, Reached>,
-    /// Sources the Import ran over since start: one that first answers late is imported then, not at the next hour (#1240).
-    imported: HashSet<ImportSource>,
+    /// When the Import last began over each source since start. One that first answers late
+    /// is imported then, not at the next hour (#1240).
+    imported: HashMap<ImportSource, i64>,
     /// The last Import was refused or stopped short: its WARN is logged once.
     import_failing: bool,
 }
 
 impl Poller {
+    #[allow(clippy::too_many_arguments, reason = "what `main` built, passed once")]
     pub fn new(
         settings: Live<CompareSettings>,
         http: &HttpClient,
@@ -55,6 +64,9 @@ impl Poller {
         store: &Store,
         bus: &EventBus,
         importer: Importer,
+        engine: &Engine,
+        profiles: &Profiles,
+        languages: LanguagesOf,
     ) -> Self {
         Self {
             settings,
@@ -63,8 +75,11 @@ impl Poller {
             store: store.clone(),
             bus: bus.clone(),
             importer,
+            engine: engine.clone(),
+            profiles: profiles.clone(),
+            languages,
             failing: HashMap::new(),
-            imported: HashSet::new(),
+            imported: HashMap::new(),
             import_failing: false,
         }
     }
@@ -112,12 +127,55 @@ impl Poller {
         }
         // Kept, quiet or failed: an open Compare page's last read and Late follow each round.
         self.bus.nudge(Nudge::Compare);
-        let new = read
-            .iter()
-            .any(|(source, _)| !self.imported.contains(source));
-        if !read.is_empty() && (round.is_multiple_of(IMPORT_EVERY) || new) {
-            self.import(read).await;
+        let since = (read.iter())
+            .map(|(source, _)| self.imported.get(source).copied())
+            .collect::<Option<Vec<i64>>>()
+            .and_then(|imported| imported.into_iter().min());
+        match since {
+            _ if read.is_empty() => {}
+            Some(since) if !round.is_multiple_of(IMPORT_EVERY) => {
+                self.import(read, Some(since - OVERLAP)).await;
+            }
+            _ => self.import(read, None).await,
         }
+        if self.search().await > 0 {
+            self.bus.nudge(Nudge::Compare);
+        }
+    }
+
+    /// Searches once for each grab due (`compare_search::due`), one at a time; how many
+    /// were kept.
+    async fn search(&self) -> usize {
+        let (profiles, languages) = (self.profiles.clone(), (self.languages)());
+        let now = date::now_seconds();
+        let due = self
+            .store
+            .call(move |connection| compare_search::due(connection, &profiles, &languages, now))
+            .await;
+        let due = match due {
+            Ok(due) => due,
+            Err(error) => {
+                tracing::error!(%error, "reading the grabs to search for");
+                return 0;
+            }
+        };
+        let mut kept = 0;
+        for one in due {
+            let answer = (self.engine)
+                .release_list_held_at(one.input, one.grabbed_at)
+                .await;
+            let search = CompareSearch::of(answer, &one.release, date::now_seconds());
+            let (source, ids) = (one.source, one.record_ids);
+            let written = self
+                .store
+                .call(move |connection| compare_search::keep(connection, source, &ids, &search))
+                .await;
+            match written {
+                Ok(()) => kept += 1,
+                Err(error) => tracing::error!(%error, "keeping a compare search"),
+            }
+        }
+        kept
     }
 
     /// A stored connection's address and key; none for one not stored, or whose key Secret
@@ -238,9 +296,11 @@ impl Poller {
         }
     }
 
-    /// The Import over the sources just read, with its defaults. One already running, a
-    /// person's, is left alone until the next round.
-    async fn import(&mut self, sources: Vec<(ImportSource, ArrAccess)>) {
+    /// The Import over the sources just read, with its defaults: only what was added there
+    /// from `added_since` on, when given. One already running, a person's, is left alone
+    /// until the next round.
+    async fn import(&mut self, sources: Vec<(ImportSource, ArrAccess)>, added_since: Option<i64>) {
+        let began = date::now_seconds();
         let mut input = ImportInput::default();
         let names: Vec<ImportSource> = sources.iter().map(|(source, _)| *source).collect();
         for (source, access) in sources {
@@ -255,19 +315,40 @@ impl Poller {
                 }
             }
         }
-        let ran = self.importer.run(input).await;
+        let ran = match added_since {
+            None => self
+                .importer
+                .run(input)
+                .await
+                .map(|(state, cutoffs)| Some((state, Some(cutoffs)))),
+            Some(since) => self
+                .importer
+                .run_added(input, since)
+                .await
+                .map(|state| state.map(|state| (state, None))),
+        };
         if matches!(&ran, Err(refused) if refused.kind == ErrorKind::Conflict) {
             return;
         }
         let ran = match ran {
-            Ok((state, cutoffs)) => {
-                self.keep_cutoffs(&names, cutoffs, state.error.is_none())
-                    .await;
+            Ok(Some((state, cutoffs))) => {
+                if let Some(cutoffs) = cutoffs {
+                    self.keep_cutoffs(&names, cutoffs, state.error.is_none())
+                        .await;
+                }
                 Ok(state)
+            }
+            // Nothing was added.
+            Ok(None) => {
+                self.imported
+                    .extend(names.into_iter().map(|source| (source, began)));
+                self.import_failing = false;
+                return;
             }
             Err(refused) => Err(refused),
         };
-        self.imported.extend(names);
+        self.imported
+            .extend(names.into_iter().map(|source| (source, began)));
         let failing = !matches!(&ran, Ok(ran) if ran.error.is_none());
         let warn = failing && !self.import_failing;
         self.import_failing = failing;

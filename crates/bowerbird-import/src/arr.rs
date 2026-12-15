@@ -74,6 +74,23 @@ impl Listed {
         self.films.len() + self.series.len()
     }
 
+    /// Only the films and shows added there at or after `since`, Unix seconds. One whose
+    /// time does not read is left to the full run.
+    pub fn added_since(self, since: i64) -> Self {
+        let added = |at: &Option<String>| {
+            (at.as_deref()).and_then(bowerbird_core::date::seconds) >= Some(since)
+        };
+        Self {
+            films: self.films.into_iter().filter(|f| added(&f.added)).collect(),
+            series: self
+                .series
+                .into_iter()
+                .filter(|s| added(&s.added))
+                .collect(),
+            ..self
+        }
+    }
+
     /// Each source profile by id with the Profile its items take; `titles` counts them.
     pub fn profiles(&self) -> BTreeMap<u64, ProfileMapped> {
         let ids = (self.films.iter().map(|f| f.quality_profile_id))
@@ -456,6 +473,8 @@ struct Movie {
     quality_profile_id: Option<u64>,
     #[serde(default)]
     tags: Vec<u64>,
+    /// When it was added there, RFC 3339.
+    added: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -486,6 +505,8 @@ struct Series {
     tags: Vec<u64>,
     #[serde(default)]
     statistics: SeriesStatistics,
+    /// When it was added there, RFC 3339.
+    added: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
