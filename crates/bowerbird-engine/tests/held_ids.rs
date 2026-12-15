@@ -108,11 +108,15 @@ async fn wanted(world: &World) -> TitleId {
 
 /// [`wanted`] under `scope`.
 async fn wanted_in(world: &World, scope: Scope) -> TitleId {
+    wanted_listing(world, show(false), scope).await
+}
+
+/// A Want matched to `metadata` under `scope`.
+async fn wanted_listing(world: &World, metadata: TitleMetadata, scope: Scope) -> TitleId {
     let bus = world.bus.clone();
     world
         .store
         .call(move |c| {
-            let metadata = show(false);
             let new = NewWant {
                 kind: Kind::Show,
                 name: metadata.name.clone(),
@@ -431,6 +435,72 @@ async fn titles(world: &World) -> Vec<TitleId> {
         })
         .await
         .unwrap()
+}
+
+/// "Quiet Harbor" of `year`, its source name carrying the year, its episodes aired then.
+fn quiet_harbor(year: u16) -> TitleMetadata {
+    let mut metadata = listing(3, Some(TMDB), None);
+    metadata.name = format!("Quiet Harbor ({year})");
+    metadata.year = Some(year);
+    for part in &mut metadata.parts {
+        part.release_dates.air =
+            (part.release_dates.air.as_ref()).map(|a| a.replace("2024", &year.to_string()));
+    }
+    metadata
+}
+
+/// The source names the show "Quiet Harbor (2018)", as Skyhook does to tell namesakes apart.
+/// A Want for it takes the folder's Title, as it does for a name without its year.
+#[tokio::test(start_paused = true)]
+async fn a_want_for_a_name_that_carries_its_year_takes_the_folders_title() {
+    for source_name in ["Quiet Harbor", "Quiet Harbor (2018)"] {
+        let world = World::new();
+        let file = "films/Quiet Harbor (2018)/Season 01/Quiet Harbor - S01E02.mkv";
+        video(&world, file);
+        let mut metadata = quiet_harbor(2018);
+        metadata.name = source_name.into();
+        let engine = refreshing(&world, metadata.clone());
+        engine.scan_library().await.unwrap().unwrap();
+        let wanted = wanted_listing(&world, metadata, Scope::default()).await;
+        let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
+        assert_eq!(
+            (title.id, state, titles(&world).await.len()),
+            (wanted, PartState::Available, 1),
+            "source name {source_name:?}"
+        );
+    }
+}
+
+/// The Want comes first: the scan finds its Title by the name without the year.
+#[tokio::test(start_paused = true)]
+async fn a_scan_after_a_want_whose_name_carries_its_year_takes_the_wants_title() {
+    let world = World::new();
+    let file = "films/Quiet Harbor (2018)/Season 01/Quiet Harbor - S01E02.mkv";
+    video(&world, file);
+    let metadata = quiet_harbor(2018);
+    let engine = refreshing(&world, metadata.clone());
+    let wanted = wanted_listing(&world, metadata, Scope::default()).await;
+    engine.scan_library().await.unwrap().unwrap();
+    let (title, state) = holding(&world, file.trim_start_matches("films/")).await;
+    assert_eq!(
+        (title.id, state, titles(&world).await.len()),
+        (wanted, PartState::Available, 1)
+    );
+}
+
+/// An older namesake's Want does not take the folder of the newer show.
+#[tokio::test(start_paused = true)]
+async fn a_want_for_an_older_namesake_leaves_the_folders_title() {
+    let world = World::new();
+    let file = "films/Quiet Harbor (2018)/Season 01/Quiet Harbor - S01E02.mkv";
+    video(&world, file);
+    let metadata = quiet_harbor(1990);
+    let engine = refreshing(&world, metadata.clone());
+    engine.scan_library().await.unwrap().unwrap();
+    let wanted = wanted_listing(&world, metadata, Scope::default()).await;
+    let (title, _) = holding(&world, file.trim_start_matches("films/")).await;
+    assert_ne!(title.id, wanted);
+    assert_eq!(titles(&world).await.len(), 2);
 }
 
 /// The scan's Title joins the Want's: its file feeds the Want, and its TVDB id comes along.

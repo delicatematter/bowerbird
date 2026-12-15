@@ -13,7 +13,7 @@ use bowerbird_core::plugin::{
     TitleMetadata, Unchecked,
 };
 use bowerbird_core::tag::classify;
-use bowerbird_core::title::{comparable, name_and_year};
+use bowerbird_core::title::{comparable_without_year, name_and_year};
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, Choosing, CollectedRelease, Event, EventBus, ExternalIds,
     FileNumbering, Judged, Kind, Language, Languages, LoggedEvent, Missed, Namesakes, NotSearched,
@@ -3906,11 +3906,12 @@ fn same_by_id(existing: &TitleRecord, named: &Named<'_>) -> Option<bool> {
 }
 
 fn same_by_name(existing: &TitleRecord, named: &Named<'_>) -> bool {
-    let wanted = comparable(named.name);
-    // A name with no letters or digits would match every other such name.
     let years = existing.year == named.year
         || (named.kind.is_show() && (existing.year.is_none() || named.year.is_none()));
-    !wanted.is_empty() && years && comparable(&existing.name) == wanted
+    let year = named.year.or(existing.year);
+    let wanted = comparable_without_year(named.name, year);
+    // A name with no letters or digits would match every other such name.
+    !wanted.is_empty() && years && comparable_without_year(&existing.name, year) == wanted
 }
 
 /// What can make two Titles the same in [`find_title`].

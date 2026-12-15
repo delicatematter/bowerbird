@@ -261,6 +261,11 @@ pub fn comparable(name: &str) -> String {
     out
 }
 
+/// [`comparable`] of [`without_year`].
+pub fn comparable_without_year(name: &str, year: Option<u16>) -> String {
+    comparable(without_year(name, year))
+}
+
 /// `None` for blank text: sources send `""` or spaces for an unknown name, date or id.
 pub fn non_empty(text: Option<String>) -> Option<String> {
     text.filter(|text| !text.trim().is_empty())
@@ -316,7 +321,9 @@ fn ascii_spelling(c: char) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Numbering, comparable, name_and_year, split_qualifier};
+    use super::{
+        Kind, Numbering, comparable, comparable_without_year, name_and_year, split_qualifier,
+    };
     use crate::plugin::TitleFacts;
     use crate::tag::{Tag, classify};
 
@@ -450,5 +457,20 @@ mod tests {
             comparable("Spider.Man.No.Way.Home"),
             comparable("Spider Man: No Way Home")
         );
+    }
+
+    #[test]
+    fn comparable_without_its_own_year() {
+        let bare = comparable("Quiet Harbor");
+        assert_eq!(
+            comparable_without_year("Quiet Harbor (2018)", Some(2018)),
+            bare
+        );
+        assert_eq!(comparable_without_year("Quiet Harbor", Some(2018)), bare);
+        assert_ne!(
+            comparable_without_year("Quiet Harbor (2018)", Some(2019)),
+            bare
+        );
+        assert_ne!(comparable_without_year("Quiet Harbor (2018)", None), bare);
     }
 }
