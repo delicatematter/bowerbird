@@ -700,6 +700,101 @@ async fn an_outside_upgrade_is_not_refused_as_unmounted() {
     );
 }
 
+/// In Shadow the hourly Import reads Radarr's upgrade first and adopts the new file;
+/// the next scan finds the old one gone. That is the same outside upgrade, and the Media path
+/// is not refused as unmounted.
+#[tokio::test(start_paused = true)]
+async fn an_outside_upgrade_the_import_took_in_first_is_not_refused_as_unmounted() {
+    let lib = Lib::new(10).await;
+    std::fs::remove_file(lib.path("films").join(&lib.at[2].1)).unwrap();
+    import_upgrade(&lib).await;
+    let scanned = lib.scan().await;
+    assert!(
+        scanned["films"].refused.is_none(),
+        "{:#?}",
+        scanned["films"]
+    );
+    assert_eq!(lib.open_warnings(WarningKind::FileGone).await, []);
+}
+
+/// #1673's neighbor: the upgrade an Import took in excuses its own file only, so an emptied
+/// Media path is still refused.
+#[tokio::test(start_paused = true)]
+async fn an_imported_upgrade_does_not_excuse_an_emptied_media_path() {
+    let lib = Lib::new(10).await;
+    for which in 0..4 {
+        std::fs::remove_file(lib.path("films").join(&lib.at[which].1)).unwrap();
+    }
+    import_upgrade(&lib).await;
+    let live = lib.live().await;
+    let scanned = lib.scan().await;
+    let refused = scanned["films"].refused.as_ref();
+    let Some(ScanRefusalCause::TooManyGone(counts)) = refused.map(|r| &r.cause) else {
+        panic!("{:#?}", scanned["films"]);
+    };
+    assert_eq!((counts.gone, counts.recorded), (3, 6));
+    assert_eq!(lib.live().await, live, "nothing marked gone");
+}
+
+/// As the Import takes in Radarr's upgrade of Brass Kite, with no scan: [`UPGRADE`] written
+/// and adopted for the film's Part.
+async fn import_upgrade(lib: &Lib) {
+    use bowerbird_core::{ExternalIds, Kind};
+    use bowerbird_import::{FoundFile, SourceFile, SourceItem};
+    lib.write("films", UPGRADE, &video(100.0, 999));
+    let bytes = std::fs::metadata(lib.path("films").join(UPGRADE))
+        .unwrap()
+        .len();
+    let full = lib.path("films").join(UPGRADE);
+    let brought = lib
+        .store
+        .call(move |c| {
+            let item = SourceItem {
+                kind: Kind::Film,
+                name: "Brass Kite".into(),
+                year: Some(2011),
+                ids: ExternalIds {
+                    tmdb_id: Some(4_242_001),
+                    ..ExternalIds::default()
+                },
+                monitored: true,
+                show: None,
+                files: vec![SourceFile {
+                    path: full,
+                    episodes: vec![],
+                }],
+                tags: vec![],
+                root_folder: None,
+                media_path_id: None,
+                quality_profile: None,
+            };
+            let file = FoundFile {
+                media_path_id: MediaPathId::new("films"),
+                path: bowerbird_core::LibraryPath::new(UPGRADE.to_owned()),
+                bytes,
+                episodes: vec![],
+            };
+            let tx = c.unchecked_transaction()?;
+            let brought = bowerbird_import::import_item(
+                &tx,
+                &item,
+                &[file],
+                &[],
+                &bowerbird_core::id::ProfileId::new("hd"),
+                None,
+            )?;
+            tx.commit()?;
+            Ok(brought.counts)
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        (brought.files_adopted, brought.titles_added),
+        (1, 0),
+        "{brought:?}"
+    );
+}
+
 /// #1451: only a new file for the same Part excuses a gone one. Each case deletes files and
 /// writes one new file: the scan still refuses, adopting nothing and marking nothing gone.
 #[tokio::test(start_paused = true)]

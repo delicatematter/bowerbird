@@ -1055,23 +1055,25 @@ fn commit_scan(
 }
 
 /// How many `gone` files count toward refusing the Media path. A gone file whose every Part
-/// this scan adopted a new file for is not counted: Sonarr and Radarr upgrade under a new
-/// name. A new file of another Part excuses nothing, so an emptied Media path is still
-/// refused.
+/// holds another live file in the Media path is not counted: Sonarr and Radarr upgrade under
+/// a new name, and this scan or an Import before it may have taken the new file in (#1673).
+/// A file of another Part excuses nothing, so an emptied Media path is still refused.
 fn counted_gone(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
     gone: &[LibraryPath],
     lost: &[(PartId, LibraryPath)],
-    adopted: &[Adopted],
-) -> usize {
-    let filled: HashSet<&PartId> = adopted.iter().map(|a| &a.part_id).collect();
+) -> Result<usize, StoreError> {
     let mut excused: HashMap<&LibraryPath, bool> = HashMap::new();
     for (part_id, path) in lost {
-        *excused.entry(path).or_insert(true) &= filled.contains(part_id);
+        let stood_in = media_file::stood_in(connection, media_path_id, part_id, path)?;
+        *excused.entry(path).or_insert(true) &= stood_in;
     }
     // A path with no Part in `lost` has nothing a new file could stand in for: it counts.
-    gone.iter()
+    Ok(gone
+        .iter()
         .filter(|path| !excused.get(path).copied().unwrap_or(false))
-        .count()
+        .count())
 }
 
 /// Adopts what the walk found, marks `gone` files gone and raises their Warnings, closes
@@ -1141,7 +1143,7 @@ fn record_scan(
     // After adopting: a file moved within the Media path keeps its Part available.
     let lost = media_file::mark_gone(&transaction, media_path_id, gone)?;
     if !options.confirm_gone {
-        let counted = counted_gone(gone, &lost, &adoption.adopted);
+        let counted = counted_gone(&transaction, media_path_id, gone, &lost)?;
         if let Err(refusal) = check_gone(counted, recorded, options.max_gone) {
             transaction.rollback()?;
             return Ok(Err(refusal));
@@ -5252,6 +5254,48 @@ mod tests {
         let paths: Vec<&str> = back.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(paths, [pieces[1]], "{unmatched:?}");
         assert_eq!(live().await.unwrap().len(), 2);
+    }
+
+    /// #1673's neighbor: a gone piece is counted toward refusing while only the film's other
+    /// piece or a file in another Media path is left. A new file of the same piece excuses it.
+    #[tokio::test]
+    async fn only_the_same_piece_in_the_same_media_path_excuses_a_gone_piece() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("films");
+        touch(&media_path, "Heat (1995)/Heat (1995) cd1.avi", 700);
+        touch(&media_path, "Heat (1995)/Heat (1995) cd2.avi", 690);
+        let store = bowerbird_wants::testing::store(&dir);
+        let (adoption, _) = scan(&store, &EventBus::default(), &media_path).await;
+        let part_id = adoption.adopted[0].part_id.clone();
+
+        let counted = store
+            .call(move |c| {
+                let films = MediaPathId::new("films");
+                let gone = [LibraryPath::new("Heat (1995)/Heat (1995) cd2.avi")];
+                let lost = media_file::mark_gone(c, &films, &gone)?;
+                let mut counted = vec![counted_gone(c, &films, &gone, &lost)?];
+                let new = |media_path_id: &str, path: &str, piece| media_file::NewMediaFile {
+                    part_id: part_id.clone(),
+                    media_path_id: MediaPathId::new(media_path_id),
+                    path: LibraryPath::new(path),
+                    bytes: 690,
+                    quality: Default::default(),
+                    revision: Default::default(),
+                    unchecked: None,
+                    judged_bytes: None,
+                    header: Default::default(),
+                    piece,
+                };
+                media_file::record(c, &new("other", "Heat (1995)/Heat (1995).avi", None))?;
+                counted.push(counted_gone(c, &films, &gone, &lost)?);
+                media_file::record(c, &new("films", "Heat (1995)/Heat.1995.CD2.avi", Some(2)))?;
+                counted.push(counted_gone(c, &films, &gone, &lost)?);
+                Ok(counted)
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(counted, [1, 1, 0]);
     }
 
     /// #269: two films numbered `Part 1`, `Part 2` with no lengths read are not one; a

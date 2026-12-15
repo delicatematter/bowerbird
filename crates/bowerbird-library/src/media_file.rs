@@ -383,6 +383,31 @@ fn holds_other(
     }))
 }
 
+/// Whether the Part's file at `path`, just marked gone, has a live file in the same Media
+/// path standing in for it: live rows there were found on disk or just placed. A whole film
+/// or the same piece stands in for a gone piece; another piece does not, since a film's
+/// pieces go one by one.
+pub(crate) fn stood_in(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    part_id: &PartId,
+    path: &LibraryPath,
+) -> Result<bool, StoreError> {
+    let lost = read(
+        connection,
+        "SELECT id, body FROM media_file
+         WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3
+             AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NOT NULL",
+        (media_path_id.as_str(), path.as_str(), part_id),
+    )?;
+    let whole = lost.iter().any(|file| file.piece.is_none());
+    Ok(live(connection, part_id)?.into_iter().any(|held| {
+        held.media_path_id == *media_path_id
+            && (whole || held.piece.is_none() || lost.iter().any(|file| file.piece == held.piece))
+    }))
+}
+
 /// Whether the Part's own file went: a row of it is marked gone, or this scan found one
 /// missing.
 fn lost_own(
