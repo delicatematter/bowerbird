@@ -89,7 +89,7 @@ impl Harness {
                 world.library_config.clone(),
                 world.mode,
             ),
-            has_indexer: Arc::new(|| true),
+            has_indexer: Arc::new(|_| true),
             judged_of: bowerbird_engine::judged_of(profiles()),
         };
         bowerbird_metadata::register(
