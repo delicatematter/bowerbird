@@ -67,7 +67,7 @@
 **Revisit if:** episodes in pieces turn up often enough that people miss them.
 
 ### One disc alone is refused
-**Chose:** a lone video whose name carries a disc mark (`cd`, `disc` or `dvd` and a number) is refused as `no_video` (#1540). A film's folder counts too (`CD2/film.avi`); an episode's does not. `part`, `disk`, `dvd5` and `dvd9` are not disc marks.
-**Over:** placing it and leaving Verify to judge; reading the Release name.
-**Because:** one disc of two often runs over half, so Verify passed half a film. A wrong refusal only tries the next Release; a wrong place marks the Want done. A box set's `Disc 1` folder holds whole episodes. Film titles use `part`. `/mnt/disk2` is a mount point. DVD5 and DVD9 name a disc's size.
-**Revisit if:** whole films turn up in a folder named for their disc.
+**Chose:** a lone video whose name carries a disc mark (`cd`, `disc` or `dvd` and a number) is refused as `no_video` (#1540). A film's folder counts too (`CD2/film.avi`); an episode's does not. `part`, `disk`, `dvd5` and `dvd9` are not disc marks. It is placed when its container runs at least three quarters of the listed running time (#1677). With no listed time or no readable length, it is refused.
+**Over:** placing it and leaving Verify to judge; reading the Release name; the file's size against the Release's.
+**Because:** one disc of two often runs over half, so Verify passed half a film. A wrong refusal only tries the next Release; a wrong place marks the Want done. Two-disc editions put the whole film on `Disc 1` and a bonus on `Disc 2`, and the running time tells the two apart. Three quarters leaves room for a shorter cut than the one listed, and a disc of two rarely runs that long. A bonus disc can be any size, so the file's share of the Release proves nothing. A box set's `Disc 1` folder holds whole episodes. Film titles use `part`. `/mnt/disk2` is a mount point. DVD5 and DVD9 name a disc's size.
+**Revisit if:** a disc of two that runs over three quarters of the film turns up, or a whole film in a disc folder is refused for a short cut.

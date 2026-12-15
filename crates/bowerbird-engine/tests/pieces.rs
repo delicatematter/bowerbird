@@ -619,6 +619,73 @@ async fn one_disc_numbered_by_its_folder_is_refused() {
     );
 }
 
+/// A two-disc edition: the whole film on Disc 1, a bonus on Disc 2. The film runs its full
+/// length, so it is not one disc of it.
+#[tokio::test]
+async fn a_whole_film_in_a_disc_1_folder_is_placed() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[
+            ("Disc 1/grains-dustsea.avi", avi_running(112, 100)),
+            ("Disc 2/grains-dustsea-bonus.avi", avi_running(20, 0)),
+        ])
+        .await;
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(
+        h.files(),
+        ["Dust Sea (2021)/Dust Sea (2021) [Bluray-1080p].avi"]
+    );
+}
+
+/// #1677: a disc of an uneven two runs 80 of 112 minutes, under three quarters.
+#[tokio::test]
+async fn a_long_disc_of_a_film_is_refused() {
+    let h = hunt();
+    let (state, steps) = h
+        .deliver(&[("Disc 1/grains-dustsea.avi", avi_running(80, 0))])
+        .await;
+    assert!(h.files().is_empty(), "{steps:#?}");
+    assert_ne!(state, JobState::Succeeded);
+    assert!(
+        steps.iter().any(|s| s.starts_with("matcher Rejected: ")
+            && s.ends_with("/Disc 1/grains-dustsea.avi: one disc, not the whole film")),
+        "{steps:#?}"
+    );
+}
+
+/// #1677: with no listed running time, a full-length disc cannot show it is the whole film.
+#[tokio::test]
+async fn a_disc_of_a_film_with_no_running_time_is_refused() {
+    let h = hunt();
+    h.world
+        .matched_film("Dust Sea", 2021, "hd", PartState::Missing, None)
+        .await;
+    let (state, steps) = h
+        .complete(&[("Disc 1/grains-dustsea.avi", avi_running(112, 0))])
+        .await;
+    assert!(h.files().is_empty(), "{steps:#?}");
+    assert_ne!(state, JobState::Succeeded);
+    assert!(
+        steps.iter().any(|s| s.starts_with("matcher Rejected: ")
+            && s.ends_with("/Disc 1/grains-dustsea.avi: one disc, not the whole film")),
+        "{steps:#?}"
+    );
+}
+
+/// #1677: the rule is the same for an episode: cd1 that runs the episode's length is it.
+#[tokio::test]
+async fn a_whole_episode_marked_cd1_is_placed() {
+    let h = hunt_for(EPISODE);
+    let (state, steps) = h
+        .deliver_show(
+            &[(1, 1)],
+            &[("Quiet.Hollow.S01E01.cd1.avi", avi_running(50, 0))],
+        )
+        .await;
+    assert_eq!(state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(h.files().len(), 1, "{steps:#?}");
+}
+
 /// `Part 1` alone is as often a whole film of a two-film story: it is placed.
 #[tokio::test]
 async fn a_lone_film_named_part_1_is_placed() {

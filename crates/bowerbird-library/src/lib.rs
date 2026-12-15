@@ -49,6 +49,7 @@ pub use unmatched::{
 };
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::DownloadFile;
@@ -84,9 +85,9 @@ pub fn match_files(
     }
 }
 
-/// Why the video at `path`, matched alone, is one disc and not the whole Part:
+/// Why the video at `path`, matched alone, may be one disc and not the whole Part:
 /// a disc mark in its name or, for a film, its folder's. A show's folders number a box's
-/// discs, each holding whole episodes.
+/// discs, each holding whole episodes. A video that [`runs_whole`] is the whole Part.
 pub fn lone_piece(kind: Kind, path: &Path) -> Option<&'static str> {
     let named = |path: Option<&Path>| {
         path.and_then(Path::file_name)
@@ -102,6 +103,13 @@ pub fn lone_piece(kind: Kind, path: &Path) -> Option<&'static str> {
     }
 }
 
+/// Whether a video running `runs` is the whole of what is listed to run `listed`, not one
+/// disc of it. One disc of two runs about half. A shorter cut than the one listed still
+/// runs most of it. `runs` comes from the file, so it saturates rather than overflows.
+pub fn runs_whole(runs: Duration, listed: Duration) -> bool {
+    runs.saturating_mul(4) >= listed.saturating_mul(3)
+}
+
 /// Why the video at `file_name`, matched to `parts`, is another episode or show by its
 /// name. A film's video is not judged by its name.
 pub fn names_another(
@@ -113,5 +121,23 @@ pub fn names_another(
     match title.kind {
         Kind::Film => None,
         Kind::Show => episode_matcher::names_another(title, parts, release, file_name),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runs_whole_by_three_quarters() {
+        let listed = Duration::from_secs(120 * 60);
+        for (runs, whole) in [
+            (Duration::from_secs(60 * 60), false),
+            (Duration::from_secs(90 * 60), true),
+            (Duration::from_secs(118 * 60), true),
+            (Duration::MAX, true),
+        ] {
+            assert_eq!(runs_whole(runs, listed), whole, "{runs:?}");
+        }
     }
 }

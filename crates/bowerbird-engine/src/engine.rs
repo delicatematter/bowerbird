@@ -5056,12 +5056,26 @@ impl Engine {
             };
             let file_name = shown_names.join(" + ");
             let joined = pieces[0].1.map(|(joined, _)| joined);
+            let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
+            let file_running = decide::running_of(title.kind, running, &part_ids);
             // The Library never joins an episode's pieces, and one piece is not the episode
             // or the film.
             let in_pieces = match (joined, title.kind) {
                 (Some(_), Kind::Show) => Some("an episode in numbered pieces"),
                 (Some(_), Kind::Film) => None,
-                (None, kind) => bowerbird_library::lone_piece(kind, &pieces[0].0),
+                (None, kind) => match bowerbird_library::lone_piece(kind, &pieces[0].0) {
+                    // A disc-marked video that runs the whole listed length is no disc of it
+                    // (#1677). An assumed length or an unread one cannot show that.
+                    Some(why) if !file_running.assumed => {
+                        let read = plugins.container_reader.read(&pieces[0].0).await;
+                        let runs = read.ok().flatten().and_then(|container| container.duration);
+                        let listed = Duration::from_secs(file_running.length.seconds());
+                        let whole =
+                            runs.is_some_and(|runs| bowerbird_library::runs_whole(runs, listed));
+                        (!whole).then_some(why)
+                    }
+                    why => why,
+                },
             }
             .map(|why| (RefusalCause::NoVideo, why.to_owned()));
             let named = in_pieces.or_else(|| {
@@ -5088,8 +5102,6 @@ impl Engine {
             }
             steps.push(matched);
             let mut parsed = parser.parse(&release.name);
-            let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
-            let file_running = decide::running_of(title.kind, running, &part_ids);
             let judged_bytes = decide::share(release.bytes, release_running, file_running);
             let own_bytes = pieces
                 .iter()
