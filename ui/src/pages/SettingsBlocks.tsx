@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
-import { ruleWords } from "../media-path-form";
+import { nameProblem, ruleWords, typedName } from "../media-path-form";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { Link, navigate, useLocation } from "../router";
@@ -866,13 +866,14 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const filesystem = storage?.fields.find((child) => child.key === "storage.filesystem");
   const rules = (Array.isArray(at(value, "placement")) ? at(value, "placement") : []) as PlacementRule[];
   const elsewhere = errors.filter((error) => error.field === "" || error.field === "media_paths" || error.field === own);
-  const nameError = taken ? "taken" : errorOf("id");
+  const problem = nameProblem(id);
+  const nameError = taken ? "taken" : (problem ?? errorOf("id"));
   return (
     <DraftDialog
       label={adding ? "Add Media path" : `Media path ${id}`}
       dirty={adding ? !same(added, { id: "", path: "", placement: rulesOf(DEFAULT_TAKES) }) : draft.changes > 0}
       submit={adding ? "Add" : "Save"}
-      ready={id !== "" && !taken}
+      ready={id !== "" && !taken && problem === undefined}
       onClose={() => props.onDone()}
     >
       {elsewhere.map((error, index) => (
@@ -887,7 +888,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
             <HelpMark field={field.fields.find((child) => child.key === "id") ?? field} name="id" />
           </span>
           <div className="field-value">
-            <input type="text" aria-label="id" autoFocus required value={id} onChange={(event) => write({ ...added, id: event.target.value.trim() })} />
+            <input type="text" aria-label="id" autoFocus required value={id} onChange={(event) => write({ ...added, id: typedName(event.target.value) })} />
             {nameError && <span className="field-error">{nameError}</span>}
           </div>
         </div>

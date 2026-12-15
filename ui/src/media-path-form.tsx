@@ -14,6 +14,16 @@ export const nameOf = (path: string) =>
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
+/** A Name as typed, lowercase and a space as `-`: `Films` is `films`. */
+export const typedName = (typed: string) => typed.toLowerCase().replace(/\s/g, "-");
+
+/** Why the server would refuse `name` as a `ConfigItemId` (Rust `is_file_stem`), in words for a page. */
+export function nameProblem(name: string): string | undefined {
+  if (name.length > 100) return "too long";
+  if (name === "" || /^[a-z0-9][a-z0-9._-]*$/.test(name)) return undefined;
+  return /^[a-z0-9]/.test(name) ? "only a-z 0-9 . _ -" : "starts with a-z or 0-9";
+}
+
 /** A placement rule as a chip reads it: `film · comedy · horror`. */
 export const ruleWords = (rule: PlacementRule) => [rule.kind, ...(rule.tags ?? [])].join(" · ");
 
@@ -44,17 +54,18 @@ export function MediaPathForm(props: {
   const [takes, setTakes] = useState<Takes>(DEFAULT_TAKES);
   const mediaPathId = name ?? nameOf(path);
   const taken = props.taken.includes(mediaPathId);
+  const problem = taken ? "taken" : nameProblem(mediaPathId);
   // A refusal is about what was sent: an edit since drops it.
   const typed = JSON.stringify([path, mediaPathId, takes, filesystem]);
   const [sent, setSent] = useState<string>();
   const refused = sent === typed ? props.refused : [];
   const beside = (key: string) => {
-    const found = taken && key === "media_path_id" ? "taken" : refused.find((e) => placeOf(e, mediaPathId) === key)?.message;
+    const found = problem && key === "media_path_id" ? problem : refused.find((e) => placeOf(e, mediaPathId) === key)?.message;
     return found ? <span className="field-error">{found}</span> : null;
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (taken) return;
+    if (problem) return;
     setSent(typed);
     props.onAdd({
       id: mediaPathId,
@@ -73,7 +84,7 @@ export function MediaPathForm(props: {
       </label>
       <label>
         Name
-        <input required value={mediaPathId} onChange={(e) => setName(e.target.value)} />
+        <input required value={mediaPathId} onChange={(e) => setName(typedName(e.target.value))} />
         {beside("media_path_id")}
       </label>
       <label>
@@ -105,7 +116,7 @@ export function MediaPathForm(props: {
         </p>
       ))}
       {props.children}
-      <button type="submit" disabled={props.disabled || taken}>
+      <button type="submit" disabled={props.disabled || problem !== undefined}>
         Add
       </button>
     </form>
