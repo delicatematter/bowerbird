@@ -1129,6 +1129,38 @@ async fn a_pick_by_name_of_a_pack_whose_files_are_its_aired_season_is_refused() 
     assert_eq!(states(&lib, 1).await, ["skipped"; 4]);
 }
 
+/// Estate Kings whose `alternate` calls aired S3 its S5, a number no aired season has.
+fn estate_kings_with_s5() -> TitleMetadata {
+    let mut metadata = estate_kings();
+    for episode in &mut metadata.orders[0].episodes {
+        episode.season = 5;
+    }
+    metadata
+}
+
+/// A pick by name, with no list, of an `S05` pack of [`estate_kings_with_s5`]: no aired
+/// season has S5, so the pick is refused before any search. Nothing is fetched or added.
+///
+/// Mutation: `pick::named` reading such a pack through `pack_parts`: the pick is taken.
+#[tokio::test]
+async fn a_pick_by_name_of_a_pack_no_aired_season_has_is_refused() {
+    let name = "Estate.Kings.S05.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=10, true);
+    let mut lib = searched_packs(estate_kings_with_s5(), season(3), Vec::new(), false).await;
+    let searches = calls(&lib)[0];
+    let file = torrent(pack.name, &pack.videos);
+    (lib.tracker.torrents.lock().unwrap()).insert(name.to_owned(), file);
+    lib.tracker.find(vec![release(name)]);
+    lib.videos.insert(name.to_owned(), pack.videos);
+    let input = json!({"title_id": lib.title, "release_name": name});
+    let picked = lib.call("want_search", input).await;
+    lib.settle().await;
+    let refused = picked.unwrap_err();
+    assert!(refused.message.contains("names no season"), "{refused:?}");
+    assert_eq!(calls(&lib)[..3], [searches, 0, 0]);
+    assert_eq!(states(&lib, 3).await, ["missing"; 10]);
+}
+
 /// The common case: the Want covers aired S1, so the pick of its pack asks for aired S1 as
 /// before, with one `S01` search, and its files are placed there.
 #[tokio::test]
@@ -1500,8 +1532,6 @@ async fn a_seasons_list_offers_a_magnet_let_through_to_pick() {
 /// A Want of aired S1 and S3, which nothing is found for. Then aired S3's list finds the
 /// `S01` pack as `alternate`'s S1, and a person picks it. The pick reads the pack for aired
 /// S3 alone: missing aired S1 is not picked, and no Job asks for it.
-///
-/// Mutation: `pick_parts` reading the pack against every missing Part: aired S1 reads picked.
 #[tokio::test]
 async fn a_pick_from_a_seasons_list_reads_a_pack_for_that_season() {
     let selection = Selection::Chosen {
@@ -1511,23 +1541,47 @@ async fn a_pick_from_a_seasons_list_reads_a_pack_for_that_season() {
     };
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
     let pack = Pack::new(name, 1..=10, true);
-    let (lib, found, picked) = listed_then_picked(estate_kings(), selection, pack, 3).await;
+    let (lib, found, picked) = listed_then_picked(estate_kings(), selection, pack, 3, false).await;
     assert_eq!(found["pickable"], true, "{found:#}");
     let picked = picked.unwrap();
     assert_eq!(lib.placed().await, placed_season(3, 1..=10, name));
     assert_eq!(states(&lib, 1).await, ["missing"; 4], "{picked:#}");
 }
 
+/// A Want of aired S2 and S3. Aired S2's list, on a search that drops the tag, finds the `S01`
+/// pack. Neither aired S1 nor `alternate`'s S1, aired S3, holds an aired S2 episode: the row is
+/// not pickable, the pick is refused, and missing aired S3 is not picked.
+///
+/// Mutation: `pick::judge` and `pick_parts` both reading the pack against every missing Part:
+/// the row is pickable and the pick takes aired S3. Either one alone is caught by the other.
+#[tokio::test]
+async fn a_pack_whose_other_season_holds_none_of_a_lists_episodes_cannot_be_picked_there() {
+    let selection = Selection::Chosen {
+        seasons: [2, 3].into_iter().collect(),
+        parts: std::iter::empty::<PartNumber>().collect(),
+        seasonless: false,
+    };
+    let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=10, true);
+    let (lib, found, picked) = listed_then_picked(estate_kings(), selection, pack, 2, true).await;
+    assert_eq!(found["pickable"], false, "{found:#}");
+    let refused = picked.unwrap_err();
+    assert!(refused.message.contains("holds none"), "{refused:?}");
+    assert!(lib.added().is_empty(), "{:?}", lib.added());
+    assert_eq!(states(&lib, 3).await, ["missing"; 10]);
+}
+
 /// A Want of `selection` of `metadata`, searched once with nothing on offer. Then the Tracker
 /// offers `pack` as a torrent file, `season`'s list finds it, and a person picks it from
-/// there. The list's row for it, and the pick's answer.
+/// there. The list's row for it, and the pick's answer. `loose` as on [`TagSearch`].
 async fn listed_then_picked(
     metadata: TitleMetadata,
     selection: Selection,
     pack: Pack,
     season: u32,
+    loose: bool,
 ) -> (Lib, Value, Result<Value, OperationError>) {
-    let mut lib = searched_packs(metadata, selection, Vec::new(), false).await;
+    let mut lib = searched_packs(metadata, selection, Vec::new(), loose).await;
     let file = torrent(pack.name, &pack.videos);
     (lib.tracker.torrents.lock().unwrap()).insert(pack.name.to_owned(), file);
     lib.tracker.find(vec![release(pack.name)]);
@@ -1558,7 +1612,7 @@ async fn a_seasons_list_judges_a_pack_for_that_season() {
     };
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
     let pack = Pack::new(name, 1..=10, true);
-    let (lib, found, picked) = listed_then_picked(estate_kings(), selection, pack, 3).await;
+    let (lib, found, picked) = listed_then_picked(estate_kings(), selection, pack, 3, false).await;
     assert_eq!(found["ruled_out"], Value::Null, "{found:#}");
     assert_eq!(found["pickable"], true, "{found:#}");
     let picked = picked.unwrap();
@@ -1578,7 +1632,7 @@ async fn a_seasons_list_judges_an_aired_pack_as_before() {
     };
     let name = "Estate.Kings.S01.720p.WEB-DL-GRP";
     let pack = Pack::new(name, 1..=4, true);
-    let (lib, found, picked) = listed_then_picked(estate_kings(), selection, pack, 1).await;
+    let (lib, found, picked) = listed_then_picked(estate_kings(), selection, pack, 1, false).await;
     assert_eq!(found["ruled_out"], Value::Null, "{found:#}");
     assert_eq!(found["pickable"], true, "{found:#}");
     let picked = picked.unwrap();
@@ -1592,13 +1646,10 @@ async fn a_seasons_list_judges_an_aired_pack_as_before() {
 /// Mutation: `pick_parts` reading such a pack as `NoPart`: the pick fails.
 #[tokio::test]
 async fn a_seasons_list_reads_a_pack_no_aired_season_has_as_decide_does() {
-    let mut metadata = estate_kings();
-    for episode in &mut metadata.orders[0].episodes {
-        episode.season = 5;
-    }
     let name = "Estate.Kings.S05.720p.WEB-DL-GRP";
     let pack = Pack::new(name, 1..=10, true);
-    let (lib, found, picked) = listed_then_picked(metadata, season(3), pack, 3).await;
+    let (lib, found, picked) =
+        listed_then_picked(estate_kings_with_s5(), season(3), pack, 3, false).await;
     assert_eq!(found["ruled_out"], Value::Null, "{found:#}");
     assert_eq!(found["pickable"], true, "{found:#}");
     let picked = picked.unwrap();

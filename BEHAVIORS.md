@@ -293,16 +293,16 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **4.44** A refused pack costs one torrent file, no download, and is not fetched again.
   - Tests: `a_pack_let_through_whose_files_are_its_aired_season_is_refused_once`; `a_disc_season_spanning_aired_seasons_costs_one_torrent_file` (`crates/bowerbird-engine/tests/readings.rs`)
 - **4.45** A pick by name reads a pack as 4.41 says. The episodes the request covers stand in for the job's. So when another order's season of the name's number is covered, an aired season the request leaves out is not asked for. A pick by name refuses a pack whose number no aired season has.
-  - Tests: `a_pick_by_name_reads_a_pack_as_decide_does`; `a_pick_by_name_of_a_pack_whose_files_are_its_aired_season_is_refused`; `a_pick_by_name_of_a_covered_aired_season_is_taken_as_before` (`crates/bowerbird-engine/tests/readings.rs`)
+  - Tests: `a_pick_by_name_reads_a_pack_as_decide_does`; `a_pick_by_name_of_a_pack_whose_files_are_its_aired_season_is_refused`; `a_pick_by_name_of_a_covered_aired_season_is_taken_as_before`; `a_pick_by_name_of_a_pack_no_aired_season_has_is_refused` (`crates/bowerbird-engine/tests/readings.rs`)
   - Code: `pick::named`, `decide::pack_parts`
-  - Mutated: `pick::named` reading a pack by its aired season alone: `a_pick_by_name_reads_a_pack_as_decide_does` and `a_pick_by_name_of_a_pack_whose_files_are_its_aired_season_is_refused` fail
+  - Mutated: `pick::named` reading a pack by its aired season alone: `a_pick_by_name_reads_a_pack_as_decide_does` and `a_pick_by_name_of_a_pack_whose_files_are_its_aired_season_is_refused` fail; `pick::named` reading a pack no aired season has through `pack_parts`: `a_pick_by_name_of_a_pack_no_aired_season_has_is_refused` fails
 - **4.46** A pick by name searches by the name's own number.
   - Tests: `a_pick_by_name_reads_a_pack_as_decide_does` (`crates/bowerbird-engine/tests/readings.rs`)
   - Mutated: searching by the Parts asked: `a_pick_by_name_reads_a_pack_as_decide_does` fails
 - **4.47** A pick from a list reads a pack for the episodes the list is for. Another season's missing episodes are not picked. A pack whose other order's season holds none of the list's episodes cannot be picked from that list.
-  - Tests: `a_pick_from_a_seasons_list_reads_a_pack_for_that_season` (`crates/bowerbird-engine/tests/readings.rs`)
-  - Code: `pick::pick_parts`
-  - Mutated: `pick_parts` reading a pack against every missing Part: `a_pick_from_a_seasons_list_reads_a_pack_for_that_season` fails
+  - Tests: `a_pick_from_a_seasons_list_reads_a_pack_for_that_season`; `a_pack_whose_other_season_holds_none_of_a_lists_episodes_cannot_be_picked_there` (`crates/bowerbird-engine/tests/readings.rs`)
+  - Code: `pick::pick_parts`, `pick::judge`
+  - Mutated: `pick_parts` and `pick::judge` both reading a pack against every missing Part: `a_pack_whose_other_season_holds_none_of_a_lists_episodes_cannot_be_picked_there` fails
 - **4.48** A pick from a list takes a pack whose number no aired season has the way Decide does.
   - Tests: `a_seasons_list_reads_a_pack_no_aired_season_has_as_decide_does` (`crates/bowerbird-engine/tests/readings.rs`)
   - Mutated: `pick_parts` reading a pack no aired season has as `NoPart`: `a_seasons_list_reads_a_pack_no_aired_season_has_as_decide_does` fails
