@@ -14,12 +14,17 @@ use bowerbird_core::id::{ProfileId, TitleId};
 use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata, TitleQuery,
 };
-use bowerbird_core::{ExternalIds, Kind, OperationError, Scope};
+use std::time::Duration;
+
+use bowerbird_core::{
+    CallContext, Caller, ErrorKind, Event, ExternalIds, Kind, OperationError, Registry, Scope,
+};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_wants::want::{self, NewWant};
 use common::{World, now};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
+use serde_json::json;
 
 const DAY: i64 = 86_400;
 
@@ -228,5 +233,139 @@ async fn each_run_refreshes_a_running_show_and_an_ended_one_weekly() {
         (source.lookups(&running), source.lookups(&ended)),
         (8, 2),
         "a week on, the ended show too"
+    );
+}
+
+/// [`Source`]'s shows, each lookup held until the test lets it go. A show the source no
+/// longer has is not found.
+struct Gated {
+    source: Arc<Source>,
+    looking: tokio::sync::Notify,
+    gate: tokio::sync::Semaphore,
+}
+
+impl MetadataSource for Gated {
+    fn search<'a>(
+        &'a self,
+        _query: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        future::ready(Ok(Vec::new())).boxed()
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        _kind: Kind,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        async move {
+            self.looking.notify_one();
+            let _open = self.gate.acquire().await;
+            let id = ids.tmdb_id.unwrap();
+            *self.source.lookups.lock().unwrap().entry(id).or_default() += 1;
+            let found = self.source.titles.lock().unwrap().get(&id).cloned();
+            found.ok_or_else(|| OperationError::new(ErrorKind::NotFound, "no such show"))
+        }
+        .boxed()
+    }
+
+    fn requests_sent(&self) -> u64 {
+        0
+    }
+}
+
+/// #1537: `title_refresh` with no `title_id` answers as its refresh starts. A second call
+/// while it runs is refused and starts nothing. Its `shows_refreshed` Event says how it went.
+#[tokio::test(start_paused = true)]
+async fn refreshing_every_show_answers_at_once_and_its_event_says_how_it_went() {
+    let world = World::new();
+    let source = Arc::new(Source::default());
+    let running = show(
+        "Paper Lanterns",
+        900_101,
+        ShowStatus::Continuing,
+        &[(1, 1, "2025-03-01")],
+    );
+    let dropped = show(
+        "Copper Street",
+        900_102,
+        ShowStatus::Ended,
+        &[(1, 1, "2019-01-01")],
+    );
+    source.set(running.clone());
+    source.set(dropped.clone());
+    let running_id = wanted(&world, &running).await;
+    wanted(&world, &dropped).await;
+    source.titles.lock().unwrap().remove(&900_102);
+    source.set(show(
+        "Paper Lanterns",
+        900_101,
+        ShowStatus::Continuing,
+        &[(1, 1, "2025-03-01"), (1, 2, "2099-05-01")],
+    ));
+    let gated = Arc::new(Gated {
+        source: source.clone(),
+        looking: tokio::sync::Notify::new(),
+        gate: tokio::sync::Semaphore::new(0),
+    });
+    let mut registry = Registry::default();
+    bowerbird_metadata::register(
+        &mut registry,
+        &(gated.clone() as Arc<dyn MetadataSource>),
+        &world.store,
+        &world.bus,
+        &world.library_config,
+        &bowerbird_cache::Caches::new(world.dir.path().join("cache")),
+        &bowerbird_wants::testing::served(),
+        bowerbird_core::Mode::Active,
+    )
+    .unwrap();
+    let context = || CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let mut events = world.bus.subscribe();
+
+    let call = registry.call(context(), "title_refresh", json!({}));
+    let started = tokio::time::timeout(Duration::from_secs(1), call)
+        .await
+        .expect("answers within a second, the refresh still going")
+        .unwrap();
+    assert_eq!(started, json!({"refreshed": [], "refreshing": 2}));
+
+    gated.looking.notified().await;
+    let again = registry.call(context(), "title_refresh", json!({}));
+    let refused = again.await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+
+    gated.gate.add_permits(2);
+    let ended = loop {
+        let logged = events.recv().await.unwrap();
+        if let Event::ShowsRefreshed { .. } = logged.event {
+            break logged.event;
+        }
+    };
+    let Event::ShowsRefreshed {
+        refreshed,
+        added,
+        redated,
+        failed,
+        ..
+    } = ended
+    else {
+        unreachable!()
+    };
+    assert_eq!((refreshed, added, redated), (1, 1, 0));
+    let failed: Vec<&str> = failed.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(failed, ["Copper Street"]);
+    assert_eq!(
+        (source.lookups(&running), source.lookups(&dropped)),
+        (1, 1),
+        "the refused call looked nothing up"
+    );
+    assert_eq!(
+        episodes(&world, &running_id).await,
+        [
+            (1, 1, "2025-03-01".to_owned()),
+            (1, 2, "2099-05-01".to_owned()),
+        ]
     );
 }

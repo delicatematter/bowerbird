@@ -204,12 +204,6 @@
 **Because:** the worker refuses an unmounted Media path at every interval, unseen until a person opens its Library tab (#282). A closed Warning would come back at the next interval, and only a scan, after a person looked, settles it. After a restart the page shows the same refusal, counts included, and a repeat of the same cause raises nothing. The Warning has only a reason and a time, not the cause and counts the Library tab shows, and widening the Warning for one kind would change a type every page reads.
 **Revisit if:** a Warning about something other than a Title or a Media path is needed; then the Warning should name what it is about generically.
 
-### A scan answers with counts and the first 20 of each list
-**Chose:** `library_scan` answers each Media path's counts and its first 20 adopted, unmatched and gone; `title_list`, `library_unmatched` and `warning_list` hold the rest.
-**Over:** every adopted file, or a paged `library_scan`.
-**Because:** a first scan of thousands of videos answered over 1 MB, twice over MCP (#290); the lists it would page already exist elsewhere, and a scan cannot be re-run to fetch page two.
-**Revisit if:** an agent needs the adopted paths of one scan rather than the Titles.
-
 ### library_unmatched counts everything whatever its filters
 **Chose:** each answer carries counts by Media path and by reason across every row, and `waiting`, whatever `media_path_id`, `reasons` or `under` say.
 **Over:** counts of the filtered rows only.
@@ -280,3 +274,15 @@
 **Over:** adopting the film and warning that it sits in the wrong Media path.
 **Because:** the placement rules say this path never takes films, so a film found there was put there by mistake. Unmatched, it shows on the Library's Unmatched tab for a person to move on disk.
 **Revisit if:** people keep films in a shows path on purpose and want them counted as held.
+
+### `library_scan` answers as the scan starts
+**Chose:** the call answers with the Media paths it scans and `started_at`; the scan goes on in a task. Each Media path's `last_scan` or `refused` in `media_path_list` is its result; `title_list`, `library_unmatched` and `warning_list` hold what it found. A second call while that scan runs is refused.
+**Over:** answering each Media path's counts and first 20 adopted, unmatched and gone once the scan ends (#290 capped that answer at 20).
+**Because:** a full scan of a real library takes minutes, longer than an MCP call waits (#1537). It is not a run of the `library_scan` Schedule: a call takes `media_path_id` and `auto_adopt`, which a Schedule run cannot pass.
+**Revisit if:** a caller needs one scan's adopted paths rather than the Titles.
+
+### A called scan does not wait for the Schedule's
+**Chose:** only scans a `library_scan` call started keep each other out. The Schedule's run, an added Media path's scan and the moved-files scan run beside one.
+**Over:** one lock over every scan.
+**Because:** the moved-files scan runs inside a Job's round, which would then wait minutes behind a full scan. Two scans already ran side by side before.
+**Revisit if:** two scans at once are seen to adopt or mark gone the same file twice.

@@ -431,7 +431,7 @@ async fn a_video_dropped_beside_a_held_film_survives_its_upgrade() {
     let films = &scanned.media_paths[&MediaPathId::new("films")];
     assert_eq!(films.adopted, 0, "{scanned:#?}");
     assert_eq!(lib.live().await, [format!("films:{own}")]);
-    let listed: Vec<(&str, &str)> = (films.first_unmatched.iter())
+    let listed: Vec<(&str, &str)> = (films.unmatched_list.iter())
         .map(|u| (u.path.as_str(), u.reason.as_str()))
         .collect();
     assert_eq!(listed, [(dropped, "extra_video")]);
@@ -472,7 +472,7 @@ async fn a_video_dropped_beside_a_held_episode_survives_its_upgrade() {
     let films = &scanned.media_paths[&MediaPathId::new("films")];
     assert_eq!(films.adopted, 0, "{scanned:#?}");
     assert_eq!(lib.live().await, [format!("films:{own}")]);
-    let listed: Vec<(&str, &str)> = (films.first_unmatched.iter())
+    let listed: Vec<(&str, &str)> = (films.unmatched_list.iter())
         .map(|u| (u.path.as_str(), u.reason.as_str()))
         .collect();
     assert_eq!(listed, [(dropped, "extra_video")]);
@@ -522,7 +522,7 @@ async fn a_new_file_is_recorded_only_for_what_holds_nothing() {
         lib.live().await,
         [first, own, double].map(|path| format!("films:{path}"))
     );
-    let listed: Vec<(&str, &str)> = (films.first_unmatched.iter())
+    let listed: Vec<(&str, &str)> = (films.unmatched_list.iter())
         .map(|u| (u.path.as_str(), u.reason.as_str()))
         .collect();
     assert_eq!(listed, [(second, "extra_video")]);
@@ -574,7 +574,7 @@ async fn an_episodes_own_file_put_back_after_its_double_took_it_is_listed() {
         lib.holding().await,
         [held(1, DOUBLE_E01_E02), held(2, DOUBLE_E01_E02)]
     );
-    let listed: Vec<(&str, &str)> = (films.first_unmatched.iter())
+    let listed: Vec<(&str, &str)> = (films.unmatched_list.iter())
         .map(|u| (u.path.as_str(), u.reason.as_str()))
         .collect();
     assert_eq!(listed, [(OWN_E01, "extra_video")], "{scanned:#?}");
@@ -2299,7 +2299,7 @@ async fn a_scanned_set_not_clearly_one_film_keeps_its_other_film_at_an_upgrade()
             "{piece}: {films:?}"
         );
         assert_eq!(
-            films.first_unmatched[0].reason,
+            films.unmatched_list[0].reason,
             bowerbird_library::Unmatchable::ExtraVideo,
             "{piece}"
         );

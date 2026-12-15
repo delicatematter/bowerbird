@@ -226,3 +226,9 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Over:** a recording test like TMDB's `record.rs`.
 **Because:** neither service needs a key, and a recording test that runs again is a load on those services.
 **Revisit if:** the clients start reading a field the trim drops.
+
+### A refresh of every show answers as it starts and ends with an Event
+**Chose:** `title_refresh` with no `title_id` answers how many shows it refreshes; the refresh goes on in a task and logs `shows_refreshed` with counts and each show that failed. A second call while it runs is refused. One Title is still refreshed in the call.
+**Over:** answering each show's changes once every lookup is done; no record of the end.
+**Because:** one lookup per show outlasts an MCP call (#1537). Without the Event an agent could not tell when it ended or which show failed. It is not a run of the `title_refresh` Schedule: that refreshes only the shows that are due. The Schedule's refresh may run beside a called one, so a show can be looked up twice.
+**Revisit if:** a caller needs each show's added Parts by call.

@@ -323,11 +323,7 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
     let first = lib.scan().await;
     let media = &first.media_paths[&MediaPathId::new("media")];
     assert_eq!(media.refused, None, "{first:#?}");
-    let mut adopted: Vec<&str> = media
-        .first_adopted
-        .iter()
-        .map(|a| a.path.as_str())
-        .collect();
+    let mut adopted: Vec<&str> = media.adopted_list.iter().map(|a| a.path.as_str()).collect();
     adopted.sort_unstable();
     assert_eq!(
         adopted,
@@ -342,7 +338,7 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
         "{media:#?}"
     );
     let unmatched: Vec<(&str, Unmatchable)> = media
-        .first_unmatched
+        .unmatched_list
         .iter()
         .map(|u| (u.path.as_str(), u.reason))
         .collect();
@@ -350,7 +346,7 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
         unmatched,
         [("Holiday clips/beach.avi", Unmatchable::NoYear)]
     );
-    let gone: Vec<&str> = media.first_gone.iter().map(|p| p.as_str()).collect();
+    let gone: Vec<&str> = media.gone_list.iter().map(|p| p.as_str()).collect();
     assert_eq!(gone, [GONE]);
     assert_eq!(
         differences(&before, &lib.snapshot()),
@@ -370,7 +366,7 @@ async fn a_scan_an_upgrade_and_a_removal_change_only_their_own_files() {
     );
 
     let arrival = first.media_paths[&MediaPathId::new("media")]
-        .first_adopted
+        .adopted_list
         .iter()
         .find(|a| a.path.as_str() == ARRIVAL)
         .unwrap()

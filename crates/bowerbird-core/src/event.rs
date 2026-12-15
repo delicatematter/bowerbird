@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
 use crate::id::{
-    ConfigItemId, IndexerId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TokenId,
-    UserId, WantId,
+    ConfigItemId, IndexerId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TitleId,
+    TokenId, UserId, WantId,
 };
 use crate::library::LibraryPath;
 use crate::parsed_release::Quality;
@@ -429,6 +429,27 @@ pub enum Event {
         files_outside: u32,
         tags_added: u32,
     },
+    /// A `title_refresh` of every show ended. Logged even when nothing changed: the call
+    /// answered as it started, and this is how it went.
+    ShowsRefreshed {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        refreshed: u32,
+        /// Parts added to them.
+        added: u32,
+        /// Parts whose release dates changed.
+        redated: u32,
+        failed: Vec<RefreshFailure>,
+    },
+}
+
+/// A show a refresh of every show could not refresh: the source did not answer for it, or
+/// the store refused its answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RefreshFailure {
+    pub title_id: TitleId,
+    pub name: String,
+    pub error: String,
 }
 
 impl Event {
@@ -469,6 +490,7 @@ impl Event {
             Self::SinkFailing { .. } => "sink_failing",
             Self::HistoryPruned { .. } => "history_pruned",
             Self::ImportFinished { .. } => "import_finished",
+            Self::ShowsRefreshed { .. } => "shows_refreshed",
             Self::ScheduleRan { .. } => "schedule_ran",
             Self::ScheduleChanged { .. } => "schedule_changed",
             Self::OnboardingSkipped { .. } => "onboarding_skipped",
@@ -507,6 +529,7 @@ impl Event {
             | Self::OnboardingSkipped { by }
             | Self::WantCanceled { by, .. }
             | Self::TitleRemoved { by, .. }
+            | Self::ShowsRefreshed { by, .. }
             | Self::WarningAnswered { by, .. } => Some(by),
             Self::ScheduleRan { by, .. }
             | Self::WantAdded { by, .. }
@@ -537,7 +560,6 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::id::TitleId;
     use crate::title::{Kind, Title};
     use crate::want::{Scope, WantProgress};
 

@@ -410,7 +410,7 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
         );
         assert_eq!(scanned["other"].adopted, 0, "{case}: {scanned:#?}");
         for scan in scanned.values() {
-            assert_eq!(scan.first_unmatched, [], "{case}: {scanned:#?}");
+            assert_eq!(scan.unmatched_list, [], "{case}: {scanned:#?}");
         }
         assert_eq!(lib.kept().await, before, "{case}: the same rows");
         assert_eq!(lib.open_warnings(WarningKind::FileGone).await, [], "{case}");
@@ -525,7 +525,7 @@ async fn a_file_moved_out_of_an_emptied_media_path_is_not_recorded_twice() {
     assert!(refused["films"].refused.is_some(), "{refused:#?}");
     let other = &refused["other"];
     assert_eq!(
-        (other.adopted, other.first_unmatched.len()),
+        (other.adopted, other.unmatched_list.len()),
         (0, 0),
         "{refused:#?}"
     );

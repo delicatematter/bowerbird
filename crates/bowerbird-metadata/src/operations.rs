@@ -6,13 +6,13 @@ use bowerbird_core::part::is_out;
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::tag::{classify, suggested};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
-    Part, Registry, RegistryError, Tag, Title, Want, WantState,
+    CallContext, ErrorKind, Event, EventBus, ExternalIds, Kind, Mode, Nudge, Operation,
+    OperationError, Part, RefreshFailure, Registry, RegistryError, Tag, Title, Want, WantState,
 };
 use bowerbird_library::media_file;
 use bowerbird_library::media_path_storage::{self, MediaPathOffer};
 use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};
-use bowerbird_store::{Store, StoreError};
+use bowerbird_store::{Store, StoreError, event_log};
 use bowerbird_wants::want;
 use bowerbird_wants::want::Served;
 use rusqlite::Connection;
@@ -69,6 +69,7 @@ pub fn register(
             source: Arc::clone(source),
             store: store.clone(),
             bus: bus.clone(),
+            every_show: Arc::default(),
         })?;
     Ok(())
 }
@@ -531,9 +532,10 @@ pub struct TitleRefreshInput {
 
 #[derive(Debug, Default, Serialize, JsonSchema)]
 pub struct TitleRefreshOutput {
+    /// The Title asked for; empty without `title_id`.
     pub refreshed: Vec<RefreshedTitle>,
-    /// One show the source cannot answer for does not stop the rest.
-    pub failed: Vec<RefreshFailure>,
+    /// Without `title_id`: the shows the refresh started on. It goes on after the answer.
+    pub refreshing: u32,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -547,21 +549,17 @@ pub struct RefreshedTitle {
     pub unlisted: Vec<PartId>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct RefreshFailure {
-    pub title_id: TitleId,
-    pub error: String,
-}
-
 pub struct TitleRefresh {
     source: Arc<dyn MetadataSource>,
     store: Store,
     bus: EventBus,
+    /// Held by the refresh of every show a call started, so a second call starts none.
+    every_show: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes them) and updates changed release dates, leaving existing Parts' states alone. A refresh the store refuses, such as an answer listing no episodes for a show that has them, changes nothing: it is listed under failed, or refused when one Title is asked. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several, or joins the Title that already is that entry; the answer's title_id then names that Title. With tmdb_id (or tvdb_id or imdb_id) a matched Title is matched to that entry instead: its name, year and ids follow it, its files stay where they are on the Parts of the same season and number, a held Part the entry does not list gets a parts_unlisted Warning, and its Want, Profile, Media path and folder stay. Refused while a Part is being fetched.";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes them) and updates changed release dates, leaving existing Parts' states alone. A refresh the store refuses, such as an answer listing no episodes for a show that has them, changes nothing, and a call naming that Title is refused. Without title_id it refreshes every matched show whose Want may still grow, and answers at once with how many; the refresh goes on after the call and ends with a shows_refreshed Event (event_list) counting what changed and naming each show that failed. Refused while such a refresh runs. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several, or joins the Title that already is that entry; the answer's title_id then names that Title. With tmdb_id (or tvdb_id or imdb_id) a matched Title is matched to that entry instead: its name, year and ids follow it, its files stay where they are on the Parts of the same season and number, a held Part the entry does not list gets a parts_unlisted Warning, and its Want, Profile, Media path and folder stay. Refused while a Part is being fetched.";
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 
@@ -599,11 +597,39 @@ impl Operation for TitleRefresh {
             )
             .with_hint("pass its title_id"));
         }
-        refresh(self.source.as_ref(), &self.store, &self.bus, input.title_id).await
+        match input.title_id {
+            Some(title_id) => refresh(self.source.as_ref(), &self.store, &self.bus, title_id).await,
+            None => self.refresh_every_show(context.caller.to_string()).await,
+        }
     }
 }
 
 impl TitleRefresh {
+    /// Answers as the refresh starts: one lookup per show outlasts an MCP call (#1537).
+    async fn refresh_every_show(&self, by: String) -> Result<TitleRefreshOutput, OperationError> {
+        let Ok(held) = Arc::clone(&self.every_show).try_lock_owned() else {
+            return Err(
+                OperationError::new(ErrorKind::Conflict, "a refresh of every show runs")
+                    .with_hint("its shows_refreshed Event says how it went"),
+            );
+        };
+        let shows = self.store.call(|c| want::refreshed_shows(c)).await?;
+        let refreshing = u32::try_from(shows.len()).unwrap_or(u32::MAX);
+        let (source, store, bus) = (
+            Arc::clone(&self.source),
+            self.store.clone(),
+            self.bus.clone(),
+        );
+        tokio::spawn(async move {
+            refresh_shows(source.as_ref(), &store, &bus, shows, by).await;
+            drop(held);
+        });
+        Ok(TitleRefreshOutput {
+            refreshed: Vec::new(),
+            refreshing,
+        })
+    }
+
     async fn rematch(
         &self,
         title_id: &TitleId,
@@ -632,7 +658,7 @@ impl TitleRefresh {
                 redated: refreshed.redated,
                 unlisted: refreshed.unlisted,
             }],
-            failed: Vec::new(),
+            refreshing: 0,
         })
     }
 
@@ -725,7 +751,7 @@ impl TitleRefresh {
                 redated: Vec::new(),
                 unlisted: Vec::new(),
             }],
-            failed: Vec::new(),
+            refreshing: 0,
         })
     }
 }
@@ -749,78 +775,88 @@ fn suggest(found: &[TitleMetadata]) -> String {
     }
 }
 
-/// What `title_refresh` runs.
+/// What `title_refresh` runs for one matched Title.
 pub async fn refresh(
     source: &dyn MetadataSource,
     store: &Store,
     bus: &EventBus,
-    asked: Option<TitleId>,
+    title_id: TitleId,
 ) -> Result<TitleRefreshOutput, OperationError> {
-    let titles: Vec<Title> = match &asked {
-        Some(id) => {
-            let title = store
-                .call({
-                    let id = id.clone();
-                    move |connection| want::title(connection, &id)
-                })
-                .await?;
-            if title.ids.is_empty() {
-                return Err(OperationError::new(
-                    ErrorKind::Conflict,
-                    format!("{} is not matched", title.name),
-                )
-                .with_hint("want_match its Want first"));
-            }
-            vec![title]
-        }
-        None => {
-            store
-                .call(|connection| want::refreshed_shows(connection))
-                .await?
-        }
-    };
-    let today = bowerbird_core::date::today();
-    let mut output = TitleRefreshOutput::default();
-    for title in titles {
-        let title_id = title.id;
-        let metadata = match source.lookup(title.kind, &title.ids).await {
-            Ok(metadata) => metadata,
-            Err(error) if asked.is_some() => return Err(error),
-            Err(error) => {
-                output.failed.push(RefreshFailure {
-                    title_id,
-                    error: error.to_string(),
-                });
-                continue;
-            }
-        };
-        let refreshed = {
-            let (today, bus, id) = (today.clone(), bus.clone(), title_id.clone());
-            store
-                .call(move |connection| {
-                    want::refresh_title(connection, &bus, &id, &metadata, &today)
-                })
-                .await
-        };
-        let refreshed = match refreshed {
-            Ok(refreshed) => refreshed,
-            Err(StoreError::Conflict(error)) if asked.is_none() => {
-                output.failed.push(RefreshFailure { title_id, error });
-                continue;
-            }
-            Err(error) => return Err(error.into()),
-        };
-        bus.nudge(Nudge::Title {
-            title_id: title_id.clone(),
-        });
-        output.refreshed.push(RefreshedTitle {
-            title_id,
-            added: refreshed.added,
-            redated: refreshed.redated,
-            unlisted: refreshed.unlisted,
-        });
+    let title = store.call(move |c| want::title(c, &title_id)).await?;
+    if title.ids.is_empty() {
+        return Err(OperationError::new(
+            ErrorKind::Conflict,
+            format!("{} is not matched", title.name),
+        )
+        .with_hint("want_match its Want first"));
     }
-    Ok(output)
+    let today = bowerbird_core::date::today();
+    let refreshed = refresh_one(source, store, bus, &title, &today).await?;
+    Ok(TitleRefreshOutput {
+        refreshed: vec![refreshed],
+        refreshing: 0,
+    })
+}
+
+async fn refresh_one(
+    source: &dyn MetadataSource,
+    store: &Store,
+    bus: &EventBus,
+    title: &Title,
+    today: &str,
+) -> Result<RefreshedTitle, OperationError> {
+    let metadata = source.lookup(title.kind, &title.ids).await?;
+    let (today, bus_, id) = (today.to_owned(), bus.clone(), title.id.clone());
+    let refreshed = store
+        .call(move |c| want::refresh_title(c, &bus_, &id, &metadata, &today))
+        .await?;
+    bus.nudge(Nudge::Title {
+        title_id: title.id.clone(),
+    });
+    Ok(RefreshedTitle {
+        title_id: title.id.clone(),
+        added: refreshed.added,
+        redated: refreshed.redated,
+        unlisted: refreshed.unlisted,
+    })
+}
+
+/// One show at a time; one that fails does not stop the rest. Ends with `shows_refreshed`.
+async fn refresh_shows(
+    source: &dyn MetadataSource,
+    store: &Store,
+    bus: &EventBus,
+    shows: Vec<Title>,
+    by: String,
+) {
+    let today = bowerbird_core::date::today();
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let (mut refreshed, mut added, mut redated, mut failed) = (0, 0, 0, Vec::new());
+    for title in shows {
+        match refresh_one(source, store, bus, &title, &today).await {
+            Ok(done) => {
+                refreshed += 1;
+                added += count(done.added.len());
+                redated += count(done.redated.len());
+            }
+            Err(error) => failed.push(RefreshFailure {
+                title_id: title.id,
+                name: title.name,
+                error: error.message,
+            }),
+        }
+    }
+    let event = Event::ShowsRefreshed {
+        by,
+        refreshed,
+        added,
+        redated,
+        failed,
+    };
+    match store.call(move |c| event_log::append(c, &event)).await {
+        Ok(logged) => bus.publish(logged),
+        Err(error) => tracing::error!(%error, "logging the end of a refresh of every show"),
+    }
 }
 
 /// The ids a caller picked a Title by; `None` when it gave none. The IMDb id in the stored

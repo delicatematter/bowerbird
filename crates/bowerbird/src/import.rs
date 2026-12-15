@@ -176,7 +176,7 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
     assert_eq!(saved["errors"], json!([]), "{saved}");
     let before = snapshot(&media);
 
-    call(registry, "library_scan", json!({})).await;
+    app.engine.scan_library().await.unwrap();
     let guessed = titles(registry).await;
     let ids = &guessed["Flatmates"]["title"]["ids"];
     assert_eq!(ids["tvdb_id"], Value::Null, "{guessed:#?}");

@@ -1356,6 +1356,16 @@ export type LoggedEvent = {
   /** Set never to upgrade. */
   titles_set: number;
   wants_added: number;
+} | {
+  /** Parts added to them. */
+  added: number;
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  failed: RefreshFailure[];
+  name: "shows_refreshed";
+  /** Parts whose release dates changed. */
+  redated: number;
+  refreshed: number;
 });
 
 export type MatchAttempt = {
@@ -1444,40 +1454,6 @@ export type MediaPathProbe = {
 };
 
 export type MediaPathReason = "already_there" | "picked" | "rule";
-
-/** What a scan found in one Media path: counts, and the first few of each list. */
-export type MediaPathScan = {
-  /**
-   * Parts adopted: a multi-episode file counts once for each episode it holds, and a
-   * file marked gone that is back counts again.
-   */
-  adopted: number;
-  /** The first 20 adopted; `title_list` lists every Held Title. */
-  first_adopted: Adopted[];
-  /** The first 20 marked gone; `warning_list` has their `file_gone` Warnings. */
-  first_gone: LibraryPath[];
-  /** The first 20 not matched, by path; `library_unmatched` lists them all. */
-  first_unmatched: Unmatched[];
-  /**
-   * Media files missing from disk, now marked gone. Each Title that lost its file
-   * raises a `file_gone` Warning; nothing is fetched until a person answers it.
-   */
-  gone: number;
-  /** Files already recorded by an earlier scan or placement. */
-  known: number;
-  /**
-   * Recorded files found at another path, here or in another Media path: each record
-   * moved with its file, keeping its Title, Part and quality.
-   */
-  moved: number;
-  /**
-   * Why this Media path was not scanned, changing nothing in it. The other Media paths are
-   * scanned regardless.
-   */
-  refused?: ScanRefusal | null;
-  /** Files it could not match. */
-  unmatched: number;
-};
 
 export type MediaPathStatus = {
   /**
@@ -1939,8 +1915,13 @@ export type RecordedResponse = {
   response: SiteResponseInput;
 };
 
+/**
+ * A show a refresh of every show could not refresh: the source did not answer for it, or
+ * the store refused its answer.
+ */
 export type RefreshFailure = {
   error: string;
+  name: string;
   title_id: TitleId;
 };
 
@@ -3107,11 +3088,6 @@ export type Unchecked = "disc" | "container" | "cannot_open" | "unreadable" | "e
 
 export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "auto_adopt_off" | "removed";
 
-export type Unmatched = {
-  path: LibraryPath;
-  reason: Unmatchable;
-};
-
 /** Whether a Release replaces the file on disk, and why. */
 export type Upgrade = {
   is_upgrade: boolean;
@@ -3545,7 +3521,10 @@ export type LibraryIgnoreOutput = {
 };
 
 export type LibraryScanOutput = {
-  media_paths: Record<string, MediaPathScan>;
+  /** The Media paths it scans, one at a time, in this order. */
+  media_paths: MediaPathId[];
+  /** RFC 3339, UTC. */
+  started_at: string;
 };
 
 export type LibraryUnmatchedOutput = {
@@ -4053,9 +4032,10 @@ export type TitleLookupOutput = {
 };
 
 export type TitleRefreshOutput = {
-  /** One show the source cannot answer for does not stop the rest. */
-  failed: RefreshFailure[];
+  /** The Title asked for; empty without `title_id`. */
   refreshed: RefreshedTitle[];
+  /** Without `title_id`: the shows the refresh started on. It goes on after the answer. */
+  refreshing: number;
 };
 
 export type TitleRemoveOutput = {

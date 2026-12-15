@@ -31,8 +31,9 @@ pub use film_matcher::{Unmatchable, is_main_video, is_sample};
 pub use library_config::LibraryConfig;
 pub use library_scan::{
     CHECK_MOUNTED, FEATURE_LENGTH, Joined, LibraryScan, LibraryScanInput, LibraryScanOutput,
-    LibraryUnmatched, LibraryUnmatchedInput, LibraryUnmatchedOutput, MediaPathScan,
-    MediaPathUnmatched, Unmatched, certain, missing_from_disk, numbered_set, refuse_absent,
+    LibraryScanStarted, LibraryUnmatched, LibraryUnmatchedInput, LibraryUnmatchedOutput,
+    MediaPathScan, MediaPathUnmatched, Unmatched, certain, missing_from_disk, numbered_set,
+    refuse_absent,
 };
 pub use media_file::{Adopted, MediaFile, NewMediaFile, TABLES};
 pub use media_path_choice::{

@@ -26,6 +26,7 @@ bowerbird-wants = { workspace = true, features = ["testing"] }
 metrics-exporter-prometheus.workspace = true
 serde-saphyr.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

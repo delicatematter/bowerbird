@@ -14,7 +14,7 @@ import type {
   TitleMetadata,
   TitleSearchOutput,
   Unmatchable,
-  Unmatched,
+  MediaPathUnmatched,
 } from "./types";
 import { type UnmatchedCounts, unmatchedAddress } from "./unmatched-tab";
 import { kindWord, nameAndYear, UNMATCHABLE_SHORT, isShow } from "./words";
@@ -333,7 +333,7 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
 }
 
 /** One file or folder the scan left alone, and what a person can say about it. */
-function FileRow({ mediaPathId, file, showMediaPath }: { mediaPathId: string; file: Unmatched; showMediaPath?: boolean }) {
+function FileRow({ mediaPathId, file, showMediaPath }: { mediaPathId: string; file: MediaPathUnmatched; showMediaPath?: boolean }) {
   const [identifying, setIdentifying] = useState(false);
   const confirm = useConfirm();
   const ignore = useAction();
@@ -476,7 +476,7 @@ export function TitleSearch(props: {
 }
 
 /** Search, pick, and the file is adopted as that film or show. */
-function Identify({ mediaPathId, file, onBack }: { mediaPathId: string; file: Unmatched; onBack: () => void }) {
+function Identify({ mediaPathId, file, onBack }: { mediaPathId: string; file: MediaPathUnmatched; onBack: () => void }) {
   const [season, setSeason] = useState("");
   const [episode, setEpisode] = useState("");
   const [error, setError] = useState<OperationError>();

@@ -55,17 +55,13 @@ pub struct LibraryScanInput {
     pub auto_adopt: Option<bool>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug)]
 pub struct LibraryScanOutput {
     pub media_paths: BTreeMap<MediaPathId, MediaPathScan>,
 }
 
-/// How many of each list a scan answers with: a first scan of a large library adopts
-/// thousands of files, megabytes an agent cannot use.
-const FIRST_LISTED: usize = 20;
-
-/// What a scan found in one Media path: counts, and the first few of each list.
-#[derive(Debug, Default, Serialize, JsonSchema)]
+/// What a scan found in one Media path.
+#[derive(Debug, Default)]
 pub struct MediaPathScan {
     /// Parts adopted: a multi-episode file counts once for each episode it holds, and a
     /// file marked gone that is back counts again.
@@ -80,15 +76,12 @@ pub struct MediaPathScan {
     /// Media files missing from disk, now marked gone. Each Title that lost its file
     /// raises a `file_gone` Warning; nothing is fetched until a person answers it.
     pub gone: u32,
-    /// The first 20 adopted; `title_list` lists every Held Title.
-    pub first_adopted: Vec<Adopted>,
-    /// The first 20 not matched, by path; `library_unmatched` lists them all.
-    pub first_unmatched: Vec<Unmatched>,
-    /// The first 20 marked gone; `warning_list` has their `file_gone` Warnings.
-    pub first_gone: Vec<LibraryPath>,
+    pub adopted_list: Vec<Adopted>,
+    /// By path.
+    pub unmatched_list: Vec<Unmatched>,
+    pub gone_list: Vec<LibraryPath>,
     /// Why this Media path was not scanned, changing nothing in it. The other Media paths are
     /// scanned regardless.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<ScanRefusal>,
 }
 
@@ -100,9 +93,9 @@ impl MediaPathScan {
             moved: 0,
             unmatched: count(adoption.unmatched.len()),
             gone: count(gone.len()),
-            first_adopted: adoption.adopted.into_iter().take(FIRST_LISTED).collect(),
-            first_unmatched: adoption.unmatched.into_iter().take(FIRST_LISTED).collect(),
-            first_gone: gone.into_iter().take(FIRST_LISTED).collect(),
+            adopted_list: adoption.adopted,
+            unmatched_list: adoption.unmatched,
+            gone_list: gone,
             refused: None,
         }
     }
@@ -114,6 +107,15 @@ pub struct Unmatched {
     pub reason: Unmatchable,
 }
 
+/// What a `library_scan` call started.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LibraryScanStarted {
+    /// RFC 3339, UTC.
+    pub started_at: String,
+    /// The Media paths it scans, one at a time, in this order.
+    pub media_paths: Vec<MediaPathId>,
+}
+
 /// Scans the Library's Media paths: the operation, and the worker's timer.
 #[derive(Clone)]
 pub struct LibraryScan {
@@ -122,6 +124,8 @@ pub struct LibraryScan {
     library_config: LibraryConfig,
     /// Reads what a file says about itself when its name places nothing.
     reader: Arc<dyn ContainerReader>,
+    /// Held by the scan a `library_scan` call started, so a second call starts none.
+    called: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Operation for LibraryScan {
@@ -142,21 +146,62 @@ impl Operation for LibraryScan {
         not_found, until a scan is not refused. One that overlaps \
         another Media path or one of Bowerbird's own folders is always refused. The other Media paths \
         are still scanned; media_path_list shows the refusal, and a scan_refused Warning stays \
-        open until a scan of that Media path succeeds. Answers with counts and the first 20 of \
-        each list: title_list, library_unmatched and warning_list hold the rest. Each new \
+        open until a scan of that Media path succeeds. Answers at once with the Media paths it scans and \
+        when it started; the scan goes on after the call. Refused while a scan this \
+        operation started runs. Each Media path's result is its last_scan or refused in \
+        media_path_list, and a library_scanned Event when it changed something; \
+        title_list, library_unmatched and warning_list hold what it found. Each new \
         file is opened for its length and picture; one that could not be read says why in \
         its media file's `unchecked`: `cannot_open` or `unreadable` (both tried again next scan), \
         `empty` or `cut_short`. \
         The library_scan Schedule runs it too.";
     type Input = LibraryScanInput;
-    type Output = LibraryScanOutput;
+    type Output = LibraryScanStarted;
 
+    /// Answers as the scan starts: a full scan of a real library outlasts an MCP call
+    /// (#1537).
     async fn call(
         &self,
         _: CallContext,
         input: LibraryScanInput,
-    ) -> Result<LibraryScanOutput, OperationError> {
-        self.scan(input).await
+    ) -> Result<LibraryScanStarted, OperationError> {
+        let library = self.library_config.library().ok_or_else(no_library)?;
+        let media_paths = scanned(&library, input.media_path_id.as_ref())?
+            .into_iter()
+            .map(|media_path| media_path.id.clone())
+            .collect();
+        let Ok(held) = Arc::clone(&self.called).try_lock_owned() else {
+            return Err(
+                OperationError::new(ErrorKind::Conflict, "a library scan runs")
+                    .with_hint("media_path_list shows each Media path's last_scan once it ends"),
+            );
+        };
+        let started_at = bowerbird_core::date::timestamp(bowerbird_core::date::now_seconds());
+        let scan = self.clone();
+        tokio::spawn(async move {
+            if let Err(error) = scan.scan(input).await {
+                tracing::error!(%error, "library scan");
+            }
+            drop(held);
+        });
+        Ok(LibraryScanStarted {
+            started_at,
+            media_paths,
+        })
+    }
+}
+
+/// The Media paths a scan of `media_path_id`, or of all, walks.
+fn scanned<'a>(
+    library: &'a Library,
+    media_path_id: Option<&MediaPathId>,
+) -> Result<Vec<&'a MediaPath>, OperationError> {
+    match media_path_id {
+        Some(id) => match library.media_path(id) {
+            Some(media_path) => Ok(vec![media_path]),
+            None => Err(no_media_path(library, id)),
+        },
+        None => Ok(library.media_paths.iter().collect()),
     }
 }
 
@@ -188,6 +233,7 @@ impl LibraryScan {
             bus,
             library_config,
             reader,
+            called: Arc::default(),
         }
     }
 
@@ -203,15 +249,7 @@ impl LibraryScan {
             auto_adopt,
         } = input;
         let auto_adopt = auto_adopt.unwrap_or(library.auto_adopt);
-        let media_paths: Vec<&MediaPath> = match &media_path_id {
-            Some(id) => {
-                let Some(media_path) = library.media_path(id) else {
-                    return Err(no_media_path(&library, id));
-                };
-                vec![media_path]
-            }
-            None => library.media_paths.iter().collect(),
-        };
+        let media_paths = scanned(&library, media_path_id.as_ref())?;
         if media_path_id.is_none() {
             let configured: BTreeSet<MediaPathId> = library.media_path_ids().cloned().collect();
             let bus = self.bus.clone();
@@ -3040,7 +3078,7 @@ mod tests {
             .unwrap();
         let reasons = |id: &str| {
             let mut found: Vec<(String, Unmatchable)> = scanned.media_paths[&MediaPathId::new(id)]
-                .first_unmatched
+                .unmatched_list
                 .iter()
                 .map(|u| (u.path.as_str().to_owned(), u.reason))
                 .collect();
@@ -3099,7 +3137,7 @@ mod tests {
             .unwrap();
         let media = |id: &str| &scanned.media_paths[&MediaPathId::new(id)];
         let mut unmatched: Vec<(&str, Unmatchable)> = media("shows")
-            .first_unmatched
+            .unmatched_list
             .iter()
             .map(|u| (u.path.as_str(), u.reason))
             .collect();
@@ -3118,7 +3156,7 @@ mod tests {
         );
         let adopted = |id: &str| -> Vec<&str> {
             let mut paths: Vec<&str> = media(id)
-                .first_adopted
+                .adopted_list
                 .iter()
                 .map(|a| a.path.as_str())
                 .collect();
@@ -3185,7 +3223,7 @@ mod tests {
             .unwrap();
         let media = &scanned.media_paths[&MediaPathId::new("media")];
         let unmatched: Vec<(&str, Unmatchable)> = media
-            .first_unmatched
+            .unmatched_list
             .iter()
             .map(|u| (u.path.as_str(), u.reason))
             .collect();
@@ -3195,7 +3233,7 @@ mod tests {
             "nothing inside or beside it"
         );
         let titles: Vec<TitleId> = media
-            .first_adopted
+            .adopted_list
             .iter()
             .map(|a| a.title_id.clone())
             .collect();
@@ -3651,7 +3689,7 @@ mod tests {
         };
         let scanned = scan.scan(confirmed).await.unwrap();
         let media_path = &scanned.media_paths[&MediaPathId::new("films")];
-        assert_eq!((media_path.gone, media_path.first_gone.len()), (10, 10));
+        assert_eq!((media_path.gone, media_path.gone_list.len()), (10, 10));
         assert!(refused().await.is_empty());
         let gone = open_warnings(&store).await;
         assert!(
@@ -3993,7 +4031,7 @@ mod tests {
         let adopted = scan.scan(LibraryScanInput::default()).await.unwrap();
         let title_of = |path: &str| {
             adopted.media_paths[&MediaPathId::new("films")]
-                .first_adopted
+                .adopted_list
                 .iter()
                 .find(|a| a.path.as_str() == path)
                 .map(|a| a.title_id.clone())
@@ -5420,5 +5458,88 @@ mod tests {
         };
         assert_ne!(namesake, first);
         assert_eq!(first, follows);
+    }
+
+    /// Holds every read until the test lets it go.
+    #[derive(Clone)]
+    struct Gated {
+        reading: Arc<tokio::sync::Notify>,
+        gate: Arc<tokio::sync::Semaphore>,
+    }
+
+    impl ContainerReader for Gated {
+        fn read<'a>(
+            &'a self,
+            _: &'a Path,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
+        > {
+            Box::pin(async move {
+                self.reading.notify_one();
+                let _open = self.gate.acquire().await;
+                Ok(None)
+            })
+        }
+    }
+
+    /// #1537: `library_scan` answers as its scan starts. A second call while it runs is
+    /// refused and starts nothing. Its result is read from `media_path_list`.
+    #[tokio::test(start_paused = true)]
+    async fn a_scan_call_answers_at_once_and_its_result_is_read_later() {
+        use bowerbird_core::{CallContext, Caller, NoInput};
+
+        use crate::media_path_storage::MediaPathList;
+
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        touch(
+            &media_path,
+            "Paper Lanterns (2019)/Paper Lanterns (2019).mkv",
+            2000,
+        );
+        let store = store_in(dir.path());
+        let gated = Gated {
+            reading: Arc::default(),
+            gate: Arc::new(tokio::sync::Semaphore::new(0)),
+        };
+        let scanning = scanner(&store, &[("media", media_path)], gated.clone());
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+
+        let call = scanning.call(context(), LibraryScanInput::default());
+        let started = tokio::time::timeout(Duration::from_secs(1), call)
+            .await
+            .expect("answers within a second, the scan still going")
+            .unwrap();
+        assert_eq!(started.media_paths, [MediaPathId::new("media")]);
+
+        gated.reading.notified().await;
+        let again = scanning.call(context(), LibraryScanInput::default());
+        let refused = again.await.unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+        let list = MediaPathList {
+            store: store.clone(),
+            library_config: scanning.library_config.clone(),
+            statting: Default::default(),
+        };
+        let listed = list.call(context(), NoInput {}).await.unwrap();
+        assert!(listed.status("media").last_scan.is_none(), "still scanning");
+
+        let mut nudges = scanning.bus.subscribe_nudges();
+        gated.gate.add_permits(1);
+        while nudges.recv().await.unwrap()
+            != (Nudge::Scan {
+                media_path_id: MediaPathId::new("media"),
+                running: false,
+            })
+        {}
+        let listed = list.call(context(), NoInput {}).await.unwrap();
+        let last = listed.status("media").last_scan.clone().expect("scanned");
+        assert_eq!(last.adopted, 1);
+        assert!(last.at >= started.started_at, "{last:?} {started:?}");
+
+        let next = scanning.call(context(), LibraryScanInput::default());
+        next.await.expect("the scan ended, so a new one starts");
     }
 }

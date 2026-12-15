@@ -131,8 +131,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         .unwrap();
 
     later.store(true, Ordering::SeqCst);
-    let refreshed = call(&registry, "title_refresh", json!({})).await;
-    assert_eq!(refreshed["failed"], json!([]));
+    let refreshed = call(&registry, "title_refresh", json!({"title_id": title["id"]})).await;
     let first = &refreshed["refreshed"][0];
     assert_eq!(first["title_id"], title["id"]);
     assert_eq!(first["added"].as_array().unwrap().len(), 1, "{refreshed}");

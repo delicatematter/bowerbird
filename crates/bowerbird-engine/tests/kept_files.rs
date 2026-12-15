@@ -292,7 +292,7 @@ impl Harness {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         write(&path, "found on disk", 2);
         let scanned = self.engine.scan_library().await.unwrap().unwrap();
-        let adopted = &scanned.media_paths[&MediaPathId::new("films")].first_adopted;
+        let adopted = &scanned.media_paths[&MediaPathId::new("films")].adopted_list;
         self.title_id = Some(adopted[0].title_id.clone());
     }
 }

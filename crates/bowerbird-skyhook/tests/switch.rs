@@ -162,14 +162,10 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
     hold(&world.store, &late).await;
 
     // Shows switch to Skyhook: the same Title gains TheTVDB's eight extra episodes.
-    let refreshed = bowerbird_metadata::refresh(
-        &world.skyhook,
-        &world.store,
-        &world.bus,
-        Some(title_id.clone()),
-    )
-    .await
-    .unwrap();
+    let refreshed =
+        bowerbird_metadata::refresh(&world.skyhook, &world.store, &world.bus, title_id.clone())
+            .await
+            .unwrap();
     assert_eq!(refreshed.refreshed[0].added.len(), 8);
     assert!(refreshed.refreshed[0].unlisted.is_empty());
     let after = parts(&world.store, &title_id).await;
@@ -198,7 +194,7 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
     // An episode only TheTVDB numbers is held, and shows switch back to TMDB.
     let only_tvdb = numbered(&after, 2, 24);
     hold(&world.store, &only_tvdb).await;
-    let back = bowerbird_metadata::refresh(&tmdb, &world.store, &world.bus, Some(title_id.clone()))
+    let back = bowerbird_metadata::refresh(&tmdb, &world.store, &world.bus, title_id.clone())
         .await
         .unwrap();
     assert_eq!(back.refreshed[0].unlisted, std::slice::from_ref(&only_tvdb));
@@ -217,7 +213,7 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
     assert!(kept.iter().any(|p| p.id == only_tvdb), "never dropped");
 
     // Asking again raises nothing new.
-    bowerbird_metadata::refresh(&tmdb, &world.store, &world.bus, Some(title_id.clone()))
+    bowerbird_metadata::refresh(&tmdb, &world.store, &world.bus, title_id.clone())
         .await
         .unwrap();
     let open = world.store.call(|c| warning::list(c)).await.unwrap();
@@ -241,7 +237,7 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
         })
         .await
         .unwrap();
-    let again = bowerbird_metadata::refresh(&tmdb, &world.store, &world.bus, Some(title_id))
+    let again = bowerbird_metadata::refresh(&tmdb, &world.store, &world.bus, title_id)
         .await
         .unwrap();
     assert!(again.refreshed[0].unlisted.is_empty());
@@ -311,7 +307,7 @@ async fn switching_a_film_between_sources_keeps_its_title_and_file() {
     let other = FakeMetadataSource {
         titles: vec![film("The Arrow Lake")],
     };
-    bowerbird_metadata::refresh(&other, &world.store, &world.bus, Some(title_id.clone()))
+    bowerbird_metadata::refresh(&other, &world.store, &world.bus, title_id.clone())
         .await
         .unwrap();
     let after = parts(&world.store, &title_id).await;

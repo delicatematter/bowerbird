@@ -271,7 +271,7 @@ async fn an_upgrade_replaces_a_moved_file_where_it_is_now() {
         (0, 0, 0),
         "{after:#?}"
     );
-    assert_eq!(after.first_unmatched, [], "{after:#?}");
+    assert_eq!(after.unmatched_list, [], "{after:#?}");
 }
 
 /// The folders renamed, then each Title removed with deleting before any scan: the moved

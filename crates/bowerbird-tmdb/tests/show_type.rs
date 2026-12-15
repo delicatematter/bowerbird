@@ -135,7 +135,10 @@ async fn a_talk_show_is_tagged_and_suggests_daily_without_taking_it() {
     let refreshed = bowerbird
         .call("title_refresh", json!({"title_id": title["id"]}))
         .await;
-    assert_eq!(refreshed["failed"], json!([]));
+    assert_eq!(
+        refreshed["refreshed"][0]["title_id"], title["id"],
+        "{refreshed}"
+    );
     let again = bowerbird
         .call("want_get", json!({"want_id": matched["want"]["id"]}))
         .await;

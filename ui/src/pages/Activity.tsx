@@ -300,6 +300,7 @@ const NAME_LABEL: Record<EventName, string> = {
   sink_failing: "Sink failing",
   history_pruned: "Pruned history",
   import_finished: "Imported",
+  shows_refreshed: "Shows refreshed",
   schedule_ran: "Schedule ran",
   schedule_changed: "Schedule set",
   onboarding_skipped: "Skipped onboarding",
@@ -755,6 +756,14 @@ function describe(event: LoggedEvent, who: Who) {
             `${event.wants_added} wanted`,
             `${event.files_outside} outside every Media path`,
           ].join(", ")}
+        </>
+      );
+    case "shows_refreshed":
+      return (
+        <>
+          {who(event.by)} refreshed {countOf(event.refreshed, "show")}: {countOf(event.added, "episode")} added,{" "}
+          {event.redated} redated
+          {event.failed.length > 0 && <>, failed: {event.failed.map((show) => show.name).join(", ")}</>}
         </>
       );
     case "schedule_ran":
