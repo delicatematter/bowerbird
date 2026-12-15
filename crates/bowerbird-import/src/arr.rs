@@ -100,17 +100,18 @@ impl Arr {
         access: ArrAccess,
         http: HttpClient,
     ) -> Result<Self, OperationError> {
-        let field = |why: String| {
+        let field = |why: &str| {
             OperationError::new(
                 ErrorKind::InvalidInput,
                 format!("{}_url: {why}", source.as_str()),
             )
         };
-        let url = Url::parse(access.url.trim().trim_end_matches('/'))
-            .map_err(|error| field(error.to_string()))?;
-        if !matches!(url.scheme(), "http" | "https") {
-            return Err(field("must start with http:// or https://".to_owned()));
+        let given = access.url.trim().trim_end_matches('/');
+        let lower = given.to_ascii_lowercase();
+        if !lower.starts_with("http://") && !lower.starts_with("https://") {
+            return Err(field("must start with http:// or https://"));
         }
+        let url = Url::parse(given).map_err(|_| field("not an address"))?;
         if access.api_key.0.trim().is_empty() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
@@ -266,10 +267,16 @@ impl Arr {
             HttpError::Status { status, .. }
                 if *status == StatusCode::UNAUTHORIZED || *status == StatusCode::FORBIDDEN
         );
-        let field = if refused { "api_key" } else { "url" };
+        let source = self.source.as_str();
+        if refused {
+            return OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("{source}_api_key: refused"),
+            );
+        }
         let error = OperationError::from(error);
         OperationError {
-            message: format!("{}_{field}: {}", self.source.as_str(), error.message),
+            message: format!("{source}_url: {}", error.message),
             ..error
         }
     }

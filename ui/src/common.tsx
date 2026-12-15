@@ -309,14 +309,23 @@ export function NotFound() {
 
 /** An operation's refusal in page words, the whole message behind the question mark; its `hint` is written for agents. */
 export function ErrorBox({ error }: { error: OperationError }) {
-  const words = errorWords(error);
   return (
     <div className="error-box" role="alert">
       <p className="error-message">
-        {words}
-        <Help text={words.toLowerCase() === error.message.toLowerCase() ? undefined : error.message} about={words} />
+        <ErrorWords error={error} />
       </p>
     </div>
+  );
+}
+
+/** A refusal's words, and its message behind Help when the words are not it. */
+export function ErrorWords({ error }: { error: OperationError }) {
+  const words = errorWords(error);
+  return (
+    <>
+      {words}
+      <Help text={words.toLowerCase() === error.message.toLowerCase() ? undefined : error.message} about={words} />
+    </>
   );
 }
 

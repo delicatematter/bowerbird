@@ -290,3 +290,40 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
         assert!(!held, "{} holds the key", path.display());
     }
 }
+
+/// A page shows each refusal as it comes, led by its field: in words, not a parser's or an
+/// HTTP client's.
+#[tokio::test]
+async fn a_check_refused_says_why_in_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let arr = lay_out(dir.path());
+    let url = stand_in(arr, Arc::default()).await;
+    let app: App = crate::app_in(dir.path());
+    let refused = |input: Value| {
+        let context = CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let registry = &app.registry;
+        async move {
+            let error = registry.call(context, "import_check", input).await;
+            let error = error.err().map(|error| (error.kind, error.message));
+            error.unwrap_or_else(|| panic!("import_check answered"))
+        }
+    };
+    let invalid = bowerbird_core::ErrorKind::InvalidInput;
+    let words = |message: &str| (invalid, message.to_owned());
+    assert_eq!(
+        refused(json!({})).await,
+        words("give an address and API key for Radarr, Sonarr or both")
+    );
+    assert_eq!(
+        refused(json!({"radarr_url": "radarr", "radarr_api_key": KEY})).await,
+        words("radarr_url: must start with http:// or https://")
+    );
+    assert_eq!(
+        refused(json!({"radarr_url": "http://radarr:99999", "radarr_api_key": KEY})).await,
+        words("radarr_url: not an address")
+    );
+    let wrong_key = json!({"sonarr_url": format!("{url}/sonarr"), "sonarr_api_key": "wrong"});
+    assert_eq!(refused(wrong_key).await, words("sonarr_api_key: refused"));
+}

@@ -40,11 +40,10 @@ export function inScope(scope: Scope, episode: PartNumber): boolean {
   );
 }
 
-/** Episodes not held, by whether the Scope wants them. */
-export function scopeCounts(scope: Scope, episodes: (PartNumber & { held?: boolean })[]): { wanted: number; skipped: number } {
+/** Episodes not held, split by whether the Scope wants them. */
+export function scopeSplit<E extends PartNumber & { held?: boolean }>(scope: Scope, episodes: E[]): { wanted: E[]; skipped: E[] } {
   const open = episodes.filter((episode) => !episode.held);
-  const wanted = open.filter((episode) => inScope(scope, episode)).length;
-  return { wanted, skipped: open.length - wanted };
+  return { wanted: open.filter((episode) => inScope(scope, episode)), skipped: open.filter((episode) => !inScope(scope, episode)) };
 }
 
 /** Whether a season is in the Scope whole: its switch on a show's page reads on. */

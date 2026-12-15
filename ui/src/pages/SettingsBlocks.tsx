@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
-import { nameProblem, ruleWords, typedName } from "../media-path-form";
+import { RuleChips, nameProblem, ruleWords, typedName } from "../media-path-form";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { Link, navigate, useLocation } from "../router";
@@ -910,20 +910,6 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
       )}
       {filesystem && <FieldEditor field={filesystem} access={access} />}
     </DraftDialog>
-  );
-}
-
-/** Placement rules as chips, in order. */
-function RuleChips({ rules }: { rules: PlacementRule[] }) {
-  if (rules.length === 0) return <span className="muted">—</span>;
-  return (
-    <ul className="tags">
-      {rules.map((rule, index) => (
-        <li key={`${index} ${ruleWords(rule)}`} className="tag">
-          {ruleWords(rule)}
-        </li>
-      ))}
-    </ul>
   );
 }
 

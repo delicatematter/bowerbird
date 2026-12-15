@@ -2,7 +2,7 @@
 import { chosenAs, episodeToggled, inScope } from "./scope-adding";
 import { Switch } from "./switch";
 import type { Part, PartNumber, Scope } from "./types";
-import { PART_STATE_LABEL, countOf, episodeCode, pad, seasonLabel, specialsLast } from "./words";
+import { PART_STATE_LABEL, countOf, episodeCode, episodeCount, pad, seasonLabel, specialsLast } from "./words";
 
 /** `held`: in the Library; kept in the Scope, else its Part goes `skipped`. */
 export type Episode = PartNumber & { name?: string | null; held?: boolean };
@@ -168,21 +168,24 @@ function EpisodeName({ episode }: { episode: Episode }) {
 }
 
 /** What saving does: for a new Want counted here, for an existing one from `want_rescope`'s plan. */
-export function ScopePreview(props: { wanted: number; skipped: number; existing?: boolean }) {
+export function ScopePreview(props: { wanted: { season: number | null }[]; skipped: { season: number | null }[]; existing?: boolean }) {
   const { wanted, skipped, existing } = props;
   if (existing) {
-    if (wanted === 0 && skipped === 0) return <p className="preview muted">No change</p>;
-    const moves = [wanted > 0 && `wants ${countOf(wanted, "episode")} more`, skipped > 0 && `stops wanting ${countOf(skipped, "episode")}`];
+    if (wanted.length === 0 && skipped.length === 0) return <p className="preview muted">No change</p>;
+    const moves = [
+      wanted.length > 0 && `wants ${episodeCount(wanted)} more`,
+      skipped.length > 0 && `stops wanting ${episodeCount(skipped)}`,
+    ];
     return (
       <p className="preview">
         Saving {moves.filter(Boolean).join(" and ")}
-        {skipped > 0 && <span className="muted"> Files already in the library stay.</span>}
+        {skipped.length > 0 && <span className="muted"> Files already in the library stay.</span>}
       </p>
     );
   }
   return (
     <p className="preview">
-      {countOf(wanted, "episode")} wanted{skipped > 0 && `, ${countOf(skipped, "episode")} not`}
+      {episodeCount(wanted)} wanted{skipped.length > 0 && `, ${episodeCount(skipped)} not`}
     </p>
   );
 }

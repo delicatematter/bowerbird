@@ -77,6 +77,17 @@ fn render(registry: &Registry) -> String {
             Some(Value::String(name)) => name,
             other => panic!("a served type's schema has no title: {other:?}"),
         };
+        if let Some((known, _)) = defs.get(&name) {
+            let mut bare = schema.clone();
+            if let Some(object) = bare.as_object_mut() {
+                object.remove("$defs");
+            }
+            assert!(
+                *known == bare,
+                "served type {name} differs from the $defs entry of that name"
+            );
+            continue;
+        }
         roots.push((name, schema, renames));
     }
     let mut out = String::from(HEADER);

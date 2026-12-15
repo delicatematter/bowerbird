@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, ErrorWords, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { restarted, type LiveMessage } from "../live";
 import { startInShadow, type Given, type Source } from "../compare-connection";
-import { MediaPathForm, ruleWords, type NewMediaPath } from "../media-path-form";
+import { MediaPathForm, RuleChips, type NewMediaPath } from "../media-path-form";
 import { ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { navigate, useLocation } from "../router";
@@ -18,6 +18,7 @@ import type {
   SkipReason,
   SourceFound,
 } from "../types";
+import { Help } from "../help";
 import { everyError } from "../words";
 import { EveryInput, loadSchedules } from "./Schedules";
 
@@ -96,13 +97,13 @@ function Paths({ onNext }: { onNext: () => void }) {
           <tbody>
             {added.map((media_path) => (
               <tr key={media_path.media_path_id}>
+                <td className="row-name">{media_path.media_path_id}</td>
                 <td>
-                  <code>{media_path.media_path_id}</code>
+                  <code className="media-path-path">{media_path.path}</code>
                 </td>
                 <td>
-                  <code>{media_path.path}</code>
+                  <RuleChips rules={media_path.placement} />
                 </td>
-                <td>{media_path.placement.map(ruleWords).join(", ") || <span className="muted">—</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -172,14 +173,11 @@ function FirstScan() {
   };
   return (
     <form className="sign-in-form" onSubmit={submit}>
-      <fieldset>
-        <legend>First scan</legend>
-        <label className="check">
-          <Switch on={now} label="Now" onChange={setNow} /> Now
-        </label>
-      </fieldset>
-      <fieldset>
-        <legend>Every</legend>
+      <label className="check">
+        <Switch on={now} label="Now" onChange={setNow} /> Now
+      </label>
+      <label>
+        Every
         <span className="when-editor">
           <EveryInput
             every={typed ?? scan.when}
@@ -191,7 +189,7 @@ function FirstScan() {
           />
           {wrong && <span className="field-error">{wrong}</span>}
         </span>
-      </fieldset>
+      </label>
       {save.error && <ErrorBox error={save.error} />}
       <button type="submit" className="primary" disabled={save.pending}>
         Done
@@ -300,10 +298,14 @@ function ImportStep({ onNext }: { onNext: () => void }) {
     else delete next[folder];
     setMapped({ ...mapped, [source]: next });
   };
-  // A run that stopped short says why, led by its field, as a call's error does.
-  const shown = error ?? (state.error ? ({ kind: "unavailable", message: state.error } as OperationError) : undefined);
+  const shown = error ?? state.error ?? undefined;
   const field = fieldOf(shown);
-  const beside = (key: string) => (field?.[0] === key ? <span className="field-error">{field[1]}</span> : null);
+  const beside = (key: string) =>
+    shown && field?.[0] === key ? (
+      <span className="field-error">
+        <ErrorWords error={{ ...shown, message: field[1] }} />
+      </span>
+    ) : null;
   const besideAny = field !== undefined && SOURCES.some(({ source }) => field[0].startsWith(`${source}_`));
   const act = (what: "check" | "import") => {
     setBusy(what);
@@ -409,7 +411,9 @@ function ImportStep({ onNext }: { onNext: () => void }) {
         </fieldset>
       ))}
       <label>
-        Other Profile
+        <span>
+          Profile <Help text="For titles whose own profile has no match" about="Profile" />
+        </span>
         <ProfileSelect value={profileId} onChange={setProfile} />
         {beside("profile_id")}
       </label>

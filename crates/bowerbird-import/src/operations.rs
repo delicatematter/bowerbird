@@ -155,8 +155,8 @@ pub struct ImportState {
     pub skipped: Vec<SkippedItem>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
-    /// Why the run stopped short, led by the input field to fix.
-    pub error: Option<String>,
+    /// Why the run stopped short, its message led by the input field to fix.
+    pub error: Option<OperationError>,
 }
 
 impl Shared {
@@ -206,7 +206,7 @@ impl Shared {
         if arrs.is_empty() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "give radarr_url and radarr_api_key, sonarr_url and sonarr_api_key, or both",
+                "give an address and API key for Radarr, Sonarr or both",
             ));
         }
         Ok((arrs, profile_id))
@@ -261,7 +261,7 @@ impl Shared {
                 );
                 brought.await
             }
-            Err(failed) => Some(failed.message),
+            Err(failed) => Some(failed),
         };
         self.refuse_absent_paths(held_absent).await;
         let counts = {
@@ -331,11 +331,13 @@ impl Shared {
         profile_id: &ProfileId,
         by: Option<&str>,
         held_absent: &mut BTreeMap<MediaPathId, usize>,
-    ) -> Option<String> {
+    ) -> Option<OperationError> {
         let in_paths = media_paths.clone();
         let absent = match tokio::task::spawn_blocking(move || in_paths.absent()).await {
             Ok(absent) => absent,
-            Err(failed) => return Some(failed.to_string()),
+            Err(failed) => {
+                return Some(OperationError::new(ErrorKind::Internal, failed.to_string()));
+            }
         };
         for (arr, root_folders, listed) in sources {
             let profiles = listed.profiles();
@@ -358,7 +360,7 @@ impl Shared {
                     Err(failed) => Err(failed),
                 };
                 if let Err(stopped) = brought {
-                    return Some(stopped.message);
+                    return Some(stopped);
                 }
             }
         }

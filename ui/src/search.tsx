@@ -27,7 +27,7 @@ import { addedWith, canAdd, pickAtOf, scopeAt, type ReleaseChoice } from "./rele
 import { ReleasePicker, nothingWords, useReleaseList } from "./release-picker";
 import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf } from "./scope";
-import { scopeCounts } from "./scope-adding";
+import { scopeSplit } from "./scope-adding";
 import { PAUSE_MS, alternate, knownPath, merge, parse, type Row } from "./search-results";
 import { Switch } from "./switch";
 import type {
@@ -463,7 +463,7 @@ export function AddDialog(props: {
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const held = props.held ?? [];
   const episodes = episodesOf(looked?.title.parts ?? [], held);
-  const { wanted, skipped } = scopeCounts(scope, episodes);
+  const { wanted, skipped } = scopeSplit(scope, episodes);
   const dailyShow = dailyBox(looked, daily);
   const chosen = profile ?? (choices.status === "ready" ? choices.value.new_want_profile_id : undefined);
   const choice = looked?.media_path_choice;

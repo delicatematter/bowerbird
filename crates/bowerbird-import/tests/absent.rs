@@ -126,7 +126,11 @@ impl World {
         }))
         .unwrap();
         let state = self.importer.run(input).await.unwrap();
-        assert_eq!(state.error, None, "the run went to its end");
+        assert!(
+            state.error.is_none(),
+            "the run went to its end: {:?}",
+            state.error
+        );
         state
     }
 

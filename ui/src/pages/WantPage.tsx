@@ -424,7 +424,7 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
   return (
     <div className="scope-editor">
       <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />
-      {plan && <ScopePreview wanted={plan.unskipped.length} skipped={plan.skipped.length} existing />}
+      {plan && <ScopePreview wanted={plan.unskipped.map((change) => change.part)} skipped={plan.skipped.map((change) => change.part)} existing />}
       {error && <ErrorBox error={error} />}
       <div className="actions">
         <button type="button" className="primary" disabled={saving || !plan} onClick={save}>

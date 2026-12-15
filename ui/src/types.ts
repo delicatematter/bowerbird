@@ -1584,6 +1584,13 @@ export type Namesakes = {
 /** Why no Job searches for a Title. */
 export type NotSearched = "no_tracker" | "not_placeable";
 
+/** The one error every surface renders. `hint` is the suggested fix, for agents. */
+export type OperationError = {
+  hint?: string | null;
+  kind: ErrorKind;
+  message: string;
+};
+
 /** One pick of Bowerbird's, from its `release_shadowed`. */
 export type OurLine = {
   /** RFC 3339. */
@@ -3451,8 +3458,8 @@ export type ImportCheckOutput = {
 export type ImportGetOutput = {
   /** So far while running; zero before the first run. */
   counts: ImportCounts;
-  /** Why the run stopped short, led by the input field to fix. */
-  error: string | null;
+  /** Why the run stopped short, its message led by the input field to fix. */
+  error: OperationError | null;
   finished_at: string | null;
   /** The first files under no Media path, as their source gave them. */
   outside: string[];
@@ -3465,8 +3472,8 @@ export type ImportGetOutput = {
 export type ImportRunOutput = {
   /** So far while running; zero before the first run. */
   counts: ImportCounts;
-  /** Why the run stopped short, led by the input field to fix. */
-  error: string | null;
+  /** Why the run stopped short, its message led by the input field to fix. */
+  error: OperationError | null;
   finished_at: string | null;
   /** The first files under no Media path, as their source gave them. */
   outside: string[];
@@ -5224,13 +5231,6 @@ export type Nudge = {
 } | {
   name: "restarting";
   seconds: number;
-};
-
-/** The one error every surface renders. `hint` is the suggested fix, for agents. */
-export type OperationError = {
-  hint?: string | null;
-  kind: ErrorKind;
-  message: string;
 };
 
 /**

@@ -27,6 +27,20 @@ export function nameProblem(name: string): string | undefined {
 /** A placement rule as a chip reads it: `film · comedy · horror`. */
 export const ruleWords = (rule: PlacementRule) => [rule.kind, ...(rule.tags ?? [])].join(" · ");
 
+/** Placement rules as chips, in order. */
+export function RuleChips({ rules }: { rules: PlacementRule[] }) {
+  if (rules.length === 0) return <span className="muted">—</span>;
+  return (
+    <ul className="tags">
+      {rules.map((rule, index) => (
+        <li key={`${index} ${ruleWords(rule)}`} className="tag">
+          {ruleWords(rule)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Where a refusal of the Library item shows on the form: `media_paths.<id>.path` beside Path. */
 function placeOf(error: SaveFieldError, mediaPathId: string): string | undefined {
   const own = `media_paths.${mediaPathId}`;

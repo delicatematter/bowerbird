@@ -114,6 +114,14 @@ export const nameAndYear = (name: string, year?: number | null) =>
 /** "1 episode", "4 releases": every count says what it counts. */
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** "34 episodes", "3 specials" or "34 episodes and 3 specials": season 0 is counted apart. */
+export function episodeCount(parts: { season: number | null }[]): string {
+  const specials = parts.filter((part) => part.season === 0).length;
+  const episodes = parts.length - specials;
+  const words = [episodes > 0 && countOf(episodes, "episode"), specials > 0 && countOf(specials, "special")].filter(Boolean);
+  return words.join(" and ") || countOf(0, "episode");
+}
+
 /**
  * A fold of `title_changed`, given each one's Title id and change: "Matched 485 Titles",
  * "Matched 485 Titles, updated 12", "Updated 3 Titles". A first scan logs a match per Title.
