@@ -1,4 +1,5 @@
-//! #1460: scene videos inside an archive are named group first (`grp-shw.s01e03.1080p`).
+//! #1460, BEHAVIORS.md 5.16: scene videos inside an archive are named group first
+//! (`grp-shw.s01e03.1080p`).
 //! From a chosen Release to a placed file, with the real Unpack, HeaderReader and Placer on
 //! a temp folder.
 #![allow(clippy::unwrap_used, reason = "test helpers")]

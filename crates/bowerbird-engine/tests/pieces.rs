@@ -1,4 +1,4 @@
-//! A film in numbered pieces (BEHAVIORS.md 5.4, 8.9), from a chosen Release to placed
+//! A film in numbered pieces (BEHAVIORS.md 5.17, 8.9), from a chosen Release to placed
 //! files, with the real Unpack, HeaderReader and Placer on a temp folder.
 #![allow(clippy::unwrap_used, reason = "test helpers")]
 #![allow(clippy::disallowed_methods, reason = "tests set up their own files")]
