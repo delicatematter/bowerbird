@@ -288,13 +288,14 @@ async fn a_want_goes_from_pending_to_fulfilled() {
         placed[0].as_path(),
         h.path("films/Dune (2021)/Dune (2021) [WEBDL-1080p].mkv")
     );
-    let media_file: (String, i64) = h
+    let media_file: (String, i64, String) = h
         .store
         .call(|c| {
             Ok(c.query_row(
-                "SELECT path, json_extract(body, '$.bytes') FROM media_file",
+                "SELECT path, json_extract(body, '$.bytes'), json_extract(body, '$.indexer_id')
+                 FROM media_file",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )?)
         })
         .await
@@ -303,8 +304,10 @@ async fn a_want_goes_from_pending_to_fulfilled() {
         media_file,
         (
             "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv".to_owned(),
-            i64::try_from(6 * GB).unwrap()
-        )
+            i64::try_from(6 * GB).unwrap(),
+            added[0].indexer_id.as_str().to_owned(),
+        ),
+        "kept with the Tracker it came from"
     );
 
     let (job, steps) = h.job(&jobs[0]).await;

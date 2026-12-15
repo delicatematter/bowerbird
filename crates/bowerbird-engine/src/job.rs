@@ -1003,7 +1003,9 @@ pub(crate) fn apply(
             Vec::new()
         };
         let id = match &record.release {
-            Some(release) => media_file::record_placed(transaction, file, &release.name)?,
+            Some(release) => {
+                media_file::record_placed(transaction, file, &release.name, &release.indexer_id)?
+            }
             None => media_file::record(transaction, file)?,
         };
         if !transition.retire {

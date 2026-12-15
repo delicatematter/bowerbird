@@ -29,7 +29,9 @@ use bowerbird_library::{
     media_path_storage, missing_from_disk, naming,
 };
 use bowerbird_metadata::{Matched, NoMatch};
-use bowerbird_rules::{CompiledProfile, LanguagesOf, Measured, Profiles, Running, TrackerOrder};
+use bowerbird_rules::{
+    CompiledProfile, LanguagesOf, Measured, Preferred, Profiles, Running, TrackerOrder,
+};
 use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError, event_log};
 use bowerbird_wants::WantSettings;
@@ -3304,6 +3306,10 @@ impl Engine {
                         languages.spoken(chosen.language),
                     ),
                     (&fit, languages.spoken(candidate.language)),
+                    Preferred {
+                        held: Some(order.preferred(&chosen.release.indexer_id)),
+                        offered: order.preferred(&candidate.release.indexer_id),
+                    },
                 );
                 (covers && upgrade.is_upgrade).then(|| {
                     let step = judged_step(&candidate, &profile);
@@ -5003,6 +5009,7 @@ impl Engine {
         };
         let languages = self.languages(title);
         let release_in = languages.spoken(languages.of(&parser.parse(&release.name)));
+        let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
         let running = &inputs.running;
         let release_running = decide::running_of(title.kind, running, &held_ids);
         let mut verified = Vec::with_capacity(videos.len());
@@ -5179,7 +5186,7 @@ impl Engine {
                         &inputs,
                         &part_ids,
                         claim,
-                        (&languages, release_in),
+                        (&languages, release_in, &release.indexer_id, &order),
                         (&quality, measured),
                     )
                 });
@@ -6411,7 +6418,7 @@ fn falls_short(
     inputs: &DecideInputs,
     parts: &[PartId],
     (claimed, claimed_measured): (Quality, Measured),
-    (languages, release_in): (&Languages, Spoken),
+    (languages, release_in, indexer_id, order): (&Languages, Spoken, &IndexerId, &TrackerOrder),
     (quality, measured): (&Quality, Measured),
 ) -> Option<String> {
     let fit = profile.fit(quality, measured).ok()?;
@@ -6426,8 +6433,14 @@ fn falls_short(
     }
     parts.iter().find_map(|part_id| {
         let held = inputs.on_disk.get(part_id)?;
-        let refusal = decide::betters(profile, inputs.done, (held, languages), (&fit, release_in))
-            .refusal()?;
+        let offered = decide::Offered {
+            fit: &fit,
+            spoken: release_in,
+            indexer_id,
+            order,
+        };
+        let refusal =
+            decide::betters(profile, inputs.done, (held, languages), offered).refusal()?;
         Some(format!("measured {quality}: {refusal}"))
     })
 }
@@ -6483,6 +6496,7 @@ fn held_file(
     Held {
         picked: false,
         named,
+        indexer_id: file.indexer_id.clone(),
         quality: file.quality.with_size(Some(bytes / count)),
         measured: Measured {
             bytes: Some(bytes),

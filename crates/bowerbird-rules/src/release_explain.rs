@@ -9,7 +9,7 @@ use bowerbird_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::compiled_profile::{CompiledProfile, Fit, Unmet, Upgrade};
+use crate::compiled_profile::{CompiledProfile, Fit, Preferred, Unmet, Upgrade};
 use crate::profiles::Profiles;
 use crate::rank::{DecidedBy, Rank};
 use crate::rule_chain::ChainDecision;
@@ -261,7 +261,12 @@ fn explain(
             .zip(fit.ok())
             .map(|((on_disk, held, held_in), fit)| {
                 let offered = (&fit, languages.spoken(language));
-                profile.upgrade((on_disk, *held, *held_in), offered)
+                // The file's Tracker is not known here: the rung is skipped.
+                let preferred = Preferred {
+                    held: None,
+                    offered: given.preferred,
+                };
+                profile.upgrade((on_disk, *held, *held_in), offered, preferred)
             });
         explained.push(ExplainedRelease {
             rank: 0,

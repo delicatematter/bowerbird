@@ -107,6 +107,15 @@ impl Upgrade {
     }
 }
 
+/// Whether the file held and the Release offered are from a Tracker preferred for the
+/// Title: `Rank`'s rung between language and size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Preferred {
+    /// `None` when the file's Tracker is not known, as an adopted file's: the rung is skipped.
+    pub held: Option<bool>,
+    pub offered: bool,
+}
+
 /// One Level's answer for one release, for `profile_check`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LevelCheck {
@@ -272,8 +281,13 @@ impl CompiledProfile {
         &self,
         (on_disk, measured, held_in): (&Quality, Measured, Spoken),
         (candidate, candidate_in): (&Fit, Spoken),
+        preferred: Preferred,
     ) -> Upgrade {
-        let upgrade = self.upgrade((on_disk, measured, held_in), (candidate, candidate_in));
+        let upgrade = self.upgrade(
+            (on_disk, measured, held_in),
+            (candidate, candidate_in),
+            preferred,
+        );
         let earlier = in_a_later_language(held_in)
             && lower_first(candidate_in.place) > lower_first(held_in.place);
         match self.fit(on_disk, measured) {
@@ -294,12 +308,14 @@ impl CompiledProfile {
     }
 
     /// Better ranks above the file as a Release ranks (`Rank`): a higher Level, then at the
-    /// same Level a language earlier on the list, then in the same language on target while
-    /// the file is not. A language the list does not take betters nothing, not even a CAM.
+    /// same Level a language earlier on the list, then a preferred Tracker's over another's,
+    /// then on target while the file is not. A language the list does not take betters
+    /// nothing, not even a CAM.
     pub fn upgrade(
         &self,
         (on_disk, measured, held_in): (&Quality, Measured, Spoken),
         (candidate, candidate_in): (&Fit, Spoken),
+        preferred: Preferred,
     ) -> Upgrade {
         let new_name = self.level_name(candidate.level);
         if candidate_in.place.is_none() {
@@ -343,6 +359,14 @@ impl CompiledProfile {
                 "{new_name}, as on disk, in {}, after {} on disk",
                 language_words(candidate_in.language),
                 language_words(held_in.language)
+            ))
+        } else if preferred.held == Some(true) && !preferred.offered {
+            Upgrade::no(format!(
+                "{new_name}, as on disk, and the file is from a preferred Tracker"
+            ))
+        } else if preferred.held == Some(false) && preferred.offered {
+            Upgrade::yes(format!(
+                "{new_name}, as on disk, from a preferred Tracker where the file is not"
             ))
         } else if self
             .levels
@@ -528,6 +552,11 @@ mod tests {
     use bowerbird_core::Kind;
 
     const GB: u64 = 1_000_000_000;
+    /// Neither the file's Tracker nor a preference known: the rung is skipped.
+    const UNKNOWN: Preferred = Preferred {
+        held: None,
+        offered: false,
+    };
     const ORIGINAL: Spoken = Spoken {
         language: bowerbird_core::Language::Original,
         place: Some(0),
@@ -656,7 +685,8 @@ mod tests {
         ];
         for ((held, held_gb), (offered, gb), expected) in cases {
             let fit = profile.fit(&offered, film(gb)).unwrap();
-            let upgrade = profile.upgrade((&held, film(held_gb), ORIGINAL), (&fit, ORIGINAL));
+            let upgrade =
+                profile.upgrade((&held, film(held_gb), ORIGINAL), (&fit, ORIGINAL), UNKNOWN);
             assert_eq!(
                 upgrade.is_upgrade, expected,
                 "{held_gb} -> {gb}: {upgrade:?}"
@@ -694,6 +724,7 @@ mod tests {
             let upgrade = profile.upgrade(
                 (&uhd(), film(held_gb), spoken(held_in)),
                 (&fit, spoken(offered_in)),
+                UNKNOWN,
             );
             assert_eq!(
                 upgrade.is_upgrade, expected,
@@ -708,9 +739,9 @@ mod tests {
         let profile = four_k();
         let fit = profile.fit(&uhd(), film(40)).unwrap();
         let held = (&hd(), film(10), spoken(Original));
-        let upgrade = profile.upgrade(held, (&fit, spoken(Hungarian)));
+        let upgrade = profile.upgrade(held, (&fit, spoken(Hungarian)), UNKNOWN);
         assert!(upgrade.is_upgrade, "{upgrade:?}");
-        let done = profile.upgrade_when_done(held, (&fit, spoken(Hungarian)));
+        let done = profile.upgrade_when_done(held, (&fit, spoken(Hungarian)), UNKNOWN);
         assert!(done.is_upgrade, "{done:?}");
     }
 
@@ -731,13 +762,13 @@ mod tests {
         assert!(profile.wants_better_when_done(&uhd(), on_target, spoken(Hungarian)));
         let fit = profile.fit(&uhd(), on_target).unwrap();
         let dub = (&uhd(), on_target, spoken(Hungarian));
-        let done = profile.upgrade_when_done(dub, (&fit, spoken(Original)));
+        let done = profile.upgrade_when_done(dub, (&fit, spoken(Original)), UNKNOWN);
         assert!(done.is_upgrade, "{done:?}");
         let off_target = (&uhd(), film(26), spoken(Original));
-        let done = profile.upgrade_when_done(off_target, (&fit, spoken(Original)));
+        let done = profile.upgrade_when_done(off_target, (&fit, spoken(Original)), UNKNOWN);
         assert!(!done.is_upgrade, "{done:?}");
         let lower = profile.fit(&hd(), film(10)).unwrap();
-        let done = profile.upgrade_when_done(dub, (&lower, spoken(Original)));
+        let done = profile.upgrade_when_done(dub, (&lower, spoken(Original)), UNKNOWN);
         assert!(!done.is_upgrade, "{done:?}");
     }
 
@@ -753,7 +784,7 @@ mod tests {
                 if let Ok(fit) = profile.fit(&uhd(), film(gb)) {
                     assert!(
                         !profile
-                            .upgrade((&uhd(), film(held_gb), ORIGINAL), (&fit, ORIGINAL))
+                            .upgrade((&uhd(), film(held_gb), ORIGINAL), (&fit, ORIGINAL), UNKNOWN)
                             .is_upgrade
                     );
                 }
@@ -783,7 +814,7 @@ mod tests {
         assert!(!any.wants_better(&held, film(10), ORIGINAL));
         let fit = any.fit(&uhd(), film(40)).unwrap();
         assert!(
-            !any.upgrade((&held, film(10), ORIGINAL), (&fit, ORIGINAL))
+            !any.upgrade((&held, film(10), ORIGINAL), (&fit, ORIGINAL), UNKNOWN)
                 .is_upgrade
         );
         let unsized_ = Measured {
@@ -797,7 +828,7 @@ mod tests {
             "a cam is replaced"
         );
         assert!(
-            any.upgrade((&cam, film(1), ORIGINAL), (&fit, ORIGINAL))
+            any.upgrade((&cam, film(1), ORIGINAL), (&fit, ORIGINAL), UNKNOWN)
                 .is_upgrade
         );
     }
@@ -814,7 +845,7 @@ mod tests {
         let remux = FilmParser.parse("Dune.2021.2160p.BluRay.REMUX-A").quality;
         let largest = any.fit(&remux, film(100)).unwrap();
         assert!(
-            !any.upgrade((&hd(), film(10), ORIGINAL), (&largest, ORIGINAL))
+            !any.upgrade((&hd(), film(10), ORIGINAL), (&largest, ORIGINAL), UNKNOWN)
                 .is_upgrade
         );
         let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
@@ -883,9 +914,57 @@ mod tests {
         let profile = plain();
         assert!(!profile.wants_better(&hd(), at(2.7), ORIGINAL));
         let larger = profile.fit(&hd(), at(6.0)).unwrap();
-        let upgrade = profile.upgrade((&hd(), at(2.7), ORIGINAL), (&larger, ORIGINAL));
+        let upgrade = profile.upgrade((&hd(), at(2.7), ORIGINAL), (&larger, ORIGINAL), UNKNOWN);
         assert!(!upgrade.is_upgrade);
         assert_eq!(upgrade.reason, "level 1, 1080p, as on disk, and in range");
+    }
+
+    /// #1664: at the same Level and language a preferred Tracker's copy ranks above another's
+    /// whatever its size, as `Rank` ranks them.
+    #[test]
+    fn at_a_level_and_language_a_preferred_tracker_outranks_size() {
+        use bowerbird_core::Language::{Hungarian, Original};
+        let profile = four_k();
+        let on_target = profile.fit(&hd(), at(5.0)).unwrap();
+        let off_target = profile.fit(&hd(), at(3.0)).unwrap();
+        let preferred = |held, offered| Preferred { held, offered };
+        let cases = [
+            ((at(3.0), Some(true)), (on_target, false), false),
+            ((at(5.0), Some(false)), (off_target, true), true),
+            ((at(3.0), None), (on_target, false), true),
+            ((at(3.0), Some(true)), (on_target, true), true),
+            ((at(5.0), Some(true)), (off_target, true), false),
+        ];
+        for ((held, held_preferred), (offered, offered_preferred), expected) in cases {
+            let upgrade = profile.upgrade(
+                (&hd(), held, ORIGINAL),
+                (&offered, ORIGINAL),
+                preferred(held_preferred, offered_preferred),
+            );
+            assert_eq!(upgrade.is_upgrade, expected, "{upgrade:?}");
+        }
+        let higher = profile.fit(&uhd(), film(40)).unwrap();
+        let upgrade = profile.upgrade(
+            (&hd(), at(3.0), ORIGINAL),
+            (&higher, ORIGINAL),
+            preferred(Some(true), false),
+        );
+        assert!(upgrade.is_upgrade, "a higher Level from any Tracker");
+        let upgrade = profile.upgrade(
+            (&hd(), at(3.0), spoken(Hungarian)),
+            (&on_target, spoken(Original)),
+            preferred(Some(true), false),
+        );
+        assert!(upgrade.is_upgrade, "an earlier language from any Tracker");
+        let done = profile.upgrade_when_done(
+            (&hd(), at(5.0), ORIGINAL),
+            (&off_target, ORIGINAL),
+            preferred(Some(false), true),
+        );
+        assert!(
+            !done.is_upgrade,
+            "a done Want takes a Level or language only"
+        );
     }
 
     #[test]
@@ -896,7 +975,7 @@ mod tests {
         let offered = profile.fit(&hd(), at(2.0)).unwrap();
         assert!(
             profile
-                .upgrade((&held, at(3.0), ORIGINAL), (&offered, ORIGINAL))
+                .upgrade((&held, at(3.0), ORIGINAL), (&offered, ORIGINAL), UNKNOWN)
                 .is_upgrade
         );
     }
@@ -917,12 +996,13 @@ mod tests {
                 profile.wants_better_when_done(&hd(), at(size), ORIGINAL),
                 "{size}"
             );
-            let upgrade = profile.upgrade((&hd(), at(size), ORIGINAL), (&offered, ORIGINAL));
+            let upgrade =
+                profile.upgrade((&hd(), at(size), ORIGINAL), (&offered, ORIGINAL), UNKNOWN);
             assert!(upgrade.is_upgrade, "{size}");
             assert!(upgrade.reason.contains("meets no Level"), "{upgrade:?}");
             assert!(
                 profile
-                    .upgrade_when_done((&hd(), at(size), ORIGINAL), (&offered, ORIGINAL))
+                    .upgrade_when_done((&hd(), at(size), ORIGINAL), (&offered, ORIGINAL), UNKNOWN)
                     .is_upgrade
             );
         }
@@ -933,7 +1013,7 @@ mod tests {
         );
         assert!(
             !profile
-                .upgrade_when_done((&hd(), at(2.7), ORIGINAL), (&held, ORIGINAL))
+                .upgrade_when_done((&hd(), at(2.7), ORIGINAL), (&held, ORIGINAL), UNKNOWN)
                 .is_upgrade
         );
     }

@@ -12,8 +12,8 @@ use bowerbird_core::{
     PartState, Quality, Release, Spoken, Title, language_words,
 };
 use bowerbird_rules::{
-    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Rank, Running, TrackerOrder, Unmet,
-    Upgrade,
+    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Preferred, Rank, Running,
+    TrackerOrder, Unmet, Upgrade,
 };
 use bowerbird_wants::want::TrackerOrderOf;
 
@@ -90,7 +90,7 @@ impl Judged {
 }
 
 /// A Part's file.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Held {
     /// Size per Part.
     pub quality: Quality,
@@ -99,12 +99,32 @@ pub(crate) struct Held {
     pub picked: bool,
     /// The first language its Release's name, else its own name, states.
     pub named: Option<Language>,
+    /// The Tracker its Release came from; `None` for an adopted file.
+    pub indexer_id: Option<IndexerId>,
 }
 
 impl Held {
     /// Its language, where the Title's list puts it.
     pub fn spoken(&self, languages: &Languages) -> Spoken {
         languages.spoken(languages.of_first(self.named))
+    }
+}
+
+/// A Release as it is held against a file it would replace.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Offered<'a> {
+    pub fit: &'a Fit,
+    pub spoken: Spoken,
+    pub indexer_id: &'a IndexerId,
+    pub order: &'a TrackerOrder,
+}
+
+impl Offered<'_> {
+    fn preferred(&self, held: &Held) -> Preferred {
+        Preferred {
+            held: (held.indexer_id.as_ref()).map(|id| self.order.preferred(id)),
+            offered: self.order.preferred(self.indexer_id),
+        }
     }
 }
 
@@ -217,7 +237,7 @@ pub(crate) fn decide(
 ) -> (Vec<Judged>, Option<(usize, Fit)>) {
     let mut judged = Vec::with_capacity(releases.len());
     for release in releases {
-        judged.push(judge(parser, profile, wanted, release));
+        judged.push(judge(parser, profile, wanted, order, release));
     }
     let best = judged
         .iter()
@@ -440,6 +460,7 @@ fn judge(
     parser: &dyn Parser,
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
+    order: &TrackerOrder,
     release: Release,
 ) -> Judged {
     let parsed = parser.parse(&release.name);
@@ -561,7 +582,12 @@ fn judge(
     if revision > 1 {
         reason.push_str(&format!(", revision {revision}"));
     }
-    let offered = (&fit, wanted.languages.spoken(language));
+    let offered = Offered {
+        fit: &fit,
+        spoken: wanted.languages.spoken(language),
+        indexer_id: &release.indexer_id,
+        order,
+    };
     if parsed.is_season_pack() {
         let pack = PackParts::of(wanted, &held);
         let (outcome, why, ruled_out, taking) = pack.judge(profile, wanted, &held, offered);
@@ -631,7 +657,7 @@ impl PackParts {
         profile: &CompiledProfile,
         wanted: &Wanted<'_>,
         held: &[PartId],
-        offered: (&Fit, Spoken),
+        offered: Offered<'_>,
     ) -> (StepOutcome, String, Option<RuledOut>, Vec<PartId>) {
         let mut better = Vec::new();
         let mut why_better = Vec::new();
@@ -712,7 +738,7 @@ fn upgrades(
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
     held: &[PartId],
-    offered: (&Fit, Spoken),
+    offered: Offered<'_>,
 ) -> Result<Option<String>, String> {
     let mut reasons = Vec::new();
     for part_id in held {
@@ -729,7 +755,7 @@ fn upgrade(
     wanted: &Wanted<'_>,
     held: &[PartId],
     part_id: &PartId,
-    offered: (&Fit, Spoken),
+    offered: Offered<'_>,
 ) -> Result<Option<String>, String> {
     let find = |part_id: &PartId| wanted.parts.iter().find(|p| p.id == *part_id);
     let Some(on_disk) = wanted.on_disk.get(part_id) else {
@@ -761,13 +787,15 @@ pub(crate) fn betters(
     profile: &CompiledProfile,
     done: bool,
     (held, languages): (&Held, &Languages),
-    offered: (&Fit, Spoken),
+    offered: Offered<'_>,
 ) -> Upgrade {
+    let preferred = offered.preferred(held);
     let held = (&held.quality, held.measured, held.spoken(languages));
+    let offered = (offered.fit, offered.spoken);
     if done {
-        profile.upgrade_when_done(held, offered)
+        profile.upgrade_when_done(held, offered, preferred)
     } else {
-        profile.upgrade(held, offered)
+        profile.upgrade(held, offered, preferred)
     }
 }
 
@@ -967,6 +995,7 @@ mod tests {
                 measured,
                 picked: false,
                 named: None,
+                indexer_id: None,
             },
         )])
     }
@@ -1264,6 +1293,7 @@ mod tests {
             },
             picked: false,
             named: None,
+            indexer_id: None,
         };
         let both = |tag: &str| {
             HashMap::from([

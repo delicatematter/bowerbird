@@ -14,7 +14,9 @@ mod rule_chain;
 mod running;
 
 pub use builtin_profiles::{builtin_profiles, default_profile};
-pub use compiled_profile::{CompiledProfile, Fit, LevelCheck, Unmet, Upgrade, pre_release};
+pub use compiled_profile::{
+    CompiledProfile, Fit, LevelCheck, Preferred, Unmet, Upgrade, pre_release,
+};
 pub use operations::register;
 pub use profile_check::{ProfileCheck, ProfileCheckInput, ProfileCheckOutput};
 pub use profile_summary::{LevelSummary, ProfileSummary, TwoHours};

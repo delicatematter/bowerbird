@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::FileNumbering;
-use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
+use bowerbird_core::id::{IndexerId, MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Container, ReadFailure, Unchecked, unchecked};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
@@ -643,6 +643,7 @@ pub fn replace_in_place(
             // Another file: a person's word was about the one before.
             by_hand: false,
             release_name: None,
+            indexer_id: None,
             ..old.clone()
         };
         connection.execute(
@@ -1390,6 +1391,10 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub release_name: Option<String>,
+    /// The Tracker of that Release: an upgrade ranks it as a Release is ranked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub indexer_id: Option<IndexerId>,
 }
 
 /// An adopted file is never verified; this records only whether its container is one
@@ -1405,13 +1410,14 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
     record_with(connection, file, false, None)
 }
 
-/// [`record`] for a file a Job placed from the Release named.
+/// [`record`] for a file a Job placed from the Release named, found on `indexer_id`.
 pub fn record_placed(
     connection: &Connection,
     file: &NewMediaFile,
     release_name: &str,
+    indexer_id: &IndexerId,
 ) -> Result<MediaFileId, StoreError> {
-    record_with(connection, file, false, Some(release_name))
+    record_with(connection, file, false, Some((release_name, indexer_id)))
 }
 
 /// [`record`] for a file a person said the film or episode of.
@@ -1426,7 +1432,7 @@ fn record_with(
     connection: &Connection,
     file: &NewMediaFile,
     by_hand: bool,
-    release_name: Option<&str>,
+    placed_from: Option<(&str, &IndexerId)>,
 ) -> Result<MediaFileId, StoreError> {
     make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
     let taken_over: Option<MediaFileId> = connection
@@ -1458,7 +1464,8 @@ fn record_with(
         declared_bytes: None,
         not_found: false,
         by_hand,
-        release_name: release_name.map(str::to_owned),
+        release_name: placed_from.map(|(name, _)| name.to_owned()),
+        indexer_id: placed_from.map(|(_, indexer_id)| indexer_id.clone()),
     };
     write(connection, &recorded)?;
     Ok(recorded.id)
@@ -1865,6 +1872,7 @@ mod tests {
             file.release_name, None,
             "a row stored before reads as unknown"
         );
+        assert_eq!(file.indexer_id, None, "so does its Tracker");
     }
 
     #[tokio::test]

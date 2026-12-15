@@ -16,7 +16,7 @@ use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{CallContext, Kind, PartState, PlacementRule, Release, Tag, TagOrigin};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_store::feed_reject;
-use bowerbird_wants::tag;
+use bowerbird_wants::{tag, want};
 use common::{World, now};
 use serde_json::json;
 
@@ -367,4 +367,105 @@ async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() 
         1,
         "searched once a Tracker is used for it"
     );
+}
+
+const PREFERRED: &str = "Glass.Orchard.S01E01.1080p.WEB-DL.x264-A";
+const OTHER: &str = "Glass.Orchard.S01E01.1080p.WEB-DL.x264-B";
+
+/// What two days of searches download for an episode whose 6 GB file, off the 8 GB target,
+/// came from the Tracker `held_from` (`None`: adopted) as `held_name`. `liked` is preferred
+/// for shows; each Tracker offers its `(name, GB)`.
+async fn replacing(
+    held_from: Option<&'static str>,
+    held_name: &'static str,
+    liked_offers: (&str, u64),
+    general_offers: (&str, u64),
+) -> Vec<String> {
+    let world = World::new();
+    let liked = tracker(Vec::new(), vec![rule(Kind::Show, &[])]);
+    let general = tracker(Vec::new(), Vec::new());
+    let indexers = vec![
+        ("liked", Arc::clone(&liked) as _),
+        ("general", Arc::clone(&general) as _),
+    ];
+    let plugins = Plugins {
+        indexers: common::indexers(indexers),
+        profiles: common::profiles(json!({"t": {
+            "levels": [{ "resolution": "1080p", "target": "4GB/h" }],
+            "choose_after": "0s",
+        }})),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let start = now();
+    engine.follow(start).await;
+    let want = world
+        .matched_show("Glass Orchard", 2019, "t", &[(1, 1)], Some(120))
+        .await;
+    let title_id = want.title.id.clone();
+    let part = world
+        .store
+        .call(move |c| want::parts(c, &title_id))
+        .await
+        .unwrap()
+        .remove(0)
+        .id;
+    let path = "Glass Orchard (2019)/Season 01/Glass Orchard - S01E01.mkv";
+    let on_disk = world.path("films").join(path);
+    std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
+    std::fs::write(&on_disk, b"").unwrap();
+    world
+        .store
+        .call(move |c| {
+            want::set_part_state(c, &part, PartState::Available)?;
+            let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#;
+            let id = common::hold(c, &part, "films", path, 6 * GB, quality)?;
+            if let Some(indexer) = held_from {
+                c.execute(
+                    "UPDATE media_file SET body = json_set(body, '$.release_name', ?2,
+                         '$.indexer_id', ?3) WHERE id = ?1",
+                    (&id, held_name, indexer),
+                )?;
+            }
+            let title_id = want::part(c, &part)?.title_id;
+            want::fulfill(c, &title_id)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    liked.find(vec![offer("liked", liked_offers.0, liked_offers.1, 50)]);
+    general.find(vec![offer(
+        "general",
+        general_offers.0,
+        general_offers.1,
+        50,
+    )]);
+    for at in (0..2 * 24 * 3600).step_by(15 * 60) {
+        engine.pace_at(start + at).await;
+        engine.tick_at(start + at).await.unwrap();
+    }
+    world.client.added().into_iter().map(|r| r.name).collect()
+}
+
+/// #1664: an upgrade ranks as a first choice does, Level, language, preferred Tracker, then
+/// size, so the other Tracker's on-target copy does not replace the preferred one's.
+#[tokio::test(start_paused = true)]
+async fn a_preferred_trackers_file_is_not_replaced_for_its_size() {
+    let taken = replacing(Some("liked"), PREFERRED, (PREFERRED, 6), (OTHER, 8)).await;
+    assert!(taken.is_empty(), "replaced by {taken:?}");
+}
+
+/// The same rung the other way: the preferred Tracker's copy replaces another Tracker's
+/// file at its Level and language, though it is further from the target.
+#[tokio::test(start_paused = true)]
+async fn a_preferred_trackers_copy_replaces_another_trackers_file() {
+    let taken = replacing(Some("general"), OTHER, (PREFERRED, 5), (OTHER, 6)).await;
+    assert_eq!(taken, [PREFERRED]);
+}
+
+/// A file of no known Tracker skips the rung: on target betters it, from any Tracker.
+#[tokio::test(start_paused = true)]
+async fn an_adopted_file_is_replaced_for_its_size_from_any_tracker() {
+    let taken = replacing(None, OTHER, (PREFERRED, 6), (OTHER, 8)).await;
+    assert_eq!(taken, [OTHER]);
 }
