@@ -144,6 +144,12 @@
 **Because:** Sonarr, Radarr or a person can put a file back where an upgrade deleted one, and it was never adopted. Its Part then held a file Bowerbird did not know, and a Shadow pick for it waited forever. A new id keeps Job ids such as `shadowed_over` from taking the new file for the old one. A deleted replaced row loses little: the upgrading Job's `replaced_files` and `release_placed` keep the file as it was. A Job from before #893 has no `replaced_files`, so its list of replaced files drops that file. A two-row table needs a migration, and the store has none.
 **Revisit if:** something besides `job::replaced_after` reads replaced rows as history.
 
+### A Part that holds a file takes no second one from a scan
+**Chose:** a new video for a film or episode that still holds a file is listed `extra_video`, not recorded (#1480). Held means a live row that this scan did not find missing, in any Media path: a second copy kept in another root (a 4K library beside an HD one) is listed too. A multi-episode file is recorded only for its episodes that hold nothing. A file at a path where an upgrade retired the Part's file is still recorded: it is the old file put back.
+**Over:** recording it as a second copy; telling a copy from another film by its name or running time.
+**Because:** an upgrade retires every live file of its Part, so a second row is a delete order for a file Bowerbird did not place. A sequel or another cut put in the film's folder looks like a better copy, and once an upgrade places a smaller file beside it, the walk calls it the largest (BEHAVIORS.md 8.9). A name or running time guesses, and a wrong guess deletes a film. Listed, a real copy costs a person one pick in the web UI.
+**Revisit if:** people drop better copies beside held files often enough that picking each by hand is a chore.
+
 ### A replaced row that is gone was of a Part its Job placed
 **Chose:** `job::replaced_after` counts an id in a later Job's `replaced` with no row left as a replaced file of each Part that Job placed. An earlier Job's file then reads Replaced, not Gone, after a file is recorded at its old path (#1403).
 **Over:** a Part on each `replaced_files` entry; keeping the replaced row.
@@ -263,12 +269,6 @@
 **Over:** joining any such set (#266); using the film's running time, which the scan does not have: it comes with the match, after adoption.
 **Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (BEHAVIORS.md 8.9). A wrong refusal only lists a piece as an extra. Different years or titles differ outside the number, so they never form a set; a length that cannot be read proves nothing. Place runs the same rule on a Download's videos ([placement.md](placement.md)), so it never places a set the scan would split.
 **Revisit if:** a `part` set should join once the match's running time says it adds up to the film; or split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Media path's top level, which the walk does not join.
-
-### A video set aside as an extra stays one
-**Chose:** a video the last scan listed `extra_video` is not recorded as its film's file while that film still holds a file in the same folder (`KnownExtras`). A file gone in the same scan does not count as held.
-**Over:** never recording a second file beside a film's own; re-deciding each scan by size alone.
-**Because:** an upgrade can place a file smaller than the other film beside it. The walk then calls the other film the largest, and the scan recorded it as the film's second file, which the next upgrade deleted (BEHAVIORS.md 8.9). Never recording a second file would also stop a file put back where an upgrade deleted one (#1328), and a better copy put beside the old one, from being taken in.
-**Revisit if:** #1480 finds a rule that tells a second copy from a second film: a video never listed, dropped in beside a held film between two scans, is still recorded as its file.
 
 ### The worker scans a Media path as soon as Config adds it
 **Chose:** the worker's probe loop wakes on every Library change; a Media path it had not seen, or whose path changed, is probed and then scanned alone. In Shadow it is scanned without the probe, which writes a file. A start scans nothing: the `library_scan` Schedule does.

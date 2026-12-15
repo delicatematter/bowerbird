@@ -436,6 +436,9 @@ async fn an_upgrade_pick_waits_beside_the_file_it_would_replace() {
     let job = h.only_job().await;
     assert_eq!(job["job"]["state"], "running", "{job}");
 
+    // Radarr upgrades by deleting the old file: a video beside a held one is not the
+    // film's (#1480).
+    std::fs::remove_file(h.path("films").join(FILM_HD)).unwrap();
     h.placed_by_arr(&["Dune (2021)/Dune (2021) [WEBDL-2160p].mkv".into()], 3)
         .await;
     h.run(start + 2 * HOUR).await;

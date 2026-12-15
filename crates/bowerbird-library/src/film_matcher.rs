@@ -67,7 +67,8 @@ text_enum! {
         /// A film folder holding a Blu-ray (`BDMV`) or DVD (`VIDEO_TS`, or its loose
         /// `VTS_*.VOB` files) instead of a video file.
         DiscFolder = "disc_folder",
-        /// A film folder, or an episode, already matched to a larger video file.
+        /// A film folder, or an episode, already matched to a larger video file, or one that
+        /// already holds a file (#1480).
         ExtraVideo = "extra_video",
         /// A video in a show folder whose name gives no season and number, no air date
         /// and, for anime, no absolute number.

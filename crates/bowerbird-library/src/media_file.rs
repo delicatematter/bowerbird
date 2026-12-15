@@ -108,15 +108,17 @@ pub struct Adoption {
 
 /// Records each file as a media file of an existing or new Title, and marks its Parts
 /// `available`; a multi-episode file is recorded once for each Part it holds. Without
-/// `auto_adopt`, only files known before come back. Runs in the caller's transaction: a
-/// failed scan must leave nothing half adopted.
+/// `auto_adopt`, only files known before come back. A new file of a Part that [`holds`]
+/// another is listed `extra_video` instead (#1480). `gone` is what this scan found missing
+/// from the Media path. Runs in the caller's transaction: a failed scan must leave nothing
+/// half adopted.
 pub fn adopt(
     connection: &Connection,
     media_path_id: &MediaPathId,
     films: Vec<FoundFilm>,
     shows: Vec<FoundShow>,
     auto_adopt: bool,
-    known_extras: &KnownExtras,
+    gone: &[LibraryPath],
 ) -> Result<Adoption, StoreError> {
     let mut adoption = Adoption::default();
     for file in films {
@@ -148,10 +150,12 @@ pub fn adopt(
             continue;
         };
         let part_id = want::film_part(connection, &title_id)?;
-        if known_extras.keeps(connection, &part_id, media_path_id, &file.path)? {
-            let pieces = file.pieces.unwrap_or_default().into_iter().map(|p| p.path);
-            for path in std::iter::once(file.path).chain(pieces) {
-                adoption.leave(path, Unmatchable::ExtraVideo);
+        let joined = file.pieces.is_some();
+        let rest = file.pieces.unwrap_or_default();
+        if holds(connection, media_path_id, &part_id, &file.path, gone)? {
+            adoption.leave(file.path, Unmatchable::ExtraVideo);
+            for piece in rest {
+                adoption.leave(piece.path, Unmatchable::ExtraVideo);
             }
             continue;
         }
@@ -161,8 +165,6 @@ pub fn adopt(
             path: file.path,
             bytes: file.bytes,
         };
-        let joined = file.pieces.is_some();
-        let rest = file.pieces.unwrap_or_default();
         for (index, piece) in std::iter::once(first).chain(rest).enumerate() {
             let number = joined.then(|| u32::try_from(index + 1).unwrap_or(u32::MAX));
             let media_file_id = record(
@@ -246,8 +248,19 @@ pub fn adopt(
                     (id, name, created)
                 }
             };
+            // A multi-episode file still holds the episodes that have no file.
+            let mut part_ids = Vec::with_capacity(episode.parts.len());
             for numbering in &episode.parts {
                 let part_id = want::show_part(connection, &title_id, numbering)?;
+                if !holds(connection, media_path_id, &part_id, &episode.path, gone)? {
+                    part_ids.push(part_id);
+                }
+            }
+            if part_ids.is_empty() {
+                adoption.leave(episode.path, Unmatchable::ExtraVideo);
+                continue;
+            }
+            for part_id in part_ids {
                 want::set_part_state(connection, &part_id, PartState::Available)?;
                 let media_file_id = record(
                     connection,
@@ -320,36 +333,27 @@ fn film_folder_title(
     Ok(same.then_some(id))
 }
 
-/// A film folder's videos the last scan listed `extra_video`, and the files this scan finds
-/// gone.
-pub struct KnownExtras<'a> {
-    pub extras: &'a HashSet<LibraryPath>,
-    pub gone: &'a [LibraryPath],
-}
-
-impl KnownExtras<'_> {
-    /// Whether `path` stays an extra video: set aside before, while the Part still holds a
-    /// file in its folder. Once the Part holds a smaller file (an upgrade), the extra is the
-    /// folder's largest video. Recorded then, the next upgrade would delete it (BEHAVIORS.md
-    /// 8.9). #1480: a video never listed is still recorded beside the film's file.
-    fn keeps(
-        &self,
-        connection: &Connection,
-        part_id: &PartId,
-        media_path_id: &MediaPathId,
-        path: &LibraryPath,
-    ) -> Result<bool, StoreError> {
-        if !self.extras.contains(path) {
-            return Ok(false);
-        }
-        let folder = |path: &str| path.rsplit_once('/').map(|(folder, _)| folder.to_owned());
-        let at = folder(path.as_str());
-        Ok(live(connection, part_id)?.iter().any(|file| {
-            file.media_path_id == *media_path_id
-                && folder(file.path.as_str()) == at
-                && !self.gone.contains(&file.path)
-        }))
-    }
+/// Whether the Part holds a live file this scan did not find missing, so a new file at
+/// `path` would be its second. An upgrade retires every live file of its Part, and a video
+/// a person put beside the film may be another film (#1480). `path` where an upgrade retired the Part's own file is
+/// not second: that is the old file put back, which the next upgrade may delete (#1328).
+fn holds(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    part_id: &PartId,
+    path: &LibraryPath,
+    gone: &[LibraryPath],
+) -> Result<bool, StoreError> {
+    let held = live(connection, part_id)?
+        .into_iter()
+        .any(|file| file.media_path_id != *media_path_id || !gone.contains(&file.path));
+    Ok(held
+        && !ever_at(
+            connection,
+            media_path_id,
+            path.as_str(),
+            std::slice::from_ref(part_id),
+        )?)
 }
 
 impl Adoption {

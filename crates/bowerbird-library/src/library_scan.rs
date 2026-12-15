@@ -1069,21 +1069,13 @@ fn record_scan(
         media_file::fill_resolution(&transaction, media_path_id, &found.path, found.resolution)?;
     }
     let reads = std::mem::take(&mut walked.reads);
-    let known_extras: HashSet<LibraryPath> = listed_unmatched(&transaction, media_path_id)?
-        .into_iter()
-        .filter(|listed| listed.reason == Unmatchable::ExtraVideo)
-        .map(|listed| listed.path)
-        .collect();
     let mut adoption = media_file::adopt(
         &transaction,
         media_path_id,
         walked.films,
         walked.shows,
         options.auto_adopt,
-        &media_file::KnownExtras {
-            extras: &known_extras,
-            gone,
-        },
+        gone,
     )?;
     // After adopting, so a new file's rows are there to fill.
     for (path, read) in reads {
@@ -5310,7 +5302,9 @@ mod tests {
             ]
         );
 
+        // In place of the old file: one beside it would be an extra video (#1480).
         let better = "Halloween (2007) [tmdbid-900001]/Halloween (2007) [Remux-2160p].mkv";
+        fs::remove_file(media_path.join(other)).unwrap();
         touch(&media_path, better, 9000);
         let (again, _) = scan(&store, &bus, &media_path).await;
         let joined: Vec<(&str, &TitleId)> = again
@@ -5334,6 +5328,10 @@ mod tests {
         let store = store_in(dir.path());
         let mut owners = Vec::new();
         for path in [other, plain, better] {
+            // In place of the plain file: one beside it would be an extra video (#1480).
+            if path == better {
+                fs::remove_file(media_path.join(plain)).unwrap();
+            }
             touch(&media_path, path, 2000);
             let (adoption, _) = scan(&store, &bus, &media_path).await;
             let joined: Vec<(String, TitleId)> = (adoption.adopted.into_iter())

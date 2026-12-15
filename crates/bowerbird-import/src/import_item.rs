@@ -871,17 +871,13 @@ mod tests {
 
     fn adopt_show(connection: &Connection, show: media_file::FoundShow) {
         let media_path_id = MediaPathId::new("media");
-        let known_extras = media_file::KnownExtras {
-            extras: &std::collections::HashSet::new(),
-            gone: &[],
-        };
         media_file::adopt(
             connection,
             &media_path_id,
             Vec::new(),
             vec![show],
             true,
-            &known_extras,
+            &[],
         )
         .unwrap();
     }
@@ -1089,17 +1085,13 @@ mod tests {
                     revision: Default::default(),
                 }],
             };
-            let known_extras = media_file::KnownExtras {
-                extras: &std::collections::HashSet::new(),
-                gone: &[],
-            };
             media_file::adopt(
                 connection,
                 &media_path_id,
                 Vec::new(),
                 vec![show],
                 true,
-                &known_extras,
+                &[],
             )
             .unwrap();
             assert_eq!(files_of(connection, &title.id), [EPISODES[0]]);
@@ -1345,12 +1337,29 @@ mod tests {
         .await;
     }
 
-    /// The scan read two files as the same bare number; Sonarr names one. The seasonless
-    /// Part still holds the other, so it stays, `available`.
+    /// A seasonless Part holds two files of the same bare number; Sonarr names one. The
+    /// Part still holds the other, so it stays, `available`. A scan records only the first
+    /// (#1480), so the second is a record from before that.
     #[tokio::test]
     async fn a_seasonless_part_that_still_holds_a_file_stays() {
         with_store(|connection| {
-            let title_id = scan_anime(connection, &ANIME);
+            let title_id = scan_anime(connection, &ANIME[..1]);
+            let part = want::parts(connection, &title_id)?.remove(0);
+            media_file::record(
+                connection,
+                &media_file::NewMediaFile {
+                    part_id: part.id,
+                    media_path_id: MediaPathId::new("media"),
+                    path: LibraryPath::new(ANIME[1]),
+                    bytes: 1000,
+                    quality: Default::default(),
+                    revision: Default::default(),
+                    unchecked: None,
+                    judged_bytes: None,
+                    header: Default::default(),
+                    piece: None,
+                },
+            )?;
             let items = [(second_only(), vec![found(ANIME[0], &[(1, 2)])])];
             run(connection, &items);
             assert_eq!(

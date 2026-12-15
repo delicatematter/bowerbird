@@ -413,6 +413,122 @@ async fn an_earlier_jobs_file_reads_replaced_after_a_file_is_put_back_at_its_pat
     );
 }
 
+/// #1480: a video put beside a film that holds a file is not that film's second copy. A
+/// scan lists it as an extra video, and the film's upgrade deletes only the film's own file.
+#[tokio::test]
+async fn a_video_dropped_beside_a_held_film_survives_its_upgrade() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Harbor Lights", 2019).await;
+    let own = "Harbor Lights (2019)/Harbor Lights (2019) [WEBDL-720p].mkv";
+    lib.write(&format!("films/{own}"), OLD);
+    lib.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(lib.live().await, [format!("films:{own}")]);
+    let dropped = "Harbor Lights (2019)/Harbor Lights Returns.mkv";
+    let theirs = b"another film a person put in this folder, larger than the held one";
+    lib.write(&format!("films/{dropped}"), theirs);
+
+    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
+    let films = &scanned.media_paths[&MediaPathId::new("films")];
+    assert_eq!(films.adopted, 0, "{scanned:#?}");
+    assert_eq!(lib.live().await, [format!("films:{own}")]);
+    let listed: Vec<(&str, &str)> = (films.first_unmatched.iter())
+        .map(|u| (u.path.as_str(), u.reason.as_str()))
+        .collect();
+    assert_eq!(listed, [(dropped, "extra_video")]);
+    assert_eq!(lib.state(&part).await, PartState::Available);
+
+    lib.write("downloads/harbor.mkv", NEW);
+    let (job, steps) = lib
+        .upgrade(&title, "Harbor.Lights.2019", &["downloads/harbor.mkv"])
+        .await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert!(
+        !lib.path(format!("films/{own}")).exists(),
+        "the old file stayed"
+    );
+    assert_eq!(read(&lib.path(format!("films/{dropped}"))), theirs);
+    assert_eq!(
+        lib.live().await,
+        ["films:Harbor Lights (2019)/Harbor Lights (2019) [WEBDL-1080p].mkv"]
+    );
+}
+
+/// #1480: the same for an episode.
+#[tokio::test]
+async fn a_video_dropped_beside_a_held_episode_survives_its_upgrade() {
+    let lib = lib(|_| Vec::new(), false);
+    let want = lib
+        .matched_show("Quiet Harbor", 2019, "up", &[(1, 1)], None)
+        .await;
+    let own = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01 720p WEB-DL.mkv";
+    lib.write(&format!("films/{own}"), OLD);
+    lib.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(lib.live().await, [format!("films:{own}")]);
+    let dropped = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01 Commentary.mkv";
+    let theirs = b"a commentary a person put beside the episode, larger than the episode";
+    lib.write(&format!("films/{dropped}"), theirs);
+
+    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
+    let films = &scanned.media_paths[&MediaPathId::new("films")];
+    assert_eq!(films.adopted, 0, "{scanned:#?}");
+    assert_eq!(lib.live().await, [format!("films:{own}")]);
+    let listed: Vec<(&str, &str)> = (films.first_unmatched.iter())
+        .map(|u| (u.path.as_str(), u.reason.as_str()))
+        .collect();
+    assert_eq!(listed, [(dropped, "extra_video")]);
+
+    lib.write("downloads/quiet.harbor.s01e01.mkv", NEW);
+    let (job, steps) = lib
+        .upgrade(
+            &want.title.id,
+            "Quiet.Harbor.S01E01",
+            &["downloads/quiet.harbor.s01e01.mkv"],
+        )
+        .await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert!(
+        !lib.path(format!("films/{own}")).exists(),
+        "the old file stayed"
+    );
+    assert_eq!(read(&lib.path(format!("films/{dropped}"))), theirs);
+    assert_eq!(lib.live().await.len(), 1, "{:?}", lib.live().await);
+}
+
+/// #1480's neighbors: a double episode beside a held episode is recorded for the episode
+/// that has no file only. A second new copy of a film in another folder is listed.
+#[tokio::test]
+async fn a_new_file_is_recorded_only_for_what_holds_nothing() {
+    let lib = lib(|_| Vec::new(), false);
+    lib.matched_show("Quiet Harbor", 2019, "up", &[(1, 1), (1, 2)], None)
+        .await;
+    let (_, part) = lib.film("Harbor Lights", 2019).await;
+    let own = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01 720p WEB-DL.mkv";
+    lib.write(&format!("films/{own}"), OLD);
+    lib.engine.scan_library().await.unwrap().unwrap();
+    let double = "Quiet Harbor (2019)/Season 01/Quiet Harbor S01E01E02.mkv";
+    lib.write(
+        &format!("films/{double}"),
+        b"both episodes, larger than the first",
+    );
+    let first = "Harbor Lights (2019)/Harbor Lights (2019).mkv";
+    let second = "Harbor Lights 2019 Extended/Harbor Lights 2019 Extended.mkv";
+    lib.write(&format!("films/{first}"), OLD);
+    lib.write(&format!("films/{second}"), OLD);
+
+    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
+    let films = &scanned.media_paths[&MediaPathId::new("films")];
+    assert_eq!(films.adopted, 2, "{scanned:#?}");
+    assert_eq!(
+        lib.live().await,
+        [first, own, double].map(|path| format!("films:{path}"))
+    );
+    let listed: Vec<(&str, &str)> = (films.first_unmatched.iter())
+        .map(|u| (u.path.as_str(), u.reason.as_str()))
+        .collect();
+    assert_eq!(listed, [(second, "extra_video")]);
+    assert_eq!(lib.state(&part).await, PartState::Available);
+}
+
 /// How many Shadow picks were recorded, and the newest Job's state.
 async fn newest_job(lib: &Lib) -> (i64, String) {
     lib.store
