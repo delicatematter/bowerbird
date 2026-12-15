@@ -386,10 +386,13 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
     .await;
     assert!(decided.taken.is_empty(), "{:?}", decided.taken);
     assert_eq!(
-        decided.rule(yearless, "title_match"),
+        decided.rule(yearless, "same_named"),
         ("reject".into(), "fits 2 films of this name".into())
     );
-    assert_eq!(decided.judged(yearless)["ruled_out_words"], "another title");
+    assert_eq!(
+        decided.judged(yearless)["ruled_out_words"],
+        "fit more than one title"
+    );
 
     let both = vec![release(yearless, 50), release(named, 5)];
     let decided = Decided::beside(film, &same_named, &[Language::Original], both).await;
@@ -421,7 +424,7 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
     )
     .await;
     assert_eq!(
-        decided.rule(yearless, "title_match"),
+        decided.rule(yearless, "same_named"),
         ("reject".into(), "fits 3 films of this name".into())
     );
 

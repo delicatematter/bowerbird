@@ -1357,7 +1357,7 @@ mod tests {
         assert_eq!(judged[4].outcome, StepOutcome::Rejected);
         assert_eq!(
             judged[4].decision.as_ref().map(|d| d.rules.len()),
-            Some(4),
+            Some(bowerbird_rules::RULE_CHAIN.len()),
             "every Rule runs after a reject"
         );
         assert_eq!(judged[5].reason, "level 2, 720p, revision 2");

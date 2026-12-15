@@ -10,14 +10,19 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, WantId};
+use bowerbird_core::id::{IndexerId, TitleId, UserId, WantId};
 use bowerbird_core::plugin::IndexerProtocol;
-use bowerbird_core::{Event, PartState, Release, SeedingWhen, WantDetail};
+use bowerbird_core::{
+    CallContext, Caller, ErrorKind, Event, OperationError, PartState, Release, SeedingWhen,
+    WantDetail,
+};
 use bowerbird_engine::{
     Engine, EngineSettings, Feed, Indexers, MissingSearch, Plugins, TrackerSettings,
 };
+use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
 use common::{World, now};
+use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
@@ -82,16 +87,20 @@ fn engine_with(world: &World, indexers: Arc<Indexers>) -> Engine {
     world.engine(world.settings(), plugins(world, indexers))
 }
 
-/// `hd`: web-dl only, chosen at once.
 fn plugins(world: &World, indexers: Arc<Indexers>) -> Plugins {
     Plugins {
         indexers,
-        profiles: common::profiles(serde_json::json!({"hd": {
-            "levels": [{ "resolution": "any" }],
-            "choose_after": "0s",
-        }})),
+        profiles: profiles(),
         ..world.plugins()
     }
+}
+
+/// `hd`: any resolution, chosen at once.
+fn profiles() -> Profiles {
+    common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "any" }],
+        "choose_after": "0s",
+    }}))
 }
 
 impl Harness {
@@ -969,6 +978,149 @@ async fn a_download_another_job_seeds_out_stays_for_its_trackers_rule() {
     assert!(h.client.removed().is_empty(), "71 of 72 hours");
     h.engine.tick_at(start + 3 * DAY).await.unwrap();
     assert_eq!(h.client.removed(), [fake_1()], "both rules met");
+}
+
+/// Names neither film's year: it fits both.
+const YEARLESS: &str = "Glass.Harbor.1080p.BluRay.x264-GRP";
+
+/// #1564: a pick names the Title, so it settles which of two same-named films a Release
+/// naming no year is for. The list marks the Release `Same name`, and Best release does not
+/// take it. Picked for the 1984 film, it is placed for that film only.
+/// Mutation: `ruled_out_words` and `not_pickable` treat `same_named` as `title_match`: the
+/// row is not pickable and the pick is refused.
+#[tokio::test]
+async fn a_release_naming_no_year_picked_for_one_of_two_films_is_placed_for_that_one() {
+    let h = harness(FakeFeed::new(true));
+    let old = h.out_film(1984).await;
+    let new = h.out_film(2021).await;
+    h.indexer.find(vec![release(YEARLESS)]);
+    let listed = h
+        .call("release_list", json!({ "title_id": old }))
+        .await
+        .unwrap();
+    let rows = listed["releases"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{listed:#}");
+    assert_eq!(rows[0]["ruled_out"], "Same name", "{listed:#}");
+    assert_eq!(rows[0]["pickable"], true, "{listed:#}");
+    assert_eq!(rows[0]["best"], false, "Best release takes neither");
+
+    h.pick(&old, YEARLESS).await.unwrap();
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.added(), [YEARLESS]);
+    h.client.complete(&fake_1(), vec![video(YEARLESS)]);
+    for _ in 0..3 {
+        h.engine.tick().await.unwrap();
+    }
+    let live = h.live().await;
+    assert_eq!(live.len(), 1, "{live:#?}");
+    assert!(live[0].contains("(1984)"), "{live:#?}");
+    assert_eq!(h.added(), [YEARLESS], "nothing fetched for the 2021 film");
+    let state = h.part_state(&new).await;
+    assert_eq!(state, PartState::Missing, "the 2021 film is still wanted");
+}
+
+/// #1564: the Release picked for the 1984 film is downloading. Picked for the 2021 film
+/// too, it is refused with a reason: one Download is never placed as two Titles.
+/// Mutation: `Engine::pick` skips `job::other_title_running`: the 2021 pick starts a Job.
+#[tokio::test]
+async fn a_release_picked_for_one_film_cannot_be_picked_for_its_namesake_while_it_runs() {
+    let h = harness(FakeFeed::new(true));
+    let old = h.out_film(1984).await;
+    let new = h.out_film(2021).await;
+    h.indexer.find(vec![release(YEARLESS)]);
+    h.pick(&old, YEARLESS).await.unwrap();
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.added(), [YEARLESS]);
+
+    let refused = h.pick(&new, YEARLESS).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+    assert_eq!(
+        refused.message, "Glass Harbor (1984) is downloading it",
+        "{refused:?}"
+    );
+    assert_eq!(h.picked_jobs(&new).await, 0, "no pick for the 2021 film");
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.added(), [YEARLESS]);
+}
+
+/// #1564: a pick settles only a Release that fits the Title it is for. One naming the other
+/// film's year is still another film.
+/// Mutation: `not_pickable` passes `title_match`: the 2021 Release is fetched for 1984.
+#[tokio::test]
+async fn a_release_naming_the_namesakes_year_cannot_be_picked() {
+    let h = harness(FakeFeed::new(true));
+    let old = h.out_film(1984).await;
+    h.out_film(2021).await;
+    let named = "Glass.Harbor.2021.1080p.BluRay.x264-NEW";
+    h.indexer.find(vec![release(named)]);
+    let refused = h.pick(&old, named).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+    assert!(refused.message.contains("Other title"), "{refused:?}");
+    h.engine.tick().await.unwrap();
+    assert!(h.added().is_empty());
+}
+
+impl Harness {
+    /// A film Want, matched and out: Pick release lists it. Its Title.
+    async fn out_film(&self, year: u16) -> TitleId {
+        let missing = PartState::Missing;
+        let (want, part) = self
+            .matched_film("Glass Harbor", year, "hd", missing, None)
+            .await;
+        self.store
+            .call(move |c| {
+                c.execute(
+                    "UPDATE part SET body = json_set(body, '$.release_dates.digital', '2019-06-01')
+                     WHERE id = ?1",
+                    [&part],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        want.title.id
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
+        let registry = self.world.registry_with(&profiles(), &self.engine);
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, name, input).await
+    }
+
+    /// Pick release on the Title's page.
+    async fn pick(&self, title: &TitleId, name: &str) -> Result<Value, OperationError> {
+        let input = json!({ "title_id": title, "release_name": name });
+        self.call("want_search", input).await
+    }
+
+    fn added(&self) -> Vec<String> {
+        self.client.added().into_iter().map(|r| r.name).collect()
+    }
+
+    async fn part_state(&self, title: &TitleId) -> PartState {
+        let title = title.clone();
+        self.store
+            .call(move |c| Ok(want::part(c, &want::film_part(c, &title)?)?.state))
+            .await
+            .unwrap()
+    }
+
+    async fn picked_jobs(&self, title: &TitleId) -> i64 {
+        let title = title.clone();
+        self.store
+            .call(move |c| {
+                Ok(c.query_row(
+                    "SELECT count(*) FROM job
+                     WHERE title_id = ?1 AND json_extract(body, '$.picked')",
+                    [&title],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
+    }
 }
 
 /// A Release carrying the one torrent the tests share, `bytes` large.

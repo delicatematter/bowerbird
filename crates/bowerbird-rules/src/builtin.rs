@@ -7,21 +7,31 @@ use bowerbird_core::{ExternalIds, HardcodedSubs, ParsedRelease, Title, language_
 
 /// Ids the Indexer attaches decide when they agree with the Title's or contradict them.
 /// Otherwise the name must be one of `Title::release_names` and the year one the Title has.
-/// A name without a year passes: some Indexers strip it. A Release that fits another known
-/// Title of the Kind as well could be either, and is taken for neither (#1459). A Title
-/// with no year contests no Release that names one: it would block every Release of its
-/// same-named Titles while it waits for a pick.
+/// A name without a year passes: some Indexers strip it.
 pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
-    let title = candidate.title;
-    match compare_ids(&candidate.release.ids, &title.ids) {
-        Some(Err(contradiction)) => return Decision::reject(contradiction),
-        Some(Ok(agreed)) => return Decision::accept(agreed),
-        None => {}
+    match compare_ids(&candidate.release.ids, &candidate.title.ids) {
+        Some(Err(contradiction)) => Decision::reject(contradiction),
+        Some(Ok(agreed)) => Decision::accept(agreed),
+        None => match fits(candidate.parsed, candidate.title) {
+            Err(reason) => Decision::reject(reason),
+            Ok(accepted) => Decision::accept(accepted),
+        },
     }
-    let accepted = match fits(candidate.parsed, title) {
-        Err(reason) => return Decision::reject(reason),
-        Ok(accepted) => accepted,
-    };
+}
+
+/// A Release that fits the Title by name and also fits another known Title of the Kind
+/// could be either, and is taken for neither (#1459). A pick names the Title, so it
+/// overrules this Rule and not `title_match` (#1564). A Title with no year contests no
+/// Release that names one: it would block every Release of its same-named Titles while it
+/// waits for a pick.
+pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
+    let title = candidate.title;
+    if compare_ids(&candidate.release.ids, &title.ids).is_some() {
+        return Decision::accept("an id settles it");
+    }
+    if fits(candidate.parsed, title).is_err() {
+        return Decision::accept("not this name");
+    }
     let named_year = candidate.parsed.year.is_some();
     let also = (candidate.same_named.iter())
         .filter(
@@ -34,7 +44,7 @@ pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
         )
         .count();
     if also == 0 {
-        return Decision::accept(accepted);
+        return Decision::accept("no other title of this name");
     }
     let kind = if title.kind.is_show() {
         "shows"
@@ -405,6 +415,19 @@ mod tests {
         }
     }
 
+    /// `title_match`, then `same_named`: the first reject, else `title_match`'s accept.
+    fn matched(candidate: &Candidate<'_>) -> Decision {
+        let named = title_match(candidate);
+        match same_named(candidate) {
+            ambiguous
+                if ambiguous.verdict == Verdict::Reject && named.verdict == Verdict::Accept =>
+            {
+                ambiguous
+            }
+            _ => named,
+        }
+    }
+
     /// #1459: two shows of one name, a remake among them, or one told apart by country. An
     /// episode naming neither year nor country fits both and is taken for neither.
     #[test]
@@ -456,7 +479,7 @@ mod tests {
         for (wanted, other, name, expected, why) in cases {
             let release = release(name, GIB, none.clone());
             let parsed = bowerbird_parser::for_kind(Kind::Show).parse(name);
-            let decision = title_match(&Candidate {
+            let decision = matched(&Candidate {
                 release: &release,
                 parsed: &parsed,
                 title: wanted,
@@ -481,7 +504,7 @@ mod tests {
         ] {
             let release = release(name, GIB, ExternalIds::default());
             let parsed = bowerbird_parser::for_kind(Kind::Show).parse(name);
-            let decision = title_match(&Candidate {
+            let decision = matched(&Candidate {
                 release: &release,
                 parsed: &parsed,
                 title: &remake,

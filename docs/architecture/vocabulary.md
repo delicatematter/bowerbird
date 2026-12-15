@@ -95,7 +95,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 | Needs a pick | `Title::needs_pick`: several of the source's Titles fit its name, or a Near match its files contradict, and nothing settles it; an id resolves it. |
 | Near match | `Pick::Near`: the only search result agreeing with a Title's name, and only by a stripped suffix, an alias or a year off. |
 | Namesakes | `Title::namesakes`, `Namesakes`: where the source placed the Title among those sharing its Kind, name and year. Any but the first gets its id in a folder Bowerbird makes. |
-| Same-named | `want::same_named`, `Candidate::same_named`: the other Titles of a Title's Kind, not removed, that share one of its release names, whatever their year. A Release that fits one of them too is taken for neither. |
+| Same-named | `want::same_named`, `Candidate::same_named`, the Rule `same_named`: the other Titles of a Title's Kind, not removed, that share one of its release names, whatever their year. A Release that fits one of them too is taken for neither, unless a person picks it. |
 | Progress | `WantProgress`, `PartActivity`: its Parts in scope by state, counted at read. |
 | State | `WantState`: the one word a Want reads as; see Want states. |
 | New Want Profile | `UserRecord.new_want_profile_id`, `bowerbird_auth::new_want_profile`: a user's Profile for a new Want, the one their last `want_add` named, else `4k-preferred`. |

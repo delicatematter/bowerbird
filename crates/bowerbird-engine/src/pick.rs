@@ -350,6 +350,7 @@ fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
                 .map(|rejection| rejection.rule.as_str());
             match rule {
                 Some(TITLE_MATCH) => "Other title",
+                Some("same_named") => "Same name",
                 Some("min_seeders") => "Few seeders",
                 Some("languages") => return Some(language_words(judged.language)),
                 Some("reject_hardcoded_subs") => "Burned-in subs",
@@ -639,6 +640,14 @@ impl Engine {
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
+                // A pick settles which same-named Title a Release is for, once.
+                if let Some(other) =
+                    job::other_title_running(&transaction, &title_id, &release.name)?
+                {
+                    let other = want::title(&transaction, &other)?;
+                    let other = bowerbird_core::title::name_and_year(&other.name, other.year);
+                    return Err(StoreError::Conflict(format!("{other} is downloading it")));
+                }
                 let (_, mut logged) = want::ask_pick(&transaction, &title_id, &picked, &by)?;
                 let (job, started) =
                     job::start_picked(&transaction, &title_id, &parts, &release, &steps)?;

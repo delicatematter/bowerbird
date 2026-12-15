@@ -114,6 +114,7 @@ impl RuledOut {
             Self::OneMissing => "season packs, 1 episode missing",
             Self::Rules => match rule {
                 Some("title_match") => "another title",
+                Some("same_named") => "fit more than one title",
                 Some("min_seeders") => "too few seeders",
                 Some("languages") => "in other languages",
                 Some("reject_hardcoded_subs") => "hardcoded subtitles",

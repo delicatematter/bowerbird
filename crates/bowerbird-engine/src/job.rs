@@ -1606,6 +1606,27 @@ pub(crate) fn other_title_holder(
     }))
 }
 
+/// A Title other than `title_id` whose running Job has chosen a Release of this name, case
+/// aside. A pick checks it before it starts: the Download is not known until Fetch, and
+/// the same name is the same upload.
+pub(crate) fn other_title_running(
+    connection: &Connection,
+    title_id: &TitleId,
+    release_name: &str,
+) -> Result<Option<TitleId>, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT title_id FROM job
+             WHERE title_id != ?1 AND json_extract(body, '$.state') = ?2
+                 AND json_extract(body, '$.stage') NOT IN ('search', 'decide')
+                 AND lower(json_extract(body, '$.release.name')) = lower(?3)
+             LIMIT 1",
+            (title_id, JobState::Running.as_str(), release_name),
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
 /// The one write of a Job: `title_id` is copied from the record.
 fn write(connection: &Connection, job: &JobRecord) -> Result<(), StoreError> {
     connection.execute(

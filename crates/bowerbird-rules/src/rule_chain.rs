@@ -2,13 +2,14 @@ use bowerbird_core::plugin::{Candidate, Decision, Verdict};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::builtin::{languages, min_seeders, reject_hardcoded_subs, title_match};
+use crate::builtin::{languages, min_seeders, reject_hardcoded_subs, same_named, title_match};
 
 type Rule = fn(&Candidate<'_>) -> Decision;
 
 /// The Rules every Release passes, whatever its Profile, in order.
-pub const RULE_CHAIN: [(&str, Rule); 4] = [
+pub const RULE_CHAIN: [(&str, Rule); 5] = [
     ("title_match", title_match),
+    ("same_named", same_named),
     ("min_seeders", min_seeders),
     ("languages", languages),
     ("reject_hardcoded_subs", reject_hardcoded_subs),
@@ -111,6 +112,10 @@ mod tests {
 
         let rejected = decide("Alien.1979.REPACK.1080p.HC.WEBRip.x264-GRP");
         assert_eq!(rejected.verdict, Verdict::Reject, "{rejected:#?}");
-        assert_eq!(rejected.rules.len(), 4, "every Rule runs after a reject");
+        assert_eq!(
+            rejected.rules.len(),
+            RULE_CHAIN.len(),
+            "every Rule runs after a reject"
+        );
     }
 }
