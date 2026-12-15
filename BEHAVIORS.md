@@ -288,10 +288,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `warning::ask_still_wanted` (`bowerbird-wants/src/warning.rs`); Decide sends the Part back to missing
   - Mutated: out-date compared to today, not the cutoff: survived until a case was added
 - **7.6** Open questions show at the top of the library. You can set one aside without answering it. It shows again when its problem comes back or grows.
-  - Tests: `a_restart_keeps_the_open_warning_until_the_client_answers`; `a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back`; `a_dismissed_file_gone_shows_again_when_another_file_goes`
-  - Waits on #1445: the Library page showing them at its top
-  - Code: `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-wants/src/warning.rs`)
-  - Mutated: a reworded Warning keeping its dismissal; a new one of the same kind and subject keeping the open one's
+  - Tests: `a_restart_keeps_the_open_warning_until_the_client_answers`; `a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back`; `a_dismissed_file_gone_shows_again_when_another_file_goes`; `ui/scripts/library-warnings.test.ts`
+  - Code: `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-wants/src/warning.rs`); `WarningLines` (`ui/src/pages/Warnings.tsx`)
+  - Mutated: a reworded Warning keeping its dismissal; a new one of the same kind and subject keeping the open one's; the Library list asking without `dismissed: false`, and the Library without its Warning lines: each failed `ui/scripts/library-warnings.test.ts`
 
 ## 8. Your existing library
 
