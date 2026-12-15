@@ -220,6 +220,11 @@ impl Subject {
             .collect()
     }
 
+    /// Every one of `parts` is held by a running Job that chose its Release.
+    fn running(&self, parts: &[PartId]) -> bool {
+        !parts.is_empty() && parts.iter().all(|part| self.elsewhere.contains(part))
+    }
+
     /// Parts asked for that the Want leaves out read missing: a pick asks for them.
     fn unskip_asked(&mut self, asked: &[PartId]) {
         for part in &mut self.parts {
@@ -407,20 +412,28 @@ fn judge(
     (judged, best)
 }
 
-/// The Parts a pick of `judged` brings: those its name holds among `job_parts`.
-fn pick_parts(subject: &Subject, judged: &Judged, job_parts: &[PartId]) -> Vec<PartId> {
+/// The Parts a pick of `judged` brings: those its name holds among `job_parts`. Else why
+/// it brings none.
+fn pick_parts(
+    subject: &Subject,
+    judged: &Judged,
+    job_parts: &[PartId],
+) -> Result<Vec<PartId>, String> {
     let parsed = bowerbird_parser::for_kind(subject.title.kind).parse(&judged.release.name);
-    decide::held(
+    let parts: Vec<PartId> = decide::held(
         &parsed,
         job_parts,
         &subject.parts,
         &subject.inputs.holders,
         &subject.inputs.uncounted,
-    )
-    .unwrap_or_default()
+    )?
     .into_iter()
     .filter(|part| job_parts.contains(part))
-    .collect()
+    .collect();
+    if parts.is_empty() {
+        return Err("it holds no Part asked for".to_owned());
+    }
+    Ok(parts)
 }
 
 /// Whether a pick may take one of `releases` for `asked`.
@@ -438,8 +451,8 @@ fn any_pickable(
 
 /// Whether a pick may take `one`: it brings one of `job_parts` and nothing rules it out.
 fn pickable(one: &Judged, subject: &Subject, job_parts: &[PartId]) -> bool {
-    let parts = pick_parts(subject, one, job_parts);
-    !parts.is_empty() && not_pickable(one, subject, &parts).is_none()
+    pick_parts(subject, one, job_parts)
+        .is_ok_and(|parts| not_pickable(one, subject, &parts).is_none())
 }
 
 /// The copy of `name` a pick takes for `asked`, best ranked first, and the Parts it brings.
@@ -451,6 +464,12 @@ fn chosen(
     copies: Vec<Release>,
     name: &str,
 ) -> Result<(Judged, Vec<PartId>), OperationError> {
+    if named(&subject.title, &subject.parts, name).is_ok_and(|named| subject.running(&named)) {
+        return Err(OperationError::new(
+            ErrorKind::Conflict,
+            format!("{name} cannot be picked: a download is already running for it"),
+        ));
+    }
     let job_parts = subject.job_parts(asked);
     // A copy from a Tracker now off or not used for the Title is left out.
     let (judged, _) = judge(subject, profile, engine, &job_parts, copies);
@@ -463,14 +482,15 @@ fn chosen(
     let mut why_not = None;
     for one in judged {
         let parts = pick_parts(subject, &one, &job_parts);
-        match not_pickable(&one, subject, &parts) {
-            Some(why) => {
+        let held = parts.as_deref().unwrap_or_default();
+        match (not_pickable(&one, subject, held), parts) {
+            (Some(why), _) => {
                 why_not.get_or_insert(format!("{why}: {}", one.reason));
             }
-            None if parts.is_empty() => {
-                why_not.get_or_insert_with(|| "a download is already running for it".into());
+            (None, Err(why)) => {
+                why_not.get_or_insert(why);
             }
-            None => return Ok((one, parts)),
+            (None, Ok(parts)) => return Ok((one, parts)),
         }
     }
     Err(OperationError::new(
@@ -502,7 +522,7 @@ impl Engine {
                     OperationError::new(ErrorKind::InvalidInput, "give profile_id")
                 })?;
                 let (season, episode) = (input.season, input.episode);
-                let subject = self
+                let mut subject = self
                     .unsaved(kind, &input.ids, input.tags.clone(), |part| {
                         (season.is_none() || part.season == season)
                             && (episode.is_none() || part.number == episode)
@@ -510,6 +530,8 @@ impl Engine {
                     .await?;
                 let asked = asked(&subject.title, &subject.parts, season, episode)?;
                 let out = any_out(&subject, &asked);
+                // `unsaved` reads a Title Bowerbird has from the store, skipped Parts too.
+                subject.unskip_asked(&asked);
                 (subject, asked, out, profile_id)
             }
             _ => {
@@ -527,13 +549,13 @@ impl Engine {
                 out: false,
             });
         }
-        let job_parts = subject.job_parts(&asked);
-        if !asked.iter().any(|part| job_parts.contains(part)) {
+        if subject.running(&asked) {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
                 "a download is already running for it",
             ));
         }
+        let job_parts = subject.job_parts(&asked);
         let at_part = (input.season, input.episode);
         let of = ListOf::of(&subject);
         // Judged again, under another Profile say, the list asks no Tracker twice.
@@ -696,7 +718,7 @@ impl Engine {
             ));
         }
         let parsed = bowerbird_parser::for_kind(kind).parse(&name);
-        let subject = self
+        let mut subject = self
             .unsaved(kind, &ids, tags, |part| {
                 (parsed.seasons.is_empty()
                     || part.season.is_some_and(|s| parsed.seasons.contains(&s)))
@@ -708,6 +730,8 @@ impl Engine {
         if !any_out(&subject, &asked) {
             return Ok(want::PickAnswer::BestRelease);
         }
+        // Judged as `pick` judges it: the pick reopens what the Want leaves out.
+        subject.unskip_asked(&asked);
         let by_ids = ListOf {
             kind,
             ids,
