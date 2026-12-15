@@ -13,7 +13,7 @@
 **Revisit if:** CI time is dominated by something a split job would parallelise.
 
 ### The toolchain is baked into the CI image
-**Chose:** `ghcr.io/delicatematter/bowerbird-ci`, the actions runner image plus the C toolchain, Node, pnpm, the pinned Rust toolchain, cargo-deny, cargo-machete and crane, built by `ci-image.yml` from `.github/ci-image/install.sh`. ci.yml, image.yml and advisories.yml pin it by tag and digest; ci.yml fails if they differ.
+**Chose:** `ghcr.io/delicatematter/bowerbird-ci`, the actions runner image plus the C toolchain, Node, pnpm, the pinned Rust toolchain, cargo-deny, cargo-machete, crane, uidmap with file capabilities and moby's seccomp profile, built by `ci-image.yml` from `.github/ci-image/install.sh`. ci.yml, image.yml and advisories.yml pin it by tag and digest; ci.yml fails if they differ.
 **Over:** installing each tool in every run (~30 s, from nodejs.org, the npm registry, apt mirrors, rustup and GitHub releases).
 **Because:** a run should not depend on five hosts being up and not rate limiting us. The base stays the runner image so ARC's kubernetes-mode hooks can drive it. The image is built without Docker: `install.sh` runs in the base image and every file it adds becomes one layer.
 **Still from the network:** the image itself (cached on the self-hosted runner after the first pull), crates from crates.io, npm packages, the advisory database cargo-deny fetches.
@@ -77,15 +77,15 @@
 ci-image.yml keeps its PR runs: the PR that changes the image's inputs needs the build to pin its digest. tag.sh hashes ci-image.yml, so editing it would also force a repin.
 **Revisit if:** the server gets more runners than dev work needs.
 
-### The published image restarts in place, as hardened as a job pod allows
-**Chose:** image.yml's `hardened-restart` job. It unpacks the published image by digest and runs its entrypoint under `setpriv --no-new-privs`.
-**Over:** starting the image under a container runtime. A job pod has no Docker daemon, and adding one or a privileged pod widens the runner for one check. Rootless runc is open: job pods allow user namespaces (`unshare -Ur true` succeeds as the job user) and the CI image ships `/usr/bin/runc`. That is #1405.
-**Because:** it covers what can break the restart without a runtime. Of the trial's five container settings:
-- No new privileges: yes.
-- All capabilities dropped: in effect. The job user is not root, and no new privileges stops it gaining any. The bounding set stays the pod's, since dropping it needs a capability.
-- Non-root user: yes, but the job user, not the image's 65534.
-- Read-only root: partly. The image's root and binary are read-only by their mode bits, not by a read-only mount.
-- The runtime's default seccomp profile: no. The pod's profile applies.
+### The published image restarts in place under rootless runc, hardened
+**Chose:** image.yml's `hardened-restart` job starts the published image by digest under the CI image's runc, rootless. The trial's settings hold: user 65534, a read-only root mount, an empty capability set, no new privileges, and Docker's default seccomp profile. The job reads them back from the running process, saves `serve.mode` and checks it restarted in place. A second start hides `/proc`; there a save exits non-zero and names `/proc/self/exe`.
+**Over:** a Docker daemon or a privileged pod, which widen the runner for one check; and `setpriv` on the unpacked image.
+**Because:** runc is in the runner image already, and job pods allow user namespaces. What it took:
+- runc wants the container's root mapped to the caller. The image's 65534 maps to the job user's first subordinate id, through `newuidmap`.
+- A setuid `newuidmap` fails in a pod without `CAP_SYS_ADMIN`. A file capability keeps the caller's uid, which owns the new namespace. install.sh sets it; ci-image.yml's `tar --xattrs` keeps it.
+- The pod's `/proc` has masked entries, so the kernel refuses a new procfs. The container binds the pod's.
+- No network namespace: it serves on the pod's loopback.
+- The profile is moby's `seccomp/default.json`, pinned in install.sh and resolved as dockerd does for amd64 with no capabilities.
 
-Not covered either: with `/proc` hidden, a refused restart exits non-zero naming the cause (`tests/restart.rs` checks the nearest case, a binary it cannot exec). The rest is #1405; until then the trial's acceptance check. This job reads the image back from ghcr.io, unlike the image job: it starts in a new pod well after the push, so the half-second gap measured above has passed.
-**Revisit if:** #1405 lands, which replaces this job; or this job meets `MANIFEST_UNKNOWN`.
+The job reads the image back from ghcr.io, unlike the image job: it starts in a new pod well after the push, so the half-second gap measured above has passed.
+**Revisit if:** job pods set `allowPrivilegeEscalation: false`, which strips the file capability; or this job meets `MANIFEST_UNKNOWN`.

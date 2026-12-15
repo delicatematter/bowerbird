@@ -39,7 +39,7 @@ jobs:
     # ci-image.yml builds it, and the PR that changes its inputs pins the new tag@digest
     # here, in image.yml and in advisories.yml (docs/architecture/ci.md).
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:f693be723200419e@sha256:c7b0318e89e64f6b9b0bf153e435441db69b37d2b87c6cbe6c712f535870a7b0
+      image: ghcr.io/delicatematter/bowerbird-ci:c756982da39f1dff@sha256:766de32be2c0b4805abbec9433225cb4801bb01fa6f072059a9da8db56d7af22
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

@@ -55,6 +55,15 @@
       "matchStrings": ["CRANE_VERSION=(?<currentValue>\\S+)"],
       "depNameTemplate": "google/go-containerregistry",
       "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "Docker's seccomp profile in the CI image",
+      "managerFilePatterns": ["/^\\.github/ci-image/install\\.sh$/"],
+      "matchStrings": ["SECCOMP_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "moby/profiles",
+      "datasourceTemplate": "github-tags",
+      "extractVersionTemplate": "^seccomp/(?<version>v.+)$"
     }
   ],
   "packageRules": [

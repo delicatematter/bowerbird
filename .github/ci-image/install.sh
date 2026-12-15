@@ -16,6 +16,9 @@ MACHETE_SHA256=785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5
 # Assembles and pushes images without Docker (image.yml, ci-image.yml).
 CRANE_VERSION=v0.22.1
 CRANE_SHA256=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+# Docker's default seccomp profile, for image.yml's hardened-restart job.
+SECCOMP_VERSION=v0.3.0
+SECCOMP_SHA256=6416b47770785a41ac59073cdc77d9fe98517df2799dc83ef207e622de3053f6
 
 tmp=$(mktemp -d)
 fetch() { # fetch <url> <sha256> <file>
@@ -25,10 +28,16 @@ fetch() { # fetch <url> <sha256> <file>
 
 # gcc + libc6-dev: host build scripts and proc-macros link with `cc`.
 # musl-tools: musl-gcc, which cc-rs uses for the musl target's C code.
+# uidmap: newuidmap, so rootless runc can map the image's user (hardened-restart.sh).
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends gcc libc6-dev musl-tools file
+apt-get install -y -qq --no-install-recommends gcc libc6-dev musl-tools file uidmap
 apt-get clean
 rm -rf /var/lib/apt/lists/*
+# A setuid newuidmap fails in a pod without CAP_SYS_ADMIN; a file capability keeps the
+# caller's uid, which owns the new user namespace.
+chmod 0755 /usr/bin/newuidmap /usr/bin/newgidmap
+setcap cap_setuid+ep /usr/bin/newuidmap
+setcap cap_setgid+ep /usr/bin/newgidmap
 
 fetch "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.gz" "$NODE_SHA256" "$tmp/node.tgz"
 tar -xzf "$tmp/node.tgz" -C /usr/local --strip-components=1 --no-same-owner \
@@ -56,6 +65,9 @@ tar -xzf "$tmp/machete.tgz" -C "$CARGO_HOME/bin" --strip-components=1 --no-same-
 
 fetch "https://github.com/google/go-containerregistry/releases/download/$CRANE_VERSION/go-containerregistry_Linux_x86_64.tar.gz" "$CRANE_SHA256" "$tmp/crane.tgz"
 tar -xzf "$tmp/crane.tgz" -C /usr/local/bin --no-same-owner crane
+
+mkdir -p /usr/local/share/seccomp
+fetch "https://raw.githubusercontent.com/moby/profiles/seccomp/$SECCOMP_VERSION/seccomp/default.json" "$SECCOMP_SHA256" /usr/local/share/seccomp/default.json
 
 chown -R runner:runner "$RUSTUP_HOME" "$CARGO_HOME"
 rm -rf "$tmp"
