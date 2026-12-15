@@ -40,8 +40,9 @@ fn shortest(kind: Kind) -> Duration {
 }
 
 /// `Err` is why the Release is refused. `measured` is the file's bytes over the running
-/// time of the Parts it holds. A listed running time replaces the sample floor: under half
-/// of it is [`Incomplete`]. Nothing caps the length: extended cuts and double
+/// time of the Parts it holds. A film's listed running time replaces the sample floor:
+/// under half of it is [`Incomplete`]. An episode keeps the floor, as its listed time may be
+/// the show's usual. Nothing caps the length: extended cuts and double
 /// episodes run long. The container's resolution replaces the claimed one, and the file
 /// must meet a Level of the Profile over the container's running time.
 pub(crate) fn verify(
@@ -60,15 +61,17 @@ pub(crate) fn verify(
     };
     let runs = runtime(duration);
     let should = measured.running;
-    if !should.assumed {
-        if let Some(incomplete) = Incomplete::of_running(duration, should.minutes()) {
-            let should = should.words();
-            return Err(Refused {
-                reason: format!("runs {runs}, under half the {noun}'s {should}"),
-                incomplete: Some(incomplete),
-            });
-        }
-    } else if duration < shortest(kind) {
+    if !should.assumed
+        && let Some(incomplete) = Incomplete::of_running(kind, duration, should.minutes())
+    {
+        let should = should.words();
+        return Err(Refused {
+            reason: format!("runs {runs}, under half the {noun}'s {should}"),
+            incomplete: Some(incomplete),
+        });
+    }
+    // A film's listed time replaces the floor; an episode's may be the show's usual.
+    if (should.assumed || kind.is_show()) && duration < shortest(kind) {
         return Err(format!("runs {runs}, too short for {what}: a sample").into());
     }
     let Some(picture) = container.picture else {
@@ -315,9 +318,9 @@ mod tests {
         };
         let known = episode(Running::known(22));
         let claimed = claimed(Resolution::P1080);
-        let verified = |seconds, measured, profile| {
+        let verified_as = |kind, seconds, measured, profile| {
             verify(
-                Kind::Show,
+                kind,
                 &container(seconds, 1920, 1080),
                 claimed,
                 measured,
@@ -326,13 +329,15 @@ mod tests {
             .map(|v| v.reason)
             .map_err(|refused| refused.reason)
         };
+        let verified =
+            |seconds, measured, profile| verified_as(Kind::Film, seconds, measured, profile);
         assert_eq!(
             verified(10 * 60 + 59, known, None),
-            Err("runs 10m 59s, under half the episode's 22 min".to_owned())
+            Err("runs 10m 59s, under half the film's 22 min".to_owned())
         );
         assert_eq!(
             verify(
-                Kind::Show,
+                Kind::Film,
                 &container(10 * 60 + 59, 1920, 1080),
                 claimed,
                 known,
@@ -354,9 +359,24 @@ mod tests {
             "no upper bound"
         );
         assert_eq!(
-            verified(4 * 60, episode(Running::assumed_for(Kind::Show, 1)), None),
+            verified_as(
+                Kind::Show,
+                4 * 60,
+                episode(Running::assumed_for(Kind::Show, 1)),
+                None
+            ),
             Ok("4m 0s, 1920x1080".to_owned()),
             "an assumed running time keeps the sample floor"
+        );
+        assert_eq!(
+            verified_as(Kind::Show, 4 * 60, known, None),
+            Ok("4m 0s, 1920x1080".to_owned()),
+            "an episode's listed time may be the show's usual"
+        );
+        assert_eq!(
+            verified_as(Kind::Show, 2 * 60, known, None),
+            Err("runs 2m 0s, too short for an episode: a sample".to_owned()),
+            "an episode keeps the sample floor"
         );
         let floor: CompiledProfile = {
             let profile = serde_json::from_value(serde_json::json!({

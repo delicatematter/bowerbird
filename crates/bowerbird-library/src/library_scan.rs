@@ -1432,6 +1432,7 @@ fn warn_incomplete(
     };
     let mut logged = Vec::new();
     let mut open = Vec::new();
+    let mut changed = BTreeSet::new();
     // A refused Release's closes on placement instead.
     for warning in warning::list(connection)? {
         let Some(title) = &warning.title else {
@@ -1447,11 +1448,21 @@ fn warn_incomplete(
         }
         if here && !warning.paths.iter().any(|path| is_found(&title.id, path)) {
             logged.push(warning::close(connection, &warning.id)?);
+            // The file stays and is whole: the Part its Warning made missing is held again.
+            for part_id in &part_ids {
+                let missing = want::part(connection, part_id)?.state == PartState::Missing;
+                if missing
+                    && !media_file::live(connection, part_id)?.is_empty()
+                    && !media_file::part_incomplete(connection, part_id)?
+                {
+                    want::set_part_state(connection, part_id, PartState::Available)?;
+                    changed.insert(title.id.clone());
+                }
+            }
         } else {
             open.push((title.id.clone(), warning.paths));
         }
     }
-    let mut reopened = BTreeSet::new();
     for file in found {
         let title = want::title(connection, &file.title_id)?;
         if title.removed {
@@ -1466,7 +1477,7 @@ fn warn_incomplete(
                     || want.scope.includes(&part, Announced::Later);
                 if part.state == PartState::Available && covered {
                     want::set_part_state(connection, part_id, PartState::Missing)?;
-                    reopened.insert(title.id.clone());
+                    changed.insert(title.id.clone());
                 }
             }
         }
@@ -1495,7 +1506,7 @@ fn warn_incomplete(
         )?);
         open.push((title.id, vec![path]));
     }
-    for title_id in reopened {
+    for title_id in changed {
         logged.extend(want::fulfill(connection, &title_id)?);
     }
     Ok(logged)

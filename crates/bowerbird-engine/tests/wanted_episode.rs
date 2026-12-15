@@ -1,7 +1,7 @@
-//! Before placing, a downloaded video must plausibly be the wanted episode (#1014): long
-//! enough for its known running time, named for it, and meeting a Level over its real
-//! running time. Each wrong file is refused and the next Release tried. Videos are real
-//! Matroska headers read by `HeaderReader`.
+//! Before placing, a downloaded video must plausibly be the wanted episode (#1014): no
+//! sample, named for it, and meeting a Level over its real running time. Each wrong file
+//! is refused and the next Release tried. Videos are real Matroska headers read by
+//! `HeaderReader`.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -220,12 +220,12 @@ async fn a_right_episode_is_placed() {
 }
 
 #[tokio::test]
-async fn a_video_under_half_the_running_time_is_refused() {
+async fn a_sample_is_refused() {
     let refusal = refused_then_placed(
         any(),
         Video {
             name: "quiet.acre.mkv",
-            header: mkv(6 * 60, 1920, 1080),
+            header: mkv(2 * 60, 1920, 1080),
         },
     )
     .await;
@@ -233,8 +233,27 @@ async fn a_video_under_half_the_running_time_is_refused() {
         refusal,
         (
             "verify".to_owned(),
-            "quiet.acre.mkv: runs 6m 0s, under half the episode's 22 min".to_owned()
+            "quiet.acre.mkv: runs 2m 0s, too short for an episode: a sample".to_owned()
         )
+    );
+}
+
+/// #1783: a source may list the show's usual time for an episode of a show of shorts.
+#[tokio::test]
+async fn an_episode_under_half_its_listed_time_is_placed() {
+    let (refused, placed) = run(
+        any(),
+        vec![release("Quiet.Acre.S01E03.1080p.WEB-DL-A", 300 * MB)],
+        vec![Video {
+            name: "Quiet.Acre.S01E03.1080p.WEB-DL-A.mkv",
+            header: mkv(7 * 60, 1920, 1080),
+        }],
+    )
+    .await;
+    assert_eq!(refused, []);
+    assert_eq!(
+        placed,
+        ["Quiet Acre (2024)/Season 01/Quiet Acre - S01E03 [WEBDL-1080p].mkv"]
     );
 }
 

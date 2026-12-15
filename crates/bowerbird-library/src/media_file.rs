@@ -733,8 +733,8 @@ pub struct IncompleteFile {
 }
 
 /// The Media path's live files that are [`Incomplete`]: by what their container said when
-/// read, or by their running time against the minutes listed for every Part they hold. A
-/// film in pieces runs as its pieces together.
+/// read, or by [`Incomplete::of_running`] against the minutes listed for every Part they
+/// hold. A film in pieces runs as its pieces together.
 pub fn incomplete(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -787,7 +787,7 @@ fn incomplete_among(
             .zip(file.header.running_seconds)
             .map(|(a, b)| a.saturating_add(b));
     }
-    let mut listed_of: BTreeMap<TitleId, HashMap<PartId, u32>> = BTreeMap::new();
+    let mut listed_of: BTreeMap<TitleId, (Kind, HashMap<PartId, u32>)> = BTreeMap::new();
     let mut found = Vec::new();
     for (path, rows) in by_path {
         let Some(first) = rows.first() else {
@@ -805,11 +805,12 @@ fn incomplete_among(
                     Some(_) => pieces_seconds.get(&first.part_id).copied().flatten(),
                     None => first.header.running_seconds,
                 };
-                let listed = match listed_of.entry(title_id.clone()) {
+                let (kind, listed) = match listed_of.entry(title_id.clone()) {
                     Entry::Occupied(entry) => entry.into_mut(),
-                    Entry::Vacant(entry) => {
-                        entry.insert(want::running_minutes(connection, &title_id)?)
-                    }
+                    Entry::Vacant(entry) => entry.insert((
+                        want::title(connection, &title_id)?.kind,
+                        want::running_minutes(connection, &title_id)?,
+                    )),
                 };
                 // Listed for every Part, or the source does not say.
                 let minutes = rows.iter().try_fold(0u32, |sum, row| {
@@ -817,7 +818,7 @@ fn incomplete_among(
                 });
                 seconds.zip(minutes).and_then(|(seconds, minutes)| {
                     let seconds = Duration::from_secs(u64::from(seconds));
-                    Incomplete::of_running(seconds, minutes)
+                    Incomplete::of_running(*kind, seconds, minutes)
                 })
             }
         };

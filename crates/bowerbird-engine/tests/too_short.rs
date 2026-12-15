@@ -1,5 +1,5 @@
 //! #1214: a video is too short only with no doubt in it: its container says more bytes
-//! should be there, or it runs under half of what the Metadata source lists. An empty one out
+//! should be there, or a film runs under half of what the Metadata source lists. An empty one out
 //! of an unpack is a failed unpack. A refused one raises a `file_incomplete` Warning, and so
 //! does one a scan finds in the Library, where a Part a Want covers is searched again.
 //! Videos are real Matroska headers read by `HeaderReader`.
@@ -23,6 +23,7 @@ use bowerbird_core::{PartState, Release, WantState, Warning, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_placer::FilePlacer;
 use bowerbird_wants::want;
+use bowerbird_wants::warning::{self, NewWarning, Subject};
 use common::World;
 use serde_json::json;
 
@@ -253,6 +254,96 @@ async fn an_empty_video_out_of_an_unpack_is_a_failed_unpack() {
             ran.taken[0].clone()
         )]
     );
+}
+
+/// #1783: a show of shorts listed at 15 minutes an episode, S01E01's file `video` scanned.
+/// With `warned_before`, a `file_incomplete` is open for it first. Returns the open ones'
+/// reasons and the Part's state.
+async fn scan_short_episode(video: Vec<u8>, warned_before: bool) -> (Vec<String>, PartState) {
+    let world = World::new();
+    let plugins = Plugins {
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let want = world
+        .matched_show("Copper Kettle", 2024, "hd", &[(1, 1)], Some(15))
+        .await;
+    let relative = "Copper Kettle (2024)/Season 01/Copper Kettle - S01E01 WEB-DL.mkv";
+    let path = world.path("films").join(relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, video).unwrap();
+    let scan = || async {
+        let scanned = engine.scan_library().await.unwrap().unwrap();
+        let films = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!(films.refused, None, "{scanned:#?}");
+    };
+    scan().await;
+    let title_id = want.title.id.clone();
+    let part_id = world
+        .store
+        .call(move |c| Ok(want::parts(c, &title_id)?.remove(0).id))
+        .await
+        .unwrap();
+    if warned_before {
+        // As an earlier version's scan left it: open, and the Part missing.
+        let (title_id, part_id, want_id) = (want.title.id.clone(), part_id.clone(), want.id);
+        world
+            .store
+            .call(move |c| {
+                want::set_part_state(c, &part_id, PartState::Missing)?;
+                warning::raise(
+                    c,
+                    &NewWarning {
+                        kind: WarningKind::FileIncomplete,
+                        subject: Subject::Title(title_id),
+                        want_id: Some(want_id),
+                        part_ids: vec![part_id],
+                        paths: vec![relative.to_owned()],
+                        reason: Some("15 min listed, 7 min found".to_owned()),
+                        client: None,
+                        release_id: None,
+                        release_name: None,
+                        message: format!("Copper Kettle: {relative} · 15 min listed, 7 min found"),
+                    },
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        scan().await;
+    }
+    let state = world
+        .store
+        .call(move |c| Ok(want::part(c, &part_id)?.state))
+        .await
+        .unwrap();
+    let open = world.open_warnings(WarningKind::FileIncomplete).await;
+    (open.into_iter().filter_map(|w| w.reason).collect(), state)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_whole_episode_under_half_its_listed_time_is_not_incomplete() {
+    assert_eq!(
+        scan_short_episode(mkv(7 * MINUTE), false).await,
+        (Vec::new(), PartState::Available)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_open_warning_for_a_whole_short_episode_closes_at_the_next_scan() {
+    assert_eq!(
+        scan_short_episode(mkv(7 * MINUTE), true).await,
+        (Vec::new(), PartState::Available)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_episode_cut_short_by_bytes_is_still_incomplete() {
+    let mut cut = mkv(7 * MINUTE);
+    cut.truncate(cut.len() / 3);
+    let (open, _) = scan_short_episode(cut, false).await;
+    assert_eq!(open.len(), 1, "{open:?}");
 }
 
 /// A Done film whose held file the source now lists at more than twice its length: the

@@ -4,11 +4,14 @@ use std::time::Duration;
 
 use crate::plugin::Unchecked;
 use crate::size::Size;
+use crate::title::Kind;
 
-/// Too short, with no doubt in it: the container says more bytes should be there, or the
-/// video runs under half of what the Metadata source lists. Cuts, editions and intros left
-/// out run between half and full, so nothing there is ever short; with no listed running
-/// time only the container can say. An empty file out of an unpack is a failed unpack.
+/// Too short, with no doubt in it: the container says more bytes should be there, or a film
+/// runs under half of what the Metadata source lists. Cuts, editions and intros left out
+/// run between half and full, so nothing there is ever short; with no listed running time
+/// only the container can say. An episode's listed time judges nothing: a source lists the
+/// show's usual time for episodes it has no time for, and a store cannot tell which. An
+/// empty file out of an unpack is a failed unpack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Incomplete {
     UnderHalf {
@@ -24,9 +27,10 @@ pub enum Incomplete {
 }
 
 impl Incomplete {
-    /// `found` against the minutes listed for every Part the video holds.
-    pub fn of_running(found: Duration, listed_minutes: u32) -> Option<Self> {
-        (found.as_secs() * 2 < u64::from(listed_minutes) * 60).then_some(Self::UnderHalf {
+    /// `found` against the minutes listed for every Part the video holds; never for a show.
+    pub fn of_running(kind: Kind, found: Duration, listed_minutes: u32) -> Option<Self> {
+        let under_half = found.as_secs() * 2 < u64::from(listed_minutes) * 60;
+        (!kind.is_show() && under_half).then_some(Self::UnderHalf {
             listed_minutes,
             found,
         })
@@ -72,7 +76,9 @@ mod tests {
     #[test]
     fn only_under_half_is_short() {
         let minutes = |m: u64| Duration::from_secs(m * 60);
-        let short = |found, listed| Incomplete::of_running(found, listed).map(Incomplete::words);
+        let short = |found, listed| {
+            Incomplete::of_running(Kind::Film, found, listed).map(Incomplete::words)
+        };
         assert_eq!(
             short(minutes(9), 42),
             Some("42 min listed, 9 min found".to_owned())
@@ -80,6 +86,11 @@ mod tests {
         assert_eq!(short(minutes(21), 42), None, "half is not short");
         assert_eq!(short(minutes(34), 42), None, "a cut or no intro");
         assert_eq!(short(minutes(240), 150), None, "an extended edition");
+        assert_eq!(
+            Incomplete::of_running(Kind::Show, minutes(7), 15),
+            None,
+            "a show's listing may be its usual, not the episode's"
+        );
     }
 
     #[test]
