@@ -196,6 +196,10 @@ pub(crate) struct JobRecord {
     /// so a restart asks no Tracker for the link again (#1687).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub put_off: Option<ClientDownloadId>,
+    /// The Download whose file list Fetch read from its torrent file: its completion does
+    /// not read it again (#1749).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listed: Option<ClientDownloadId>,
 }
 
 /// A cancel a person asked for, of the one Download it names: a Job that has since moved
@@ -253,6 +257,7 @@ impl JobRecord {
             shadowed_over: self.shadowed_over.unwrap_or_default(),
             cancel: self.cancel,
             put_off: self.put_off,
+            listed: self.listed,
         }
     }
 }
@@ -459,6 +464,7 @@ pub(crate) struct JobRow {
     pub shadowed_over: Vec<MediaFileId>,
     pub cancel: Option<DownloadCancel>,
     pub put_off: Option<ClientDownloadId>,
+    pub listed: Option<ClientDownloadId>,
 }
 
 /// A Release a choosing Job keeps for one of its Parts until it chooses.
@@ -563,6 +569,8 @@ pub(crate) struct Transition {
     pub shadowed: bool,
     /// The Job waits at Fetch on this Download; `None` ends a wait.
     pub put_off: Option<ClientDownloadId>,
+    /// Fetch read `client_download_id`'s file list from its torrent file.
+    pub listed: bool,
 }
 
 /// [`SeedingOut`] before it is dated.
@@ -699,6 +707,7 @@ pub(crate) fn start_in(
                 shadowed_over: None,
                 cancel: None,
                 put_off: None,
+                listed: None,
             },
         )?;
         for (part_id, state) in parts {
@@ -770,6 +779,7 @@ pub(crate) fn start_picked(
             shadowed_over: Some(live_files(transaction, parts)?),
             cancel: None,
             put_off: None,
+            listed: None,
         },
     )?;
     for part_id in parts {
@@ -941,8 +951,12 @@ pub(crate) fn apply(
     // still be removed later.
     if transition.refused.is_some() && !ended {
         record.client_download_id = None;
+        record.listed = None;
     } else if let Some(id) = &transition.client_download_id {
         record.client_download_id = Some(id.clone());
+        // Only Fetch's add states the id; a later re-statement without `listed` would
+        // clear it and read a torrent's list again at completion (#1749).
+        record.listed = transition.listed.then(|| id.clone());
     }
     // A cancel names one Download: spent once the Job ends or holds another.
     if (record.cancel.as_ref()).is_some_and(|cancel| {
@@ -2494,6 +2508,7 @@ mod tests {
             warning: None,
             shadowed: false,
             put_off: None,
+            listed: false,
         }
     }
 
@@ -2617,6 +2632,27 @@ mod tests {
             )
         );
         assert_eq!(decided.shadowed_over, Some(Vec::new()));
+    }
+
+    /// A record without the key had no file list read at Fetch; a stored one reads back.
+    #[tokio::test]
+    async fn a_stored_listed_reads_back_and_an_older_record_has_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let (older, listed) = store
+            .call(|c| {
+                let (id, _) = started(c)?;
+                let older = read(c, &id)?;
+                c.execute(
+                    "UPDATE job SET body = json_set(body, '$.listed', 'hash-1') WHERE id = ?1",
+                    [&id],
+                )?;
+                Ok((older, read(c, &id)?))
+            })
+            .await
+            .unwrap();
+        assert_eq!(older.listed, None);
+        assert_eq!(listed.listed, Some(ClientDownloadId::new("hash-1")));
     }
 
     /// A record without the key waits on nothing; a stored wait reads back.

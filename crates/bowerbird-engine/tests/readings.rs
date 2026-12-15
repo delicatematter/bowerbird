@@ -13,14 +13,14 @@
 mod common;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{ProfileId, TitleId, UserId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, EpisodeOrder, EpisodeOrderName, FeedPage, FetchedLink,
-    IndexerProtocol, OrderedEpisode, PageToken, PartMetadata, ReleaseDates, SearchQuery,
-    TitleMetadata, TorrentFile,
+    IndexerProtocol, MetadataSource, OrderedEpisode, PageToken, PartMetadata, ReleaseDates,
+    SearchQuery, ShowStatus, TitleMetadata, TitleQuery, TorrentFile,
 };
 use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, OperationError, PartNumber, Registry, Release, Scope,
@@ -32,6 +32,7 @@ use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want::{self, NewWant};
 use common::World;
+use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -191,13 +192,42 @@ fn harbor_lights() -> TitleMetadata {
     )
 }
 
+/// [`FakeMetadataSource`] whose Title a test can change, as a refresh then finds it.
+struct Source(Mutex<FakeMetadataSource>);
+
+impl MetadataSource for Source {
+    fn search<'a>(
+        &'a self,
+        query: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        let source = self.0.lock().unwrap().clone();
+        async move { source.search(query).await }.boxed()
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        kind: Kind,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        let source = self.0.lock().unwrap().clone();
+        async move { source.lookup(kind, ids).await }.boxed()
+    }
+
+    fn requests_sent(&self) -> u64 {
+        0
+    }
+}
+
 struct Lib {
     world: World,
+    source: Arc<Source>,
     tracker: Arc<FakeFeed>,
     engine: Engine,
     title: TitleId,
     now: i64,
     completed: usize,
+    /// Downloads added stay running.
+    held: bool,
     /// A pack's videos by its Release name.
     videos: HashMap<String, Vec<String>>,
 }
@@ -248,10 +278,16 @@ impl Lib {
     }
 
     /// [`Lib::new`], the Tracker finding `packs` too.
-    async fn with_packs(
+    async fn with_packs(metadata: TitleMetadata, found: Vec<Release>, packs: Vec<Pack>) -> Self {
+        Self::packed(metadata, found, packs, false).await
+    }
+
+    /// [`Lib::with_packs`], each Download left running while `held`.
+    async fn packed(
         metadata: TitleMetadata,
         mut found: Vec<Release>,
         packs: Vec<Pack>,
+        held: bool,
     ) -> Self {
         let tracker = FakeFeed::new(true);
         let mut videos = HashMap::new();
@@ -265,7 +301,7 @@ impl Lib {
         }
         tracker.find(found);
         let search = tracker.clone();
-        Self::wanting(metadata, Selection::All, tracker, search, videos).await
+        Self::built(metadata, Selection::All, tracker, search, videos, held).await
     }
 
     /// A Want of `selection`, searched on `tag_search`, which answers from `tracker`;
@@ -277,15 +313,27 @@ impl Lib {
         tag_search: Arc<dyn IndexerProtocol>,
         videos: HashMap<String, Vec<String>>,
     ) -> Self {
+        Self::built(metadata, selection, tracker, tag_search, videos, false).await
+    }
+
+    async fn built(
+        metadata: TitleMetadata,
+        selection: Selection,
+        tracker: Arc<FakeFeed>,
+        tag_search: Arc<dyn IndexerProtocol>,
+        videos: HashMap<String, Vec<String>>,
+        held: bool,
+    ) -> Self {
         let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let own_folders = OwnFolders::state(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
         world.library_config = world.library_config.clone().with_own_folders(own_folders);
         let name = metadata.name.clone();
+        let source = Arc::new(Source(Mutex::new(FakeMetadataSource {
+            titles: vec![metadata],
+        })));
         let plugins = Plugins {
-            metadata_source: Arc::new(FakeMetadataSource {
-                titles: vec![metadata],
-            }),
+            metadata_source: source.clone(),
             indexers: common::indexers(vec![("tracker", tag_search)]),
             profiles: profiles(),
             placer: Arc::new(FilePlacer),
@@ -312,11 +360,13 @@ impl Lib {
         let now = common::now();
         let mut lib = Self {
             world,
+            source,
             tracker,
             engine,
             title: want.title.id,
             now,
             completed: 0,
+            held,
             videos,
         };
         lib.engine.pace_at(now).await;
@@ -357,6 +407,9 @@ impl Lib {
     /// Each Download added since completes with one video named as its Release, or with
     /// the videos `files` gives for it.
     fn complete_added(&mut self) {
+        if self.held {
+            return;
+        }
         let added = self.world.client.added();
         for (index, release) in added.iter().enumerate().skip(self.completed) {
             let videos =
@@ -1128,4 +1181,59 @@ async fn an_ordinary_shows_pack_is_taken_as_before() {
             "a disc order that differs, torrent {torrent}"
         );
     }
+}
+
+/// [`parcel_planet`]'s 16-file pack, added while aired S6 may still be airing. The source then
+/// says the show ended, a refresh finds it, and the Download completes after.
+async fn parcel_pack_ending_during_download(torrent: bool) -> Lib {
+    let name = "Parcel.Planet.S06.720p.WEB-DL-GRP";
+    let pack = Pack::new(name, 1..=16, torrent);
+    let mut lib = Lib::packed(parcel_planet(true), Vec::new(), vec![pack], true).await;
+    assert_eq!(lib.added(), [name], "added before the show ends");
+    let ended = TitleMetadata {
+        status: Some(ShowStatus::Ended),
+        ..parcel_planet(true)
+    };
+    *lib.source.0.lock().unwrap() = FakeMetadataSource {
+        titles: vec![ended],
+    };
+    lib.engine.refresh_shows_since(lib.now).await.unwrap();
+    lib.settle().await;
+    let input = json!({"title_id": lib.title});
+    let title = lib.call("title_get", input).await.unwrap();
+    assert_eq!(
+        title["title"]["status"], "ended",
+        "the refresh read the end"
+    );
+    lib.held = false;
+    lib.settle().await;
+    lib
+}
+
+/// Read at Fetch while aired S6 may still be airing, the torrent file's pack is taken by its
+/// aired numbers. The show ends during the Download: the reading at Fetch stands at
+/// completion, and the pack is placed (#1749).
+///
+/// Mutation: `watch` reading a torrent file's list again: the pack is refused Unsure once
+/// it downloaded, and nothing is placed.
+#[tokio::test]
+async fn a_torrent_packs_reading_at_fetch_stands_once_its_season_closes() {
+    let name = "Parcel.Planet.S06.720p.WEB-DL-GRP";
+    let lib = parcel_pack_ending_during_download(true).await;
+    assert_eq!(lib.placed().await, placed_season(6, 1..=16, name));
+    assert_eq!(lib.added(), [name]);
+}
+
+/// The same pack behind a magnet: its list is first known at completion, read with the
+/// season closed, and the pack is Unsure. Nothing is placed.
+///
+/// Mutation: `watch` reading no list at completion: the pack is placed.
+#[tokio::test]
+async fn a_magnets_pack_is_read_at_completion_with_the_season_as_it_is_then() {
+    let name = "Parcel.Planet.S06.720p.WEB-DL-GRP";
+    let lib = parcel_pack_ending_during_download(false).await;
+    assert!(lib.placed().await.is_empty(), "{:?}", lib.placed().await);
+    let reasons = lib.reasons(name).await;
+    let unsure = "unsure: S06E01 to S06E16 or alternate S06E01 to alternate S06E16".to_owned();
+    assert!(reasons.contains(&unsure), "{reasons:?}");
 }

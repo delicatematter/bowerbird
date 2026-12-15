@@ -3505,6 +3505,7 @@ impl Engine {
             Ok(FetchedLink::Torrent(file)) => torrent_files(&file.0),
             _ => None,
         };
+        let read_at_fetch = listed.is_some();
         let holds_others = match listed {
             Some(files) => match self
                 .file_list(job, title, held, release, &files, now)
@@ -3615,6 +3616,7 @@ impl Engine {
                 };
                 Some(Transition {
                     client_download_id: Some(id),
+                    listed: read_at_fetch,
                     events: vec![event],
                     parts,
                     ..ended(
@@ -3800,10 +3802,16 @@ impl Engine {
                 match short_of(release, &files) {
                     Some(reason) => (RefusalCause::Short, reason),
                     None => {
-                        // First known here for a magnet; read again here for a torrent file
-                        // (#1749: skip that second read).
-                        let listed = self.file_list(job, title, held, release, &files, now);
-                        let (mut steps, parts) = match listed.await? {
+                        // A magnet's list is first known here. A torrent file's reading at
+                        // Fetch stands: read again, a season closed since could make it
+                        // Unsure (#1749).
+                        let listed = if running.listed.as_ref() == Some(id) {
+                            FileList::Holds
+                        } else {
+                            self.file_list(job, title, held, release, &files, now)
+                                .await?
+                        };
+                        let (mut steps, parts) = match listed {
                             FileList::Holds => (Vec::new(), None),
                             FileList::HoldsOthers(parts, step) => (
                                 vec![step],
@@ -7362,6 +7370,7 @@ fn ended(
         warning: None,
         shadowed: false,
         put_off: None,
+        listed: false,
     }
 }
 

@@ -224,6 +224,7 @@ The rule is in `Orders::read_pack` and BEHAVIORS.md 4.15. Fetch and Place both r
 | Settled | Why |
 |---|---|
 | A torrent file's list is read at Fetch, before the add. A magnet's is read when the Download completes, from the list `watch` reads there already | no extra Tracker or client call. A magnet's list comes from peers after the add, and reading it sooner costs a client call per poll. The cost: an Unsure pack behind a magnet downloads whole before it is refused |
+| A list read at Fetch is not read again when the Download completes. The Job keeps the Download whose list it read (`listed`) | the reading depends on the date and the show's status. A pack taken while its season was airing could read Unsure after it downloaded whole. The Job's Parts already hold Fetch's reading, and Place settles by them |
 | A number counts against the aired reading only when another order has it | a bonus or misnumbered file would otherwise hold a pack of a show whose orders agree |
 | A whole season of another order is Unsure only when its aired season is Closed and every episode in it aired | a source lists a running season's later episodes late. By air dates alone, the newest season's half packs would be held |
 | Under another order, the Job takes the episodes the files hold that are missing or searched for, and lets its own go back to missing. Held, downloading and skipped episodes are left out | Fetch cannot judge an upgrade as Decide does. Another Job searching gives its Parts up, as it does to a pack Decide takes |
