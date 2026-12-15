@@ -9,7 +9,7 @@ use bowerbird_core::id::{IndexerId, JobId, PartId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
 use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
-    PartState, Quality, Release, Title, language_words,
+    PartState, Quality, Release, Spoken, Title, language_words,
 };
 use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Rank, Running, TrackerOrder, Unmet,
@@ -97,6 +97,8 @@ pub(crate) struct Held {
     pub measured: Measured,
     /// A person picked its Release: no Release betters it until they ask again.
     pub picked: bool,
+    /// The first language its Release's name, else its own name, states.
+    pub named: Option<Language>,
 }
 
 /// What a Job decides for: its Title and Parts, and every Part of the Title, which a
@@ -552,16 +554,17 @@ fn judge(
     if revision > 1 {
         reason.push_str(&format!(", revision {revision}"));
     }
+    let offered = (&fit, wanted.languages.spoken(language));
     if parsed.is_season_pack() {
         let pack = PackParts::of(wanted, &held);
-        let (outcome, why, ruled_out, taking) = pack.judge(profile, wanted, &held, &fit);
+        let (outcome, why, ruled_out, taking) = pack.judge(profile, wanted, &held, offered);
         let reason = match outcome {
             StepOutcome::Accepted => format!("{reason}, {why}"),
             _ => why,
         };
         return judged(outcome, reason, ruled_out, Some(decision), taking);
     }
-    match upgrades(profile, wanted, &held, &fit) {
+    match upgrades(profile, wanted, &held, offered) {
         Err(refusal) => judged(
             StepOutcome::Rejected,
             refusal,
@@ -621,13 +624,13 @@ impl PackParts {
         profile: &CompiledProfile,
         wanted: &Wanted<'_>,
         held: &[PartId],
-        fit: &Fit,
+        offered: (&Fit, Spoken),
     ) -> (StepOutcome, String, Option<RuledOut>, Vec<PartId>) {
         let mut better = Vec::new();
         let mut why_better = Vec::new();
         let mut first_refusal = None;
         for part_id in &self.with_file {
-            match upgrade(profile, wanted, held, part_id, fit) {
+            match upgrade(profile, wanted, held, part_id, offered) {
                 Ok(Some(reason)) => {
                     better.push(part_id.clone());
                     why_better.push(reason);
@@ -702,11 +705,11 @@ fn upgrades(
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
     held: &[PartId],
-    fit: &Fit,
+    offered: (&Fit, Spoken),
 ) -> Result<Option<String>, String> {
     let mut reasons = Vec::new();
     for part_id in held {
-        if let Some(reason) = upgrade(profile, wanted, held, part_id, fit)? {
+        if let Some(reason) = upgrade(profile, wanted, held, part_id, offered)? {
             reasons.push(reason);
         }
     }
@@ -719,7 +722,7 @@ fn upgrade(
     wanted: &Wanted<'_>,
     held: &[PartId],
     part_id: &PartId,
-    fit: &Fit,
+    offered: (&Fit, Spoken),
 ) -> Result<Option<String>, String> {
     let find = |part_id: &PartId| wanted.parts.iter().find(|p| p.id == *part_id);
     let Some(on_disk) = wanted.on_disk.get(part_id) else {
@@ -737,7 +740,7 @@ fn upgrade(
     if on_disk.picked {
         return Err(named("its file was picked by hand".into()));
     }
-    let upgrade = betters(profile, wanted.done, on_disk, fit);
+    let upgrade = betters(profile, wanted.done, (on_disk, wanted.languages), offered);
     if let Some(refusal) = upgrade.refusal() {
         return Err(named(refusal));
     }
@@ -746,12 +749,21 @@ fn upgrade(
 
 /// Whether `fit` betters the file held. Placement asks this too, so a file is let in only
 /// as Decide would have taken it (#1210). A done Want takes only a higher Level.
-// #1565: a same-Level upgrade into a later language goes here.
-pub(crate) fn betters(profile: &CompiledProfile, done: bool, held: &Held, fit: &Fit) -> Upgrade {
+pub(crate) fn betters(
+    profile: &CompiledProfile,
+    done: bool,
+    (held, languages): (&Held, &Languages),
+    offered: (&Fit, Spoken),
+) -> Upgrade {
+    let held = (
+        &held.quality,
+        held.measured,
+        languages.spoken(languages.of_first(held.named)),
+    );
     if done {
-        profile.upgrade_level(&held.quality, held.measured, fit)
+        profile.upgrade_level(held, offered)
     } else {
-        profile.upgrade(&held.quality, held.measured, fit)
+        profile.upgrade(held, offered)
     }
 }
 
@@ -950,6 +962,7 @@ mod tests {
                 quality,
                 measured,
                 picked: false,
+                named: None,
             },
         )])
     }
@@ -1246,6 +1259,7 @@ mod tests {
                 running: Running::assumed_for(Kind::Show, 1),
             },
             picked: false,
+            named: None,
         };
         let both = |tag: &str| {
             HashMap::from([

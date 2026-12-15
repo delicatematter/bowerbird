@@ -102,9 +102,22 @@ impl Languages {
     /// The first language the name states. None stated, or the Title's own: `original`.
     /// A second track is not looked at: `HUN.ENG` is Hungarian.
     pub fn of(&self, parsed: &ParsedRelease) -> Language {
-        match parsed.languages.first() {
-            Some(language) if !self.own.contains(&base(*language)) => *language,
+        self.of_first(parsed.languages.first().copied())
+    }
+
+    /// [`Languages::of`] from the first language a name states.
+    pub fn of_first(&self, first: Option<Language>) -> Language {
+        match first {
+            Some(language) if !self.own.contains(&base(language)) => language,
             _ => Language::Original,
+        }
+    }
+
+    /// `language` with its place on the list.
+    pub fn spoken(&self, language: Language) -> Spoken {
+        Spoken {
+            language,
+            place: self.place(language),
         }
     }
 
@@ -121,6 +134,14 @@ impl Languages {
     pub fn several(&self) -> bool {
         self.order.len() > 1
     }
+}
+
+/// A file's or a Release's language, and where one Title's list puts it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spoken {
+    pub language: Language,
+    /// 0 first; `None` when the list does not take it.
+    pub place: Option<usize>,
 }
 
 /// The metadata's original language has no region: a Brazilian film is `portuguese`.

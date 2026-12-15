@@ -401,7 +401,7 @@ What the Parser reads from a Release name.
 | Hardcoded subs | `HardcodedSubs` | `hardcoded_subs` | Subtitles burned into the picture. |
 | Release group | | `group` | Who made a Release, usually the `-GROUP` suffix. |
 | Edition | | `edition` | A cut of a film, as written: `Director's Cut`, `IMAX`. |
-| Language | `Language` | `language` | An audio language; `original` is the film's own. A Release has one: the first its name states, else `original`. |
+| Language | `Language`, `Spoken` (with its place on Languages) | `language` | An audio language; `original` is the film's own. A Release has one: the first its name states, else `original`. |
 | Languages | `Languages`, `EngineSettings::languages` | `engine.languages`, the Rule `languages` | The ordered list of Languages taken. An earlier one ranks first inside a Level. |
 
 ## Import

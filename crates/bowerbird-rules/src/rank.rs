@@ -191,7 +191,7 @@ fn seeders(seeders: Option<u32>) -> u8 {
 }
 
 /// Greater for a smaller value, least for none.
-fn lower_first<T: Ord>(value: Option<T>) -> Reverse<(bool, Option<T>)> {
+pub(crate) fn lower_first<T: Ord>(value: Option<T>) -> Reverse<(bool, Option<T>)> {
     Reverse((value.is_none(), value))
 }
 

@@ -716,6 +716,8 @@ impl Group {
                         }],
                         on_disk_name: None,
                         on_disk_bytes: None,
+                        // #1584: the Title's own language goes here.
+                        original_language: None,
                     })
                 });
                 let cause = CompareMissCause::RuledOut {

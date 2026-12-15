@@ -1,11 +1,15 @@
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::words;
 use bowerbird_core::{
-    Level, LevelResolution, Profile, Quality, Rate, Resolution, Size, Source, Span, ValidationError,
+    Level, LevelResolution, Profile, Quality, Rate, Resolution, Size, Source, Span, Spoken,
+    ValidationError, language_words,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use std::cmp::Ordering;
+
+use crate::rank::lower_first;
 use crate::running::Measured;
 
 const BYTES_PER_GB: f64 = 1e9;
@@ -245,8 +249,12 @@ impl CompiledProfile {
 
     /// [`CompiledProfile::upgrade`] for a done Want: only a higher Level is better, and any
     /// Level for a file that meets none.
-    pub fn upgrade_level(&self, on_disk: &Quality, measured: Measured, candidate: &Fit) -> Upgrade {
-        let upgrade = self.upgrade(on_disk, measured, candidate);
+    pub fn upgrade_level(
+        &self,
+        (on_disk, measured, held_in): (&Quality, Measured, Spoken),
+        (candidate, candidate_in): (&Fit, Spoken),
+    ) -> Upgrade {
+        let upgrade = self.upgrade((on_disk, measured, held_in), (candidate, candidate_in));
         match self.fit(on_disk, measured) {
             Ok(held) if upgrade.is_upgrade && candidate.level >= held.level => {
                 Upgrade::no(format!(
@@ -264,9 +272,21 @@ impl CompiledProfile {
             .is_some_and(|l| l.can_be_on_target(self.tolerance_percent))
     }
 
-    /// Better is a higher Level, or the same Level and on target while the file is not.
-    pub fn upgrade(&self, on_disk: &Quality, measured: Measured, candidate: &Fit) -> Upgrade {
+    /// Better ranks above the file as a Release ranks (`Rank`): a higher Level, then at the
+    /// same Level a language earlier on the list, then in the same language on target while
+    /// the file is not. A language the list does not take betters nothing, not even a CAM.
+    pub fn upgrade(
+        &self,
+        (on_disk, measured, held_in): (&Quality, Measured, Spoken),
+        (candidate, candidate_in): (&Fit, Spoken),
+    ) -> Upgrade {
         let new_name = self.level_name(candidate.level);
+        if candidate_in.place.is_none() {
+            return Upgrade::no(format!(
+                "{} is not on engine.languages",
+                language_words(candidate_in.language)
+            ));
+        }
         if let Some(source) = pre_release(on_disk) {
             return Upgrade::yes(format!("{new_name} replaces a {source}"));
         }
@@ -285,10 +305,24 @@ impl CompiledProfile {
                 .map(|bytes| self.per_hour(Some(fit.level), bytes))
                 .unwrap_or_default()
         };
+        // Rank's own language order, so choosing and replacing cannot disagree.
+        let language = lower_first(candidate_in.place).cmp(&lower_first(held_in.place));
         if candidate.level < held.level {
             Upgrade::yes(format!("{new_name} is above {old_name} on disk"))
         } else if candidate.level > held.level {
             Upgrade::no(format!("{new_name} is below {old_name} on disk"))
+        } else if language == Ordering::Greater {
+            Upgrade::yes(format!(
+                "{new_name}, as on disk, in {}, before {} on disk",
+                language_words(candidate_in.language),
+                language_words(held_in.language)
+            ))
+        } else if language == Ordering::Less {
+            Upgrade::no(format!(
+                "{new_name}, as on disk, in {}, after {} on disk",
+                language_words(candidate_in.language),
+                language_words(held_in.language)
+            ))
         } else if self
             .levels
             .get(held.level)
@@ -466,6 +500,10 @@ mod tests {
     use bowerbird_core::Kind;
 
     const GB: u64 = 1_000_000_000;
+    const ORIGINAL: Spoken = Spoken {
+        language: bowerbird_core::Language::Original,
+        place: Some(0),
+    };
 
     fn compiled(profile: serde_json::Value) -> CompiledProfile {
         let profile: Profile = serde_json::from_value(profile).unwrap();
@@ -590,12 +628,66 @@ mod tests {
         ];
         for ((held, held_gb), (offered, gb), expected) in cases {
             let fit = profile.fit(&offered, film(gb)).unwrap();
-            let upgrade = profile.upgrade(&held, film(held_gb), &fit);
+            let upgrade = profile.upgrade((&held, film(held_gb), ORIGINAL), (&fit, ORIGINAL));
             assert_eq!(
                 upgrade.is_upgrade, expected,
                 "{held_gb} -> {gb}: {upgrade:?}"
             );
         }
+    }
+
+    /// `engine.languages: [original, hungarian]`.
+    fn spoken(language: bowerbird_core::Language) -> Spoken {
+        use bowerbird_core::{Language, Languages, Title};
+        let title: Title = serde_json::from_value(json!({
+            "id": bowerbird_core::id::TitleId::generate(), "kind": "film", "name": "Made Up",
+            "year": null, "ids": {}, "profile_id": null, "never_upgrade": false,
+            "removed": false, "needs_pick": false, "tags": [],
+        }))
+        .unwrap();
+        Languages::new(&[Language::Original, Language::Hungarian], &title).spoken(language)
+    }
+
+    #[test]
+    fn inside_a_level_an_earlier_language_betters_the_file_and_a_later_one_does_not() {
+        use bowerbird_core::Language::{French, Hungarian, Original};
+        let profile = four_k();
+        // Held: GB and language; offered: GB and language; whether it replaces the file.
+        let cases = [
+            ((26, Original), (40, Hungarian), false),
+            ((40, Hungarian), (26, Original), true),
+            ((40, Hungarian), (40, Original), true),
+            ((26, Hungarian), (40, Hungarian), true),
+            ((40, French), (40, Hungarian), true),
+            ((26, Original), (40, French), false),
+        ];
+        for ((held_gb, held_in), (gb, offered_in), expected) in cases {
+            let fit = profile.fit(&uhd(), film(gb)).unwrap();
+            let upgrade = profile.upgrade(
+                (&uhd(), film(held_gb), spoken(held_in)),
+                (&fit, spoken(offered_in)),
+            );
+            assert_eq!(
+                upgrade.is_upgrade, expected,
+                "{held_in} {held_gb} -> {offered_in} {gb}: {upgrade:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_higher_level_betters_a_file_in_an_earlier_language() {
+        use bowerbird_core::Language::{Hungarian, Original};
+        let profile = four_k();
+        let fit = profile.fit(&uhd(), film(40)).unwrap();
+        let held = (&hd(), film(10), spoken(Original));
+        let upgrade = profile.upgrade(held, (&fit, spoken(Hungarian)));
+        assert!(upgrade.is_upgrade, "{upgrade:?}");
+        let done = profile.upgrade_level(held, (&fit, spoken(Hungarian)));
+        assert!(done.is_upgrade, "{done:?}");
+        let same = profile.fit(&hd(), film(10)).unwrap();
+        let earlier = (&hd(), film(10), spoken(Hungarian));
+        let done = profile.upgrade_level(earlier, (&same, spoken(Original)));
+        assert!(!done.is_upgrade, "a done Want takes only a higher Level");
     }
 
     #[test]
@@ -605,7 +697,11 @@ mod tests {
             assert!(!profile.wants_better(&uhd(), film(held_gb)), "{held_gb}");
             for gb in 1..=200 {
                 if let Ok(fit) = profile.fit(&uhd(), film(gb)) {
-                    assert!(!profile.upgrade(&uhd(), film(held_gb), &fit).is_upgrade);
+                    assert!(
+                        !profile
+                            .upgrade((&uhd(), film(held_gb), ORIGINAL), (&fit, ORIGINAL))
+                            .is_upgrade
+                    );
                 }
             }
         }
@@ -632,7 +728,10 @@ mod tests {
         let held = hd();
         assert!(!any.wants_better(&held, film(10)));
         let fit = any.fit(&uhd(), film(40)).unwrap();
-        assert!(!any.upgrade(&held, film(10), &fit).is_upgrade);
+        assert!(
+            !any.upgrade((&held, film(10), ORIGINAL), (&fit, ORIGINAL))
+                .is_upgrade
+        );
         let unsized_ = Measured {
             bytes: None,
             running: Running::known(120),
@@ -640,7 +739,10 @@ mod tests {
         assert!(any.fit(&uhd(), unsized_).is_ok(), "no range, so any size");
         let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
         assert!(any.wants_better(&cam, film(1)), "a cam is replaced");
-        assert!(any.upgrade(&cam, film(1), &fit).is_upgrade);
+        assert!(
+            any.upgrade((&cam, film(1), ORIGINAL), (&fit, ORIGINAL))
+                .is_upgrade
+        );
     }
 
     /// Its target is past its max, so a held file is never searched for again but a cam.
@@ -651,7 +753,10 @@ mod tests {
         assert!(!any.wants_better(&hd(), film(10)), "1080p web at 5 GB/h");
         let remux = FilmParser.parse("Dune.2021.2160p.BluRay.REMUX-A").quality;
         let largest = any.fit(&remux, film(100)).unwrap();
-        assert!(!any.upgrade(&hd(), film(10), &largest).is_upgrade);
+        assert!(
+            !any.upgrade((&hd(), film(10), ORIGINAL), (&largest, ORIGINAL))
+                .is_upgrade
+        );
         let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
         assert!(any.wants_better(&cam, film(2)));
         let small = any.fit(&hd(), film(4)).unwrap();
@@ -718,7 +823,7 @@ mod tests {
         let profile = plain();
         assert!(!profile.wants_better(&hd(), at(2.7)));
         let larger = profile.fit(&hd(), at(6.0)).unwrap();
-        let upgrade = profile.upgrade(&hd(), at(2.7), &larger);
+        let upgrade = profile.upgrade((&hd(), at(2.7), ORIGINAL), (&larger, ORIGINAL));
         assert!(!upgrade.is_upgrade);
         assert_eq!(upgrade.reason, "level 1, 1080p, as on disk, and in range");
     }
@@ -729,7 +834,11 @@ mod tests {
         let held = FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality;
         assert!(profile.wants_better(&held, at(3.0)));
         let offered = profile.fit(&hd(), at(2.0)).unwrap();
-        assert!(profile.upgrade(&held, at(3.0), &offered).is_upgrade);
+        assert!(
+            profile
+                .upgrade((&held, at(3.0), ORIGINAL), (&offered, ORIGINAL))
+                .is_upgrade
+        );
     }
 
     /// #1057, question C: a file that meets no Level is replaced by one that meets any, by an
@@ -745,14 +854,22 @@ mod tests {
         for size in [0.5, 12.0] {
             assert!(profile.wants_better(&hd(), at(size)), "{size}");
             assert!(profile.wants_higher_level(&hd(), at(size)), "{size}");
-            let upgrade = profile.upgrade(&hd(), at(size), &offered);
+            let upgrade = profile.upgrade((&hd(), at(size), ORIGINAL), (&offered, ORIGINAL));
             assert!(upgrade.is_upgrade, "{size}");
             assert!(upgrade.reason.contains("meets no Level"), "{upgrade:?}");
-            assert!(profile.upgrade_level(&hd(), at(size), &offered).is_upgrade);
+            assert!(
+                profile
+                    .upgrade_level((&hd(), at(size), ORIGINAL), (&offered, ORIGINAL))
+                    .is_upgrade
+            );
         }
         let held = profile.fit(&hd(), at(2.7)).unwrap();
         assert!(!profile.wants_higher_level(&hd(), at(2.7)), "top Level");
-        assert!(!profile.upgrade_level(&hd(), at(2.7), &held).is_upgrade);
+        assert!(
+            !profile
+                .upgrade_level((&hd(), at(2.7), ORIGINAL), (&held, ORIGINAL))
+                .is_upgrade
+        );
     }
 
     #[test]

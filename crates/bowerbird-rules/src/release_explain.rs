@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bowerbird_core::{
     CallContext, DownloadLink, ErrorKind, ExternalIds, Kind, Language, Languages, Operation,
-    OperationError, ParsedRelease, Quality, Release, Title, language_words,
+    OperationError, ParsedRelease, Quality, Release, Tag, Title, language_words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -41,6 +41,10 @@ pub struct ReleaseExplainInput {
     /// The size of the file on disk, which places it in a Level.
     #[serde(default)]
     pub on_disk_bytes: Option<u64>,
+    /// The film's or show's own language, e.g. `korean`: a Release in it is `original`, not
+    /// a dub, as for a Title tagged with it.
+    #[serde(default)]
+    pub original_language: Option<Language>,
 }
 
 /// What an Indexer would report; size and seeders are optional so a bare name can be tried.
@@ -180,20 +184,22 @@ fn explain(
         never_upgrade: false,
         removed: false,
         needs_pick: false,
-        // #1565: the Title's own language goes here.
-        tags: Vec::new(),
+        tags: (input.original_language.into_iter())
+            .filter_map(|language| Tag::new(language.as_str()))
+            .collect(),
         show_type: None,
         status: None,
         namesakes: None,
     };
     let languages = Languages::new(languages, &title);
     let on_disk = input.on_disk_name.as_deref().map(|name| {
-        let quality = parser.parse(name).quality.with_size(input.on_disk_bytes);
+        let parsed = parser.parse(name);
+        let quality = parsed.quality.with_size(input.on_disk_bytes);
         let measured = Measured {
             bytes: input.on_disk_bytes,
             running: running(1),
         };
-        (quality, measured)
+        (quality, measured, languages.spoken(languages.of(&parsed)))
     });
     let mut explained = Vec::with_capacity(input.releases.len());
     for given in &input.releases {
@@ -246,7 +252,10 @@ fn explain(
         let upgrade = on_disk
             .as_ref()
             .zip(fit.ok())
-            .map(|((on_disk, held), fit)| profile.upgrade(on_disk, *held, &fit));
+            .map(|((on_disk, held, held_in), fit)| {
+                let offered = (&fit, languages.spoken(language));
+                profile.upgrade((on_disk, *held, *held_in), offered)
+            });
         explained.push(ExplainedRelease {
             rank: 0,
             name: release.name,
@@ -384,6 +393,7 @@ mod tests {
                 .collect(),
             on_disk_name: on_disk.map(|(name, _)| name.to_owned()),
             on_disk_bytes: on_disk.map(|(_, bytes)| bytes),
+            original_language: None,
         };
         explain(&compiled, &[Language::Original], &input).unwrap()
     }
@@ -472,6 +482,7 @@ mod tests {
                 releases,
                 on_disk_name: None,
                 on_disk_bytes: None,
+                original_language: None,
             };
             explain(&compiled, &[Language::Original], &input).unwrap()
         };
@@ -522,6 +533,45 @@ mod tests {
             "not better: level 1, 1080p, as on disk, and neither is on target \
              (6GB/h against 7GB/h on disk)"
         );
+    }
+
+    #[test]
+    fn an_upgrade_reads_the_files_language_and_the_titles_own() {
+        let (id, compiled) = compiled("1080p");
+        let explained = |on_disk: &str, release: &str| {
+            let input = ReleaseExplainInput {
+                profile_id: id.clone(),
+                name: "Glass Orchard".to_owned(),
+                year: Some(2019),
+                kind: None,
+                running_minutes: Some(120),
+                releases: vec![ReleaseInput {
+                    name: release.to_owned(),
+                    bytes: Some(10 * GB),
+                    seeders: Some(50),
+                    part_count: None,
+                    preferred: false,
+                }],
+                on_disk_name: Some(on_disk.to_owned()),
+                on_disk_bytes: Some(10 * GB),
+                original_language: Some(Language::Korean),
+            };
+            let languages = [Language::Original, Language::Hungarian];
+            let ranked = explain(&compiled, &languages, &input).unwrap();
+            ranked.into_iter().next().unwrap()
+        };
+        let korean = "Glass.Orchard.2019.KOREAN.1080p.WEB-DL.x264-A";
+        let hungarian = "Glass.Orchard.2019.HUN.1080p.WEB-DL.x264-B";
+        let to_original = explained(hungarian, korean);
+        assert!(to_original.decision.verdict == Verdict::Accept, "not a dub");
+        let upgrade = to_original.upgrade.unwrap();
+        assert!(upgrade.is_upgrade, "{upgrade:?}");
+        assert_eq!(
+            upgrade.reason,
+            "level 1, 1080p, as on disk, in Original, before Hungarian on disk"
+        );
+        let to_dub = explained(korean, hungarian);
+        assert!(!to_dub.upgrade.unwrap().is_upgrade, "{}", to_dub.why);
     }
 
     #[test]

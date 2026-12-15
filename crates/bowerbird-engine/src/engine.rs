@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Languages, Library, LibraryPath, Mode,
     NotSearched, Nudge, Numbering, OperationError, Part, PartState, Quality, RefusalCause, Release,
-    SeedingRule, Size, Title, TorrentHashes, Want, WarningKind, date,
+    SeedingRule, Size, Spoken, Title, TorrentHashes, Want, WarningKind, date,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -3145,6 +3145,7 @@ impl Engine {
         let (judged, profile, order) = self
             .judge_kept(title, parts, &running.job.part_ids, None, releases)
             .await?;
+        let languages = self.languages(title);
         let (picked, others): (Vec<Judged>, Vec<Judged>) = judged
             .into_iter()
             .partition(|judged| judged.release.id == pick.id);
@@ -3156,7 +3157,14 @@ impl Engine {
             .find_map(|candidate| {
                 let fit = candidate.fit?;
                 let covers = (picked.held.iter()).all(|part| candidate.held.contains(part));
-                let upgrade = profile.upgrade(&picked.quality, picked.measured, &fit);
+                let upgrade = profile.upgrade(
+                    (
+                        &picked.quality,
+                        picked.measured,
+                        languages.spoken(picked.language),
+                    ),
+                    (&fit, languages.spoken(candidate.language)),
+                );
                 (covers && upgrade.is_upgrade).then(|| {
                     let step = judged_step(&candidate, &profile);
                     (candidate.release, step, upgrade.reason)
@@ -4834,6 +4842,8 @@ impl Engine {
                 return Placing::NeedsHelp(steps);
             }
         };
+        let languages = self.languages(title);
+        let release_in = languages.spoken(languages.of(&parser.parse(&release.name)));
         let running = &inputs.running;
         let release_running = decide::running_of(title.kind, running, &held_ids);
         let mut verified = Vec::with_capacity(videos.len());
@@ -5005,7 +5015,14 @@ impl Engine {
             };
             let checked = checked.and_then(|(reason, quality, measured)| {
                 let short = profile.and_then(|profile| {
-                    falls_short(profile, &inputs, &part_ids, claim, &quality, measured)
+                    falls_short(
+                        profile,
+                        &inputs,
+                        &part_ids,
+                        claim,
+                        (&languages, release_in),
+                        (&quality, measured),
+                    )
                 });
                 match short {
                     Some(why) => Err((RefusalCause::Verify, why, None)),
@@ -6230,8 +6247,8 @@ fn falls_short(
     inputs: &DecideInputs,
     parts: &[PartId],
     (claimed, claimed_measured): (Quality, Measured),
-    quality: &Quality,
-    measured: Measured,
+    (languages, release_in): (&Languages, Spoken),
+    (quality, measured): (&Quality, Measured),
 ) -> Option<String> {
     let fit = profile.fit(quality, measured).ok()?;
     if let Ok(said) = profile.fit(&claimed, claimed_measured)
@@ -6245,7 +6262,8 @@ fn falls_short(
     }
     parts.iter().find_map(|part_id| {
         let held = inputs.on_disk.get(part_id)?;
-        let refusal = decide::betters(profile, inputs.done, held, &fit).refusal()?;
+        let refusal = decide::betters(profile, inputs.done, (held, languages), (&fit, release_in))
+            .refusal()?;
         Some(format!("measured {quality}: {refusal}"))
     })
 }
@@ -6290,8 +6308,17 @@ fn held_file(
         .collect();
     let count = u64::try_from(parts.len()).unwrap_or(u64::MAX);
     let bytes = file.judged_bytes.unwrap_or(file.bytes);
+    // A placed file's own name is Bowerbird's and states no language.
+    let name = (file.release_name.as_deref())
+        .unwrap_or_else(|| file.path.as_str().rsplit('/').next().unwrap_or_default());
+    let named = bowerbird_parser::for_kind(kind)
+        .parse(name)
+        .languages
+        .first()
+        .copied();
     Held {
         picked: false,
+        named,
         quality: file.quality.with_size(Some(bytes / count)),
         measured: Measured {
             bytes: Some(bytes),
