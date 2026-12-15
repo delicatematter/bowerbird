@@ -2863,7 +2863,7 @@ export type TitleSort = "name" | "year" | "added" | "size";
 export type TitleSummary = {
   /** Bytes of its files on disk, a multi-episode file once. */
   bytes: number;
-  /** Its running Downloads, one each. */
+  /** Its running Downloads, one each, by the first episode each covers. */
   downloads: DownloadProgress[];
   /**
    * In the Library: at least one of its files is on disk. A Title wanted with nothing
@@ -3931,7 +3931,7 @@ export type TagRemoveOutput = {
 export type TitleGetOutput = {
   /** Bytes of its files on disk, a multi-episode file once. */
   bytes: number;
-  /** Its running Downloads, one each. */
+  /** Its running Downloads, one each, by the first episode each covers. */
   downloads: DownloadProgress[];
   /** Its open `file_gone` Warnings: the Parts whose file went, until someone answers. */
   file_gone: Warning[];

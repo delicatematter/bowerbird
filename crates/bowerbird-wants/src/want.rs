@@ -3048,7 +3048,7 @@ pub struct TitleSummary {
     /// In the Library: at least one of its files is on disk. A Title wanted with nothing
     /// held yet is only a Want.
     pub held: bool,
-    /// Its running Downloads, one each.
+    /// Its running Downloads, one each, by the first episode each covers.
     pub downloads: Vec<DownloadProgress>,
     /// A running Job holds one of its `available` Parts: an upgrade.
     pub upgrading: bool,
@@ -4379,17 +4379,19 @@ pub fn set_download(
     Ok(changed)
 }
 
-/// The Download progress of each Title's Parts, one per Download.
+/// The Download progress of each Title's Parts, one per Download, by the first episode
+/// each covers.
 pub fn downloads(
     connection: &Connection,
     title_ids: &[TitleId],
 ) -> Result<HashMap<TitleId, Vec<DownloadProgress>>, StoreError> {
     let ids: Vec<&str> = title_ids.iter().map(|id| id.as_str()).collect();
     let mut statement = connection.prepare(
-        "SELECT DISTINCT title_id, json_extract(body, '$.download') AS download FROM part
+        "SELECT title_id, json_extract(body, '$.download') FROM part
          WHERE json_extract(body, '$.download') IS NOT NULL
              AND title_id IN (SELECT value FROM json_each(?1))
-         ORDER BY title_id, download",
+         ORDER BY json_extract(body, '$.season'), json_extract(body, '$.number'),
+             json_extract(body, '$.download.client_download_id')",
     )?;
     let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
         let text: String = row.get(1)?;
@@ -4400,7 +4402,8 @@ pub fn downloads(
     for row in rows {
         let (title_id, progress) = row?;
         let of_title = downloads.entry(title_id).or_default();
-        // Parts written apart can differ by a poll; Jobs sharing a Download each name their own Parts.
+        // Parts written apart can differ by a poll: the earliest episode's progress wins.
+        // Jobs sharing a Download each name their own Parts.
         match of_title
             .iter_mut()
             .find(|known| known.client_download_id == progress.client_download_id)
@@ -7193,6 +7196,60 @@ mod tests {
         assert!(states.contains(&PartState::Missing), "{states:?}");
         assert!(states.contains(&PartState::Unreleased), "{states:?}");
         assert!(states.contains(&PartState::Available), "{states:?}");
+    }
+
+    // Mutation: order by client_download_id alone: "a" (S03) comes first and this fails.
+    #[tokio::test]
+    async fn a_titles_downloads_come_in_episode_order_not_the_clients() {
+        let order = with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                &adopts_nothing(),
+                None,
+            )?;
+            let title_id = want.title.id;
+            // Parts by season and number: S01E01, S01E02, S02E01, S03E01.
+            let ids: Vec<PartId> = parts(connection, &title_id)?
+                .into_iter()
+                .map(|part| part.id)
+                .collect();
+            let packs = [("a", &ids[3..4]), ("c", &ids[0..2]), ("b", &ids[2..3])];
+            for (hash, part_ids) in packs {
+                for id in part_ids {
+                    set_part_state(connection, id, PartState::Downloading)?;
+                }
+                set_download(
+                    connection,
+                    &serde_json::from_value(serde_json::json!({
+                        "client_download_id": hash, "part_ids": part_ids, "state": "downloading",
+                        "progress": 0.25, "bytes": 1000, "bytes_done": 250,
+                        "bytes_per_second": null, "seconds_left": null, "message": null,
+                        "reported_at": "2026-12-12T00:00:00Z"
+                    }))?,
+                )?;
+            }
+            let mut by_title = downloads(connection, std::slice::from_ref(&title_id))?;
+            Ok(by_title
+                .remove(&title_id)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|download| {
+                    (
+                        download.client_download_id.to_string(),
+                        download.part_ids.len(),
+                    )
+                })
+                .collect::<Vec<_>>())
+        })
+        .await;
+        assert_eq!(order, [("c".into(), 2), ("b".into(), 1), ("a".into(), 1)]);
     }
 
     #[tokio::test]

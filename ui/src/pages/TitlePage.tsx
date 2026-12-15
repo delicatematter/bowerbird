@@ -188,6 +188,13 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     for (const id of download.part_ids) downloadByPart.set(id, download);
   }
   const partById = new Map(parts.map((part) => [part.id, part] as const));
+  // Served oldest first for the Want page; listed here as the seasons below.
+  const shownDownloads = newestFirst(
+    downloads.map((download) => {
+      const seasons = download.part_ids.flatMap((id) => partById.get(id)?.season ?? []);
+      return { download, season: seasons.length > 0 ? Math.min(...seasons) : null };
+    }),
+  ).map(({ download }) => download);
   const jobById = new Map(jobs.map((job) => [job.id, job] as const));
   const upgrades = new Map<string, Job>();
   for (const { part_id, job_id } of upgraded) {
@@ -297,7 +304,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
               <section className="panel">
                 <h2>Downloads</h2>
                 <ul className="shared">
-                  {downloads.map((download) => (
+                  {shownDownloads.map((download) => (
                     <li key={download.client_download_id}>
                       <b>{episodesLabel(partNumbers(download.part_ids.flatMap((id) => partById.get(id) ?? [])))}</b>
                       <DownloadBar download={download} />
