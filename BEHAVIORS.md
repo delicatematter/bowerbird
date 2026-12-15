@@ -195,6 +195,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/compare.test.ts`; `a_poll_that_keeps_records_nudges_and_one_that_keeps_none_does_not`; `the_mode_is_asked_only_where_listed`
   - Code: `ui/src/pages/Compare.tsx`, `ui/src/compare.ts`, `ui/src/nav.ts`
   - Mutated: a pick and a grab paired with no window (the line test fails); the poller's Nudge removed (the Nudge test fails)
+- **5.14** A long unpack holds up no other download. While one download is unpacked, checked and moved into the library, the others keep downloading and searching. Bowerbird does this for one download at a time, and the next waits its turn. A request cancelled during it waits for the unpack to end. Then nothing is placed, unless the film was placed before the cancel was read.
+  - Tests: `another_job_moves_on_while_one_unpacks`; `a_cancel_mid_unpack_waits_for_it_and_places_nothing`; `a_cancel_after_the_film_is_placed_records_it`; `a_cancel_while_waiting_behind_an_unpack_leaves_it_alone`; `a_cancel_mid_unpack_that_fails_ends_cancelled`
+  - Mutated: `round_at` awaits the file work in line (three tests fail); the stop never read before placing (the mid-unpack cancel test fails)
 
 ## 6. When things come out
 

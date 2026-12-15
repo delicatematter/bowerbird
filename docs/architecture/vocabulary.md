@@ -206,7 +206,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Engine | `Engine`, `EngineSettings`, `TrackerSettings` | `engine` | Walks Jobs through the Stages; its worker runs inside `serve`. Crate `bowerbird-engine`. |
-| Worker round | `Engine::pace`, `pacing` (`Pacer`, `Backoff`) | `bowerbird_worker_rounds_total` | One pass of the worker's Jobs loop, every 30 s or when an operation wakes it. Its timing is "pace", never "schedule". |
+| Worker round | `Engine::round_at`, `Engine::pace`, `pacing` (`Pacer`, `Backoff`) | `bowerbird_worker_rounds_total` | One pass of the worker's Jobs loop, every 30 s or when an operation wakes it. Its timing is "pace", never "schedule". |
+| File work | `FileWork` | | One Job's Process and Place, run apart from the Worker round; one Job's at a time. A cancel read after it placed files ends the Job `succeeded`. |
 | Plugins | `Plugins` | | The plugins Jobs run over, chosen once in `main.rs`. |
 | Mode: Active, Shadow | `bowerbird_core::Mode`, `Mode::is_shadow`, `ServeSettings::mode` | `serve.mode`, `active`, `shadow`, `mode` (`system_info`) | The run mode, which is not `CollectMode`. Active downloads what it picks. Shadow picks and records, and fetches and adds nothing. Read once at start (invariant 7). |
 | Indexers | `Indexers` | | One Indexer per Tracker in Config, asked at every Search. |

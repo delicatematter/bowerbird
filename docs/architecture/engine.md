@@ -114,6 +114,12 @@
 **Because:** a product decision. The Media path is the one place sure to share a filesystem with the destination, so the video is written once. Beside the archives it would write into a folder the client owns and often cross to another filesystem, writing it twice; the state folder is usually another filesystem too. Hidden, the folder is never adopted by a scan; a crash's leftover is removed at startup.
 **Revisit if:** a Processor needs to change a Download file rather than make new ones.
 
+### Process and Place run apart from the round, one Job at a time ([#1465](https://github.com/delicatematter/bowerbird/issues/1465))
+**Chose:** a Job's Process and Place (unpack, Verify, a copy across file systems) runs in a task of its own, the file work, while the round goes on. One Job's file work runs at a time. Nothing about it is stored: a restart runs Process and Place again from the top. A cancel waits for the file work to end; what it placed by then is recorded.
+**Over:** awaiting it in the round; any number at once; aborting the task on a cancel.
+**Because:** a large season pack unpacks for minutes, and every other Job stood still meanwhile. One at a time keeps two unpacks from both passing Unpack's free-space check and filling the disk together, and keeps the disk to one long writer. An abort cannot stop the blocking unpack thread, and it could cut a placement between its rename and its record.
+**Revisit if:** a Job with no archive waits long behind another's unpack.
+
 ### Indexers through a closure, Profiles, the Library, the Matcher and Parsers direct
 **Chose:** `Plugins.indexers` is a closure, over `bowerbird_indexers::Indexers::indexers` in `main.rs`; Profiles (`bowerbird_rules::Profiles`), media files and the Matcher (`bowerbird_library`, `match_files`) and Parsers (`bowerbird_parser::for_kind`) are concrete crates the engine depends on.
 **Over:** one pattern for both, either all plugins or all direct dependencies.

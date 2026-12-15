@@ -139,6 +139,53 @@ pub(crate) struct Inner {
     pub(crate) statting: gauges::Statting,
     /// The client's category as `/metrics` shows it.
     pub(crate) transfer: Mutex<Transfer>,
+    /// The one Job whose Process and Place runs off the round (engine.md).
+    file_work: Mutex<Option<FileWork>>,
+}
+
+/// One Job's Process and Place, in a task of its own so the round goes on meanwhile.
+struct FileWork {
+    job_id: JobId,
+    /// Set when the Job is to stop: the task places nothing once it reads it.
+    stop: Arc<AtomicBool>,
+    task: FileTask,
+}
+
+enum FileTask {
+    Running(tokio::task::JoinHandle<Option<Transition>>),
+    Done(Box<Option<Transition>>),
+}
+
+impl FileTask {
+    fn finished(&self) -> bool {
+        match self {
+            Self::Running(handle) => handle.is_finished(),
+            Self::Done(_) => true,
+        }
+    }
+
+    /// The transition, once finished. A task that panicked placed what it placed before;
+    /// `None` runs Process and Place again from the top, as a restart does.
+    async fn output(self) -> Option<Transition> {
+        match self {
+            Self::Running(handle) => handle.await.unwrap_or_else(|error| {
+                tracing::error!(%error, "processing and placing a Download");
+                None
+            }),
+            Self::Done(output) => *output,
+        }
+    }
+}
+
+/// Where the Job stands with the file work.
+enum FileWorkFor {
+    /// Its task is still working.
+    Running,
+    /// Its task ended with this.
+    Done(Box<Option<Transition>>),
+    /// Another Job's task is working.
+    Busy,
+    Free,
 }
 
 /// What the client said, in one call at the start of a tick, of the Downloads its Jobs
@@ -334,6 +381,8 @@ enum Choice {
 
 /// How Place ended.
 enum Placing {
+    /// The Job is cancelled; nothing was placed.
+    Cancelled,
     Done(Transition),
     /// Nothing placed, and not the Release's fault.
     NeedsHelp(Vec<NewStepResult>),
@@ -381,6 +430,7 @@ impl Engine {
                 fetching: watch::Sender::default(),
                 statting,
                 transfer: Mutex::default(),
+                file_work: Mutex::default(),
                 settings,
                 downloads,
                 wants,
@@ -456,7 +506,7 @@ impl Engine {
             engine.check_client_configured().await;
             loop {
                 engine.pace().await;
-                if let Err(error) = engine.tick().await {
+                if let Err(error) = engine.round_at(date::now_seconds()).await {
                     tracing::error!(%error, "reading Jobs");
                 }
                 metrics::counter!("bowerbird_worker_rounds_total").increment(1);
@@ -692,8 +742,8 @@ impl Engine {
         Ok(shows.len())
     }
 
-    /// Advances every running Job as far as it goes now. A failing Job is logged and
-    /// left for the next tick; it never holds back the others.
+    /// Advances every running Job as far as it goes now, file work included. A failing Job
+    /// is logged and left for the next tick; it never holds back the others.
     pub async fn tick(&self) -> Result<(), StoreError> {
         self.tick_at(date::now_seconds()).await
     }
@@ -701,6 +751,27 @@ impl Engine {
     /// [`Engine::tick`] at `now`, Unix seconds: when a choosing Job chooses is measured
     /// against it.
     pub async fn tick_at(&self, now: i64) -> Result<(), StoreError> {
+        self.finish_file_work().await;
+        self.round(now, true).await
+    }
+
+    /// The worker's round at `now`: [`Engine::tick_at`], but file work runs apart and the
+    /// round never waits for it (engine.md).
+    pub async fn round_at(&self, now: i64) -> Result<(), StoreError> {
+        self.round(now, false).await
+    }
+
+    /// Waits for the file work that is running, if any, to end.
+    async fn finish_file_work(&self) {
+        let mut slot = self.inner.file_work.lock().await;
+        if let Some(work) = slot.as_mut().filter(|work| !work.task.finished()) {
+            let task = std::mem::replace(&mut work.task, FileTask::Done(Box::new(None)));
+            work.task = FileTask::Done(Box::new(task.output().await));
+        }
+    }
+
+    /// With `in_line`, a Job's file work is awaited where it starts.
+    async fn round(&self, now: i64, in_line: bool) -> Result<(), StoreError> {
         if !self.inner.put_back.load(Ordering::Relaxed) {
             match self.inner.store.call(refusal::back_to_work).await {
                 Ok(back) => {
@@ -738,6 +809,20 @@ impl Engine {
         self.inner.stuck.lock().await.retain(|id, _| {
             (running.iter()).any(|row| row.job.client_download_id.as_ref() == Some(id))
         });
+        {
+            // Guards the slot should a running Job ever end outside `advance`: its result
+            // would never be collected and no other Job could start file work.
+            let mut slot = self.inner.file_work.lock().await;
+            if slot
+                .as_ref()
+                .is_some_and(|work| !runs(&work.job_id) && work.task.finished())
+                && let Some(work) = slot.take()
+                && let Some(placed) = work.task.output().await
+                && !placed.media_files.is_empty()
+            {
+                tracing::warn!(job_id = %work.job_id, "files placed for an ended Job are unrecorded");
+            }
+        }
         let polled = self.poll(&running).await;
         // Jobs another took Parts from this round: their rows above are stale.
         let mut took_from = HashSet::new();
@@ -751,7 +836,7 @@ impl Engine {
             }
             loop {
                 let id = job.job.id.clone();
-                match self.advance(&job, &polled, now).await {
+                match self.advance(&job, &polled, now, in_line).await {
                     Ok(Advanced::Waiting) => break,
                     Ok(Advanced::Moved) => {}
                     Ok(Advanced::TookFrom(ids)) => took_from.extend(ids),
@@ -2127,6 +2212,7 @@ impl Engine {
         running: &JobRow,
         polled: &Polled,
         now: i64,
+        in_line: bool,
     ) -> Result<Advanced, StoreError> {
         let job = &running.job;
         let title_id = job.title_id.clone();
@@ -2148,10 +2234,26 @@ impl Engine {
         };
         let mut profile_judged = None;
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
-            (Some(reason), ..) => {
-                self.cancel(job, running.release.as_ref(), polled, reason)
-                    .await
-            }
+            (Some(reason), ..) => match self.file_work_for(&job.id, true).await {
+                // The Download's files are in use until the task stops.
+                FileWorkFor::Running if in_line => {
+                    self.finish_file_work().await;
+                    return Ok(Advanced::Moved);
+                }
+                FileWorkFor::Running => return Ok(Advanced::Waiting),
+                // Placed before it read the stop: recorded.
+                FileWorkFor::Done(placed)
+                    if (*placed)
+                        .as_ref()
+                        .is_some_and(|t| !t.media_files.is_empty()) =>
+                {
+                    *placed
+                }
+                FileWorkFor::Done(_) | FileWorkFor::Busy | FileWorkFor::Free => {
+                    self.cancel(job, running.release.as_ref(), polled, reason)
+                        .await
+                }
+            },
             (_, Stage::Search | Stage::Decide, _, _) => {
                 let choose_at = running.job.choose_at.as_deref().and_then(date::seconds);
                 // Only a Feed's Releases wait (BEHAVIORS.md 4.6); an asked Job's `offered` is
@@ -2196,16 +2298,31 @@ impl Engine {
                     .await
             }
             (_, Stage::Process | Stage::Place, Some(release), Some(id)) => {
-                // Downloaded before a rule change left no Media path taking it: it waits for one.
-                let title_ids = BTreeSet::from([title.id.clone()]);
-                let unplaceable = self.unplaceable(title_ids).await?;
-                if matches!(
-                    unplaceable.get(&title.id),
-                    Some(want::Unplaceable::NoMediaPath(_))
-                ) {
-                    return Ok(Advanced::Waiting);
+                match self.file_work_for(&job.id, false).await {
+                    FileWorkFor::Done(transition) => *transition,
+                    FileWorkFor::Running if in_line => {
+                        self.finish_file_work().await;
+                        return Ok(Advanced::Moved);
+                    }
+                    FileWorkFor::Running | FileWorkFor::Busy => return Ok(Advanced::Waiting),
+                    FileWorkFor::Free => {
+                        // Downloaded before a rule change left no Media path taking it: it
+                        // waits for one.
+                        let title_ids = BTreeSet::from([title.id.clone()]);
+                        let unplaceable = self.unplaceable(title_ids).await?;
+                        if !matches!(
+                            unplaceable.get(&title.id),
+                            Some(want::Unplaceable::NoMediaPath(_))
+                        ) {
+                            self.start_file_work(job, &title, held, release, id).await;
+                            if in_line {
+                                self.finish_file_work().await;
+                                return Ok(Advanced::Moved);
+                            }
+                        }
+                        return Ok(Advanced::Waiting);
+                    }
                 }
-                self.process_and_place(job, &title, held, release, id).await
             }
             (_, stage, _, _) => Some(stopped(Stop {
                 part_state: PartState::Missing,
@@ -4131,8 +4248,73 @@ impl Engine {
         }
     }
 
+    /// Where `job_id` stands with the file work, taking its result once it ended. With `stop`,
+    /// tells its task to place nothing.
+    async fn file_work_for(&self, job_id: &JobId, stop: bool) -> FileWorkFor {
+        let mut slot = self.inner.file_work.lock().await;
+        let Some(work) = slot.as_ref() else {
+            return FileWorkFor::Free;
+        };
+        if work.job_id != *job_id {
+            return FileWorkFor::Busy;
+        }
+        if stop {
+            work.stop.store(true, Ordering::Relaxed);
+        }
+        if !work.task.finished() {
+            return FileWorkFor::Running;
+        }
+        match slot.take() {
+            Some(work) => FileWorkFor::Done(Box::new(work.task.output().await)),
+            None => FileWorkFor::Free,
+        }
+    }
+
+    /// Process and Place for `job` in a task of its own; the round that collects its
+    /// result applies it. One at a time: engine.md.
+    async fn start_file_work(
+        &self,
+        job: &Job,
+        title: &Title,
+        held: Vec<Part>,
+        release: &Release,
+        id: &ClientDownloadId,
+    ) {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (engine, job, title, release, id) = (
+            self.clone(),
+            job.clone(),
+            title.clone(),
+            release.clone(),
+            id.clone(),
+        );
+        let job_id = job.id.clone();
+        // Two rounds at once (a test's `tick` while the worker runs) start one task.
+        let mut slot = self.inner.file_work.lock().await;
+        if slot.is_some() {
+            return;
+        }
+        let task = {
+            let (stop, job_id) = (stop.clone(), job_id.clone());
+            tokio::spawn(async move {
+                let placed = engine
+                    .process_and_place(&job, &title, held, &release, &id, &stop)
+                    .await;
+                tracing::debug!(%job_id, "processing and placing ended");
+                engine.inner.wake.notify_one();
+                placed
+            })
+        };
+        *slot = Some(FileWork {
+            job_id,
+            stop,
+            task: FileTask::Running(task),
+        });
+    }
+
     /// Process and Place, run again from the top after a restart: the Download is unpacked
-    /// again from the archives the client still holds.
+    /// again from the archives the client still holds. `None` once `stop` is read: nothing
+    /// was placed.
     async fn process_and_place(
         &self,
         job: &Job,
@@ -4140,6 +4322,7 @@ impl Engine {
         held: Vec<Part>,
         release: &Release,
         id: &ClientDownloadId,
+        stop: &AtomicBool,
     ) -> Option<Transition> {
         let files = match self.files(Stage::Process, id).await {
             Ok(files) => files?,
@@ -4183,6 +4366,7 @@ impl Engine {
                 held.clone(),
                 release,
                 files,
+                stop,
             )
             .await;
         self.remove_unpack_folders(Some(&job.id)).await;
@@ -4228,6 +4412,7 @@ impl Engine {
             }
         };
         match placing {
+            Placing::Cancelled => None,
             Placing::Done(transition) => Some(with_placed(transition)),
             Placing::NeedsHelp(steps) => Some(ended(
                 Stage::Place,
@@ -4260,6 +4445,7 @@ impl Engine {
         held: Vec<Part>,
         release: &Release,
         files: Vec<DownloadFile>,
+        stop: &AtomicBool,
     ) -> Placing {
         let plugins = &self.inner.plugins;
         let mut steps = Vec::new();
@@ -4393,6 +4579,9 @@ impl Engine {
         } else {
             files
         };
+        if stop.load(Ordering::Relaxed) {
+            return Placing::Cancelled;
+        }
         let probe = {
             let id = media_path_id.clone();
             self.inner
@@ -4624,6 +4813,10 @@ impl Engine {
                 }
             }
             verified.push((path, parts, parsed, unchecked_why, header, judged_bytes));
+        }
+        // The last point that places nothing: once placing starts, it ends and is recorded.
+        if stop.load(Ordering::Relaxed) {
+            return Placing::Cancelled;
         }
         let mut media_files = Vec::new();
         let mut events = Vec::new();
