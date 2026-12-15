@@ -438,6 +438,7 @@ mod tests {
             name: None,
             release_dates: ReleaseDates::default(),
             absolute: None,
+            tvdb_id: None,
         };
         let file = |path: &str, bytes: u64| DownloadFile {
             path: PathBuf::from(path),

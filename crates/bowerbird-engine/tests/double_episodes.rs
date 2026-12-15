@@ -54,6 +54,7 @@ impl Show {
                 air: Some(format!("2026-01-{number:02}")),
                 ..ReleaseDates::default()
             },
+            tvdb_id: None,
         };
         let metadata = TitleMetadata {
             kind: Kind::Show,
@@ -70,6 +71,7 @@ impl Show {
             original_name: None,
             overview: None,
             facts: Default::default(),
+            orders: Vec::new(),
         };
         let indexer = FakeFeed::new(true);
         let plugins = Plugins {

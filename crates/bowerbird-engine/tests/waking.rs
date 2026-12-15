@@ -39,6 +39,7 @@ fn dune() -> TitleMetadata {
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     }
 }
 

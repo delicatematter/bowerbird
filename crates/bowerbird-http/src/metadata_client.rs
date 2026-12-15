@@ -4,7 +4,7 @@ use std::time::Duration;
 use bowerbird_cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::{ErrorKind, Frequency, OperationError};
-use reqwest::{Method, StatusCode, Url};
+use reqwest::{Method, RequestBuilder, StatusCode, Url};
 use serde::de::DeserializeOwned;
 
 use crate::{HttpClient, HttpError, MAX_BODY_BYTES, RateLimit, RateLimitKey, read_body};
@@ -17,7 +17,7 @@ pub enum SourceKey<'a> {
     Bearer(&'a str),
 }
 
-/// A Metadata source's GETs: its File cache, its Rate limit, its count of requests, and
+/// A Metadata source's calls: its File cache, its Rate limit, its count of requests, and
 /// failures in its own name. The source keeps its paths, its key and its parsing.
 pub struct MetadataClient {
     name: MetadataSourceName,
@@ -80,6 +80,32 @@ impl MetadataClient {
         )
     }
 
+    /// A POST of `json` answering JSON, never cached: a sign-in. Paced and counted as a GET.
+    pub async fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        json: &serde_json::Value,
+    ) -> Result<T, OperationError> {
+        let url = self.url(path, &[])?;
+        let request = self.http.request(Method::POST, url.as_str()).json(json);
+        let body = self.send(path, request).await?;
+        serde_json::from_slice(&body).map_err(|error| self.unreadable(error))
+    }
+
+    fn url(&self, path: &str, params: &[(&str, String)]) -> Result<Url, OperationError> {
+        let mut url = Url::parse(&format!("{}{path}", self.url)).map_err(|error| {
+            OperationError::new(
+                ErrorKind::Internal,
+                format!("{} URL: {error}", self.name.label()),
+            )
+            .with_hint(format!("check {}.url", self.name.as_str()))
+        })?;
+        if !params.is_empty() {
+            url.query_pairs_mut().extend_pairs(params);
+        }
+        Ok(url)
+    }
+
     /// Only success bodies are cached; a cache write failure is logged and the body
     /// still returned.
     async fn body(
@@ -88,24 +114,13 @@ impl MetadataClient {
         params: &[(&str, String)],
         source_key: Option<SourceKey<'_>>,
     ) -> Result<Vec<u8>, OperationError> {
-        let source = self.name.as_str();
-        let mut url = Url::parse(&format!("{}{path}", self.url)).map_err(|error| {
-            OperationError::new(
-                ErrorKind::Internal,
-                format!("{} URL: {error}", self.name.label()),
-            )
-            .with_hint(format!("check {source}.url"))
-        })?;
-        if !params.is_empty() {
-            url.query_pairs_mut().extend_pairs(params);
-        }
+        let mut url = self.url(path, params)?;
         let cache_key = url.to_string();
         if let Some(body) = self.cache.get(&cache_key).await {
-            metrics::counter!("bowerbird_metadata_requests_total", "source" => source, "answer" => "cache")
+            metrics::counter!("bowerbird_metadata_requests_total", "source" => self.name.as_str(), "answer" => "cache")
                 .increment(1);
             return Ok(body);
         }
-        self.sent.fetch_add(1, Ordering::Relaxed);
         let request = match source_key {
             None => self.http.request(Method::GET, url.as_str()),
             Some(SourceKey::Query(name, value)) => {
@@ -117,6 +132,17 @@ impl MetadataClient {
                 .request(Method::GET, url.as_str())
                 .bearer_auth(token),
         };
+        let body = self.send(path, request).await?;
+        if let Err(error) = self.cache.put(&cache_key, body.clone()).await {
+            tracing::warn!(%error, "file cache write failed");
+        }
+        Ok(body)
+    }
+
+    /// The body of a success answer.
+    async fn send(&self, path: &str, request: RequestBuilder) -> Result<Vec<u8>, OperationError> {
+        let source = self.name.as_str();
+        self.sent.fetch_add(1, Ordering::Relaxed);
         let sent = self.http.send_limited(&self.key, request).await;
         // The Rate limit refuses without sending while the source is paused or spent.
         let answer = match &sent {
@@ -131,13 +157,9 @@ impl MetadataClient {
             let error = HttpError::status(response.url(), status);
             return Err(self.failed(error, path));
         }
-        let body = read_body(response, MAX_BODY_BYTES)
+        read_body(response, MAX_BODY_BYTES)
             .await
-            .map_err(|error| self.failed(error, path))?;
-        if let Err(error) = self.cache.put(&cache_key, body.clone()).await {
-            tracing::warn!(%error, "file cache write failed");
-        }
-        Ok(body)
+            .map_err(|error| self.failed(error, path))
     }
 
     fn failed(&self, error: HttpError, path: &str) -> OperationError {
@@ -160,6 +182,7 @@ impl MetadataClient {
                     MetadataSourceName::RadarrMetadata => {
                         "set metadata.films to tmdb while it refuses"
                     }
+                    MetadataSourceName::Tvdb => "check tvdb.api_key and tvdb.pin",
                 })
             }
             _ => error.into(),

@@ -1314,6 +1314,7 @@ mod tests {
                 ..ReleaseDates::default()
             },
             absolute: None,
+            tvdb_id: None,
         }
     }
 

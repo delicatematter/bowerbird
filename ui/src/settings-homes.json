@@ -10,7 +10,7 @@
     "config": []
   },
   "metadata": {
-    "settings": ["metadata", "tmdb"],
+    "settings": ["metadata", "tmdb", "tvdb"],
     "config": []
   },
   "schedules": { "settings": ["trackers.comb"], "config": [] },

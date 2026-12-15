@@ -1,0 +1,77 @@
+{
+  "status": "success",
+  "data": [
+    {
+      "objectID": "series-900001",
+      "id": "series-900001",
+      "tvdb_id": "900001",
+      "type": "series",
+      "name": "Kikō no Akari",
+      "slug": "harbor-lights",
+      "year": "2019",
+      "first_air_time": "2019-04-07",
+      "overview": "港町の灯台守の物語。",
+      "overviews": {
+        "eng": "A lighthouse keeper's town by the sea.",
+        "jpn": "港町の灯台守の物語。"
+      },
+      "translations": {
+        "eng": "Harbor Lights",
+        "jpn": "Kikō no Akari"
+      },
+      "aliases": [
+        "Harbour Lights",
+        "港の灯"
+      ],
+      "image_url": "https://artworks.thetvdb.com/banners/v4/series/900001/posters/made-up.jpg",
+      "status": "Continuing",
+      "network": "Made-Up Network",
+      "genres": [
+        "Drama",
+        "Mini-Series"
+      ],
+      "primary_language": "jpn",
+      "country": "jpn",
+      "remote_ids": [
+        {
+          "id": "tt9000001",
+          "type": 2,
+          "sourceName": "IMDB"
+        },
+        {
+          "id": "700001",
+          "type": 12,
+          "sourceName": "TheMovieDB.com"
+        }
+      ]
+    },
+    {
+      "objectID": "series-900002",
+      "id": "series-900002",
+      "tvdb_id": "900002",
+      "type": "series",
+      "name": "Harbor Lights",
+      "slug": "harbor-lights-1987",
+      "year": "1987",
+      "first_air_time": "1987-09-01",
+      "overview": "A made-up show of the same name.",
+      "overviews": null,
+      "translations": null,
+      "aliases": null,
+      "image_url": null,
+      "status": "Ended",
+      "network": null,
+      "genres": null,
+      "primary_language": "eng",
+      "country": "usa",
+      "remote_ids": null
+    }
+  ],
+  "links": {
+    "prev": null,
+    "self": null,
+    "next": null,
+    "total_items": 2,
+    "page_size": 50
+  }
+}

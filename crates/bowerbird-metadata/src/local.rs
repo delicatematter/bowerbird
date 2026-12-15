@@ -264,6 +264,7 @@ fn found_of(known: KnownTitle) -> Found {
                 show_type: title.show_type,
                 ..TitleFacts::default()
             },
+            orders: Vec::new(),
         },
     }
 }

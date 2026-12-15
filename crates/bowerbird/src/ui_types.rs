@@ -23,7 +23,7 @@ const HEADER: &str =
 type Renames = BTreeMap<String, String>;
 
 /// What the pages read outside an operation's answer: the sign-in routes, the Live stream's
-/// Nudges, an error body and the metadata settings.
+/// Nudges, an error body and the metadata and TheTVDB settings.
 fn served() -> Vec<Value> {
     vec![
         served_schema::<bowerbird_auth::SessionState>(),
@@ -34,6 +34,7 @@ fn served() -> Vec<Value> {
         served_schema::<bowerbird_core::Nudge>(),
         served_schema::<bowerbird_core::OperationError>(),
         served_schema::<bowerbird_metadata::MetadataSettings>(),
+        served_schema::<bowerbird_tvdb::TvdbSettings>(),
     ]
 }
 

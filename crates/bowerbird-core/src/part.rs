@@ -34,6 +34,10 @@ pub struct Part {
     /// The episode's number across seasons as the metadata source gives it (Skyhook);
     /// absent where the source gives none, and the count stands in.
     pub absolute: Option<u32>,
+    /// TheTVDB's id of the episode, as of the last match or refresh; absent where the
+    /// source gives none. Episode orders name episodes by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tvdb_id: Option<u64>,
 }
 
 impl Part {
@@ -234,6 +238,7 @@ mod tests {
             name: None,
             release_dates: ReleaseDates::default(),
             absolute,
+            tvdb_id: None,
         }
     }
 }

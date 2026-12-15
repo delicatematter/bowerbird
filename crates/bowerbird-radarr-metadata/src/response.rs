@@ -112,6 +112,7 @@ impl Movie {
                 countries: Vec::new(),
                 show_type: None,
             },
+            orders: Vec::new(),
         }
     }
 }

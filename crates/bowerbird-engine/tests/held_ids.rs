@@ -91,6 +91,7 @@ fn listing(episodes: u32, tmdb: Option<u64>, tvdb: Option<u64>) -> TitleMetadata
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     }
 }
 

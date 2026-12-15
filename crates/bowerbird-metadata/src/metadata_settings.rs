@@ -16,7 +16,8 @@ text_enum! {
     /// Which Metadata source serves shows.
     pub enum ShowSource ("show source") {
         Tmdb = "tmdb",
-        /// Sonarr's Skyhook: no key; TheTVDB's numbering, which release names follow.
+        /// TheTVDB's data and numbering, which release names follow: from TheTVDB itself
+        /// with `tvdb.api_key`, else from Sonarr's Skyhook, which needs no key.
         Skyhook = "skyhook",
     }
 }
@@ -33,8 +34,8 @@ pub struct MetadataSettings {
     pub films: FilmSource,
     /// Where to look up shows.
     ///
-    /// TMDB needs `tmdb.api_key`. Skyhook, Sonarr's service, needs no key and numbers episodes as
-    /// TheTVDB does, as release names do.
+    /// TMDB needs `tmdb.api_key`. `skyhook` numbers episodes as TheTVDB does, as release names
+    /// do: it reads TheTVDB with `tvdb.api_key`, else Sonarr's Skyhook, which needs no key.
     pub shows: ShowSource,
 }
 

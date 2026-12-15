@@ -92,6 +92,7 @@ fn metadata(episodes: u32, special: bool) -> TitleMetadata {
             air: Some(format!("2026-01-{number:02}")),
             ..ReleaseDates::default()
         },
+        tvdb_id: None,
     };
     let mut parts: Vec<PartMetadata> = (1..=episodes).map(|number| part(1, number)).collect();
     if special {
@@ -112,6 +113,7 @@ fn metadata(episodes: u32, special: bool) -> TitleMetadata {
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     }
 }
 

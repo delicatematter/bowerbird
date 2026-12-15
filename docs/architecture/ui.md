@@ -143,7 +143,7 @@ A list of things (Media paths, Profiles, Jellyfin servers, Schedules, users) is 
 **Revisit if:** a key's page needs more than its prefix says.
 
 ### TMDB's notice in words, without their logo
-**Chose:** a plain-text notice ("uses the TMDB API but is not endorsed or certified by TMDB") with a link to themoviedb.org, on the Metadata subpage and under the search panel's results. No logo, and nothing fetched at runtime.
+**Chose:** a plain-text notice ("uses the TMDB API but is not endorsed or certified by TMDB") with a link to themoviedb.org, on the Metadata subpage and under the search panel's results. No logo, and nothing fetched at runtime. TheTVDB, read with a key, gets a linked credit in the same two places.
 **Over:** their logo file in the repository; a mark drawn after it.
 **Because:** their terms ask for the logo too, but its use rules (approved files only, unaltered) make a redrawn mark an alteration, and a vendored file brings terms of its own into the repository; the notice in words is what is clearly asked and clearly allowed (#330).
 **Revisit if:** someone confirms the logo's terms allow shipping their file in the binary; then add it beside the notice.

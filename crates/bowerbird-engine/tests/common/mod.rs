@@ -381,6 +381,7 @@ impl World {
             overview: None,
             status: None,
             facts,
+            orders: Vec::new(),
         };
         self.store
             .call(move |c| {

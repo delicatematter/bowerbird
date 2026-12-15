@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{
-    DownloadProgress, PartMetadata, ReleaseDates, ShowStatus, ShowType, StuckKind, TitleFacts,
-    TitleMetadata, Unchecked,
+    DownloadProgress, EpisodeOrder, PartMetadata, ReleaseDates, ShowStatus, ShowType, StuckKind,
+    TitleFacts, TitleMetadata, Unchecked,
 };
 use bowerbird_core::tag::classify;
 use bowerbird_core::title::{comparable_without_year, name_and_year};
@@ -2015,6 +2015,7 @@ pub fn add_part(
         name: metadata.name.clone(),
         release_dates: metadata.release_dates.clone(),
         absolute: metadata.absolute,
+        tvdb_id: metadata.tvdb_id,
     };
     let state = scope.resolve(&part, announced, false, today);
     let record = PartRecord::new(Part { state, ..part });
@@ -4018,6 +4019,7 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         tags: BTreeMap::new(),
         namesakes: None,
         named_by_folder: false,
+        orders: Vec::new(),
     };
     // What the Classifier can say from Kind and year alone, before any metadata.
     tag::replace_classified(
@@ -4052,6 +4054,7 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
     }
     title.show_type = metadata.facts.show_type;
     title.status = metadata.status;
+    title.orders.clone_from(&metadata.orders);
     title.metadata_at = Some(date::timestamp(date::now_seconds()));
     tag::replace_classified(
         title,
@@ -4369,6 +4372,7 @@ pub fn film_part(connection: &Connection, title_id: &TitleId) -> Result<PartId, 
         name: None,
         release_dates: ReleaseDates::default(),
         absolute: None,
+        tvdb_id: None,
     });
     write_part(connection, &part)?;
     Ok(part.part.id)
@@ -4422,6 +4426,7 @@ pub fn show_part(
             ..ReleaseDates::default()
         },
         absolute: None,
+        tvdb_id: None,
     });
     write_part(connection, &part)?;
     Ok(part.part.id)
@@ -4583,11 +4588,12 @@ pub fn download_of(
     Ok(text.map(|text| serde_json::from_str(&text)).transpose()?)
 }
 
-/// Gives each Part the metadata's name, running time and Absolute number, matched by season
-/// and number, and marks it `listed`. A running time the source stops giving is kept; an
-/// Absolute number is not, since another source's numbers would collide with the count that
-/// replaces them. That holds for a Part the source no longer lists too: one stale number
-/// would put the whole Title in source mode.
+/// Gives each Part the metadata's name, running time, Absolute number and episode id,
+/// matched by season and number, and marks it `listed`. A running time the source stops
+/// giving is kept; an Absolute number is not, since another source's numbers would collide
+/// with the count that replaces them. That holds for a Part the source no longer lists too:
+/// one stale number would put the whole Title in source mode. An episode id goes the same
+/// way: under another numbering it may name another episode.
 fn set_part_details(
     connection: &Connection,
     title_id: &TitleId,
@@ -4597,6 +4603,7 @@ fn set_part_details(
     let mut changed = stored.clone();
     for record in &mut changed {
         record.part.absolute = None;
+        record.part.tvdb_id = None;
         let at = (record.part.season, record.part.number);
         record.dropped = at.0.is_some()
             && at.1.is_some()
@@ -4606,6 +4613,7 @@ fn set_part_details(
             record.part.name.clone_from(&part.name);
             record.running_minutes = part.running_minutes.or(record.running_minutes);
             record.part.absolute = part.absolute;
+            record.part.tvdb_id = part.tvdb_id;
         }
     }
     for (record, before) in changed.iter().zip(&stored) {
@@ -4691,6 +4699,10 @@ pub(crate) struct TitleRecord {
     /// Created from an id in a folder's name ([`title_for_folder_id`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub named_by_folder: bool,
+    /// A show's other Episode orders, as of the last match or refresh. Not on [`Title`],
+    /// which every Event holding one would copy whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub orders: Vec<EpisodeOrder>,
 }
 
 impl TitleRecord {
@@ -4725,6 +4737,11 @@ impl TitleRecord {
             namesakes: self.namesakes,
         }
     }
+}
+
+/// A show's other Episode orders; empty for a film or a source that gives none.
+pub fn orders(connection: &Connection, id: &TitleId) -> Result<Vec<EpisodeOrder>, StoreError> {
+    Ok(read_title(connection, id)?.orders)
 }
 
 /// The one write of a Title.
@@ -5198,6 +5215,7 @@ mod tests {
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,
+            orders: Vec::new(),
         }
     }
 
@@ -5312,6 +5330,7 @@ mod tests {
             name: None,
             release_dates: ReleaseDates::default(),
             absolute: None,
+            tvdb_id: None,
         }
     }
 
@@ -5347,6 +5366,7 @@ mod tests {
                 digital: Some(digital.into()),
                 ..ReleaseDates::default()
             },
+            tvdb_id: None,
         }
     }
 
@@ -5371,6 +5391,7 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             facts: Default::default(),
+            orders: Vec::new(),
         }
     }
 
@@ -5397,9 +5418,11 @@ mod tests {
                     digital: Some(digital.into()),
                     ..ReleaseDates::default()
                 },
+                tvdb_id: None,
             }],
             poster: None,
             facts: Default::default(),
+            orders: Vec::new(),
         }
     }
 
@@ -6993,6 +7016,7 @@ mod tests {
             tags: BTreeMap::new(),
             namesakes: None,
             named_by_folder: false,
+            orders: Vec::new(),
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,
@@ -7626,5 +7650,25 @@ mod tests {
         for ((what, error), expected) in refusals.iter().zip(expected) {
             assert!(error.contains(expected), "{what}: {error}");
         }
+    }
+
+    /// #1720: a Title and a Part as the frozen store wrote them read with no Episode orders
+    /// and no episode id.
+    #[test]
+    fn a_title_and_a_part_stored_before_episode_ids_read() {
+        let title: TitleRecord = record::decode(
+            "title",
+            "title_0VdiXxKILCbPcajs5",
+            r#"{"id":"title_0VdiXxKILCbPcajs5","kind":"film","name":"Paper Lanterns","year":2016,"ids":{"tmdb_id":null,"imdb_id":null,"tvdb_id":null},"poster":null,"aliases":[],"show_type":null,"status":null,"profile_id":null,"never_upgrade":false,"picked_media_path_id":null,"follow":false,"removed_at":null,"needs_pick":false,"metadata_at":null,"tags":{"2010s":"classifier","film":"classifier"}}"#,
+        )
+        .unwrap();
+        assert!(title.orders.is_empty());
+        let part: PartRecord = record::decode(
+            "part",
+            "part_0VdiXxKH7oSf2u4qy",
+            r#"{"id":"part_0VdiXxKH7oSf2u4qy","title_id":"title_0VdiXxKH7oSf2u4qx","state":"available","season":null,"number":null,"name":null,"release_dates":{"cinema":null,"digital":null,"physical":null,"air":null},"absolute":null,"searched_at":null,"running_minutes":null,"download":null,"unlisted_kept":false}"#,
+        )
+        .unwrap();
+        assert_eq!(part.part.tvdb_id, None);
     }
 }

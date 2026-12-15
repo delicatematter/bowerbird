@@ -76,12 +76,14 @@ fn larkspur_film(digital: &str) -> TitleMetadata {
                 digital: Some(digital.into()),
                 ..ReleaseDates::default()
             },
+            tvdb_id: None,
         }],
         poster: None,
         aliases: Vec::new(),
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     }
 }
 
@@ -97,6 +99,7 @@ fn tidewater() -> TitleMetadata {
             air: Some(air.into()),
             ..ReleaseDates::default()
         },
+        tvdb_id: None,
     };
     TitleMetadata {
         kind: Kind::Show,
@@ -117,6 +120,7 @@ fn tidewater() -> TitleMetadata {
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     }
 }
 

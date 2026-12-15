@@ -1523,6 +1523,8 @@ async fn a_live_key_saved_restarts_nothing() {
         ("tmdb.rate_limit.calls", json!("60/m")),
         ("tmdb.rate_limit.burst", json!(10)),
         ("tmdb.rate_limit.quota", json!("1000/d")),
+        ("tvdb.api_key", json!("tvdb.api_key")),
+        ("tvdb.pin", json!("tvdb.pin")),
         ("observability.log_level", json!("debug")),
     ];
     let dir = tempfile::tempdir().expect("temp dir");
@@ -1552,6 +1554,8 @@ async fn a_live_key_saved_restarts_nothing() {
         "qbittorrent.password": "x",
         "qbittorrent.login.password": "y",
         "tmdb.api_key": "z",
+        "tvdb.api_key": "k",
+        "tvdb.pin": "p",
     });
     let groups = json!({"tmdb.rate_limit": {"calls": "120/m", "burst": 20}});
     let answer = call(

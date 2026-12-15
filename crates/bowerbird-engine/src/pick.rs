@@ -939,6 +939,7 @@ impl Engine {
                 name: part.name.clone(),
                 release_dates: part.release_dates.clone(),
                 absolute: part.absolute,
+                tvdb_id: part.tvdb_id,
             });
         }
         let same_named = {

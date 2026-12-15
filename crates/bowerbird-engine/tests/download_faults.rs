@@ -87,6 +87,7 @@ fn ferrowind(of: Of) -> Arc<FakeMetadataSource> {
                         air: Some("2021-03-04".into()),
                         ..ReleaseDates::default()
                     },
+                    tvdb_id: None,
                 })
                 .collect(),
             poster: None,
@@ -94,6 +95,7 @@ fn ferrowind(of: Of) -> Arc<FakeMetadataSource> {
             original_name: None,
             overview: None,
             facts: Default::default(),
+            orders: Vec::new(),
         }],
     })
 }

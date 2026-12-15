@@ -558,6 +558,7 @@ mod tests {
             original_name: None,
             overview: None,
             facts: Default::default(),
+            orders: Vec::new(),
         }
     }
 
@@ -929,6 +930,7 @@ mod tests {
                 release_dates: Default::default(),
                 running_minutes: None,
                 absolute: None,
+                tvdb_id: None,
             })
             .collect();
         TitleMetadata {

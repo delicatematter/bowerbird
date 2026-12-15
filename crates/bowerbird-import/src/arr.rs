@@ -712,6 +712,7 @@ mod tests {
                         overview: None,
                         status: None,
                         facts: TitleFacts::default(),
+                        orders: Vec::new(),
                     };
                     let bus = EventBus::default();
                     let day = "2026-12-13";

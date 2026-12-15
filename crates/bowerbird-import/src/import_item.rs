@@ -1502,6 +1502,7 @@ mod tests {
             overview: None,
             status: Some(ShowStatus::Ended),
             facts: Default::default(),
+            orders: Vec::new(),
         };
         let held = want::of_title(connection, title_id)?.unwrap();
         let bus = bowerbird_core::EventBus::default();

@@ -167,9 +167,11 @@ mod tests {
                     digital: Some(digital.into()),
                     ..ReleaseDates::default()
                 },
+                tvdb_id: None,
             }],
             poster: None,
             facts: Default::default(),
+            orders: Vec::new(),
         };
         (want, metadata)
     }

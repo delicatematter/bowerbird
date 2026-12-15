@@ -237,6 +237,7 @@ fn show() -> Show {
             air: Some("2024-03-01".into()),
             ..ReleaseDates::default()
         },
+        tvdb_id: None,
     };
     let metadata_source = Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
@@ -254,6 +255,7 @@ fn show() -> Show {
             original_name: None,
             overview: None,
             facts: Default::default(),
+            orders: Vec::new(),
         }],
     });
     let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(vec![

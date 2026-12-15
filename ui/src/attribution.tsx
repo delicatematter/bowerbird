@@ -1,10 +1,10 @@
 // Credit for the metadata sources in use. TMDB's API terms ask for their attribution and a
-// notice that TMDB does not endorse us (#330); Skyhook and Radarr's metadata service publish
-// no terms for other apps, so they get a plain credit (#363). Plain text, no logo:
-// docs/architecture/ui.md says why.
+// notice that TMDB does not endorse us (#330); TheTVDB's ask for a credit with a link (#1720);
+// Skyhook and Radarr's metadata service publish no terms for other apps, so they get a plain
+// credit (#363). Plain text, no logo: docs/architecture/ui.md says why.
 import { call } from "./api";
 import { useLoad } from "./common";
-import type { MetadataSettings, SettingsGetOutput } from "./types";
+import type { MetadataSettings, SettingsGetOutput, TvdbSettings } from "./types";
 
 const TMDB = "https://www.themoviedb.org/";
 const TVDB = "https://thetvdb.com/";
@@ -12,10 +12,14 @@ const SONARR = "https://sonarr.tv/";
 const RADARR = "https://radarr.video/";
 const NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 
-/** `metadata.films` and `metadata.shows`, once the settings are read: no credit is better than a wrong one. */
-function useSources(): MetadataSettings | undefined {
+/** `metadata.films` and `metadata.shows`, and whether `tvdb.api_key` is set, once the settings are read: no credit is better than a wrong one. */
+type Sources = MetadataSettings & { tvdbKeyed: boolean };
+
+function useSources(): Sources | undefined {
   const loaded = useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), false);
-  return loaded.status === "ready" ? (loaded.value.values.metadata as MetadataSettings) : undefined;
+  if (loaded.status !== "ready") return undefined;
+  const { metadata, tvdb } = loaded.value.values as { metadata: MetadataSettings; tvdb?: TvdbSettings };
+  return { ...metadata, tvdbKeyed: tvdb?.api_key != null };
 }
 
 const usesTmdb = (sources: MetadataSettings) => sources.films === "tmdb" || sources.shows === "tmdb";
@@ -29,13 +33,16 @@ function Link({ href, children }: { href: string; children: string }) {
 }
 
 /** A source by name, linked to whom the credit goes. */
-function Source({ sources, which }: { sources: MetadataSettings; which: "films" | "shows" }) {
+function Source({ sources, which }: { sources: Sources; which: "films" | "shows" }) {
   if (sources[which] === "tmdb") return <Link href={TMDB}>TMDB</Link>;
-  return which === "films" ? (
-    <>
-      <Link href={RADARR}>Radarr</Link> metadata
-    </>
-  ) : (
+  if (which === "films")
+    return (
+      <>
+        <Link href={RADARR}>Radarr</Link> metadata
+      </>
+    );
+  if (sources.tvdbKeyed) return <Link href={TVDB}>TheTVDB</Link>;
+  return (
     <>
       <Link href={TVDB}>TheTVDB</Link> through <Link href={SONARR}>Sonarr</Link> Skyhook
     </>

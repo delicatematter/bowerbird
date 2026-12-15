@@ -20,6 +20,7 @@ pub struct Call {
     pub path: String,
     pub query: HashMap<String, String>,
     pub headers: HeaderMap,
+    pub body: Vec<u8>,
     recorded: Recorded,
 }
 
@@ -68,6 +69,7 @@ async fn respond<A>(
     uri: Uri,
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
+    body: axum::body::Bytes,
 ) -> Response
 where
     A: Fn(&Call) -> Answer + Send + Sync + 'static,
@@ -77,6 +79,7 @@ where
         path: uri.path().to_owned(),
         query,
         headers,
+        body: body.to_vec(),
         recorded: replay.recorded.clone(),
     };
     match (replay.answer)(&call) {

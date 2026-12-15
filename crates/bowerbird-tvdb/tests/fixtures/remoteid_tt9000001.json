@@ -1,0 +1,28 @@
+{
+  "status": "success",
+  "data": [
+    {
+      "series": {
+        "id": 900001,
+        "name": "Kikō no Akari",
+        "slug": "harbor-lights",
+        "image": "https://artworks.thetvdb.com/banners/v4/series/900001/posters/made-up.jpg",
+        "firstAired": "2019-04-07",
+        "lastAired": "2020-05-10",
+        "year": "2019",
+        "originalCountry": "jpn",
+        "originalLanguage": "jpn",
+        "defaultSeasonType": 1,
+        "isOrderRandomized": false,
+        "averageRuntime": 24,
+        "score": 1000,
+        "status": {
+          "id": 1,
+          "name": "Continuing",
+          "recordType": "series",
+          "keepUpdated": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,198 @@
+{
+  "status": "success",
+  "data": {
+    "id": 900001,
+    "name": "Kikō no Akari",
+    "slug": "harbor-lights",
+    "image": "https://artworks.thetvdb.com/banners/v4/series/900001/posters/made-up.jpg",
+    "firstAired": "2019-04-07",
+    "lastAired": "2020-05-10",
+    "year": "2019",
+    "originalCountry": "jpn",
+    "originalLanguage": "jpn",
+    "defaultSeasonType": 1,
+    "isOrderRandomized": false,
+    "averageRuntime": 24,
+    "score": 1000,
+    "status": {
+      "id": 1,
+      "name": "Continuing",
+      "recordType": "series",
+      "keepUpdated": false
+    },
+    "overview": "港町の灯台守の物語。",
+    "aliases": [
+      {
+        "language": "eng",
+        "name": "Harbour Lights"
+      },
+      {
+        "language": "jpn",
+        "name": "港の灯"
+      }
+    ],
+    "genres": [
+      {
+        "id": 1,
+        "name": "Drama",
+        "slug": "drama"
+      },
+      {
+        "id": 2,
+        "name": "Mini-Series",
+        "slug": "mini-series"
+      }
+    ],
+    "originalNetwork": {
+      "id": 1,
+      "name": "Made-Up Network",
+      "slug": "made-up-network",
+      "country": "jpn"
+    },
+    "latestNetwork": {
+      "id": 2,
+      "name": "Made-Up Stream",
+      "slug": "made-up-stream",
+      "country": "usa"
+    },
+    "remoteIds": [
+      {
+        "id": "tt9000001",
+        "type": 2,
+        "sourceName": "IMDB"
+      },
+      {
+        "id": "700001",
+        "type": 12,
+        "sourceName": "TheMovieDB.com"
+      }
+    ],
+    "seasons": [
+      {
+        "id": 1,
+        "seriesId": 900001,
+        "number": 0,
+        "type": {
+          "id": 1,
+          "name": "Aired Order",
+          "type": "official",
+          "alternateName": null
+        }
+      },
+      {
+        "id": 2,
+        "seriesId": 900001,
+        "number": 1,
+        "type": {
+          "id": 1,
+          "name": "Aired Order",
+          "type": "official",
+          "alternateName": null
+        }
+      },
+      {
+        "id": 3,
+        "seriesId": 900001,
+        "number": 2,
+        "type": {
+          "id": 1,
+          "name": "Aired Order",
+          "type": "official",
+          "alternateName": null
+        }
+      },
+      {
+        "id": 4,
+        "seriesId": 900001,
+        "number": 1,
+        "type": {
+          "id": 2,
+          "name": "DVD Order",
+          "type": "dvd",
+          "alternateName": null
+        }
+      },
+      {
+        "id": 5,
+        "seriesId": 900001,
+        "number": 1,
+        "type": {
+          "id": 4,
+          "name": "Alternate Order",
+          "type": "alternate",
+          "alternateName": null
+        }
+      },
+      {
+        "id": 6,
+        "seriesId": 900001,
+        "number": 2,
+        "type": {
+          "id": 4,
+          "name": "Alternate Order",
+          "type": "alternate",
+          "alternateName": null
+        }
+      },
+      {
+        "id": 7,
+        "seriesId": 900001,
+        "number": 1,
+        "type": {
+          "id": 9,
+          "name": "An order Bowerbird does not know",
+          "type": "madeup",
+          "alternateName": null
+        }
+      }
+    ],
+    "seasonTypes": [
+      {
+        "id": 1,
+        "name": "Aired Order",
+        "type": "official"
+      },
+      {
+        "id": 2,
+        "name": "DVD Order",
+        "type": "dvd"
+      },
+      {
+        "id": 3,
+        "name": "Absolute Order",
+        "type": "absolute"
+      },
+      {
+        "id": 4,
+        "name": "Alternate Order",
+        "type": "alternate"
+      }
+    ],
+    "translations": {
+      "nameTranslations": [
+        {
+          "language": "eng",
+          "name": "Harbor Lights",
+          "aliases": [
+            "Harbor Lights: The Keeper"
+          ],
+          "isPrimary": false
+        },
+        {
+          "language": "jpn",
+          "name": "Kikō no Akari",
+          "isPrimary": true
+        }
+      ],
+      "overviewTranslations": [
+        {
+          "language": "eng",
+          "overview": "A lighthouse keeper's town by the sea."
+        }
+      ],
+      "alias": [
+        "Harbour Lights"
+      ]
+    }
+  }
+}

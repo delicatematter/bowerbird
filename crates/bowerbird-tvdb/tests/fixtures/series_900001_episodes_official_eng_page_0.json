@@ -1,0 +1,70 @@
+{
+  "status": "success",
+  "data": {
+    "series": {
+      "id": 900001,
+      "name": "Kikō no Akari"
+    },
+    "episodes": [
+      {
+        "id": 9100001,
+        "seriesId": 900001,
+        "name": "The Keeper's Notes",
+        "aired": "2019-12-24",
+        "runtime": null,
+        "seasonNumber": 0,
+        "number": 1,
+        "absoluteNumber": null,
+        "isMovie": 0,
+        "image": null,
+        "lastUpdated": "2026-01-01 00:00:00"
+      },
+      {
+        "id": 9100011,
+        "seriesId": 900001,
+        "name": "First Light",
+        "aired": "2019-04-07",
+        "runtime": 24,
+        "seasonNumber": 1,
+        "number": 1,
+        "absoluteNumber": 1,
+        "isMovie": 0,
+        "image": null,
+        "lastUpdated": "2026-01-01 00:00:00"
+      },
+      {
+        "id": 9100012,
+        "seriesId": 900001,
+        "name": "Fog Bank",
+        "aired": "2019-04-14",
+        "runtime": 24,
+        "seasonNumber": 1,
+        "number": 2,
+        "absoluteNumber": 2,
+        "isMovie": 0,
+        "image": null,
+        "lastUpdated": "2026-01-01 00:00:00"
+      },
+      {
+        "id": 9100013,
+        "seriesId": 900001,
+        "name": "TBA",
+        "aired": "2019-04-21",
+        "runtime": 24,
+        "seasonNumber": 1,
+        "number": 3,
+        "absoluteNumber": 3,
+        "isMovie": 0,
+        "image": null,
+        "lastUpdated": "2026-01-01 00:00:00"
+      }
+    ]
+  },
+  "links": {
+    "prev": null,
+    "self": null,
+    "next": "https://api4.thetvdb.com/v4/series/900001/episodes/official/eng?page=1",
+    "total_items": 6,
+    "page_size": 4
+  }
+}

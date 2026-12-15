@@ -269,6 +269,7 @@ async fn switching_a_film_between_sources_keeps_its_title_and_file() {
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     };
     let (bus, metadata) = (world.bus.clone(), film("Arrow Lake"));
     let wanted = world

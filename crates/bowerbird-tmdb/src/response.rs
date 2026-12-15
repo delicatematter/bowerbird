@@ -342,6 +342,7 @@ impl ShowResult {
             poster: non_empty(self.poster_path),
             status: None,
             facts: Default::default(),
+            orders: Vec::new(),
         }
     }
 }
@@ -363,6 +364,7 @@ impl Show {
                 },
                 running_minutes: episode.runtime.filter(|m| *m > 0),
                 absolute: None,
+                tvdb_id: None,
             })
             .collect();
         parts.sort_by_key(|part| (part.season, part.number));
@@ -390,6 +392,7 @@ impl Show {
                 show_type,
                 ..self.about.into_facts(self.networks, self.origin_country)
             },
+            orders: Vec::new(),
         }
     }
 }
@@ -416,6 +419,7 @@ fn film(
         poster,
         status: None,
         facts: Default::default(),
+        orders: Vec::new(),
     }
 }
 

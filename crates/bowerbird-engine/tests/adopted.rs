@@ -54,6 +54,7 @@ fn film(name: &str, year: u16, tmdb_id: u64, imdb_id: &str) -> TitleMetadata {
             genres: vec!["Science Fiction".into()],
             ..TitleFacts::default()
         },
+        orders: Vec::new(),
     }
 }
 
@@ -85,6 +86,7 @@ fn show(name: &str, year: u16, tmdb_id: u64, episodes: &[(u32, u32)]) -> TitleMe
         original_name: None,
         overview: None,
         facts: TitleFacts::default(),
+        orders: Vec::new(),
     }
 }
 

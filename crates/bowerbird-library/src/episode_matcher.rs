@@ -203,6 +203,7 @@ mod tests {
             name: None,
             release_dates: ReleaseDates::default(),
             absolute: None,
+            tvdb_id: None,
         }
     }
 

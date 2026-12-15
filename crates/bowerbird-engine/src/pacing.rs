@@ -440,6 +440,7 @@ mod tests {
             name: None,
             release_dates: Default::default(),
             absolute: None,
+            tvdb_id: None,
         };
         let parts = [
             episode(1, 0, 1, Missing),
@@ -479,6 +480,7 @@ mod tests {
             name: None,
             release_dates: Default::default(),
             absolute: None,
+            tvdb_id: None,
         };
         let parts = [
             episode(1, 1, Available),

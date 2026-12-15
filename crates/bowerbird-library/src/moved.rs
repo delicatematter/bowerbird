@@ -572,6 +572,7 @@ mod tests {
                 name: None,
                 release_dates: Default::default(),
                 absolute: None,
+                tvdb_id: None,
             }],
             title,
         }

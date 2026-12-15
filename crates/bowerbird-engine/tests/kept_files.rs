@@ -380,5 +380,6 @@ fn moss_lane() -> TitleMetadata {
         overview: None,
         status: None,
         facts: TitleFacts::default(),
+        orders: Vec::new(),
     }
 }

@@ -334,6 +334,7 @@ async fn a_release_in_the_films_own_language_is_the_original() {
                     original_language: Some("ko".into()),
                     ..TitleFacts::default()
                 },
+                orders: Vec::new(),
             };
             let today = bowerbird_core::date::today();
             let adopts = want::adopts_nothing();

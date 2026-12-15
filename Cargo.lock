@@ -252,6 +252,7 @@ dependencies = [
  "bowerbird-skyhook",
  "bowerbird-store",
  "bowerbird-tmdb",
+ "bowerbird-tvdb",
  "bowerbird-ui",
  "bowerbird-wants",
  "clap",
@@ -790,6 +791,7 @@ dependencies = [
  "bowerbird-metadata",
  "bowerbird-skyhook",
  "bowerbird-store",
+ "bowerbird-tvdb",
  "bowerbird-wants",
  "futures",
  "serde",
@@ -830,6 +832,28 @@ dependencies = [
  "bowerbird-wants",
  "futures",
  "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "bowerbird-tvdb"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bowerbird-cache",
+ "bowerbird-core",
+ "bowerbird-http",
+ "bowerbird-metadata",
+ "bowerbird-secrets",
+ "bowerbird-settings",
+ "bowerbird-store",
+ "bowerbird-tvdb",
+ "bowerbird-wants",
+ "futures",
  "schemars",
  "serde",
  "serde_json",

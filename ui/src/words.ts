@@ -971,6 +971,7 @@ export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {
   tmdb: "TMDB",
   skyhook: "Skyhook",
   radarr_metadata: "Radarr's metadata service",
+  tvdb: "TheTVDB",
 };
 
 export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {

@@ -38,6 +38,7 @@ bowerbird-onboarding = { path = "crates/bowerbird-onboarding" }
 bowerbird-store = { path = "crates/bowerbird-store" }
 bowerbird-import = { path = "crates/bowerbird-import" }
 bowerbird-tmdb = { path = "crates/bowerbird-tmdb" }
+bowerbird-tvdb = { path = "crates/bowerbird-tvdb" }
 bowerbird-ui = { path = "crates/bowerbird-ui" }
 bowerbird-wants = { path = "crates/bowerbird-wants" }
 

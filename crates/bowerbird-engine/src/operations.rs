@@ -5,7 +5,7 @@ use bowerbird_core::SeedingRule;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId, WarningId,
 };
-use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState};
+use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState, EpisodeOrder};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, Language, LibraryPath, Limit, NoInput, NotSearched,
     Offset, Operation, OperationError, Page, Part, PartNumber, PartState, Quality, Registry,
@@ -1075,6 +1075,9 @@ pub struct TitleGetOutput {
     pub upgrades: Vec<want::PartUpgrade>,
     /// Its open `file_gone` Warnings: the Parts whose file went, until someone answers.
     pub file_gone: Vec<Warning>,
+    /// A show's other Episode orders, each episode by its `tvdb_id`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub orders: Vec<EpisodeOrder>,
 }
 
 /// One season as `title_get` serves it: its counts and bytes, and its Parts when asked.
@@ -1174,7 +1177,10 @@ impl Operation for TitleGet {
         and `not_found`, true while a refused scan found it missing; and how the Title's \
         Profile judges it: the `level` it meets and `wants_better`, true when an upgrade is searched \
         for, and `unmet`, why it meets no Level; `upgrading` as in title_list, and per served Part in `upgrades` (the Part and the \
-        running Job upgrading it).";
+        running Job upgrading it). A show read from TheTVDB has `orders`: its other episode \
+        orders (`dvd`, `absolute`, `alternate`, `regional`, `alternate_dvd`, `alternate_two`), \
+        each episode's season and number by the `tvdb_id` its Part carries; an order the show \
+        lacks is absent.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;
@@ -1264,6 +1270,7 @@ impl Operation for TitleGet {
                         &warning::Subject::Title(id.clone()),
                         WarningKind::FileGone,
                     )?,
+                    orders: want::orders(connection, &id)?,
                 })
             })
             .await?)
@@ -1792,6 +1799,7 @@ mod tests {
             },
             running_minutes: None,
             absolute: None,
+            tvdb_id: None,
         };
         let metadata = TitleMetadata {
             kind: Kind::Show,
@@ -1817,6 +1825,7 @@ mod tests {
             overview: None,
             status: Some(ShowStatus::Ended),
             facts: Default::default(),
+            orders: Vec::new(),
         };
         let at = |season, number| PartNumber { season, number };
         let scope = Scope {
@@ -1966,6 +1975,7 @@ mod tests {
             name: None,
             release_dates: ReleaseDates::default(),
             absolute: None,
+            tvdb_id: None,
         };
         let parts = vec![
             episode(1, PartState::Available),

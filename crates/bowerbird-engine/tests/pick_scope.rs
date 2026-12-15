@@ -36,6 +36,7 @@ fn fernhollow() -> TitleMetadata {
             air: Some(format!("202{season}-03-0{number}")),
             ..ReleaseDates::default()
         },
+        tvdb_id: None,
     };
     TitleMetadata {
         kind: Kind::Show,
@@ -52,6 +53,7 @@ fn fernhollow() -> TitleMetadata {
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     }
 }
 

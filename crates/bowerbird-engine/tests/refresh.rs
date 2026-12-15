@@ -99,6 +99,7 @@ fn show(name: &str, tmdb: u64, status: ShowStatus, episodes: &[(u32, u32, &str)]
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     }
 }
 

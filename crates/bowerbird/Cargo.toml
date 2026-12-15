@@ -38,6 +38,7 @@ bowerbird-store.workspace = true
 bowerbird-wants.workspace = true
 bowerbird-import.workspace = true
 bowerbird-tmdb.workspace = true
+bowerbird-tvdb.workspace = true
 bowerbird-ui.workspace = true
 clap.workspace = true
 metrics.workspace = true
@@ -57,6 +58,7 @@ bowerbird-radarr-metadata = { workspace = true, features = ["testing"] }
 bowerbird-schedules = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
 bowerbird-skyhook = { workspace = true, features = ["testing"] }
+bowerbird-tvdb = { workspace = true, features = ["testing"] }
 bowerbird-wants = { workspace = true, features = ["testing"] }
 futures.workspace = true
 reqwest.workspace = true

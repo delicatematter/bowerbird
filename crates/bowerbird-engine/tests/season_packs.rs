@@ -772,6 +772,7 @@ impl Script {
                 number: Some(number),
                 name: None,
                 release_dates: air(number),
+                tvdb_id: None,
             })
             .collect();
         if self.special {
@@ -784,6 +785,7 @@ impl Script {
                     number: Some(1),
                     name: None,
                     release_dates: air(1),
+                    tvdb_id: None,
                 },
             );
         }
@@ -802,6 +804,7 @@ impl Script {
             original_name: None,
             overview: None,
             facts: Default::default(),
+            orders: Vec::new(),
         };
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let indexer = FakeFeed::new(true);

@@ -1,0 +1,44 @@
+{
+  "status": "success",
+  "data": {
+    "series": {
+      "id": 900001,
+      "name": "Kikō no Akari"
+    },
+    "episodes": [
+      {
+        "id": 9100021,
+        "seriesId": 900001,
+        "name": "Low Tide",
+        "aired": "2020-05-03",
+        "runtime": 24,
+        "seasonNumber": 2,
+        "number": 1,
+        "absoluteNumber": 4,
+        "isMovie": 0,
+        "image": null,
+        "lastUpdated": "2026-01-01 00:00:00"
+      },
+      {
+        "id": 9100022,
+        "seriesId": 900001,
+        "name": null,
+        "aired": "2020-05-10",
+        "runtime": 0,
+        "seasonNumber": 2,
+        "number": 2,
+        "absoluteNumber": 5,
+        "isMovie": 0,
+        "image": null,
+        "lastUpdated": "2026-01-01 00:00:00"
+      }
+    ]
+  },
+  "links": {
+    "prev": null,
+    "self": null,
+    "next": null,
+    "total_items": 6,
+    "page_size": 4
+  }
+}

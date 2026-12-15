@@ -53,6 +53,8 @@ text_enum! {
         Skyhook = "skyhook",
         /// Radarr's metadata service: films.
         RadarrMetadata = "radarr_metadata",
+        /// TheTVDB, read with the user's key: shows.
+        Tvdb = "tvdb",
     }
 }
 
@@ -63,6 +65,7 @@ impl MetadataSourceName {
             Self::Tmdb => "TMDB",
             Self::Skyhook => "Skyhook",
             Self::RadarrMetadata => "Radarr's metadata service",
+            Self::Tvdb => "TheTVDB",
         }
     }
 }
@@ -100,6 +103,36 @@ pub struct TitleMetadata {
     pub status: Option<ShowStatus>,
     #[serde(default)]
     pub facts: TitleFacts,
+    /// A show's other Episode orders; empty when the source gives none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub orders: Vec<EpisodeOrder>,
+}
+
+text_enum! {
+    /// One of TheTVDB's episode orders besides the aired one, which numbers the Parts.
+    pub enum EpisodeOrderName ("episode order") {
+        Dvd = "dvd",
+        Absolute = "absolute",
+        Alternate = "alternate",
+        Regional = "regional",
+        AlternateDvd = "alternate_dvd",
+        AlternateTwo = "alternate_two",
+    }
+}
+
+/// A show's episodes numbered another way, joined to its Parts by TheTVDB's episode id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EpisodeOrder {
+    pub order: EpisodeOrderName,
+    pub episodes: Vec<OrderedEpisode>,
+}
+
+/// Where one episode sits in an Episode order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OrderedEpisode {
+    pub tvdb_id: u64,
+    pub season: u32,
+    pub number: u32,
 }
 
 /// What the Classifier reads besides Kind and year, as the source words it.
@@ -168,6 +201,9 @@ pub struct PartMetadata {
     /// The episode's number counted across seasons, when the source gives one (Skyhook).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub absolute: Option<u32>,
+    /// TheTVDB's id of the episode, when the source gives one (TheTVDB, Skyhook).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tvdb_id: Option<u64>,
 }
 
 /// `YYYY-MM-DD`, `None` when not announced. A fresh cinema date alone means only cams

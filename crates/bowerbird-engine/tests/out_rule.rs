@@ -40,6 +40,7 @@ fn marrowby() -> TitleMetadata {
             air,
             ..ReleaseDates::default()
         },
+        tvdb_id: None,
     };
     TitleMetadata {
         kind: Kind::Show,
@@ -61,6 +62,7 @@ fn marrowby() -> TitleMetadata {
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     }
 }
 

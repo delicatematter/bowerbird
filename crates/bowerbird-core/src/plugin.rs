@@ -25,8 +25,8 @@ pub use indexer_protocol::{
     SearchQuery, TorrentFile,
 };
 pub use metadata_source::{
-    MetadataSource, MetadataSourceName, PartMetadata, ReleaseDates, ShowStatus, ShowType,
-    TitleFacts, TitleMetadata, TitleQuery,
+    EpisodeOrder, EpisodeOrderName, MetadataSource, MetadataSourceName, OrderedEpisode,
+    PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata, TitleQuery,
 };
 pub use parser::Parser;
 pub use placer::{

@@ -17,6 +17,9 @@ pub struct Sources {
     pub tmdb: Arc<dyn MetadataSource>,
     pub radarr_metadata: Arc<dyn MetadataSource>,
     pub skyhook: Arc<dyn MetadataSource>,
+    /// Serves `metadata.shows: skyhook` while `tvdb_keyed` says `tvdb.api_key` is set.
+    pub tvdb: Arc<dyn MetadataSource>,
+    pub tvdb_keyed: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Sources {
@@ -30,6 +33,7 @@ impl Sources {
     fn shows(&self) -> &dyn MetadataSource {
         match self.chosen.get().shows {
             ShowSource::Tmdb => self.tmdb.as_ref(),
+            ShowSource::Skyhook if (self.tvdb_keyed)() => self.tvdb.as_ref(),
             ShowSource::Skyhook => self.skyhook.as_ref(),
         }
     }
@@ -63,6 +67,7 @@ impl MetadataSource for Sources {
         self.tmdb.requests_sent()
             + self.radarr_metadata.requests_sent()
             + self.skyhook.requests_sent()
+            + self.tvdb.requests_sent()
     }
 
     fn searches_whole(&self, kind: Kind) -> bool {

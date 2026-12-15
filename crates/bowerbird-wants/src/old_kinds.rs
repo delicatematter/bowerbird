@@ -157,6 +157,7 @@ mod tests {
             tags: BTreeMap::from([(tag("show"), TagOrigin::Classifier)]),
             namesakes: None,
             named_by_folder: false,
+            orders: Vec::new(),
         };
         want::write_title(&connection, &today).unwrap();
         connection

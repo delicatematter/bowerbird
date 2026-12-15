@@ -75,6 +75,7 @@ fn metadata_source() -> Arc<dyn MetadataSource> {
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     };
     Arc::new(FakeMetadataSource {
         titles: vec![film(2021, 438_631), film(1984, 841)],
@@ -1082,6 +1083,7 @@ fn show(name: &str, episodes: u32) -> Arc<dyn MetadataSource> {
             air: Some("2022-02-18".into()),
             ..ReleaseDates::default()
         },
+        tvdb_id: None,
     };
     Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
@@ -1100,6 +1102,7 @@ fn show(name: &str, episodes: u32) -> Arc<dyn MetadataSource> {
             original_name: None,
             overview: None,
             facts: Default::default(),
+            orders: Vec::new(),
         }],
     })
 }
@@ -1308,6 +1311,7 @@ fn show_source(
             air: air.map(str::to_owned),
             ..ReleaseDates::default()
         },
+        tvdb_id: None,
     };
     Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
@@ -1326,6 +1330,7 @@ fn show_source(
             original_name: None,
             overview: None,
             facts: Default::default(),
+            orders: Vec::new(),
         }],
     })
 }

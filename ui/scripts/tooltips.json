@@ -70,6 +70,8 @@
   "settings: tmdb.rate_limit.calls": "How many calls on average, like 10/m.",
   "settings: tmdb.rate_limit.quota": "The most calls a day, like 1000/d, from midnight UTC.",
   "settings: trackers.comb": "Background searches for missing or better files, like 4/h.",
+  "settings: tvdb.api_key": "Your TheTVDB API key, from your TheTVDB account.",
+  "settings: tvdb.pin": "Your TheTVDB subscriber PIN, if your key needs one.",
   "settings: wants.ask_after": "How long without a find before asking if you still want it.",
   "tracker: access": "The keys or passwords this site needs.",
   "tracker: feed": "Check this site's newest releases regularly.",

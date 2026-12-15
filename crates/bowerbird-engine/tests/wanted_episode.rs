@@ -83,12 +83,14 @@ async fn run(
                 air: Some("2024-01-03".into()),
                 ..ReleaseDates::default()
             },
+            tvdb_id: None,
         }],
         poster: None,
         aliases: Vec::new(),
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     };
     let indexer = FakeFeed::finding(releases);
     let plugins = Plugins {

@@ -42,6 +42,8 @@ mod system;
 mod test_router;
 mod tracker_rename;
 #[cfg(test)]
+mod tvdb_source;
+#[cfg(test)]
 mod ui_types;
 #[cfg(test)]
 mod writes;
@@ -320,9 +322,9 @@ fn app(
     })
 }
 
-/// Every Metadata source, behind the one `metadata` picks at each call. TMDB's section is
-/// claimed, chosen or not. A source with no key of its own raises a `metadata_unavailable`
-/// Warning while it refuses or is down.
+/// Every Metadata source, behind the one `metadata` and `tvdb.api_key` pick at each call.
+/// TMDB's and TheTVDB's sections are claimed, chosen or not. Every source but TMDB raises a
+/// `metadata_unavailable` Warning through `Watched` while it refuses or is down.
 fn metadata_source(
     settings: &mut Settings,
     http: &HttpClient,
@@ -338,6 +340,7 @@ fn metadata_source(
         radarr,
         skyhook,
         tmdb_url,
+        tvdb_url,
     } = sources;
     let tmdb = bowerbird_tmdb::Tmdb::new(
         settings.section()?,
@@ -351,11 +354,22 @@ fn metadata_source(
     };
     let radarr = bowerbird_radarr_metadata::RadarrMetadata::new(radarr, http.clone(), caches)?;
     let skyhook = bowerbird_skyhook::Skyhook::new(skyhook, http.clone(), caches)?;
+    let tvdb_settings: Live<bowerbird_tvdb::TvdbSettings> = settings.section()?;
+    let keyed = tvdb_settings.clone();
+    let tvdb = bowerbird_tvdb::Tvdb::new(
+        tvdb_settings,
+        tvdb_url.as_deref().unwrap_or(bowerbird_tvdb::API),
+        http.clone(),
+        caches,
+        secrets.clone(),
+    )?;
     Ok(Arc::new(Sources {
         chosen,
         tmdb: Arc::new(tmdb),
         radarr_metadata: watched(MetadataSourceName::RadarrMetadata, Arc::new(radarr)),
         skyhook: watched(MetadataSourceName::Skyhook, Arc::new(skyhook)),
+        tvdb: watched(MetadataSourceName::Tvdb, Arc::new(tvdb)),
+        tvdb_keyed: Box::new(move || keyed.get().api_key.is_some()),
     }))
 }
 
@@ -368,6 +382,8 @@ struct SourceConstants {
     skyhook: bowerbird_skyhook::SkyhookSettings,
     /// In place of [`bowerbird_tmdb::API`].
     tmdb_url: Option<String>,
+    /// In place of [`bowerbird_tvdb::API`].
+    tvdb_url: Option<String>,
 }
 
 /// The one place plugins are chosen.

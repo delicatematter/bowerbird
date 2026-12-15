@@ -2,14 +2,11 @@
 //! rest. Lists may come as `null`, so each is an `Option`.
 
 use bowerbird_core::date::{day, year};
-use bowerbird_core::plugin::{
-    PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
-};
+use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleFacts, TitleMetadata};
 use bowerbird_core::title::{aliases, non_empty};
 use bowerbird_core::{ExternalIds, Kind, Language};
+use bowerbird_tvdb::codes;
 use serde::Deserialize;
-
-use crate::codes;
 
 /// `GET /search/en/?term=` answers a list of these without episodes; `GET /shows/en/{id}`
 /// one with them.
@@ -77,6 +74,9 @@ pub struct Episode {
     /// Minutes.
     #[serde(default)]
     pub runtime: Option<u32>,
+    /// TheTVDB's id of the episode.
+    #[serde(default)]
+    pub tvdb_id: Option<u64>,
 }
 
 impl Show {
@@ -98,12 +98,13 @@ impl Show {
                 },
                 running_minutes: episode.runtime.filter(|m| *m > 0).or(usual),
                 absolute: episode.absolute_episode_number.filter(|n| *n > 0),
+                tvdb_id: episode.tvdb_id.filter(|id| *id > 0),
             })
             .collect();
         parts.sort_by_key(|part| (part.season, part.number));
         parts.dedup_by_key(|part| (part.season, part.number));
         let genres = self.genres.unwrap_or_default();
-        let show_type = show_type(&genres);
+        let show_type = codes::show_type(&genres);
         let poster = self
             .images
             .unwrap_or_default()
@@ -151,6 +152,7 @@ impl Show {
                 countries,
                 show_type,
             },
+            orders: Vec::new(),
         }
     }
 }
@@ -163,28 +165,10 @@ fn show_status(status: &str) -> Option<ShowStatus> {
     }
 }
 
-/// TheTVDB has no show type, only genres; these name one. None for the rest: Skyhook
-/// cannot tell a scripted show.
-fn show_type(genres: &[String]) -> Option<ShowType> {
-    let has = |name: &str| genres.iter().any(|genre| genre == name);
-    if has("Talk Show") {
-        Some(ShowType::TalkShow)
-    } else if has("News") {
-        Some(ShowType::News)
-    } else if has("Mini-Series") {
-        Some(ShowType::Miniseries)
-    } else if has("Reality") {
-        Some(ShowType::Reality)
-    } else if has("Documentary") {
-        Some(ShowType::Documentary)
-    } else {
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bowerbird_core::plugin::ShowType;
 
     fn recorded(name: &str) -> Show {
         let path = format!(
@@ -224,6 +208,27 @@ mod tests {
         assert!(first.name.is_some());
         assert!(first.running_minutes.is_some());
         assert_eq!(first.absolute, Some(1));
+    }
+
+    /// The recorded answers were trimmed of `tvdbId`; this one is made up in their shape.
+    #[test]
+    fn an_episode_keeps_its_tvdb_id() {
+        let show: Show = serde_json::from_value(serde_json::json!({
+            "tvdbId": 900001,
+            "title": "Harbor Lights",
+            "episodes": [
+                {"seasonNumber": 1, "episodeNumber": 1, "tvdbId": 9100101},
+                {"seasonNumber": 1, "episodeNumber": 2},
+            ],
+        }))
+        .unwrap();
+        let ids: Vec<Option<u64>> = show
+            .into_metadata(Kind::Show)
+            .parts
+            .iter()
+            .map(|part| part.tvdb_id)
+            .collect();
+        assert_eq!(ids, [Some(9100101), None]);
     }
 
     #[test]

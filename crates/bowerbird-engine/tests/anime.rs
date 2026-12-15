@@ -36,6 +36,7 @@ fn metadata() -> TitleMetadata {
             air: Some(format!("2024-0{season}-0{number}")),
             ..ReleaseDates::default()
         },
+        tvdb_id: None,
     };
     TitleMetadata {
         kind: Kind::Show,
@@ -55,6 +56,7 @@ fn metadata() -> TitleMetadata {
         original_name: None,
         overview: None,
         facts: Default::default(),
+        orders: Vec::new(),
     }
 }
 

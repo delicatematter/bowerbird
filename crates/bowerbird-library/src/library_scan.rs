@@ -4398,6 +4398,7 @@ mod tests {
                 air: Some(air.into()),
                 ..ReleaseDates::default()
             },
+            tvdb_id: None,
         }
     }
 
@@ -4465,6 +4466,7 @@ mod tests {
             overview: None,
             status: None,
             facts: Default::default(),
+            orders: Vec::new(),
         };
         let severance = metadata(
             Kind::Show,

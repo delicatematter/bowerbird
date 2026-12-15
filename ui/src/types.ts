@@ -308,6 +308,11 @@ export type DatedPart = {
   shadowed: boolean;
   state: PartState;
   title_id: TitleId;
+  /**
+   * TheTVDB's id of the episode, as of the last match or refresh; absent where the
+   * source gives none. Episode orders name episodes by it.
+   */
+  tvdb_id?: number | null;
 };
 
 /** The first rung of the ranking on which the chosen Release beat the next best. */
@@ -425,6 +430,15 @@ export type DropReason = "no_name" | "no_link" | "bad_link" | "no_published_at" 
  * either side and no spaces. Nothing is ever sent to it.
  */
 export type Email = string;
+
+/** A show's episodes numbered another way, joined to its Parts by TheTVDB's episode id. */
+export type EpisodeOrder = {
+  episodes: OrderedEpisode[];
+  order: EpisodeOrderName;
+};
+
+/** One of TheTVDB's episode orders besides the aired one, which numbers the Parts. */
+export type EpisodeOrderName = "dvd" | "absolute" | "alternate" | "regional" | "alternate_dvd" | "alternate_two";
 
 export type ErrorKind = "invalid_input" | "not_found" | "unauthenticated" | "forbidden" | "conflict" | "unavailable" | "internal";
 
@@ -1520,7 +1534,7 @@ export type MediaPathUnmatched = {
 };
 
 /** Which service a Metadata source asks. */
-export type MetadataSourceName = "tmdb" | "skyhook" | "radarr_metadata";
+export type MetadataSourceName = "tmdb" | "skyhook" | "radarr_metadata" | "tvdb";
 
 /** Distinct Releases ruled out for one reason. */
 export type MissCause = {
@@ -1591,6 +1605,13 @@ export type OperationError = {
   message: string;
 };
 
+/** Where one episode sits in an Episode order. */
+export type OrderedEpisode = {
+  number: number;
+  season: number;
+  tvdb_id: number;
+};
+
 /** One Shadow choice of Bowerbird's, from its `release_shadowed`. */
 export type OurLine = {
   /** RFC 3339. */
@@ -1644,6 +1665,11 @@ export type Part = {
   season: number | null;
   state: PartState;
   title_id: TitleId;
+  /**
+   * TheTVDB's id of the episode, as of the last match or refresh; absent where the
+   * source gives none. Episode orders name episodes by it.
+   */
+  tvdb_id?: number | null;
 };
 
 /**
@@ -1691,6 +1717,8 @@ export type PartMetadata = {
   running_minutes: number | null;
   /** `None` for a film, as on `Part`. */
   season: number | null;
+  /** TheTVDB's id of the episode, when the source gives one (TheTVDB, Skyhook). */
+  tvdb_id?: number | null;
 };
 
 /** Where a Part of a show sits, e.g. S01E04. */
@@ -2822,6 +2850,8 @@ export type TitleMetadata = {
   ids: ExternalIds;
   kind: Kind;
   name: string;
+  /** A show's other Episode orders; empty when the source gives none. */
+  orders?: EpisodeOrder[];
   /** The name in its original language and script, when it differs from `name`. */
   original_name?: string | null;
   /** The source's synopsis, to tell same-named Titles apart. */
@@ -3963,6 +3993,8 @@ export type TitleGetOutput = {
    * finds them moved or marks them gone.
    */
   not_found: number;
+  /** A show's other Episode orders, each episode by its `tvdb_id`. */
+  orders?: EpisodeOrder[];
   /** Of `parts_out`, the ones `available`. */
   parts_available: number;
   /** Parts `missing`. */
@@ -5261,8 +5293,20 @@ export type MetadataSettings = {
   /**
    * Where to look up shows.
    * 
-   * TMDB needs `tmdb.api_key`. Skyhook, Sonarr's service, needs no key and numbers episodes as
-   * TheTVDB does, as release names do.
+   * TMDB needs `tmdb.api_key`. `skyhook` numbers episodes as TheTVDB does, as release names
+   * do: it reads TheTVDB with `tvdb.api_key`, else Sonarr's Skyhook, which needs no key.
    */
   shows: ShowSource;
+};
+
+export type TvdbSettings = {
+  /**
+   * Your TheTVDB API key, from your TheTVDB account.
+   * 
+   * With one, shows are read from TheTVDB instead of Sonarr's Skyhook, unless
+   * `metadata.shows` is `tmdb`.
+   */
+  api_key: SecretName | null;
+  /** Your TheTVDB subscriber PIN, if your key needs one. */
+  pin: SecretName | null;
 };

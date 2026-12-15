@@ -126,6 +126,7 @@ impl World {
                     release_dates: Default::default(),
                     running_minutes: None,
                     absolute: None,
+                    tvdb_id: None,
                 };
                 let today = date::today();
                 want::add_part(
