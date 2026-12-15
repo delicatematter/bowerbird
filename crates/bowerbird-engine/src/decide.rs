@@ -101,6 +101,13 @@ pub(crate) struct Held {
     pub named: Option<Language>,
 }
 
+impl Held {
+    /// Its language, where the Title's list puts it.
+    pub fn spoken(&self, languages: &Languages) -> Spoken {
+        languages.spoken(languages.of_first(self.named))
+    }
+}
+
 /// What a Job decides for: its Title and Parts, and every Part of the Title, which a
 /// Release may hold too.
 pub(crate) struct Wanted<'a> {
@@ -748,20 +755,17 @@ fn upgrade(
 }
 
 /// Whether `fit` betters the file held. Placement asks this too, so a file is let in only
-/// as Decide would have taken it (#1210). A done Want takes only a higher Level.
+/// as Decide would have taken it (#1210). A done Want takes only a higher Level or an
+/// earlier language.
 pub(crate) fn betters(
     profile: &CompiledProfile,
     done: bool,
     (held, languages): (&Held, &Languages),
     offered: (&Fit, Spoken),
 ) -> Upgrade {
-    let held = (
-        &held.quality,
-        held.measured,
-        languages.spoken(languages.of_first(held.named)),
-    );
+    let held = (&held.quality, held.measured, held.spoken(languages));
     if done {
-        profile.upgrade_level(held, offered)
+        profile.upgrade_when_done(held, offered)
     } else {
         profile.upgrade(held, offered)
     }

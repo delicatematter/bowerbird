@@ -7,15 +7,16 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Kind, LibraryPath, Limit, NoInput, NotSearched, Offset,
-    Operation, OperationError, Page, Part, PartNumber, PartState, Quality, Registry, RegistryError,
-    ReplacedFile, Resolution, Size, Tag, Title, Want, Warning, WarningAnswer, WarningKind, date,
+    CallContext, ErrorKind, EventBus, Kind, Language, LibraryPath, Limit, NoInput, NotSearched,
+    Offset, Operation, OperationError, Page, Part, PartNumber, PartState, Quality, Registry,
+    RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want, Warning, WarningAnswer,
+    WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
-use bowerbird_rules::Profiles;
+use bowerbird_rules::{LanguagesOf, Profiles};
 use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
 use bowerbird_wants::{DatedPart, PartGroup, by_season, want, warning};
@@ -23,7 +24,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{Changed, Engine, judge_held, wanting_a_higher_level, wanting_better};
+use crate::engine::{Changed, Engine, judge_held, wanting_better, wanting_better_when_done};
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
@@ -56,11 +57,13 @@ pub fn register(
             library_config: engine.inner.library_config.clone(),
             served: engine.served(),
             profiles: engine.inner.plugins.profiles.clone(),
+            languages_of: crate::languages_of(engine.inner.settings.clone()),
         })?
         .register(TitleGet {
             store: store.clone(),
             served: engine.served(),
             profiles: engine.inner.plugins.profiles.clone(),
+            languages_of: crate::languages_of(engine.inner.settings.clone()),
         })?
         .register(FeedList {
             engine: engine.clone(),
@@ -935,6 +938,7 @@ pub struct TitleList {
     library_config: LibraryConfig,
     served: Served,
     profiles: Profiles,
+    languages_of: LanguagesOf,
 }
 
 impl Operation for TitleList {
@@ -981,6 +985,7 @@ impl Operation for TitleList {
         };
         let served = self.served.clone();
         let profiles = self.profiles.clone();
+        let languages = (self.languages_of)();
         let order: Vec<MediaPathId> = library
             .iter()
             .flat_map(|library| library.media_path_ids().cloned())
@@ -989,11 +994,12 @@ impl Operation for TitleList {
             .store
             .call(move |connection| {
                 if input.wants_better {
-                    let title_ids: BTreeSet<TitleId> = wanting_better(connection, &profiles)?
-                        .into_iter()
-                        .chain(wanting_a_higher_level(connection, &profiles)?)
-                        .map(|wanted| wanted.part.title_id)
-                        .collect();
+                    let title_ids: BTreeSet<TitleId> =
+                        wanting_better(connection, &profiles, &languages)?
+                            .into_iter()
+                            .chain(wanting_better_when_done(connection, &profiles, &languages)?)
+                            .map(|wanted| wanted.part.title_id)
+                            .collect();
                     filter.title_ids = Some(title_ids.into_iter().collect());
                 }
                 // Placed here, not in SQL, so a tab never disagrees with where files go.
@@ -1143,6 +1149,7 @@ pub struct TitleGet {
     store: Store,
     served: Served,
     profiles: Profiles,
+    languages_of: LanguagesOf,
 }
 
 impl Operation for TitleGet {
@@ -1177,6 +1184,7 @@ impl Operation for TitleGet {
         let id = input.title_id;
         let served = self.served.clone();
         let profiles = self.profiles.clone();
+        let languages = (self.languages_of)();
         Ok(self
             .store
             .call(move |connection| {
@@ -1218,7 +1226,14 @@ impl Operation for TitleGet {
                     .into_iter()
                     .filter(|file| served.iter().any(|dated| dated.part.id == file.part_id))
                     .collect();
-                let media_files = judged(connection, &profiles, &summary.title, &served, files)?;
+                let media_files = judged(
+                    connection,
+                    &profiles,
+                    &languages,
+                    &summary.title,
+                    &served,
+                    files,
+                )?;
                 let upgrades = want::upgrades(connection, std::slice::from_ref(&id))?
                     .into_iter()
                     .filter(|upgrade| served.iter().any(|dated| dated.part.id == upgrade.part_id))
@@ -1256,6 +1271,7 @@ impl Operation for TitleGet {
 fn judged(
     connection: &Connection,
     profiles: &Profiles,
+    order: &[Language],
     title: &Title,
     parts: &[&DatedPart],
     files: Vec<MediaFile>,
@@ -1273,7 +1289,7 @@ fn judged(
                 profile_id: profile_id.clone(),
                 part: part.clone(),
             };
-            let judgment = judge_held(connection, profiles, &mut compiled, &wanted)?;
+            let judgment = judge_held(connection, profiles, order, &mut compiled, &wanted)?;
             judgments.insert(part.id.clone(), judgment);
         }
     }
@@ -1286,13 +1302,10 @@ fn judged(
                 level: judgment
                     .level
                     .map(|level| u32::try_from(level + 1).unwrap_or(u32::MAX)),
-                // A done Want takes only a higher Level, or any for a file meeting none.
                 wants_better: if open {
                     judgment.wants_better
                 } else {
-                    done && judgment
-                        .level
-                        .map_or(judgment.wants_better, |level| level > 0)
+                    done && judgment.wants_better_when_done
                 },
                 unmet: judgment.unmet,
             }
@@ -1691,6 +1704,7 @@ mod tests {
                 store: store.clone(),
                 served: bowerbird_wants::testing::served(),
                 profiles: Profiles::builtin(),
+                languages_of: bowerbird_wants::testing::default_languages(),
             };
             let input = TitleGetInput {
                 title_id: title_id.clone(),
@@ -1867,6 +1881,7 @@ mod tests {
             store,
             served: bowerbird_wants::testing::served(),
             profiles: Profiles::builtin(),
+            languages_of: bowerbird_wants::testing::default_languages(),
         }
         .call(
             context,

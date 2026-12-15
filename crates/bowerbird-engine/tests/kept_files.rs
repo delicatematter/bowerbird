@@ -326,7 +326,10 @@ async fn a_want_matched_to_a_removed_title_adopts_its_kept_file() {
             h.world.mode,
         ),
         has_indexer: Arc::new(|_| true),
-        judged_of: bowerbird_engine::judged_of(profiles()),
+        judged_of: bowerbird_engine::judged_of(
+            profiles(),
+            bowerbird_wants::testing::default_languages(),
+        ),
     };
     bowerbird_metadata::register(
         &mut h.registry,

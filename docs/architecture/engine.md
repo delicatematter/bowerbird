@@ -61,10 +61,10 @@
 **Revisit if:** Trackers with Feeds notice the fallback's daily searches; give a Job the Trackers to ask.
 
 ### Only a Want looks for better; the schedule leaves a done one to the Feed
-**Chose:** the comb looks for a better copy of a held file only while its Title's Want is open (`want::available`, `want::is_open`). For a done Want only a higher Level is better (`want::available_done`, `CompiledProfile::upgrade_level`): a Feed Release brings it, after the usual wait, and so does an ask: a search by hand, a new Profile, or a `want_add` that reopens the Want (`search_now`, #1365). A canceled Want, or a Title with no Want, takes nothing.
+**Chose:** the comb looks for a better copy of a held file only while its Title's Want is open (`want::available`, `want::is_open`). For a done Want only a higher Level or an earlier language is better (`want::available_done`, `CompiledProfile::upgrade_when_done`): a Feed Release brings it, after the usual wait, and so does an ask: a search by hand, a new Profile, or a `want_add` that reopens the Want (`search_now`, #1365). A canceled Want, or a Title with no Want, takes nothing.
 **Over:** upgrading every held file whose Title has a Profile, Want or not; never upgrading a done Want; leaving a done Want's ask to the Feed alone.
 **Because:** the project (#1057): chase the top Level only while the Want is open, and a done film should still get the 4K that comes out years later. A Feed is read anyway, so a done Want's upgrades cost no request to a Tracker on the schedule; only the Titles a Feed Release may match grow. An ask is the sign it is wanted now (#1386), and with the Feed off nothing else would ever bring it. A file that meets no Level moves up to any Level (rules.md).
-**Revisit if:** done Wants' files below the top Level make the Feed's matching slow.
+**Revisit if:** done Wants' files below the top Level or in a later language make the Feed's matching slow.
 
 ### A new Profile searches at once; it is the Want's
 **Chose:** a new Profile, by `title_set`, `want_set` or a repeated `want_add`, judges choosing Jobs again and chooses at once, and searches missing Parts and held files it wants better than at once. `title_set` refuses a Profile for a Title with no Want, naming `want_add`.

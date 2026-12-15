@@ -3222,7 +3222,7 @@ export type WantProgress = {
   unreleased: number;
   /**
    * Of `available`, those whose file the Profile wants better: below its top Level, off
-   * its target, a cam, or meeting no Level.
+   * its target, in a later language, a cam, or meeting no Level.
    */
   wants_better: number;
 };

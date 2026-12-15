@@ -300,10 +300,11 @@ impl Operation for CompareList {
         .filter_map(|(on, source)| on.then_some(source))
         .collect();
         let profiles = self.explain.profiles().clone();
+        let languages = self.explain.languages();
         let (found, warnings) = self
             .store
             .call(move |connection| {
-                let found = compare(connection, &profiles, since, &sources)?;
+                let found = compare(connection, &profiles, &languages, since, &sources)?;
                 let warnings: u32 =
                     connection.query_row("SELECT count(*) FROM warning", [], |row| row.get(0))?;
                 Ok((found, warnings))
@@ -537,6 +538,7 @@ impl Joined {
 fn compare(
     connection: &Connection,
     profiles: &Profiles,
+    languages: &[Language],
     since: i64,
     sources: &[ImportSource],
 ) -> Result<Vec<(CompareRow, Option<ReleaseExplainInput>)>, StoreError> {
@@ -632,7 +634,7 @@ fn compare(
     let missed: Vec<(&Key, &Joined)> = (joined.iter())
         .filter(|(_, entry)| entry.outcome() == Some(CompareOutcome::Missed))
         .collect();
-    let mut why = why_missed(connection, profiles, &missed)?;
+    let mut why = why_missed(connection, profiles, languages, &missed)?;
     // Consecutive episodes whose sides name the same Releases fold into one row.
     let mut groups: Vec<Group> = Vec::new();
     for (key, entry) in joined {
@@ -942,6 +944,7 @@ struct LookedUp<'a> {
 fn why_missed(
     connection: &Connection,
     profiles: &Profiles,
+    languages: &[Language],
     missed: &[(&Key, &Joined)],
 ) -> Result<HashMap<Key, (Missed, Option<u32>)>, StoreError> {
     let title_ids: Vec<&TitleId> = (missed.iter())
@@ -985,6 +988,7 @@ fn why_missed(
                         if !bowerbird_engine::looks_for_better(
                             connection,
                             profiles,
+                            languages,
                             &part.part_id,
                             &file,
                         )? =>

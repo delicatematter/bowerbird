@@ -454,7 +454,7 @@ pub struct WantProgress {
     pub unreleased: u32,
     pub needs_help: u32,
     /// Of `available`, those whose file the Profile wants better: below its top Level, off
-    /// its target, a cam, or meeting no Level.
+    /// its target, in a later language, a cam, or meeting no Level.
     #[serde(default)]
     pub wants_better: u32,
 }
@@ -462,7 +462,8 @@ pub struct WantProgress {
 /// What a held file is under its Want's Profile, as `judge_held` decides.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Judged {
-    /// At the top Level, and on its target where it has one, else in range.
+    /// At the top Level, on its target where it has one, else in range, and in the first
+    /// language.
     #[default]
     GoodEnough,
     WantsBetter,

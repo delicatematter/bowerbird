@@ -244,33 +244,42 @@ impl CompiledProfile {
     }
 
     /// Whether a better release is still looked for, by an open Want; a done one's is
-    /// [`CompiledProfile::wants_higher_level`]. A file that meets no Level, a cam among them,
-    /// always wants better (#1057).
-    pub fn wants_better(&self, on_disk: &Quality, measured: Measured) -> bool {
-        match self.fit(on_disk, measured) {
-            Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
-            Err(_) => true,
-        }
+    /// [`CompiledProfile::wants_better_when_done`]. A file that meets no Level, a cam among
+    /// them, always wants better (#1057). So does one in a later language (#1585).
+    pub fn wants_better(&self, on_disk: &Quality, measured: Measured, held_in: Spoken) -> bool {
+        in_a_later_language(held_in)
+            || match self.fit(on_disk, measured) {
+                Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
+                Err(_) => true,
+            }
     }
 
-    /// Whether a Release may still move the file up a Level, or to any Level from none: all
-    /// a done Want takes, from a Feed only; an open Want's is [`CompiledProfile::wants_better`].
-    pub fn wants_higher_level(&self, on_disk: &Quality, measured: Measured) -> bool {
-        !self.fit(on_disk, measured).is_ok_and(|fit| fit.level == 0)
+    /// Whether a Release may still move the file up a Level, to any Level from none, or to an
+    /// earlier language: all a done Want takes, from a Feed only; an open Want's is
+    /// [`CompiledProfile::wants_better`].
+    pub fn wants_better_when_done(
+        &self,
+        on_disk: &Quality,
+        measured: Measured,
+        held_in: Spoken,
+    ) -> bool {
+        in_a_later_language(held_in) || !self.fit(on_disk, measured).is_ok_and(|fit| fit.level == 0)
     }
 
-    /// [`CompiledProfile::upgrade`] for a done Want: only a higher Level is better, and any
-    /// Level for a file that meets none.
-    pub fn upgrade_level(
+    /// [`CompiledProfile::upgrade`] for a done Want: only a higher Level or an earlier
+    /// language is better, and any Level for a file that meets none.
+    pub fn upgrade_when_done(
         &self,
         (on_disk, measured, held_in): (&Quality, Measured, Spoken),
         (candidate, candidate_in): (&Fit, Spoken),
     ) -> Upgrade {
         let upgrade = self.upgrade((on_disk, measured, held_in), (candidate, candidate_in));
+        let earlier = in_a_later_language(held_in)
+            && lower_first(candidate_in.place) > lower_first(held_in.place);
         match self.fit(on_disk, measured) {
-            Ok(held) if upgrade.is_upgrade && candidate.level >= held.level => {
+            Ok(held) if upgrade.is_upgrade && candidate.level >= held.level && !earlier => {
                 Upgrade::no(format!(
-                    "{}, as on disk, and the Want is done: only a higher Level",
+                    "{}, as on disk, and the Want is done: only a higher Level or an earlier language",
                     self.level_name(candidate.level)
                 ))
             }
@@ -499,6 +508,13 @@ fn bytes(gb: f64) -> u64 {
     bytes
 }
 
+/// A file in a language after the first on `engine.languages` is not good enough, as one
+/// below the top Level is not (#1585). One the list does not take is left alone: with the
+/// default `[original]` nothing is searched for a language.
+fn in_a_later_language(held_in: Spoken) -> bool {
+    held_in.place.is_some_and(|place| place > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use bowerbird_core::ConfigKind;
@@ -694,19 +710,45 @@ mod tests {
         let held = (&hd(), film(10), spoken(Original));
         let upgrade = profile.upgrade(held, (&fit, spoken(Hungarian)));
         assert!(upgrade.is_upgrade, "{upgrade:?}");
-        let done = profile.upgrade_level(held, (&fit, spoken(Hungarian)));
+        let done = profile.upgrade_when_done(held, (&fit, spoken(Hungarian)));
         assert!(done.is_upgrade, "{done:?}");
-        let same = profile.fit(&hd(), film(10)).unwrap();
-        let earlier = (&hd(), film(10), spoken(Hungarian));
-        let done = profile.upgrade_level(earlier, (&same, spoken(Original)));
-        assert!(!done.is_upgrade, "a done Want takes only a higher Level");
+    }
+
+    /// #1585: a file in a later language is not good enough, as one below the top Level is
+    /// not. A done Want takes an earlier language, never on target alone.
+    #[test]
+    fn a_file_in_a_later_language_wants_the_first_one_open_or_done() {
+        use bowerbird_core::Language::{French, Hungarian, Original};
+        let profile = four_k();
+        let on_target = film(40);
+        assert!(!profile.wants_better(&uhd(), on_target, spoken(Original)));
+        assert!(profile.wants_better(&uhd(), on_target, spoken(Hungarian)));
+        assert!(
+            !profile.wants_better(&uhd(), on_target, spoken(French)),
+            "not listed"
+        );
+        assert!(!profile.wants_better_when_done(&uhd(), on_target, spoken(Original)));
+        assert!(profile.wants_better_when_done(&uhd(), on_target, spoken(Hungarian)));
+        let fit = profile.fit(&uhd(), on_target).unwrap();
+        let dub = (&uhd(), on_target, spoken(Hungarian));
+        let done = profile.upgrade_when_done(dub, (&fit, spoken(Original)));
+        assert!(done.is_upgrade, "{done:?}");
+        let off_target = (&uhd(), film(26), spoken(Original));
+        let done = profile.upgrade_when_done(off_target, (&fit, spoken(Original)));
+        assert!(!done.is_upgrade, "{done:?}");
+        let lower = profile.fit(&hd(), film(10)).unwrap();
+        let done = profile.upgrade_when_done(dub, (&lower, spoken(Original)));
+        assert!(!done.is_upgrade, "{done:?}");
     }
 
     #[test]
     fn a_file_on_target_is_never_replaced_within_its_level() {
         let profile = four_k();
         for held_gb in 36..=44 {
-            assert!(!profile.wants_better(&uhd(), film(held_gb)), "{held_gb}");
+            assert!(
+                !profile.wants_better(&uhd(), film(held_gb), ORIGINAL),
+                "{held_gb}"
+            );
             for gb in 1..=200 {
                 if let Ok(fit) = profile.fit(&uhd(), film(gb)) {
                     assert!(
@@ -738,7 +780,7 @@ mod tests {
     fn a_level_without_a_target_has_no_on_target_zone() {
         let any = compiled(json!({ "levels": [{ "resolution": "any" }] }));
         let held = hd();
-        assert!(!any.wants_better(&held, film(10)));
+        assert!(!any.wants_better(&held, film(10), ORIGINAL));
         let fit = any.fit(&uhd(), film(40)).unwrap();
         assert!(
             !any.upgrade((&held, film(10), ORIGINAL), (&fit, ORIGINAL))
@@ -750,7 +792,10 @@ mod tests {
         };
         assert!(any.fit(&uhd(), unsized_).is_ok(), "no range, so any size");
         let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
-        assert!(any.wants_better(&cam, film(1)), "a cam is replaced");
+        assert!(
+            any.wants_better(&cam, film(1), ORIGINAL),
+            "a cam is replaced"
+        );
         assert!(
             any.upgrade((&cam, film(1), ORIGINAL), (&fit, ORIGINAL))
                 .is_upgrade
@@ -762,7 +807,10 @@ mod tests {
     fn the_builtin_any_stops_wanting_better_once_it_holds_a_file() {
         let id = ProfileId::new("any");
         let any = CompiledProfile::new(&id, &builtin_profiles()[&id]).unwrap();
-        assert!(!any.wants_better(&hd(), film(10)), "1080p web at 5 GB/h");
+        assert!(
+            !any.wants_better(&hd(), film(10), ORIGINAL),
+            "1080p web at 5 GB/h"
+        );
         let remux = FilmParser.parse("Dune.2021.2160p.BluRay.REMUX-A").quality;
         let largest = any.fit(&remux, film(100)).unwrap();
         assert!(
@@ -770,7 +818,7 @@ mod tests {
                 .is_upgrade
         );
         let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
-        assert!(any.wants_better(&cam, film(2)));
+        assert!(any.wants_better(&cam, film(2), ORIGINAL));
         let small = any.fit(&hd(), film(4)).unwrap();
         assert!(
             largest.distance < small.distance,
@@ -833,7 +881,7 @@ mod tests {
     #[test]
     fn without_a_target_a_file_in_range_is_kept() {
         let profile = plain();
-        assert!(!profile.wants_better(&hd(), at(2.7)));
+        assert!(!profile.wants_better(&hd(), at(2.7), ORIGINAL));
         let larger = profile.fit(&hd(), at(6.0)).unwrap();
         let upgrade = profile.upgrade((&hd(), at(2.7), ORIGINAL), (&larger, ORIGINAL));
         assert!(!upgrade.is_upgrade);
@@ -844,7 +892,7 @@ mod tests {
     fn without_a_target_a_higher_level_still_replaces() {
         let profile = plain();
         let held = FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality;
-        assert!(profile.wants_better(&held, at(3.0)));
+        assert!(profile.wants_better(&held, at(3.0), ORIGINAL));
         let offered = profile.fit(&hd(), at(2.0)).unwrap();
         assert!(
             profile
@@ -864,22 +912,28 @@ mod tests {
         );
         let offered = low.unwrap();
         for size in [0.5, 12.0] {
-            assert!(profile.wants_better(&hd(), at(size)), "{size}");
-            assert!(profile.wants_higher_level(&hd(), at(size)), "{size}");
+            assert!(profile.wants_better(&hd(), at(size), ORIGINAL), "{size}");
+            assert!(
+                profile.wants_better_when_done(&hd(), at(size), ORIGINAL),
+                "{size}"
+            );
             let upgrade = profile.upgrade((&hd(), at(size), ORIGINAL), (&offered, ORIGINAL));
             assert!(upgrade.is_upgrade, "{size}");
             assert!(upgrade.reason.contains("meets no Level"), "{upgrade:?}");
             assert!(
                 profile
-                    .upgrade_level((&hd(), at(size), ORIGINAL), (&offered, ORIGINAL))
+                    .upgrade_when_done((&hd(), at(size), ORIGINAL), (&offered, ORIGINAL))
                     .is_upgrade
             );
         }
         let held = profile.fit(&hd(), at(2.7)).unwrap();
-        assert!(!profile.wants_higher_level(&hd(), at(2.7)), "top Level");
+        assert!(
+            !profile.wants_better_when_done(&hd(), at(2.7), ORIGINAL),
+            "top Level"
+        );
         assert!(
             !profile
-                .upgrade_level((&hd(), at(2.7), ORIGINAL), (&held, ORIGINAL))
+                .upgrade_when_done((&hd(), at(2.7), ORIGINAL), (&held, ORIGINAL))
                 .is_upgrade
         );
     }

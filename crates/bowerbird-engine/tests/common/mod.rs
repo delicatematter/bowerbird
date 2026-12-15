@@ -231,7 +231,10 @@ impl World {
                     self.mode,
                 ),
                 has_indexer: Arc::new(|_| true),
-                judged_of: bowerbird_engine::judged_of(profiles.clone()),
+                judged_of: bowerbird_engine::judged_of(
+                    profiles.clone(),
+                    bowerbird_wants::testing::default_languages(),
+                ),
             },
             &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
                 as want::TrackerOrderOf),

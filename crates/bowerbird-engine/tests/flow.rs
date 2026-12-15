@@ -2589,7 +2589,10 @@ async fn a_miss_says_how_many_indexers_were_asked() {
                     bowerbird_core::Mode::Active,
                 ),
                 has_indexer: Arc::new(|_| true),
-                judged_of: bowerbird_engine::judged_of(h.plugins.profiles.clone()),
+                judged_of: bowerbird_engine::judged_of(
+                    h.plugins.profiles.clone(),
+                    bowerbird_wants::testing::default_languages(),
+                ),
             },
             &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
                 as bowerbird_wants::want::TrackerOrderOf),

@@ -126,6 +126,11 @@ impl ReleaseExplain {
     pub fn profiles(&self) -> &Profiles {
         &self.profiles
     }
+
+    /// `engine.languages` as saved now.
+    pub fn languages(&self) -> Vec<Language> {
+        (self.languages)()
+    }
 }
 
 impl Operation for ReleaseExplain {

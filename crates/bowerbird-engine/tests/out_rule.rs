@@ -90,7 +90,10 @@ impl Harness {
                 world.mode,
             ),
             has_indexer: Arc::new(|_| true),
-            judged_of: bowerbird_engine::judged_of(profiles()),
+            judged_of: bowerbird_engine::judged_of(
+                profiles(),
+                bowerbird_wants::testing::default_languages(),
+            ),
         };
         bowerbird_metadata::register(
             &mut registry,

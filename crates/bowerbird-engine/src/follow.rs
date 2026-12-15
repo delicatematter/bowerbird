@@ -16,7 +16,7 @@ use bowerbird_wants::want;
 
 use crate::decide::{self, Judged, Wanted};
 use crate::engine::failing_cause;
-use crate::engine::{Engine, decide_inputs, missing_or_wanting_better, wanting_a_higher_level};
+use crate::engine::{Engine, decide_inputs, missing_or_wanting_better, wanting_better_when_done};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::job::{self, JobRow, Ranking, StepOutcome};
 
@@ -614,12 +614,13 @@ impl Engine {
     /// others leave out.
     async fn targets(&self) -> Result<Vec<Target>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
+        let languages = self.language_order();
         self.inner
             .store
             .call(move |c| {
                 let joinable = job::joinable(c)?;
-                let mut wanted = missing_or_wanting_better(c, &profiles)?;
-                wanted.extend(wanting_a_higher_level(c, &profiles)?);
+                let mut wanted = missing_or_wanting_better(c, &profiles, &languages)?;
+                wanted.extend(wanting_better_when_done(c, &profiles, &languages)?);
                 let mut by_title: Vec<(TitleId, Target)> = Vec::new();
                 for part in wanted {
                     let held = |row: &JobRow| row.job.part_ids.contains(&part.part.id);
