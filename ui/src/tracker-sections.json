@@ -3,5 +3,5 @@
   "script": ["script"],
   "rate_limit": ["rate_limit"],
   "seeding": ["seeding"],
-  "searching": ["feed", "max_pages", "priority"]
+  "searching": ["feed", "max_pages", "priority", "used_for", "preferred_for"]
 }

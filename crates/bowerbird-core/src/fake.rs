@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 
+use crate::library::PlacementRule;
 use crate::operation::{ErrorKind, OperationError};
 use crate::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
@@ -16,7 +17,7 @@ use crate::plugin::{
     RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, TorrentFile,
 };
 use crate::release::Release;
-use crate::title::{ExternalIds, Kind};
+use crate::title::{ExternalIds, Kind, Title};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     match mutex.lock() {
@@ -90,6 +91,9 @@ pub struct FakeFeed {
     pub found: Mutex<Vec<Release>>,
     pub down: Mutex<bool>,
     pub priority: Option<u32>,
+    /// Empty: used for every Title, as no script bounds it by Kind.
+    pub used_for: Vec<PlacementRule>,
+    pub preferred_for: Vec<PlacementRule>,
     pub torrents: Mutex<HashMap<String, TorrentFile>>,
     pub fetched: Mutex<Vec<String>>,
 }
@@ -175,6 +179,14 @@ impl IndexerProtocol for FakeFeed {
 
     fn priority(&self) -> Option<u32> {
         self.priority
+    }
+
+    fn used_for(&self, title: &Title) -> bool {
+        self.used_for.is_empty() || self.used_for.iter().any(|rule| rule.matches(title))
+    }
+
+    fn preferred_for(&self, title: &Title) -> bool {
+        self.preferred_for.iter().any(|rule| rule.matches(title))
     }
 
     fn feed_page<'a>(

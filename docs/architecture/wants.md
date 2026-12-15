@@ -82,11 +82,11 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Because:** only the Job story's Seen and Ruled out tables and `compare_list` read them once a Job ended. The choose step still names the Release taken and counts those judged; `missed` reads that step, `release_explain` judges the Releases it is given, and `refusal::back_to_work` reads a stopped Job, which stays whole. At 50,000 Jobs of 17 steps and 200,000 Events, the first run took 6.7 s in batches of 500, a day's run after it 150 ms.
 **Revisit if:** something needs an old Job's judgments.
 
-### A Feed reject keeps the Release, not its verdict
-**Chose:** `feed_reject` keeps a Feed Release Decide turned down for a Title with an open Want: its Tracker, name, size, seeders and links, for 14 days, at most 200 per Title (#1297). Kept in Active and in Shadow.
+### A Feed reject keeps the Release, not its verdict, save Passed over
+**Chose:** `feed_reject` keeps a Feed Release Decide turned down for a Title with an open Want: its Tracker, name, size, seeders and links, for 14 days, at most 200 per Title (#1297). Kept in Active and in Shadow. It also keeps a Feed Release from a Tracker not used for the Title, flagged `passed_over` (#1526).
 **Over:** keeping nothing, so the comparison (#1241) reads a Release Bowerbird saw as never seen; keeping the Rule's verdict too.
-**Because:** the comparison asks why Bowerbird passed on what Sonarr or Radarr took, and only the Release lets `release_explain` answer that again. It judges at read time, so a stored verdict would only go stale. A row is about 500 bytes with its index. A busy Feed shows about 860 Releases a day (the Tracker Two fixture: 100 in 2.8 hours), so at most about 430 KB a day per Tracker even if all of them were turned down for wanted Titles. The cap holds one Tracker page's 16 Releases of one show from three Trackers four times over.
-**Revisit if:** a busy Title keeps hitting the cap, or the comparison needs the verdict as it was at the poll.
+**Because:** the comparison asks why Bowerbird passed on what Sonarr or Radarr took, and only the Release lets `release_explain` answer that again. It judges at read time, so a stored verdict would only go stale. `passed_over` is the one fact stored: `release_explain` cannot see the Tracker, and the flag is never judged again. A row is about 500 bytes with its index. A busy Feed shows about 860 Releases a day (the Tracker Two fixture: 100 in 2.8 hours), so at most about 430 KB a day per Tracker even if all of them were turned down for wanted Titles. The cap holds one Tracker page's 16 Releases of one show from three Trackers four times over.
+**Revisit if:** a busy Title keeps hitting the cap, the comparison needs the verdict as it was at the poll, or a person changes `used_for` and Compare misreads a kept `passed_over`.
 
 ### Retention logs one Event a day at most
 **Chose:** the Schedule runs daily and logs `history_pruned` only when an Event or a Job went, never `schedule_ran`. Trimming alone logs nothing; the run's outcome counts it and names a Sink holding Events past `retention.events`.

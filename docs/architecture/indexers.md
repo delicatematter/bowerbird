@@ -271,6 +271,12 @@
 **Because:** a site may list a hybrid or v2 torrent by either hash, and a cut v2 hash is how libtorrent and qBittorrent show one. A magnet is the Listing's own link or one the site redirected to, never a file served in place of another; a non-torrent the client refuses already.
 **Revisit if:** a site redirects a link to a magnet of another torrent.
 
+### Used for and Preferred for are Placement rules ([#1526](https://github.com/delicatematter/bowerbird/issues/1526))
+**Chose:** a Tracker's `used_for` and `preferred_for` are lists of Placement rules, as a Media path's `placement`. The Kinds its script's `search` lists bound it; a person's rule narrows it. Preferred is a rung of the ranking right after Level, before size and seeders. A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
+**Over:** a rule shape of their own; folding Preferred into `priority`; dropping such a Feed Release unkept.
+**Because:** one shape matches one way and gets one form on the page. The project wanted a preferred Tracker to win inside a Level whatever its size; `priority` sits below seeders and cannot. `tracker_one` lists only `show`, so it stays out of film searches with no setting. Unkept, Compare would read a grab from that Tracker as not seen.
+**Revisit if:** a Tracker needs a condition a Kind and Tags cannot say.
+
 ### A seeding rule lives only on its Tracker ([#1217](https://github.com/delicatematter/bowerbird/issues/1217))
 **Chose:** a Tracker's `seeding` is the one place a rule is stated; with none, Unmanaged. Managed needs a ratio or a seed time; `seed_time: 0s` is how to remove at once.
 **Over:** a script header stating its site's rule for a Tracker to follow when it sets none, as `rate_limit` does; Managed with nothing checked meaning remove at once.

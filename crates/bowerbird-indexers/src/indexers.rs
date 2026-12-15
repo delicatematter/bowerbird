@@ -381,6 +381,8 @@ mod tests {
             rate_limit: None,
             feed: true,
             priority: None,
+            used_for: Vec::new(),
+            preferred_for: Vec::new(),
             seeding: None,
         };
         let id = IndexerId::new("one");
@@ -441,6 +443,8 @@ mod tests {
                 rate_limit,
                 feed: true,
                 priority: None,
+                used_for: Vec::new(),
+                preferred_for: Vec::new(),
                 seeding: None,
             };
             Arc::new(BTreeMap::from([(id.clone(), indexer)]))
@@ -489,6 +493,8 @@ mod tests {
             rate_limit: None,
             feed: true,
             priority: None,
+            used_for: Vec::new(),
+            preferred_for: Vec::new(),
             seeding: None,
         };
         let id = IndexerId::new("one");

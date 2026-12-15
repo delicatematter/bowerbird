@@ -28,7 +28,7 @@ use bowerbird_library::{
     media_path_storage, missing_from_disk, naming,
 };
 use bowerbird_metadata::{Matched, NoMatch};
-use bowerbird_rules::{CompiledProfile, IndexerPriorities, Measured, Profiles, Running};
+use bowerbird_rules::{CompiledProfile, Measured, Profiles, Running, TrackerOrder};
 use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError, event_log};
 use bowerbird_wants::WantSettings;
@@ -2416,10 +2416,10 @@ impl Engine {
         let job = &running.job;
         let fed = running.fed();
         let plugins = &self.inner.plugins;
-        let priorities = decide::priorities(plugins.indexers.as_ref());
+        let order = decide::tracker_order(plugins.indexers.as_ref(), title);
         let ranking = Ranking {
             kind: title.kind,
-            priorities: priorities.clone(),
+            order: order.clone(),
         };
         let mut steps = Vec::new();
         let mut releases = Vec::new();
@@ -2559,7 +2559,7 @@ impl Engine {
                 done: inputs.done,
                 same_named: &inputs.same_named,
             };
-            let (judged, best) = decide::decide(parser, &profile, &wanted, &priorities, releases);
+            let (judged, best) = decide::decide(parser, &profile, &wanted, &order, releases);
             let steps: Vec<NewStepResult> = judged
                 .iter()
                 .map(|judged| judged_step(judged, &profile))
@@ -2574,9 +2574,9 @@ impl Engine {
                     unsearched,
                 )),
                 Some((best, fit)) => {
-                    let (decided_by, acceptable) = decide::decided_by(&judged, best, &priorities);
+                    let (decided_by, acceptable) = decide::decided_by(&judged, best, &order);
                     let distinct = decide::distinct(&judged);
-                    let others = decide::best_first(judged.clone(), &priorities);
+                    let others = decide::best_first(judged.clone(), &order);
                     Choice::Chosen {
                         alternatives: alternatives(&others, Some(&judged[best].release)),
                         best,
@@ -2742,8 +2742,12 @@ impl Engine {
         let plugins = &self.inner.plugins;
         let query = search_query(title, held, parts);
         let mut found = Vec::new();
-        let indexers = if offered.is_empty() {
-            (plugins.indexers)()
+        let configured = offered.is_empty().then(|| (plugins.indexers)());
+        let any_configured = configured.as_ref().is_some_and(|all| !all.is_empty());
+        let indexers = if let Some(configured) = configured {
+            (configured.into_iter())
+                .filter(|(_, indexer)| indexer.used_for(title))
+                .collect()
         } else {
             steps.push(offered_step(offered, found_by));
             found.extend(offered.iter().cloned().map(Ok));
@@ -2782,7 +2786,12 @@ impl Engine {
                 Stage::Search,
                 "indexers",
                 StepOutcome::Failed,
-                "No Tracker",
+                // #1542: such a Title reads No Tracker and is never started.
+                if any_configured {
+                    "No Tracker used for it"
+                } else {
+                    "No Tracker"
+                },
             ));
         }
         tracing::debug!(
@@ -3094,7 +3103,7 @@ impl Engine {
                 .filter(|known| known.id != pick.id)
                 .cloned(),
         );
-        let (judged, profile, priorities) = self
+        let (judged, profile, order) = self
             .judge_kept(title, parts, &running.job.part_ids, None, releases)
             .await?;
         let (picked, others): (Vec<Judged>, Vec<Judged>) = judged
@@ -3103,7 +3112,7 @@ impl Engine {
         let Some(picked) = picked.into_iter().next() else {
             return Ok(None);
         };
-        Ok(decide::best_first(others, &priorities)
+        Ok(decide::best_first(others, &order)
             .into_iter()
             .find_map(|candidate| {
                 let fit = candidate.fit?;
@@ -3653,10 +3662,10 @@ impl Engine {
         stuck: &Release,
         releases: Vec<Release>,
     ) -> Result<JudgedAlternatives, String> {
-        let (judged, _, priorities) = self
+        let (judged, _, order) = self
             .judge_kept(title, parts, wanted, Some(stuck), releases)
             .await?;
-        let accepted = decide::best_first(judged, &priorities);
+        let accepted = decide::best_first(judged, &order);
         let covers = wanted
             .iter()
             .all(|part| accepted.iter().any(|judged| judged.held.contains(part)));
@@ -3672,7 +3681,7 @@ impl Engine {
         job_parts: &[PartId],
         stuck: Option<&Release>,
         releases: Vec<Release>,
-    ) -> Result<(Vec<Judged>, CompiledProfile, IndexerPriorities), String> {
+    ) -> Result<(Vec<Judged>, CompiledProfile, TrackerOrder), String> {
         let profile_id = title
             .profile_id
             .as_ref()
@@ -3695,7 +3704,7 @@ impl Engine {
                 });
             }
         }
-        let priorities = decide::priorities(self.inner.plugins.indexers.as_ref());
+        let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
         let (title, parts, job_parts) = (title.clone(), parts.to_vec(), job_parts.to_vec());
         // Decide parses and judges every Release: CPU work.
         tokio::task::spawn_blocking(move || {
@@ -3713,8 +3722,8 @@ impl Engine {
                 same_named: &inputs.same_named,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
-            let (judged, _) = decide::decide(parser, &profile, &wanted, &priorities, releases);
-            (judged, profile, priorities)
+            let (judged, _) = decide::decide(parser, &profile, &wanted, &order, releases);
+            (judged, profile, order)
         })
         .await
         .map_err(|error| error.to_string())

@@ -1,5 +1,6 @@
-//! Feed Releases Decide turned down for a Title with an open Want. Without them, a Release
-//! Sonarr or Radarr took that a Feed showed and Bowerbird passed on reads as never seen.
+//! Feed Releases Decide turned down, or passed over, for a Title with an open Want. Without
+//! them, a Release Sonarr or Radarr took that a Feed showed and Bowerbird passed on reads as
+//! never seen.
 
 use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
 use bowerbird_core::{DownloadLink, Release, date};
@@ -15,7 +16,7 @@ pub const KEPT_FOR: i64 = 14 * 86_400;
 pub const PER_TITLE: u32 = 200;
 
 /// What `release_explain` needs to judge the Release again, and what finds it: its
-/// Tracker, links and name. Never its verdict: it is judged at read time.
+/// Tracker, links and name. No verdict but `passed_over`: the rest is judged at read time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeedReject {
     pub title_id: TitleId,
@@ -29,6 +30,9 @@ pub struct FeedReject {
     pub info_url: Option<String>,
     #[serde(with = "date::stored")]
     pub seen_at: i64,
+    /// Its Tracker is not used for the Title: Decide never judged it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub passed_over: bool,
 }
 
 impl FeedReject {
@@ -43,6 +47,15 @@ impl FeedReject {
             link: release.link.clone(),
             info_url: release.info_url.clone(),
             seen_at,
+            passed_over: false,
+        }
+    }
+
+    /// A Release of a Tracker not used for the Title.
+    pub fn passed_over(title_id: &TitleId, release: &Release, seen_at: i64) -> Self {
+        Self {
+            passed_over: true,
+            ..Self::of(title_id, release, seen_at)
         }
     }
 }
@@ -173,6 +186,24 @@ mod tests {
         let kept = for_title(&c, &a).unwrap();
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].seen_at, 10);
+    }
+
+    #[test]
+    fn passed_over_is_kept_and_a_body_without_it_reads_as_judged() {
+        let c = store();
+        let a = TitleId::generate();
+        let judged = reject(&a, "Judged", 10);
+        let passed = FeedReject {
+            passed_over: true,
+            ..reject(&a, "Passed", 20)
+        };
+        keep(&c, &[judged.clone(), passed]).unwrap();
+        let kept = for_title(&c, &a).unwrap();
+        assert!(kept[0].passed_over && !kept[1].passed_over);
+        let body = serde_json::to_value(&judged).unwrap();
+        assert!(body.get("passed_over").is_none(), "{body}");
+        let read: FeedReject = serde_json::from_value(body).unwrap();
+        assert!(!read.passed_over);
     }
 
     #[test]

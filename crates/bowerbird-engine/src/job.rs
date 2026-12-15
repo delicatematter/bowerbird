@@ -17,7 +17,7 @@ use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard};
 use bowerbird_library::{in_flight, media_file};
-use bowerbird_rules::{DecidedBy, Fit, IndexerPriorities, Rank, RuleDecision};
+use bowerbird_rules::{DecidedBy, Fit, Rank, RuleDecision, TrackerOrder};
 use bowerbird_store::{StoreError, Tables, event_log, record};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning};
@@ -456,7 +456,7 @@ pub(crate) struct Collected {
 pub(crate) struct Ranking {
     /// Which parser reads a PROPER or REPACK from the name.
     pub kind: Kind,
-    pub priorities: IndexerPriorities,
+    pub order: TrackerOrder,
 }
 
 impl Ranking {
@@ -473,7 +473,8 @@ impl Ranking {
             &release.name,
             fit,
             release.seeders,
-            self.priorities.get(&release.indexer_id).copied(),
+            &release.indexer_id,
+            &self.order,
             release.id.clone(),
         )
     }
@@ -2176,7 +2177,7 @@ mod tests {
     fn ranking() -> Ranking {
         Ranking {
             kind: Kind::Film,
-            priorities: IndexerPriorities::new(),
+            order: TrackerOrder::default(),
         }
     }
 

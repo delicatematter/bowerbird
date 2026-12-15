@@ -233,7 +233,8 @@ impl World {
                 has_indexer: Arc::new(|| true),
                 judged_of: bowerbird_engine::judged_of(profiles.clone()),
             },
-            &(Arc::new(Default::default) as want::IndexerPrioritiesOf),
+            &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
+                as want::TrackerOrderOf),
             ask_again_of,
             match_at_of,
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),

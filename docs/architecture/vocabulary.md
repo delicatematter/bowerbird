@@ -48,13 +48,16 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Never upgrade | `Title::never_upgrade` | `never_upgrade` | A Title with no Profile on purpose. |
 | Media path | `MediaPath`, `MediaPathId`, `MediaPathTitles` | `media_paths`, `media_path_id` | A place on disk the Library spans; the Library lists them in order, and the Library page has a tab for each. A Title is under the one the Media path choice gives it. |
 | Absent (Media path) | `Absent`, `absent`, `MediaPaths::absent`, `Located::absent` | `absent`, `files_absent` | A Media path that may be a drive not mounted: its folder does not exist or does not read, or lists only hidden names and dangling symlinks while media files are recorded there. The scan, the Guard, title removal and the Import all ask `absent`; nothing in an absent Media path is written or removed, and its files are counted gone only when a scan of an empty one has `confirm_gone`. While an empty one is refused, a video elsewhere that fits one of its records is not adopted. Empty with nothing recorded is present; to an Import, a file Radarr or Sonarr names there is recorded. The scan gives it as a Scan refusal. |
-| Placement rule | `PlacementRule` | `placement`, `kind`, `tags` | A Kind and Tags a Title must all have for a Media path to take it. Not a Placement, and not a Rule of the Rule chain. |
+| Placement rule | `PlacementRule` | `placement`, `kind`, `tags` | A Kind and Tags a Title must all have to match it. A Media path's `placement` and a Tracker's `used_for` and `preferred_for` are lists of them. Not a Placement, and not a Rule of the Rule chain. |
 | Catch-all (of a Kind) | `catchAlls` (ui) | | The first Media path with a placement rule naming that Kind and no Tag: where a film or show no narrower rule takes goes. None: such a Title goes only where it already is or where it was picked at want_add. |
 | Media path choice | `media_path_choice::choose`, `MediaPathChoice`, `MediaPathReason`, `TitleMediaPaths`, `MediaPathOffer` | `placement_explain`, `matches`, `rule`, `reason`, `media_paths` | Which Media path a Title's files go to: where they already are, else the pick, else the first with a placement rule it matches. |
 | Media file | `MediaFile`, `MediaFileId`, `Header` | `media_file`, `media_file_id`, `running_seconds`, `width`, `height` | A file in a Media path that stores a Part. Its Header is its stored length and picture size. |
 | Judged size | `MediaFile::judged_bytes` | `judged_bytes` | What a Level measures a media file by: a placed file's share of its Release's size, an adopted file's own bytes. |
 | Piece | `Piece` | `piece` | One file of a film stored in several (`cd1`, `cd2`). |
 | Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id` | What is configured: one site, its Secrets under `tracker.<id>.`, its Tracker script, its Rate limit and its Seeding rule. Config kind `tracker`. `indexer_id` is the Tracker's id wherever a record or answer carries it. The old word also stays in `IndexerId`, the Warning kind `indexer_failing` and the metric names. |
+| Used for | `Tracker::used_for`, `IndexerProtocol::used_for` | `used_for` | The Titles a Tracker is searched for and its Feed counts for, as Placement rules narrowing the Kinds its script searches. None: every one of them. `Tracker::used_for` applies both. |
+| Preferred for | `Tracker::preferred_for`, `TrackerOrder`, `TrackerOrderOf`, `DecidedBy::Preferred` | `preferred_for`, `preferred` | The Titles for which a Tracker's Releases beat other Trackers' inside one Level, as Placement rules. None: no Title. |
+| Passed over | `FeedReject::passed_over` | `passed_over` | A Feed's Release for a Title its Tracker is not used for: never judged, kept so Compare reads it as ruled out. |
 | Indexer | `Indexers` | | The service inside Bowerbird that answers a query with Releases from a Tracker, and follows its Feed unless turned off. Never shown on a page. |
 | Release | `Release` | `release` | One offering found by an Indexer; may hold several Parts. |
 | Rank | `Rank` | `decided_by` | How Decide orders acceptable Releases, best first. |
@@ -367,7 +370,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. |
 | Comb | | `trackers.comb` | The worker's slow search over everything missing or wanting better. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
-| Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want. Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
+| Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want, or one its Tracker is not used for (Passed over). Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
 | Daily quota | `RateLimit::quota`, `Quota`, `QuotaToday` | `quota`, `used`, `reserved`, `left`, `resets_at` | Calls a Tracker may take from 00:00 UTC to the next. |
 | Category | | `categories`, `site_categories`, `every_category` | A site's own word in a Tracker script's header, mapped to a Kind. A Release carries none. |
 
@@ -427,7 +430,7 @@ Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed
 | Named (Compare) | `NamedNumbers`, `namedWords` | `named`, `named_differs` | What the Release name of their grab numbers, as its Kind's Parser reads it. `named_differs`: its season and episode are none of the row's, the scene numbering gap (#1518). |
 | Compare outcome | `CompareOutcome`, `CompareCounts` | `outcome`, `same`, `different`, `missed`, `ours` | A Compare row's one word, below. |
 | Why missed | `CompareMissCause`, `CompareMissCounts` | `missed_by`, `not_wanted`, `not_matched`, `refused`, `ruled_out`, `choosing`, `not_seen` | Why Bowerbird picked nothing where they grabbed, read at the time of the call, but for the file held at their grab. The first that holds, below. |
-| Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out Release: a Job, or a Feed whose reject `release_explain` judges again now. Not the Rules' `RuledOut`. |
+| Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out Release: a Job, or a Feed whose reject `release_explain` judges again now unless Passed over. Not the Rules' `RuledOut`. |
 
 | Outcome | snake_case | When |
 |---|---|---|
@@ -441,7 +444,7 @@ Compare: in Shadow, Bowerbird's picks set against what Sonarr and Radarr grabbed
 | Not wanted | `not_wanted` | No Title or no Want has the id, its Want is canceled, the Part is outside the Want's Scope, or the Want looked for nothing better than the file held at their grab. |
 | Not matched | `not_matched` | Its Want waits for a metadata match. |
 | Refused | `refused` | A Refusal names their Release. |
-| Ruled out | `ruled_out` | A Job judged their Release and took another or none, or a Feed showed it and Decide turned it down. |
+| Ruled out | `ruled_out` | A Job judged their Release and took another or none, or a Feed showed it and Decide turned it down or passed it over. |
 | Choosing | `choosing` | A Job judged their Release and is still choosing. |
 | Not seen | `not_seen` | No Refusal, Job judgment or Feed reject names their Release. |
 

@@ -926,15 +926,23 @@ function RuleChips({ rules }: { rules: PlacementRule[] }) {
   );
 }
 
-/** A Media path's placement rules as chips, each removable, and one more addable. */
-function Rules(props: { id: string; field: Field; rules: PlacementRule[]; tags: string[]; errors: string[]; onChange: (rules: PlacementRule[]) => void }) {
+/** Placement rules as chips, each removable, and one more addable. */
+export function Rules(props: {
+  id: string;
+  field: Field;
+  rules: PlacementRule[];
+  tags: string[];
+  errors: string[];
+  changed?: boolean;
+  onChange: (rules: PlacementRule[]) => void;
+}) {
   const { id, field, rules, onChange } = props;
   const [adding, setAdding] = useState(false);
   return (
-    <div className="field" data-key="placement">
+    <div className={`field${props.changed ? " changed" : ""}${props.errors.length > 0 ? " invalid" : ""}`} data-key={field.key}>
       <span className="field-key">
-        <code>placement</code>
-        <HelpMark field={field} name="placement" />
+        <code>{field.key}</code>
+        <HelpMark field={field} name={field.key} />
       </span>
       <div className="field-value rules">
         {rules.length === 0 && !adding && <span className="muted">—</span>}

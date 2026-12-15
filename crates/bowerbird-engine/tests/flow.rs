@@ -2591,7 +2591,8 @@ async fn a_miss_says_how_many_indexers_were_asked() {
                 has_indexer: Arc::new(|| true),
                 judged_of: bowerbird_engine::judged_of(h.plugins.profiles.clone()),
             },
-            &(Arc::new(Default::default) as bowerbird_wants::want::IndexerPrioritiesOf),
+            &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())
+                as bowerbird_wants::want::TrackerOrderOf),
             &bowerbird_wants::testing::no_ask_again(),
             &bowerbird_wants::testing::no_match_at(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
@@ -2694,7 +2695,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
             &h.plugins.profiles,
             h.library_config.config(),
             &engine.served(),
-            &bowerbird_engine::indexer_priorities_of(indexers.clone()),
+            &bowerbird_engine::tracker_order_of(indexers.clone()),
             &engine.ask_again_of(),
             &engine.match_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),

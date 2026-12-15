@@ -342,7 +342,7 @@ fn judge(
     job_parts: &[PartId],
     releases: Vec<Release>,
 ) -> (Vec<Judged>, Option<usize>) {
-    let priorities = decide::priorities(engine.inner.plugins.indexers.as_ref());
+    let order = decide::tracker_order(engine.inner.plugins.indexers.as_ref(), &subject.title);
     let wanted = Wanted {
         title: &subject.title,
         job_parts,
@@ -357,19 +357,19 @@ fn judge(
         same_named: &subject.inputs.same_named,
     };
     let parser = bowerbird_parser::for_kind(subject.title.kind);
-    let (judged, best) = decide::decide(parser, profile, &wanted, &priorities, releases);
-    let mut order: Vec<usize> = (0..judged.len()).collect();
+    let (judged, best) = decide::decide(parser, profile, &wanted, &order, releases);
+    let mut sequence: Vec<usize> = (0..judged.len()).collect();
     // Best first, then the rest Decide accepts, then those ruled out, each by Decide's rank.
-    order.sort_by_key(|&index| {
+    sequence.sort_by_key(|&index| {
         let one = &judged[index];
         (
             Some(index) != best.map(|(best, _)| best),
             one.outcome != StepOutcome::Accepted,
-            std::cmp::Reverse(one.rank(&priorities)),
+            std::cmp::Reverse(one.rank(&order)),
         )
     });
     let mut sorted: Vec<Option<Judged>> = judged.into_iter().map(Some).collect();
-    let judged: Vec<Judged> = order
+    let judged: Vec<Judged> = sequence
         .into_iter()
         .filter_map(|index| sorted[index].take())
         .collect();
@@ -893,10 +893,20 @@ impl Engine {
         subject: &Subject,
         job_parts: &[PartId],
     ) -> Result<(Vec<Release>, Vec<IndexerId>), OperationError> {
-        if (self.inner.plugins.indexers)().is_empty() {
+        let indexers = (self.inner.plugins.indexers)();
+        if indexers.is_empty() {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
                 "no Tracker to search: add one in Settings",
+            ));
+        }
+        if !indexers
+            .values()
+            .any(|indexer| indexer.used_for(&subject.title))
+        {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                "no Tracker is used for this Title: widen a Tracker's Used for in Settings",
             ));
         }
         let held = subject.of(job_parts);

@@ -272,7 +272,7 @@ fn app(
         &profiles,
         &libraries,
         &served,
-        &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
+        &bowerbird_engine::tracker_order_of(Arc::clone(&indexers)),
         &engine.ask_again_of(),
         &engine.match_at_of(),
         &bowerbird_library::media_file::adopt_kept_of(library_config.clone()),

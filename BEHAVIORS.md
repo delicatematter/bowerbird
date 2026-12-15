@@ -131,13 +131,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **4.3** Among acceptable releases, Bowerbird takes the one that comes first on this list. Each line decides only when all lines above it are tied.
   1. It covers the most wanted episodes.
   2. It is in the highest level.
-  3. It is close to its target size.
-  4. It is closest to the target size.
-  5. It is larger, at equal distance or in a level with no target size.
-  6. It is a corrected re-release (proper or repack).
-  7. It is clearly better seeded.
-  8. It comes from the tracker you prefer.
-  - Tests: `each_rung_decides_only_when_those_above_are_equal`; `without_a_target_the_larger_wins`; `without_a_target_the_largest_in_range_wins`; `with_a_target_the_closest_still_wins`; `without_a_target_the_largest_in_range_is_taken`; `among_equals_a_proper_then_seeders_then_the_indexer_decide`; `a_pack_beats_singles_of_a_higher_level`; `a_season_s_missing_episodes_are_one_search`
+  3. It comes from a tracker preferred for this film or show (4.11).
+  4. It is close to its target size.
+  5. It is closest to the target size.
+  6. It is larger, at equal distance or in a level with no target size.
+  7. It is a corrected re-release (proper or repack).
+  8. It is clearly better seeded.
+  9. It comes from the tracker with the lower priority.
+  - Tests: `each_rung_decides_only_when_those_above_are_equal`; `without_a_target_the_larger_wins`; `without_a_target_the_largest_in_range_wins`; `with_a_target_the_closest_still_wins`; `without_a_target_the_largest_in_range_is_taken`; `among_equals_a_preferred_tracker_a_proper_then_seeders_then_the_indexer_decide`; `a_pack_beats_singles_of_a_higher_level`; `a_season_s_missing_episodes_are_one_search`
   - Code: `Rank` Parts rung (`bowerbird-rules/src/rank.rs`), `pacing.rs` season grouping
   - Mutated: Parts rung made equal; size rung counted only with a target
 - **4.4** A season pack that holds an episode you left out is passed over, and single episodes are fetched instead. This holds even when the pack is all there is. An episode that does not keep a request open (1.6) is the exception (4.5).
@@ -164,6 +165,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_picked_file_is_kept_until_search_now`; `a_pick_the_client_refuses_waits_at_needs_help_and_takes_nothing_else`; `in_shadow_a_picked_release_is_recorded_and_nothing_is_added`; `a_part_stored_without_picked_reads_as_not_picked`
   - Code: `PartRecord::picked`, `want::available` (`bowerbird-wants/src/want.rs`); `Engine::refuse`, `Engine::watch` (`bowerbird-engine/src/engine.rs`)
   - Mutated: the `picked` filters in `want::available` and Decide's picked guard both off, the feed replaced it (either alone holds); picks kept by Search now; a refused pick left missing; Shadow's stop at Fetch off
+- **4.10** A tracker can be used for some films and shows only. Each rule names films or shows, and maybe tags the title must all have. With no rule, a tracker is used for every kind its script searches; a rule only narrows that. A tracker is never searched for a title it is not used for, so no call is spent. Its feed's releases for that title are passed over. The compare page reads such a release as ruled out, not as not seen.
+  - Tests: `used_for_and_preferred_for_follow_the_issues_examples`; `the_scripts_search_kinds_bound_it_and_a_rule_only_narrows`; `a_tracker_used_for_shows_only_is_never_searched_for_a_film`; `a_pick_with_no_tracker_used_for_the_title_is_refused`; `a_feed_release_from_a_tracker_not_used_for_the_title_is_passed_over`; `a_feed_release_counts_for_a_title_the_tracker_is_used_for` (`crates/bowerbird-engine/tests/tracker_rules.rs`); `a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out`; `a_tracker_saved_before_used_for_and_preferred_for_reads_with_neither`
+  - Code: `Tracker::used_for` (`bowerbird-indexers/src/tracker.rs`); `Engine::gather`; `Engine::judge` (`bowerbird-engine/src/follow.rs`); `FeedReject::passed_over`
+  - Mutated: the search's and the feed's `used_for` checks off: the search and feed tests fail
+- **4.11** A tracker can be preferred for some films and shows, with the same rules. Inside one level, its release wins over other trackers' releases, whatever their size or seeders. A higher level from any tracker still wins. With no rule, a tracker is preferred for nothing.
+  - Tests: `a_preferred_trackers_release_wins_inside_a_level`; `a_higher_level_beats_a_preferred_tracker`; `preferred_for_needs_the_rules_tags` (`crates/bowerbird-engine/tests/tracker_rules.rs`); `a_preferred_trackers_release_wins_inside_its_level_only`
+  - Code: `Rank` Preferred rung (`bowerbird-rules/src/rank.rs`); `decide::tracker_order`
+  - Mutated: the Preferred rung made equal: the two inside-a-level tests fail; moved above Level: `a_higher_level_beats_a_preferred_tracker` fails
 
 ## 5. Downloading and placing files
 

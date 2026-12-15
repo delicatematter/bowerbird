@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 
 use bowerbird_core::id::{IndexerId, TrackerScriptId};
-use bowerbird_core::{ConfigKind, ValidationError, url_field};
+use bowerbird_core::{ConfigKind, Kind, Title, ValidationError, url_field};
 use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use bowerbird_core::SeedingRule;
+use bowerbird_core::{PlacementRule, SeedingRule};
 
 /// A Tracker, defined in `config/trackers/<id>.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -48,6 +48,18 @@ pub struct Tracker {
     /// lower number is taken. A Tracker without a number comes after every one that has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<u32>,
+    /// The films and shows it is searched for.
+    ///
+    /// Its Feed's Releases count only for these too. Narrows the Kinds its script searches; if
+    /// empty, every one of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub used_for: Vec<PlacementRule>,
+    /// The films and shows its Releases win for, inside a Level.
+    ///
+    /// Its Release beats other Trackers' before size and seeders count. A higher Level from
+    /// any Tracker still wins. If empty, preferred for nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preferred_for: Vec<PlacementRule>,
     /// When Bowerbird removes this Tracker's downloads.
     ///
     /// If empty, Unmanaged.
@@ -62,6 +74,18 @@ impl Tracker {
         (self.seeding.clone())
             .filter(|rule| rule.managed)
             .unwrap_or(SeedingRule::UNMANAGED)
+    }
+
+    /// Whether it is searched for `title`, and its Feed counts for it. The script's `search`
+    /// Kinds bound it (Tracker One's lists only `show`) and `used_for` narrows them. A
+    /// script that lists none has a Feed alone, which counts for every Title.
+    pub fn used_for(&self, title: &Title, searches: &[Kind]) -> bool {
+        let searched = searches.is_empty() || searches.contains(&title.kind);
+        searched && (self.used_for.is_empty() || self.used_for.iter().any(|r| r.matches(title)))
+    }
+
+    pub fn preferred_for(&self, title: &Title) -> bool {
+        self.preferred_for.iter().any(|rule| rule.matches(title))
     }
 }
 
@@ -94,5 +118,85 @@ impl ConfigKind for Tracker {
             errors.extend(seeding.validate());
         }
         errors
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bowerbird_core::id::TitleId;
+    use bowerbird_core::{ExternalIds, Tag};
+    use serde_json::json;
+
+    use super::*;
+
+    fn tracker(rules: serde_json::Value) -> Tracker {
+        let mut body = json!({"url": "https://tracker.example/", "script": "tracker_two"});
+        if let (Some(body), Some(rules)) = (body.as_object_mut(), rules.as_object()) {
+            body.extend(rules.clone());
+        }
+        serde_json::from_value(body).unwrap()
+    }
+
+    fn title(kind: Kind, tags: &[&str]) -> Title {
+        Title {
+            id: TitleId::generate(),
+            kind,
+            name: "A Made Up Title".into(),
+            year: None,
+            ids: ExternalIds::default(),
+            poster: None,
+            aliases: Vec::new(),
+            profile_id: None,
+            never_upgrade: false,
+            removed: false,
+            needs_pick: false,
+            tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
+            show_type: None,
+            status: None,
+            namesakes: None,
+        }
+    }
+
+    #[test]
+    fn a_tracker_saved_before_used_for_and_preferred_for_reads_with_neither() {
+        let saved = tracker(json!({"priority": 1, "feed": false}));
+        assert!(saved.used_for.is_empty());
+        assert!(saved.preferred_for.is_empty());
+    }
+
+    #[test]
+    fn used_for_and_preferred_for_follow_the_issues_examples() {
+        let film = title(Kind::Film, &[]);
+        let show = title(Kind::Show, &[]);
+        let anime = title(Kind::Show, &["anime"]);
+        let both = [Kind::Film, Kind::Show];
+        // Shows only: used and preferred for shows alone.
+        let shows =
+            tracker(json!({"used_for": [{"kind": "show"}], "preferred_for": [{"kind": "show"}]}));
+        assert!(!shows.used_for(&film, &both));
+        assert!(shows.used_for(&show, &both) && shows.used_for(&anime, &both));
+        assert!(!shows.preferred_for(&film) && shows.preferred_for(&show));
+        // General, best for anime.
+        let general = tracker(json!({"preferred_for": [{"kind": "show", "tags": ["anime"]}]}));
+        assert!(general.used_for(&film, &both) && general.used_for(&show, &both));
+        assert!(general.preferred_for(&anime) && !general.preferred_for(&show));
+        // General: used for everything, preferred for nothing.
+        let plain = tracker(json!({}));
+        assert!(plain.used_for(&film, &both) && plain.used_for(&anime, &both));
+        assert!(!plain.preferred_for(&film) && !plain.preferred_for(&anime));
+    }
+
+    #[test]
+    fn the_scripts_search_kinds_bound_it_and_a_rule_only_narrows() {
+        let film = title(Kind::Film, &[]);
+        let show = title(Kind::Show, &[]);
+        let plain = tracker(json!({}));
+        assert!(!plain.used_for(&film, &[Kind::Show]));
+        assert!(plain.used_for(&show, &[Kind::Show]));
+        assert!(plain.used_for(&film, &[]), "a Feed-only script");
+        let films = tracker(json!({"used_for": [{"kind": "film"}]}));
+        assert!(!films.used_for(&film, &[Kind::Show]));
+        assert!(!films.used_for(&show, &[Kind::Show]));
+        assert!(films.used_for(&film, &[]), "a Feed-only script");
     }
 }

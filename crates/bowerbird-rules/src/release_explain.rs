@@ -55,13 +55,16 @@ pub struct ReleaseInput {
     /// the episodes the name lists, or 1, so give it for a season pack.
     #[serde(default)]
     pub part_count: Option<u32>,
+    /// From a Tracker preferred for this film or show (a Tracker's `preferred_for`).
+    #[serde(default)]
+    pub preferred: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ReleaseExplainOutput {
     pub profile_id: ProfileId,
-    /// Best first: the takeable as Decide ranks them, less the Indexer rung (no Indexer here),
-    /// then the rest.
+    /// Best first: the takeable as Decide ranks them, less the Tracker priority rung (no
+    /// Tracker here), then the rest.
     pub releases: Vec<ExplainedRelease>,
 }
 
@@ -210,6 +213,7 @@ fn explain(
         let ranked = Rank {
             parts: part_count,
             fit: fit.ok(),
+            preferred: given.preferred,
             revision: parsed.revision.version,
             seeders: release.seeders,
             indexer_priority: None,
@@ -282,6 +286,7 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
             match best.ranked.decided_by(&next.ranked) {
                 DecidedBy::Distance | DecidedBy::Size if largest => ", the largest",
                 DecidedBy::Parts => ", holds more Parts",
+                DecidedBy::Preferred => ", preferred",
                 DecidedBy::Distance => ", closer to the target",
                 DecidedBy::Size => ", as close to the target and larger",
                 DecidedBy::Seeders => ", more seeders",
@@ -354,6 +359,7 @@ mod tests {
                     bytes: Some(*bytes),
                     seeders: Some(*seeders),
                     part_count: None,
+                    preferred: false,
                 })
                 .collect(),
             on_disk_name: on_disk.map(|(name, _)| name.to_owned()),
@@ -424,6 +430,47 @@ mod tests {
         );
         assert_eq!(ranked[0].name, proper, "{ranked:#?}");
         assert_eq!(ranked[0].why, "best: level 1, 2160p, on target, revision 2");
+    }
+
+    #[test]
+    fn a_preferred_trackers_release_wins_inside_its_level_only() {
+        let (id, compiled) = compiled("4k-preferred");
+        let release = |name: &str, bytes: u64, seeders: u32, preferred: bool| ReleaseInput {
+            name: name.to_owned(),
+            bytes: Some(bytes),
+            seeders: Some(seeders),
+            part_count: None,
+            preferred,
+        };
+        let explained = |releases: Vec<ReleaseInput>| {
+            let input = ReleaseExplainInput {
+                profile_id: id.clone(),
+                name: "Glass Orchard".to_owned(),
+                year: Some(2019),
+                kind: None,
+                running_minutes: Some(120),
+                releases,
+                on_disk_name: None,
+                on_disk_bytes: None,
+            };
+            explain(&compiled, &input).unwrap()
+        };
+        let (on_target, off_target) = (
+            "Glass.Orchard.2019.2160p.WEB-DL.x265-A",
+            "Glass.Orchard.2019.2160p.WEB-DL.x265-B",
+        );
+        let ranked = explained(vec![
+            release(on_target, 18 * GB, 5000, false),
+            release(off_target, 30 * GB, 5, true),
+        ]);
+        assert_eq!(ranked[0].name, off_target, "{ranked:#?}");
+        assert_eq!(ranked[0].why, "best: level 1, 2160p, preferred");
+        let hd = "Glass.Orchard.2019.1080p.WEB-DL.x264-C";
+        let ranked = explained(vec![
+            release(hd, 10 * GB, 5000, true),
+            release(off_target, 30 * GB, 5, false),
+        ]);
+        assert_eq!(ranked[0].name, off_target, "a higher Level still wins");
     }
 
     #[test]

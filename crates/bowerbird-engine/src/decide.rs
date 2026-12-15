@@ -12,10 +12,10 @@ use bowerbird_core::{
     Release, Title,
 };
 use bowerbird_rules::{
-    ChainDecision, CompiledProfile, DecidedBy, Fit, IndexerPriorities, Measured, Rank, Running,
-    Unmet, Upgrade,
+    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Rank, Running, TrackerOrder, Unmet,
+    Upgrade,
 };
-use bowerbird_wants::want::IndexerPrioritiesOf;
+use bowerbird_wants::want::TrackerOrderOf;
 
 use crate::job::{Collect, Collected, Ranking, RuledOut, StepOutcome};
 use crate::plugins::Indexers;
@@ -58,13 +58,15 @@ impl Judged {
             .or_else(|| self.unmet.and_then(Unmet::level))
     }
 
-    pub(crate) fn rank(&self, priorities: &IndexerPriorities) -> Rank {
+    pub(crate) fn rank(&self, order: &TrackerOrder) -> Rank {
+        let indexer_id = &self.release.indexer_id;
         Rank {
             parts: self.held.len(),
             fit: self.fit,
+            preferred: order.preferred(indexer_id),
             revision: self.revision,
             seeders: self.release.seeders,
-            indexer_priority: priorities.get(&self.release.indexer_id).copied(),
+            indexer_priority: order.priority(indexer_id),
             release_id: self.release.id.clone(),
         }
     }
@@ -170,21 +172,24 @@ fn own_measure(parsed: &ParsedRelease, wanted: &Wanted<'_>, bytes: Option<u64>) 
     }
 }
 
-/// Read from the Indexers in Config even when a Feed offered the Releases, so a Feed's
+/// Read from the Trackers in Config even when a Feed offered the Releases, so a Feed's
 /// pick and a search's agree.
-pub(crate) fn priorities(indexers: &Indexers) -> IndexerPriorities {
-    let mut priorities = IndexerPriorities::new();
+pub(crate) fn tracker_order(indexers: &Indexers, title: &Title) -> TrackerOrder {
+    let mut order = TrackerOrder::default();
     for (id, indexer) in indexers() {
         if let Some(priority) = indexer.priority() {
-            priorities.insert(id, priority);
+            order.priorities.insert(id.clone(), priority);
+        }
+        if indexer.preferred_for(title) {
+            order.preferred.insert(id);
         }
     }
-    priorities
+    order
 }
 
-/// Indexer priorities for the store's Want reads, read from Config on each call.
-pub fn indexer_priorities_of(indexers: Arc<Indexers>) -> IndexerPrioritiesOf {
-    Arc::new(move || priorities(indexers.as_ref()))
+/// [`tracker_order`] for the store's Want reads, read from Config on each call.
+pub fn tracker_order_of(indexers: Arc<Indexers>) -> TrackerOrderOf {
+    Arc::new(move |title| tracker_order(indexers.as_ref(), title))
 }
 
 /// Judges every Release and returns the index of the best accepted by `Rank`, which does
@@ -193,7 +198,7 @@ pub(crate) fn decide(
     parser: &dyn Parser,
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
-    priorities: &IndexerPriorities,
+    order: &TrackerOrder,
     releases: Vec<Release>,
 ) -> (Vec<Judged>, Option<(usize, Fit)>) {
     let mut judged = Vec::with_capacity(releases.len());
@@ -205,7 +210,7 @@ pub(crate) fn decide(
         .enumerate()
         .filter(|(_, candidate)| candidate.outcome == StepOutcome::Accepted)
         .filter_map(|(index, candidate)| Some((index, candidate.fit?, candidate)))
-        .max_by_key(|(_, _, candidate)| candidate.rank(priorities))
+        .max_by_key(|(_, _, candidate)| candidate.rank(order))
         .map(|(index, fit, _)| (index, fit));
     (judged, best)
 }
@@ -213,13 +218,10 @@ pub(crate) fn decide(
 /// The Jobs accepted Releases start, one Part in one Job (#1017): the best Release's Parts
 /// get a Job with every Release that holds any of them, and the rest go round again. A
 /// Release holding two episodes outranks the single ones, so it and they share one Job.
-pub(crate) fn jobs(
-    accepted: Vec<Judged>,
-    priorities: &IndexerPriorities,
-) -> Vec<(Vec<PartId>, Vec<Judged>)> {
+pub(crate) fn jobs(accepted: Vec<Judged>, order: &TrackerOrder) -> Vec<(Vec<PartId>, Vec<Judged>)> {
     let mut left = accepted;
     let mut jobs = Vec::new();
-    while let Some(best) = left.iter().max_by_key(|judged| judged.rank(priorities)) {
+    while let Some(best) = left.iter().max_by_key(|judged| judged.rank(order)) {
         let parts = best.held.clone();
         let (holding, rest): (Vec<_>, Vec<_>) = left
             .into_iter()
@@ -231,11 +233,11 @@ pub(crate) fn jobs(
 }
 
 /// The accepted of `judged`, best first by `Rank`.
-pub(crate) fn best_first(judged: Vec<Judged>, priorities: &IndexerPriorities) -> Vec<Judged> {
+pub(crate) fn best_first(judged: Vec<Judged>, order: &TrackerOrder) -> Vec<Judged> {
     let mut accepted: Vec<(Rank, Judged)> = judged
         .into_iter()
         .filter(|judged| judged.outcome == StepOutcome::Accepted && judged.fit.is_some())
-        .map(|judged| (judged.rank(priorities), judged))
+        .map(|judged| (judged.rank(order), judged))
         .collect();
     accepted.sort_by(|a, b| b.0.cmp(&a.0));
     accepted.into_iter().map(|(_, judged)| judged).collect()
@@ -279,7 +281,7 @@ pub(crate) fn collect<'a>(
 pub(crate) fn decided_by(
     judged: &[Judged],
     best: usize,
-    priorities: &IndexerPriorities,
+    order: &TrackerOrder,
 ) -> (DecidedBy, usize) {
     let chosen = &judged[best];
     let mut rivals: Vec<&Judged> = Vec::new();
@@ -291,10 +293,10 @@ pub(crate) fn decided_by(
             rivals.push(candidate);
         }
     }
-    let Some(next) = rivals.iter().map(|rival| rival.rank(priorities)).max() else {
+    let Some(next) = rivals.iter().map(|rival| rival.rank(order)).max() else {
         return (DecidedBy::Only, 1);
     };
-    (chosen.rank(priorities).decided_by(&next), rivals.len() + 1)
+    (chosen.rank(order).decided_by(&next), rivals.len() + 1)
 }
 
 /// Releases by name: the same name from another Indexer is the same Release.
@@ -941,7 +943,7 @@ mod tests {
             profile,
             on_disk,
             refused,
-            &IndexerPriorities::new(),
+            &TrackerOrder::default(),
             releases,
         )
     }
@@ -950,7 +952,7 @@ mod tests {
         profile: &CompiledProfile,
         on_disk: &HashMap<PartId, Held>,
         refused: &HashMap<PartId, Vec<Refused>>,
-        priorities: &IndexerPriorities,
+        order: &TrackerOrder,
         releases: Vec<Release>,
     ) -> (Vec<Judged>, Option<usize>) {
         let state = if on_disk.is_empty() {
@@ -973,7 +975,7 @@ mod tests {
             done: false,
             same_named: &[],
         };
-        let (judged, best) = decide(&FilmParser, profile, &wanted, priorities, releases);
+        let (judged, best) = decide(&FilmParser, profile, &wanted, order, releases);
         (judged, best.map(|(index, _)| index))
     }
 
@@ -1014,14 +1016,8 @@ mod tests {
             done: false,
             same_named: &[],
         };
-        let priorities = IndexerPriorities::new();
-        let (judged, best) = decide(
-            &ShowParser,
-            &by_resolution(),
-            &wanted,
-            &priorities,
-            releases,
-        );
+        let order = TrackerOrder::default();
+        let (judged, best) = decide(&ShowParser, &by_resolution(), &wanted, &order, releases);
         (judged, best.map(|(index, _)| index))
     }
 
@@ -1068,8 +1064,8 @@ mod tests {
                 same_named: &[],
             };
             let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
-            let priorities = IndexerPriorities::new();
-            let (mut judged, _) = decide(&ShowParser, &by_resolution(), &wanted, &priorities, pack);
+            let order = TrackerOrder::default();
+            let (mut judged, _) = decide(&ShowParser, &by_resolution(), &wanted, &order, pack);
             judged.remove(0)
         };
         let choosing = judge_pack(Holder::Unchosen);
@@ -1307,7 +1303,7 @@ mod tests {
         let best = best.unwrap();
         assert!([1, 2].contains(&best), "{judged:?}");
         assert_eq!(judged[1].reason, "level 1, 1080p");
-        let by = decided_by(&judged, best, &IndexerPriorities::new());
+        let by = decided_by(&judged, best, &TrackerOrder::default());
         assert_eq!(by, (DecidedBy::Tie, 4), "nothing else sets B and C apart");
         assert_eq!(judged[3].outcome, StepOutcome::Rejected);
         assert_eq!(
@@ -1329,7 +1325,7 @@ mod tests {
         let pick = |releases: Vec<Release>| {
             let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
             let best = best.unwrap();
-            let (by, _) = decided_by(&judged, best, &IndexerPriorities::new());
+            let (by, _) = decided_by(&judged, best, &TrackerOrder::default());
             (judged[best].release.name.clone(), by)
         };
         let a = "Dune.2021.2160p.WEB-DL-A";
@@ -1551,8 +1547,11 @@ mod tests {
     }
 
     #[test]
-    fn among_equals_a_proper_then_seeders_then_the_indexer_decide() {
-        let priorities = IndexerPriorities::from([(IndexerId::new("first"), 1)]);
+    fn among_equals_a_preferred_tracker_a_proper_then_seeders_then_the_indexer_decide() {
+        let order = TrackerOrder {
+            priorities: HashMap::from([(IndexerId::new("first"), 1)]),
+            preferred: HashSet::from([IndexerId::new("liked")]),
+        };
         let offered = |indexer: &str, name: &str, seeders| {
             let indexer_id = IndexerId::new(indexer);
             Release {
@@ -1585,6 +1584,12 @@ mod tests {
                 1,
                 DecidedBy::Revision,
             ),
+            (
+                offered("first", "Dune.2021.REPACK.2160p.WEB-DL-A", Some(5000)),
+                offered("liked", b, Some(5)),
+                1,
+                DecidedBy::Preferred,
+            ),
         ];
         let profile = four_k();
         for (first, second, winner, by) in cases {
@@ -1593,15 +1598,11 @@ mod tests {
                 &profile,
                 &HashMap::new(),
                 &HashMap::new(),
-                &priorities,
+                &order,
                 vec![first, second],
             );
             assert_eq!(best, Some(winner), "{names:?}: {judged:?}");
-            assert_eq!(
-                decided_by(&judged, winner, &priorities),
-                (by, 2),
-                "{names:?}"
-            );
+            assert_eq!(decided_by(&judged, winner, &order), (by, 2), "{names:?}");
         }
     }
 
@@ -1642,7 +1643,7 @@ mod tests {
         let pick = |releases: Vec<Release>| {
             let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
             let best = best.unwrap();
-            let by = decided_by(&judged, best, &IndexerPriorities::new()).0;
+            let by = decided_by(&judged, best, &TrackerOrder::default()).0;
             (judged[best].release.name.clone(), by)
         };
         let expected = pick(releases.clone());

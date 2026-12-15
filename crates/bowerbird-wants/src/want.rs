@@ -21,7 +21,7 @@ use bowerbird_core::{
     Title, Upgrades, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind,
     counts_toward_done, date,
 };
-use bowerbird_rules::{Fit, IndexerPriorities, Profiles, Rank};
+use bowerbird_rules::{Fit, Profiles, Rank, TrackerOrder};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Params, ToSql, params};
 use schemars::JsonSchema;
@@ -181,10 +181,10 @@ impl ReadOnlyMediaPath {
     }
 }
 
-/// The Indexers' priorities now. The engine area gives it: Indexers live in Config.
-pub type IndexerPrioritiesOf = Arc<dyn Fn() -> IndexerPriorities + Send + Sync>;
+/// The Trackers' rungs for a Title now. The engine area gives it: Trackers live in Config.
+pub type TrackerOrderOf = Arc<dyn Fn(&Title) -> TrackerOrder + Send + Sync>;
 
-/// Whether Config has an Indexer now. The engine area gives it, as [`IndexerPrioritiesOf`].
+/// Whether Config has an Indexer now. The engine area gives it, as [`TrackerOrderOf`].
 pub type HasIndexer = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// Each held file of the Titles judged under its Profile, by Title and Part; none for a Title
@@ -880,7 +880,7 @@ pub fn with_missed(connection: &Connection, wants: &mut [WantDetail]) -> Result<
 /// the Job ranks them.
 pub fn with_choosing(
     connection: &Connection,
-    priorities: &IndexerPriorities,
+    order_of: &TrackerOrderOf,
     wants: &mut [WantDetail],
 ) -> Result<(), StoreError> {
     let mut jobs = connection.prepare(
@@ -905,6 +905,7 @@ pub fn with_choosing(
          GROUP BY release_id",
     )?;
     for want in wants {
+        let order = order_of(&want.want.title);
         let found = jobs
             .query_map([&want.want.title.id], |row| {
                 Ok((row.get::<_, JobId>(0)?, row.get::<_, String>(1)?))
@@ -934,7 +935,8 @@ pub fn with_choosing(
                         &name,
                         fit,
                         seeders.and_then(|s| u32::try_from(s).ok()),
-                        priorities.get(&indexer).copied(),
+                        &indexer,
+                        &order,
                         row.get(10)?,
                     );
                     let release = CollectedRelease {

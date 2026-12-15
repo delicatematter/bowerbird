@@ -8,7 +8,7 @@ use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
     Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
 };
-use bowerbird_core::{Access, ErrorKind, Kind, OperationError, Release, SecretMarker};
+use bowerbird_core::{Access, ErrorKind, Kind, OperationError, Release, SecretMarker, Title};
 use bowerbird_http::{HttpClient, HttpError, RateLimitKey, read_body};
 use bowerbird_script::{Script, ScriptError, ScriptHost};
 use bowerbird_secrets::Plaintext;
@@ -951,6 +951,14 @@ impl IndexerProtocol for ScriptIndexer {
 
     fn priority(&self) -> Option<u32> {
         self.indexer.priority
+    }
+
+    fn used_for(&self, title: &Title) -> bool {
+        self.indexer.used_for(title, &self.script.search)
+    }
+
+    fn preferred_for(&self, title: &Title) -> bool {
+        self.indexer.preferred_for(title)
     }
 
     fn feed_page<'a>(

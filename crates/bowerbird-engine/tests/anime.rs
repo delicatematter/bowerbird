@@ -17,7 +17,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     ExternalIds, Kind, OperationError, PartNumber, PartState, Release, Scope, Selection, Tag,
-    TagOrigin, Want, WantState,
+    TagOrigin, Title, Want, WantState,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_wants::want::{self, NewWant};
@@ -300,6 +300,14 @@ impl IndexerProtocol for WordSearch {
 
     fn priority(&self) -> Option<u32> {
         None
+    }
+
+    fn used_for(&self, _: &Title) -> bool {
+        true
+    }
+
+    fn preferred_for(&self, _: &Title) -> bool {
+        false
     }
 
     fn feed_page<'a>(

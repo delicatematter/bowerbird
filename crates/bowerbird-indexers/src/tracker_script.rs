@@ -89,7 +89,7 @@ pub struct TrackerScript {
     pub plain_params: Vec<String>,
     /// What the site can be searched for: films, shows or both.
     ///
-    /// If empty, it is never searched.
+    /// If empty, it is never searched. A Tracker is used for these Kinds alone; `used_for` narrows them.
     #[serde(default)]
     pub search: Vec<Kind>,
     /// `[form]` when the site wants a user name and password.

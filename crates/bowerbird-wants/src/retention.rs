@@ -666,6 +666,7 @@ mod tests {
                 link: bowerbird_core::DownloadLink::marked("magnet:?", &Default::default()),
                 info_url: None,
                 seen_at: at,
+                passed_over: false,
             }
         };
         let rejects = [seen("Old", now - 15 * DAY), seen("Recent", now - 13 * DAY)];

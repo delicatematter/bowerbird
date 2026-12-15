@@ -27,7 +27,7 @@ pub fn register(
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
     served: &want::Served,
-    priorities_of: &want::IndexerPrioritiesOf,
+    order_of: &want::TrackerOrderOf,
     ask_again_of: &want::AskAgainOf,
     match_at_of: &want::MatchAtOf,
     adopt_kept_of: &want::AdoptKeptOf,
@@ -52,13 +52,13 @@ pub fn register(
         .register(WantList {
             store: store.clone(),
             served: served.clone(),
-            priorities_of: priorities_of.clone(),
+            order_of: order_of.clone(),
             match_at_of: match_at_of.clone(),
         })?
         .register(WantGet {
             store: store.clone(),
             served: served.clone(),
-            priorities_of: priorities_of.clone(),
+            order_of: order_of.clone(),
             match_at_of: match_at_of.clone(),
         })?
         .register(WantRescope {
@@ -537,7 +537,7 @@ pub struct WantListOutput {
 pub struct WantList {
     store: Store,
     served: want::Served,
-    priorities_of: want::IndexerPrioritiesOf,
+    order_of: want::TrackerOrderOf,
     match_at_of: want::MatchAtOf,
 }
 
@@ -562,7 +562,7 @@ impl Operation for WantList {
         let (offset, limit) = (input.offset, input.limit.get());
         let name = input.name.filter(|name| !name.trim().is_empty());
         let served = self.served.clone();
-        let priorities = (self.priorities_of)();
+        let order_of = self.order_of.clone();
         let (mut wants, total) = self
             .store
             .call(move |connection| {
@@ -581,7 +581,7 @@ impl Operation for WantList {
                 want::with_missed(connection, &mut wants)?;
                 want::with_refusals(connection, &mut wants)?;
                 want::with_picked(connection, &mut wants)?;
-                want::with_choosing(connection, &priorities, &mut wants)?;
+                want::with_choosing(connection, &order_of, &mut wants)?;
                 Ok((wants, total))
             })
             .await?;
@@ -679,7 +679,7 @@ pub fn by_season(
 pub struct WantGet {
     store: Store,
     served: want::Served,
-    priorities_of: want::IndexerPrioritiesOf,
+    order_of: want::TrackerOrderOf,
     match_at_of: want::MatchAtOf,
 }
 
@@ -705,7 +705,7 @@ impl Operation for WantGet {
         input: WantGetInput,
     ) -> Result<WantGetOutput, OperationError> {
         let served = self.served.clone();
-        let priorities = (self.priorities_of)();
+        let order_of = self.order_of.clone();
         let mut output = self
             .store
             .call(move |connection| {
@@ -723,7 +723,7 @@ impl Operation for WantGet {
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
                 want::with_refusals(connection, std::slice::from_mut(&mut want))?;
                 want::with_picked(connection, std::slice::from_mut(&mut want))?;
-                want::with_choosing(connection, &priorities, std::slice::from_mut(&mut want))?;
+                want::with_choosing(connection, &order_of, std::slice::from_mut(&mut want))?;
                 want::with_out_date(connection, std::slice::from_mut(&mut want))?;
                 let title_id = &want.want.title.id;
                 let mut parts = want::parts(connection, title_id)?;

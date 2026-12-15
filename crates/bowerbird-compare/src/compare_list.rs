@@ -80,10 +80,12 @@ pub enum CompareMissCause {
     /// A Job or a Feed judged their Release and took another or none.
     RuledOut {
         by: RuledOutBy,
-        /// When it was judged, RFC 3339. A Feed's is judged now, by today's Rules.
+        /// When it was judged, RFC 3339. A Feed's is judged now, by today's Rules; one its
+        /// Tracker was not used for, when the Feed showed it.
         judged_at: String,
-        /// Why it lost: a Job's Rule, or `release_explain`'s answer for a Feed's. Absent
-        /// when a Job accepted it, today's Rules take it, or the Title's Profile is gone.
+        /// Why it lost: a Job's Rule, `release_explain`'s answer for a Feed's, or that its
+        /// Tracker is not used for the Title. Absent when a Job accepted it, today's Rules
+        /// take it, or the Title's Profile is gone.
         reason: Option<String>,
         /// The Release the Job took instead.
         beaten_by: Option<String>,
@@ -658,6 +660,9 @@ fn compare(
     Ok(groups.into_iter().map(Group::row).collect())
 }
 
+/// The reason of a Feed reject whose Tracker's `used_for` leaves the Title out.
+const NOT_USED_FOR: &str = "Tracker not used for it";
+
 /// One row before it is served: one film, or a run of episodes.
 struct Group {
     first: Key,
@@ -678,6 +683,18 @@ impl Group {
         let part_count = self.part_count();
         let (missed, explain) = match self.missed {
             Some(Missed::Known(cause)) => (Some(cause), None),
+            Some(Missed::Feed(reject)) if reject.passed_over => {
+                let cause = CompareMissCause::RuledOut {
+                    by: RuledOutBy::Feed {
+                        indexer_id: reject.indexer_id,
+                        seen_at: date::timestamp(reject.seen_at),
+                    },
+                    judged_at: date::timestamp(reject.seen_at),
+                    reason: Some(NOT_USED_FOR.to_owned()),
+                    beaten_by: None,
+                };
+                (Some(cause), None)
+            }
             Some(Missed::Feed(reject)) => {
                 let explain = title.and_then(|title| {
                     Some(ReleaseExplainInput {
@@ -695,6 +712,7 @@ impl Group {
                             seeders: reject.seeders,
                             // A pack's name lists no episodes: count the ones it covers.
                             part_count: Some(part_count),
+                            preferred: false,
                         }],
                         on_disk_name: None,
                         on_disk_bytes: None,

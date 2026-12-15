@@ -19,7 +19,7 @@ A Profile is a short list of levels, best first, each a resolution with a size r
 2. A release or file is **on target** when its size is within `tolerance` of `target`. Everything on target counts as equally good.
 3. A release is **better** than what is held when it meets a higher level, or meets the same level and is on target while the held file is not. A file on target is never replaced within its level.
 4. When a Feed first brings a better release, Bowerbird does not take it at once. It collects what else appears and chooses `choose_after` later, counted from when that release was published. A search takes the best it found at once.
-5. It takes the highest level on offer; within it, on target first, then closest to `target`.
+5. It takes the highest level on offer; within it, a release from a Tracker preferred for the title first ([indexers.md](indexers.md)), then on target, then closest to `target`.
 6. A file held is **measured** over its own running time when its container gives one, a placed one at the resolution Verify read. A placed file that measures below the level its release claimed, or no better than the file it would replace, is refused for that Part, and its release is never taken again. A release to replace a held file is judged over that file's running time.
 
 At equal distance, or in a level with no target, the larger wins.

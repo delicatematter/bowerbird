@@ -19,7 +19,7 @@ pub use operations::register;
 pub use profile_check::{ProfileCheck, ProfileCheckInput, ProfileCheckOutput};
 pub use profile_summary::{LevelSummary, ProfileSummary, TwoHours};
 pub use profiles::{ProfileOrigin, Profiles};
-pub use rank::{DecidedBy, IndexerPriorities, Rank};
+pub use rank::{DecidedBy, Rank, TrackerOrder};
 pub use release_explain::{
     ExplainedRelease, ReleaseExplain, ReleaseExplainInput, ReleaseExplainOutput, ReleaseInput,
 };

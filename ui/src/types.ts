@@ -174,11 +174,15 @@ export type CompareMissCause = {
   beaten_by: string | null;
   by: RuledOutBy;
   cause: "ruled_out";
-  /** When it was judged, RFC 3339. A Feed's is judged now, by today's Rules. */
+  /**
+   * When it was judged, RFC 3339. A Feed's is judged now, by today's Rules; one its
+   * Tracker was not used for, when the Feed showed it.
+   */
   judged_at: string;
   /**
-   * Why it lost: a Job's Rule, or `release_explain`'s answer for a Feed's. Absent
-   * when a Job accepted it, today's Rules take it, or the Title's Profile is gone.
+   * Why it lost: a Job's Rule, `release_explain`'s answer for a Feed's, or that its
+   * Tracker is not used for the Title. Absent when a Job accepted it, today's Rules
+   * take it, or the Title's Profile is gone.
    */
   reason: string | null;
 } | {
@@ -289,7 +293,7 @@ export type DatedPart = {
 };
 
 /** The first rung of the ranking on which the chosen Release beat the next best. */
-export type DecidedBy = "only" | "parts" | "level" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
+export type DecidedBy = "only" | "parts" | "level" | "preferred" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
 /** Who hid a Warning from the top of the Library, and when. Not an answer. */
 export type Dismissal = {
@@ -2003,6 +2007,8 @@ export type ReleaseInput = {
    * the episodes the name lists, or 1, so give it for a season pack.
    */
   part_count?: number | null;
+  /** From a Tracker preferred for this film or show (a Tracker's `preferred_for`). */
+  preferred?: boolean;
   seeders?: number | null;
 };
 
@@ -2936,6 +2942,13 @@ export type Tracker = {
   /** The most pages of results to read per search. */
   max_pages?: number;
   /**
+   * The films and shows its Releases win for, inside a Level.
+   * 
+   * Its Release beats other Trackers' before size and seeders count. A higher Level from
+   * any Tracker still wins. If empty, preferred for nothing.
+   */
+  preferred_for?: PlacementRule[];
+  /**
    * Breaks ties: the lower number wins.
    * 
    * When two releases are equally good, seeders included, the one from the Tracker with the
@@ -2966,6 +2979,13 @@ export type Tracker = {
    * Bowerbird may always reach this host, as well as the hosts its script lists.
    */
   url: string;
+  /**
+   * The films and shows it is searched for.
+   * 
+   * Its Feed's Releases count only for these too. Narrows the Kinds its script searches; if
+   * empty, every one of them.
+   */
+  used_for?: PlacementRule[];
 };
 
 /**
@@ -3013,7 +3033,7 @@ export type TrackerScript = {
   /**
    * What the site can be searched for: films, shows or both.
    * 
-   * If empty, it is never searched.
+   * If empty, it is never searched. A Tracker is used for these Kinds alone; `used_for` narrows them.
    */
   search?: Kind[];
   /** The cookie a working sign-in sets, like `session`. */
@@ -3621,8 +3641,8 @@ export type RefusalListOutput = {
 export type ReleaseExplainOutput = {
   profile_id: ProfileId;
   /**
-   * Best first: the takeable as Decide ranks them, less the Indexer rung (no Indexer here),
-   * then the rest.
+   * Best first: the takeable as Decide ranks them, less the Tracker priority rung (no
+   * Tracker here), then the rest.
    */
   releases: ExplainedRelease[];
 };

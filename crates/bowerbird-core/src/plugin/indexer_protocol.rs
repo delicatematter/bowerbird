@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::access::FilledLink;
 use crate::operation::OperationError;
 use crate::release::Release;
-use crate::title::{ExternalIds, Kind};
+use crate::title::{ExternalIds, Kind, Title};
 
 /// How an Indexer turns a query into Releases. One value per configured Indexer: it holds
 /// that Indexer's URL and key and stamps its `IndexerId` on every Release.
@@ -23,6 +23,12 @@ pub trait IndexerProtocol: Send + Sync {
 
     /// Its place among Indexers when Releases are otherwise equal: lower first, unset last.
     fn priority(&self) -> Option<u32>;
+
+    /// Whether it is searched for `title`, and its Feed's Releases count for it.
+    fn used_for(&self, title: &Title) -> bool;
+
+    /// Whether its Releases beat other Trackers' inside one Level for `title`.
+    fn preferred_for(&self, title: &Title) -> bool;
 
     /// One page of the Feed, newest Release first. `next` is `None` for the newest page,
     /// then the previous page's `next` handed back unchanged; a page without one is the

@@ -23,7 +23,7 @@ mod tracker_settings;
 mod transfer;
 mod verify;
 
-pub use decide::indexer_priorities_of;
+pub use decide::tracker_order_of;
 pub use download_settings::DownloadSettings;
 pub use engine::{Engine, MissingSearch, judged_of, looks_for_better};
 pub use engine_settings::EngineSettings;

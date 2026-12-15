@@ -214,6 +214,19 @@ impl World {
 
     /// A Feed reject of `release` for `title`, seen `hours` ago, with `info_url`.
     async fn feed_reject(&self, hours: f64, title: &Title, release: &str, info_url: &str) {
+        self.kept_reject(hours, title, release, info_url, false)
+            .await;
+    }
+
+    /// [`World::feed_reject`], `passed_over` when its Tracker is not used for `title`.
+    async fn kept_reject(
+        &self,
+        hours: f64,
+        title: &Title,
+        release: &str,
+        info_url: &str,
+        passed_over: bool,
+    ) {
         let indexer_id = IndexerId::new("tracker");
         let found = Release {
             id: ReleaseId::of(&indexer_id, release),
@@ -228,7 +241,10 @@ impl World {
             info_url: Some(info_url.to_owned()),
             info_hash: None,
         };
-        let reject = FeedReject::of(&title.id, &found, self.ago(hours));
+        let reject = FeedReject {
+            passed_over,
+            ..FeedReject::of(&title.id, &found, self.ago(hours))
+        };
         self.with(move |c| feed_reject::keep(c, &[reject]).unwrap())
             .await;
     }
@@ -806,6 +822,29 @@ async fn a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer(
             "beaten_by": null}),
     );
     assert_eq!(list["counts"]["missed_by"]["ruled_out"], 2);
+}
+
+/// #1526: a Feed's Release from a Tracker not used for the Title was never judged; it reads
+/// ruled out for that reason, as of when the Feed showed it, not not seen.
+#[tokio::test]
+async fn a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out() {
+    let world = World::new(true);
+    let (title, _) = world.film("Glass Orchard", 24).await;
+    let name = "Glass.Orchard.2024.1080p-GRP";
+    world
+        .kept_reject(10.0, &title, name, "https://tracker.example/t/24", true)
+        .await;
+    world.grab(1.0, film(24), name).await;
+
+    let list = world.list(json!({"outcome": "missed"})).await;
+
+    let seen_at = json!(date::timestamp(world.ago(10.0)));
+    assert_eq!(
+        list["items"][0]["missed"],
+        json!({"cause": "ruled_out",
+            "by": {"kind": "feed", "indexer_id": "tracker", "seen_at": seen_at},
+            "judged_at": seen_at, "reason": "Tracker not used for it", "beaten_by": null}),
+    );
 }
 
 #[tokio::test]

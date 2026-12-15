@@ -3,7 +3,7 @@
 //! a file; every rung here only picks among Releases.
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::{Kind, text_enum};
@@ -19,6 +19,8 @@ text_enum! {
         Parts = "parts",
         /// A better Level of the Profile.
         Level = "level",
+        /// From a Tracker preferred for the Title.
+        Preferred = "preferred",
         /// On target where the other is not.
         OnTarget = "on_target",
         /// Closer to the Level's target.
@@ -36,8 +38,24 @@ text_enum! {
     }
 }
 
-/// Each Indexer's `priority`, where it set one.
-pub type IndexerPriorities = HashMap<IndexerId, u32>;
+/// The Trackers' rungs for one Title: each one's `priority`, and those preferred for it.
+#[derive(Debug, Clone, Default)]
+pub struct TrackerOrder {
+    /// Where a Tracker set one.
+    pub priorities: HashMap<IndexerId, u32>,
+    /// Its `preferred_for` matches the Title.
+    pub preferred: HashSet<IndexerId>,
+}
+
+impl TrackerOrder {
+    pub fn priority(&self, id: &IndexerId) -> Option<u32> {
+        self.priorities.get(id).copied()
+    }
+
+    pub fn preferred(&self, id: &IndexerId) -> bool {
+        self.preferred.contains(id)
+    }
+}
 
 /// What a Release is ranked on. `Ord`: greater is better.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +64,8 @@ pub struct Rank {
     pub parts: usize,
     /// The Level it meets.
     pub fit: Option<Fit>,
+    /// From a Tracker preferred for the Title.
+    pub preferred: bool,
     /// Higher for a PROPER or REPACK.
     pub revision: u8,
     /// `None` when the Indexer did not say.
@@ -64,18 +84,20 @@ impl Rank {
         name: &str,
         fit: Fit,
         seeders: Option<u32>,
-        indexer_priority: Option<u32>,
+        indexer_id: &IndexerId,
+        order: &TrackerOrder,
         release_id: ReleaseId,
     ) -> Rank {
         Rank {
             parts: 0,
             fit: Some(fit),
+            preferred: order.preferred(indexer_id),
             revision: bowerbird_parser::for_kind(kind)
                 .parse(name)
                 .revision
                 .version,
             seeders,
-            indexer_priority,
+            indexer_priority: order.priority(indexer_id),
             release_id,
         }
     }
@@ -91,6 +113,7 @@ impl Rank {
         let rungs = [
             (self.parts.cmp(&other.parts), DecidedBy::Parts),
             (level(mine).cmp(&level(theirs)), DecidedBy::Level),
+            (self.preferred.cmp(&other.preferred), DecidedBy::Preferred),
             (on_target(mine).cmp(&on_target(theirs)), DecidedBy::OnTarget),
             (
                 lower_first(mine.and_then(|f| f.distance))
@@ -177,6 +200,7 @@ mod tests {
                 distance: Some(5 * GB),
                 bytes_per_hour: Some(15 * GB),
             }),
+            preferred: false,
             revision: 1,
             seeders: Some(50),
             indexer_priority: None,
@@ -197,6 +221,7 @@ mod tests {
         let cases: &[(Change, DecidedBy)] = &[
             (|r| r.parts = 2, DecidedBy::Parts),
             (|r| fit(r).level = 0, DecidedBy::Level),
+            (|r| r.preferred = true, DecidedBy::Preferred),
             (|r| fit(r).on_target = true, DecidedBy::OnTarget),
             (|r| fit(r).distance = Some(GB), DecidedBy::Distance),
             (|r| fit(r).bytes_per_hour = Some(25 * GB), DecidedBy::Size),

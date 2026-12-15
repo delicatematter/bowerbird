@@ -9,7 +9,7 @@ use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
-use bowerbird_rules::IndexerPriorities;
+use bowerbird_rules::TrackerOrder;
 use bowerbird_store::feed_reject::{self, FeedReject};
 use bowerbird_store::{StoreError, event_log};
 use bowerbird_wants::want;
@@ -39,7 +39,7 @@ struct Accepted {
     judged: Vec<Judged>,
     choose_after: i64,
     /// Read once per pass, so a Config change cannot split it.
-    priorities: IndexerPriorities,
+    order: TrackerOrder,
 }
 
 /// Every Target by each of its names as `comparable` writes them, so a poll looks each
@@ -325,12 +325,26 @@ impl Engine {
             return Ok(HashSet::new());
         }
         let targets = Targets::new(self.targets().await?);
+        let indexers = (self.inner.plugins.indexers)();
         let released = releases.len();
         let mut found: HashMap<usize, Vec<Release>> = HashMap::new();
+        let mut passed_over: HashMap<TitleId, Vec<FeedReject>> = HashMap::new();
         for release in releases {
             for index in targets.named_in(&release) {
-                found.entry(index).or_default().push(release.clone());
+                let title = &targets.targets[index].title;
+                // A Tracker removed from Config since the poll: judge its Release as usual.
+                let used = (indexers.get(&release.indexer_id))
+                    .is_none_or(|indexer| indexer.used_for(title));
+                if used {
+                    found.entry(index).or_default().push(release.clone());
+                } else {
+                    (passed_over.entry(title.id.clone()).or_default())
+                        .push(FeedReject::passed_over(&title.id, &release, now));
+                }
             }
+        }
+        for (title_id, rejects) in passed_over {
+            self.keep_feed_rejects(&title_id, rejects).await;
         }
         tracing::debug!(
             releases = released,
@@ -363,14 +377,14 @@ impl Engine {
             let Some(Accepted {
                 judged,
                 choose_after,
-                priorities,
+                order,
             }) = self.accepted(&target, releases.clone(), now).await?
             else {
                 return Ok(Vec::new());
             };
             let Some(row) = target.job.clone() else {
                 let mut started = Vec::new();
-                for (held, judged) in decide::jobs(judged, &priorities) {
+                for (held, judged) in decide::jobs(judged, &order) {
                     let ids = judged.iter().map(|j| j.release.id.clone());
                     let ids: Vec<_> = ids.collect();
                     let offered = judged.into_iter().map(|judged| judged.release).collect();
@@ -392,7 +406,7 @@ impl Engine {
                 };
                 let ranking = Ranking {
                     kind: target.title.kind,
-                    priorities,
+                    order,
                 };
                 decide::collect(&judged, published, choose_after, now, ranking)
             });
@@ -475,7 +489,7 @@ impl Engine {
         let title = target.title.clone();
         let parts = target.parts.clone();
         let wanted = target.wanted.clone();
-        let priorities = decide::priorities(self.inner.plugins.indexers.as_ref());
+        let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), &target.title);
         // Decide parses and judges every Release: CPU work.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
@@ -492,11 +506,11 @@ impl Engine {
                 same_named: &inputs.same_named,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
-            let decided = decide::decide(parser, &profile, &wanted, &priorities, releases);
-            (decided, priorities)
+            let decided = decide::decide(parser, &profile, &wanted, &order, releases);
+            (decided, order)
         })
         .await;
-        let ((judged, best), priorities) = match decided {
+        let ((judged, best), order) = match decided {
             Ok(decided) => decided,
             Err(error) => {
                 tracing::warn!(title = %target.title.name, %error,
@@ -515,7 +529,7 @@ impl Engine {
         Ok(Some(Accepted {
             judged,
             choose_after,
-            priorities,
+            order,
         }))
     }
 
@@ -526,6 +540,11 @@ impl Engine {
             .filter(|judged| judged.outcome == StepOutcome::Rejected)
             .map(|judged| FeedReject::of(title_id, &judged.release, now))
             .collect();
+        self.keep_feed_rejects(title_id, rejects).await;
+    }
+
+    /// Kept while the Title's Want is open. A failure is logged, as in [`Self::keep_rejects`].
+    async fn keep_feed_rejects(&self, title_id: &TitleId, rejects: Vec<FeedReject>) {
         if rejects.is_empty() {
             return;
         }

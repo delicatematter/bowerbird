@@ -18,7 +18,9 @@ use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DownloadFigures, DownloadFile, DownloadState,
     FeedPage, FetchedLink, IndexerProtocol, PageToken, Picture, ReadFailure, SearchQuery,
 };
-use bowerbird_core::{ErrorKind, OperationError, Release, Want, WantDetail, WantState, date};
+use bowerbird_core::{
+    ErrorKind, OperationError, Release, Title, Want, WantDetail, WantState, date,
+};
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_wants::want;
@@ -312,7 +314,7 @@ impl Harness {
             &common::profiles(self.profiles.clone()),
             self.library_config.config(),
             &self.engine.served(),
-            &bowerbird_engine::indexer_priorities_of(self.indexers.clone()),
+            &bowerbird_engine::tracker_order_of(self.indexers.clone()),
             &self.engine.ask_again_of(),
             &self.engine.match_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
@@ -424,11 +426,11 @@ impl Harness {
     /// The Want as its page shows it.
     async fn want(&self) -> WantDetail {
         let title_id = self.title_id.clone();
-        let priorities = bowerbird_engine::indexer_priorities_of(self.indexers.clone())();
+        let order_of = bowerbird_engine::tracker_order_of(self.indexers.clone());
         self.store
             .call(move |c| {
                 let mut want = WantDetail::from(want::of_title(c, &title_id)?.unwrap());
-                want::with_choosing(c, &priorities, std::slice::from_mut(&mut want))?;
+                want::with_choosing(c, &order_of, std::slice::from_mut(&mut want))?;
                 Ok(want)
             })
             .await
@@ -1654,6 +1656,14 @@ impl IndexerProtocol for Paused {
             futures::executor::block_on(self.open.notified());
         }
         self.tracker.priority()
+    }
+
+    fn used_for(&self, title: &Title) -> bool {
+        self.tracker.used_for(title)
+    }
+
+    fn preferred_for(&self, title: &Title) -> bool {
+        self.tracker.preferred_for(title)
     }
 
     fn fetch_link<'a>(
