@@ -84,7 +84,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     setPicked(next.id);
   };
   const extra: Partial<Record<Section, ReactNode>> = {
-    site: tracker?.sign_in_hold && <Held id={id} hold={tracker.sign_in_hold} />,
+    site: tracker?.sign_in_hold && <Held id={id} name={tracker.name} hold={tracker.sign_in_hold} />,
     script: script && <ScriptOrigin script={script} />,
     rate_limit: tracker?.quota && (
       <div className="field" data-key="today">
@@ -146,7 +146,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
           ))}
         </div>
       </SecretNamesUnder>
-      {!adding && <Delete id={id} />}
+      {!adding && <Delete id={id} name={title} />}
     </DraftPage>
   );
 }
@@ -268,7 +268,7 @@ function rateLimitWords(limit: RateLimit): string {
 }
 
 /** Clearing a Sign-in hold: the next poll or search signs in once. */
-function Held({ id, hold }: { id: string; hold: SignInHold }) {
+function Held({ id, name, hold }: { id: string; name: string; hold: SignInHold }) {
   const confirm = useConfirm();
   const action = useAction();
   return (
@@ -291,7 +291,7 @@ function Held({ id, hold }: { id: string; hold: SignInHold }) {
             </button>
           </Confirm>
         ) : (
-          <button ref={confirm.opener} type="button" aria-label={`Clear ${id}'s hold`} onClick={() => confirm.ask(true)}>
+          <button ref={confirm.opener} type="button" aria-label={`Clear ${name}'s hold`} onClick={() => confirm.ask(true)}>
             Clear hold…
           </button>
         )}
@@ -301,14 +301,14 @@ function Held({ id, hold }: { id: string; hold: SignInHold }) {
   );
 }
 
-function Delete({ id }: { id: string }) {
+function Delete({ id, name }: { id: string; name: string }) {
   const confirm = useConfirm();
   const action = useAction();
   return (
     <div className="tracker-delete">
       {confirm.asking ? (
         <Confirm as="span" back="Keep" busy={action.pending} onBack={confirm.back}>
-          Delete {id}?{" "}
+          Delete {name}?{" "}
           <button
             type="button"
             className="danger"

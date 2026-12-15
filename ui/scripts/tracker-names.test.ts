@@ -2,13 +2,16 @@
 // #1478: a Tracker and its script read by name, not by id.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import type { ComponentType } from "react";
+import { createElement, type ComponentType } from "react";
+import type { Field } from "../src/types.ts";
 import { done, load, mount } from "./page.ts";
 
 after(done);
 
 const { Trackers } = await load<{ Trackers: ComponentType }>("pages/Trackers.tsx");
 const { Activity } = await load<{ Activity: ComponentType }>("pages/Activity.tsx");
+const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
+const { ReleasePicker } = await load<{ ReleasePicker: ComponentType<{ list: unknown; onPick: (name: string) => void }> }>("release-picker.tsx");
 
 const ITEM = { script: "juniperbay", url: "https://juniperbay.example/" };
 const AT = "2026-12-14T10:00:00Z";
@@ -70,4 +73,55 @@ test("an id `tracker_list` lacks reads as itself", async () => {
   assert.equal(names.tracker("gone"), "gone");
   assert.equal(names.item("tracker_script", "juniperbay"), "Juniper Bay");
   assert.equal(names.item("profile", "juniperbay"), "juniperbay");
+});
+
+// #1654: two more places that drew the id.
+const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+
+test("a Tracker's page asks to delete it by its name", async () => {
+  const item = { script: "lanternhall", url: "https://lanternhall.example/" };
+  const page = await mount(() => createElement(TrackerPage, { id: "lanternhall" }), "/settings/trackers/lanternhall", {
+    tracker_list: {
+      scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
+      trackers: [
+        {
+          id: "lanternhall", name: "Lantern Hall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "sign_in_held",
+          sign_in_hold: { message: "the site refused the password", since: AT, why: "refused" },
+        },
+      ],
+    },
+    config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item }] }] },
+    config_schema: { fields: { tracker: [field("url", "text", { required: true })] }, kinds: {} },
+    feed_list: { feeds: [] },
+    media_path_list: { media_paths: [], tags: [] },
+  });
+  assert.match(page.text(), /Lantern Hall/, "its title is the name");
+  assert.equal(page.findAll((e) => e.getAttribute("aria-label") === "Clear Lantern Hall's hold").length, 1);
+  await page.click(page.find("Delete tracker…", "button"));
+  assert.match(page.text(), /Delete Lantern Hall\?/);
+  assert.doesNotMatch(page.text(), /lanternhall/);
+});
+
+test("Pick release names a Tracker whose search failed by its name", async () => {
+  const tracker_list = {
+    scripts: [],
+    trackers: [
+      { id: "juniperbay", name: "Juniper Bay", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" },
+      { id: "mossgate", name: "Moss Gate", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" },
+    ],
+  };
+  const list = {
+    out: true,
+    releases: [
+      {
+        best: true, held: false, indexer_id: "juniperbay", name: "Made.Up.Film.2019.1080p.WEB-DL-X", pickable: true,
+        quality: { resolution: "1080p", source: "webdl", modifier: null }, ruled_out: null, seeders: 9, size: "4GB",
+      },
+    ],
+    unsearched: ["mossgate"],
+  };
+  const page = await mount(() => createElement(ReleasePicker, { list, onPick: () => {} }), "/wants/w1", { tracker_list });
+  assert.match(page.text(), /Juniper Bay/);
+  assert.match(page.text(), /Search failed: Moss Gate/);
 });

@@ -1,7 +1,7 @@
 // Pick release's list: what every Tracker has, best first, one row selected.
 import { call } from "./api";
 import { useLoad, type Loaded } from "./common";
-import { TrackerName } from "./tracker-names";
+import { TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, ReleaseListOutput, Tag } from "./types";
 import { PART_STATE_LABEL, qualityLead } from "./words";
 import { listedOf, type Listed, type PickAt } from "./release-pick";
@@ -57,7 +57,7 @@ export function ReleasePicker(props: { list: ReleaseListOutput; picked?: string;
           </tbody>
         </table>
       )}
-      {unsearched.length > 0 && <p className="field-error">Search failed: {unsearched.join(", ")}</p>}
+      {unsearched.length > 0 && <p className="field-error">Search failed: <TrackerNames ids={unsearched} /></p>}
     </div>
   );
 }
