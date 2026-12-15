@@ -8,6 +8,7 @@
 mod common;
 
 use std::sync::Arc;
+use std::task::Poll;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::WantId;
@@ -18,6 +19,7 @@ use bowerbird_core::{
 use bowerbird_engine::{Engine, Plugins};
 use common::{World, now};
 use serde_json::{Value, json};
+use tokio::sync::broadcast::error::TryRecvError;
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
@@ -96,22 +98,40 @@ impl Harness {
     }
 
     /// [`Harness::run`], the app killed as soon as an Event named `name` is logged: the
-    /// round stops at its next await and writes nothing more.
+    /// round stops at its next store call and writes nothing more.
     async fn run_until_logged(&self, now: i64, name: &str) {
         self.engine.follow(now).await;
         self.engine.pace_at(now).await;
         let mut events = self.bus.subscribe();
-        let tick = self.engine.tick_at(now);
-        tokio::pin!(tick);
+        let mut tick = std::pin::pin!(self.engine.tick_at(now));
         loop {
-            tokio::select! {
-                biased;
-                logged = events.recv() => {
-                    if logged.unwrap().event.name() == name {
-                        return;
-                    }
+            // A store call can finish before its first poll, so an unheld round may run past
+            // `name` within one poll. The store has one connection, so while this call holds it
+            // one poll reaches the round's next store call at most.
+            let (locked, held) = tokio::sync::oneshot::channel();
+            let (release, released) = tokio::sync::oneshot::channel::<()>();
+            let holder = tokio::spawn(self.store.call(move |_| {
+                let _ = locked.send(());
+                let _ = released.blocking_recv();
+                Ok(())
+            }));
+            held.await.unwrap();
+            let ticked = std::future::poll_fn(|cx| Poll::Ready(tick.as_mut().poll(cx))).await;
+            let mut logged = false;
+            loop {
+                match events.try_recv() {
+                    Ok(event) => logged |= event.event.name() == name,
+                    Err(TryRecvError::Empty) => break,
+                    Err(error) => panic!("{error}"),
                 }
-                ticked = &mut tick => panic!("the round ended before {name}: {ticked:?}"),
+            }
+            release.send(()).unwrap();
+            holder.await.unwrap().unwrap();
+            if logged {
+                return;
+            }
+            if let Poll::Ready(ticked) = ticked {
+                panic!("the round ended before {name}: {ticked:?}");
             }
         }
     }
