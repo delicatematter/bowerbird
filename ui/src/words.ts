@@ -1645,6 +1645,7 @@ export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   level: "higher Level",
   language: "better language",
   preferred: "preferred Tracker",
+  capture: "no capture",
   on_target: "on target",
   distance: "closer to target",
   size: "larger",

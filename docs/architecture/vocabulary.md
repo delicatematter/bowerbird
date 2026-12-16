@@ -83,6 +83,7 @@ Text a person reads is sentence case, and a product noun keeps its capital where
 | Indexer | `Indexers` | | The service inside Bowerbird that answers a query with Releases from a Tracker, and follows its Feed unless turned off. Never shown on a page. |
 | Release | `Release` | `release` | One offering found by an Indexer; may hold several Parts. |
 | Rank | `Rank` | `decided_by` | How Decide orders acceptable Releases, best first. |
+| Capture | `rank::capture`, `Rank::capture`, `DecidedBy::Capture` | `capture` (`decided_by`) | A Release whose source is TV (HDTV, PDTV, DSR, SDTV); an unknown source is not one. Ranked by 4.3 line 5. Page word: no capture. |
 | Release id | `ReleaseId`, `ReleaseId::with_site_id` | `release_id` | A Release's stable id, hashed from its Tracker's id, name and Site id. |
 | Download | | `download` | A Release handed to a download client. |
 | Job | `Job`, `JobId`, `JobSummary`, `Placed` | `job`, `job_id`, `job_part` | One attempt to get Parts through the Stages, or a Move to: one Title's folder to another Media path, with no Want or Parts (Stage `move`). `JobSummary` is a Job as `job_list` serves it. |

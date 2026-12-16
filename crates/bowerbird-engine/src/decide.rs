@@ -73,6 +73,7 @@ impl Judged {
             fit: self.fit,
             language: self.spoken,
             preferred: order.preferred(indexer_id),
+            capture: bowerbird_rules::capture(self.quality.source),
             revision: self.revision,
             seeders: self.release.seeders,
             indexer_priority: order.priority(indexer_id),

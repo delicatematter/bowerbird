@@ -2796,6 +2796,7 @@ mod tests {
                             alone: true,
                         },
                         preferred: false,
+                        capture: false,
                         revision: 1,
                         seeders: Some(12),
                         indexer_priority: Some(priority),

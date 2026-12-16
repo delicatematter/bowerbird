@@ -556,7 +556,7 @@ export type DatedPart = {
 };
 
 /** The first rung of the ranking on which the chosen Release beat the next best. */
-export type DecidedBy = "only" | "parts" | "level" | "language" | "preferred" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
+export type DecidedBy = "only" | "parts" | "level" | "language" | "preferred" | "capture" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
 /** Who set a Warning aside, and when. Not an answer. */
 export type Dismissal = {

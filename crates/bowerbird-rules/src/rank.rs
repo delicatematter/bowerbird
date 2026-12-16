@@ -6,7 +6,7 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{HashMap, HashSet};
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::{Kind, Language, Languages, Spoken, text_enum};
+use bowerbird_core::{Kind, Language, Languages, Source, Spoken, text_enum};
 
 use crate::compiled_profile::Fit;
 
@@ -23,6 +23,8 @@ text_enum! {
         Language = "language",
         /// From a Tracker preferred for the Title.
         Preferred = "preferred",
+        /// Not a broadcast capture where the other is.
+        Capture = "capture",
         /// On target where the other is not.
         OnTarget = "on_target",
         /// Closer to the Level's target.
@@ -70,6 +72,8 @@ pub struct Rank {
     pub language: Spoken,
     /// From a Tracker preferred for the Title.
     pub preferred: bool,
+    /// See [`capture`].
+    pub capture: bool,
     /// Higher for a PROPER or REPACK.
     pub revision: u8,
     /// `None` when the Indexer did not say.
@@ -106,6 +110,7 @@ impl Rank {
             fit: Some(fit),
             language: languages.spoken_of(&parsed.languages, parsed.several_tracks),
             preferred: order.preferred(indexer_id),
+            capture: capture(parsed.quality.source),
             revision: parsed.revision.version,
             seeders,
             indexer_priority: order.priority(indexer_id),
@@ -129,6 +134,7 @@ impl Rank {
                 DecidedBy::Language,
             ),
             (self.preferred.cmp(&other.preferred), DecidedBy::Preferred),
+            (other.capture.cmp(&self.capture), DecidedBy::Capture),
             (on_target(mine).cmp(&on_target(theirs)), DecidedBy::OnTarget),
             (
                 lower_first(mine.and_then(|f| f.distance))
@@ -165,6 +171,12 @@ impl PartialOrd for Rank {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
+}
+
+/// A broadcast capture: the parser's TV source (HDTV, PDTV, DSR, SDTV). An unknown source
+/// is not one.
+pub fn capture(source: Option<Source>) -> bool {
+    source == Some(Source::Tv)
 }
 
 fn level(fit: Option<&Fit>) -> Reverse<usize> {
@@ -228,6 +240,7 @@ mod tests {
                 alone: false,
             },
             preferred: false,
+            capture: true,
             revision: 1,
             seeders: Some(50),
             indexer_priority: None,
@@ -251,6 +264,7 @@ mod tests {
             (|r| r.language.place = Some(0), DecidedBy::Language),
             (|r| r.language.alone = true, DecidedBy::Language),
             (|r| r.preferred = true, DecidedBy::Preferred),
+            (|r| r.capture = false, DecidedBy::Capture),
             (|r| fit(r).on_target = true, DecidedBy::OnTarget),
             (|r| fit(r).distance = Some(GB), DecidedBy::Distance),
             (|r| fit(r).bytes_per_hour = Some(25 * GB), DecidedBy::Size),

@@ -1034,6 +1034,7 @@ mod tests {
                 fit: Some(profile.fit(&hd(), at(size)).unwrap()),
                 language: ORIGINAL,
                 preferred: false,
+                capture: false,
                 revision: 1,
                 seeders: Some(10_u32.pow(4 - u32::try_from(index).unwrap())),
                 indexer_priority: None,

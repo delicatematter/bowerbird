@@ -298,6 +298,7 @@ pub fn judge(
             fit: fit.ok(),
             language: spoken,
             preferred: given.preferred,
+            capture: crate::rank::capture(parsed.quality.source),
             revision: parsed.revision.version,
             seeders: release.seeders,
             indexer_priority: None,
@@ -394,6 +395,7 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
                     format!(", {} audio{alone}", language_words(best.language))
                 }
                 DecidedBy::Preferred => ", preferred".into(),
+                DecidedBy::Capture => ", not a capture".into(),
                 DecidedBy::Distance => ", closer to the target".into(),
                 DecidedBy::Size => ", as close to the target and larger".into(),
                 DecidedBy::Seeders => ", more seeders".into(),
