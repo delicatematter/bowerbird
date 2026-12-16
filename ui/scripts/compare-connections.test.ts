@@ -1,0 +1,121 @@
+// node --test scripts/
+// #1806: Settings > Connections lists each Compare connection as a row with its state, and adds,
+// changes and removes one through its own form.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { createElement, type ComponentType } from "react";
+import type { Field, User } from "../src/types.ts";
+import { calls, done, load, mount, type Answers } from "./page.ts";
+
+after(done);
+
+type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
+const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
+
+const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
+  ({ key, shape, nullable: true, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", description: null, ...more }) as Field;
+
+const connection = (source: string) =>
+  field(`compare.${source}`, "group", {
+    fields: [
+      field(`compare.${source}.api_key`, "secret", { description: "Its API key, from its Settings > General." }),
+      field(`compare.${source}.url`, "text", { description: "Its web address, with its port." }),
+    ],
+  });
+const FIELDS = [field("compare", "group", { fields: [connection("radarr"), connection("sonarr")] })];
+
+const SONARR = { url: "http://sonarr.example:8989", api_key: "compare.sonarr.api_key" };
+const SAVED = { change: "1 setting", config: [], errors: [], restarting: false, secrets: [], settings: [] };
+
+const page = (stored: Record<string, unknown>, reached: Record<string, unknown>): Answers => ({
+  settings_get: { fields: FIELDS, values: { compare: stored }, origins: {} },
+  secret_list: {
+    secrets: Object.values(stored).map((c) => ({ name: (c as { api_key: string }).api_key, set: true, used_by: [] })),
+  },
+  compare_test: { sonarr: null, radarr: null, ...reached },
+  config_list: { kinds: [{ kind: "jellyfin_sink", folder: "jellyfin_sinks", items: [] }] },
+  config_schema: { fields: { jellyfin_sink: [] }, kinds: {} },
+  settings_save: SAVED,
+  secret_remove: null,
+});
+
+const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
+const connections = () => createElement(SettingsSubpage, { page: "connections", user: USER, onChanged: () => {} });
+
+const row = (source: string) => document.querySelector<HTMLElement>(`[data-connection="${source}"]`);
+const dialog = () => document.body.querySelector<HTMLElement>("[role=dialog]");
+const saves = () => calls.filter((call) => call.name === "settings_save").map((call) => call.args);
+const inDialog = (name: string) =>
+  [...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find((button) => button.textContent?.trim() === name) as HTMLElement;
+
+test("no connection: one empty line and Add, no row", async () => {
+  const shown = await mount(connections, "/settings/connections", page({}, {}));
+  assert.match(shown.text(), /No Compare connections/);
+  assert.equal(row("sonarr"), null);
+  assert.ok(shown.find("Add Compare connection", "button"));
+});
+
+test("a ready connection: its name, address, key Set and Answering, tested on load without a click", async () => {
+  const shown = await mount(connections, "/settings/connections", page({ sonarr: SONARR }, { sonarr: "ready" }));
+  assert.equal(row("sonarr")?.querySelector(".row-name")?.textContent, "Sonarr");
+  assert.match(row("sonarr")?.textContent ?? "", /http:\/\/sonarr\.example:8989.*api_key\s*Set.*Answering/);
+  assert.equal(row("radarr"), null);
+  assert.equal(calls.filter((call) => call.name === "compare_test").length, 1);
+  assert.doesNotMatch(shown.text(), /No Compare connections/);
+});
+
+test("a refused key reads Refused in trouble on its own row", async () => {
+  await mount(connections, "/settings/connections", page({ sonarr: SONARR }, { sonarr: "refused" }));
+  const state = row("sonarr")?.querySelector(".pill-trouble");
+  assert.equal(state?.textContent, "Refused");
+});
+
+test("another app at the address reads Wrong app, and Test asks again", async () => {
+  const shown = await mount(connections, "/settings/connections", page({ radarr: { url: "http://radarr.example:7878", api_key: "compare.radarr.api_key" } }, { radarr: "wrong_app" }));
+  assert.equal(row("radarr")?.querySelector(".pill-trouble")?.textContent, "Wrong app");
+  await shown.click(shown.find("Test Radarr", "button"));
+  assert.equal(calls.filter((call) => call.name === "compare_test").length, 2);
+});
+
+test("Add asks for the address and the key, each with a placeholder and a help mark, and saves the key as a Secret", async () => {
+  const shown = await mount(connections, "/settings/connections", page({ sonarr: SONARR }, { sonarr: "ready" }));
+  await shown.click(shown.find("Add Compare connection", "button"));
+  const url = dialog()?.querySelector<HTMLInputElement>('input[aria-label="url"]') as HTMLInputElement;
+  const key = dialog()?.querySelector<HTMLInputElement>('input[aria-label="api_key"]') as HTMLInputElement;
+  assert.equal(url.placeholder, "http://radarr:7878");
+  assert.ok(key.placeholder);
+  assert.equal(key.type, "password");
+  const marks = [...(dialog()?.querySelectorAll(".help-mark") ?? [])].map((mark) => mark.getAttribute("aria-label"));
+  assert.deepEqual(marks, ["About url", "About api_key"]);
+  await shown.type(url, "http://radarr.example:7878");
+  await shown.type(key, "made-up-radarr-key");
+  await shown.click(inDialog("Add"));
+  assert.deepEqual(saves(), [
+    {
+      values: { "compare.radarr.url": "http://radarr.example:7878", "compare.radarr.api_key": "compare.radarr.api_key" },
+      secrets: { "compare.radarr.api_key": "made-up-radarr-key" },
+    },
+  ]);
+  assert.equal(dialog(), null);
+});
+
+test("Edit keeps the key set when none is typed, and never shows it", async () => {
+  const shown = await mount(connections, "/settings/connections", page({ sonarr: SONARR }, { sonarr: "ready" }));
+  await shown.click(shown.find("Edit Sonarr", "button"));
+  const key = dialog()?.querySelector<HTMLInputElement>('input[aria-label="api_key"]') as HTMLInputElement;
+  assert.equal(key.value, "");
+  await shown.type(dialog()?.querySelector<HTMLInputElement>('input[aria-label="url"]') as HTMLInputElement, "http://sonarr.example:9999");
+  await shown.click(inDialog("Save"));
+  assert.deepEqual(saves(), [{ values: { "compare.sonarr.url": "http://sonarr.example:9999" }, secrets: {} }]);
+});
+
+test("a confirmed Remove drops the connection and its key's Secret", async () => {
+  const shown = await mount(connections, "/settings/connections", page({ sonarr: SONARR }, { sonarr: "ready" }));
+  await shown.click(shown.find("Remove Sonarr", "button"));
+  await shown.click(shown.findAll((element) => element.matches(".confirm button.danger"))[0] as HTMLElement);
+  assert.deepEqual(saves(), [{ reset: ["compare.sonarr"] }]);
+  assert.deepEqual(
+    calls.filter((call) => call.name === "secret_remove").map((call) => call.args),
+    [{ name: "compare.sonarr.api_key" }],
+  );
+});

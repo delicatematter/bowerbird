@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
 import { ErrorBox, ErrorWords, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { restarted, type LiveMessage } from "../live";
-import { startInShadow, type Given, type Source } from "../compare-connection";
+import { ADDRESS_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
 import { MediaPathForm, RuleChips, type NewMediaPath } from "../media-path-form";
 import { ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
@@ -199,8 +199,8 @@ function FirstScan() {
 }
 
 const SOURCES: { source: Source; name: string; titles: string; placeholder: string }[] = [
-  { source: "radarr", name: "Radarr", titles: "Films", placeholder: "http://radarr:7878" },
-  { source: "sonarr", name: "Sonarr", titles: "Shows", placeholder: "http://sonarr:8989" },
+  { source: "radarr", name: "Radarr", titles: "Films", placeholder: ADDRESS_PLACEHOLDER.radarr },
+  { source: "sonarr", name: "Sonarr", titles: "Shows", placeholder: ADDRESS_PLACEHOLDER.sonarr },
 ];
 
 const importChanged = (change: LiveMessage) =>

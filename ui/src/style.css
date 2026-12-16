@@ -4042,3 +4042,15 @@ tr.row-link:hover {
   gap: 8px 12px;
   margin-bottom: 12px;
 }
+
+/* A long address wraps rather than pushing the row's actions off a narrow window. */
+.connection-address {
+  overflow-wrap: anywhere;
+}
+
+.compare-connection .field-value > input {
+  flex: 1;
+  min-width: min(12rem, 100%);
+  max-width: 560px;
+  font-family: var(--mono);
+}

@@ -83,7 +83,7 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** #491: a Rust type name tells the operator nothing, and an agent calling `settings_save` gets the words a person sees.
 
 ### A list is rows; Add and Edit open the thing's own form
-A list of things (Media paths, Profiles, Jellyfin servers, users) is rows with nothing editable in a row, one `Add <thing>` at its head, and the row's actions at its end. Add and Edit open the same form: `Dialog` (`ui/src/form.tsx`) for a handful of fields, `FormPage` at its own address for a thing with sections (a Profile at `/settings/profiles/<id>`, a Tracker at `/settings/trackers/<id>`); a page that sets single values stays one form.
+A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, users) is rows with nothing editable in a row, one `Add <thing>` at its head, and the row's actions at its end. Add and Edit open the same form: `Dialog` (`ui/src/form.tsx`) for a handful of fields, `FormPage` at its own address for a thing with sections (a Profile at `/settings/profiles/<id>`, a Tracker at `/settings/trackers/<id>`); a page that sets single values stays one form.
 
 **Chose:** each form holds its own Draft and saves alone; Cancel, Escape and a click beside a dialog ask once when something is unsaved. A confirmed Remove on any row, and ↑ and ↓ on a Media path's row, save at once, one after another. The Library item's own fields stay a form on the page; a Media path saved from its dialog goes into the page's unsaved Library item too, so that page Save cannot put the old list back. Above the rows, each Kind's catch-all (`Films → movies`, or a trouble pill `none`); in a row, its first Placement method ("Hard link", or Read-only), every method behind a question mark.
 **Over:** every item drawn as an open form beside the others with one page Save (#491, #842); a dialog per page with its own look; a page per thing, a Media path included.
@@ -301,3 +301,9 @@ A list of things (Media paths, Profiles, Jellyfin servers, users) is rows with n
 **Over:** Previous and Next by address; a Show more button; stacked lists growing with the page, which made the list below unreachable once the one above kept loading.
 **Because:** the project asked for no Next control (#1827). Only the last list on a page can grow with the page and leave the rest in reach.
 **Revisit if:** a box inside the page scroll proves awkward on a phone.
+
+### Compare connections are rows, tested when the page opens
+**Chose:** Settings > Connections draws the `compare` section as one row per stored Sonarr or Radarr, not as its Fields, and calls `compare_test` when it opens. Add and Edit open one dialog for the address and the key together.
+**Over:** the section's Fields under one page Save with a Test button in the page head, as before #1806; testing only on a click.
+**Because:** the project (#1806): the Fields read as broken. An address and its key only work together, and a state shown far from its connection, gone on reload, said nothing. A test only reads, one status call to each, so showing the state without a click costs little.
+**Revisit if:** Compare holds more than one Sonarr or Radarr; then the rows come from a list, not two fixed keys.

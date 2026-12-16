@@ -69,7 +69,7 @@ function homedOn(field: Field, page: SettingsPage): boolean {
   return homeOf(field.key) === page;
 }
 
-const useSettings = () => useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), saved);
+export const useSettings = () => useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), saved);
 
 /** Every setting homed on `page`, by section, as fields. */
 export function SettingValues({ page }: { page: SettingsPage }) {

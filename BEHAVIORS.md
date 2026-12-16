@@ -649,6 +649,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_table_of_an_older_shape_refuses_to_start_and_says_wipe`; `a_body_it_cannot_read_names_table_and_id_and_says_wipe`
 - **9.12** A setting this version no longer knows, as after an upgrade removed it, does not stop Bowerbird starting or turn anything off. The same holds for such a key in a library, profile or tracker file. Bowerbird logs it by name and leaves it out. A file Bowerbird writes drops it at the next save. A key an upgrade renamed is carried over under its new name at the first start.
   - Tests: `an_unknown_key_is_left_out_and_a_save_drops_it`; `a_config_key_left_out_at_start_is_logged`; `an_old_file_naming_removed_settings_starts`; `the_first_start_renames_indexers_to_trackers_once`; `an_old_profile_and_library_load_meaning_the_same`; `a_profile_saved_before_judges_as_it_did`
+- **9.13** The settings pages list each stored Sonarr and Radarr that Compare reads as one row. A row shows the address, whether its key is set, and its state. The page tests each one when it opens, and Test asks again. Adding or changing one asks for the address and the key. The key is never shown, and left empty it stays as it was. Removing one drops its key too.
+  - Tests: `ui/scripts/compare-connections.test.ts`; `a_test_says_whether_each_stored_connection_answers`
+  - Code: `ui/src/pages/CompareConnections.tsx`, `ui/src/compare-connection.ts`; `compare_test` (`bowerbird-compare/src/operations.rs`)
+  - Mutated: the state drawn without its trouble tone and the test on open removed (the ready, refused and wrong app tests fail)
 
 ## 10. Not yet
 

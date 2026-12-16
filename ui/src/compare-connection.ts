@@ -1,13 +1,46 @@
-// Kept apart from pages/Onboarding.tsx so node --test can import it without JSX.
+// Kept apart from the pages so node --test can import it without JSX.
 import type { SettingsSaveInput } from "./types";
 
 export type Source = "radarr" | "sonarr";
 export type Given = Record<Source, { url: string; api_key: string }>;
 
+/** In the order Settings > Connections lists them. */
+export const SOURCES: { source: Source; name: string }[] = [
+  { source: "sonarr", name: "Sonarr" },
+  { source: "radarr", name: "Radarr" },
+];
+
+/** Each app's address at its default port. */
+export const ADDRESS_PLACEHOLDER: Record<Source, string> = {
+  sonarr: "http://sonarr:8989",
+  radarr: "http://radarr:7878",
+};
+
+/** Sonarr's and Radarr's API keys are 32 hex digits. */
+export const KEY_PLACEHOLDER = "32 hex characters";
+
+/** The Secret a new key is kept in: the field's own key. */
+export const keyName = (source: Source) => `compare.${source}.api_key`;
+
 /**
- * Setup's Start in Shadow: one save of the mode and each source given as its Compare connection,
- * the key a Secret of the field's own name. An address without a key names no Secret, so the save
- * refuses it there and then. Off, nothing is saved.
+ * One connection's save: its address, and the key when one was typed, kept in the Secret the field
+ * already names or in a new one of the field's name. No key typed keeps the one set.
+ */
+export function connectionSave(source: Source, url: string, typedKey: string, named?: string | null): SettingsSaveInput {
+  const values: Record<string, unknown> = { [`compare.${source}.url`]: url.trim() };
+  const secrets: Record<string, string> = {};
+  if (typedKey !== "") {
+    const name = named || keyName(source);
+    values[`compare.${source}.api_key`] = name;
+    secrets[name] = typedKey;
+  }
+  return { values, secrets };
+}
+
+/**
+ * Setup's Start in Shadow: one save of the mode and each source given as its Compare connection.
+ * An address without a key names no Secret, so the save refuses it there and then. Off, nothing is
+ * saved.
  */
 export function startInShadow(on: boolean, given: Given): SettingsSaveInput | undefined {
   if (!on) return undefined;
@@ -16,11 +49,9 @@ export function startInShadow(on: boolean, given: Given): SettingsSaveInput | un
   for (const source of ["radarr", "sonarr"] as const) {
     const { url, api_key } = given[source];
     if (!url.trim()) continue;
-    const key = `compare.${source}.api_key`;
-    values[`compare.${source}.url`] = url.trim();
-    if (!api_key) continue;
-    values[key] = key;
-    secrets[key] = api_key;
+    const saved = connectionSave(source, url, api_key);
+    Object.assign(values, saved.values);
+    Object.assign(secrets, saved.secrets);
   }
   return { values, secrets };
 }
