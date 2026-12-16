@@ -65,6 +65,12 @@
 **Because:** a product decision. A name cannot show a second track. A person who accepts a dub lists its language.
 **Revisit if:** a Tracker states its Releases' audio tracks.
 
+### No Profile takes 3D
+**Chose:** the parser reads 3D (full, side-by-side, over-under) onto `Quality::three_d`, and the Rule `reject_3d` refuses it under every Profile. A pick still takes it. It reads only after the title; a bare `SBS` or `OU` counts only in capitals and only for a film.
+**Over:** a Profile or Level setting to take 3D; reading 3D only as a disc modifier.
+**Because:** a 3D Release read as plain was ranked Best and sent to a person who never asked for 3D (#1896). Whether a Profile may opt in is the project's call, so no setting is added. Release names write the tag in capitals; `Fou` is a title word, `Piranha 3D` a title, and `SBS` a TV network.
+**Revisit if:** the project wants a Profile to take 3D.
+
 ### Built-in Profiles are embedded; Config wins
 **Chose:** `4k-preferred`, `4k`, `4k-bluray`, `1080p` and `any` as YAML compiled into the binary, used when Config has no Profile with that id.
 **Over:** writing them into `config/profiles/` on first start.

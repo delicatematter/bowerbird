@@ -2,17 +2,20 @@ use bowerbird_core::plugin::{Candidate, Decision, Verdict};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::builtin::{languages, min_seeders, reject_hardcoded_subs, same_named, title_match};
+use crate::builtin::{
+    languages, min_seeders, reject_3d, reject_hardcoded_subs, same_named, title_match,
+};
 
 type Rule = fn(&Candidate<'_>) -> Decision;
 
 /// The Rules every Release passes, whatever its Profile, in order.
-pub const RULE_CHAIN: [(&str, Rule); 5] = [
+pub const RULE_CHAIN: [(&str, Rule); 6] = [
     ("title_match", title_match),
     ("same_named", same_named),
     ("min_seeders", min_seeders),
     ("languages", languages),
     ("reject_hardcoded_subs", reject_hardcoded_subs),
+    ("reject_3d", reject_3d),
 ];
 
 /// What the whole chain says about one Release.
@@ -120,5 +123,18 @@ mod tests {
             RULE_CHAIN.len(),
             "every Rule runs after a reject"
         );
+    }
+
+    #[test]
+    fn a_3d_release_is_refused_and_the_same_name_without_it_passes() {
+        let refused = decide("Alien.1979.1080p.BluRay.3D.Half-SBS.x264-GRP");
+        assert_eq!(refused.verdict, Verdict::Reject, "{refused:#?}");
+        let rejections: Vec<_> = refused.rejections().collect();
+        assert_eq!(rejections.len(), 1, "{rejections:#?}");
+        assert_eq!(rejections[0].rule, "reject_3d");
+        assert_eq!(rejections[0].decision.reason, "3D");
+
+        let plain = decide("Alien.1979.1080p.BluRay.x264-GRP");
+        assert_eq!(plain.verdict, Verdict::Accept, "{plain:#?}");
     }
 }

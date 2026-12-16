@@ -216,6 +216,22 @@ mod tests {
         );
     }
 
+    /// #1896: a 3D name reads 3D in the Quality it answers.
+    #[tokio::test]
+    async fn a_3d_name_reads_3d() {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        let input: ProfileCheckInput = serde_json::from_value(serde_json::json!({
+            "profile_id": "1080p",
+            "release_name": "Paper.Lanterns.2021.3D.1080p.BluRay.x264-GRP",
+        }))
+        .unwrap();
+        let check = ProfileCheck::new(Profiles::builtin());
+        let out = check.call(context, input).await.unwrap();
+        assert_eq!(out.quality.to_string(), "Blu-ray 1080p, 3D, H.264");
+    }
+
     /// 1080p web episodes run 1.8 to 6 GB/h (#951).
     #[tokio::test]
     async fn the_builtin_1080p_level_takes_a_small_web_episode() {

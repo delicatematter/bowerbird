@@ -29,11 +29,12 @@ pub fn quality_lead(quality: &Quality) -> String {
     }
 }
 
-/// `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB`; `quality unknown, 12GB` without
-/// a source, resolution or modifier.
+/// `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB`, or `Blu-ray 1080p, 3D, H.264`;
+/// `quality unknown, 12GB` without a source, resolution or modifier.
 pub fn quality(quality: &Quality) -> String {
     let words: Vec<String> = [
         Some(quality_lead(quality)),
+        quality.three_d.then(|| "3D".to_owned()),
         quality.codec.map(|c| codec(c).to_owned()),
         quality.hdr.map(|h| hdr(h).to_owned()),
         quality.audio.map(|a| audio(a).to_owned()),
@@ -175,12 +176,21 @@ mod tests {
             codec: Some(Codec::H265),
             hdr: Some(Hdr::Hdr10),
             audio: Some(Audio::TrueHd),
+            three_d: false,
             size: Some(65_820_373_811),
         };
         assert_eq!(
             quality(&remux),
             "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB"
         );
+        let three_d = Quality {
+            source: Some(Source::BluRay),
+            resolution: Some(Resolution::P1080),
+            codec: Some(Codec::H264),
+            three_d: true,
+            ..Quality::default()
+        };
+        assert_eq!(quality(&three_d), "Blu-ray 1080p, 3D, H.264");
         let web = Quality {
             source: Some(Source::WebDl),
             resolution: Some(Resolution::P1080),

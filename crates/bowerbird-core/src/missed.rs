@@ -152,6 +152,7 @@ fn rule_words(rule: Option<&str>) -> RuleWords {
         Some("min_seeders") => ("Few seeders", "too few seeders"),
         Some("languages") => ("Other language", "in other languages"),
         Some("reject_hardcoded_subs") => ("Hardcoded subs", "hardcoded subtitles"),
+        Some("reject_3d") => ("3D", "in 3D"),
         _ => ("Ruled out", "turned down by a Rule"),
     };
     RuleWords { short, after_count }

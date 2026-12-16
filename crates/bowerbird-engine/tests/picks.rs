@@ -272,6 +272,37 @@ async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
     );
 }
 
+/// #1896: a 3D Release of the plain one's Level, with more seeders, is never Best; the list
+/// says 3D and a pick takes it.
+/// Mutation: `reject_3d` accepts every Release: the 3D row is Best.
+#[tokio::test(start_paused = true)]
+async fn a_3d_release_is_never_best_and_a_pick_takes_it() {
+    const THREE_D: &str = "Larkspur.2020.1080p.WEB-DL.3D.HSBS-GROUP";
+    let three_d = Release {
+        seeders: Some(500),
+        ..release(THREE_D)
+    };
+    let h = Harness::with(Mode::default(), OUT, vec![three_d, release(BEST)]);
+    let listed = h.list().await;
+    let rows = listed["releases"].as_array().unwrap();
+    let row = |name: &str| rows.iter().find(|row| row["name"] == name).unwrap();
+    assert_eq!(rows[0]["name"], BEST, "{listed:#}");
+    assert_eq!(rows[0]["best"], true);
+    assert_eq!(
+        (
+            &row(THREE_D)["ruled_out"],
+            &row(THREE_D)["pickable"],
+            &row(THREE_D)["best"]
+        ),
+        (&json!("3D"), &json!(true), &json!(false))
+    );
+
+    let added = h.add(THREE_D).await.unwrap();
+    assert_eq!(added["picked"], true, "{added:#}");
+    h.run(now()).await;
+    assert_eq!(h.added(), [THREE_D]);
+}
+
 /// Mutation: pick.rs `listed` and `pick` ignore the kept list and search again: two searches.
 /// Mutation: engine.rs passes the Profile to Verify for a picked Job: the 720p file is refused.
 #[tokio::test(start_paused = true)]

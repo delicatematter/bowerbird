@@ -1994,6 +1994,8 @@ export type Quality = {
    */
   size: number | null;
   source: Source | null;
+  /** Full 3D, side-by-side or over-under. */
+  three_d: boolean;
 };
 
 /**
@@ -2013,6 +2015,8 @@ export type QualityInput = {
    */
   size?: number | null;
   source?: Source | null;
+  /** Full 3D, side-by-side or over-under. */
+  three_d?: boolean;
 };
 
 /** A daily quota as it stands today. */

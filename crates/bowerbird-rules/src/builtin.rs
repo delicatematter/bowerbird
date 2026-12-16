@@ -131,6 +131,15 @@ pub(crate) fn reject_hardcoded_subs(candidate: &Candidate<'_>) -> Decision {
     }
 }
 
+/// A pick still takes it.
+pub(crate) fn reject_3d(candidate: &Candidate<'_>) -> Decision {
+    if candidate.parsed.quality.three_d {
+        Decision::reject("3D")
+    } else {
+        Decision::accept("not 3D")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};

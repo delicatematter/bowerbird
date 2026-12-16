@@ -382,6 +382,7 @@ export function qualityLabel(quality: Quality): string {
   // A scanned file's Quality comes from its name; only its resolution may come from its headers.
   const words = [
     leadWords(quality) ?? "Quality unknown",
+    quality.three_d && "3D",
     quality.codec && (CODEC_WORDS[quality.codec] ?? quality.codec),
     quality.hdr && (HDR_WORDS[quality.hdr] ?? quality.hdr),
     quality.audio && (AUDIO_WORDS[quality.audio] ?? quality.audio),
