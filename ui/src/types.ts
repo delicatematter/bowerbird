@@ -43,8 +43,8 @@ export type AttemptOutcome = "searching" | "choosing" | "taken" | "none_fit" | "
 export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
 
 /**
- * The Release that came closest: the right film, meeting the best Level, else of the
- * highest resolution, then the largest.
+ * The Release that came closest, never one of another title: meeting the best Level, else
+ * of the highest resolution, then the largest.
  */
 export type BestMissed = {
   /**

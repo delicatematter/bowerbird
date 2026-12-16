@@ -187,8 +187,8 @@ pub struct MissCause {
     pub releases: usize,
 }
 
-/// The Release that came closest: the right film, meeting the best Level, else of the
-/// highest resolution, then the largest.
+/// The Release that came closest, never one of another title: meeting the best Level, else
+/// of the highest resolution, then the largest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct BestMissed {
     pub release_name: String,

@@ -31,10 +31,11 @@ pub(crate) struct Judged {
     pub reason: String,
     /// `None` when accepted.
     pub ruled_out: Option<RuledOut>,
-    /// `None` when refused before the rule chain ran.
+    /// `Some` for every Release of another title; `None` when ruled out by its Parts or a
+    /// Refusal, which `title_match` passed.
     pub decision: Option<ChainDecision>,
-    /// The Parts it would bring, which the Job keeps if it wins; empty when refused before
-    /// the rule chain. A season pack's are the episodes it fills and those it betters.
+    /// The Parts it would bring, which the Job keeps if it wins; empty for another title,
+    /// and when its Parts rule it out. A season pack's are the episodes it fills and those it betters.
     pub held: Vec<PartId>,
     /// An Unsure one's Job Parts its readings name; empty for any other.
     pub readings: Vec<PartId>,
@@ -425,14 +426,9 @@ pub(crate) fn missed(
     let best = distinct
         .iter()
         .filter(|candidate| candidate.ruled_out != Some(RuledOut::Parts))
+        .filter(|candidate| candidate.rule().as_deref() != Some(TITLE_MATCH))
         .max_by_key(|candidate| {
             (
-                // Another film is not a near miss, whatever its quality.
-                !candidate.decision.as_ref().is_some_and(|decision| {
-                    decision
-                        .rejections()
-                        .any(|rejection| rejection.rule == "title_match")
-                }),
                 candidate.fit.map(|fit| std::cmp::Reverse(fit.level)),
                 candidate.quality.resolution,
                 candidate.quality.size,
@@ -519,6 +515,29 @@ fn judge(
         quality,
         measured,
     };
+    let decision = ChainDecision::of(&Candidate {
+        release: &release,
+        parsed: &parsed,
+        title: wanted.title,
+        same_named: wanted.same_named,
+        languages: wanted.languages,
+    });
+    // Another title first: its episodes, a Refusal and its Level are not this Title's to read.
+    if rejects(&decision, TITLE_MATCH) {
+        let quality = parsed.quality.with_size(release.bytes);
+        let measured = own_measure(&parsed, wanted, release.bytes);
+        let reason = rejection_reasons(&decision);
+        let mut judged = refused(
+            release,
+            reason,
+            RuledOut::Rules,
+            Vec::new(),
+            quality,
+            measured,
+        );
+        judged.decision = Some(decision);
+        return judged;
+    }
     let named = named(
         &parsed,
         release.published_at.as_deref(),
@@ -571,13 +590,6 @@ fn judge(
         return refused(release, reason, RuledOut::Refused, held, quality, measured);
     }
     let fit = profile.fit(&quality, measured);
-    let candidate = Candidate {
-        release: &release,
-        parsed: &parsed,
-        title: wanted.title,
-        same_named: wanted.same_named,
-        languages: wanted.languages,
-    };
     let revision = parsed.revision.version;
     let judged = |outcome, reason, ruled_out, decision, held| Judged {
         release: release.clone(),
@@ -598,10 +610,10 @@ fn judge(
         quality,
         measured,
     };
-    let decision = ChainDecision::of(&candidate);
     // Only a fitting Release is accepted: `decide` and `collect` skip a Judged without a fit.
+    // A name more than one Title fits reads so at every size.
     let fit = match fit {
-        Err(unmet) => {
+        Err(unmet) if !rejects(&decision, SAME_NAMED) => {
             let reason = format!(
                 "meets no level of {}: {quality}, {}",
                 profile.id(),
@@ -615,21 +627,17 @@ fn judge(
                 held,
             );
         }
-        Ok(fit) => fit,
+        Ok(fit) if decision.verdict == Verdict::Accept => fit,
+        _ => {
+            return judged(
+                StepOutcome::Rejected,
+                rejection_reasons(&decision),
+                Some(RuledOut::Rules),
+                Some(decision),
+                held,
+            );
+        }
     };
-    if decision.verdict != Verdict::Accept {
-        let reasons: Vec<String> = decision
-            .rejections()
-            .map(|r| r.decision.reason.clone())
-            .collect();
-        return judged(
-            StepOutcome::Rejected,
-            reasons.join("; "),
-            Some(RuledOut::Rules),
-            Some(decision),
-            held,
-        );
-    }
     let mut reason = chosen_words(profile, &fit, wanted.languages, language);
     if revision > 1 {
         reason.push_str(&format!(", revision {revision}"));
@@ -672,6 +680,24 @@ fn judge(
             std::mem::take(&mut held),
         ),
     }
+}
+
+/// The rule a pick never overrules: a Release for another film or show is not this one.
+pub(crate) const TITLE_MATCH: &str = "title_match";
+const SAME_NAMED: &str = "same_named";
+
+pub(crate) fn rejects(decision: &ChainDecision, rule: &str) -> bool {
+    decision
+        .rejections()
+        .any(|rejection| rejection.rule == rule)
+}
+
+fn rejection_reasons(decision: &ChainDecision) -> String {
+    let reasons: Vec<&str> = decision
+        .rejections()
+        .map(|rejection| rejection.decision.reason.as_str())
+        .collect();
+    reasons.join("; ")
 }
 
 /// A season pack's Parts but those another Job has chosen a Release for: the missing ones,

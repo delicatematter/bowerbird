@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use crate::decide::Holder;
-use crate::decide::{self, Judged, Wanted};
+use crate::decide::{self, Judged, TITLE_MATCH, Wanted, rejects};
 use crate::engine::{DecideInputs, Engine, asked_terms, decide_inputs_at, judged_step};
 use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
 
@@ -34,9 +34,6 @@ const KEPT_FOR: Duration = Duration::from_secs(30 * 60);
 
 /// Lists kept at most: every Title a person is picking for at once.
 const KEPT_LISTS: usize = 32;
-
-/// The rule a pick never overrules: a Release for another film or show is not this one.
-const TITLE_MATCH: &str = "title_match";
 
 /// The Trackers' answers to one list.
 struct Kept {
@@ -382,9 +379,7 @@ fn named(
 
 /// Why a pick may not overrule it, in a word or two.
 fn not_pickable(judged: &Judged, subject: &Subject, parts: &[PartId]) -> Option<&'static str> {
-    let other_title = (judged.decision.iter())
-        .flat_map(|decision| decision.rejections())
-        .any(|rejection| rejection.rule == TITLE_MATCH);
+    let other_title = (judged.decision.as_ref()).is_some_and(|d| rejects(d, TITLE_MATCH));
     if other_title {
         // `rule_words` holds the title_match words.
         return Some(RuledOut::Rules.short(Some(TITLE_MATCH)));

@@ -518,3 +518,21 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
         assert_eq!(decided.taken, [yearless], "beside {other:?}");
     }
 }
+
+/// #2021: the title Rules come before the Profile's Levels, so a Release of another film,
+/// or of a shared name, reads so even when it fits no Level.
+#[tokio::test]
+async fn a_title_reject_reads_before_no_level() {
+    let film = ("Glass Harbor", 2021, None);
+    let same_named = [(Kind::Film, "Glass Harbor", 1984)];
+    let other = "Glass.Harbor.1984.720p.BluRay-OLD";
+    let shared = "Glass.Harbor.720p.BluRay-BARE";
+    let releases = vec![release(other, 50), release(shared, 50)];
+    let decided = Decided::beside(film, &same_named, &[Language::Original], releases).await;
+    assert!(decided.taken.is_empty(), "{:?}", decided.taken);
+    assert_eq!(decided.judged(other)["ruled_out_words"], "another title");
+    assert_eq!(
+        decided.judged(shared)["ruled_out_words"],
+        "fit more than one title"
+    );
+}
