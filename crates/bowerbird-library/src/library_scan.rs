@@ -929,10 +929,11 @@ fn unmatched_page(
     let mut media_paths = BTreeMap::new();
     let mut reasons = BTreeMap::new();
     let mut waiting = 0;
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT media_path_id, json_extract(body, '$.reason') AS reason, count(*)
-         FROM library_unmatched GROUP BY media_path_id, reason",
-    )?;
+         FROM library_unmatched WHERE {} GROUP BY media_path_id, reason",
+        unmatched::NOT_IGNORED
+    ))?;
     let counts = statement.query_map([], |row| {
         Ok((
             MediaPathId::new(row.get::<_, String>(0)?),
@@ -980,9 +981,13 @@ fn unmatched_page(
         .map(|under| under.as_str().trim_end_matches('/'))
         .filter(|under| !under.is_empty());
     // As settle reads a folder: not a sibling sharing its name's start.
-    let condition = "(?1 IS NULL OR media_path_id = ?1)
+    let condition = format!(
+        "(?1 IS NULL OR media_path_id = ?1)
         AND json_extract(body, '$.reason') IN (SELECT value FROM json_each(?2))
-        AND (?3 IS NULL OR path = ?3 OR substr(path, 1, length(?3) + 1) = ?3 || '/')";
+        AND (?3 IS NULL OR path = ?3 OR substr(path, 1, length(?3) + 1) = ?3 || '/')
+        AND {}",
+        unmatched::NOT_IGNORED
+    );
     let total: u32 = connection.query_row(
         &format!("SELECT count(*) FROM library_unmatched WHERE {condition}"),
         (media_path_id, reasons_filter.as_str(), under),
@@ -1159,8 +1164,6 @@ fn record_scan(
     adoption.adopted.extend(in_place);
     adoption.known += walked.known_unplaced;
     adoption.unmatched.extend(walked.unmatched);
-    let ignored = unmatched::ignored(&transaction, media_path_id)?;
-    adoption.unmatched.retain(|u| !ignored.covers(&u.path));
     // A film moved into a subfolder of its own is held below a folder the walk saw empty.
     let live = media_file::live_paths(&transaction, media_path_id)?;
     adoption.unmatched.retain(|u| {
@@ -1200,6 +1203,9 @@ fn record_scan(
             },
         )?;
     }
+    // Written above but not listed: see `unmatched::NOT_IGNORED`.
+    let ignored = unmatched::ignored(&transaction, media_path_id)?;
+    adoption.unmatched.retain(|u| !ignored.covers(&u.path));
     let titles: BTreeSet<_> = adoption
         .adopted
         .iter()
@@ -1317,7 +1323,11 @@ fn listed_unmatched(
 ) -> Result<Vec<MediaPathUnmatched>, StoreError> {
     read_unmatched(
         connection,
-        "SELECT path, body FROM library_unmatched WHERE media_path_id = ?1 ORDER BY path",
+        &format!(
+            "SELECT path, body FROM library_unmatched WHERE media_path_id = ?1 AND {}
+             ORDER BY path",
+            unmatched::NOT_IGNORED
+        ),
         [media_path_id.as_str()],
     )
 }
@@ -1366,8 +1376,8 @@ fn scan_logged(connection: &Connection, media_path_id: &MediaPathId) -> Result<b
     )?)
 }
 
-/// What a person already settled from the unmatched list: an ignored path is never adopted
-/// or listed, and a file adopted by hand is not listed again under the reason the names gave.
+/// What a person already settled from the unmatched list: an ignored path is never adopted,
+/// and a file adopted by hand is not listed again under the reason the names gave.
 fn leave_out_settled(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -1381,9 +1391,7 @@ fn leave_out_settled(
         show.episodes.retain(|episode| keep(&episode.path));
     }
     walked.shows.retain(|show| !show.episodes.is_empty());
-    walked
-        .unmatched
-        .retain(|u| !known.contains(&u.path) && !ignored.covers(&u.path));
+    walked.unmatched.retain(|u| !known.contains(&u.path));
     Ok(())
 }
 
@@ -5320,7 +5328,7 @@ mod tests {
     }
 
     /// #865: ignoring again changes and logs nothing; what is ignored is listed and taken
-    /// back, and the next scan lists it again.
+    /// back, and is listed again at once (#1979).
     #[tokio::test]
     async fn an_ignore_is_listed_repeated_without_a_change_and_taken_back() {
         use crate::unmatched::{LibraryIgnore, LibraryIgnoreInput};
@@ -5392,7 +5400,9 @@ mod tests {
         let undone = call("Heimvideos", true).await.unwrap();
         assert!(!undone.ignored && undone.change.as_deref() == Some("ignore taken back"));
         assert_eq!(events().await.unwrap(), logged + 1);
-        assert_eq!(listed().await.ignored.get(&media), None);
+        let back = listed().await;
+        assert_eq!(back.ignored.get(&media), None);
+        assert_eq!(back.page.total, 1, "listed again before any scan");
         let undone_again = call("Heimvideos", true).await.unwrap();
         assert!(!undone_again.ignored && undone_again.change.is_none());
         assert_eq!(events().await.unwrap(), logged + 1, "no Event");
@@ -6120,6 +6130,75 @@ mod tests {
 
         let next = scanning.call(context(), LibraryScanInput::default());
         next.await.expect("the scan ended, so a new one starts");
+    }
+
+    /// #1979: a path a scan passed while it was ignored is listed again, with that scan's
+    /// reason and counted, as soon as the ignore is taken back: no scan runs in between.
+    #[tokio::test]
+    async fn an_ignore_taken_back_lists_what_the_last_scan_found_at_once() {
+        use crate::unmatched::{LibraryIgnore, LibraryIgnoreInput};
+        use bowerbird_core::{CallContext, Caller};
+
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        touch(&media_path, "Heimvideos/2019/strand.mkv", 2000);
+        touch(&media_path, "notizen.mkv", 2000);
+        let store = store_in(dir.path());
+        let scanner = scanner(&store, &[("media", media_path)], Tagged(BTreeMap::new()));
+        let media = MediaPathId::new("media");
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let ignore = LibraryIgnore {
+            store: store.clone(),
+            bus: EventBus::default(),
+            library_config: scanner.library_config.clone(),
+        };
+        let call = |undo: bool| {
+            let input = LibraryIgnoreInput {
+                media_path_id: media.clone(),
+                path: LibraryPath::new("Heimvideos"),
+                undo,
+            };
+            ignore.call(context(), input)
+        };
+        let listed = || async {
+            let listed = LibraryUnmatched {
+                store: store.clone(),
+            }
+            .call(context(), LibraryUnmatchedInput::default())
+            .await
+            .unwrap();
+            let paths: Vec<_> = listed
+                .page
+                .items
+                .iter()
+                .map(|u| (u.path.to_string(), u.reason))
+                .collect();
+            (
+                paths,
+                listed.waiting,
+                listed.media_paths.get(&media).copied(),
+            )
+        };
+        let first = scanner.scan(LibraryScanInput::default()).await.unwrap();
+        let found = listed().await;
+        assert_eq!(first.media_paths[&media].unmatched, 2, "{found:?}");
+
+        call(false).await.unwrap();
+        let scanned = scanner.scan(LibraryScanInput::default()).await.unwrap();
+        let scanned = &scanned.media_paths[&media];
+        assert_eq!(scanned.unmatched, 1, "the ignored folder is not counted");
+        let (paths, waiting, counted) = listed().await;
+        assert_eq!(paths.len(), 1, "{paths:?}");
+        assert_eq!((waiting, counted), (1, Some(1)));
+
+        call(true).await.unwrap();
+        assert_eq!(
+            listed().await,
+            found,
+            "as the scan before the ignore listed them"
+        );
     }
 
     /// #1855: a folder removed as a Media path and added again under a new id keeps its films

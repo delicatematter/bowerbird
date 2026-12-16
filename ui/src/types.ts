@@ -5284,8 +5284,8 @@ export type LibraryIgnoreInput = {
   /** A file or folder relative to the Media path; a folder covers everything in it. */
   path: LibraryPath;
   /**
-   * Take back a path ignored before, as library_unmatched's `ignored` lists it: the next
-   * library_scan lists it again.
+   * Take back a path ignored before, as library_unmatched's `ignored` lists it: it is
+   * listed again at once.
    */
   undo?: boolean;
 };

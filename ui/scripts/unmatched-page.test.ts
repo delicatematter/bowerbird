@@ -1,9 +1,9 @@
 // pnpm test
 // #1434: the Library's Unmatched tab as design #967 draws it: its sections, filters and actions.
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import type { ComponentType } from "react";
-import { all, calls, done, load, mount, words, type Answers, type Page } from "./page.ts";
+import { all, calls, done, load, mount, settle, stopped, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -289,4 +289,68 @@ test("Scan on the Unmatched tab scans every Media path", async () => {
   const page = await mount(Library, "/?unmatched", answers());
   await page.click(page.find("Scan", "button"));
   assert.deepEqual(sent("library_scan"), [{}]);
+});
+
+const rowButton = (row: HTMLElement, name: string) => all(row, (e) => e.tagName === "BUTTON" && words(e) === name)[0] as HTMLButtonElement;
+const searchOpen = (row: HTMLElement) => all(row, (e) => e.className === "identify").length > 0;
+
+test("#2080: Say what it is… and Ignore stay while the row's search is open; Say what it is… is pressed and a second click closes it", async () => {
+  const page = await mount(Library, "/?unmatched", answers());
+  const row = () => section(page, "Not recognized")!.rows[0]!;
+  assert.equal(rowButton(row(), "Say what it is…").getAttribute("aria-pressed"), "false");
+  await page.click(rowButton(row(), "Say what it is…"));
+  assert.ok(searchOpen(row()), "the search opens in its own row");
+  assert.equal(rowButton(row(), "Say what it is…").getAttribute("aria-pressed"), "true");
+  assert.ok(rowButton(row(), "Ignore"));
+  await page.click(rowButton(row(), "Say what it is…"));
+  assert.ok(!searchOpen(row()));
+  assert.equal(rowButton(row(), "Say what it is…").getAttribute("aria-pressed"), "false");
+});
+
+test("#2080: Search… and Search for another… stay, pressed, while their search is open, and a second click closes it", async () => {
+  const page = await mount(Library, "/?unmatched", answers());
+  for (const [heading, name] of [
+    ["No match", "Search…"],
+    ["Needs a match", "Search for another…"],
+  ] as const) {
+    const row = () => section(page, heading)!.rows[0]!;
+    await page.click(rowButton(row(), name));
+    assert.ok(searchOpen(row()), heading);
+    assert.equal(rowButton(row(), name).getAttribute("aria-pressed"), "true", heading);
+    await page.click(rowButton(row(), name));
+    assert.ok(!searchOpen(row()), heading);
+    assert.equal(rowButton(row(), name).getAttribute("aria-pressed"), "false", heading);
+  }
+});
+
+test("#1979: Restore lists the path again at once, with no scan", async () => {
+  const ignored: Ignored = { movies: ["home video 03.mkv"] };
+  const given = answers();
+  // As the server keeps it: the last scan's row stays, listed again once the ignore goes.
+  given.library_unmatched = (args: Record<string, unknown>) =>
+    unmatched(
+      FILES.filter((file) => !ignored[file.media_path_id]?.includes(file.path)),
+      ignored,
+    )(args);
+  given.library_ignore = (args: Record<string, unknown>) => {
+    delete ignored[String(args.media_path_id)];
+    return { change: "ignore taken back", ignored: false, media_path_id: args.media_path_id, path: args.path };
+  };
+  const page = await mount(Library, "/?unmatched&reason=ignored", given);
+  assert.equal(words(page.find(/^Unmatched/, "button")), "Unmatched4");
+  // Pages re-read a moment after an action; the clock is stepped past it.
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    await stopped(page.click(page.find("Restore home video 03.mkv", "button")));
+    mock.timers.tick(1000);
+    await stopped(settle());
+  } finally {
+    mock.timers.reset();
+  }
+  await settle();
+  assert.equal(words(page.find(/^Unmatched/, "button")), "Unmatched5");
+  assert.equal(section(page, "Ignored")?.count, "0");
+  assert.deepEqual(sent("library_scan"), []);
+  await page.choose(page.find<HTMLSelectElement>("Reason", "select"), "");
+  assert.equal(section(page, "Not recognized")?.rows.map(words)[0], "home video 03.mkvmovies · No yearSay what it is…Ignore");
 });

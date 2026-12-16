@@ -39,6 +39,13 @@ impl Ignored {
     }
 }
 
+/// `Ignored::covers` for a `library_unmatched` row, in SQL. A scan keeps an ignored path's row,
+/// so taking the ignore back lists it again at once (#1979).
+pub(crate) const NOT_IGNORED: &str = "NOT EXISTS (SELECT 1 FROM library_ignored AS i
+    WHERE i.media_path_id = library_unmatched.media_path_id
+    AND (library_unmatched.path = i.path
+        OR substr(library_unmatched.path, 1, length(i.path) + 1) = i.path || '/'))";
+
 pub(crate) fn ignored(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -327,8 +334,8 @@ pub struct LibraryIgnoreInput {
     pub media_path_id: MediaPathId,
     /// A file or folder relative to the Media path; a folder covers everything in it.
     pub path: LibraryPath,
-    /// Take back a path ignored before, as library_unmatched's `ignored` lists it: the next
-    /// library_scan lists it again.
+    /// Take back a path ignored before, as library_unmatched's `ignored` lists it: it is
+    /// listed again at once.
     #[serde(default)]
     pub undo: bool,
 }
@@ -392,7 +399,6 @@ impl Operation for LibraryIgnore {
                         "INSERT INTO library_ignored (media_path_id, path) VALUES (?1, ?2)",
                         (media_path_id.as_str(), input.path.as_str()),
                     )?;
-                    settle(&transaction, media_path_id, &input.path)?;
                     true
                 };
                 let output = LibraryIgnoreOutput {

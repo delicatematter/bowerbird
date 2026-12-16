@@ -224,7 +224,7 @@ function Unrecognized({ place, reason }: Filtered) {
   );
 }
 
-/** Paths library_ignore set aside, each with Restore. #1979: a restored path is listed again only at the next scan. */
+/** Paths library_ignore set aside, each with Restore. */
 function Ignored({ place }: { place: string }) {
   const counts = useUnmatchedCounts({ place, reason: IGNORED });
   if (counts.status !== "ready") return counts.status === "failed" ? <ErrorBox error={counts.error} /> : <Loading />;
@@ -347,13 +347,17 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
     <>
       <div className="disk-file-head">
         {head}
-        {!searching && !filling && (
-          <span className="disk-file-actions">
-            <button type="button" className={some ? undefined : "primary"} onClick={() => setSearching(true)}>
-              {some ? "Search for another…" : "Search…"}
-            </button>
-          </span>
-        )}
+        <span className="disk-file-actions">
+          <button
+            type="button"
+            className={some ? undefined : "primary"}
+            aria-pressed={searching && !filling}
+            disabled={filling}
+            onClick={() => setSearching(!searching)}
+          >
+            {some ? "Search for another…" : "Search…"}
+          </button>
+        </span>
       </div>
       {filling ? (
         <p className="muted" role="status">
@@ -394,23 +398,21 @@ function FileRow({ mediaPathId, file, showMediaPath }: { mediaPathId: string; fi
             {UNMATCHABLE_SHORT[file.reason]}
           </span>
         </span>
-        {!identifying && (
-          <span className="disk-file-actions">
-            {identifiable && (
-              <button type="button" className="primary" onClick={() => setIdentifying(true)}>
-                Say what it is…
-              </button>
-            )}
-            {/* Restore under Reason > Ignored takes it back, so no confirm. */}
-            <button
-              type="button"
-              disabled={ignore.pending}
-              onClick={() => ignore.run(() => call("library_ignore", { media_path_id: mediaPathId, path: file.path }))}
-            >
-              Ignore
+        <span className="disk-file-actions">
+          {identifiable && (
+            <button type="button" className="primary" aria-pressed={identifying} onClick={() => setIdentifying(!identifying)}>
+              Say what it is…
             </button>
-          </span>
-        )}
+          )}
+          {/* Restore under Reason > Ignored takes it back, so no confirm. */}
+          <button
+            type="button"
+            disabled={ignore.pending}
+            onClick={() => ignore.run(() => call("library_ignore", { media_path_id: mediaPathId, path: file.path }))}
+          >
+            Ignore
+          </button>
+        </span>
       </div>
       {ignore.error && <ErrorBox error={ignore.error} />}
       {identifying && <Identify mediaPathId={mediaPathId} file={file} onClose={() => setIdentifying(false)} />}

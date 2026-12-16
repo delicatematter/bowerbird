@@ -1821,10 +1821,12 @@ td .field-error {
   white-space: nowrap;
 }
 
-/* A head button stays while its panel is open, pressed into the page. */
-.head-actions button[aria-pressed="true"] {
+/* A head or row button stays while its panel is open, pressed into the page. */
+.head-actions button[aria-pressed="true"],
+.disk-file-actions button[aria-pressed="true"] {
   background: var(--well);
   border-color: var(--ink);
+  color: var(--ink);
   box-shadow: inset 0 1px 3px var(--black);
 }
 
