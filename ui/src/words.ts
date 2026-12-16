@@ -290,7 +290,7 @@ function restWords(progress: Partial<WantProgress>, said?: string): string[] {
 
 /**
  * A Want's second line, the counts behind its word: `2 missing · 3 to upgrade · next 14 Jan
- * 2027`, `searched 09:12 · 14 seen, none fit`. `refused`, shown apart as a link, is 0 when the
+ * 2027`, `searched 3 h ago · 14 seen, none fit`. `refused`, shown apart as a link, is 0 when the
  * line leaves it out. A running Download's bar says the rest.
  */
 export function wantLine(
@@ -311,7 +311,7 @@ export function wantLine(
   if (progress.wants_better > 0 && state !== "available") words.push(`${progress.wants_better} to upgrade`);
   if (want.out_date) words.push(`${isShow(want.title.kind) ? "next" : "out"} ${dateLabel(want.out_date)}`);
   if (state !== "missing") return { words, refused: 0 };
-  if (want.searched_at) words.push(`searched ${shortTimeLabel(want.searched_at, now)}`);
+  if (want.searched_at) words.push(`searched ${momentLabel(want.searched_at, now)}`);
   const missed = want.missed[0];
   if (missed) words.push(missed.releases > 0 ? `${missed.releases} seen, none fit` : "none seen");
   return { words, refused: want.refusals };
@@ -663,39 +663,38 @@ export function everyError(typed: string): string | undefined {
   return (spanSeconds(typed) ?? 0) < 60 ? "Under 1m" : undefined;
 }
 
-/** "just now", "40 s ago", "5 min ago", "3 h ago"; older reads as `timeLabel`. */
-export function agoLabel(rfc3339: string, now: number): string {
+/**
+ * The one way a moment reads (ui.md, "A moment reads one way"): "just now", "40 s ago", "3 h ago"
+ * within the last day; "in 40 s", "in 5 min" within the next hour; else as `dayTimeLabel`.
+ * `due`: a moment something is waiting for, which reads "now" once it has passed.
+ */
+export function momentLabel(rfc3339: string, now: number, due = false): string {
   const then = new Date(rfc3339).getTime();
   if (Number.isNaN(then)) return rfc3339;
-  const seconds = Math.max(0, Math.floor((now - then) / 1000));
-  if (seconds < 10) return "just now";
-  if (seconds < 60) return `${seconds} s ago`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`;
-  return timeLabel(rfc3339);
+  const ahead = Math.floor((then - now) / 1000);
+  if (ahead >= 10) {
+    if (ahead < 60) return `in ${ahead} s`;
+    if (ahead < 3600) return `in ${Math.floor(ahead / 60)} min`;
+    return dayTimeLabel(rfc3339, now);
+  }
+  if (due) return "now";
+  const ago = -ahead;
+  if (ago < 10) return "just now";
+  if (ago < 60) return `${ago} s ago`;
+  if (ago < 3600) return `${Math.floor(ago / 60)} min ago`;
+  if (ago < 86400) return `${Math.floor(ago / 3600)} h ago`;
+  return dayTimeLabel(rfc3339, now);
 }
 
-/** "now", "in 40 s", "in 5 min", "in 3 h"; further off reads as `shortTimeLabel`. */
-export function untilLabel(rfc3339: string, now: number): string {
-  const then = new Date(rfc3339).getTime();
-  if (Number.isNaN(then)) return rfc3339;
-  const seconds = Math.floor((then - now) / 1000);
-  if (seconds < 10) return "now";
-  if (seconds < 60) return `in ${seconds} s`;
-  if (seconds < 3600) return `in ${Math.floor(seconds / 60)} min`;
-  if (seconds < 86400) return `in ${Math.floor(seconds / 3600)} h`;
-  return shortTimeLabel(rfc3339, now);
-}
-
-/** "17:33" today, "13 Dec 16:31" this year, else "10 Apr 2038, 00:01". */
-export function shortTimeLabel(rfc3339: string, now: number): string {
+/** "today 17:33", "13 Dec 16:31" this year, else "10 Apr 2038, 00:01". */
+function dayTimeLabel(rfc3339: string, now: number): string {
   const date = new Date(rfc3339);
   if (Number.isNaN(date.getTime())) return rfc3339;
   const today = new Date(now);
   if (date.getFullYear() !== today.getFullYear()) return timeLabel(rfc3339);
   const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   return date.toDateString() === today.toDateString()
-    ? clock
+    ? `today ${clock}`
     : `${date.getDate()} ${MONTHS[date.getMonth()]} ${clock}`;
 }
 
@@ -1067,7 +1066,7 @@ export const ITEM_ORIGIN_WORDS: Record<ItemOrigin, string> = {
 /** Who saved a Config script and when; null for a built-in one, or once its Event is pruned. */
 export function scriptSavedWords(script: Pick<ListedScript, "by" | "saved_at">, now: number): string | null {
   if (!script.by || !script.saved_at) return null;
-  return `${script.by.name} · ${shortTimeLabel(script.saved_at, now)}`;
+  return `${script.by.name} · ${momentLabel(script.saved_at, now)}`;
 }
 
 /** Behind Unmanaged's mark: BEHAVIORS.md 5.8. */
@@ -1333,11 +1332,11 @@ export function downloadWords(d: DownloadProgress, now: number): { lead: string[
 /** The Live read asks every 2 s (`live_progress::READ_EVERY`); older than this, the figures stopped moving. */
 const STALE_AFTER_SECONDS = 5;
 
-/** A stale report's age, to the second for its first minute, then as `agoLabel`; null while fresh. */
+/** A stale report's age, to the second for its first minute (never "just now"), then as `momentLabel`; null while fresh. */
 export function reportAgeLabel(rfc3339: string, now: number): string | null {
   const seconds = Math.floor((now - new Date(rfc3339).getTime()) / 1000);
   if (seconds <= STALE_AFTER_SECONDS) return null;
-  return seconds < 60 ? `${seconds} s ago` : agoLabel(rfc3339, now);
+  return seconds < 60 ? `${seconds} s ago` : momentLabel(rfc3339, now);
 }
 
 /** How far several Downloads are together, weighted by size when the client gives every size. */

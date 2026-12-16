@@ -15,13 +15,14 @@ import {
   useLoad,
   type Loaded,
   ReleaseName,
+  When,
 } from "../common";
 import { RunningDownload } from "../cancel-download";
 import { CancelWantConfirm } from "../cancel-want";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link } from "../router";
 import { titleNamed } from "../notice";
-import { AddDialog, SearchLink, addWant, type Pick } from "../search";
+import { AddDialog, SearchButton, addWant, type Pick } from "../search";
 import { episodesOf, offersNewEpisodes } from "../scope";
 import { asked, asks, scopeIsEmpty, seasonInScope, seasonToggled, showClick } from "../scope-adding";
 import type {
@@ -53,6 +54,7 @@ import {
   containerLabel,
   dateLabel,
   headerLabels,
+  momentLabel,
   revisionWord,
   spanMinutes,
   upgradeWord,
@@ -241,7 +243,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
             Add
           </button>
         ) : (
-          <SearchLink>Search</SearchLink>
+          <SearchButton>Search films and shows</SearchButton>
         )}
         {addDialog}
       </Empty>
@@ -281,7 +283,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
 
       {show ? (
         seasons.length === 0 ? (
-          <Empty title="No episodes known" />
+          <Empty title="No episodes" />
         ) : (
           <>
             {downloads.length > 0 && (
@@ -1072,7 +1074,7 @@ function Files({ files }: { files: TitleFile[] }) {
                 {bitrate}
               </td>
               <td data-label="Container">{containerLabel(file.path)}</td>
-              <td data-label="Added">{dateLabel(file.added_at)}</td>
+              <td data-label="Added"><When at={file.added_at} /></td>
             </tr>
             {/* Its own row: in a column, a long path squeezes to one letter a line at 390 px. */}
             <tr className="file-path">
@@ -1092,7 +1094,7 @@ function Files({ files }: { files: TitleFile[] }) {
 function fileHover(file: TitleFile): string {
   const { runtime, picture } = headerLabels(file);
   const upgrade = file.wants_better ? "Upgrade" : undefined;
-  return [file.path, runtime, picture, dateLabel(file.added_at), upgrade].filter(Boolean).join(" · ");
+  return [file.path, runtime, picture, momentLabel(file.added_at, Date.now()), upgrade].filter(Boolean).join(" · ");
 }
 
 /** How the Title's Profile judges a held film; its Level, or why it meets none, behind a question mark. */

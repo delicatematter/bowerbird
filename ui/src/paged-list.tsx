@@ -274,8 +274,11 @@ export function TextFilter(props: {
 /** One active filter: what it shows, and how to take it off. */
 export type Chip = { key: string; label: string; remove: () => void };
 
-/** The active filters together, each removable in one click, and one Clear for all. */
-export function FilterChips({ chips, clear }: { chips: Chip[]; clear: () => void }) {
+/**
+ * The active filters, each removable in one click, and Clear filters for two or more. Leave
+ * `clear` out while the list is empty: `NoMatches` then holds the page's one Clear filters.
+ */
+export function FilterChips({ chips, clear }: { chips: Chip[]; clear?: () => void }) {
   if (chips.length === 0) return null;
   return (
     <div className="filter-chips" role="group" aria-label="Filters">
@@ -287,9 +290,11 @@ export function FilterChips({ chips, clear }: { chips: Chip[]; clear: () => void
           </button>
         </span>
       ))}
-      <button type="button" className="link clear-filters" onClick={clear}>
-        Clear
-      </button>
+      {clear && chips.length > 1 && (
+        <button type="button" className="link" onClick={clear}>
+          Clear filters
+        </button>
+      )}
     </div>
   );
 }

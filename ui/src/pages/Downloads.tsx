@@ -2,13 +2,13 @@
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { CancelDownload } from "../cancel-download";
-import { ClientWord, Empty, ErrorBox, Loading, ReleaseName, SeedingWords } from "../common";
+import { ClientWord, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, When } from "../common";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, clientTone, downloadTone, downloadWord, nameAndYear, percent, pillClass, sizeLabel, timeLabel } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, clientTone, downloadTone, downloadWord, nameAndYear, percent, pillClass, sizeLabel } from "../words";
 
 const PAGE = 100;
 
@@ -119,7 +119,7 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
       </td>
       {seeding && (
         <td data-label="Seeding since">
-          {download.seeding_since && timeLabel(download.seeding_since)}
+          {download.seeding_since && <When at={download.seeding_since} />}
           {download.seeding && (
             <span className="cell-note">
               {download.needs_help ? PART_STATE_LABEL.needs_help : <SeedingWords rule={download.seeding} trackerId={download.indexer_id} />}

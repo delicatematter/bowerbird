@@ -3,7 +3,7 @@ import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { useNow } from "../live";
-import { Empty, ErrorBox, Loading, useLoad, ReleaseName } from "../common";
+import { Empty, ErrorBox, Loading, NoMatches, useLoad, ReleaseName, When } from "../common";
 import { type MoreList, MoreOnScroll, usePagedList } from "../paged-list";
 import {
   GO_ACTIVE,
@@ -60,9 +60,8 @@ import {
   WOULD_TAKE,
   compareVerdictWords,
   pillClass,
-  shortTimeLabel,
+  momentLabel,
   sizeLabel,
-  timeLabel,
   withoutYear,
 } from "../words";
 
@@ -212,7 +211,7 @@ function Listed(props: {
         </div>
       )}
       {list.total === 0 ? (
-        <Empty title={filter.outcome || filter.differs ? "Nothing matches" : "Nothing chosen"} />
+        filter.outcome || filter.differs ? <NoMatches clear={() => onFilter({ outcome: null, differs: null })} /> : <Empty title="No Compare rows" />
       ) : (
         <div className="compare-rows">
           <div className="compare-row compare-heads" aria-hidden="true">
@@ -312,7 +311,7 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
             ) : (
               index === 0 &&
               row.bowerbird.nothing && (
-                <BowerbirdsNothing nothing={row.bowerbird.nothing} on={differs.has("bowerbird_nothing")} now={now} />
+                <BowerbirdsNothing nothing={row.bowerbird.nothing} on={differs.has("bowerbird_nothing")} />
               )
             )}
           </div>
@@ -353,7 +352,7 @@ function Theirs({ line, differs, now }: { line: TheirLine; differs: Set<CompareD
             line.seen === false && BOWERBIRD_NOTHING_WORDS.not_seen,
             ...theirWhy(line),
             line.bytes != null && <Part on={differs.has("size")}>{sizeLabel(line.bytes)}</Part>,
-            shortTimeLabel(line.at, now),
+            momentLabel(line.at, now),
           ]}
         />
       </span>
@@ -387,7 +386,7 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
             hdrPart(line.hdr, differs),
             line.indexer_id && <Part on={differs.has("tracker")}>{line.indexer_id}</Part>,
             line.bytes != null && <Part on={differs.has("size")}>{sizeLabel(line.bytes)}</Part>,
-            shortTimeLabel(line.at, now),
+            momentLabel(line.at, now),
           ]}
         />
       </span>
@@ -396,7 +395,7 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
   );
 }
 
-function BowerbirdsNothing({ nothing, on, now }: { nothing: BowerbirdNothing; on: boolean; now: number }) {
+function BowerbirdsNothing({ nothing, on }: { nothing: BowerbirdNothing; on: boolean }) {
   const verdict = nothing.cause === "not_seen" && nothing.verdict ? compareVerdictWords(nothing.verdict) : undefined;
   const word = BOWERBIRD_NOTHING_WORDS[nothing.cause];
   return (
@@ -417,8 +416,8 @@ function BowerbirdsNothing({ nothing, on, now }: { nothing: BowerbirdNothing; on
                     took <code>{nothing.beaten_by}</code>
                   </>
                 ),
-                <span title={timeLabel(nothing.judged_at)}>
-                  judged {shortTimeLabel(nothing.judged_at, now)}
+                <span>
+                  judged <When at={nothing.judged_at} />
                 </span>,
               ]}
             />

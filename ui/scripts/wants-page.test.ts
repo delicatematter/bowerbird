@@ -117,7 +117,7 @@ test("a Want's card shows its poster, labeled searches and the best Release seen
   assert.ok(posters[0].classList.contains("drawn"));
   const text = page.text();
   assert.match(text, /Last search2 h ago · None fit/);
-  assert.match(text, /Next searchin 5 h/);
+  assert.match(text, /Next search(today |\d{1,2} [A-Z][a-z]{2}( \d{4},)? )\d\d:\d\d/, "five hours on reads its day and clock");
   assert.match(text, /Best seenWEB-DL 1080p · 7\.1GB · North Shore · No level/);
   assert.match(text, /Last match10 min ago · Not found/);
   assert.match(text, /Next matchin 30 min/);

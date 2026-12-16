@@ -509,7 +509,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Operation error | `OperationError`, `ErrorKind` | `error`, `kind` | The one error shape: kind, message, hint. The hint is for agents. |
 | Page | `Page`, `Offset`, `Limit`, `bowerbird_core::page` | `offset`, `limit`, `items`, `total`, `next_offset` | How every list answers: `items`, `total`, `next_offset`. Not a UI page. |
 | Load on scroll | `usePagedList`, `MoreOnScroll` (UI) | | How every list read a page at a time grows: its next page is read as its end nears the window, or the end of its own box for a list with another below it. |
-| Filter chip | `FilterChips`, `chipsOf` (UI) | | One active filter shown above a list, removable alone; Clear removes them all. |
+| Filter chip | `FilterChips`, `chipsOf`, `NoMatches` (UI) | | One active filter shown above a list, removable alone; Clear filters removes them all, shown for two or more while the list has rows (an empty filtered list shows `NoMatches`). |
 | Text filter | `TextFilter` (UI) | | A filter typed into a box (name, Tag, year): it applies once the text reads as a value, after a pause or on Enter, and an emptied box takes it off. |
 | Filter bar | `FilterBar` (UI) | | A list's filters; below 40rem they fold behind one Filters button and the Filter chips show what is on. |
 | Joined | `Joined`, `SEPARATOR` (UI) | | Figures joined by " · " in one span, with a no-break space before each dot, so a stacked cell keeps single spaces and no line starts with a dot. |

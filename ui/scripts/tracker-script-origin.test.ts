@@ -10,7 +10,7 @@ after(done);
 
 const { Trackers } = await load<{ Trackers: ComponentType }>("pages/Trackers.tsx");
 const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
-const { shortTimeLabel } = await load<{ shortTimeLabel: (rfc3339: string, now: number) => string }>("words.ts");
+const { momentLabel } = await load<{ momentLabel: (rfc3339: string, now: number) => string }>("words.ts");
 
 const SAVED_AT = "2026-12-12T09:30:00Z";
 const script = (id: string, origin: ListedScript["origin"], by?: string): ListedScript => ({
@@ -49,7 +49,7 @@ function item(page: Page, id: string): HTMLElement {
 /** The text of each child: textContent runs adjacent cells together. */
 const parts = (element: Element) => [...element.children].map(words);
 /** Who saved it and when, as #1217's page draws it: `agent-1 · 12 Dec`. */
-const saver = (name: string) => `${name} · ${shortTimeLabel(SAVED_AT, Date.now())}`;
+const saver = (name: string) => `${name} · ${momentLabel(SAVED_AT, Date.now())}`;
 
 test("the Tracker list marks an added script and a replacing one, and a built-in one not at all", async () => {
   const page = await mount(Trackers, "/settings/trackers", answers);

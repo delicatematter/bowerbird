@@ -1,10 +1,10 @@
 import { MAX_PAGE, call } from "../api";
-import { useLoad, ReleaseName } from "../common";
+import { useLoad, ReleaseName, When } from "../common";
 import { Help } from "../help";
 import { type LiveMessage, named } from "../live";
 import { TrackerName } from "../tracker-names";
 import type { JobListOutput, JobSummary, ReplacedFile, Title } from "../types";
-import { canceledByLabel, countOf, pillClass, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeTextLabel, timeLabel, triesLabel } from "../words";
+import { canceledByLabel, countOf, pillClass, endedReason, episodesLabel, jobWord, qualityLabel, sizeTextLabel, triesLabel } from "../words";
 
 function refreshes(title: Title) {
   return (change: LiveMessage) =>
@@ -59,9 +59,7 @@ function Row({ job }: { job: JobSummary }) {
   return (
     <tr>
       <td data-label="When">
-        <time dateTime={job.updated_at} title={timeLabel(job.updated_at)}>
-          {dateLabel(job.updated_at)}
-        </time>
+        <When at={job.updated_at} />
       </td>
       <td data-label="State">
         <span className={pillClass(tone)}>{word}</span>

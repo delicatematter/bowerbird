@@ -66,9 +66,9 @@ function focusSearch() {
   window.dispatchEvent(new Event(FOCUS));
 }
 
-export function SearchLink({ children }: { children: ReactNode }) {
+export function SearchButton({ children }: { children: ReactNode }) {
   return (
-    <button type="button" className="link" onClick={focusSearch}>
+    <button type="button" onClick={focusSearch}>
       {children}
     </button>
   );

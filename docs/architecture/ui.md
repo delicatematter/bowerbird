@@ -57,7 +57,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 - One word per state, the same word everywhere.
 - A count says what it counts. A reason is a short phrase with its numbers.
 - A fact that was a sentence becomes a labeled value, a table column or a short reason. When no operation gives the value, the page leaves it out and an issue asks for it.
-- Empty states are one short line and one action. Buttons are a verb and an object.
+- Empty states are one short line and one action ([below](#an-empty-list-reads-one-way)). Buttons are a verb and an object.
 - A field may carry a hint of at most eight words when its name alone is ambiguous.
 - Kept as sentences: an error a person must act on, and a destructive action's consequence in one line.
 - No operation names. An error shows its message, capitalized, and a link where the page knows the fix; an `unavailable` or `internal` one shows its kind (`errorWords`), since its message is a chain of causes. The whole message is behind a question mark; `hint` is for agents.
@@ -65,6 +65,17 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 This says what a page shows. How to word it: [writing.md](../conventions/writing.md).
 
 `ui/scripts/copy-check.mjs` runs in CI after the UI build and fails on any string in `ui/src` over twelve words that `ui/scripts/copy-allow.json` does not list with a reason. It also fails on a string of three words or more that reads as prose (a full stop, a joining word, an aside, a verb from a short list): short sentences slipped past the length limit, and narration is mostly short. `--max 5 --list` prints the copy inventory. It also fails on page text naming an operation, on JSX text holding a key such as `media_path` outside a `<code>` (#1655), and on any read of a `hint`. It sees one literal at a time, so a sentence built with `+` or `.join` slips past it. It also holds page text and every tooltip to the writing guide's swap table and tooltip length ([writing.md](../conventions/writing.md#the-check)).
+
+### A moment reads one way
+**Chose:** `momentLabel` (`ui/src/words.ts`) and `When` (`ui/src/common.tsx`), which ticks and shows the full time on hover, for every past or coming moment on every page. A past one reads ago for a day ("3 h ago"), then its day and clock ("13 Dec 16:31"). A coming one reads in seconds or minutes within the hour ("in 15 min"), then "today 17:33" or its day and clock. A moment something waits for (a next run, a next search) reads "now" once passed. One fact shows once per page. `ui/scripts/one-moment.test.ts` fails on a page that formats a moment itself.
+**Over:** a bare clock time, which read as current for a run eight hours old; "in 23 h"; a bare date.
+**Because:** #1887: one search read "searched 23:33" and "22 s ago" on one page, and a last run at "15:16" with no day read as current.
+**Revisit if:** a page needs exact times, such as a log; then it shows them in a column, not a second form beside this one.
+
+### An empty list reads one way
+**Chose:** `Empty` for every empty list, its line "No" and what it lists ("No wants", "No Tokens"), with at most one action, a button. A filtered list with nothing in it is `NoMatches`: "Nothing matches" and the page's one Clear filters. `FilterChips` offers Clear filters for two chips or more, and only while the list has rows. A search with no answer reads "Nothing found". `ui/scripts/empty-lists.test.ts` fails on another literal title for `Empty`, on "Nothing matches" outside `NoMatches`, and on two Clear filters on one page.
+**Over:** each page its own line ("Nothing wanted", "Library empty", "None"); a Clear link beside the chips and a Clear filters button below them.
+**Because:** #1891: the pages read four ways, and the Library showed two Clear controls at once.
 
 ### Settings subpages edit through Fields and one Draft
 **Chose:** `ui/src/fields.tsx` draws an input per Field shape, labeled with its whole key (#1805); a nested key sits under its group as YAML nests it, the group and section named in words ("Rate limit", `groupWords`) and so is a choice's value (`choiceWords`: `radarr_metadata` reads "Radarr's metadata service", the stored value unchanged). A Media path's empty `filesystem` choice reads Probe, as on the Add Media path form. Every edit of a subpage's own settings waits in one Draft, its Field or Schedule row marked by an ink bar on its edge, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field does the same. Cancel beside it, or Escape in a field, empties the Draft. An item of a list is edited in its own form (below), which holds a Draft of its own with its own Save. Errors show beside their keys, a list row's on its row (#1474). A list drawn as raw JSON lists each refusal inside it below the input, with its key; a group shows its own (#1602). The rest stays as typed. A link away asks once; a reload asks through the browser. Sections fold, open when a page has five or fewer, and a refusal opens its section. Scripts' source text stays a plain text area. A key a save restarts for says Restarts beside its input, with `Field.restarts` behind its question mark.

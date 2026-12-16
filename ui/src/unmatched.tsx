@@ -114,7 +114,7 @@ export function UnmatchedTab({ total }: { total?: number }) {
       <div className="toolbar">
         <Filters />
       </div>
-      {total === 0 && !filtered.reason && <Empty title="Nothing to match" />}
+      {total === 0 && !filtered.reason && <Empty title="No files to match" />}
       <Attempts heading="Needs a match" needsPick />
       <Attempts heading="Not found" needsPick={false} />
       {filtered.reason === IGNORED ? <Ignored place={filtered.place} /> : <Unrecognized {...filtered} />}

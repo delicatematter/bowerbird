@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ListHead, PageHead } from "../page-head";
-import { Empty, ErrorBox, Loading, useAction, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
 import { RequiredMark } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
-import { dateLabel, displayNameProblem, emailProblem, passwordMismatch } from "../words";
+import { displayNameProblem, emailProblem, passwordMismatch } from "../words";
 
 /** Your display name and password, how people sign in and who can, and the Tokens agents got through MCP login. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
@@ -232,7 +232,7 @@ function Users({ user }: { user: User }) {
                   )}
                 </td>
                 <td className="muted" data-label="Added">
-                  {dateLabel(person.added_at)}
+                  <When at={person.added_at} />
                 </td>
                 <td className="row-actions">
                   {person.id !== user.id && (
@@ -337,10 +337,10 @@ function Tokens() {
                   <td>{token.name}</td>
                   <td data-label="User">{token.user}</td>
                   <td className="muted" data-label="Added">
-                    {dateLabel(token.added_at)}
+                    <When at={token.added_at} />
                   </td>
                   <td className="muted" data-label="Ends">
-                    {dateLabel(token.expires_at)}
+                    <When at={token.expires_at} />
                   </td>
                   <td>
                     <AskFirst

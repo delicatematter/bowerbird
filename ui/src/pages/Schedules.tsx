@@ -1,11 +1,11 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { ErrorBox, Joined, Loading, useAction, useLoad } from "../common";
+import { ErrorBox, Joined, Loading, useAction, useLoad, When } from "../common";
 import { useDraft } from "../fields";
-import { type LiveMessage, useNow } from "../live";
+import type { LiveMessage } from "../live";
 import type { Schedule, ScheduleListOutput } from "../types";
-import { RUNNING_LABEL, everyError, shortTimeLabel, timeLabel } from "../words";
+import { RUNNING_LABEL, everyError } from "../words";
 import { Help } from "../help";
 import { Switch } from "../switch";
 
@@ -92,13 +92,13 @@ function Row({ schedule }: { schedule: Schedule }) {
         {running ? (
           RUNNING_LABEL
         ) : last ? (
-          <Joined parts={[<At at={last.started_at} />, `${last.failed ? "failed: " : ""}${last.outcome ?? ""}`]} />
+          <Joined parts={[<When at={last.started_at} />, `${last.failed ? "failed: " : ""}${last.outcome ?? ""}`]} />
         ) : (
           "never"
         )}
       </td>
       <td className="muted nowrap" data-label="Next run">
-        {schedule.next_run_at ? <At at={schedule.next_run_at} /> : "off"}
+        {schedule.next_run_at ? <When at={schedule.next_run_at} due /> : "off"}
       </td>
       <td className="nowrap row-actions">
         <button type="button" disabled={running} onClick={() => run.run(() => call("schedule_run", { schedule_id: schedule.id }), () => setAnswered(true))}>
@@ -125,15 +125,5 @@ export function EveryInput(props: { every: string; onEvery: (every: string) => v
       value={props.every}
       onChange={(event) => props.onEvery(event.target.value)}
     />
-  );
-}
-
-/** A time on this page: "17:33" today, else "13 Dec 16:31"; the full time on hover. */
-function At({ at }: { at: string }) {
-  const now = useNow();
-  return (
-    <time dateTime={at} title={timeLabel(at)}>
-      {shortTimeLabel(at, now)}
-    </time>
   );
 }

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { type OperationError, call } from "../api";
 import { PageHead } from "../page-head";
 import {
-  Ago,
+  When,
   Empty,
   ErrorBox,
   Loading,
@@ -150,7 +150,7 @@ export function Warnings() {
       {!list.items && list.loading && <Loading />}
       {list.items &&
         (shown.length === 0 ? (
-          <Empty title={dismissed ? "Nothing dismissed" : "Nothing to answer"} />
+          <Empty title={dismissed ? "No dismissed Warnings" : "No Warnings"} />
         ) : (
           <ul className="warnings">
             {shown.map((warning) => {
@@ -321,7 +321,7 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
         )}
         <dt>{warning.kind === "indexer_failing" || warning.kind === "client_unavailable" ? "Since" : "Raised"}</dt>
         <dd>
-          <Ago at={warning.raised_at} />
+          <When at={warning.raised_at} />
         </dd>
       </dl>
       <WarningAnswers warning={warning} />

@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { call } from "../api";
-import { Empty, ErrorBox, Loading, remember, remembered, useChoices, useMediaPaths } from "../common";
+import { Empty, ErrorBox, Loading, NoMatches, remember, remembered, useChoices, useMediaPaths } from "../common";
 import { rereadsLibrary } from "../live";
 import { redirect, useLocation } from "../router";
 import type { MediaPathTitles, TitleListOutput, TitleSort, TitleSummary } from "../types";
@@ -202,18 +202,10 @@ export function Library() {
           onChange={(sort: TitleSort) => setFilters({ sort })}
         />
       </FilterBar>
-      <FilterChips chips={chips} clear={clear} />
+      <FilterChips chips={chips} clear={total ? clear : undefined} />
       {list.error && <ErrorBox error={list.error} />}
       {!list.error && total === 0 && !list.loading && (
-        filtered ? (
-          <Empty title="Nothing matches">
-            <button type="button" onClick={clear}>
-              Clear filters
-            </button>
-          </Empty>
-        ) : (
-          <Empty title="Library empty" />
-        )
+        filtered ? <NoMatches clear={clear} /> : <Empty title="No titles" />
       )}
       <ul className="grid">
         {titles.map((summary) => (

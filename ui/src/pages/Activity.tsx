@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, type OperationError, call } from "../api";
 import { PageHead } from "../page-head";
-import { Ago, DownloadBar, Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, ReleaseName } from "../common";
+import { When, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, toOperationError, useLoad, ReleaseName } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
 import type {
@@ -18,7 +18,7 @@ import type {
   WantGetOutput,
 } from "../types";
 import { CancelDownload } from "../cancel-download";
-import { MoreOnScroll, ScrollBox } from "../paged-list";
+import { FilterChips, MoreOnScroll, ScrollBox } from "../paged-list";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
 import { TrackerName, useNames } from "../tracker-names";
@@ -33,7 +33,6 @@ import {
   canceledByLabel,
   configItemWords,
   countOf,
-  dateLabel,
   endedReason,
   episodeCode,
   episodesLabel,
@@ -43,7 +42,7 @@ import {
   partNumbers,
   scopeLabel,
   scanWords,
-  shortTimeLabel,
+  momentLabel,
   titleRunLabel,
   triesLabel,
   warningAnswerLabel,
@@ -197,24 +196,13 @@ export function Activity() {
 
   return (
     <section>
-      <PageHead
-        title="Activity"
-        summary={
-          title && (
-            <>
-              <TitleName title={title} />{" "}
-              <Link to={addressOf(undefined, filter)} className="clear-filters">
-                Clear
-              </Link>
-            </>
-          )
-        }
+      <PageHead title="Activity" />
+      <FilterChips
+        chips={title ? [{ key: "title", label: title.name, remove: () => redirect(addressOf(undefined, filter)) }] : []}
       />
       {!titleId && <Feeds />}
-      <h2 className="section-title">
-        Jobs running {jobs.value.running.length === 0 && <span className="muted">none</span>}
-      </h2>
-      {jobs.value.running.length > 0 && <Jobs jobs={jobs.value.running} />}
+      <h2 className="section-title">Jobs running</h2>
+      {jobs.value.running.length > 0 ? <Jobs jobs={jobs.value.running} /> : <Empty title="No Jobs running" />}
       {(ended.length > 0 || jobsLeft > 0) && (
         <>
           <h2 className="section-title">Jobs ended</h2>
@@ -243,7 +231,11 @@ export function Activity() {
         </select>
       </h2>
       {events.length === 0 ? (
-        <Empty title={filter ? "None" : "Nothing has happened yet"} />
+        filter || titleId ? (
+          <NoMatches clear={() => redirect(addressOf(undefined, ""))} />
+        ) : (
+          <Empty title="No Events" />
+        )
       ) : (
         <table className="list events stack">
           <tbody>
@@ -261,7 +253,7 @@ export function Activity() {
       {events.length > 0 && (
         <MoreOnScroll list={{ count: events.length, left, loading: reading, error: readError, more: readOlder }} />
       )}
-      {read.value.oldest_at && <p className="muted">since {dateLabel(read.value.oldest_at)}</p>}
+      {read.value.oldest_at && <p className="muted">since <When at={read.value.oldest_at} /></p>}
     </section>
   );
 }
@@ -384,7 +376,7 @@ function EventRow({ event, fresh, who }: { event: LoggedEvent; fresh: Set<string
   return (
     <tr className={fresh.has(event.id) ? "arrived" : undefined}>
       <td className="muted when">
-        <Ago at={event.happened_at} />
+        <When at={event.happened_at} />
       </td>
       <td>{describe(event, who)}</td>
     </tr>
@@ -429,7 +421,7 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
     <>
       <tr className={run.some((event) => fresh.has(event.id)) ? "arrived" : undefined}>
         <td className="muted when">
-          <Ago at={newest.happened_at} />
+          <When at={newest.happened_at} />
         </td>
         <td>
           <button type="button" className="link fold" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -489,7 +481,7 @@ function collapse(events: LoggedEvent[]): LoggedEvent[] {
 function jobPhrase(job: JobSummary): string {
   if (job.state === "running") {
     const choosing = job.choose_at && (job.stage === "search" || job.stage === "decide");
-    return choosing && job.choose_at ? `chooses ${shortTimeLabel(job.choose_at, Date.now())}` : "";
+    return choosing && job.choose_at ? `chooses ${momentLabel(job.choose_at, Date.now(), true)}` : "";
   }
   const last = job.last_step;
   if (job.state === "failed" && last) return [canceledByLabel(job), endedReason(last)].filter(Boolean).join(" · ");
@@ -523,7 +515,7 @@ function JobRow({ job }: { job: JobSummary }) {
           {job.release_name && <ReleaseName name={job.release_name} className="muted" />}
         </span>
         <span className="muted job-when">
-          <Ago at={job.updated_at} />
+          <When at={job.updated_at} />
         </span>
       </button>
       {job.state === "running" && download && download.state !== "queued" && (
@@ -945,13 +937,13 @@ function Feeds() {
                 {feed.error && <span className="pill pill-trouble">Failing</span>}{" "}
                 {feed.polled_at && feed.error ? (
                   <span>
-                    Tried <Ago at={feed.polled_at} />
+                    Tried <When at={feed.polled_at} />
                   </span>
                 ) : feed.polled_at ? (
                   <Joined
                     parts={[
                       <>
-                        Read <Ago at={feed.polled_at} />
+                        Read <When at={feed.polled_at} />
                       </>,
                       countOf(feed.seen, "new release"),
                       `${feed.matched} wanted`,

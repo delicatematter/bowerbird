@@ -1,6 +1,6 @@
 // A Job's step results as tables: what was seen, ruled out and chosen, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
-import { ReleaseName } from "./common";
+import { Empty, ReleaseName, When } from "./common";
 import { ChoosingTable } from "./choosing";
 import { TrackerNames, useNames } from "./tracker-names";
 import type { Choosing, StepDetail, StepResult } from "./types";
@@ -11,8 +11,6 @@ import {
   listWords,
   sizeLabel,
   stepWords,
-  shortTimeLabel,
-  timeLabel,
 } from "./words";
 
 type Judged = Extract<StepDetail, { name: "judged" }>;
@@ -34,7 +32,7 @@ type Attempt = { steps: StepResult[] };
 const SEEN_OPEN = 12;
 
 export function JobStory({ steps, choosing }: { steps: StepResult[]; choosing?: ChoosingStory }) {
-  if (steps.length === 0) return <p className="muted story">No steps yet</p>;
+  if (steps.length === 0) return <Empty title="No steps" />;
   const attempts = split(steps);
   return (
     <div className="story">
@@ -112,7 +110,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
       {choosing ? (
         <>
           <h4>
-            Choosing <span className="muted">{shortTimeLabel(choosing.choose_at, Date.now())}</span>
+            Choosing <span className="muted"><When at={choosing.choose_at} due /></span>
           </h4>
           <ChoosingTable choosing={choosing} profileId={choosing.profileId} />
         </>
@@ -138,7 +136,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
                   <td data-label="Releases" className="num">
                     {choosingStep.releases}
                   </td>
-                  <td data-label="Chooses">{shortTimeLabel(choosingStep.choose_at, Date.now())}</td>
+                  <td data-label="Chooses"><When at={choosingStep.choose_at} due /></td>
                 </tr>
               </tbody>
             </table>
@@ -282,7 +280,7 @@ function Steps({ steps }: { steps: StepResult[] }) {
                   <td>
                     <Outcome step={step} />
                   </td>
-                  <td className="muted when">{timeLabel(step.happened_at)}</td>
+                  <td className="muted when"><When at={step.happened_at} /></td>
                 </tr>
               );
             })}

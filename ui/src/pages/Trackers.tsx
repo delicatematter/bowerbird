@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { Ago, ErrorBox, Loading, SeedingWords, useAction, useLoad } from "../common";
+import { When, ErrorBox, Loading, SeedingWords, useAction, useLoad } from "../common";
 import { AddButton } from "../form";
 import { Help } from "../help";
 import type { LiveMessage } from "../live";
@@ -127,7 +127,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; sc
       <td data-label="Seeding">{listed && <SeedingWords rule={listed.seeding} />}</td>
       {/* Its last poll, not on or off: beside the On Switch, a plain "on" read as a second one. */}
       <td data-label="Feed">
-        {!feedOn ? <span className={pillClass("off")}>Off</span> : feed?.polled_at ? <Ago at={feed.polled_at} /> : <span className="muted">Never</span>}
+        {!feedOn ? <span className={pillClass("off")}>Off</span> : feed?.polled_at ? <When at={feed.polled_at} /> : <span className="muted">Never</span>}
       </td>
       <td data-label="On">
         <OnSwitch file={file} name={names.tracker(file.id)} />

@@ -1,7 +1,7 @@
 // The Library head's scan: whether it runs, when it last ran, a refusal, and Scan.
 import { useEffect, useState } from "react";
 import { call } from "./api";
-import { Ago, useAction, useMediaPaths } from "./common";
+import { When, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { onChange } from "./live";
 import type { GoneCounts, ScanRefusal } from "./types";
@@ -108,7 +108,7 @@ export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; fig
             {one?.last_scan && (
               <>
                 {" "}
-                · last good scan <Ago at={one.last_scan.at} />
+                · last good scan <When at={one.last_scan.at} />
               </>
             )}
           </>
@@ -120,7 +120,7 @@ export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; fig
             {" · "}
             {oldest ? (
               <>
-                scanned <Ago at={oldest} />
+                scanned <When at={oldest} />
               </>
             ) : (
               "Not scanned"

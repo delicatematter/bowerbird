@@ -1,10 +1,10 @@
 import { Fragment } from "react";
 import { call } from "../api";
-import { Ago, Empty, ErrorBox, Loading, WantLine, mediaPathPage, remember, remembered } from "../common";
-import { type LiveMessage, wordChanged, useNow } from "../live";
+import { Empty, ErrorBox, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
+import { type LiveMessage, wordChanged } from "../live";
 import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
-import { SearchLink } from "../search";
+import { SearchButton } from "../search";
 import { TitleCard } from "../title-card";
 import { TrackerNames } from "../tracker-names";
 import type {
@@ -22,7 +22,6 @@ import { PageHead } from "../page-head";
 import {
   ATTEMPT_OUTCOME_LABEL,
   WANT_STATE_LABEL,
-  agoLabel,
   countOfWhole,
   dateLabel,
   linesOutDate,
@@ -31,7 +30,6 @@ import {
   seasonLabel,
   sizeLabel,
   tone,
-  untilLabel,
 } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
@@ -101,20 +99,16 @@ export function Wants() {
           ))}
         </select>
       </div>
-      <FilterChips chips={chips} clear={clearAll} />
+      <FilterChips chips={chips} />
       {list.error && <ErrorBox error={list.error} />}
       {!list.error &&
         total === 0 &&
         !list.loading &&
         (filtered ? (
-          <Empty title="Nothing matches">
-            <button type="button" onClick={clearAll}>
-              Clear filters
-            </button>
-          </Empty>
+          <NoMatches clear={clearAll} />
         ) : (
-          <Empty title="Nothing wanted">
-            <SearchLink>Search</SearchLink>
+          <Empty title="No wants">
+            <SearchButton>Search films and shows</SearchButton>
           </Empty>
         ))}
       {wants.length > 0 && (
@@ -181,7 +175,6 @@ function WantCard({ want }: { want: ListedWant }) {
 
 /** Each value with its label: Profile, dates, the last and next search or match, and the best Release seen. */
 function WantFacts({ want }: { want: WantDetail }) {
-  const now = useNow();
   const tried = want.matched ? "search" : "match";
   const next = want.matched ? want.search_at : want.match_at;
   const attempt = want.last_attempt;
@@ -202,7 +195,7 @@ function WantFacts({ want }: { want: WantDetail }) {
       <dd>{want.title.profile_id}</dd>
       <dt>Added</dt>
       <dd>
-        <Ago at={want.added_at} />
+        <When at={want.added_at} />
       </dd>
       {out && (
         <>
@@ -216,7 +209,7 @@ function WantFacts({ want }: { want: WantDetail }) {
           <dd>
             {attempt ? (
               <>
-                <time dateTime={attempt.at}>{agoLabel(attempt.at, now)}</time> · {ATTEMPT_OUTCOME_LABEL[attempt.outcome]}
+                <When at={attempt.at} /> · {ATTEMPT_OUTCOME_LABEL[attempt.outcome]}
               </>
             ) : (
               "Never"
@@ -228,7 +221,7 @@ function WantFacts({ want }: { want: WantDetail }) {
         <>
           <dt>Next {tried}</dt>
           <dd>
-            <time dateTime={next}>{untilLabel(next, now)}</time>
+            <When at={next} due />
           </dd>
         </>
       )}

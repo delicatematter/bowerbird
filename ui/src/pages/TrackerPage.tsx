@@ -1,7 +1,7 @@
 // A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new` (#1217).
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, Loading, NotFound, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { type Access, DraftProvider, FieldEditor, HelpMark, Input, type InputProps, RemoveButton, SecretNamesUnder, useDraft } from "../fields";
 import { same } from "../draft";
@@ -19,7 +19,6 @@ import {
   countOf,
   pillClass,
   scriptSavedWords,
-  shortTimeLabel,
   TEST_FAILED,
   trackerOn,
   trackerState,
@@ -101,7 +100,12 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const summary = !adding && (
     <>
       <StateWord listed={tracker} feed={feed} on={switchedOn(file?.item)} />
-      {tracker?.refused_until && ` until ${shortTimeLabel(tracker.refused_until, Date.now())}`}
+      {tracker?.refused_until && (
+        <>
+          {" "}
+          back <When at={tracker.refused_until} due />
+        </>
+      )}
     </>
   );
   const side = !adding && <Test id={id} name={title} disabled={draft.changes > 0 || !trackerOn(trackerState(tracker, feed, switchedOn(file?.item)))} />;
@@ -366,7 +370,7 @@ function Held({ id, name, hold }: { id: string; name: string; hold: SignInHold }
       <span className="field-key">Sign-in hold</span>
       <div className="field-value">
         <span>
-          {HOLD_WHY_WORDS[hold.why]} · {shortTimeLabel(hold.since, Date.now())}
+          {HOLD_WHY_WORDS[hold.why]} · <When at={hold.since} />
         </span>
         {confirm.asking ? (
           <Confirm as="span" back="Keep held" busy={action.pending} onBack={confirm.back}>

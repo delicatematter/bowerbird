@@ -74,7 +74,7 @@ test("Dismiss all under the Shown filter is one call and empties the list", asyn
   await page.click(page.find("Dismiss all", "BUTTON"));
   assert.deepEqual(dismissCalls(), [{}]);
   assert.deepEqual(rows(page), []);
-  assert.ok(page.find("Nothing to answer"));
+  assert.ok(page.find("No Warnings"));
 });
 
 test("the Dismissed filter lists dismissed ones, offers no Dismiss all, and restores one", async () => {

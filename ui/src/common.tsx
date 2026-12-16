@@ -22,8 +22,8 @@ import {
   wantLine,
   wantStateHelp,
   WANT_STATE_LABEL,
-  agoLabel,
   clientSays,
+  momentLabel,
   downloadWord,
   downloadWords,
   type DownloadWordOf,
@@ -210,12 +210,12 @@ export function useAction() {
   return { pending, error, run, clear: () => setError(undefined) };
 }
 
-/** "12 s ago", ticking; the full time on hover. */
-export function Ago({ at }: { at: string }) {
+/** A moment as `momentLabel` reads it, ticking; the full time on hover. */
+export function When({ at, due }: { at: string; due?: boolean }) {
   const now = useNow();
   return (
     <time dateTime={at} title={timeLabel(at)}>
-      {agoLabel(at, now)}
+      {momentLabel(at, now, due)}
     </time>
   );
 }
@@ -379,12 +379,24 @@ export function ErrorWords({ error }: { error: OperationError }) {
   );
 }
 
+/** An empty list (ui.md, "An empty list reads one way"): "No <things>" and at most one action. */
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="empty">
       <p className="empty-title">{title}</p>
       {children && <div className="empty-body">{children}</div>}
     </div>
+  );
+}
+
+/** A filtered list with nothing in it: the page's one Clear filters. */
+export function NoMatches({ clear }: { clear: () => void }) {
+  return (
+    <Empty title="Nothing matches">
+      <button type="button" onClick={clear}>
+        Clear filters
+      </button>
+    </Empty>
   );
 }
 
@@ -450,7 +462,7 @@ export function Tags(props: {
   help?: Record<string, { help: string }>;
 }) {
   const { tags, onRemove, pending = [], fixed = [], help = {} } = props;
-  if (tags.length === 0) return <p className="muted">No tags.</p>;
+  if (tags.length === 0) return <p className="muted">No Tags</p>;
   return (
     <ul className="tags">
       {tags.map((tag) => (

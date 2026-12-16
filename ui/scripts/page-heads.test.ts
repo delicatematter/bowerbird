@@ -69,12 +69,18 @@ const summary = (page: Page) => {
 };
 
 // Mutation: Trackers draws its "1 of 1 on" as a span of its own after the heading: no summary in the head.
-test("Library, Wants, Downloads, Activity and Trackers put their summary in one place in the head", BOUNDED, async () => {
+test("Library, Wants, Downloads and Trackers put their summary in one place in the head", BOUNDED, async () => {
   assert.equal(summary(await mount(Library, "/", answers)), "3 titles");
   assert.equal(summary(await mount(Wants, "/wants", answers)), "2 wants");
   assert.equal(summary(await mount(Downloads, "/downloads", answers)), "qBittorrent Answering");
-  assert.equal(summary(await mount(Activity, `/activity?title=${TITLE.id}`, answers)), "Larkspur (2020) Clear");
   assert.equal(summary(await mount(Trackers, "/settings/trackers", answers)), "0 of 1 on");
+});
+
+// #1891: Activity's Title is a filter, so it is a chip, not a summary.
+test("Activity filtered to a Title shows it as a chip under the head", BOUNDED, async () => {
+  const page = await mount(Activity, `/activity?title=${TITLE.id}`, answers);
+  assert.equal(count(page, ".page-head > .head-summary"), 0);
+  page.find("Remove Larkspur", "BUTTON");
 });
 
 // Mutation: Wants draws its state counts as the head's actions, on the heading's line as Warnings did.

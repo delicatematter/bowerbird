@@ -37,14 +37,13 @@ import {
   scriptSavedWords,
   seedingWords,
   seasonsLabel,
-  shortTimeLabel,
   sizeBytes,
   sizeLabel,
   spanError,
   spanSeconds,
   titleState,
   tone,
-  untilLabel,
+  momentLabel,
   upgradeWord,
   wantLine,
   WANT_STATE_HELP,
@@ -234,7 +233,7 @@ test("a missing Want's line says what its last search saw, and how many were ref
     missed: [missed],
     refusals: 3,
   });
-  assert.deepEqual(got, { words: ["2 missing", "searched 09:12", "14 seen, none fit"], refused: 3 });
+  assert.deepEqual(got, { words: ["2 missing", "searched 2 h ago", "14 seen, none fit"], refused: 3 });
   assert.deepEqual(line("missing", { missed: [{ releases: 0 } as Missed] }).words, ["none seen"]);
   assert.equal(line("downloading", { refusals: 3 }).refused, 0, "only while nothing runs for it");
 });
@@ -495,13 +494,13 @@ test("a Level without a target reads its range, the same way (#1009)", () => {
   assert.equal(levelWords(any), "up to 200GB/h");
 });
 
-test("a time reads its clock today, its day this year, its year when far off (#770)", () => {
+test("a far moment reads today and its clock, its day this year, its year when far off (#770)", () => {
   const now = new Date(2026, 11, 13, 9, 0).getTime();
   const at = (year: number, month: number, day: number, hours: number, minutes: number) =>
     new Date(year, month, day, hours, minutes).toISOString();
-  assert.equal(shortTimeLabel(at(2026, 11, 13, 17, 33), now), "17:33");
-  assert.equal(shortTimeLabel(at(2026, 3, 10, 0, 1), now), "10 Apr 00:01");
-  assert.equal(shortTimeLabel(at(2038, 3, 10, 0, 1), now), "10 Apr 2038, 00:01");
+  assert.equal(momentLabel(at(2026, 11, 13, 17, 33), now), "today 17:33");
+  assert.equal(momentLabel(at(2026, 3, 10, 0, 1), now), "10 Apr 00:01");
+  assert.equal(momentLabel(at(2038, 3, 10, 0, 1), now), "10 Apr 2038, 00:01");
 });
 
 test("a Level's Rates read as saved, never rounded (#828)", () => {
@@ -569,7 +568,7 @@ test("a Tracker not set up or not answering reads as the download client does (#
 test("an added Tracker script says who saved it and when; a built-in one does not (#923)", () => {
   const now = new Date(2026, 11, 13, 9, 0).getTime();
   const savedAt = new Date(2026, 11, 13, 8, 15).toISOString();
-  assert.equal(scriptSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada · 08:15");
+  assert.equal(scriptSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada · 45 min ago");
   assert.equal(scriptSavedWords({}, now), null);
 });
 
@@ -626,14 +625,21 @@ test("a served Size and Span read as a page writes them", () => {
   assert.equal(spanMinutes(undefined), undefined);
 });
 
-test("a time ahead reads as how long until it, past a day as the day", () => {
+// #1887. Mutation: the hour bound widened to a day ("in 3 h" for 15:01).
+test("a moment reads ago for a day back, in minutes for an hour ahead, else its clock and day", () => {
   const now = Date.parse("2026-12-14T12:00:00");
   const ahead = (seconds: number) => new Date(now + seconds * 1000).toISOString();
-  assert.equal(untilLabel(ahead(-30), now), "now", "overdue reads now");
-  assert.equal(untilLabel(ahead(45), now), "in 45 s");
-  assert.equal(untilLabel(ahead(5 * 60), now), "in 5 min");
-  assert.equal(untilLabel(ahead(3 * 3600 + 60), now), "in 3 h");
-  assert.equal(untilLabel(ahead(2 * 86400), now), "16 Dec 12:00");
+  assert.equal(momentLabel(ahead(-30), now, true), "now", "a due moment passed reads now");
+  assert.equal(momentLabel(ahead(-5), now), "just now");
+  assert.equal(momentLabel(ahead(-30), now), "30 s ago");
+  assert.equal(momentLabel(ahead(-5 * 60), now), "5 min ago");
+  assert.equal(momentLabel(ahead(-3 * 3600), now), "3 h ago");
+  assert.equal(momentLabel(ahead(-2 * 86400), now), "12 Dec 12:00");
+  assert.equal(momentLabel(ahead(45), now), "in 45 s");
+  assert.equal(momentLabel(ahead(5 * 60), now), "in 5 min");
+  assert.equal(momentLabel(ahead(3 * 3600 + 60), now), "today 15:01", "later today: today and its clock");
+  assert.equal(momentLabel(ahead(23 * 3600), now), "15 Dec 11:00", "not today: its day");
+  assert.equal(momentLabel(ahead(2 * 86400), now), "16 Dec 12:00");
 });
 
 

@@ -248,7 +248,7 @@ test("the tab stays while only ignored paths are left, so an ignore can be taken
   const page = await mount(Library, "/?unmatched", given);
   assert.equal(page.address(), "/?unmatched");
   assert.equal(words(page.find(/^Unmatched/, "button")), "Unmatched0");
-  assert.ok(page.text().includes("Nothing to match"));
+  assert.ok(page.text().includes("No files to match"));
   assert.deepEqual([...page.find<HTMLSelectElement>("Reason", "select").options].map(words), ["Every reason (0)", "Ignored (1)"]);
 });
 

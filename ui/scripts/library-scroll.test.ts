@@ -87,8 +87,15 @@ test("filters from the address combine in one ask, show as chips, and each comes
   assert.match(chips.textContent ?? "", /Shows.*Incomplete.*hd.*1990s.*Warning/);
   await page.click(page.find("Remove Shows", "BUTTON"));
   assert.equal(page.address(), "/?state=incomplete&profile=hd&year=1990s&warned");
-  await page.click(page.find("Clear", "BUTTON"));
+  await page.click(page.find("Clear filters", "BUTTON"));
   assert.equal(page.address(), "/");
+});
+
+test("one chip comes off by its own button, with no Clear filters", async () => {
+  scrollToTop();
+  const page = await mount(Library, "/?kind=show", answers(1));
+  page.find("Remove Shows", "BUTTON");
+  assert.equal(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Clear filters").length, 0);
 });
 
 test("a filter chosen on the page is written to the address", async () => {

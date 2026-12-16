@@ -4,7 +4,7 @@ import { RunningDownload } from "../cancel-download";
 import { ChoosingTable } from "../choosing";
 import { Confirm, useConfirm } from "../confirm";
 import {
-  Ago,
+  When,
   ErrorBox,
   Loading,
   NotFound,
@@ -16,7 +16,7 @@ import {
   useLoad,
   ReleaseName,
 } from "../common";
-import { named, useNow } from "../live";
+import { named } from "../live";
 import { Candidates } from "../pick";
 import { ProfileSetting } from "../profile-select";
 import { TitlePick } from "../title-pick";
@@ -51,16 +51,12 @@ import {
   RELEASE_CHOICE_LABEL,
   countOf,
   countsWords,
-  dateLabel,
   episodesLabel,
   isShow,
   nameAndYear,
   partNumbers,
   scopeLabel,
-  shortTimeLabel,
   spanMinutes,
-  timeLabel,
-  untilLabel,
   WARNING_KIND_LABEL,
 } from "../words";
 import { offers } from "../want-actions";
@@ -213,7 +209,6 @@ export function WantPage({ wantId }: { wantId: string }) {
 /** State, Media path, Profile and times, as a small grid. */
 function Facts(props: { want: WantDetail; files: number; minutes?: number | null; children: ReactNode }) {
   const { want, files, minutes, children } = props;
-  const now = useNow();
   const choosing = want.choosing[0];
   return (
     <dl className="facts">
@@ -222,7 +217,7 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
         <span>
           <WantPill state={want.state} kind={want.title.kind} />
         </span>
-        <WantLine want={want} linked={false} />
+        <WantLine want={want} linked={false} searched={false} />
       </dd>
       {children}
       {files > 0 && (
@@ -246,29 +241,29 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
         />
       </dd>
       <dt>Added</dt>
-      <dd>{dateLabel(want.added_at)}</dd>
+      <dd><When at={want.added_at} /></dd>
       {want.matched && (
         <>
           <dt>Last search</dt>
-          <dd>{want.searched_at ? <Ago at={want.searched_at} /> : "never"}</dd>
+          <dd>{want.searched_at ? <When at={want.searched_at} /> : "never"}</dd>
         </>
       )}
       {want.match_at && (
         <>
           <dt>Matches</dt>
-          <dd>{untilLabel(want.match_at, now)}</dd>
+          <dd><When at={want.match_at} due /></dd>
         </>
       )}
       {want.search_at && (
         <>
           <dt>Next search</dt>
-          <dd>{untilLabel(want.search_at, now)}</dd>
+          <dd><When at={want.search_at} due /></dd>
         </>
       )}
       {choosing && (
         <>
-          <dt>Chooses at</dt>
-          <dd>{shortTimeLabel(choosing.choose_at, now)}</dd>
+          <dt>Chooses</dt>
+          <dd><When at={choosing.choose_at} due /></dd>
         </>
       )}
     </dl>
@@ -524,7 +519,7 @@ export function Refused(props: { titleId: string; parts: Part[]; want: Want; onC
               </td>
               <td data-label="What happened">{row[0].reason}</td>
               <td data-label="When" className="when">
-                {timeLabel(row[0].refused_at)}
+                <When at={row[0].refused_at} />
               </td>
               {forgets && (
                 <td>
