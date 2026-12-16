@@ -3,13 +3,15 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
-import type { Field, SaveFieldError } from "../src/types.ts";
+import type { Field, SaveFieldError, User } from "../src/types.ts";
 import { done, load, mount, words, type Page } from "./page.ts";
 
 after(done);
 
 const { ProfilePage } = await load<{ ProfilePage: ComponentType<{ id: string }> }>("pages/Profiles.tsx");
 const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
+type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
+const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
@@ -82,4 +84,115 @@ test("a refusal naming one of a Tracker's rules reads on its rules", async () =>
   await page.type(page.find<HTMLInputElement>("site.url", "input"), "https://lanternhall.example/new");
   await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0] as HTMLElement);
   assert.match(at(page, "searching.used_for"), /no such Tag/);
+});
+
+// #1861: on a Settings page every refusal shows, the count agrees, and each goes with its cause.
+
+const subpage = (name: string) => () => createElement(SettingsSubpage, { page: name, user: {} as User, onChanged: () => {} });
+const SAVED = { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] };
+
+const dialog = () => document.body.querySelector<HTMLElement>("[role=dialog]");
+const inDialog = (name: string) => {
+  const found = [...(dialog()?.querySelectorAll<HTMLElement>("button, input") ?? [])].filter(
+    (element) => element.getAttribute("aria-label") === name || element.textContent?.trim() === name,
+  );
+  assert.equal(found.length, 1, `one ${name} in the dialog`);
+  return found[0] as HTMLElement;
+};
+const refusals = (where: Element) => [...where.querySelectorAll(".field-error")].map(words);
+const count = (where: Element) => [...where.querySelectorAll(".trouble")].map(words).find((said) => said.endsWith("not saved"));
+
+/** The Library page with one Media path; each settings_save answers the next of `answers`, and saves when it is empty. */
+function library(answers: SaveFieldError[][]) {
+  let item: unknown = { media_paths: [{ id: "library", path: "/srv/media" }] };
+  return {
+    media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
+    config_list: () => ({ kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item }] }] }),
+    config_schema: {
+      fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) })] },
+      kinds: {},
+    },
+    settings_get: { fields: [], values: {}, origins: {} },
+    settings_save: (args: Record<string, unknown>) => {
+      const errors = answers.shift() ?? [];
+      if (errors.length === 0) item = (args.config as { item: unknown }[])[0].item;
+      return { ...SAVED, errors };
+    },
+  };
+}
+
+const INSIDE = "Media path films is inside Media path library";
+const refused = (field: string, message: string) => ({ kind: "library", id: "library", field, message }) as SaveFieldError;
+
+async function addFilms(page: Page) {
+  await page.click(page.find("Add Media path", "button"));
+  await page.type(inDialog("id") as HTMLInputElement, "films");
+  await page.type(inDialog("path") as HTMLInputElement, "/srv/media/films");
+  await page.click(inDialog("Add"));
+  const box = dialog();
+  assert.ok(box, "the dialog stays open");
+  return box;
+}
+
+test("a refused Media path shows every refusal the save gave, and the count agrees", async () => {
+  const page = await mount(subpage("library"), "/settings/library", library([[refused("media_paths.films.path", INSIDE), refused("media_paths.library.path", INSIDE)]]));
+  const box = await addFilms(page);
+  assert.deepEqual(refusals(box).sort(), [INSIDE, `media_paths.library.path ${INSIDE}`]);
+  assert.equal(count(box), "2 not saved");
+});
+
+// The Media paths are drawn apart from the Library's other fields, so a refusal under them shows with its key.
+test("a Library save refused at a Media path shows that refusal", async () => {
+  const fixture = library([[refused("media_paths.library.path", INSIDE)]]);
+  fixture.config_schema.fields.library.push(field("note", "text"));
+  const page = await mount(subpage("library"), "/settings/library", fixture);
+  await page.type(page.find<HTMLInputElement>("note", "input"), "changed");
+  await page.click(page.find("Save", "button"));
+  assert.match(page.text(), new RegExp(`media_paths\\.library\\.path ${INSIDE}`));
+});
+
+// The saved Media path's half goes too: as saved it was refused only for the one edited.
+test("both halves of an overlap go once the edited Media path changes", async () => {
+  const page = await mount(subpage("library"), "/settings/library", library([[refused("media_paths.films.path", INSIDE), refused("media_paths.library.path", INSIDE)]]));
+  const box = await addFilms(page);
+  assert.equal(count(box), "2 not saved");
+  await page.type(inDialog("path") as HTMLInputElement, "/srv/films");
+  assert.deepEqual(refusals(box), []);
+  assert.equal(count(box), undefined);
+});
+
+test("a refused edit stays while another field changes, and goes once it changes", async () => {
+  const page = await savedProfile([{ field: "note", message: "too long" }]);
+  await page.type(page.find<HTMLInputElement>("limit.burst", "input"), "6");
+  assert.match(at(page, "note"), /too long/);
+  await page.type(page.find<HTMLInputElement>("note", "input"), "short");
+  assert.doesNotMatch(at(page, "note"), /too long/);
+});
+
+test("a refused Remove's banner goes once a later save of the Media paths succeeds", async () => {
+  const page = await mount(subpage("library"), "/settings/library", library([[refused("media_paths", "must name at least one Media path")]]));
+  await page.click(page.find("Remove Media path library", "button"));
+  await page.click(page.findAll((element) => element.matches(".confirm button.danger"))[0] as HTMLElement);
+  assert.match(page.text(), /must name at least one Media path/i);
+  await page.click(page.find("Edit Media path library", "button"));
+  await page.type(inDialog("path") as HTMLInputElement, "/srv/elsewhere");
+  await page.click(inDialog("Save"));
+  assert.equal(dialog(), null);
+  assert.doesNotMatch(page.text(), /must name at least one Media path/i);
+});
+
+test("a section folded away opens when a save refuses a key in it", async () => {
+  const stalled = field("downloads.replace_stalled_after", "span", { expects: "a length of time" });
+  const page = await mount(subpage("downloads"), "/settings/downloads", {
+    settings_get: { fields: [field("downloads", "group", { fields: [stalled] })], values: { downloads: { replace_stalled_after: "7d" } }, origins: {} },
+    config_list: { kinds: [] },
+    config_schema: { fields: {}, kinds: {} },
+    settings_save: { ...SAVED, errors: [{ field: "downloads.replace_stalled_after", message: "at most 30d" }] },
+  });
+  await page.type(page.find<HTMLInputElement>("downloads.replace_stalled_after", "input"), "90d");
+  await page.click(page.find("Downloads", "button"));
+  assert.equal(page.findAll((element) => element.dataset.key === "downloads.replace_stalled_after").length, 0, "folded away");
+  await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0] as HTMLElement);
+  assert.match(at(page, "downloads.replace_stalled_after"), /at most 30d/);
+  assert.equal(count(document.body), "1 not saved");
 });

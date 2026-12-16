@@ -111,7 +111,14 @@ function Values({ page }: { page: SettingsPage }) {
     <>
       <h2 className="section-title">Settings</h2>
       {sections.map((section) => (
-        <Fold key={section.key} className="panel settings-form" data={{ "data-section": section.key }} open={sections.length <= 5 || !!landing?.startsWith(`${section.key}.`)} title={<span className="group-name">{groupWords(section.key)}</span>}>
+        <Fold
+          key={section.key}
+          className="panel settings-form"
+          data={{ "data-section": section.key }}
+          open={sections.length <= 5 || !!landing?.startsWith(`${section.key}.`)}
+          refused={draft.errors.some((error) => error.kind == null && (error.field === section.key || error.field.startsWith(`${section.key}.`)))}
+          title={<span className="group-name">{groupWords(section.key)}</span>}
+        >
           {section.fields.map((field) => (
             <FieldEditor key={field.key} field={field} access={access} />
           ))}
@@ -190,11 +197,19 @@ function Fold(props: {
   className: string;
   data: Record<string, string>;
   open: boolean;
+  /** A save refused a key inside: it opens, so the refusal shows and Save stops at it. */
+  refused?: boolean;
   title: ReactNode;
   side?: ReactNode;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(props.open);
+  const [refused, setRefused] = useState(false);
+  // Set while drawing, so the refusal is on the page when the save looks for it.
+  if (!!props.refused !== refused) {
+    setRefused(!!props.refused);
+    if (props.refused) setOpen(true);
+  }
   return (
     <div className={props.className} {...props.data}>
       <div className="panel-head">
@@ -268,7 +283,7 @@ function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: I
   const { access, drafted, errors } = useItemAccess(props);
   return (
     <>
-      <ItemErrors file={file} errors={errors} fields={fields} />
+      <ItemErrors file={file} errors={errors} fields={fields.filter((field) => access.shows?.(field) ?? true)} />
       {(file?.item !== null || drafted) && (
         <SecretNamesUnder value={`${kind}.${id}.`}>
           {fields.map((field) => (
@@ -568,7 +583,10 @@ export function MediaPaths(props: { titled?: boolean }) {
             tags={loaded.value.tags}
             onDone={(next) => {
               setOpen(undefined);
-              if (next) rebase(next);
+              if (!next) return;
+              rebase(next);
+              // A saved list answers what a refused Remove or move said of the one before.
+              setRefused(undefined);
             }}
           />
         )}
@@ -765,7 +783,8 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const placementField = field.fields.find((child) => child.key === "placement");
   const filesystem = storage?.fields.find((child) => child.key === "storage.filesystem");
   const rules = (Array.isArray(at(value, "placement")) ? at(value, "placement") : []) as PlacementRule[];
-  const elsewhere = errors.filter((error) => error.field === "" || error.field === "media_paths" || error.field === own);
+  // Every refusal no field here draws, such as the other half of an overlap, named by its key.
+  const elsewhere = errors.filter((error) => !error.field.startsWith(`${own}.`));
   const nameError = taken ? "taken" : lookup.errorOf("id");
   return (
     <DraftDialog
@@ -775,11 +794,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
       ready={id !== "" && !taken}
       onClose={() => props.onDone()}
     >
-      {elsewhere.map((error, index) => (
-        <p key={index} className="field-error">
-          {error.message}
-        </p>
-      ))}
+      <ItemErrors errors={elsewhere} fields={[]} />
       {adding && (
         <div className={`field${nameError ? " invalid" : ""}`} data-key="id">
           <span className="field-key">

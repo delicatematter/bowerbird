@@ -730,6 +730,57 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
     );
 }
 
+/// #1861: a save is judged on the Library it leaves. The only Media path gives way to two
+/// inside its folder in one save; two that nest are refused at both, and only for that.
+#[tokio::test]
+async fn the_only_media_path_is_replaced_by_two_inside_it_in_one_save() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let media = tempfile::tempdir().expect("media dir");
+    let films = media.path().join("films");
+    let shows = media.path().join("shows");
+    std::fs::create_dir(&films).expect("films");
+    std::fs::create_dir(&shows).expect("shows");
+    let save = |media_paths: Value| {
+        let app = &app;
+        async move {
+            let answer = call(
+                app,
+                "settings_save",
+                json!({"config": [{"kind": "library", "id": "library", "item": {
+                    "media_paths": media_paths,
+                }}]}),
+            )
+            .await;
+            let fields: Vec<String> = answer["errors"]
+                .as_array()
+                .expect("errors")
+                .iter()
+                .map(|e| e["field"].as_str().unwrap_or("").to_owned())
+                .collect();
+            (answer, fields)
+        }
+    };
+
+    let (answer, fields) = save(json!([{"id": "library", "path": media.path()}])).await;
+    assert_eq!(fields, Vec::<String>::new(), "{answer}");
+    let (answer, fields) = save(json!([
+        {"id": "films", "path": films}, {"id": "shows", "path": shows},
+    ]))
+    .await;
+    assert_eq!(fields, Vec::<String>::new(), "{answer}");
+
+    let (answer, fields) = save(json!([
+        {"id": "library", "path": media.path()}, {"id": "films", "path": films},
+    ]))
+    .await;
+    assert_eq!(
+        fields,
+        ["media_paths.films.path", "media_paths.library.path"],
+        "{answer}"
+    );
+}
+
 /// A made-up Indexer script: no site is called.
 fn script(name: &str) -> Value {
     let source = "fn feed_request(feed) { #{ url: url(feed.url, \"rss\") } }\n\

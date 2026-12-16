@@ -145,11 +145,13 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     setSettings((draft) => draftSetting(draft, key, value, original));
   };
 
+  // A save judges an item whole. A refused value as saved was refused for how it relates to an edit, such as a Media
+  // path another now lies inside: any edit of the item may answer it.
   const setItem = (kind: string, id: string, item: unknown, original: unknown) => {
     const before = items[`${kind}/${id}`]?.item ?? original;
-    setErrors((old) =>
-      old.filter((error) => error.kind !== kind || error.id !== id || (error.field !== "" && same(at(before, error.field), at(item, error.field)))),
-    );
+    const kept = (field: string) =>
+      field !== "" && same(at(before, field), at(item, field)) && (original === undefined || !same(at(original, field), at(item, field)));
+    setErrors((old) => old.filter((error) => error.kind !== kind || error.id !== id || kept(error.field)));
     setItems((draft) => draftItem(draft, kind, id, item, original));
   };
 
