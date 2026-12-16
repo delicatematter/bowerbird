@@ -142,18 +142,23 @@ const status = (id: string) => ({
   probe: null,
   held: { bytes: 0, files: 0, titles: 0 },
 });
-const library = (): Answers => ({
-  media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: ["films", "shows", "extra"].map(status), tags: [] },
-  config_list: {
-    kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item: { media_paths: ["films", "shows", "extra"].map(path) } }] }],
-  },
-  config_schema: {
-    fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) })] },
-    kinds: {},
-  },
-  settings_get: NO_SETTINGS,
-  settings_save: SAVED,
-});
+// The page re-reads `config_list` after a save; answering the old item makes a slow run see the old order.
+const library = (): Answers => {
+  let item: unknown = { media_paths: ["films", "shows", "extra"].map(path) };
+  return {
+    media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: ["films", "shows", "extra"].map(status), tags: [] },
+    config_list: () => ({ kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item }] }] }),
+    config_schema: {
+      fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) })] },
+      kinds: {},
+    },
+    settings_get: NO_SETTINGS,
+    settings_save: (args: Record<string, unknown>) => {
+      item = (args.config as { item: unknown }[])[0].item;
+      return SAVED;
+    },
+  };
+};
 
 const orders = () =>
   saves().map((config) => ((config as { item: { media_paths: { id: string }[] } }[])[0]?.item.media_paths ?? []).map((entry) => entry.id));
