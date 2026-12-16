@@ -35,7 +35,7 @@ const COLUMNS: Section[][] = [
 
 export function TrackerPage({ id }: { id: string }) {
   // The add page's Tracker takes its script's id once a site is picked. Kept across the redirect after its first
-  // save: until config_list re-reads, the new Tracker's page loads instead of reading No page here.
+  // save: until config_list re-reads, the new Tracker's page loads instead of reading Not found.
   const [picked, setPicked] = useState<string>();
   return (
     <DraftProvider key={id} onSaved={() => id === NEW_TRACKER && picked && redirect(trackerPage(picked))}>

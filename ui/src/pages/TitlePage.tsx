@@ -8,6 +8,7 @@ import {
   ErrorBox,
   KindTag,
   Loading,
+  NotFound,
   PartPill,
   Poster,
   StatePill,
@@ -143,13 +144,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const adding = useAction();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
-    if (loaded.error.kind === "not_found") {
-      return (
-        <Empty title="No Title here">
-          <Link to="/">Back to the library</Link>
-        </Empty>
-      );
-    }
+    if (loaded.error.kind === "not_found") return <NotFound />;
     return <ErrorBox error={loaded.error} />;
   }
   const { title, seasons, media_files: files, want, downloads, jobs, upgrades: upgraded, file_gone: fileGone } = loaded.value;
@@ -578,7 +573,7 @@ function Facts(props: {
           <dd className="film-state">
             <WantWord want={want} />
             {part && <ReleaseDate part={part} />}
-            <NotFound summary={summary} />
+            <FilesNotFound summary={summary} />
             {part?.state === "skipped" && onWant && (
               <button type="button" onClick={onWant}>
                 Want
@@ -591,7 +586,7 @@ function Facts(props: {
           <dt>State</dt>
           <dd>
             <ShowState summary={summary} />
-            <NotFound summary={summary} />
+            <FilesNotFound summary={summary} />
           </dd>
         </>
       ) : (
@@ -608,7 +603,7 @@ function Facts(props: {
               />
               <ReleaseDate part={part} />
               <UpgradeRelease upgrade={upgrades.get(part.id)} />
-              <NotFound summary={summary} />
+              <FilesNotFound summary={summary} />
               {part.state === "skipped" && onWant && (
                 <button type="button" onClick={onWant}>
                   Want
@@ -978,7 +973,7 @@ function ExtraVideos({ files }: { files: TitleFile[] }) {
 }
 
 /** "3 not found" beside the state while a refused scan left files missing. */
-function NotFound({ summary }: { summary: TitleSummary }) {
+function FilesNotFound({ summary }: { summary: TitleSummary }) {
   const label = notFoundLabel(summary.title.kind, summary.not_found);
   return label ? <span className="muted"> {label}</span> : null;
 }

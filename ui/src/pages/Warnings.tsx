@@ -5,6 +5,7 @@ import {
   Empty,
   ErrorBox,
   Loading,
+  NotFound,
   Pager,
   WantPill,
   announceChange,
@@ -403,20 +404,15 @@ export function WarningPage({ warningId }: { warningId: string }) {
     () => call<WarningDetail>("warning_get", { warning_id: warningId }),
     (change, warning) => shownChanged(change, [warning]),
   );
+  // warning_get cannot tell a closed Warning from one that never was.
+  if (loaded.status === "failed" && loaded.error.kind === "not_found") return <NotFound />;
   return (
     <section>
       <div className="page-head">
         <h1>Warning</h1>
       </div>
       {loaded.status === "loading" && <Loading />}
-      {loaded.status === "failed" &&
-        (loaded.error.kind === "not_found" ? (
-          <Empty title="Warning closed">
-            <Link to={WARNINGS_PATH}>Open Warnings</Link>
-          </Empty>
-        ) : (
-          <ErrorBox error={loaded.error} />
-        ))}
+      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" && (
         <ul className="warnings">
           <WarningItem warning={loaded.value} />

@@ -199,15 +199,20 @@ function Page(props: {
   if (path === COMPARE_PATH) return !mode ? <Loading /> : showsCompare(mode) ? <Compare /> : <NotFound />;
   const settings = /^\/settings\/([a-z]+)$/.exec(path)?.[1];
   if (settings && isSettingsPage(settings)) return <SettingsSubpage page={settings} user={user} onChanged={onChanged} />;
-  const warning = /^\/settings\/warnings\/(warning_[0-9A-Za-z]+)$/.exec(path);
-  if (warning?.[1]) return <WarningPage key={warning[1]} warningId={warning[1]} />;
+  const warning = itemId(path, WARNINGS_PATH, "warning");
+  if (warning) return <WarningPage key={warning} warningId={warning} />;
   const profile = /^\/settings\/profiles\/([^/]+)$/.exec(path)?.[1];
   if (profile) return <ProfilePage id={decodeURIComponent(profile)} />;
   const tracker = /^\/settings\/trackers\/([^/]+)$/.exec(path)?.[1];
   if (tracker) return <TrackerPage id={decodeURIComponent(tracker)} />;
-  const title = /^\/titles\/(title_[0-9A-Za-z]+)$/.exec(path);
-  if (title?.[1]) return <TitlePage key={title[1]} titleId={title[1]} onTab={onTitleTab} />;
-  const want = /^\/wants\/(want_[0-9A-Za-z]+)$/.exec(path);
-  if (want?.[1]) return <WantPage key={want[1]} wantId={want[1]} />;
+  const title = itemId(path, "/titles", "title");
+  if (title) return <TitlePage key={title} titleId={title} onTab={onTitleTab} />;
+  const want = itemId(path, "/wants", "want");
+  if (want) return <WantPage key={want} wantId={want} />;
   return <NotFound />;
+}
+
+/** The id after `base`, shaped as the server makes them (`BODY_LENGTH` in `id.rs`): any other shape names nothing, so it is never asked for. */
+function itemId(path: string, base: string, entity: string): string | undefined {
+  return new RegExp(`^${base}/(${entity}_[0-9A-Za-z]{17})$`).exec(path)?.[1];
 }

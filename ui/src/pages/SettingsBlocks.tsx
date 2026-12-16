@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
-import { Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { Empty, ErrorBox, Loading, NotFound, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { PlacementRules, ruleWords } from "../media-path-form";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
@@ -488,6 +488,8 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
     draft.setItem(kind, to, item, undefined);
   };
   const failed = list.status === "failed" ? list.error : schema.status === "failed" ? schema.error : undefined;
+  // An early return: every hook must stay above it.
+  if (back && !adding && list.status === "ready" && !file && !seed) return <NotFound />;
   const body = failed ? (
     <ErrorBox error={failed} />
   ) : !fields || list.status !== "ready" ? (

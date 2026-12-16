@@ -298,10 +298,10 @@ export function useLibraryConfig() {
   );
 }
 
-/** An address with nothing behind it, or a Want gone once canceled. */
+/** An unknown path, or an item address whose id is malformed or names nothing. */
 export function NotFound() {
   return (
-    <Empty title="No page here">
+    <Empty title="Not found">
       <Link to="/">Back to the library</Link>
     </Empty>
   );

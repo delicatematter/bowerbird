@@ -712,6 +712,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/account.test.ts`; `a_display_name_over_the_limit_is_refused`, `a_name_nobody_typed_is_cut_to_the_limit`
   - Code: `ui/src/words.ts`, `ui/src/pages/Account.tsx`, `ui/src/pages/SignIn.tsx`; `operations::display_name`, `user::display_name_cut` (`bowerbird-auth`)
   - Mutated: Save ready without the two passwords agreeing (the password test fails); the name limit raised by one (the name test fails); a refused Copy ignored (the Copy test fails); the server's limit raised by one (`a_display_name_over_the_limit_is_refused` fails)
+- **9.16** An address that names nothing reads Not found. That holds for an unknown path. It holds for a title, request, warning, profile or tracker address whose id is malformed or names nothing. The page links back to the library and has nothing to save. A closed warning reads Not found too: Bowerbird keeps no closed warning to tell it apart.
+  - Tests: `ui/scripts/item-not-found.test.ts`
+  - Code: `itemId` (`ui/src/App.tsx`); `NotFound` (`ui/src/common.tsx`); `ItemForm` (`ui/src/pages/SettingsBlocks.tsx`); `WarningPage` (`ui/src/pages/Warnings.tsx`)
+  - Mutated: ids of any length taken in `itemId` (the malformed title, request and warning addresses fail); the unknown item check dropped from `ItemForm` (the profile address fails); an unknown warning read as closed (the unknown warning address fails)
 
 ## 10. Not yet
 

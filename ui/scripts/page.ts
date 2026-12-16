@@ -11,7 +11,7 @@ const happyDOM = (globalThis as unknown as { happyDOM: { setURL: (url: string) =
 /** One operation call the page made. */
 export type Call = { name: string; args: Record<string, unknown> };
 
-/** By operation name, or by path for the rest (`/auth/session`): a value, or a function of the arguments. */
+/** By operation name, or by path for the rest (`/auth/session`): a value, or a function of the arguments; a `refusal` refuses. */
 export type Answers = Record<string, unknown | ((args: Record<string, unknown>) => unknown)>;
 
 let answers: Answers = {};
@@ -32,9 +32,13 @@ Object.assign(globalThis, {
     calls.push({ name, args });
     if (!(name in answers)) return respond({ error: { kind: "not_found", message: `no answer for ${name}` } }, 404);
     const answer = answers[name];
-    return respond(typeof answer === "function" ? (answer as (args: Record<string, unknown>) => unknown)(args) : answer);
+    const body = typeof answer === "function" ? (answer as (args: Record<string, unknown>) => unknown)(args) : answer;
+    return body instanceof Response ? body : respond(body);
   },
 });
+
+/** An answer that refuses the call, as the server's operations do. */
+export const refusal = (kind: string, message: string, status = 400) => respond({ error: { kind, message } }, status);
 
 let vite: ViteDevServer | undefined;
 
