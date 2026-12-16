@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::UserId;
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
-use bowerbird_core::{CallContext, Caller, ErrorKind, ExternalIds, Kind, Mode, OperationError};
+use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Mode, OperationError};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
 use common::{World, now};
@@ -166,18 +166,75 @@ async fn a_pick_with_no_kept_list_searches_the_episode_its_name_gives() {
     assert_eq!(picked["jobs"].as_array().unwrap().len(), 1, "{picked}");
 }
 
-/// A list for an episode a running Job holds is refused, though season 1 is still missing.
+/// BEHAVIORS.md 1.24: a list for an episode a running Job holds lists it, that Job's Release
+/// read Running.
 #[tokio::test(start_paused = true)]
-async fn listing_an_episode_a_running_job_holds_is_refused() {
+async fn listing_an_episode_a_running_job_holds_lists_it_running() {
     let h = Harness::new();
     let title_id = h.wanted().await;
     let name = "Fernhollow.S02E01.1080p.WEB-DL-GRP";
-    h.tracker.find(vec![common::release_from("tracker", name)]);
+    let other = "Fernhollow.S02E01.1080p.WEB-DL-OTHER";
+    h.tracker.find(vec![
+        common::release_from("tracker", name),
+        common::release_from("tracker", other),
+    ]);
     let input = json!({"title_id": title_id, "release_name": name});
     h.call("want_search", input).await.unwrap();
+    h.run(now()).await;
     let input = json!({"title_id": title_id, "season": 2, "episode": 1});
-    let refused = h.call("release_list", input).await.unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+    let listed = h.call("release_list", input).await.unwrap();
+    assert_eq!(listed["running_release"], name, "{listed:#}");
+    let rows = listed["releases"].as_array().unwrap();
+    let row = |name: &str| rows.iter().find(|row| row["name"] == name).unwrap().clone();
+    assert_eq!(row(name)["ruled_out"], "Running", "{listed:#}");
+    assert_eq!(row(name)["pickable"], false, "{listed:#}");
+    assert_eq!(row(other)["pickable"], true, "{listed:#}");
+}
+
+/// BEHAVIORS.md 1.24: a pick of one episode out of a running season pack takes that episode
+/// alone. The pack goes on for the other.
+/// Mutation: `give_to_pick` taking nothing: the pick's start finds the pack holding the
+/// episode and fails.
+#[tokio::test(start_paused = true)]
+async fn a_pick_of_one_episode_out_of_a_running_pack_leaves_it_the_rest() {
+    let h = Harness::new();
+    let title_id = h.wanted().await;
+    let pack = "Fernhollow.S02.1080p.WEB-DL-GRP";
+    let single = "Fernhollow.S02E01.1080p.WEB-DL-OTHER";
+    h.tracker.find(vec![
+        common::release_from("tracker", pack),
+        common::release_from("tracker", single),
+    ]);
+    let input = json!({"title_id": title_id, "release_name": pack});
+    h.call("want_search", input).await.unwrap();
+    let start = now();
+    h.run(start).await;
+    let input = json!({"title_id": title_id, "season": 2, "episode": 1});
+    let listed = h.call("release_list", input).await.unwrap();
+    assert_eq!(listed["running_release"], pack, "{listed:#}");
+
+    let input = json!({"title_id": title_id, "release_name": single});
+    h.call("want_search", input).await.unwrap();
+    for minute in 1..=3 {
+        h.run(start + minute * MINUTE).await;
+    }
+    let added: Vec<String> = (h.world.client.added().into_iter())
+        .map(|release| release.name)
+        .collect();
+    assert_eq!(added, [pack, single]);
+    assert_eq!(h.world.client.removed(), [], "the pack goes on");
+    let got = h
+        .call("title_get", json!({"title_id": title_id}))
+        .await
+        .unwrap();
+    let jobs: Vec<(String, usize)> = (got["jobs"].as_array().unwrap().iter())
+        .map(|job| {
+            let parts = job["part_ids"].as_array().unwrap().len();
+            (job["release_name"].as_str().unwrap_or("").to_owned(), parts)
+        })
+        .collect();
+    assert!(jobs.contains(&(pack.to_owned(), 1)), "{jobs:?}");
+    assert!(jobs.contains(&(single.to_owned(), 1)), "{jobs:?}");
 }
 
 /// #1856: a list that finds nothing says what each Tracker was asked; one that finds

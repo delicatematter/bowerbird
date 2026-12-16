@@ -670,3 +670,58 @@ async fn a_canceled_pick_goes_on_to_best_release() {
     assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
     assert_eq!(got["want"]["picked"], json!([]), "{got:#}");
 }
+
+/// BEHAVIORS.md 1.24: a list for what a running Download holds lists what the Trackers have,
+/// that Download's Release marked Running. A pick of another replaces it: the Download goes,
+/// its Release is blocked, and the pick downloads in its place.
+/// Mutation: `free_for_pick` freeing nothing: the list is a conflict.
+/// Mutation: `picked_over` canceling as `cancel_download` does: Best release takes the next
+/// best, not the pick.
+#[tokio::test(start_paused = true)]
+async fn a_pick_replaces_the_running_download() {
+    let h = Harness::new(Mode::default());
+    let start = now();
+    let input = json!({
+        "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
+        "profile_id": "hd",
+    });
+    let added = h.call("want_add", input).await.unwrap();
+    h.run(start).await;
+    assert_eq!(h.added(), [BEST]);
+
+    let listed = h.list().await;
+    assert_eq!(listed["running_release"], BEST, "{listed:#}");
+    let rows = listed["releases"].as_array().unwrap();
+    let row = |name: &str| rows.iter().find(|row| row["name"] == name).unwrap();
+    assert_eq!(
+        (&row(BEST)["ruled_out"], &row(BEST)["pickable"]),
+        (&json!("Running"), &json!(false)),
+        "{listed:#}"
+    );
+    assert_eq!(row(LOW)["pickable"], true, "{listed:#}");
+
+    let input = json!({ "want_id": added["id"], "release_name": BEST });
+    let same = h.call("want_search", input).await.unwrap_err();
+    assert_eq!(same.kind, ErrorKind::Conflict, "{same:?}");
+
+    let input = json!({ "want_id": added["id"], "release_name": LOW });
+    h.call("want_search", input).await.unwrap();
+    for minute in 1..=3 {
+        h.run(start + minute * MINUTE).await;
+    }
+    assert_eq!(h.world.client.removed(), [ClientDownloadId::new("fake-1")]);
+    assert_eq!(h.added(), [BEST, LOW], "the pick, not the next best");
+    h.finish(2, start + 4 * MINUTE).await;
+    let got = h.want(&added["id"]).await;
+    assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
+    assert_eq!(
+        got["want"]["picked"].as_array().unwrap().len(),
+        1,
+        "{got:#}"
+    );
+
+    let listed = h.list().await;
+    let rows = listed["releases"].as_array().unwrap();
+    let best = rows.iter().find(|row| row["name"] == BEST).unwrap();
+    assert_eq!(best["ruled_out"], "Blocked", "{listed:#}");
+}

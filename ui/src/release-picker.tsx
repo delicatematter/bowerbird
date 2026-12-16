@@ -1,6 +1,7 @@
 // Pick release's list: what every Tracker has, best first, one row selected.
 import { call } from "./api";
 import { useLoad, type Loaded } from "./common";
+import { Confirm, useConfirm } from "./confirm";
 import { TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, ReleaseListOutput, Tag } from "./types";
 import { PART_STATE_LABEL, qualityLead } from "./words";
@@ -70,6 +71,33 @@ export function ReleasePicker(props: { list: ReleaseListOutput; picked?: string;
       )}
       {unsearched.length > 0 && <p className="field-error">Search failed: <TrackerNames ids={unsearched} /></p>}
     </div>
+  );
+}
+
+/** Take for the picked Release. One replacing a running Download asks first, naming both. */
+export function TakeButton(props: { running?: string | null; picked?: string; busy: boolean; onTake: () => void }) {
+  const { running, picked, busy, onTake } = props;
+  const confirm = useConfirm();
+  if (running && picked && confirm.asking) {
+    return (
+      <Confirm as="span" back="Keep" busy={busy} onBack={confirm.back}>
+        Replace <code className="release">{running}</code> with <code className="release">{picked}</code>?{" "}
+        <button type="button" className="danger" disabled={busy} onClick={onTake}>
+          Replace
+        </button>
+      </Confirm>
+    );
+  }
+  return (
+    <button
+      ref={confirm.opener}
+      type="button"
+      className="primary"
+      disabled={busy || !picked}
+      onClick={running ? () => confirm.ask(true) : onTake}
+    >
+      Take
+    </button>
   );
 }
 

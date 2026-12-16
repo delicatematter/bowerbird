@@ -145,6 +145,8 @@ pub(crate) struct Inner {
     refresh_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
+    /// What the Title's Profile last said of each running Download's Release, by Job.
+    judgments: Mutex<HashMap<JobId, ProfileJudgment>>,
     /// Each stuck Download's `stuck`, for the Live read, which never reads the store.
     pub(crate) stuck: Mutex<HashMap<ClientDownloadId, Stuck>>,
     /// Whether the first round has put back to work the Parts `refusal::back_to_work` finds.
@@ -357,6 +359,38 @@ impl StuckFor {
         };
         (cause, stall::reason(self.kind, self.waited))
     }
+
+    fn giving_way(self) -> GivingWay {
+        let (cause, reason) = self.refused();
+        GivingWay {
+            cause,
+            reason,
+            search_now: false,
+        }
+    }
+}
+
+/// Why a running Download gives way once another Release is found: stuck past its time, or
+/// ruled out by its Title's Profile.
+#[derive(Debug, Clone)]
+struct GivingWay {
+    cause: RefusalCause,
+    reason: String,
+    /// Search for another now, not when the daily search is due: the Profile just changed,
+    /// which is an ask.
+    search_now: bool,
+}
+
+/// What the Title's Profile says of a running Download's Release.
+#[derive(Debug, Clone)]
+enum ProfileJudgment {
+    /// The Profile changed: judged at the next poll, searching at once if it is out.
+    Asked,
+    /// Judged under `profile_id`: why that Profile rules it out, if it does.
+    Judged {
+        profile_id: ProfileId,
+        out: Option<String>,
+    },
 }
 
 /// What Decide accepted for a stuck Download's Parts, best first.
@@ -502,6 +536,7 @@ impl Engine {
                 missing_search_since: Mutex::default(),
                 refresh_since: Mutex::default(),
                 watches: Mutex::default(),
+                judgments: Mutex::default(),
                 stuck: Mutex::default(),
                 put_back: AtomicBool::new(false),
                 adds_turned_down: Mutex::default(),
@@ -891,6 +926,7 @@ impl Engine {
         let running = self.inner.store.call(|c| job::running(c)).await?;
         let runs = |id: &JobId| running.iter().any(|row| row.job.id == *id);
         self.inner.watches.lock().await.retain(|id, _| runs(id));
+        self.inner.judgments.lock().await.retain(|id, _| runs(id));
         self.inner.stuck.lock().await.retain(|id, _| {
             (running.iter()).any(|row| row.job.client_download_id.as_ref() == Some(id))
         });
@@ -2231,7 +2267,8 @@ impl Engine {
     /// any search, through the Indexers' rate limits, not when the backlog search reaches it.
     /// Turning never upgrade off searches the same way under the same Profile (#1790).
     /// `want_changed` says what it did when the Title has a Want, `title_changed` otherwise; a call
-    /// that changes nothing logs nothing. A running Download is left to finish.
+    /// that changes nothing logs nothing. A running Download the new Profile rules out is
+    /// replaced once another is found ([`Engine::ruled_out`]).
     pub async fn set_title(
         &self,
         title_id: TitleId,
@@ -2377,18 +2414,21 @@ impl Engine {
                 if new_profile.is_some() {
                     want::forget_picks(&transaction, &title_id)?;
                 }
-                // Counted before a Job judged again here moves on to Fetch: that one is taken.
-                let downloading = if new_profile.is_some() {
+                // Read before a Job judged again here moves on to Fetch: that one is taken.
+                // Only an unpicked Download in Fetch is judged again ([`Engine::ruled_out`]).
+                let (downloading, unchanged): (Vec<JobRow>, Vec<JobRow>) = if new_profile.is_some()
+                {
                     job::running(&transaction)?
-                        .iter()
+                        .into_iter()
                         .filter(|row| {
                             row.job.title_id == title_id
                                 && !matches!(row.job.stage, Stage::Search | Stage::Decide)
                         })
-                        .count()
+                        .partition(|row| row.job.stage == Stage::Fetch && !row.job.picked)
                 } else {
-                    0
+                    Default::default()
                 };
+                let downloading: Vec<JobId> = downloading.into_iter().map(|r| r.job.id).collect();
                 let mut did = Vec::new();
                 let mut jobs = Vec::new();
                 let mut events = Vec::new();
@@ -2431,8 +2471,13 @@ impl Engine {
                 let said = match new_profile {
                     Some(to) => {
                         did.extend(settings.clone());
-                        if downloading > 0 {
-                            did.push(format!("{downloading} downloading, unchanged"));
+                        if !downloading.is_empty() {
+                            let n = downloading.len();
+                            did.push(format!("{n} downloading, judged again"));
+                        }
+                        if !unchanged.is_empty() {
+                            let m = unchanged.len();
+                            did.push(format!("{m} downloading, unchanged"));
                         }
                         if did.is_empty() {
                             did.push("nothing to do".into());
@@ -2473,12 +2518,25 @@ impl Engine {
                     events.push(event_log::append(&transaction, &event)?);
                 }
                 transaction.commit()?;
-                Ok(Some((title, changed, events, nudges, searched)))
+                Ok(Some((
+                    title,
+                    changed,
+                    events,
+                    nudges,
+                    searched,
+                    downloading,
+                )))
             })
             .await?;
-        let Some((title, changed, events, nudges, searched)) = set else {
+        let Some((title, changed, events, nudges, searched, downloading)) = set else {
             return Ok(None);
         };
+        {
+            let mut judgments = self.inner.judgments.lock().await;
+            for job_id in downloading {
+                judgments.insert(job_id, ProfileJudgment::Asked);
+            }
+        }
         self.searched_seasons(&searched).await;
         for event in events {
             self.inner.bus.publish(event);
@@ -2625,10 +2683,16 @@ impl Engine {
                         self.cancel(job, running.release.as_ref(), polled, reason)
                             .await
                     }
-                    Stopping::Download(cancel, release) => {
-                        self.cancel_download(job, &title, &held, release, cancel)
-                            .await
-                    }
+                    Stopping::Download(cancel, release) => match &cancel.pick {
+                        Some(pick) => {
+                            self.picked_over(job, &title, &held, release, cancel, pick)
+                                .await
+                        }
+                        None => {
+                            self.cancel_download(job, &title, &held, release, cancel)
+                                .await
+                        }
+                    },
                 },
             },
             (_, Stage::Search | Stage::Decide, _, _) => {
@@ -3665,7 +3729,8 @@ impl Engine {
                         self.refuse_all(job, title, held, release, Stage::Fetch, refused)
                             .await
                     } else {
-                        self.replace(running, title, held, release, stuck, now)
+                        let giving_way = stuck.giving_way();
+                        self.replace(running, title, held, release, giving_way, now)
                             .await
                     }?;
                     // A replacement always refuses, so taking one ends the wait.
@@ -4126,17 +4191,20 @@ impl Engine {
             // waits for a person to start it again there.
             DownloadState::Error => return None,
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused => {
-                let stuck = stuck?;
-                if !stuck.past(&self.inner.downloads.get().replace_limits()) {
-                    return None;
-                }
+                let limits = self.inner.downloads.get().replace_limits();
+                let stuck = stuck.filter(|stuck| stuck.past(&limits));
                 if job.picked {
+                    let stuck = stuck?;
                     return self
                         .refuse_all(job, title, held, release, Stage::Fetch, stuck.refused())
                         .await;
                 }
+                let giving_way = match stuck {
+                    Some(stuck) => stuck.giving_way(),
+                    None => self.ruled_out(job, title, held, release).await?,
+                };
                 return self
-                    .replace(running, title, held, release, stuck, now)
+                    .replace(running, title, held, release, giving_way, now)
                     .await;
             }
         };
@@ -4221,18 +4289,19 @@ impl Engine {
         Some(StuckFor { kind, waited })
     }
 
-    /// Replaces a Download stuck past its time with another Release that fits the Profile and is
-    /// not refused: from the Job's `alternatives` as soon as one is there, else from a search once
-    /// its Parts' daily search is due and the backlog search gives one, so it costs what a missing
-    /// Part's search costs. Nothing found leaves it as it was (Searching for a Job waiting on
-    /// another Title's Download) and refuses nothing; it looks again a day later.
+    /// Replaces a Download stuck past its time, or one the Profile rules out, with another
+    /// Release that fits the Profile and is not refused: from the Job's `alternatives` as soon as
+    /// one is there, else from a search once its Parts' daily search is due and the backlog
+    /// search gives one, so it costs what a missing Part's search costs; at once just after a
+    /// Profile change. Nothing found leaves it as it was (Searching for a Job waiting on another
+    /// Title's Download) and refuses nothing; it looks again a day later.
     async fn replace(
         &self,
         running: &JobRow,
         title: &Title,
         held: &[Part],
         release: &Release,
-        stuck: StuckFor,
+        giving_way: GivingWay,
         now: i64,
     ) -> Option<Transition> {
         let job = &running.job;
@@ -4268,12 +4337,12 @@ impl Engine {
             };
             if let Ok(replacement) = judged.replacement() {
                 return Some(
-                    self.replaced(job, title, held, release, stuck, replacement)
+                    self.replaced(job, title, held, release, giving_way, replacement)
                         .await,
                 );
             }
         }
-        if !self.replace_search_due(job, now).await {
+        if !giving_way.search_now && !self.replace_search_due(job, now).await {
             return None;
         }
         let mut steps = Vec::new();
@@ -4299,7 +4368,7 @@ impl Engine {
         let judged = match judged.replacement() {
             Ok(replacement) => {
                 let mut transition = self
-                    .replaced(job, title, held, release, stuck, replacement)
+                    .replaced(job, title, held, release, giving_way, replacement)
                     .await;
                 steps.append(&mut transition.steps);
                 transition.steps = steps;
@@ -4319,7 +4388,7 @@ impl Engine {
             Stage::Fetch,
             job::REPLACE_STEP,
             StepOutcome::Failed,
-            format!("{}: {nothing}", stall::reason(stuck.kind, stuck.waited)),
+            format!("{}: {nothing}", giving_way.reason),
         ));
         // A Job waiting on another Title's Download has no Download of its own.
         let part_state = if job.client_download_id.is_some() {
@@ -4330,6 +4399,73 @@ impl Engine {
         Some(Transition {
             alternatives: Alternatives::Set(alternatives(&judged.accepted, None)),
             ..ended(Stage::Fetch, JobState::Running, part_state, steps)
+        })
+    }
+
+    /// Why the Title's Profile rules out the running Download's Release, judged once per Profile
+    /// a Job runs under. The first judgment after a change searches at once for another. As in
+    /// [`job::judged_stale`], an edit to the same Profile's contents is seen only after a start.
+    async fn ruled_out(
+        &self,
+        job: &Job,
+        title: &Title,
+        held: &[Part],
+        release: &Release,
+    ) -> Option<GivingWay> {
+        let profile_id = title.profile_id.clone()?;
+        let last = self.inner.judgments.lock().await.get(&job.id).cloned();
+        let search_now = match last {
+            Some(ProfileJudgment::Judged {
+                profile_id: judged,
+                out,
+            }) if judged == profile_id => {
+                return out.map(|reason| GivingWay {
+                    cause: RefusalCause::RuledOut,
+                    reason,
+                    search_now: false,
+                });
+            }
+            Some(_) => true,
+            // First seen in this run: judged, but no ask. #1998: even with no Profile change.
+            None => false,
+        };
+        let wanted: Vec<PartId> = held
+            .iter()
+            .filter(|part| part.state != PartState::Skipped)
+            .map(|part| part.id.clone())
+            .collect();
+        if wanted.is_empty() {
+            return None;
+        }
+        let title_id = title.id.clone();
+        let parts = self.inner.store.call(move |c| want::parts(c, &title_id));
+        let judged = match parts.await {
+            Ok(parts) => {
+                let one = vec![release.clone()];
+                self.judge_kept(title, &parts, &wanted, None, one).await
+            }
+            Err(error) => Err(error.to_string()),
+        };
+        let out = match judged {
+            Ok((judged, ..)) => (judged.into_iter())
+                .find(|one| one.outcome != StepOutcome::Accepted)
+                .map(|one| format!("profile changed: {}", one.reason)),
+            Err(error) => {
+                tracing::warn!(job_id = %job.id, %error, "judging a Download under its Profile");
+                return None;
+            }
+        };
+        self.inner.judgments.lock().await.insert(
+            job.id.clone(),
+            ProfileJudgment::Judged {
+                profile_id,
+                out: out.clone(),
+            },
+        );
+        out.map(|reason| GivingWay {
+            cause: RefusalCause::RuledOut,
+            reason,
+            search_now,
         })
     }
 
@@ -4447,7 +4583,7 @@ impl Engine {
         .map_err(|error| error.to_string())
     }
 
-    /// Removes the stuck Download, refuses its Release for the Job's Parts and takes the
+    /// Removes the Download giving way, refuses its Release for the Job's Parts and takes the
     /// best in its place. Parts that one does not hold get Jobs of their own, each judging
     /// the rest accepted first.
     async fn replaced(
@@ -4456,7 +4592,7 @@ impl Engine {
         title: &Title,
         held: &[Part],
         release: &Release,
-        stuck: StuckFor,
+        giving_way: GivingWay,
         replacement: Replacement,
     ) -> Transition {
         let Replacement { best, accepted } = replacement;
@@ -4465,7 +4601,7 @@ impl Engine {
             .filter(|part| part.state != PartState::Skipped)
             .map(|part| part.id.clone())
             .collect();
-        let (cause, reason) = stuck.refused();
+        let GivingWay { cause, reason, .. } = giving_way;
         if let Some(id) = &job.client_download_id {
             self.inner.stuck.lock().await.remove(id);
         }
@@ -4812,6 +4948,88 @@ impl Engine {
             (RefusalCause::OtherTitle, reason),
         )
         .await
+    }
+
+    /// Removes the Download a pick replaces, as a cancel does, and goes on at Fetch with the
+    /// pick (BEHAVIORS.md 1.24). The Release replaced is blocked, as a canceled one is. `None`
+    /// while the client is unreachable: the person asked it gone.
+    async fn picked_over(
+        &self,
+        job: &Job,
+        title: &Title,
+        held: &[Part],
+        release: &Release,
+        cancel: &DownloadCancel,
+        pick: &job::PickOver,
+    ) -> Option<Transition> {
+        self.inner
+            .stuck
+            .lock()
+            .await
+            .remove(&cancel.client_download_id);
+        let removed =
+            match (self.let_go_refused(job, release, RefusalCause::Canceled, Stage::Fetch)).await {
+                Ok(removed) => removed,
+                Err(error) => {
+                    tracing::warn!(%error, "download client unavailable; retrying");
+                    return None;
+                }
+            };
+        let wanted: Vec<PartId> = held
+            .iter()
+            .filter(|part| part.state != PartState::Skipped)
+            .map(|part| part.id.clone())
+            .collect();
+        let reason = "replaced by a pick".to_owned();
+        let mut steps: Vec<NewStepResult> = removed.step.into_iter().collect();
+        let mut refuse = NewStepResult::new(
+            Stage::Fetch,
+            job::REFUSE_STEP,
+            StepOutcome::Failed,
+            reason.clone(),
+        );
+        refuse.release_name = Some(release.name.clone());
+        steps.push(refuse);
+        let mut replace = NewStepResult::new(
+            Stage::Fetch,
+            job::REPLACE_STEP,
+            StepOutcome::Ok,
+            format!("with {}", pick.release.name),
+        );
+        replace.release_name = Some(pick.release.name.clone());
+        steps.push(replace);
+        let event = Event::DownloadReplaced {
+            job_id: job.id.clone(),
+            title: title.clone(),
+            want_id: job.want_id.clone(),
+            parts: (held.iter())
+                .filter(|part| wanted.contains(&part.id))
+                .cloned()
+                .collect(),
+            release_id: release.id.clone(),
+            release_name: release.name.clone(),
+            reason: reason.clone(),
+            cause: RefusalCause::Canceled,
+            replacement: pick.release.name.clone(),
+        };
+        Some(Transition {
+            release: Some(pick.release.clone()),
+            parts: Some(pick.parts.clone()),
+            events: vec![event],
+            refused: Some(NewRefusal {
+                parts: wanted,
+                release_id: release.id.clone(),
+                release_name: release.name.clone(),
+                client_download_id: job.client_download_id.clone(),
+                reason,
+                blocked_by: Some(cancel.by.clone()),
+                unsure: false,
+            }),
+            // Nothing betters a pick.
+            alternatives: Alternatives::Set(Vec::new()),
+            seed_out: removed.seed_out,
+            ..ended(Stage::Fetch, JobState::Running, PartState::Searching, steps)
+        })
     }
 
     /// Removes the Download a person canceled, with its files, unless another hold remains,

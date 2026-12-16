@@ -127,10 +127,17 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
     let plugins = Plugins {
         metadata_source: ferrowind(of),
         indexers: common::indexers(vec![("fake", feed.clone())]),
-        profiles: common::profiles(serde_json::json!({"up": {
-            "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-            "choose_after": "0s",
-        }})),
+        profiles: common::profiles(serde_json::json!({
+            "up": {
+                "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
+                "choose_after": "0s",
+            },
+            "low": { "levels": [{ "resolution": "720p" }], "choose_after": "0s" },
+            "also-up": {
+                "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
+                "choose_after": "0s",
+            },
+        })),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins.clone());
@@ -1531,5 +1538,115 @@ async fn answered(offered: &Offered) {
         tokio::time::advance(HOUR).await;
         offered.tick().await;
         offered.tick_after(2 * 86_400).await;
+    }
+}
+
+impl Offered {
+    /// `title_set` gives the Title `profile_id`.
+    async fn set_profile(&self, profile_id: &str) {
+        let mut registry = Registry::default();
+        bowerbird_engine::register(&mut registry, &self.engine, &self.world.store).unwrap();
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        let input = serde_json::json!({ "title_id": self.title_id, "profile_id": profile_id });
+        registry.call(context, "title_set", input).await.unwrap();
+    }
+
+    /// Each `download_replaced` since the last call: what, by what and cause.
+    fn replaced_by(&mut self) -> Vec<(String, String, RefusalCause)> {
+        (self.replaced().into_iter())
+            .map(|(what, by, cause, _)| (what, by, cause))
+            .collect()
+    }
+}
+
+/// BEHAVIORS.md 2.13: a Profile change judges a running Download again. One the new Profile
+/// rules out is replaced at once by one known that fits it.
+/// Mutation: `ruled_out` always `None`: the 1080p Download keeps running.
+#[tokio::test]
+async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_known() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        let [first, second] = offered.names;
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, GB);
+        offered.tick().await;
+        assert_eq!(offered.added(), [first], "{of:?}");
+
+        offered.set_profile("low").await;
+        offered.tick().await;
+        assert_eq!(
+            offered.replaced_by(),
+            [(first.to_owned(), second.to_owned(), RefusalCause::RuledOut)],
+            "{of:?}"
+        );
+        assert_eq!(offered.world.client.removed(), [id(1)], "{of:?}");
+        assert_eq!(offered.added(), [first, second], "{of:?}");
+        assert_eq!(offered.part_state().await, PartState::Downloading);
+        let refused = offered.refusal_list().await;
+        assert_eq!(refused.len(), 1, "{of:?}");
+        assert_eq!(refused[0].0, first, "{of:?}");
+        assert!(
+            refused[0]
+                .1
+                .starts_with("profile changed: meets no level of low"),
+            "{of:?}: {}",
+            refused[0].1
+        );
+    }
+}
+
+/// A Download the new Profile still takes keeps running.
+/// Mutation: `ruled_out` judging every Release out: the 1080p Download is replaced.
+#[tokio::test]
+async fn a_profile_change_that_still_takes_a_running_download_keeps_it() {
+    let mut offered = offered(Of::Film, World::new(), None).await;
+    let [first, _] = offered.names;
+    offered.tick().await;
+    offered.status(DownloadState::Downloading, GB);
+    offered.tick().await;
+
+    offered.set_profile("also-up").await;
+    offered.tick().await;
+    assert_eq!(offered.replaced(), []);
+    assert_eq!(offered.world.client.removed(), []);
+    assert_eq!(offered.added(), [first]);
+}
+
+/// With nothing else that fits, the ruled-out Download keeps running: the change searches
+/// once at once, then the daily search looks. Once one fits, it is replaced.
+/// Mutation: `search_now` always false: the change searches nothing that day.
+#[tokio::test]
+async fn a_ruled_out_download_with_nothing_else_stays_until_a_search_finds_one() {
+    for of in BOTH {
+        let only = vec![release(names(of)[0], None)];
+        let mut offered = offered_with(of, World::new(), only).await;
+        let [first, second] = offered.names;
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, GB);
+        offered.tick().await;
+        assert_eq!(offered.feed.searches(), 1, "{of:?}");
+
+        offered.set_profile("low").await;
+        offered.tick().await;
+        assert_eq!(offered.feed.searches(), 2, "{of:?}: searched at once");
+        offered.tick().await;
+        assert_eq!(offered.feed.searches(), 2, "{of:?}: then once a day");
+        assert_eq!(offered.replaced(), [], "{of:?}");
+        assert_eq!(offered.world.client.removed(), [], "{of:?}");
+        assert_eq!(offered.refusal_list().await, [], "{of:?}");
+
+        offered
+            .feed
+            .find(vec![release(first, None), release(second, None)]);
+        offered.tick_after(25 * 3_600).await;
+        assert_eq!(offered.feed.searches(), 3, "{of:?}: the next day's search");
+        assert_eq!(
+            offered.replaced_by(),
+            [(first.to_owned(), second.to_owned(), RefusalCause::RuledOut)],
+            "{of:?}"
+        );
+        assert_eq!(offered.added(), [first, second], "{of:?}");
     }
 }

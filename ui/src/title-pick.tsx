@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ErrorBox, Loading, StatePill, useAction } from "./common";
 import type { PickAt } from "./release-pick";
-import { ReleasePicker, nothingWords, useReleaseList } from "./release-picker";
+import { ReleasePicker, TakeButton, nothingWords, useReleaseList } from "./release-picker";
 import type { NotSearched, Title, WantSearchOutput } from "./types";
 import { RELEASE_CHOICE_LABEL, WANT_STATE_LABEL, episodeCode, seasonLabel } from "./words";
 
@@ -44,9 +44,7 @@ export function TitlePick(props: { title: Title; at: PickAt; onClose: () => void
       <div className="actions">
         {refused && <StatePill state={refused} label={WANT_STATE_LABEL[refused]} />}
         {list.listed === "some" && (
-          <button type="button" className="primary" disabled={busy || !picked} onClick={take}>
-            Take
-          </button>
+          <TakeButton running={list.loaded.status === "ready" ? list.loaded.value?.running_release : null} picked={picked} busy={busy} onTake={take} />
         )}
         <button type="button" onClick={onClose}>
           Close

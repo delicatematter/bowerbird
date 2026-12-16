@@ -41,5 +41,8 @@ text_enum! {
         /// A season pack whose file list reads as other episodes in two Episode orders, or
         /// fits none. A pick may still take it.
         Unsure = "unsure",
+        /// The Title's Profile, changed while it downloaded, rules it out, and another
+        /// Release was found.
+        RuledOut = "ruled_out",
     }
 }

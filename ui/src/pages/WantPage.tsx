@@ -23,7 +23,7 @@ import { named, useNow } from "../live";
 import { Candidates } from "../pick";
 import { ProfileSetting } from "../profile-select";
 import type { PickAt } from "../release-pick";
-import { ReleasePicker, nothingWords, useReleaseList } from "../release-picker";
+import { ReleasePicker, TakeButton, nothingWords, useReleaseList } from "../release-picker";
 import { Link, navigate } from "../router";
 import { SaveCancel } from "../save-cancel";
 import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
@@ -32,6 +32,7 @@ import type {
   DownloadProgress,
   Part,
   Refusal,
+  RefusalClearInput,
   RefusalClearOutput,
   RefusalListOutput,
   Scope,
@@ -534,9 +535,7 @@ function PickPanel(props: { want: Want; parts: Part[]; onDone: (notice?: string)
       {error && <ErrorBox error={error} />}
       <div className="actions">
         {list.listed === "some" && (
-          <button type="button" className="primary" disabled={busy || !picked} onClick={take}>
-            Take
-          </button>
+          <TakeButton running={list.loaded.status === "ready" ? list.loaded.value?.running_release : null} picked={picked} busy={busy} onTake={take} />
         )}
         <button type="button" onClick={onClose}>
           Close
@@ -546,10 +545,10 @@ function PickPanel(props: { want: Want; parts: Part[]; onDone: (notice?: string)
   );
 }
 
-/** Clears the Parts' Refusals (keeping them when `keep`), then searches the Want. */
-async function clearAndSearch(partIds: Part["id"][], keep: boolean, want: Want): Promise<string | undefined> {
-  for (const part_id of partIds) {
-    await call<RefusalClearOutput>("refusal_clear", { part_id, keep });
+/** Clears each Refusal asked, one or every one of a Part, then searches the Want. */
+async function clearAndSearch(clears: RefusalClearInput[], want: Want): Promise<string | undefined> {
+  for (const clear of clears) {
+    await call<RefusalClearOutput>("refusal_clear", clear);
   }
   const { jobs, not_searched } = await call<WantSearchOutput>("want_search", { want_id: want.id });
   return jobs.length === 0 && !not_searched ? "Already running" : undefined;
@@ -568,7 +567,7 @@ function NeedsHelp(props: { parts: Part[]; want: Want; picked: Part["id"][]; onC
     setBusy(true);
     setError(undefined);
     try {
-      onChanged(await clearAndSearch(parts.map((part) => part.id), true, want));
+      onChanged(await clearAndSearch(parts.map((part) => ({ part_id: part.id, keep: true })), want));
     } catch (e: unknown) {
       setError(toOperationError(e));
       onChanged();
@@ -589,7 +588,7 @@ function NeedsHelp(props: { parts: Part[]; want: Want; picked: Part["id"][]; onC
 }
 
 /** The Releases refused for the Want's Parts, whatever state the Parts are in. Forget lets them be taken again. */
-function Refused(props: { titleId: string; parts: Part[]; want: Want; onChanged: (notice?: string) => void }) {
+export function Refused(props: { titleId: string; parts: Part[]; want: Want; onChanged: (notice?: string) => void }) {
   const { titleId, parts, want, onChanged } = props;
   const [busy, setBusy] = useState(false);
   const confirm = useConfirm();
@@ -613,11 +612,14 @@ function Refused(props: { titleId: string; parts: Part[]; want: Want; onChanged:
     return part?.season != null ? episodeCode(part.season, part.number) : "";
   };
 
-  const forget = async () => {
+  const forget = async (one?: Refusal) => {
     setBusy(true);
     setError(undefined);
+    const clears = one
+      ? [{ part_id: one.part_id, refusal_id: one.id }]
+      : [...new Set(mine.map((refusal) => refusal.part_id))].map((part_id) => ({ part_id }));
     try {
-      onChanged(await clearAndSearch([...new Set(mine.map((refusal) => refusal.part_id))], false, want));
+      onChanged(await clearAndSearch(clears, want));
     } catch (e: unknown) {
       setError(toOperationError(e));
       onChanged();
@@ -637,6 +639,7 @@ function Refused(props: { titleId: string; parts: Part[]; want: Want; onChanged:
             <th>Release</th>
             <th>What happened</th>
             <th>When</th>
+            <th aria-label="Forget" />
           </tr>
         </thead>
         <tbody>
@@ -652,6 +655,11 @@ function Refused(props: { titleId: string; parts: Part[]; want: Want; onChanged:
               <td data-label="What happened">{refusal.reason}</td>
               <td data-label="When" className="when">
                 {timeLabel(refusal.refused_at)}
+              </td>
+              <td>
+                <button type="button" disabled={busy} onClick={() => void forget(refusal)}>
+                  Forget
+                </button>
               </td>
             </tr>
           ))}

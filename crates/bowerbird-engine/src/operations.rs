@@ -592,7 +592,8 @@ impl Operation for WantSet {
     const NAME: &'static str = "want_set";
     const DESCRIPTION: &'static str = "Change a Want's Profile, and with it its Title's, in \
         effect at once: a choice being collected for is judged again under the new Profile, \
-        and missing Parts are searched. A running download keeps going. For a Want already \
+        and missing Parts are searched. A running download the new Profile rules out is \
+        replaced once another is found. For a Want already \
         fulfilled, its Title takes the Profile. Answers the Want with what it did as \
         want_changed says it (`change`, null when the Profile was already that), the Jobs it \
         judged again or started, and `not_searched` (`no_tracker`, `read_only`, `no_place`) when it \
@@ -724,7 +725,8 @@ impl Operation for ReleaseList {
         Want Profile. Starts nothing. With nothing asked for out yet, or a season with no \
         episodes yet, it asks no Tracker and lists nothing, `out` false. The answers are \
         kept for half an hour: want_add or want_search with release_name takes them with no \
-        second search.";
+        second search. While one running download holds all that is asked, `running_release` names \
+        its Release, and a pick of another replaces it.";
     const READ_ONLY: bool = true;
     type Input = crate::pick::ReleaseListInput;
     type Output = crate::pick::ReleaseListOutput;

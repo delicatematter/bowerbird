@@ -176,6 +176,8 @@ pub struct ReleaseListOutput {
     /// False when nothing asked for is out yet: no Tracker was asked, and there is nothing
     /// to pick.
     pub out: bool,
+    /// The Release a running Download holds everything asked for with: a pick replaces it.
+    pub running_release: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -209,6 +211,8 @@ struct Subject {
     inputs: DecideInputs,
     /// Parts a running Job holds.
     elsewhere: HashSet<PartId>,
+    /// The Title's Jobs downloading at Fetch.
+    downloading: Vec<job::RunningDownload>,
     /// Read from the store, not only looked up.
     saved: bool,
 }
@@ -233,6 +237,35 @@ impl Subject {
     /// Every one of `parts` is held by a running Job that chose its Release.
     fn running(&self, parts: &[PartId]) -> bool {
         !parts.is_empty() && parts.iter().all(|part| self.elsewhere.contains(part))
+    }
+
+    /// Frees `asked` from the one Download that holds them all, which a pick replaces
+    /// (BEHAVIORS.md 1.24), and answers it. Refused when `name` is the Release it runs.
+    fn free_for_pick(
+        &mut self,
+        asked: &[PartId],
+        name: Option<&str>,
+    ) -> Result<Option<job::RunningDownload>, OperationError> {
+        if !self.running(asked) {
+            return Ok(None);
+        }
+        let mut holding = (self.downloading.iter())
+            .filter(|one| one.part_ids.iter().any(|part| asked.contains(part)));
+        let Some(one) = holding.next() else {
+            return Ok(None);
+        };
+        if holding.next().is_some() || !asked.iter().all(|part| one.part_ids.contains(part)) {
+            return Ok(None);
+        }
+        if let Some(name) = name.filter(|name| one.release_name.eq_ignore_ascii_case(name)) {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                format!("{name} cannot be picked: a download is already running for it"),
+            ));
+        }
+        let one = one.clone();
+        self.elsewhere.retain(|part| !asked.contains(part));
+        Ok(Some(one))
     }
 
     /// The Parts of `asked` the Want covers. Read before [`Self::unskip_asked`].
@@ -619,7 +652,7 @@ impl Engine {
         held_at: Option<String>,
     ) -> Result<ReleaseListOutput, OperationError> {
         let stored = input.title_id.is_some();
-        let (subject, asked, covered, out, profile_id) = match (input.title_id, input.kind) {
+        let (mut subject, asked, covered, out, profile_id) = match (input.title_id, input.kind) {
             (Some(title_id), None) => {
                 let mut subject = self.stored_at(title_id, held_at).await?;
                 let asked = asked(&subject.title, &subject.parts, input.season, input.episode)?;
@@ -662,8 +695,10 @@ impl Engine {
                 unsearched: Vec::new(),
                 terms: Vec::new(),
                 out: false,
+                running_release: None,
             });
         }
+        let running_release = (subject.free_for_pick(&asked, None)?).map(|one| one.release_name);
         if subject.running(&asked) {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
@@ -725,13 +760,17 @@ impl Engine {
                 || parts.is_ok_and(|parts| {
                     (parts.iter()).any(|part| covered.contains(part) || !asked.contains(part))
                 });
-            let ruled_out = if !pickable && parts_out && holds_running(&subject, one, &asked) {
-                Some("Running".to_owned())
-            } else if pickable && !wanted {
-                Some("Not wanted".to_owned())
-            } else {
-                ruled_out_words(verdict, &subject)
-            };
+            let is_running = (running_release.as_ref())
+                .is_some_and(|name| name.eq_ignore_ascii_case(&one.release.name));
+            let pickable = pickable && !is_running;
+            let ruled_out =
+                if is_running || !pickable && parts_out && holds_running(&subject, one, &asked) {
+                    Some("Running".to_owned())
+                } else if pickable && !wanted {
+                    Some("Not wanted".to_owned())
+                } else {
+                    ruled_out_words(verdict, &subject)
+                };
             rows.push(ListedRelease {
                 name: one.release.name.clone(),
                 indexer_id: one.release.indexer_id.clone(),
@@ -749,6 +788,7 @@ impl Engine {
             unsearched,
             terms,
             out: true,
+            running_release,
         })
     }
 
@@ -788,6 +828,22 @@ impl Engine {
         };
         let profile_id = self.profile_of(&subject.title, Some(caller)).await?;
         let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
+        // A list of a Title not yet added keeps no Parts asked: the name says them.
+        let named_parts = match named(
+            &subject.title,
+            &subject.parts,
+            &subject.inputs.orders,
+            &name,
+        ) {
+            Ok((named, _)) if asked.is_empty() => named,
+            _ => asked.clone(),
+        };
+        let replacing = subject.free_for_pick(&named_parts, Some(&name))?;
+        let asked = if replacing.is_some() {
+            named_parts
+        } else {
+            asked
+        };
         let (chosen, parts) = chosen(self, &subject, &profile, &asked, copies, &name)?;
         let mut steps = vec![judged_step(&chosen, &profile)];
         let reason = match ruled_out_words(&chosen, &subject) {
@@ -814,6 +870,23 @@ impl Engine {
                     return Err(StoreError::Conflict(format!("{other} is downloading it")));
                 }
                 let (_, mut logged) = want::ask_pick(&transaction, &title_id, &picked, &by)?;
+                if let Some(replacing) = &replacing {
+                    let in_pick = |part: &PartId| parts.contains(part);
+                    if replacing.part_ids.iter().all(in_pick) {
+                        let pick = job::PickOver {
+                            release: release.clone(),
+                            parts: parts.clone(),
+                        };
+                        let job = job::ask_pick_over(&transaction, replacing, pick, &steps, by)?;
+                        transaction.commit()?;
+                        return Ok((job, logged));
+                    }
+                    let taken: Vec<PartId> = (replacing.part_ids.iter())
+                        .filter(|part| in_pick(part))
+                        .cloned()
+                        .collect();
+                    job::give_to_pick(&transaction, replacing, &taken, &release)?;
+                }
                 let (job, started) =
                     job::start_picked(&transaction, &title_id, &parts, &release, &steps)?;
                 transaction.commit()?;
@@ -1058,11 +1131,13 @@ impl Engine {
                     .filter(|(_, holder)| **holder == Holder::Chosen)
                     .map(|(part_id, _)| part_id.clone())
                     .collect();
+                let downloading = job::downloading(c, &title.id)?;
                 Ok(Subject {
                     title,
                     parts,
                     inputs,
                     elsewhere,
+                    downloading,
                     saved: true,
                 })
             })
@@ -1162,6 +1237,7 @@ impl Engine {
             parts,
             inputs,
             elsewhere: HashSet::new(),
+            downloading: Vec::new(),
             saved: false,
         })
     }

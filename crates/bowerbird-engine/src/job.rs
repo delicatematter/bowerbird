@@ -209,6 +209,115 @@ pub(crate) struct DownloadCancel {
     pub client_download_id: ClientDownloadId,
     /// Who asked.
     pub by: String,
+    /// The pick that takes the Download's place ([`ask_pick_over`]): the Job goes on with it
+    /// rather than search.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<PickOver>,
+}
+
+/// A picked Release and the Parts it brings, replacing a running Download.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct PickOver {
+    pub release: Release,
+    pub parts: Vec<PartId>,
+}
+
+/// A running Job's Download that a pick may replace.
+#[derive(Debug, Clone)]
+pub(crate) struct RunningDownload {
+    pub job_id: JobId,
+    pub release_name: String,
+    pub client_download_id: ClientDownloadId,
+    pub part_ids: Vec<PartId>,
+}
+
+/// The Title's Jobs downloading at Fetch.
+pub(crate) fn downloading(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Vec<RunningDownload>, StoreError> {
+    Ok(running(connection)?
+        .into_iter()
+        .filter(|row| row.job.title_id == *title_id && row.job.stage == Stage::Fetch)
+        .filter_map(|row| {
+            Some(RunningDownload {
+                release_name: row.release?.name,
+                client_download_id: row.job.client_download_id?,
+                job_id: row.job.id,
+                part_ids: row.job.part_ids,
+            })
+        })
+        .collect())
+}
+
+/// Asks the worker to let go of `downloading` and go on with `pick` in its place
+/// (BEHAVIORS.md 1.24). The Job is the person's pick from here. Refused when the Job has since
+/// moved to another Download or ended.
+pub(crate) fn ask_pick_over(
+    connection: &Connection,
+    downloading: &RunningDownload,
+    pick: PickOver,
+    steps: &[NewStepResult],
+    by: String,
+) -> Result<Job, StoreError> {
+    let mut record = still_downloading(connection, downloading)?;
+    let fileless = fileless(connection, &pick.parts)?;
+    record.cancel = Some(DownloadCancel {
+        client_download_id: downloading.client_download_id.clone(),
+        by,
+        pick: Some(pick),
+    });
+    record.picked = true;
+    write(connection, &record)?;
+    for step in steps {
+        record_step(connection, &record.id, step)?;
+    }
+    want::set_picked(connection, &fileless, true)?;
+    Ok(get(connection, &record.id)?.job)
+}
+
+/// Takes `parts` from `downloading`, which goes on for the rest, for a pick of `release`.
+pub(crate) fn give_to_pick(
+    connection: &Connection,
+    downloading: &RunningDownload,
+    parts: &[PartId],
+    release: &Release,
+) -> Result<(), StoreError> {
+    let record = still_downloading(connection, downloading)?;
+    for part_id in parts {
+        let label = decide::label(&want::part(connection, part_id)?);
+        let mut step = NewStepResult::new(
+            Stage::Fetch,
+            STEP_ASIDE_STEP,
+            StepOutcome::Ok,
+            format!("a pick takes {label}"),
+        );
+        step.release_name = Some(release.name.clone());
+        record_step(connection, &record.id, &step)?;
+        connection.execute(
+            "DELETE FROM job_part WHERE job_id = ?1 AND part_id = ?2",
+            (&record.id, part_id),
+        )?;
+    }
+    Ok(())
+}
+
+/// The Job's record while it still runs `downloading`'s Download at Fetch.
+fn still_downloading(
+    connection: &Connection,
+    downloading: &RunningDownload,
+) -> Result<JobRecord, StoreError> {
+    let record = read(connection, &downloading.job_id)?;
+    let same = record.state == JobState::Running
+        && record.stage == Stage::Fetch
+        && record.client_download_id.as_ref() == Some(&downloading.client_download_id);
+    if !same {
+        return Err(StoreError::Conflict(format!(
+            "{} is no longer downloading: list the releases again",
+            downloading.release_name
+        )));
+    }
+    Ok(record)
 }
 
 /// A Download its Job let go of with nothing placed from it, complete or perhaps complete: it
@@ -2352,6 +2461,7 @@ pub(crate) fn ask_cancel(
     record.cancel = Some(DownloadCancel {
         client_download_id: id,
         by,
+        pick: None,
     });
     // A canceled pick is no longer the person's choice: Best release goes on for its Parts.
     // Only a Part with no file carries the pick's mark; a held file keeps its own.
@@ -2564,6 +2674,7 @@ mod tests {
         let cancel = DownloadCancel {
             client_download_id: ClientDownloadId::new("fake-1"),
             by: "user_x".into(),
+            pick: None,
         };
         assert_eq!(asked.cancel, Some(cancel));
     }

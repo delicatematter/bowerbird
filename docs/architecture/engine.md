@@ -288,6 +288,18 @@
 **Because:** the project's call: a slow torrent is still the best source until a better one exists, and giving up left Parts waiting on a person for no cause they could fix. Days, not minutes, so a torrent waiting on its one seeder is not thrown away. A fault on the client's side refuses nothing (see below).
 **Revisit if:** a stuck pack waits long on singles that cover all but one episode.
 
+### A Download the Profile rules out gives way as a stuck one does ([#1859](https://github.com/delicatematter/bowerbird/issues/1859))
+**Chose:** the worker judges a running Download's Release once per Profile id it runs under, keeping the verdict in memory by Job. One ruled out goes through the stuck path: replaced only once another fitting Release is found, and refused. A Profile change marks the Title's Downloads, so their first search is at once; later ones wait for the daily search.
+**Over:** stopping it at once; judging it at every poll; storing the verdict.
+**Because:** the project's ask was a Download that no longer fits, not one that leaves the Part with nothing. The Release does not change, so judging it at every poll would only repeat a Decide every few seconds per Download. A restart judges again from the Profile, so nothing stored is needed; it only loses the at-once search. As with `job::judged_stale`, an edit to the same Profile's contents is seen at the next start.
+**Revisit if:** Profile edits, not changes of Profile, are how people tighten a running Want.
+
+### A pick over a running Download rides on its cancel record
+**Chose:** a pick of another Release over what one running Download holds writes `DownloadCancel::pick` on that Job. The worker lets the Download go and blocks its Release, as a cancel does, then goes on at Fetch with the pick in the same Job. A pick of part of what it holds takes those Parts from it, and it keeps downloading the rest.
+**Over:** ending the old Job in the pick's transaction and starting a new one; a second stored request kind.
+**Because:** only the worker talks to the client about a Job's Download, and it already reads the cancel record at each round. Ending the Job from the pick would race a transition the worker computed meanwhile. Going on in the same Job keeps its Parts held throughout, so no other Job takes them in between. A cancel's next search (#1899) never runs for it.
+**Revisit if:** a pick should replace several running Downloads at once.
+
 ### One request per tick for every running Download
 **Chose:** a tick asks the client once (`DownloadClient::downloads`) for every Download its Jobs watch in Fetch; a Job that adds its Download during the tick asks for that one alone. Files (`DownloadClient::files`) are read only once a Download completes, and in Process.
 **Over:** a status call per Download, with its files, every tick.
