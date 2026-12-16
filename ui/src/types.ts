@@ -1891,7 +1891,10 @@ export type PartGroup = {
    * Library.
    */
   parts_out: number;
-  /** What a show's held episodes count against: its Parts [`counted_out`]. */
+  /**
+   * What held Parts count against, on the card and by PartCounts::complete: the Parts
+   * [`counted_out`].
+   */
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
@@ -3233,7 +3236,10 @@ export type TitleSeason = {
    * Library.
    */
   parts_out: number;
-  /** What a show's held episodes count against: its Parts [`counted_out`]. */
+  /**
+   * What held Parts count against, on the card and by PartCounts::complete: the Parts
+   * [`counted_out`].
+   */
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
@@ -3276,7 +3282,10 @@ export type TitleSummary = {
    * Library.
    */
   parts_out: number;
-  /** What a show's held episodes count against: its Parts [`counted_out`]. */
+  /**
+   * What held Parts count against, on the card and by PartCounts::complete: the Parts
+   * [`counted_out`].
+   */
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
@@ -4369,7 +4378,10 @@ export type TitleGetOutput = {
    * Library.
    */
   parts_out: number;
-  /** What a show's held episodes count against: its Parts [`counted_out`]. */
+  /**
+   * What held Parts count against, on the card and by PartCounts::complete: the Parts
+   * [`counted_out`].
+   */
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
   parts_processing: number;
@@ -5237,8 +5249,8 @@ export type TitleListInput = {
    */
   below_resolution?: Resolution | null;
   /**
-   * true: only Titles holding every Part out; false: only those with a Part out and not
-   * held, missing, on its way or needing help. Skipped Parts do not count.
+   * true: only Titles holding every Part of `parts_out_all`, wanted or not; false: only
+   * those holding fewer, as their card counts them.
    */
   complete?: boolean | null;
   /**

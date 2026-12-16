@@ -24,6 +24,12 @@
 **Because:** at 5,000 Titles, 50,000 Parts and 61,000 files (release build, median of 9) the first page by size took 70 ms reading bodies, 43 ms with the index; by name, 1080p or better and below 1080p stayed within noise of 20, 30 and 30 ms. The cost: one more index entry per file written.
 **Revisit if:** the first page by size passes 50 ms.
 
+### The Complete filter counts in Rust
+**Chose:** `complete` binds the Titles `PartCounts::complete` calls short, counted over every Title with a Part not `available` (#2022).
+**Over:** the out-day rule written again in SQL.
+**Because:** whether a Part is out hangs on its dates, the later episodes of its season and today (`part::is_out`); a second copy in SQL is how the filter and the card came to disagree. The cost: at 5,000 shows of 10 Parts, half with an unheld aired episode (release build, median of 9), `titles` takes 66 to 74 ms with the filter on against 12 off, and `title_list` reads it twice.
+**Revisit if:** a first page with `complete` set passes 150 ms.
+
 ### Titles by Profile are counted from the body
 **Chose:** `want::titles_by_profile` groups `title` on `json_extract(body, '$.profile_id')` with no index.
 **Over:** an expression index on the Profile.

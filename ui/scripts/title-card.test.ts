@@ -94,3 +94,28 @@ test("#2023: a card with no poster draws an empty one, not its name", async () =
   assert.equal(card.querySelector(".poster")!.textContent, "");
   assert.equal(words(card.querySelector(".card-name")!), "Night Kitchen with Ada Vale");
 });
+
+test("#2022: a card under Incomplete reads short of every episode out, one under Complete draws no bar", async () => {
+  // Nobody wants the rest: its unheld episodes are skipped, so `parts_out` is only 7.
+  const short = { ...summary("title_short", "show", "Kestrel Bay", {}), parts_available: 7, parts_out: 7, parts_out_all: 20 };
+  const whole = { ...summary("title_whole", "show", "Marrow Lane", {}), parts_available: 12, parts_out_all: 12 };
+  const film = summary("title_film", "film", "Quiet Orchard", {});
+  const served = {
+    ...answers([]),
+    title_list: (args: Record<string, unknown>) =>
+      answers(args.complete === false ? [short] : args.complete === true ? [whole, film] : []).title_list,
+  };
+  const drawn = (card: HTMLElement) => {
+    const count = card.querySelector(".held-of");
+    return { count: count && words(count).replace(/ · .*/, ""), bar: card.querySelector(".bar, .frames") != null };
+  };
+  const cards = async (state: string) => {
+    const page = await mount(Library, `/?state=${state}`, served);
+    return page.findAll((element) => element.classList.contains("card")).map(drawn);
+  };
+  assert.deepEqual(await cards("incomplete"), [{ count: "7 of 20", bar: true }]);
+  assert.deepEqual(await cards("complete"), [
+    { count: "12 of 12", bar: false },
+    { count: "1080p", bar: false },
+  ]);
+});

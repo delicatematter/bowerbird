@@ -939,8 +939,8 @@ pub struct TitleListInput {
     /// true: only Titles with an open Warning, a dismissed one included.
     #[serde(default)]
     pub warned: bool,
-    /// true: only Titles holding every Part out; false: only those with a Part out and not
-    /// held, missing, on its way or needing help. Skipped Parts do not count.
+    /// true: only Titles holding every Part of `parts_out_all`, wanted or not; false: only
+    /// those holding fewer, as their card counts them.
     #[serde(default)]
     pub complete: Option<bool>,
     /// `name` (default), `year` (newest first), `added` (latest first file first) or

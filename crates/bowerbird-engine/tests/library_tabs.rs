@@ -427,3 +427,168 @@ async fn a_name_filter_reads_past_punctuation_and_case() {
         assert_eq!(names, found, "{typed}");
     }
 }
+
+/// One episode of a held show: its stored state, its air date and whether a file holds it.
+#[derive(Clone)]
+struct Episode {
+    season: u32,
+    number: u32,
+    state: PartState,
+    air: &'static str,
+    held: bool,
+}
+
+const AIRED: &str = "2001-01-01";
+const TO_COME: &str = "2999-01-01";
+
+/// `count` episodes of season 1 from `from`, all alike.
+fn episodes(
+    from: u32,
+    count: u32,
+    state: PartState,
+    air: &'static str,
+    held: bool,
+) -> Vec<Episode> {
+    (from..from + count)
+        .map(|number| Episode {
+            season: 1,
+            number,
+            state,
+            air,
+            held,
+        })
+        .collect()
+}
+
+/// #2022, statement 1.11: Complete is the card's count, every Part out held: a show's every
+/// episode out, wanted or not. A show nobody asked more of, holding 7 of 20 aired episodes, is
+/// Incomplete, though its unheld episodes are `skipped`.
+#[tokio::test]
+async fn complete_is_every_part_out_held_wanted_or_not() {
+    use PartState::{Available, Missing, Skipped, Unreleased};
+    let mut world = World::new();
+    let library: Library = serde_json::from_value(json!({"media_paths": [
+        {"id": "shows", "path": "/shows", "placement": [{"kind": "show"}]},
+    ]}))
+    .unwrap();
+    let library = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
+    world.library_config = LibraryConfig::new(watch::channel(library).1);
+    let shows: [(&str, Vec<Episode>); 4] = [
+        // Held by a scan with no Want: 4 `available`, 3 held under a `skipped` state (#2014).
+        (
+            "Kestrel Bay",
+            [
+                episodes(1, 4, Available, AIRED, true),
+                episodes(5, 3, Skipped, AIRED, true),
+                episodes(8, 13, Skipped, AIRED, false),
+            ]
+            .concat(),
+        ),
+        // Every aired episode held; two to come and an aired special nobody wants.
+        (
+            "Marrow Lane",
+            [
+                episodes(1, 3, Available, AIRED, true),
+                episodes(4, 2, Skipped, TO_COME, false),
+                vec![Episode {
+                    season: 0,
+                    number: 1,
+                    state: Skipped,
+                    air: AIRED,
+                    held: false,
+                }],
+            ]
+            .concat(),
+        ),
+        // Wanted: every aired episode held, one still to come.
+        (
+            "Pine Hollow",
+            [
+                episodes(1, 2, Available, AIRED, true),
+                episodes(3, 1, Unreleased, TO_COME, false),
+            ]
+            .concat(),
+        ),
+        // Wanted: one aired episode still missing.
+        (
+            "Rook Hill",
+            [
+                episodes(1, 2, Available, AIRED, true),
+                episodes(3, 1, Missing, AIRED, false),
+            ]
+            .concat(),
+        ),
+    ];
+    world
+        .store
+        .call(move |c| {
+            for (name, episodes) in shows {
+                let ids = ExternalIds::default();
+                let (title, _) = want::title_for(c, Kind::Show, name, Some(2001), &ids)?.unwrap();
+                for episode in episodes {
+                    let at = PartNumber {
+                        season: episode.season,
+                        number: episode.number,
+                    };
+                    let part = want::show_part(c, &title, &FileNumbering::Numbered(at))?;
+                    want::set_part_state(c, &part, episode.state)?;
+                    c.execute(
+                        "UPDATE part SET body = json_set(body, '$.release_dates.air', ?2)
+                         WHERE id = ?1",
+                        (&part, episode.air),
+                    )?;
+                    if !episode.held {
+                        continue;
+                    }
+                    let file = NewMediaFile {
+                        part_id: part,
+                        media_path_id: MediaPathId::new("shows"),
+                        path: LibraryPath::new(format!("{name}/{}x{}.mkv", at.season, at.number)),
+                        bytes: 10,
+                        quality: Quality::default(),
+                        revision: Revision::default(),
+                        unchecked: None,
+                        judged_bytes: None,
+                        header: Default::default(),
+                        piece: None,
+                    };
+                    media_file::record(c, &file)?;
+                }
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let listed = async |input: Value| -> (Vec<(String, Value, Value)>, Value) {
+        let listed = call(&world, input).await;
+        let items = (listed["items"].as_array().unwrap().iter())
+            .map(|item| {
+                let name = item["title"]["name"].as_str().unwrap().to_owned();
+                (
+                    name,
+                    item["parts_available"].clone(),
+                    item["parts_out_all"].clone(),
+                )
+            })
+            .collect();
+        (items, listed["total"].clone())
+    };
+    let counted = |name: &str, held: u32, out: u32| (name.to_owned(), json!(held), json!(out));
+
+    assert_eq!(
+        listed(json!({"complete": false})).await,
+        (
+            vec![counted("Kestrel Bay", 7, 20), counted("Rook Hill", 2, 3)],
+            json!(2)
+        ),
+        "held short of every episode out"
+    );
+    assert_eq!(
+        listed(json!({"complete": true})).await,
+        (
+            vec![counted("Marrow Lane", 3, 3), counted("Pine Hollow", 2, 2)],
+            json!(2)
+        ),
+        "held every episode out"
+    );
+}

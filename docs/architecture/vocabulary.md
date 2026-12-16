@@ -297,7 +297,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Scan refusal | `ScanRefusal`, `ScanRefusalCause`, `GoneCounts` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path but not-found marks; `too_many_gone` and `empty` carry the gone counts. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |
 | Unmatched tab | `UnmatchedTab`, `useUnmatched` | `/?unmatched` | The Library's last tab: Titles taken in from disk that need a match or were not found, and files no Title holds; shown only when it has something, a removed Title's kept file or an ignored path included. Not the Unmatchable reason. |
-| Complete, Incomplete (Title) | `TitleFilter::complete` | `complete` | A Title holding every Part out, or one with a Part out and not held. Skipped and not-yet-out Parts do not count. A Library filter, never stored. Not Incomplete, a too-short file (`file_incomplete`). |
+| Complete, Incomplete (Title) | `PartCounts::complete`, `TitleFilter::complete` | `complete` | A Title holding every Part its card counts (`parts_out_all`): every episode out, wanted or not, a special once wanted and out, or held, a film once out. Incomplete holds fewer. A Library filter, never stored. Not Incomplete, a too-short file (`file_incomplete`). |
 
 ## Plugin points
 

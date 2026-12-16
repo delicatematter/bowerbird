@@ -3544,8 +3544,7 @@ pub struct TitleFilter {
     pub never_upgrade: bool,
     /// Only Titles with an open Warning, a dismissed one included.
     pub warned: bool,
-    /// `Some(true)`: only Titles holding every Part out; `Some(false)`: only those with one
-    /// out and not held. Skipped Parts do not count.
+    /// `Some(true)`: only Titles [`PartCounts::complete`]; `Some(false)`: only those not.
     pub complete: Option<bool>,
     /// Only these Titles: the wants crate cannot judge a file against a Profile, nor place a
     /// Title in a Media path, so the caller does.
@@ -3613,7 +3612,8 @@ pub struct PartCounts {
     pub parts_unreleased: u32,
     /// Of `parts_out`, the ones in `needs_help`.
     pub parts_needs_help: u32,
-    /// What a show's held episodes count against: its Parts [`counted_out`].
+    /// What held Parts count against, on the card and by PartCounts::complete: the Parts
+    /// [`counted_out`].
     pub parts_out_all: u32,
     /// Parts `processing`: fetched, their files being put in place.
     pub parts_processing: u32,
@@ -3630,6 +3630,11 @@ impl PartCounts {
             counts.add(part, &parts, today);
         }
         counts
+    }
+
+    /// Complete: every Part counted out is held, wanted or not (#2022).
+    pub fn complete(&self) -> bool {
+        self.parts_available >= self.parts_out_all
     }
 
     fn add(&mut self, part: &Part, listed: &[&Part], today: &str) {
@@ -3764,10 +3769,8 @@ const TITLE_FILTER: &str = concat!(
          AND (:max_year IS NULL OR json_extract(title.body, '$.year') <= :max_year)
          AND (NOT :never_upgrade OR json_extract(title.body, '$.never_upgrade'))
          AND (NOT :warned OR EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id))
-         -- `PartCounts`' rule: complete when `parts_available == parts_out`.
-         AND (:complete IS NULL OR :complete = NOT EXISTS (SELECT 1 FROM part
-             WHERE part.title_id = title.id
-             AND json_extract(part.body, '$.state') NOT IN ('available', 'skipped', 'unreleased')))"
+         AND (:complete IS NULL
+             OR :complete = (title.id NOT IN (SELECT value FROM json_each(:incomplete))))"
 );
 
 /// A [`TitleFilter`]'s values as [`TITLE_FILTER`] binds them.
@@ -3780,10 +3783,11 @@ struct FilterParams<'a> {
     below: Option<String>,
     title_ids: Option<String>,
     profile: Option<String>,
+    incomplete: Option<String>,
 }
 
 impl<'a> FilterParams<'a> {
-    fn new(filter: &'a TitleFilter) -> Result<Self, StoreError> {
+    fn new(connection: &Connection, filter: &'a TitleFilter) -> Result<Self, StoreError> {
         fn json_unless_empty<T: Serialize>(list: &[T]) -> Result<Option<String>, StoreError> {
             Ok(if list.is_empty() {
                 None
@@ -3813,10 +3817,14 @@ impl<'a> FilterParams<'a> {
                 .map(serde_json::to_string)
                 .transpose()?,
             profile: filter.profile_id.as_ref().map(|id| id.as_str().to_owned()),
+            incomplete: match filter.complete {
+                Some(_) => Some(serde_json::to_string(&incomplete_titles(connection)?)?),
+                None => None,
+            },
         })
     }
 
-    fn bound(&self) -> [(&'static str, &dyn ToSql); 14] {
+    fn bound(&self) -> [(&'static str, &dyn ToSql); 15] {
         [
             (":kinds", &self.kinds),
             (":name", &self.name),
@@ -3832,8 +3840,25 @@ impl<'a> FilterParams<'a> {
             (":never_upgrade", &self.filter.never_upgrade),
             (":warned", &self.filter.warned),
             (":complete", &self.filter.complete),
+            (":incomplete", &self.incomplete),
         ]
     }
+}
+
+/// The Titles not [`PartCounts::complete`], by the same count the card reads: out-ness hangs on
+/// dates and today, so SQL cannot say it. Only a Title with a Part not `available` can be one.
+fn incomplete_titles(connection: &Connection) -> Result<Vec<TitleId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT part.title_id FROM part
+         WHERE json_extract(part.body, '$.state') != 'available'",
+    )?;
+    let rows = statement.query_map([], |row| row.get::<_, TitleId>(0))?;
+    let candidates: Vec<TitleId> = rows.collect::<Result<_, _>>()?;
+    Ok(part_counts(connection, &candidates)?
+        .into_iter()
+        .filter(|(_, counts)| !counts.complete())
+        .map(|(id, _)| id)
+        .collect())
 }
 
 /// One page of Titles in the filter's order, and how many match the filter in all.
@@ -3842,7 +3867,7 @@ pub fn titles(
     served: &Served,
     filter: &TitleFilter,
 ) -> Result<TitleListPage, StoreError> {
-    let params = FilterParams::new(filter)?;
+    let params = FilterParams::new(connection, filter)?;
     let filtered = params.bound();
     let total: u32 = connection.query_row(
         &format!("SELECT count(*) FROM title WHERE {TITLE_FILTER}"),
@@ -3924,7 +3949,7 @@ pub fn titles_to_place(
     connection: &Connection,
     filter: &TitleFilter,
 ) -> Result<Vec<(Title, TitleMediaPaths)>, StoreError> {
-    let params = FilterParams::new(filter)?;
+    let params = FilterParams::new(connection, filter)?;
     let mut statement = connection.prepare(&format!(
         "SELECT title.id, title.body, {NEWEST_FILE_MEDIA_PATH} FROM title WHERE {TITLE_FILTER}"
     ))?;
