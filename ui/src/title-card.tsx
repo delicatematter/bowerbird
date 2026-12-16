@@ -4,7 +4,7 @@ import { Bar, Frames, KindMark, Poster, Year } from "./common";
 import { countedFrames } from "./frames";
 import { liveDownload, useNow } from "./live";
 import { Link } from "./router";
-import type { TitleSummary } from "./types";
+import type { TitleSummary, WantProgress } from "./types";
 import {
   PART_STATE_LABEL,
   UNCHECKED_WORD,
@@ -20,8 +20,16 @@ import {
 
 const HELD_WORDS = [PART_STATE_LABEL.available, WANT_STATE_LABEL.available];
 
-/** `to`: where the card opens, the Title's page by default. `children`: a page's own lines under the card. */
-type CardProps = { summary: TitleSummary; to?: string; children?: ReactNode };
+/**
+ * `to`: where the card opens, the Title's page by default. `children`: a page's own lines under the card.
+ * `counted`: a Want's Scope on Wants, counted in place of the Title's held of out.
+ */
+type CardProps = {
+  summary: TitleSummary;
+  to?: string;
+  counted?: Pick<WantProgress, "available" | "parts" | "unreleased">;
+  children?: ReactNode;
+};
 
 export function TitleCard(props: CardProps) {
   return props.summary.downloads.length > 0 ? <DownloadingCard {...props} /> : <Card {...props} />;
@@ -33,11 +41,15 @@ function DownloadingCard({ summary, ...rest }: CardProps) {
   return <Card summary={{ ...summary, downloads: summary.downloads.map(liveDownload) }} {...rest} />;
 }
 
-function Card({ summary, to, children }: CardProps) {
-  const { title, parts_available: available, downloads } = summary;
+function Card({ summary, to, counted, children }: CardProps) {
+  const { title, downloads } = summary;
+  const { available, parts: base, unreleased } = counted ?? {
+    available: summary.parts_available,
+    parts: summary.parts_out_all,
+    unreleased: summary.parts_unreleased,
+  };
   const film = title.kind === "film";
   const name = withoutYear(title.name, title.year);
-  const base = summary.parts_out_all;
   const ratio = base === 0 ? 0 : available / base;
   // Parts the running Downloads carry, and how many of them they have fetched, as the client last
   // reported; a `processing` Part's Download is done and no longer on it. A queued one with bytes
@@ -46,7 +58,7 @@ function Card({ summary, to, children }: CardProps) {
   const processing = summary.parts_processing;
   const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);
   const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
-  const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
+  const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty", counted ? unreleased : 0);
   const state = titleState(summary);
   // Held is what the Library is, so held and done say nothing.
   const pill = !HELD_WORDS.includes(state.word);
@@ -75,15 +87,16 @@ function Card({ summary, to, children }: CardProps) {
             {film
               ? summary.bytes > 0 && <FileLine summary={summary} named={state.word === notWhole(summary)?.word} />
               : base > 0 && (
-                  <HeldOf key={`${available}/${base}/${summary.bytes}`} held={available} total={base} bytes={summary.bytes} />
+                  // The size is the Title's, so a Scope's count goes without it.
+                  <HeldOf key={`${available}/${base}/${summary.bytes}`} held={available} total={base} bytes={counted ? 0 : summary.bytes} />
                 )}
           </span>
           {!film && summary.parts_needs_help > 0 && (
             <span className="card-note trouble">{helpLabel(summary.parts_needs_help)}</span>
           )}
           {summary.not_found > 0 && <span className="card-note">{notFoundLabel(title.kind, summary.not_found)}</span>}
-          {!film && summary.parts_unreleased > 0 && (
-            <span className="card-note">{summary.parts_unreleased} not out yet</span>
+          {!film && unreleased > 0 && (
+            <span className="card-note">{unreleased} not out yet</span>
           )}
           {base > 0 &&
             (available < base || fetchingParts > 0) &&

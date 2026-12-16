@@ -8,6 +8,11 @@ test("a season pack lights a frame per Part it fetches", () => {
   assert.deepEqual(countedFrames(5, 1, 3, "wanted"), ["held", "fetching", "fetching", "fetching", "wanted"]);
 });
 
+// #2212: a Want's Scope counts its episodes not out yet. Mutation: dropping `upcoming`: the last frame is wanted.
+test("a Scope's episodes not out yet come last, as upcoming", () => {
+  assert.deepEqual(countedFrames(4, 1, 1, "wanted", 1), ["held", "fetching", "wanted", "upcoming"]);
+});
+
 test("one frame per episode up to the cap, none past it", () => {
   assert.equal(countedFrames(MAX_FRAMES, 3, 0, "empty")?.length, MAX_FRAMES);
   assert.equal(countedFrames(MAX_FRAMES + 1, 3, 0, "empty"), undefined);

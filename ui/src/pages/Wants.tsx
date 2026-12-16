@@ -160,10 +160,10 @@ function StateCounts({ counts, shown, onShow }: { counts: StateCount[]; shown: S
   );
 }
 
-/** The Library's card, opening the Want; its facts under it, outside the card's link. */
+/** The Library's card, opening the Want, counting its Scope as the Want page does; its facts under it, outside the card's link. */
 function WantCard({ want }: { want: ListedWant }) {
   return (
-    <TitleCard summary={want.summary} to={`/wants/${want.id}`}>
+    <TitleCard summary={want.summary} to={`/wants/${want.id}`} counted={want.progress}>
       <div className="card-facts">
         <WantLine want={want} searched={false} />
         <WantFacts want={want} />

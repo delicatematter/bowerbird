@@ -219,3 +219,27 @@ test("a Want's Download reads its word on the card with its fill, queued ones to
   assert.deepEqual([running, rechecking, waiting].map(filled), ["42%", "30%", undefined]);
   assert.ok(!calls.some((call) => call.name === "job_list"), "progress comes with the list, as the Library's does");
 });
+
+// #2212: a Wants card counts its Want's Scope, as the Want page does; the Library's counts the show.
+const show = { ...title, id: "title_tidewater0000000", kind: "show", name: "Tidewater", year: 2001 };
+const oneEpisode = {
+  ...want,
+  best_seen: [],
+  id: "want_tidewater00000000",
+  scope: { selection: { episodes: ["part_s02e09"] }, future: false },
+  title: show,
+  summary: summaryOf(show, { held: true, parts_available: 3, parts_out: 4, parts_out_all: 10 }),
+};
+const heldOf = (card: HTMLElement) => words(card.querySelector(".held-of")!);
+const frameCount = (card: HTMLElement) => card.querySelectorAll(".frames i").length;
+
+// Mutations: `WantCard` passing no `counted`: the Wants card reads "3 of 10" with ten frames. `Card`
+// ignoring `counted`: the same.
+test("a Want for one episode of a long show counts its Scope on Wants, the show on the Library", async () => {
+  const wanted = cards(await mount(Wants, "/wants", { ...answers, want_list: { ...answers.want_list, items: [oneEpisode] } }));
+  const shelf = cards(await mount(Library, "/", { ...library, title_list: { ...library.title_list, items: [oneEpisode.summary] } }));
+  assert.equal(heldOf(wanted[0]), "0 of 1");
+  assert.equal(frameCount(wanted[0]), 1);
+  assert.equal(heldOf(shelf[0]), "3 of 10");
+  assert.equal(frameCount(shelf[0]), 10);
+});

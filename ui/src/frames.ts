@@ -14,10 +14,10 @@ export function framesOf<T>(items: T[]): T[] | undefined {
   return items.length > MAX_FRAMES ? undefined : items;
 }
 
-/** A card's frames from its counts: held, then the Parts being fetched, then `rest`. */
-export function countedFrames(total: number, held: number, fetching: number, rest: Frame): Frame[] | undefined {
+/** A card's frames from its counts: held, then the Parts being fetched, then `rest`, the last `upcoming` not out yet. */
+export function countedFrames(total: number, held: number, fetching: number, rest: Frame, upcoming = 0): Frame[] | undefined {
   const frames = Array.from({ length: total }, (_, at): Frame =>
-    at < held ? "held" : at < held + fetching ? "fetching" : rest,
+    at < held ? "held" : at < held + fetching ? "fetching" : at >= total - upcoming ? "upcoming" : rest,
   );
   return framesOf(frames);
 }
