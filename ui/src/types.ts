@@ -754,7 +754,7 @@ export type Field = {
 export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
 
 /** Which Metadata source serves films. */
-export type FilmSource = "tmdb" | "radarr_metadata";
+export type FilmSource = "tmdb" | "radarr_metadata" | "relay";
 
 /** A metadata source's Title, and whether Bowerbird already has it. */
 export type Found = {
@@ -1884,7 +1884,7 @@ export type MediaPathUnmatched = {
 };
 
 /** Which service a Metadata source asks. */
-export type MetadataSourceName = "tmdb" | "skyhook" | "radarr_metadata" | "tvdb";
+export type MetadataSourceName = "tmdb" | "skyhook" | "radarr_metadata" | "tvdb" | "relay";
 
 /** Distinct Releases ruled out for one reason. */
 export type MissCause = {
@@ -2837,7 +2837,7 @@ export type Selection = AllWord | Chosen;
 export type Shape = "text" | "integer" | "number" | "switch" | "span" | "rate" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
 /** Which Metadata source serves shows. */
-export type ShowSource = "tmdb" | "skyhook";
+export type ShowSource = "tmdb" | "skyhook" | "relay";
 
 /** Whether a show may still announce episodes. */
 export type ShowStatus = "continuing" | "ended";
@@ -3608,6 +3608,15 @@ export type Upgrade = {
   reason: string;
 };
 
+export type Upstream = {
+  /** The text to show. */
+  attribution: string;
+  link: string;
+  /** `tmdb` or `tvdb`. */
+  name: string;
+  terms: string;
+};
+
 export type User = {
   /** RFC 3339, UTC. */
   added_at: string;
@@ -4225,6 +4234,10 @@ export type RefusalListOutput = {
   refusals: Refusal[];
   /** The `client_download_id`s of those still seeding out in the client. */
   seeding: ClientDownloadId[];
+};
+
+export type RelayAboutOutput = {
+  upstreams: Upstream[];
 };
 
 export type ReleaseExplainOutput = {
@@ -5279,6 +5292,8 @@ export type RefusalListInput = {
   want_id?: WantId | null;
 };
 
+export type RelayAboutInput = Record<string, never>;
+
 export type ReleaseExplainInput = {
   /** How to read the names; `film` when absent. */
   kind?: Kind | null;
@@ -5838,7 +5853,8 @@ export type MetadataSettings = {
   /**
    * Where to look up films.
    * 
-   * TMDB needs `tmdb.api_key`. Radarr's metadata service needs no key.
+   * TMDB needs `tmdb.api_key`. Radarr's metadata service needs no key. `relay` falls
+   * back to `tmdb.api_key` while no relay answers.
    */
   films: FilmSource;
   /**
@@ -5846,6 +5862,7 @@ export type MetadataSettings = {
    * 
    * TMDB needs `tmdb.api_key`. `skyhook` numbers episodes as TheTVDB does, as release names
    * do: it reads TheTVDB with `tvdb.api_key`, else Sonarr's Skyhook, which needs no key.
+   * `relay` falls back to `tvdb.api_key` while no relay answers.
    */
   shows: ShowSource;
 };

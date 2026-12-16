@@ -13,7 +13,7 @@
     "config": []
   },
   "metadata": {
-    "settings": ["metadata", "tmdb", "tvdb"],
+    "settings": ["metadata", "relay", "tmdb", "tvdb"],
     "config": []
   },
   "schedules": { "settings": ["trackers.backlog_search"], "config": [] },

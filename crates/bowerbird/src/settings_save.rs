@@ -1781,6 +1781,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("auth.token_lifetime", json!("30d")),
         ("metadata.films", json!("tmdb")),
         ("metadata.shows", json!("tmdb")),
+        ("relay.addresses", json!(["https://relay.example.org"])),
         ("tmdb.api_key", json!("tmdb.api_key")),
         ("tmdb.rate_limit.calls", json!("60/m")),
         ("tmdb.rate_limit.burst", json!(10)),

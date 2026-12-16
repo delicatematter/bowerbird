@@ -37,6 +37,7 @@ impl Routing {
         match self.chosen.get().films {
             FilmSource::Tmdb => MetadataSourceName::Tmdb,
             FilmSource::RadarrMetadata => MetadataSourceName::RadarrMetadata,
+            FilmSource::Relay => MetadataSourceName::Relay,
         }
     }
 
@@ -45,6 +46,7 @@ impl Routing {
             ShowSource::Tmdb => MetadataSourceName::Tmdb,
             ShowSource::Skyhook if (self.tvdb_keyed)() => MetadataSourceName::Tvdb,
             ShowSource::Skyhook => MetadataSourceName::Skyhook,
+            ShowSource::Relay => MetadataSourceName::Relay,
         }
     }
 
@@ -97,6 +99,7 @@ pub struct Sources {
     pub radarr_metadata: Arc<dyn MetadataSource>,
     pub skyhook: Arc<dyn MetadataSource>,
     pub tvdb: Arc<dyn MetadataSource>,
+    pub relay: Arc<dyn MetadataSource>,
 }
 
 impl Sources {
@@ -106,6 +109,7 @@ impl Sources {
             MetadataSourceName::RadarrMetadata => self.radarr_metadata.as_ref(),
             MetadataSourceName::Skyhook => self.skyhook.as_ref(),
             MetadataSourceName::Tvdb => self.tvdb.as_ref(),
+            MetadataSourceName::Relay => self.relay.as_ref(),
         }
     }
 
@@ -147,6 +151,7 @@ impl MetadataSource for Sources {
             + self.radarr_metadata.requests_sent()
             + self.skyhook.requests_sent()
             + self.tvdb.requests_sent()
+            + self.relay.requests_sent()
     }
 
     fn searches_whole(&self, kind: Kind) -> bool {

@@ -73,6 +73,8 @@ text_enum! {
         RadarrMetadata = "radarr_metadata",
         /// TheTVDB, read with the user's key: shows.
         Tvdb = "tvdb",
+        /// A relay: TMDB for films, TheTVDB for shows.
+        Relay = "relay",
     }
 }
 
@@ -84,6 +86,7 @@ impl MetadataSourceName {
             Self::Skyhook => "Skyhook",
             Self::RadarrMetadata => "Radarr's metadata service",
             Self::Tvdb => "TheTVDB",
+            Self::Relay => "Relay",
         }
     }
 }

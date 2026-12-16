@@ -1178,6 +1178,7 @@ export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {
   skyhook: "TheTVDB",
   radarr_metadata: "Radarr's metadata service",
   tvdb: "TheTVDB",
+  relay: "Relay",
 };
 
 /** `bowerbird_metadata_requests_total`'s `answer`: who answered a call to a Metadata source. */

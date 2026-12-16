@@ -246,6 +246,7 @@ struct ProbeFailure {
 
 /// What `title_refresh` looks up: shows a lookup may add to or redate, and films waiting
 /// on a date (#1788).
+// #2140: a released film's TMDB text is refreshed here before TMDB's terms let it age out.
 fn refreshed_titles(connection: &rusqlite::Connection) -> Result<Vec<Title>, StoreError> {
     let mut titles = want::refreshed_shows(connection)?;
     titles.extend(want::unreleased_films(connection)?);

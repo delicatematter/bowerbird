@@ -1,4 +1,4 @@
-use bowerbird_cache::{CacheError, Caches};
+use bowerbird_cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
 use bowerbird_http::{HttpClient, MetadataClient, SourceKey};
@@ -25,8 +25,8 @@ const MAX_PAGES: u32 = 40;
 /// The Metadata source for shows, from TheTVDB with the user's key.
 pub struct Tvdb {
     client: MetadataClient,
-    settings: Live<TvdbSettings>,
-    secrets: Secrets,
+    /// Where the key and PIN are read; `None` through a relay, which signs in itself.
+    own: Option<(Live<TvdbSettings>, Secrets)>,
     /// The bearer token of the last sign-in, with what it was made from. Held across the
     /// sign-in, so calls at once sign in once.
     token: Mutex<Option<Token>>,
@@ -62,10 +62,18 @@ impl Tvdb {
         )?;
         Ok(Self {
             client,
-            settings,
-            secrets,
+            own: Some((settings, secrets)),
             token: Mutex::new(None),
         })
+    }
+
+    /// TheTVDB through the relay at `address`, with no key and no sign-in.
+    pub fn relayed(http: HttpClient, cache: FileCache, address: &str) -> Self {
+        Self {
+            client: MetadataClient::relayed(http, cache, address, "/tvdb"),
+            own: None,
+            token: Mutex::new(None),
+        }
     }
 
     async fn search_shows(&self, query: &TitleQuery) -> Result<Vec<TitleMetadata>, OperationError> {
@@ -176,8 +184,12 @@ impl Tvdb {
             })
     }
 
-    fn credentials(&self) -> Result<Credentials, OperationError> {
-        let settings = self.settings.get();
+    /// `None` through a relay.
+    fn credentials(&self) -> Result<Option<Credentials>, OperationError> {
+        let Some((settings, secrets)) = &self.own else {
+            return Ok(None);
+        };
+        let settings = settings.get();
         let Some(name) = &settings.api_key else {
             return Err(OperationError::new(
                 ErrorKind::Unavailable,
@@ -185,14 +197,14 @@ impl Tvdb {
             ));
         };
         let secret = |name: &bowerbird_secrets::SecretName| {
-            self.secrets.get(name).ok_or_else(|| {
+            secrets.get(name).ok_or_else(|| {
                 OperationError::new(ErrorKind::Unavailable, format!("Secret {name} is not set"))
                     .with_hint(format!("settings_save sets it in `secrets` as {name}"))
             })
         };
         let key = secret(name)?;
         let pin = settings.pin.as_ref().map(secret).transpose()?;
-        Ok(Credentials { key, pin })
+        Ok(Some(Credentials { key, pin }))
     }
 
     /// The token of the current key and PIN, signing in for one when there is none.
@@ -221,7 +233,9 @@ impl Tvdb {
         path: &str,
         params: &[(&str, String)],
     ) -> Result<T, OperationError> {
-        let credentials = self.credentials()?;
+        let Some(credentials) = self.credentials()? else {
+            return self.client.get(path, params, None).await;
+        };
         let token = self.token(&credentials).await?;
         let answer = self
             .client

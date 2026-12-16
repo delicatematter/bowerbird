@@ -27,6 +27,8 @@ mod onboarding;
 #[cfg(test)]
 mod query_plans;
 #[cfg(test)]
+mod relay_source;
+#[cfg(test)]
 mod repeats;
 mod schedule_work;
 mod secret_command;
@@ -142,7 +144,7 @@ fn app(
         store.clone(),
     )));
     bowerbird_events::register(&mut registry, &store)?;
-    let metadata_source = metadata_source(
+    let (metadata_source, relay) = metadata_source(
         &mut settings,
         &http,
         &caches,
@@ -151,6 +153,7 @@ fn app(
         &secrets,
         sources,
     )?;
+    registry.register(bowerbird_metadata::RelayAbout { relay })?;
     let auth = Auth::new(
         settings.section()?,
         store.clone(),
@@ -362,9 +365,9 @@ fn app(
 }
 
 /// Every Metadata source, behind the one `metadata` and `tvdb.api_key` pick at each call.
-/// TMDB's and TheTVDB's sections are claimed, chosen or not. Every source but TMDB raises a
-/// `metadata_unavailable` Warning through `Watched` while it refuses or is down, and
-/// `Routing::follow` closes it once no call goes there.
+/// TMDB's, TheTVDB's and the relay's sections are claimed, chosen or not. Every source but
+/// TMDB raises a `metadata_unavailable` Warning through `Watched` while it refuses or is
+/// down, and `Routing::follow` closes it once no call goes there.
 fn metadata_source(
     settings: &mut Settings,
     http: &HttpClient,
@@ -373,21 +376,21 @@ fn metadata_source(
     bus: &EventBus,
     secrets: &Secrets,
     sources: SourceConstants,
-) -> anyhow::Result<Arc<dyn MetadataSource>> {
-    use bowerbird_metadata::{Routing, Sources, Watched};
+) -> anyhow::Result<(Arc<dyn MetadataSource>, Arc<bowerbird_metadata::Relay>)> {
+    use bowerbird_metadata::{Relay, Routing, Sources, Through, Watched};
     let SourceConstants {
         radarr,
         skyhook,
         tmdb_url,
         tvdb_url,
     } = sources;
-    let tmdb = bowerbird_tmdb::Tmdb::new(
+    let tmdb = Arc::new(bowerbird_tmdb::Tmdb::new(
         settings.section()?,
         tmdb_url.as_deref().unwrap_or(bowerbird_tmdb::API),
         http.clone(),
         caches,
         secrets.clone(),
-    )?;
+    )?);
     let tvdb_settings: Live<bowerbird_tvdb::TvdbSettings> = settings.section()?;
     let keyed = tvdb_settings.clone();
     let routing = Routing::new(settings.section()?, move || keyed.get().api_key.is_some());
@@ -410,20 +413,55 @@ fn metadata_source(
     };
     let radarr = bowerbird_radarr_metadata::RadarrMetadata::new(radarr, http.clone(), caches)?;
     let skyhook = bowerbird_skyhook::Skyhook::new(skyhook, http.clone(), caches)?;
-    let tvdb = bowerbird_tvdb::Tvdb::new(
+    let tvdb = Arc::new(bowerbird_tvdb::Tvdb::new(
         tvdb_settings,
         tvdb_url.as_deref().unwrap_or(bowerbird_tvdb::API),
         http.clone(),
         caches,
         secrets.clone(),
+    )?);
+    // One File cache for every address: its entries are keyed by the whole URL.
+    let relay_cache = caches.file_cache(
+        MetadataSourceName::Relay.as_str(),
+        std::time::Duration::from_secs(24 * 3600),
     )?;
-    Ok(Arc::new(Sources {
-        tmdb: Arc::new(tmdb),
+    let relay_http = http.clone();
+    let connect = move |address: &str| Through {
+        films: Arc::new(bowerbird_tmdb::Tmdb::relayed(
+            relay_http.clone(),
+            relay_cache.clone(),
+            address,
+        )),
+        shows: Arc::new(bowerbird_tvdb::Tvdb::relayed(
+            relay_http.clone(),
+            relay_cache.clone(),
+            address,
+        )),
+        about: bowerbird_http::MetadataClient::relayed(
+            relay_http.clone(),
+            relay_cache.clone(),
+            address,
+            "",
+        ),
+    };
+    let relay = Arc::new(Relay::new(
+        settings.section()?,
+        connect,
+        tmdb.clone(),
+        tvdb.clone(),
+    ));
+    let source = Arc::new(Sources {
+        tmdb,
         radarr_metadata: watched(MetadataSourceName::RadarrMetadata, Arc::new(radarr)),
         skyhook: watched(MetadataSourceName::Skyhook, Arc::new(skyhook)),
-        tvdb: watched(MetadataSourceName::Tvdb, Arc::new(tvdb)),
+        tvdb: watched(MetadataSourceName::Tvdb, tvdb),
+        relay: watched(
+            MetadataSourceName::Relay,
+            Arc::clone(&relay) as Arc<dyn MetadataSource>,
+        ),
         routing,
-    }))
+    });
+    Ok((source, relay))
 }
 
 /// The Metadata sources' constants, which a test points at recorded answers. TMDB's URL

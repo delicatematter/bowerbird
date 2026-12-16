@@ -92,6 +92,8 @@ pub enum RateLimitKey {
     Metadata(MetadataSourceName),
     /// A Radarr or Sonarr an Import reads, by its display name.
     Import(&'static str),
+    /// One relay address: each is its own server, with its own limits and pauses.
+    Relay(String),
 }
 
 impl RateLimitKey {
@@ -106,18 +108,23 @@ impl RateLimitKey {
                 metrics::counter!("bowerbird_metadata_rate_limit_waits_total", "source" => source.as_str())
                     .increment(1);
             }
+            Self::Relay(_) => {
+                metrics::counter!("bowerbird_metadata_rate_limit_waits_total", "source" => MetadataSourceName::Relay.as_str())
+                    .increment(1);
+            }
             // An Import queues on its own pace by design; a wait there is no news.
             Self::Import(_) => {}
         }
     }
 
-    /// Its `service` label: the Indexer's id, the Metadata source's name, or the Import
-    /// source's in lowercase.
+    /// Its `service` label: the Indexer's id, the Metadata source's name, the Import
+    /// source's in lowercase, or the relay's address.
     pub fn service(&self) -> String {
         match self {
             Self::Indexer(id) => id.to_string(),
             Self::Metadata(source) => source.as_str().to_owned(),
             Self::Import(source) => source.to_ascii_lowercase(),
+            Self::Relay(address) => address.clone(),
         }
     }
 
@@ -133,7 +140,7 @@ impl RateLimitKey {
     /// A 5xx pauses a Metadata source as a 429 would, so a struggling one is not asked
     /// again at once.
     pub(crate) fn backs_off_on_server_error(&self) -> bool {
-        matches!(self, Self::Metadata(_))
+        matches!(self, Self::Metadata(_) | Self::Relay(_))
     }
 }
 
@@ -143,6 +150,7 @@ impl fmt::Display for RateLimitKey {
             Self::Indexer(id) => write!(f, "Tracker {id}"),
             Self::Metadata(source) => f.write_str(source.label()),
             Self::Import(source) => f.write_str(source),
+            Self::Relay(address) => write!(f, "The relay at {address}"),
         }
     }
 }

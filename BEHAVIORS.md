@@ -702,6 +702,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `refreshing_one_title_asks_past_the_cache_once_and_every_show_does_not` (`crates/bowerbird-engine/tests/refresh.rs`)
   - Code: `refresh` (`bowerbird-metadata/src/operations.rs`), `past_the_cache` (`bowerbird-core/src/plugin/metadata_source.rs`)
   - Mutated: the one-Title lookup outside `past_the_cache` (main before #1776) failed it ("one lookup, past the cache"); the refresh of every show inside it failed it ("every show and the worker read the cache")
+- **6.14** Films and shows can each come through a relay. Through it, films come from TMDB and shows from TheTVDB. Bowerbird asks the addresses in `relay.addresses` in order. A relay that refuses or does not answer is passed over for the next. A relay that says when to ask again is not asked before then. When no relay answers, Bowerbird asks TMDB or TheTVDB itself if you set its key. Otherwise your films and shows keep what they have, and you get one warning. No key of yours and no sign-in goes to a relay. With no address set, `relay` cannot be used. The relay's credit for each source shows where the sources are credited.
+  - Tests: `a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_it`, `a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key` (`crates/bowerbird/src/relay_source.rs`)
+  - Code: `Relay` (`bowerbird-metadata/src/relay.rs`), `MetadataClient::relayed` (`bowerbird-http/src/metadata_client.rs`), `Tmdb::relayed`, `Tvdb::relayed`; `Source`, `RelayNotices` (`ui/src/attribution.tsx`)
+  - Mutated: the own key asked before the relays: the first test fails (the relay never sees the film); one Rate limit for every address: the second fails (the second address is refused too); a relay's 429 not pausing it: the second fails (the first address asked 3 times); a sign-in sent to the relay: the first fails (`/login` reached it); the relay not wrapped in `Watched`: the second fails (no Warning); the own key never used: the second fails (the refresh is refused); `/about` read as empty: the first fails
 
 ## 7. When things go wrong
 

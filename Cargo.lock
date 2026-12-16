@@ -571,6 +571,7 @@ version = "0.1.0"
 dependencies = [
  "bowerbird-cache",
  "bowerbird-core",
+ "bowerbird-http",
  "bowerbird-library",
  "bowerbird-settings",
  "bowerbird-store",

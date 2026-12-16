@@ -22,7 +22,7 @@ async fn a_fresh_instance_looks_films_and_shows_up() {
     sources.radarr.url =
         crate::recorded("bowerbird-radarr-metadata", "search_dune_2021.json").await;
     sources.skyhook.url = crate::recorded("bowerbird-skyhook", "search_futurama.json").await;
-    let source = crate::metadata_source(
+    let (source, _) = crate::metadata_source(
         &mut settings,
         &HttpClient::new().unwrap(),
         &bowerbird_cache::Caches::new(folders.cache.clone()),

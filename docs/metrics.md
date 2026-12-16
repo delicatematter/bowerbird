@@ -35,7 +35,7 @@
 | `bowerbird_indexer_requests_total` | `indexer`, `outcome`: `ok`, `client_error`, `rate_limited`, `server_error`, `failed` | How does each Tracker answer the requests that went? `failed`: no answer at all. |
 | `bowerbird_indexer_quota_remaining` | `indexer` | How many calls are left today, for a Tracker with a Daily quota? |
 | `bowerbird_indexer_sign_in_held` | `indexer` | Does a Sign-in hold stop it signing in? |
-| `bowerbird_rate_limit_paused` | `service`: a Tracker, a Metadata source, or an Import's source | Is the service paused (a 429, a 503 with Retry-After, or any 5xx from a Metadata source)? |
+| `bowerbird_rate_limit_paused` | `service`: a Tracker, a Metadata source, an Import's source, or a relay address | Is the service paused (a 429, a 503 with Retry-After, or any 5xx from a Metadata source or relay)? |
 | `bowerbird_feed_releases_seen_total` | `indexer` | Is the Feed bringing anything? New Releases each Feed poll read; a Release a search found is not counted. |
 | `bowerbird_feed_releases_matched_total` | `indexer` | Is the Feed bringing anything we want? Of the Releases seen, the ones that started a Job. |
 | `bowerbird_feed_poll_failures_total` | `indexer` | How often does a Feed poll fail? |
@@ -43,7 +43,7 @@
 | `bowerbird_indexer_listings_dropped_total` | `indexer`, `reason` | Is a Tracker script out of step with its site? Listings the contract check dropped. |
 | `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
 | `bowerbird_metadata_requests_total` | `source`, `answer`: `network`, `cache`, `refused` | How often does each Metadata source get asked, how often does the File cache answer instead, and how often does its Rate limit refuse without asking? |
-| `bowerbird_metadata_rate_limit_waits_total` | `source`: `tmdb`, `skyhook`, `radarr_metadata`, `tvdb` | Are we queuing on, or paused by, a Metadata source? |
+| `bowerbird_metadata_rate_limit_waits_total` | `source`: `tmdb`, `skyhook`, `radarr_metadata`, `tvdb`, `relay` | Are we queuing on, or paused by, a Metadata source? |
 | `bowerbird_library_scan_files` | `media_path`, `outcome`: `adopted`, `known`, `unmatched`, `gone` | What did each Media path's last scan find? The four sum to the files seen. |
 | `bowerbird_library_scan_age_seconds` | `media_path` | When did each Media path last scan? A scan that changed nothing logs no Event but counts here. |
 | `bowerbird_library_scan_duration_seconds` | `media_path` | How long did each Media path's last scan take? |

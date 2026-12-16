@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use bowerbird_cache::{CacheError, Caches};
+use bowerbird_cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
 use bowerbird_http::{HttpClient, MetadataClient, RateLimitKey, SourceKey};
@@ -25,8 +25,8 @@ const APPEND_LIMIT: usize = 20;
 pub struct Tmdb {
     client: MetadataClient,
     image_url: String,
-    settings: Live<TmdbSettings>,
-    secrets: Secrets,
+    /// Where the key is read; `None` through a relay, which holds the key.
+    own: Option<(Live<TmdbSettings>, Secrets)>,
 }
 
 const NO_KEY_HINT: &str = "settings_save a Secret holding the key in `secrets` and name it \
@@ -58,9 +58,17 @@ impl Tmdb {
         Ok(Self {
             client,
             image_url: now.image_url.trim_end_matches('/').to_owned(),
-            settings,
-            secrets,
+            own: Some((settings, secrets)),
         })
+    }
+
+    /// TMDB through the relay at `address`, with no key. Posters stay on TMDB's image host.
+    pub fn relayed(http: HttpClient, cache: FileCache, address: &str) -> Self {
+        Self {
+            client: MetadataClient::relayed(http, cache, address, "/tmdb"),
+            image_url: TmdbSettings::default().image_url,
+            own: None,
+        }
     }
 
     async fn search_titles(
@@ -183,18 +191,23 @@ impl Tmdb {
         })
     }
 
-    fn api_key(&self) -> Result<Plaintext, OperationError> {
-        let settings = self.settings.get();
+    /// `None` through a relay.
+    fn api_key(&self) -> Result<Option<Plaintext>, OperationError> {
+        let Some((settings, secrets)) = &self.own else {
+            return Ok(None);
+        };
+        let settings = settings.get();
         let Some(name) = &settings.api_key else {
             return Err(
                 OperationError::new(ErrorKind::Unavailable, "no TMDB API key is set")
                     .with_hint(NO_KEY_HINT),
             );
         };
-        self.secrets.get(name).ok_or_else(|| {
+        let key = secrets.get(name).ok_or_else(|| {
             OperationError::new(ErrorKind::Unavailable, format!("Secret {name} is not set"))
                 .with_hint(format!("settings_save sets it in `secrets` as {name}"))
-        })
+        })?;
+        Ok(Some(key))
     }
 
     /// TMDB's poster path, on TMDB's image host.
@@ -210,13 +223,15 @@ impl Tmdb {
         params: &[(&str, String)],
     ) -> Result<T, OperationError> {
         let api_key = self.api_key()?;
-        let key = api_key.expose();
-        let credential = if is_read_access_token(key) {
-            SourceKey::Bearer(key)
-        } else {
-            SourceKey::Query("api_key", key)
-        };
-        self.client.get(path, params, Some(credential)).await
+        let credential = api_key.as_ref().map(|key| {
+            let key = key.expose();
+            if is_read_access_token(key) {
+                SourceKey::Bearer(key)
+            } else {
+                SourceKey::Query("api_key", key)
+            }
+        });
+        self.client.get(path, params, credential).await
     }
 }
 

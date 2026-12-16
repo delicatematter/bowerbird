@@ -26,7 +26,12 @@ pub struct MetadataClient {
     url: String,
     key: RateLimitKey,
     sent: AtomicU64,
+    /// Calls a relay, which holds the upstream keys.
+    relayed: bool,
 }
+
+/// The relay's own limit for one client, 2 calls a second (#2108, section 2).
+const RELAY_RATE_LIMIT: RateLimit = RateLimit::per_minute(120, 20);
 
 impl MetadataClient {
     pub fn new(
@@ -47,7 +52,26 @@ impl MetadataClient {
             url: url.trim_end_matches('/').to_owned(),
             key,
             sent: AtomicU64::new(0),
+            relayed: false,
         })
+    }
+
+    /// Calls to the relay at `address`, under `upstream`'s path there: `/tmdb`, `/tvdb`, or
+    /// `""` for the relay's own. Each address has its own Rate limit, so a pause at one
+    /// leaves the next free. Every relayed client shares the one `cache`.
+    pub fn relayed(http: HttpClient, cache: FileCache, address: &str, upstream: &str) -> Self {
+        let address = address.trim_end_matches('/');
+        let key = RateLimitKey::Relay(address.to_owned());
+        http.set_rate_limit(&key, Some(RELAY_RATE_LIMIT));
+        Self {
+            name: MetadataSourceName::Relay,
+            http,
+            cache,
+            url: format!("{address}{upstream}"),
+            key,
+            sent: AtomicU64::new(0),
+            relayed: true,
+        }
     }
 
     /// Requests that went past the cache since start, refused ones included.
@@ -126,6 +150,9 @@ impl MetadataClient {
                 .increment(1);
             return Ok(body);
         }
+        // No key of Bowerbird's ever reaches a relay.
+        // #2134: the relay token header is attached here.
+        let source_key = if self.relayed { None } else { source_key };
         let request = match source_key {
             None => self.http.request(Method::GET, url.as_str()),
             Some(SourceKey::Query(name, value)) => {
@@ -188,6 +215,7 @@ impl MetadataClient {
                         "set metadata.films to tmdb while it refuses"
                     }
                     MetadataSourceName::Tvdb => "check tvdb.api_key and tvdb.pin",
+                    MetadataSourceName::Relay => "check relay.addresses",
                 })
             }
             _ => error.into(),

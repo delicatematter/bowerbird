@@ -64,6 +64,7 @@
   "settings: qbittorrent.path_mappings": "Needed when qBittorrent sees your folders at other paths.",
   "settings: qbittorrent.save_path": "Where qBittorrent saves downloads, as qBittorrent sees it.",
   "settings: qbittorrent.url": "qBittorrent's Web UI address, like `http://qbittorrent:8080`.",
+  "settings: relay.addresses": "Relay addresses, tried in order.",
   "settings: retention.events": "How long to keep Activity, or 0s to keep it forever.",
   "settings: retention.jobs": "How long to keep finished Jobs, or 0s to keep them forever.",
   "settings: serve.listen": "The address and port to serve pages, REST and MCP on.",
