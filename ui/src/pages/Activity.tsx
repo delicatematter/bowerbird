@@ -881,7 +881,11 @@ function Feeds() {
                 {feed.failing && feed.failing !== feed.error && <span className="cell-note">{feed.failing}</span>}
               </td>
               <td className="muted">
-                {feed.polled_at ? (
+                {feed.polled_at && feed.error ? (
+                  <>
+                    Tried <Ago at={feed.polled_at} />
+                  </>
+                ) : feed.polled_at ? (
                   <>
                     Read <Ago at={feed.polled_at} /> · {countOf(feed.seen, "new release")} · {feed.matched} wanted
                   </>

@@ -224,6 +224,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `an_empty_list_says_what_each_tracker_was_asked`; `a_want_that_found_nothing_says_what_each_tracker_was_asked`; `nothing_on_offer_says_what_each_tracker_was_asked`; `the_search_terms_are_the_words_sent`; `tracker_three_finds_one_episode_by_its_name_and_tag`; `tracker_one_finds_an_episode_by_its_own_torrents`; `ui/scripts/pick-nothing-found.test.ts`
   - Code: `IndexerProtocol::search_terms`, `SiteRequest::terms`, `Missed::write_words`, `engine::asked_terms`
   - Mutated: `search_on` keeping no terms (both `pick_scope.rs` tests fail); Tracker Three's episode words without the tag (`tracker_three_finds_one_episode_by_its_name_and_tag` fails); `ReleasePicker` drawing no terms line (the UI test fails)
+- **3.24** A Feed poll that fails counts no new releases and none wanted. It never shows the counts of the poll before. The Activity page shows only when it was tried.
+  - Tests: `a_failed_poll_shows_no_counts_from_the_poll_before` (`crates/bowerbird-engine/tests/feeds.rs`)
+  - Code: `Engine::poll_feed` (`bowerbird-engine/src/follow.rs`), `Feeds` (`ui/src/pages/Activity.tsx`)
+  - Mutated: the failed poll keeping the stored counts: the test read 2 seen and 1 matched
 
 ## 4. Choosing a release
 

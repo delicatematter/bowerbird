@@ -219,6 +219,8 @@ impl Engine {
                 self.tracker_unanswered(id, &error.message, now).await;
             }
             row.error = Some(error.message);
+            row.seen = 0;
+            row.matched = 0;
             let put_id = id.clone();
             self.inner
                 .store

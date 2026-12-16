@@ -424,6 +424,30 @@ async fn a_failed_search_counts_for_its_tracker_only() {
     );
 }
 
+/// #1944: a failed poll shows its own counts, none, not the last good poll's.
+#[tokio::test(start_paused = true)]
+async fn a_failed_poll_shows_no_counts_from_the_poll_before() {
+    let h = harness(FakeFeed::new(true));
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Dune", 2021).await;
+    h.run(start).await;
+    h.publish(&[
+        "Nobody.Asked.2020.1080p.WEB-DL-X",
+        "Dune.2021.1080p.WEB-DL-GROUP",
+    ]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    let feed = h.feed().await;
+    assert_eq!((feed.seen, feed.matched), (2, 1), "{feed:?}");
+
+    h.publish(&["Another.2019.1080p.WEB-DL-X"]);
+    *h.indexer.down.lock().unwrap() = true;
+    h.engine.follow(start + 30 * MINUTE).await;
+    let feed = h.feed().await;
+    assert!(feed.error.is_some(), "the poll failed");
+    assert_eq!((feed.seen, feed.matched), (0, 0), "{feed:?}");
+}
+
 /// A Feed whose last poll failed counts as no Feed: the run searches.
 #[tokio::test(start_paused = true)]
 async fn a_feed_whose_last_poll_failed_is_searched_by_the_missing_search_run() {
