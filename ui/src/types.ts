@@ -1163,6 +1163,11 @@ export type ListedRelease = {
   indexer_id: IndexerId;
   name: string;
   /**
+   * A Rate, `17.5GB/h`: `size` over the running time of the Parts it holds, as the Profile
+   * judges it. Null without a size or a known running time.
+   */
+  per_hour: string | null;
+  /**
    * A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
    * another film or show, other episodes, a Release refused before or a shared file.
    */

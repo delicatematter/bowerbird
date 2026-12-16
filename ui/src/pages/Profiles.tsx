@@ -4,6 +4,7 @@ import { PageHead } from "../page-head";
 import { ErrorBox, fieldOf, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
 import type { InputProps } from "../fields";
 import { AddButton } from "../form";
+import { Help } from "../help";
 import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from "../level-bar";
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
@@ -62,7 +63,9 @@ export function Profiles() {
             <th />
             <th className="level-bar-cell">
               <div className="level-line">
-                <span />
+                <span>
+                  <Help text="Size per hour of running time" about="GB/h" />
+                </span>
                 <LevelAxis scale={scale} />
               </div>
             </th>

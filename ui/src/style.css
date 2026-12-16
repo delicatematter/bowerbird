@@ -3446,6 +3446,10 @@ button.help-mark:focus-visible {
     display: none;
   }
 
+  .episodes tr.pick-row > td {
+    flex: 1 1 100%;
+  }
+
   .episodes tr::after {
     content: "";
     order: 1;
@@ -4447,8 +4451,21 @@ tr.row-link:hover {
   border-top-color: var(--edge-strong);
 }
 
-.pick-list tr.pick-group:hover {
+.pick-list tr.pick-group:hover,
+.pick-list tr.confirm-row:hover,
+tr.pick-row:hover {
   background: none;
+}
+
+.pick-list .per-hour {
+  color: var(--mute);
+  white-space: nowrap;
+}
+
+.episodes tr.pick-row > td {
+  height: auto;
+  padding: 8px 0 16px;
+  white-space: normal;
 }
 
 .pick-at {

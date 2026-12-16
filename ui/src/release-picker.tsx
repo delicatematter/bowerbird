@@ -1,11 +1,12 @@
-// Pick release's list: what every Tracker has, best first, one row selected.
+// Pick release's list: what every Tracker has, best first; a row picked for Add, or taken at once.
+import { Fragment, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { call } from "./api";
-import { useLoad, type Loaded, ReleaseName } from "./common";
+import { ErrorBox, Loading, StatePill, useAction, useLoad, type Loaded, ReleaseName } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { Help } from "./help";
 import { TrackerName, TrackerNames } from "./tracker-names";
-import type { ExternalIds, Kind, ListedRelease, ReleaseListOutput, Tag } from "./types";
-import { NONE_FITS_LABEL, PART_STATE_LABEL, RULED_OUT_LABEL, qualityLead } from "./words";
+import type { ExternalIds, Kind, ListedRelease, NotSearched, ReleaseListOutput, Tag, WantSearchOutput } from "./types";
+import { NONE_FITS_LABEL, PART_STATE_LABEL, RULED_OUT_LABEL, WANT_STATE_LABEL, qualityLead } from "./words";
 import { listedOf, type Listed, type PickAt } from "./release-pick";
 
 /** A Title in the Library, or one not added yet as the add dialog has it. */
@@ -50,16 +51,30 @@ function groupsOf(releases: ListedRelease[]) {
   ].filter(({ rows }) => rows.length > 0);
 }
 
-export function ReleasePicker(props: { list: ReleaseListOutput; picked?: string; onPick: (name: string) => void }) {
-  const { list, picked, onPick } = props;
-  const { releases, unsearched, terms } = list;
+/** The add dialog picks a Release for Add to take; a Title's or Want's panel takes it at once. */
+type Choice = { picked?: string; onPick: (name: string) => void } | { take: { busy: boolean; onTake: (name: string) => void } };
+
+export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
+  const { list } = props;
+  const { releases, unsearched, terms, running_release: running } = list;
+  // A Take over a running Download asks first, naming both (BEHAVIORS.md 1.24); every other Take is one click.
+  const confirm = useConfirm<string>();
+  const [asked, setAsked] = useState<string>();
+  const take = "take" in props ? props.take : undefined;
+  const pick = "onPick" in props ? props : undefined;
+  const choose = (name: string) => {
+    if (!("take" in props)) return props.onPick(name);
+    if (!running) return props.take.onTake(name);
+    setAsked(name);
+    confirm.ask(name);
+  };
   return (
     <div className="release-pick">
       {releases.length > 0 && (
         <table className="list releases stack pick-list">
           <thead>
             <tr>
-              <th aria-label="Pick" />
+              <th aria-label={take ? "Take" : "Pick"} />
               <th>Release</th>
               <th>Tracker</th>
               <th>Quality</th>
@@ -71,13 +86,34 @@ export function ReleasePicker(props: { list: ReleaseListOutput; picked?: string;
             <tbody key={group} className={group}>
               {group === "ruled-out" && (
                 <tr className="pick-group">
-                  <th colSpan={6} scope="rowgroup">
+                  <th colSpan={COLUMNS} scope="rowgroup">
                     {RULED_OUT_LABEL}
                   </th>
                 </tr>
               )}
               {rows.map((release) => (
-                <Row key={release.name} release={release} on={picked === release.name} onPick={onPick} />
+                <Fragment key={release.name}>
+                  <Row
+                    release={release}
+                    verb={take ? "Take" : "Pick"}
+                    on={pick?.picked === release.name}
+                    busy={!!take?.busy || confirm.asking !== undefined}
+                    opener={asked === release.name ? confirm.opener : undefined}
+                    onChoose={choose}
+                  />
+                  {take && running && confirm.asking === release.name && (
+                    <tr className="confirm-row">
+                      <td colSpan={COLUMNS}>
+                        <Confirm as="span" back="Keep" busy={take.busy} onBack={confirm.back}>
+                          Replace <ReleaseName name={running} /> with <ReleaseName name={release.name} />?{" "}
+                          <button type="button" className="danger" disabled={take.busy} onClick={() => take.onTake(release.name)}>
+                            Replace
+                          </button>
+                        </Confirm>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           ))}
@@ -99,45 +135,77 @@ export function ReleasePicker(props: { list: ReleaseListOutput; picked?: string;
   );
 }
 
-/** Take for the picked Release. One replacing a running Download asks first, naming both. */
-export function TakeButton(props: { running?: string | null; picked?: string; busy: boolean; onTake: () => void }) {
-  const { running, picked, busy, onTake } = props;
-  const confirm = useConfirm();
-  if (running && picked && confirm.asking) {
-    return (
-      <Confirm as="span" back="Keep" busy={busy} onBack={confirm.back}>
-        Replace <ReleaseName name={running} /> with <ReleaseName name={picked} />?{" "}
-        <button type="button" className="danger" disabled={busy} onClick={onTake}>
-          Replace
-        </button>
-      </Confirm>
+const COLUMNS = 6;
+
+/**
+ * Pick release on a stored Title: the list for `at`, each row taking its Release in one click. The panel comes
+ * into view as it opens and again once its list is in, moving the page only as far as it must.
+ */
+export function PickPanel(props: {
+  heading: ReactNode;
+  list: ReleaseList;
+  take: (name: string) => Promise<WantSearchOutput>;
+  onTaken: (answer: WantSearchOutput) => void;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  const { heading, list, take, onTaken, onClose, children } = props;
+  const { pending: busy, error, run } = useAction();
+  const [refused, setRefused] = useState<NotSearched>();
+  const panel = useRef<HTMLElement>(null);
+  const status = list.loaded.status;
+  useEffect(() => {
+    panel.current?.scrollIntoView({ block: "nearest" });
+  }, [status]);
+  const head = headWords(list);
+  const onTake = (name: string) => {
+    setRefused(undefined);
+    run(
+      () => take(name),
+      (answer) => (answer.not_searched ? setRefused(answer.not_searched) : onTaken(answer)),
     );
-  }
+  };
   return (
-    <button
-      ref={confirm.opener}
-      type="button"
-      className="primary"
-      disabled={busy || !picked}
-      onClick={running ? () => confirm.ask(true) : onTake}
-    >
-      Take
-    </button>
+    <section className="panel pick-panel" ref={panel}>
+      <h2>{heading}</h2>
+      {children}
+      {list.loaded.status === "loading" && <Loading />}
+      {list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
+      {head && <p className="muted">{head}</p>}
+      {list.loaded.status === "ready" && list.loaded.value && <ReleasePicker list={list.loaded.value} take={{ busy, onTake }} />}
+      {error && <ErrorBox error={error} />}
+      <div className="actions">
+        {refused && <StatePill state={refused} label={WANT_STATE_LABEL[refused]} />}
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </section>
   );
 }
 
-function Row({ release, on, onPick }: { release: ListedRelease; on: boolean; onPick: (name: string) => void }) {
+function Row(props: {
+  release: ListedRelease;
+  verb: "Pick" | "Take";
+  on: boolean;
+  busy: boolean;
+  opener?: Ref<HTMLButtonElement>;
+  onChoose: (name: string) => void;
+}) {
+  const { release, verb, on, busy, opener, onChoose } = props;
+  const ruledOut = isRuledOut(release);
   return (
-    <tr className={on ? "on" : isRuledOut(release) ? "off" : undefined}>
-      <td data-label="Pick">
+    <tr className={on ? "on" : ruledOut ? "off" : undefined}>
+      <td>
         <button
+          ref={opener}
           type="button"
           className={on ? "primary" : undefined}
-          aria-pressed={on}
-          disabled={!release.pickable}
-          onClick={() => onPick(release.name)}
+          aria-pressed={verb === "Pick" ? on : undefined}
+          disabled={!release.pickable || busy}
+          onClick={() => onChoose(release.name)}
         >
-          {on ? "Picked" : "Pick"}
+          {on ? "Picked" : ruledOut && release.pickable ? `${verb} anyway` : verb}
         </button>
       </td>
       <td className="release-name" data-label="Release">
@@ -155,7 +223,10 @@ function Row({ release, on, onPick }: { release: ListedRelease; on: boolean; onP
         <TrackerName id={release.indexer_id} />
       </td>
       <td data-label="Quality">{qualityLead(release.quality)}</td>
-      <td data-label="Size">{release.size ?? ""}</td>
+      <td data-label="Size" className="pick-size">
+        {release.size ?? ""}
+        {release.per_hour && <span className="per-hour">{release.size && " · "}{release.per_hour}</span>}
+      </td>
       <td data-label="Seeds" className="figure">
         {release.seeders ?? ""}
       </td>

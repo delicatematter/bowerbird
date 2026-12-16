@@ -29,7 +29,7 @@ const release_list = {
 };
 const job = { id: "job_1", title_id: TITLE_ID, state: "searching" };
 
-/** The Title page after Pick release, Pick and Take, with `want_search` answering `answer`. */
+/** The Title page after Pick release and a row's Take, with `want_search` answering `answer`. */
 async function take(answer: unknown) {
   const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get,
@@ -38,7 +38,6 @@ async function take(answer: unknown) {
     want_search: (args: Record<string, unknown>) => (args.plan ? { jobs: [], part_ids: [], not_searched: null } : answer),
   });
   await page.click(page.find("Pick release", "button"));
-  await page.click(page.find("Pick", "button"));
   await page.click(page.find("Take", "button"));
   assert.ok(calls.some((c) => c.name === "want_search" && c.args.release_name === RELEASE));
   return page;

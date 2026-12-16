@@ -34,12 +34,12 @@ fn release(name: &str) -> Release {
     }
 }
 
-/// One season of two episodes, both out.
-fn fernhollow() -> TitleMetadata {
+/// One season of two episodes of `running_minutes` each, both out.
+fn fernhollow(running_minutes: Option<u32>) -> TitleMetadata {
     let episode = |number| PartMetadata {
         absolute: None,
         tvdb_id: None,
-        running_minutes: None,
+        running_minutes,
         season: Some(1),
         number: Some(number),
         name: None,
@@ -75,11 +75,15 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
+        Self::running(Some(60))
+    }
+
+    fn running(running_minutes: Option<u32>) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
         let plugins = Plugins {
             metadata_source: Arc::new(FakeMetadataSource {
-                titles: vec![fernhollow()],
+                titles: vec![fernhollow(running_minutes)],
             }),
             indexers: common::indexers(vec![("tracker", tracker.clone())]),
             profiles: profiles(),
@@ -155,6 +159,38 @@ async fn a_one_episode_wants_season_list_marks_no_other_episode_best() {
     assert_eq!(second["best"], false, "{rows:#?}");
     assert_eq!(second["ruled_out"], "Not wanted", "{rows:#?}");
     assert_eq!(second["pickable"], true, "{rows:#?}");
+}
+
+/// Each row reads its size per hour of the episodes it holds, as the Profile judges it: a
+/// season pack of two hour-long episodes at 6GB reads as one episode at 3GB does.
+#[tokio::test(start_paused = true)]
+async fn a_season_list_reads_each_size_per_hour_of_what_it_holds() {
+    let h = Harness::new();
+    let title_id = h.wanted_first_episode().await;
+    let sized = |name: &str, bytes: u64| Release {
+        bytes: Some(bytes),
+        ..common::release_from("tracker", name)
+    };
+    const PACK: &str = "Fernhollow.S01.1080p.WEB-DL-GROUP";
+    h.tracker
+        .find(vec![sized(E1, 3_000_000_000), sized(PACK, 6_000_000_000)]);
+    let rows = h.season_list(&title_id).await;
+    assert_eq!(row(&rows, E1)["per_hour"], "3GB/h", "{rows:#?}");
+    assert_eq!(row(&rows, PACK)["per_hour"], "3GB/h", "{rows:#?}");
+}
+
+/// With no running time from the metadata source, no row reads a size per hour: an assumed
+/// length would make up a rate.
+#[tokio::test(start_paused = true)]
+async fn a_season_list_reads_no_size_per_hour_over_an_assumed_running_time() {
+    let h = Harness::running(None);
+    let title_id = h.wanted_first_episode().await;
+    h.tracker.find(vec![Release {
+        bytes: Some(3_000_000_000),
+        ..common::release_from("tracker", E1)
+    }]);
+    let rows = h.season_list(&title_id).await;
+    assert!(row(&rows, E1)["per_hour"].is_null(), "{rows:#?}");
 }
 
 /// With a download running for the one episode wanted, that episode's Releases read

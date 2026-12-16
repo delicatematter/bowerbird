@@ -186,6 +186,9 @@ pub struct ListedRelease {
     pub quality: Quality,
     /// Its whole size.
     pub size: Option<Size>,
+    /// A Rate, `17.5GB/h`: `size` over the running time of the Parts it holds, as the Profile
+    /// judges it. Null without a size or a known running time.
+    pub per_hour: Option<String>,
     pub seeders: Option<u32>,
     /// The one Best release would take.
     pub best: bool,
@@ -776,6 +779,9 @@ impl Engine {
                 indexer_id: one.release.indexer_id.clone(),
                 quality: one.quality,
                 size: one.release.bytes.map(Size::measured),
+                per_hour: (verdict.measured.bytes_per_hour())
+                    .filter(|_| !verdict.measured.running.assumed)
+                    .map(|bytes| profile.per_hour(verdict.level(), bytes)),
                 seeders: one.release.seeders,
                 best: best == Some(index),
                 ruled_out,

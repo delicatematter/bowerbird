@@ -557,7 +557,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | When | `Schedule::when`, `schedule::read_when` | `when` | How often a Schedule runs: a Span of at least `1m`. |
 | Span | `Span`, `NotASpan` | `span` | A length of time as people write it, whole-number parts largest first: `1w2d`, `6h`, `90s`. Every setting, Config field and served value that is a length of time is one, and its key names no unit. Not a tracing span. |
 | Size | `Size`, `NotASize` | | A number of bytes as people write it, in powers of 1,000: `700MB`, `40GB`, `1.5TB`. A served one's key names no unit (settings.md). A measured one (`Size::measured`, `sizeLabel` in the UI) is rounded to three significant digits: `1.37GB`. |
-| Rate | `Rate`, `NotARate` | `rate` | A Size per hour of running time, `1.8GB/h`: what a Level measures. Not a Rate limit. |
+| Rate | `Rate`, `NotARate` | `rate`, `per_hour` | A Size per hour of running time, `1.8GB/h`: what a Level measures. Not a Rate limit. |
 | Percent | `Percent`, `NotAPercent` | `percent` | A number with `%`, `10%`: every setting and Config field that is a share. |
 | Frequency | `Frequency`, `NotAFrequency` | `frequency` | A count per Span, `6/m`, `1000/d`, `1/2h`: every setting and Config field that is a count per time. Not a Rate. |
 | Schedule run | `ScheduleRun`, `ScheduleRunId`, `Outcome`, `Event::ScheduleRan`, `Nudge::Schedule` | `schedule_run`, `schedule_ran`, `running_since`, `outcome` | One run of a Schedule. |

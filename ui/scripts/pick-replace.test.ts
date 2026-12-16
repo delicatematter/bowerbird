@@ -38,14 +38,15 @@ async function picked(running: string | null) {
     want_search: { jobs: [{ id: "job_1" }], part_ids: [part.id], not_searched: null },
   });
   await page.click(page.find("Pick release", "button"));
-  const pick = page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Pick" && !(element as HTMLButtonElement).disabled);
-  await page.click(pick[0]);
-  await page.click(page.find("Take", "button"));
+  const take = page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Take" && !(element as HTMLButtonElement).disabled);
+  assert.equal(take.length, 1, "the running Release cannot be taken");
+  await page.click(take[0]);
   return page;
 }
 
 const searched = () => calls.filter((call) => call.name === "want_search" && call.args.release_name === PICK).length;
 
+// Mutation: `choose` ignoring `running`: the Release is taken before the answer.
 test("Take over a running Download asks first, naming both, and Replace takes it", async () => {
   const page = await picked(RUNNING);
   assert.equal(searched(), 0, "nothing taken before the answer");
@@ -54,6 +55,7 @@ test("Take over a running Download asks first, naming both, and Replace takes it
   assert.equal(searched(), 1);
 });
 
+// #1885. Mutation: the row's button only marking the row, as the add dialog's Pick does: nothing is sent.
 test("Take with nothing running takes at once", async () => {
   await picked(null);
   assert.equal(searched(), 1);

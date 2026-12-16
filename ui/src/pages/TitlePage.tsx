@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { call } from "../api";
 import {
   Empty,
@@ -209,6 +209,9 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   }
 
   const filmMinutes = spanMinutes(parts[0]?.running);
+  // A show draws it under the season or episode that asked (#1885); its head button, above the seasons.
+  const picking = panel && "pick" in panel ? panel.pick : undefined;
+  const pickPanel = picking && <TitlePick key={JSON.stringify(picking)} title={title} parts={parts} at={picking} onClose={() => setPanel(undefined)} />;
 
   const addDialog = asking && (
     <AddDialog
@@ -275,9 +278,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
 
       {!want && <Identify title={title} />}
       {panel && "rematch" in panel && <Rematch title={title} onDone={() => setPanel(undefined)} />}
-      {panel && "pick" in panel && (
-        <TitlePick key={JSON.stringify(panel.pick)} title={title} parts={parts} at={panel.pick} onClose={() => setPanel(undefined)} />
-      )}
+      {picking && (!show || picking.season == null) && pickPanel}
 
       {addDialog}
 
@@ -315,6 +316,8 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                   cancels={cancels(group)}
                   onWant={onWantOf(group)}
                   onPick={onPick}
+                  picking={picking}
+                  pickPanel={pickPanel}
                 />
               ))}
             {folded.length > 0 && (
@@ -333,6 +336,8 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                     cancels={cancels(group)}
                     onWant={onWantOf(group)}
                     onPick={onPick}
+                    picking={picking}
+                    pickPanel={pickPanel}
                   />
                 ))}
               </Folded>
@@ -732,6 +737,9 @@ type EpisodeProps = {
   gone: Map<string, string>;
   upgrades: Map<string, Job>;
   onPick?: (at: PickAt) => void;
+  /** Where Pick release is open, drawn as `pickPanel` under that season's head or that episode's row. */
+  picking?: PickAt;
+  pickPanel?: ReactNode;
 };
 
 function Season(
@@ -767,6 +775,10 @@ function Season(
             className="season-pick"
             onClick={(event) => {
               event.preventDefault();
+              // The panel opens inside the season, which may be closed, as may the row of quiet seasons around it.
+              for (let open = event.currentTarget.closest("details"); open; open = open.parentElement?.closest("details") ?? null) {
+                open.open = true;
+              }
               episodes.onPick?.({ season });
             }}
           >
@@ -795,6 +807,7 @@ function Season(
           )
         )}
       </summary>
+      {season != null && episodes.picking?.season === season && episodes.picking.episode === undefined && episodes.pickPanel}
       {parts ? (
         <Episodes parts={parts} want={want} {...episodes} />
       ) : (
@@ -878,7 +891,7 @@ function byPart(files: TitleFile[]): Map<string, TitleFile[]> {
 }
 
 function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart }) {
-  const { parts, filesByPart, downloadByPart, gone, upgrades, want, onPick } = props;
+  const { parts, filesByPart, downloadByPart, gone, upgrades, want, onPick, picking, pickPanel } = props;
   const action = useAction();
   const ask = (number: number) => {
     const asking = want?.(number);
@@ -894,50 +907,58 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
             const files = filesByPart.get(part.id) ?? [];
             const upcoming = !part.out;
             const name = part.name == null ? undefined : episodeName(part.name);
+            const picksHere = part.number != null && picking?.season === part.season && picking.episode === part.number;
             return (
-              <tr key={part.id} className={part.state === "skipped" ? "off" : upcoming ? "upcoming" : undefined}>
-                <td className="code">{episodeCode(part.season, part.number)}</td>
-                <td className="name">
-                  <span title={name}>{name}</span>
-                </td>
-                <td className="state">
-                  <PartWord part={part} download={download} gone={gone} upgrade={upgrades.get(part.id)} />
-                </td>
-                {/* A column each, beside the state: a button stays put whether or not the other is there. */}
-                <td className="act">
-                  {want && part.state === "skipped" && part.number != null && (
-                    <button type="button" disabled={action.pending} onClick={() => part.number != null && ask(part.number)}>
-                      Want
-                    </button>
-                  )}
-                </td>
-                <td className="act">
-                  {onPick && part.out && part.season != null && part.number != null && (
-                    <button type="button" onClick={() => onPick({ season: part.season ?? undefined, episode: part.number ?? undefined })}>
-                      {RELEASE_CHOICE_LABEL.pick}
-                    </button>
-                  )}
-                </td>
-                <td className="value">
-                  {download ? (
-                    <InClient download={download} />
-                  ) : files.length > 0 ? (
-                    <>
-                      {files.map((file) => (
-                        <span key={file.id} className="file">
-                          {fileLabel(file)}
-                          <Help text={fileHover(file)} about={fileLabel(file)} />
-                          {file.unchecked && ` · ${UNCHECKED_WORD[file.unchecked]}`}
-                          {file.not_found && " · not found"}
-                        </span>
-                      ))}
-                      <UpgradeRelease upgrade={upgrades.get(part.id)} />
-                    </>
-                  ) : (
-                    <ReleaseDate part={part} />
-                  )}
-                </td>
-              </tr>
+              <Fragment key={part.id}>
+                <tr className={part.state === "skipped" ? "off" : upcoming ? "upcoming" : undefined}>
+                  <td className="code">{episodeCode(part.season, part.number)}</td>
+                  <td className="name">
+                    <span title={name}>{name}</span>
+                  </td>
+                  <td className="state">
+                    <PartWord part={part} download={download} gone={gone} upgrade={upgrades.get(part.id)} />
+                  </td>
+                  {/* A column each, beside the state: a button stays put whether or not the other is there. */}
+                  <td className="act">
+                    {want && part.state === "skipped" && part.number != null && (
+                      <button type="button" disabled={action.pending} onClick={() => part.number != null && ask(part.number)}>
+                        Want
+                      </button>
+                    )}
+                  </td>
+                  <td className="act">
+                    {onPick && part.out && part.season != null && part.number != null && (
+                      <button type="button" onClick={() => onPick({ season: part.season ?? undefined, episode: part.number ?? undefined })}>
+                        {RELEASE_CHOICE_LABEL.pick}
+                      </button>
+                    )}
+                  </td>
+                  <td className="value">
+                    {download ? (
+                      <InClient download={download} />
+                    ) : files.length > 0 ? (
+                      <>
+                        {files.map((file) => (
+                          <span key={file.id} className="file">
+                            {fileLabel(file)}
+                            <Help text={fileHover(file)} about={fileLabel(file)} />
+                            {file.unchecked && ` · ${UNCHECKED_WORD[file.unchecked]}`}
+                            {file.not_found && " · not found"}
+                          </span>
+                        ))}
+                        <UpgradeRelease upgrade={upgrades.get(part.id)} />
+                      </>
+                    ) : (
+                      <ReleaseDate part={part} />
+                    )}
+                  </td>
+                </tr>
+                {picksHere && (
+                  <tr className="pick-row">
+                    <td colSpan={EPISODE_COLUMNS.widths.length}>{pickPanel}</td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
         </tbody>

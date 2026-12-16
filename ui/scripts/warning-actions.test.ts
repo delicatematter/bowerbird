@@ -117,7 +117,6 @@ test("an incomplete file's row shows its Want and picks a Release for its episod
   assert.deepEqual(actions(rows(page)[0]), ["Searching", "Pick release"]);
   await page.click(page.find("Pick release", "BUTTON"));
   assert.deepEqual(sent("release_list"), [{ title_id: "title_copper", season: 1, episode: 2 }]);
-  await page.click(page.find("Pick", "BUTTON"));
   await page.click(page.find("Take", "BUTTON"));
   assert.deepEqual(sent("want_search"), [{ title_id: "title_copper", release_name: RELEASE }]);
 });
