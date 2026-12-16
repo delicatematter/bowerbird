@@ -387,6 +387,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** a promised action is only proved by clicking it (#1434). A hand-written DOM copies whatever React touches and has no default actions. The answers come from code, not fixture files: that rule is for outside services, and these are Bowerbird's own operations, kept minimal on purpose.
 **Revisit if:** a test needs layout or focus order, which happy-dom does not compute.
 
+### A UI test process runs under limits a worker thread holds
+**Chose:** `pnpm test` (`ui/scripts/run.ts`) runs every test file with a heap limit, a per-test timeout and a cap on files at once. A watchdog thread in each test process (`watchdog.ts`) ends it past a resident cap, a grace past the timeout, or when its runner is gone. `page.ts` refuses a bare `node --test`, fails a page that calls in a loop, and gives strict asserts a node as a short name. The values live in `ui/scripts/limits.ts`.
+**Over:** the heap limit and timeout alone; a watchdog on the test's own thread; a cap on the whole run.
+**Because:** #2101: a failed `assert.equal` on two elements formatted happy-dom's whole window, 1000 levels deep and outside any custom inspect. It ran synchronously, so no timer fired. With no limits it passed 70 GB resident. Under a 512 MB heap limit it still passed 3 GB in 2 s, because the growth was not in the old space. The runner runs in-process and polls its own parent, so when `pnpm` or `timeout` dies it exits and orphans each test process, which then sees its parent change.
+**Revisit if:** the largest test process (0.35 GB today) or the slowest test (2.3 s) nears its limit.
+
 ### A Release name wraps between its pieces
 **Chose:** `ReleaseName` (`ui/src/common.tsx`) draws every Release name, a `<wbr>` after each `.`, `-` and `_`, with `overflow-wrap: break-word`. `ui/scripts/pick-groups.test.ts` fails on a page drawing `code.release` itself and on a style that breaks one inside a piece.
 **Over:** `word-break: break-all` or `overflow-wrap: anywhere`.

@@ -43,7 +43,7 @@ onload="document.title = encodeURIComponent(JSON.stringify(this.contentWindow.ev
         "--dump-dom",
         pathToFileURL(join(dir, "page.html")).href,
       ],
-      { encoding: "utf8", timeout: 30_000 },
+      { encoding: "utf8", timeout: 15_000 },
     );
     const said = /<title>([^<]*)<\/title>/.exec(chrome.stdout)?.[1];
     if (!said) throw new Error(`Chrome measured nothing: ${chrome.stderr}`);

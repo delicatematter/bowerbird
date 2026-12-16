@@ -70,7 +70,7 @@ jobs:
 
       - name: UI tests
         working-directory: ui
-        run: node --test scripts/
+        run: pnpm test
 
       - name: prune old Rust caches
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}

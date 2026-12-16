@@ -29,6 +29,7 @@ Only a human adds, changes or removes a rule here. An agent that thinks a rule i
 - **Speed first.** Small pull request, merge, repeat. Make the practical call instead of waiting.
 - **Tests only where they speed us up.** Parsing, and complex logic that is settled and will rarely change. No coverage target.
 - **How a change is checked.** CI on every pull request: fmt, deny, clippy, tests, static link. By hand: a Local run ([`local/`](local/README.md)), Bowerbird from source beside a real qBittorrent; what only it checks is listed in #456. No HTTP stand-in answers from code: a test's outside service serves fixture files, recorded, hand-written or synthetic, and the README beside them says which.
+- **UI tests run with `pnpm test` in `ui/`**, or `pnpm test scripts/<file>.test.ts` for one file. It holds each test process to its memory and time limits ([`ui/scripts/limits.ts`](ui/scripts/limits.ts)); never run them with a bare `node --test`.
 - **One vocabulary.** [`docs/architecture/vocabulary.md`](docs/architecture/vocabulary.md) names every concept once. Reuse its terms; a new concept gets an entry in the same pull request, never a second name.
 - **[`docs/conventions/lessons.md`](docs/conventions/lessons.md) is what has bitten us.** Skim it before designing.
 - **Every pull request passes a cohesion review before it lands**: vocabulary, conventions and existing patterns, checked against the files above.

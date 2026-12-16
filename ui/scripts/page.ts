@@ -1,12 +1,42 @@
 // A page drawn by React in node on happy-dom, for tests that click: the operations answered
 // from a table, and every call kept (docs/architecture/ui.md).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import assert from "node:assert/strict";
 import { act, createElement, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { createServer, type ViteDevServer } from "vite";
+import { currentTest } from "./watchdog.ts";
 
 GlobalRegistrator.register({ url: "http://127.0.0.1/" });
 const happyDOM = (globalThis as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM;
+
+// A failed assert on a node formats happy-dom's whole window (#2101), so the strict asserts compare
+// each node as a short unique name. Only plain objects and arrays are walked: a node inside a Map,
+// a Set or a class instance still reaches node:assert as it is.
+const nodeIds = new WeakMap<Node, number>();
+let nodes = 0;
+const asName = (value: unknown, depth = 0): unknown => {
+  if (value instanceof Node) {
+    if (!nodeIds.has(value)) nodeIds.set(value, ++nodes);
+    const shown = value instanceof Element ? value.outerHTML.slice(0, 120) : value.nodeName;
+    return `node ${nodeIds.get(value)}: ${shown}`;
+  }
+  if (depth > 20 || typeof value !== "object" || value === null) return value;
+  if (Array.isArray(value)) return value.map((item) => asName(item, depth + 1));
+  if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, asName(item, depth + 1)]));
+};
+for (const name of ["equal", "notEqual", "deepEqual", "notDeepEqual", "strictEqual", "notStrictEqual", "deepStrictEqual", "notDeepStrictEqual"] as const) {
+  const compare = assert[name] as (actual: unknown, expected: unknown, ...rest: unknown[]) => void;
+  assert[name] = ((actual: unknown, expected: unknown, ...rest: unknown[]) => compare(asName(actual), asName(expected), ...rest)) as never;
+}
+
+/** A page that calls this often in one mount calls in a loop. */
+const MOST_CALLS = 2000;
+let looping = false;
+
+/** Rounds `until` waits before it fails its test. */
+const MOST_ROUNDS = 1000;
 
 /** One operation call the page made. */
 export type Call = { name: string; args: Record<string, unknown> };
@@ -29,6 +59,8 @@ Object.assign(globalThis, {
     if (!operation) return path in answers ? respond(answers[path]) : new Promise(() => {});
     const name = decodeURIComponent(operation);
     const args = init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+    // Never answered, so the loop stops; `settle` fails the test.
+    if (calls.length >= MOST_CALLS) return new Promise(() => (looping = true));
     calls.push({ name, args });
     if (!(name in answers)) return respond({ error: { kind: "not_found", message: `no answer for ${name}` } }, 404);
     const answer = answers[name];
@@ -60,6 +92,16 @@ export async function settle() {
   await act(async () => {
     for (let round = 0; round < 5; round++) await new Promise((done) => setTimeout(done, 0));
   });
+  if (looping) throw new Error(`"${currentTest}": the page made ${MOST_CALLS} calls in one mount, so it calls in a loop`);
+}
+
+/** Runs `round` until `ready`, failing the test after `MOST_ROUNDS` rounds. */
+export async function until(what: string, ready: () => boolean, round: () => Promise<unknown>) {
+  for (let rounds = 0; rounds < MOST_ROUNDS; rounds++) {
+    if (ready()) return;
+    await round();
+  }
+  throw new Error(`"${currentTest}": waited ${MOST_ROUNDS} rounds for ${what}`);
 }
 
 /** Every element under `element` that `keep` takes, in document order. */
@@ -99,6 +141,7 @@ export async function mount(component: ComponentType, address: string, given: An
   common.forgetLoaded();
   answers = given;
   calls.length = 0;
+  looping = false;
   happyDOM.setURL(new URL(address, location.href).href);
   const root = document.createElement("div");
   document.body.appendChild(root);

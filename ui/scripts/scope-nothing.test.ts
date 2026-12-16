@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, mock, test } from "node:test";
 import { createElement, type ComponentType } from "react";
-import { calls, done, load, mount, settle } from "./page.ts";
+import { calls, done, load, mount, settle, until } from "./page.ts";
 
 after(done);
 
@@ -12,10 +12,11 @@ after(done);
 async function stopped(step: Promise<void>) {
   let finished = false;
   const run = step.finally(() => (finished = true));
-  while (!finished) {
+  const tick = async () => {
     mock.timers.tick(0);
     await new Promise((resolve) => setImmediate(resolve));
-  }
+  };
+  await until("the step to finish", () => finished, tick);
   await run;
 }
 

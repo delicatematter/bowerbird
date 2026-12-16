@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, createElement, type ComponentType } from "react";
 import type { ConfigSchemaOutput, Field, ListedTracker, TrackerListOutput } from "../src/types.ts";
-import { calls, done, load, mount, refusal, settle, words, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, refusal, settle, until, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -82,10 +82,9 @@ const head = (shown: Page) =>
     .join(" ");
 
 /** Lets the Live re-read come: it waits 150 ms after a change (`rereader`), so this waits on the read, not a time. */
-async function reread(name: string, before: number, signal: AbortSignal) {
-  while (!signal.aborted && calls.filter((call) => call.name === name).length === before) {
-    await act(async () => new Promise((tick) => setTimeout(tick, 10)));
-  }
+async function reread(name: string, before: number) {
+  const tick = () => act(async () => new Promise((done) => setTimeout(done, 10)));
+  await until(`a \`${name}\` read`, () => calls.filter((call) => call.name === name).length > before, tick);
   await settle();
 }
 
@@ -116,7 +115,7 @@ test("an off Tracker and one with unsaved edits are not tested", async () => {
   assert.equal(edited.find<HTMLButtonElement>("Test Quiet Archive", "button").disabled, true);
 });
 
-test("the list and the page read one state word, and a poll's Nudge moves the open list's word", { timeout: 30_000 }, async (t) => {
+test("the list and the page read one state word, and a poll's Nudge moves the open list's word", async () => {
   const state = { standing: "none" as ListedTracker["standing"] };
   const given = answers(state);
   const list = await mount(Trackers, "/settings/trackers", given);
@@ -125,7 +124,7 @@ test("the list and the page read one state word, and a poll's Nudge moves the op
   state.standing = "working";
   const before = calls.filter((call) => call.name === "tracker_list").length;
   await act(async () => emit({ kind: "nudge", nudge: { name: "feed", indexer_id: "quietarchive" } }));
-  await reread("tracker_list", before, t.signal);
+  await reread("tracker_list", before);
   assert.equal(word(), "Working");
   const shown = await page(given);
   assert.match(head(shown), /^Working/);
