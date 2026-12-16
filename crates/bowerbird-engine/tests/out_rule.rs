@@ -191,7 +191,7 @@ impl Harness {
     }
 }
 
-/// Mutation: `title_lookup` reads the source's dates only (`ReleaseDates::is_out`): its
+/// Mutation: `title_lookup` reads the source's dates only (`ReleaseDates::out_day`): its
 /// `out` stays `[true, false, false, false]` once held, and disagrees with `release_list`.
 /// Mutation: `DatedPart::out` by dates only: `title_get` counts 1 of season 1 out.
 #[tokio::test(start_paused = true)]

@@ -322,13 +322,13 @@ impl Scope {
 
     /// The state `part` takes under this Scope: `skipped` outside it. Inside, it keeps its
     /// state, unless it is leaving `skipped`: then `available` with a media file, else
-    /// `missing` once out on `today`, else `unreleased`.
+    /// `missing` when its dates say it is `out` ([`crate::part::is_out`]), else `unreleased`.
     pub fn resolve(
         &self,
         part: &Part,
         announced: Announced,
         has_file: bool,
-        today: &str,
+        out: bool,
     ) -> PartState {
         if !self.includes(part, announced) {
             PartState::Skipped
@@ -336,7 +336,7 @@ impl Scope {
             part.state
         } else if has_file {
             PartState::Available
-        } else if part.release_dates.is_out(today) {
+        } else if out {
             PartState::Missing
         } else {
             PartState::Unreleased
@@ -438,10 +438,15 @@ pub fn season_closed(season: u32, status: Option<ShowStatus>, parts: &[Part]) ->
 }
 
 /// Whether a Part in the Scope counts toward its Want being done: one the source dropped
-/// only while it has a file, and one with no date not once the show has ended, since it
-/// will never air.
-pub fn counts_toward_done(part: &Part, dropped: bool, status: Option<ShowStatus>) -> bool {
-    let never_airs = status == Some(ShowStatus::Ended) && part.release_dates.out_day().is_none();
+/// only while it has a file, and one with no `out_day` ([`crate::part::out_day`]) not once
+/// the show has ended, since it will never air.
+pub fn counts_toward_done(
+    part: &Part,
+    out_day: Option<i64>,
+    dropped: bool,
+    status: Option<ShowStatus>,
+) -> bool {
+    let never_airs = status == Some(ShowStatus::Ended) && out_day.is_none();
     part.state == PartState::Available || !(dropped || never_airs)
 }
 
@@ -1058,7 +1063,12 @@ mod tests {
             }
             PartActivity {
                 judged: l.judged,
-                counts: counts_toward_done(&part, l.dropped, status),
+                counts: counts_toward_done(
+                    &part,
+                    crate::part::out_day(&l.part, listed.iter().map(|l| &l.part)),
+                    l.dropped,
+                    status,
+                ),
                 ..PartActivity::new(part.state, RunningJob::default())
             }
         }))
@@ -1322,8 +1332,6 @@ mod tests {
     use crate::id::PartId;
     use Announced::{Before, Later};
 
-    const TODAY: &str = "2026-12-11";
-
     fn episode(season: u32, number: u32, state: PartState) -> Part {
         Part {
             id: PartId::generate(),
@@ -1551,11 +1559,11 @@ mod tests {
         let scope = chosen(&[2], &[], false);
         for state in PartState::ALL {
             let outside = episode(1, 1, *state);
-            assert_eq!(scope.resolve(&outside, Before, true, TODAY), Skipped);
+            assert_eq!(scope.resolve(&outside, Before, true, true), Skipped);
             let inside = episode(2, 1, *state);
             if *state != Skipped {
                 assert_eq!(
-                    scope.resolve(&inside, Before, false, TODAY),
+                    scope.resolve(&inside, Before, false, true),
                     *state,
                     "{state}"
                 );
@@ -1567,19 +1575,19 @@ mod tests {
     fn resolve_gives_a_part_leaving_skipped_its_real_state() {
         let all = Scope::default();
         assert_eq!(
-            all.resolve(&episode(1, 1, Skipped), Before, true, TODAY),
+            all.resolve(&episode(1, 1, Skipped), Before, true, true),
             Available
         );
         assert_eq!(
-            all.resolve(&episode(1, 1, Skipped), Before, false, TODAY),
+            all.resolve(&episode(1, 1, Skipped), Before, false, true),
             Missing
         );
         assert_eq!(
-            all.resolve(&unreleased(1, 2), Before, false, TODAY),
+            all.resolve(&unreleased(1, 2), Before, false, false),
             Unreleased
         );
         assert_eq!(
-            all.resolve(&unreleased(1, 2), Later, false, TODAY),
+            all.resolve(&unreleased(1, 2), Later, false, false),
             Unreleased
         );
     }

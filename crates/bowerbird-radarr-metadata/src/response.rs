@@ -187,10 +187,17 @@ mod tests {
         };
         let old = dates(751223);
         assert_eq!(old.cinema.as_deref(), Some("2007-11-19"), "{old:?}");
-        assert!(old.is_out("2026-12-15"));
+        assert_eq!(
+            old.out_date().as_deref(),
+            Some("2008-02-17"),
+            "90 days after"
+        );
         let new = dates(1719533);
         assert_eq!(new.cinema.as_deref(), Some("2026-06-22"), "{new:?}");
-        assert!(new.is_out("2026-12-15"), "90 days after");
-        assert!(!new.is_out("2026-07-01"), "not 90 days yet");
+        assert_eq!(
+            new.out_date().as_deref(),
+            Some("2026-09-20"),
+            "90 days after"
+        );
     }
 }

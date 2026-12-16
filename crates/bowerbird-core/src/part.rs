@@ -1,6 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::date;
 use crate::id::{PartId, TitleId};
 use crate::plugin::{PartMetadata, ReleaseDates};
 use crate::text_enum;
@@ -40,21 +41,73 @@ pub struct Part {
     pub tvdb_id: Option<u64>,
 }
 
-impl Part {
-    /// See [`is_out`].
-    pub fn is_out(&self, today: &str) -> bool {
-        is_out(&self.release_dates, Some(self.state), today)
+/// What [`out_day`] reads of a Part, stored or only listed by the metadata source.
+#[derive(Debug, Clone, Copy)]
+pub struct Dated<'a> {
+    pub season: Option<u32>,
+    pub number: Option<u32>,
+    pub dates: &'a ReleaseDates,
+}
+
+impl<'a> From<&'a Part> for Dated<'a> {
+    fn from(part: &'a Part) -> Self {
+        Self {
+            season: part.season,
+            number: part.number,
+            dates: &part.release_dates,
+        }
     }
 }
 
+impl<'a> From<&'a PartMetadata> for Dated<'a> {
+    fn from(part: &'a PartMetadata) -> Self {
+        Self {
+            season: part.season,
+            number: part.number,
+            dates: &part.release_dates,
+        }
+    }
+}
+
+/// The first day `part` is out: by its own dates ([`ReleaseDates::out_day`]), or, an
+/// episode with none, with the first later episode of its season in `listed` (#1789). It
+/// aired before that one; the source only lacks its date. Not a special: season 0 is not
+/// numbered in airing order.
+pub fn out_day<'a, D: Into<Dated<'a>>>(
+    part: impl Into<Dated<'a>>,
+    listed: impl IntoIterator<Item = D>,
+) -> Option<i64> {
+    let part = part.into();
+    if let Some(day) = part.dates.out_day() {
+        return Some(day);
+    }
+    let (Some(season @ 1..), Some(number)) = (part.season, part.number) else {
+        return None;
+    };
+    (listed.into_iter().map(Into::into))
+        .filter(|later| later.season == Some(season) && later.number > Some(number))
+        .filter_map(|later| later.dates.out_day())
+        .min()
+}
+
 /// Whether a Part is out on `today`, so Releases of it exist: its stored state says so
-/// (any but `unreleased` and `skipped`), or its dates do. `state` is `None` for a Part
-/// not stored.
-pub fn is_out(dates: &ReleaseDates, state: Option<PartState>, today: &str) -> bool {
+/// (any but `unreleased` and `skipped`), or [`out_day`] does. `state` is `None` for a
+/// Part not stored.
+pub fn is_out<'a, D: Into<Dated<'a>>>(
+    part: impl Into<Dated<'a>>,
+    listed: impl IntoIterator<Item = D>,
+    state: Option<PartState>,
+    today: &str,
+) -> bool {
+    let out_by_then = || {
+        out_day(part, listed)
+            .zip(date::days(today))
+            .is_some_and(|(out, today)| out <= today)
+    };
     !matches!(
         state,
         None | Some(PartState::Unreleased | PartState::Skipped)
-    ) || dates.is_out(today)
+    ) || out_by_then()
 }
 
 /// A show's Absolute numbers. The source's own when any Part carries one; else counted
@@ -200,10 +253,13 @@ mod tests {
                 Searching,
                 NeedsHelp,
             ] {
-                assert!(is_out(&dates, Some(state), TODAY), "{state:?} {dates:?}");
+                assert!(
+                    is_out(film(&dates), none(), Some(state), TODAY),
+                    "{state:?}"
+                );
             }
             for state in [None, Some(Unreleased), Some(Skipped)] {
-                assert!(!is_out(&dates, state, TODAY), "{state:?} {dates:?}");
+                assert!(!is_out(film(&dates), none(), state, TODAY), "{state:?}");
             }
         }
     }
@@ -211,9 +267,11 @@ mod tests {
     #[test]
     fn otherwise_its_dates_decide() {
         let yesterday = aired(Some("2026-05-09"));
-        assert!(is_out(&yesterday, None, TODAY));
-        assert!(is_out(&yesterday, Some(PartState::Skipped), TODAY));
-        assert!(!is_out(&aired(Some(TODAY)), None, TODAY), "out tomorrow");
+        assert!(is_out(film(&yesterday), none(), None, TODAY));
+        let skipped = Some(PartState::Skipped);
+        assert!(is_out(film(&yesterday), none(), skipped, TODAY));
+        let tonight = aired(Some(TODAY));
+        assert!(!is_out(film(&tonight), none(), None, TODAY), "out tomorrow");
     }
 
     #[test]
@@ -221,11 +279,55 @@ mod tests {
         let mut special = part(Some(0), Some(1), None);
         special.state = PartState::Skipped;
         special.release_dates = aired(Some("2026-05-09"));
-        assert!(special.is_out(TODAY));
+        let out = |special: &Part| is_out(special, none(), Some(special.state), TODAY);
+        assert!(out(&special));
         special.release_dates = aired(None);
-        assert!(!special.is_out(TODAY));
+        assert!(!out(&special));
         special.state = PartState::Available;
-        assert!(special.is_out(TODAY));
+        assert!(out(&special));
+    }
+
+    /// 6.10.
+    #[test]
+    fn an_undated_episode_is_out_with_the_first_later_one_of_its_season() {
+        let (yesterday, tonight, undated) = (
+            aired(Some("2026-05-09")),
+            aired(Some(TODAY)),
+            ReleaseDates::default(),
+        );
+        let episode = |season, number, dates| Dated {
+            season: Some(season),
+            number: Some(number),
+            dates,
+        };
+        let season = [
+            episode(1, 1, &yesterday),
+            episode(1, 2, &undated),
+            episode(1, 3, &yesterday),
+            episode(1, 4, &undated),
+            episode(1, 5, &tonight),
+            episode(1, 6, &undated),
+            episode(0, 1, &yesterday),
+        ];
+        let out = |at: Dated| is_out(at, season, None, TODAY);
+        assert!(out(season[1]), "before an aired one");
+        assert!(!out(season[3]), "before one airing tonight");
+        assert_eq!(out_day(season[3], season), out_day(season[4], season));
+        assert!(!out(season[5]), "after the last");
+        assert!(!out(episode(0, 0, &undated)), "a special");
+        assert!(!out(episode(2, 1, &undated)), "another season");
+    }
+
+    fn film(dates: &ReleaseDates) -> Dated<'_> {
+        Dated {
+            season: None,
+            number: None,
+            dates,
+        }
+    }
+
+    fn none<'a>() -> [Dated<'a>; 0] {
+        []
     }
 
     fn part(season: Option<u32>, number: Option<u32>, absolute: Option<u32>) -> Part {

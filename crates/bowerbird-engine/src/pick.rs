@@ -274,7 +274,7 @@ fn any_out(subject: &Subject, asked: &[PartId]) -> bool {
         .filter(|part| asked.contains(&part.id))
         .any(|part| {
             let state = subject.saved.then_some(part.state);
-            part::is_out(&part.release_dates, state, &today)
+            part::is_out(part, &subject.parts, state, &today)
         })
 }
 

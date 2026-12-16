@@ -312,6 +312,25 @@ async fn an_undated_episode_of_a_running_show_blocks_the_pack() {
     assert!(missed.contains("1 for other episodes"), "{missed}");
 }
 
+/// 6.10: an episode with no air date before one that aired has aired too. It is searched,
+/// and does not block the pack.
+#[tokio::test]
+async fn an_undated_episode_before_an_aired_one_is_out_and_the_pack_is_taken() {
+    let mut run = Script {
+        episodes: 5,
+        undated: &[3],
+        steps: &[Search(&["S10.1080p"])],
+        ..Script::default()
+    }
+    .start()
+    .await;
+    run.play().await;
+    if run.taken() != ["S10.1080p"] {
+        panic!("{:?}: {}", run.taken(), run.missed().await);
+    }
+    assert_eq!(run.library().await.available, 5);
+}
+
 /// An episode the source no longer lists keeps no request open (1.6): the pack fills the
 /// four still listed and leaves it alone.
 #[tokio::test]

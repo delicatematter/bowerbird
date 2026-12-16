@@ -24,8 +24,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `canceling_leaves_the_library_alone`; `a_cancel_stops_the_download_and_keeps_the_held_files`; `a_scope_narrowed_to_nothing_reads_canceled`; `a_start_spells_cancelled_as_canceled_once` (`crates/bowerbird/tests/kept_state.rs`)
   - Code: `want::cancel_in`, `Scope::nothing`
   - Mutated: no pause: no operation offers one
-- **1.6** A request stays after everything it asked for is in the library, and then reads done. A show's request is not done while episodes announced later may still come. A done show's request opens again when new episodes join it. An episode the source no longer lists does not keep a request open. Neither does an episode of an ended show with no air date. How good the files are plays no part in done. The profile stays with the film or show.
-  - Tests: `a_fulfilled_want_stays_done_and_is_logged_once`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`; `an_ended_show_is_done_without_a_dropped_or_undated_episode`; `a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it`; `a_dropped_part_raises_no_still_wanted_and_settles_an_open_one`; `want_get_of_a_deleted_want_answers_its_last_snapshot`; `a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay`; one core test per row of #1057's done table, `a_film_held_is_done_at_once_whatever_its_quality` to `a_dropped_part_counts_only_with_a_file`; `a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id`
+- **1.6** A request stays after everything it asked for is in the library, and then reads done. A show's request is not done while episodes announced later may still come. A done show's request opens again when new episodes join it. An episode the source no longer lists does not keep a request open. Neither does an episode of an ended show with no air date, unless 6.10 counts it out. How good the files are plays no part in done. The profile stays with the film or show.
+  - Tests: `a_fulfilled_want_stays_done_and_is_logged_once`; `a_show_is_done_once_it_ends_and_reopens_when_it_returns`; `an_ended_show_is_done_without_a_dropped_or_undated_episode`; `an_ended_show_is_not_done_without_an_undated_episode_before_an_aired_one`; `a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it`; `a_dropped_part_raises_no_still_wanted_and_settles_an_open_one`; `want_get_of_a_deleted_want_answers_its_last_snapshot`; `a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay`; one core test per row of #1057's done table, `a_film_held_is_done_at_once_whatever_its_quality` to `a_dropped_part_counts_only_with_a_file`; `a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id`; `a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id`
   - Code: `want::fulfill` (`bowerbird-wants/src/want.rs`); `WantProgress::done`, `Scope::closed`, `counts_toward_done` (`bowerbird-core/src/want.rs`)
   - Mutated: refresh not calling `fulfill`; `fulfill` reading done from the word, so each upgrade logged the Want reopened and done again: both `want_life.rs` tests failed
 - **1.7** Removing a film or show from the library hides it, and neither a scan nor an import will take it in again. Asking for it again, or matching a request to it, brings it back with the files it left on disk.
@@ -493,6 +493,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_film_with_only_a_premiere_is_searched_once_out` (`crates/bowerbird-engine/tests/want_life.rs`); `a_film_with_only_a_premiere_counts_it_as_cinema`
   - Code: `Movie::into_metadata` (`bowerbird-radarr-metadata/src/response.rs`)
   - Mutated: `Premier` not read: `a_film_with_only_a_premiere_counts_it_as_cinema` fails
+- **6.10** An episode with no air date counts as out once a later episode of its season is out. It aired before that one. An undated episode after the last one out stays Not out yet. A special does not follow this rule.
+  - Tests: `an_undated_episode_is_out_with_the_first_later_one_of_its_season`; `an_undated_episode_goes_missing_once_a_later_one_is_out`; `an_undated_episode_before_an_aired_one_is_added_missing`; `an_undated_episode_before_an_aired_one_is_out_and_the_pack_is_taken` (`crates/bowerbird-engine/tests/season_packs.rs`)
+  - Code: `part::out_day` (`bowerbird-core/src/part.rs`); `want::add_part`, `want::mark_out` (`bowerbird-wants/src/want.rs`)
+  - Mutated: `out_day` ignoring later episodes fails all four; `add_part` given no listed episodes fails the added test
 
 ## 7. When things go wrong
 
@@ -643,8 +647,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
 ## 10. Not yet
 
-- **10.1** A season pack is never taken while the season is still airing, so those episodes arrive one by one. An episode with no air date of a show still running counts as still airing.
-  - Tests: `a_release_holds_the_parts_it_names`; `a_pack_for_a_season_still_airing_is_not_taken`; `an_undated_episode_of_a_running_show_blocks_the_pack`
+- **10.1** A season pack is never taken while the season is still airing, so those episodes arrive one by one. An episode with no air date of a show still running counts as still airing, unless 6.10 counts it out.
+  - Tests: `a_release_holds_the_parts_it_names`; `a_pack_for_a_season_still_airing_is_not_taken`; `an_undated_episode_of_a_running_show_blocks_the_pack`; `an_undated_episode_before_an_aired_one_is_out_and_the_pack_is_taken`
   - Mutated: unreleased Parts allowed in a pack
 - **10.3** There is no usenet. Downloads are torrents through qBittorrent only.
   - Tests: `qbittorrent_is_the_only_download_client`

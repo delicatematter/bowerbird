@@ -15,6 +15,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{
     IndexerId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId, WarningId,
 };
+use bowerbird_core::part;
 use bowerbird_core::plugin::{ClientState, MetadataSourceName};
 use bowerbird_core::{
     Dismissal, Event, EventBus, LoggedEvent, Part, PartNumber, PartState, Scope, Selection, Title,
@@ -1150,13 +1151,11 @@ pub fn ask_still_wanted(
         }
         let want = want::get(&transaction, &want_id)?;
         let mut asked = Vec::new();
-        for part in want::parts(&transaction, &want.title.id)? {
-            let out = part
-                .release_dates
-                .out_day()
-                .is_some_and(|out| out <= cutoff);
-            if out && waiting(&transaction, &part)? {
-                asked.push(part);
+        let parts = want::parts(&transaction, &want.title.id)?;
+        for part in &parts {
+            let out = part::out_day(part, &parts).is_some_and(|out| out <= cutoff);
+            if out && waiting(&transaction, part)? {
+                asked.push(part.clone());
             }
         }
         if asked.is_empty() {

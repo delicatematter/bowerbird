@@ -648,7 +648,10 @@ mod tests {
         assert_eq!(new.ids.tvdb_id, None, "no external_ids appended");
         let pilot = &new.parts[0];
         assert_eq!(pilot.number, Some(1));
-        assert!(!pilot.release_dates.is_out("2026-12-11"), "airs in 2099");
+        assert_eq!(
+            pilot.release_dates.out_date().as_deref(),
+            Some("2099-01-02")
+        );
         let second = &new.parts[1];
         assert_eq!(second.name, None, "empty name is no name");
         assert_eq!(second.release_dates, ReleaseDates::default());

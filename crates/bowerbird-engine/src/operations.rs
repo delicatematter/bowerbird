@@ -1205,25 +1205,31 @@ impl Operation for TitleGet {
                 let running_minutes = want::running_minutes(connection, &id)?;
                 let activity = want::activity(connection, &id)?;
                 let unsure = want::unsure(&want::missed(connection, &id)?);
-                let seasons: Vec<TitleSeason> =
-                    by_season(parts, &running_minutes, &activity, &unsure, &date::today())
-                        .into_iter()
-                        .filter(|group| {
-                            let asked = |season| input.seasons.contains(&season);
-                            input.seasons.is_empty() || group.season.is_none_or(asked)
-                        })
-                        .map(|group| {
-                            let served = group.season.is_none_or(|season| {
-                                input.seasons.contains(&season)
-                                    || (input.held_or_wanted
-                                        && group
-                                            .parts
-                                            .iter()
-                                            .any(|dated| dated.part.state != PartState::Skipped))
-                            });
-                            TitleSeason::of(group, &files, served)
-                        })
-                        .collect();
+                let seasons: Vec<TitleSeason> = by_season(
+                    parts,
+                    true,
+                    &running_minutes,
+                    &activity,
+                    &unsure,
+                    &date::today(),
+                )
+                .into_iter()
+                .filter(|group| {
+                    let asked = |season| input.seasons.contains(&season);
+                    input.seasons.is_empty() || group.season.is_none_or(asked)
+                })
+                .map(|group| {
+                    let served = group.season.is_none_or(|season| {
+                        input.seasons.contains(&season)
+                            || (input.held_or_wanted
+                                && group
+                                    .parts
+                                    .iter()
+                                    .any(|dated| dated.part.state != PartState::Skipped))
+                    });
+                    TitleSeason::of(group, &files, served)
+                })
+                .collect();
                 let served: Vec<&DatedPart> = seasons
                     .iter()
                     .flat_map(|season| season.parts.iter().flatten())
@@ -1981,6 +1987,7 @@ mod tests {
         ];
         let groups = by_season(
             parts,
+            true,
             &HashMap::new(),
             &HashMap::new(),
             &HashSet::new(),

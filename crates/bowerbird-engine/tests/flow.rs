@@ -1766,6 +1766,34 @@ async fn an_ended_show_is_done_without_a_dropped_or_undated_episode() {
     );
 }
 
+/// 1.6 with 6.10: an undated episode before an aired one of an ended show aired, so the
+/// Want is not done without it.
+#[tokio::test(start_paused = true)]
+async fn an_ended_show_is_not_done_without_an_undated_episode_before_an_aired_one() {
+    let listed = [(2, 4, AIRED), (2, 5, None), (2, 6, AIRED)];
+    let life = ShowLife::new(
+        &[
+            "Night.Ferry.S02E04.720p.WEB-DL-GROUP",
+            "Night.Ferry.S02E06.720p.WEB-DL-GROUP",
+        ],
+        show_source(NIGHT_FERRY, ShowStatus::Ended, &listed),
+    )
+    .await;
+    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Ended, &listed));
+    life.place_all(&engine).await;
+    life.place_all(&engine).await;
+    assert_eq!(
+        life.parts().await,
+        [
+            (2, 4, PartState::Available),
+            (2, 5, PartState::Missing),
+            (2, 6, PartState::Available)
+        ],
+        "nothing found for S02E05"
+    );
+    assert_ne!(life.state().await, WantState::Available, "not Done");
+}
+
 /// #1172: one answer with no episodes for a show that had them is a failed refresh: nothing
 /// is dropped, the show does not read Done, and its missing episode is still searched.
 #[tokio::test(start_paused = true)]

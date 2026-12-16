@@ -348,7 +348,7 @@ export type DatedPart = {
   /** An episode's name from the metadata source. */
   name: string | null;
   number: number | null;
-  /** Out today (`Part::is_out`): a held Part is, whatever its dates. */
+  /** Out today (`part::is_out`): a held Part is, whatever its dates. */
   out: boolean;
   /** `YYYY-MM-DD`, UTC; null with no date known. */
   out_date: string | null;
@@ -2135,7 +2135,7 @@ export type Release = {
 
 /**
  * `YYYY-MM-DD`, `None` when not announced. A fresh cinema date alone means only cams
- * exist; see [`ReleaseDates::is_out`].
+ * exist; see [`ReleaseDates::out_day`].
  */
 export type ReleaseDates = {
   /** An episode's first broadcast or stream: rips appear that day. */

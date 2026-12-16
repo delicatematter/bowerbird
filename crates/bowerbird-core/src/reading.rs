@@ -526,6 +526,7 @@ fn part_of_finished(
     let files_in = |season: u32| numbers.iter().filter(|n| n.0 == season).count();
     let partial = (seasons.iter()).any(|&s| of(s).count() > files_in(s));
     let finished = |season: u32| {
+        // #1842: read `part::out_day` here, so an undated episode follows 6.10.
         season_closed(season, status, parts)
             && of(season).all(|part| air_day(part).is_some_and(|aired| aired <= today))
     };

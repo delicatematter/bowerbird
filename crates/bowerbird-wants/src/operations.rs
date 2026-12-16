@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId};
+use bowerbird_core::part;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Offset, Operation, OperationError, Page, Part, PartActivity, PartChange,
@@ -712,7 +713,7 @@ pub struct DatedPart {
     pub part: Part,
     /// `YYYY-MM-DD`, UTC; null with no date known.
     pub out_date: Option<String>,
-    /// Out today (`Part::is_out`): a held Part is, whatever its dates.
+    /// Out today (`part::is_out`): a held Part is, whatever its dates.
     pub out: bool,
     /// From the metadata source; absent when it gives none.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -729,19 +730,30 @@ pub struct DatedPart {
 
 /// `parts` must be sorted by season, as `want::parts` returns them; `running` is
 /// `want::running_minutes`, `activity` `want::activity`, `unsure` `want::unsure`.
+/// Without `skipped`, Skipped Parts are left out, though `out` still reads them.
 pub fn by_season(
     parts: Vec<Part>,
+    skipped: bool,
     running: &HashMap<PartId, u32>,
     activity: &HashMap<PartId, PartActivity>,
     unsure: &HashSet<PartId>,
     today: &str,
 ) -> Vec<PartGroup> {
+    let outs: Vec<(bool, Option<String>)> = (parts.iter())
+        .map(|part| {
+            let out = part::is_out(part, &parts, Some(part.state), today);
+            (out, part::out_day(part, &parts).map(date::date))
+        })
+        .collect();
     let mut groups: Vec<PartGroup> = Vec::new();
-    for part in parts {
+    for (part, (out, out_date)) in parts.into_iter().zip(outs) {
+        if !skipped && part.state == PartState::Skipped {
+            continue;
+        }
         let adds = activity.get(&part.id);
         let dated = DatedPart {
-            out_date: part.release_dates.out_date(),
-            out: part.is_out(today),
+            out_date,
+            out,
             running: running.get(&part.id).map(|minutes| Span::minutes(*minutes)),
             choosing: adds.is_some_and(|a| a.choosing),
             queued: adds.is_some_and(|a| a.queued),
@@ -821,16 +833,20 @@ impl Operation for WantGet {
                 )?;
                 want::with_out_date(connection, std::slice::from_mut(&mut want))?;
                 let title_id = &want.want.title.id;
-                let mut parts = want::parts(connection, title_id)?;
-                if !input.skipped {
-                    parts.retain(|part| part.state != PartState::Skipped);
-                }
+                let parts = want::parts(connection, title_id)?;
                 let running = want::running_minutes(connection, title_id)?;
                 let activity = want::activity(connection, title_id)?;
                 let unsure = want::unsure(&want.missed);
                 Ok(WantGetOutput {
                     want,
-                    seasons: by_season(parts, &running, &activity, &unsure, &date::today()),
+                    seasons: by_season(
+                        parts,
+                        input.skipped,
+                        &running,
+                        &activity,
+                        &unsure,
+                        &date::today(),
+                    ),
                 })
             })
             .await?;

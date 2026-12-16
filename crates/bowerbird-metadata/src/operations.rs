@@ -377,7 +377,7 @@ impl Operation for TitleLookup {
                 .map(|part| part.state)
         };
         let out = (title.parts.iter())
-            .map(|part| is_out(&part.release_dates, state(part.season, part.number), &today))
+            .map(|part| is_out(part, &title.parts, state(part.season, part.number), &today))
             .collect();
         Ok(TitleLookupOutput {
             title,

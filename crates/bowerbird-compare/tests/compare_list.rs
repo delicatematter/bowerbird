@@ -137,6 +137,7 @@ impl World {
                     &title.id,
                     &Scope::default(),
                     &metadata,
+                    &[],
                     Announced::Before,
                     &today,
                 )

@@ -223,7 +223,7 @@ pub struct PartMetadata {
 }
 
 /// `YYYY-MM-DD`, `None` when not announced. A fresh cinema date alone means only cams
-/// exist; see [`ReleaseDates::is_out`].
+/// exist; see [`ReleaseDates::out_day`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReleaseDates {
     pub cinema: Option<String>,
@@ -238,14 +238,6 @@ pub struct ReleaseDates {
 const CINEMA_ONLY_OUT_AFTER_DAYS: i64 = 90;
 
 impl ReleaseDates {
-    /// Whether a Part is out on `today` (`YYYY-MM-DD`), so Releases can exist.
-    pub fn is_out(&self, today: &str) -> bool {
-        let today = date::days(today);
-        self.out_day()
-            .zip(today)
-            .is_some_and(|(out, today)| out <= today)
-    }
-
     /// The first UTC day, in days since 1970-01-01, on which the Part is out.
     ///
     /// An air date alone counts from the end of that day in UTC, the next day's start: it
@@ -287,24 +279,21 @@ mod tests {
     #[test]
     fn out_at_the_digital_or_physical_date() {
         let film = dates(Some("2021-09-15"), Some("2021-11-23"), Some("2022-01-11"));
-        assert!(!film.is_out("2021-11-22"), "cinema only: cams");
-        assert!(film.is_out("2021-11-23"), "digital day");
+        assert_eq!(film.out_day(), date::days("2021-11-23"), "digital day");
         let physical_only = dates(Some("2021-09-15"), None, Some("2022-01-11"));
-        assert!(!physical_only.is_out("2022-01-10"), "before physical");
-        assert!(physical_only.is_out("2022-01-11"), "physical day");
+        assert_eq!(physical_only.out_day(), date::days("2022-01-11"));
     }
 
     #[test]
     fn an_announced_date_beats_the_cinema_rule() {
         let film = dates(Some("2020-01-01"), Some("2030-01-01"), None);
-        assert!(!film.is_out("2026-01-01"), "digital is announced for later");
+        assert_eq!(film.out_day(), date::days("2030-01-01"));
     }
 
     #[test]
     fn cinema_only_is_out_after_ninety_days() {
         let film = dates(Some("2021-01-01"), None, None);
-        assert!(!film.is_out("2021-03-31"), "day 89");
-        assert!(film.is_out("2021-04-01"), "day 90");
+        assert_eq!(film.out_day(), date::days("2021-04-01"), "day 90");
     }
 
     #[test]
@@ -313,21 +302,17 @@ mod tests {
             air: Some("2025-01-17".to_owned()),
             ..ReleaseDates::default()
         };
-        assert!(!episode.is_out("2025-01-17"), "airs this evening");
-        assert!(episode.is_out("2025-01-18"));
-        assert_eq!(episode.out_day(), date::days("2025-01-18"));
+        assert_eq!(
+            episode.out_day(),
+            date::days("2025-01-18"),
+            "airs the evening before"
+        );
         assert_eq!(episode.out_date().as_deref(), Some("2025-01-18"));
     }
 
     #[test]
     fn no_dates_is_not_out() {
-        assert!(
-            !ReleaseDates::default().is_out("2026-01-01"),
-            "nothing known"
-        );
-        assert!(
-            !dates(None, Some("2021"), None).is_out("2026-01-01"),
-            "bad date"
-        );
+        assert_eq!(ReleaseDates::default().out_day(), None, "nothing known");
+        assert_eq!(dates(None, Some("2021"), None).out_day(), None, "bad date");
     }
 }

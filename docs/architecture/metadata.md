@@ -12,6 +12,12 @@
 **Because:** TMDB often has only a cinema date for older films, which would otherwise stay `unreleased` forever. An announced digital or physical date always wins over the 90 days.
 **Revisit if:** the Search stage wastes much time on films that are not out yet.
 
+### An undated episode is out with the next one of its season ([#1789](https://github.com/delicatematter/bowerbird/issues/1789))
+**Chose:** an episode with no date is out on the first day a later episode of its season is out. Its stored dates stay the source's; `part::out_day` reads the neighbors each time. Specials are left out.
+**Over:** writing the neighbor's date onto the Part; leaving it Unreleased until the source dates it.
+**Because:** sources leave dates off episodes that have long aired, and such an episode was never searched and blocked its season's pack. A written date would look like the source's and outlive a later correction. Season 0 is not numbered in airing order, so a later special says nothing about an earlier one.
+**Revisit if:** a source lists an undated episode ahead of aired ones that has not aired.
+
 ### An exact tie takes the source's first; anything else needs a match
 **Chose:** `want_match` with no id and the worker share one rule (`bowerbird_metadata::pick`). When several results have exactly the Title's name or original name (as `title::comparable` sees them) and its year, the source's first wins once the files on disk have not settled it (`find`, for shows); a show with no year needs only the name. A looser tie (a film with no year, a stripped suffix, an alias, a year off) marks the Title `needs_pick`; the worker stops trying it until `want_match` gets an id or `want_add` asks again with ids it lacked. The Title keeps `namesakes`, its place among those of its name and year; a wrong first is matched again with `title_refresh` and an id.
 **Over:** asking a person at every exact tie; the source's order breaking loose ties too.

@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::part;
 use bowerbird_core::plugin::{
     DownloadProgress, EpisodeOrder, PartMetadata, ReleaseDates, ShowStatus, ShowType, StuckKind,
     TitleFacts, TitleMetadata, Unchecked,
@@ -1075,21 +1076,27 @@ pub fn activity(
     .into_iter()
     .flat_map(|open| open.parts.into_iter().map(|part| part.id))
     .collect();
-    let mut activity = HashMap::new();
+    let mut records = Vec::new();
     for row in rows {
         let (id, body, job) = row?;
         let record: PartRecord = record::decode("part", id.as_str(), &body)?;
+        records.push((id, record, job));
+    }
+    let listed: Vec<&Part> = records.iter().map(|(_, record, _)| &record.part).collect();
+    let mut activity = HashMap::new();
+    for (id, record, job) in &records {
+        let out_day = part::out_day(&record.part, listed.iter().copied());
         let gone = record.part.state == PartState::Skipped
-            && named_gone.contains(&id)
+            && named_gone.contains(id)
             && scope
                 .as_ref()
                 .is_some_and(|scope| scope.includes(&record.part, Announced::Before));
         let part = PartActivity {
-            counts: counts_toward_done(&record.part, record.dropped, status),
+            counts: counts_toward_done(&record.part, out_day, record.dropped, status),
             gone,
-            ..PartActivity::new(record.part.state, job)
+            ..PartActivity::new(record.part.state, *job)
         };
-        activity.insert(id, part);
+        activity.insert(id.clone(), part);
     }
     Ok(activity)
 }
@@ -1840,7 +1847,13 @@ fn merge_parts(
             .or_else(|| existing.iter().filter(free).find(seasonless));
         let Some(known) = same else {
             refreshed.added.push(add_part(
-                connection, title_id, scope, part, announced, today,
+                connection,
+                title_id,
+                scope,
+                part,
+                &metadata.parts,
+                announced,
+                today,
             )?);
             continue;
         };
@@ -2005,12 +2018,14 @@ pub fn refreshed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError
 }
 
 /// Adds one Part to the Title, `skipped` outside `scope`. Under [`Announced::Later`] the
-/// Scope's `future` decides.
+/// Scope's `future` decides. `listed` is every Part the source lists, for
+/// [`part::out_day`].
 pub fn add_part(
     connection: &Connection,
     title_id: &TitleId,
     scope: &Scope,
     metadata: &PartMetadata,
+    listed: &[PartMetadata],
     announced: Announced,
     today: &str,
 ) -> Result<PartId, StoreError> {
@@ -2025,7 +2040,8 @@ pub fn add_part(
         absolute: metadata.absolute,
         tvdb_id: metadata.tvdb_id,
     };
-    let state = scope.resolve(&part, announced, false, today);
+    let out = part::is_out(metadata, listed, None, today);
+    let state = scope.resolve(&part, announced, false, out);
     let record = PartRecord::new(Part { state, ..part });
     write_part(connection, &record)?;
     Ok(record.part.id)
@@ -2380,17 +2396,22 @@ pub(crate) fn apply_scope(
     except: &[PartId],
 ) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
     let (mut unskipped, mut skipped) = (Vec::new(), Vec::new());
-    for part in parts(connection, title_id)? {
+    let listed = parts(connection, title_id)?;
+    for part in &listed {
         if except.contains(&part.id) {
             continue;
         }
         let has_file = part.state == PartState::Skipped && has_file(connection, &part.id)?;
-        let to = scope.resolve(&part, Announced::Before, has_file, today);
+        let out = part::is_out(part, &listed, None, today);
+        let to = scope.resolve(part, Announced::Before, has_file, out);
         if to == part.state || (to == PartState::Skipped && moves == Moves::Unskip) {
             continue;
         }
         set_part_state(connection, &part.id, to)?;
-        let change = PartChange { part, to };
+        let change = PartChange {
+            part: part.clone(),
+            to,
+        };
         if to == PartState::Skipped {
             skipped.push(change);
         } else {
@@ -2422,7 +2443,8 @@ fn settle_moved(
         if stays_skipped {
             continue;
         }
-        let to = scope.resolve(&part, Announced::Before, live, today);
+        let out = part::is_out(&part, &metadata.parts, None, today);
+        let to = scope.resolve(&part, Announced::Before, live, out);
         if to != part.state {
             set_part_state(connection, id, to)?;
         }
@@ -3127,15 +3149,17 @@ pub struct PartCounts {
 }
 
 impl PartCounts {
+    /// `parts` are whole seasons of one Title, for [`part::out_day`].
     pub fn of<'a>(parts: impl IntoIterator<Item = &'a Part>, today: &str) -> Self {
+        let parts: Vec<&Part> = parts.into_iter().collect();
         let mut counts = Self::default();
-        for part in parts {
-            counts.add(part, today);
+        for part in &parts {
+            counts.add(part, &parts, today);
         }
         counts
     }
 
-    fn add(&mut self, part: &Part, today: &str) {
+    fn add(&mut self, part: &Part, listed: &[&Part], today: &str) {
         let one = |yes: bool| u32::from(yes);
         self.parts_out += one(!matches!(
             part.state,
@@ -3144,7 +3168,7 @@ impl PartCounts {
         self.parts_available += one(part.state == PartState::Available);
         self.parts_unreleased += one(part.state == PartState::Unreleased);
         self.parts_needs_help += one(part.state == PartState::NeedsHelp);
-        self.parts_out_all += one(counted_out(part, today));
+        self.parts_out_all += one(counted_out(part, listed, today));
         self.parts_processing += one(part.state == PartState::Processing);
         self.parts_missing += one(part.state == PartState::Missing);
     }
@@ -3593,11 +3617,12 @@ fn on_disk(
     Ok(on_disk)
 }
 
-/// Counted against a show's held episodes: out (`Part::is_out`), `skipped` ones too. A
-/// special counts only out and not `skipped`: a show is wanted without its specials unless
-/// asked, so one nobody wanted is no gap.
-pub fn counted_out(part: &Part, today: &str) -> bool {
-    part.is_out(today) && (part.season != Some(0) || part.state != PartState::Skipped)
+/// Counted against a show's held episodes: out ([`part::is_out`] among `listed`), `skipped`
+/// ones too. A special counts only out and not `skipped`: a show is wanted without its
+/// specials unless asked, so one nobody wanted is no gap.
+fn counted_out(part: &Part, listed: &[&Part], today: &str) -> bool {
+    part::is_out(part, listed.iter().copied(), Some(part.state), today)
+        && (part.season != Some(0) || part.state != PartState::Skipped)
 }
 
 /// Each Title's [`PartCounts`].
@@ -3612,14 +3637,14 @@ fn part_counts(
         [serde_json::to_string(&ids)?],
     )?;
     let today = date::today();
-    let mut counts: HashMap<TitleId, PartCounts> = HashMap::new();
+    let mut of_title: HashMap<&TitleId, Vec<&Part>> = HashMap::new();
     for part in &parts {
-        counts
-            .entry(part.title_id.clone())
-            .or_default()
-            .add(part, &today);
+        of_title.entry(&part.title_id).or_default().push(part);
     }
-    Ok(counts)
+    Ok(of_title
+        .into_iter()
+        .map(|(id, parts)| (id.clone(), PartCounts::of(parts, &today)))
+        .collect())
 }
 
 /// Unmatched Wants the worker tries on its own: not needing a match or canceled, oldest first.
@@ -4685,9 +4710,14 @@ pub fn mark_out(connection: &mut Connection, today: &str) -> Result<Vec<PartId>,
         "json_extract(body, '$.state') = ?1",
         [PartState::Unreleased.as_str()],
     )?;
+    let mut listed: HashMap<TitleId, Vec<Part>> = HashMap::new();
     let mut out = Vec::new();
     for part in unreleased {
-        if part.release_dates.is_out(today) {
+        if !listed.contains_key(&part.title_id) {
+            let of_title = parts(&transaction, &part.title_id)?;
+            listed.insert(part.title_id.clone(), of_title);
+        }
+        if part::is_out(&part, &listed[&part.title_id], None, today) {
             set_part_state(&transaction, &part.id, PartState::Missing)?;
             out.push(part.id);
         }
@@ -7458,6 +7488,96 @@ mod tests {
         assert!(states.contains(&PartState::Missing), "{states:?}");
         assert!(states.contains(&PartState::Unreleased), "{states:?}");
         assert!(states.contains(&PartState::Available), "{states:?}");
+    }
+
+    /// 6.10. Mutation: `out_day` ignoring later episodes leaves E2 unreleased.
+    #[tokio::test]
+    async fn an_undated_episode_goes_missing_once_a_later_one_is_out() {
+        let states = with_store(|connection| {
+            let want = add(connection, &EventBus::default(), input(), "local")?;
+            for (number, state, air) in [
+                (1, PartState::Available, Some("2026-12-01")),
+                (2, PartState::Unreleased, None),
+                (3, PartState::Unreleased, Some("2026-12-08")),
+                (4, PartState::Unreleased, None),
+                (5, PartState::Unreleased, Some("2026-12-11")),
+            ] {
+                let id = format!("part_{number:017}");
+                let part = bare_part(id, want.title.id.to_string());
+                write_part(
+                    connection,
+                    &PartRecord::new(Part {
+                        state,
+                        season: Some(1),
+                        number: Some(number),
+                        release_dates: ReleaseDates {
+                            air: air.map(str::to_owned),
+                            ..ReleaseDates::default()
+                        },
+                        ..part
+                    }),
+                )?;
+            }
+            mark_out(connection, TODAY)?;
+            Ok(parts(connection, &want.title.id)?
+                .iter()
+                .filter(|p| p.season.is_some())
+                .map(|p| (p.number, p.state))
+                .collect::<Vec<_>>())
+        })
+        .await;
+        use PartState::{Available, Missing, Unreleased};
+        let numbered = |n, state| (Some(n), state);
+        assert_eq!(
+            states,
+            [
+                numbered(1, Available),
+                numbered(2, Missing),
+                numbered(3, Missing),
+                numbered(4, Unreleased),
+                numbered(5, Unreleased),
+            ],
+            "E4 waits for E5, which airs tonight"
+        );
+    }
+
+    /// 6.10 when the Part is added, so the search on add asks for it. Mutation: `add_part`
+    /// passing no `listed` adds E2 unreleased.
+    #[tokio::test]
+    async fn an_undated_episode_before_an_aired_one_is_added_missing() {
+        let states = with_store(|connection| {
+            let want = add(connection, &EventBus::default(), input(), "local")?;
+            let listed: Vec<PartMetadata> = [Some("2026-12-01"), None, Some("2026-12-08")]
+                .into_iter()
+                .zip(1..)
+                .map(|(air, number)| PartMetadata {
+                    season: Some(1),
+                    number: Some(number),
+                    release_dates: ReleaseDates {
+                        air: air.map(str::to_owned),
+                        ..ReleaseDates::default()
+                    },
+                    ..PartMetadata::default()
+                })
+                .collect();
+            let mut states = Vec::new();
+            for metadata in &listed {
+                let scope = Scope::default();
+                let id = add_part(
+                    connection,
+                    &want.title.id,
+                    &scope,
+                    metadata,
+                    &listed,
+                    Announced::Before,
+                    TODAY,
+                )?;
+                states.push(part(connection, &id)?.state);
+            }
+            Ok(states)
+        })
+        .await;
+        assert_eq!(states, [PartState::Missing; 3]);
     }
 
     // Mutation: order by client_download_id alone: "a" (S03) comes first and this fails.
