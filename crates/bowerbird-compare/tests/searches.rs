@@ -1,11 +1,11 @@
 //! Compare's own search for a grab Bowerbird has no choice for, and the poll's import of
-//! what they added. Answers are written as each test starts: their times are the wall
-//! clock's, and a read's minute of overlap covers the time to the first poll.
+//! what they added. Times are the wall clock's, as the poller reads it. Reading begins at
+//! the first poll, so a grab after it is written after that poll (#1835).
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
 mod common;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
@@ -21,6 +21,7 @@ struct Setup {
     _dir: tempfile::TempDir,
     stand_in: StandIn,
     radarr: String,
+    radarr_answers: PathBuf,
     world: World,
 }
 
@@ -28,8 +29,7 @@ struct Setup {
 type Answer = (Vec<Value>, Vec<Value>);
 
 impl Setup {
-    /// Answers 1, 2, ... from `answers`, given the film's file and now. The stand-in reads
-    /// them once, as it starts.
+    /// Answers 1, 2, ... from `answers`, given the film's file and now.
     async fn new(answers: impl FnOnce(&Path, i64) -> Vec<Answer>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let radarr = dir.path().join("answers/radarr");
@@ -54,8 +54,16 @@ impl Setup {
             _dir: dir,
             stand_in,
             radarr: format!("{url}/radarr"),
+            radarr_answers: radarr,
             world,
         }
+    }
+
+    /// Answer `n`'s history becomes their grab of the film now. The stand-in reads history
+    /// as each call comes, filtered by its `date`.
+    fn grabbed_now(&self, n: usize) {
+        let history = self.radarr_answers.join(format!("history-{n}.json"));
+        write(&history, &[grab(301, date::now_seconds())]);
     }
 
     async fn row(&self) -> Value {
@@ -116,12 +124,13 @@ fn release(name: &str) -> Release {
 #[tokio::test]
 async fn a_film_added_and_grabbed_there_reads_both_choices_after_one_poll() {
     let setup = Setup::new(|file, now| {
-        let added = (vec![film(now, Some(file))], vec![grab(301, now)]);
+        let added = (vec![film(now, Some(file))], Vec::new());
         vec![(Vec::new(), Vec::new()), added]
     })
     .await;
     let mut poller = setup.world.poller(None, Some(setup.radarr.clone()));
     poller.round(0).await;
+    setup.grabbed_now(2);
     setup.stand_in.set(2);
     poller.round(1).await;
     assert_eq!(setup.world.tracker.searches(), 1, "one search, one Tracker");
@@ -175,7 +184,7 @@ async fn a_grab_from_before_reading_began_costs_no_tracker_call() {
 async fn a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call() {
     let setup = Setup::new(|_, now| {
         let wanted = (vec![film(now, None)], Vec::new());
-        let grabbed = (vec![film(now, None)], vec![grab(301, now)]);
+        let grabbed = (vec![film(now, None)], Vec::new());
         vec![wanted, grabbed]
     })
     .await;
@@ -190,6 +199,7 @@ async fn a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call() {
         })
         .await
         .unwrap();
+    setup.grabbed_now(2);
     setup.stand_in.set(2);
     poller.round(1).await;
     assert_eq!(setup.world.tracker.searches(), 0);
@@ -201,13 +211,14 @@ async fn a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call() {
 #[tokio::test]
 async fn a_search_that_lists_their_release_judges_it() {
     let setup = Setup::new(|file, now| {
-        let added = (vec![film(now, Some(file))], vec![grab(301, now)]);
+        let added = (vec![film(now, Some(file))], Vec::new());
         vec![(Vec::new(), Vec::new()), added]
     })
     .await;
     setup.world.tracker.find(vec![release(THEIRS)]);
     let mut poller = setup.world.poller(None, Some(setup.radarr.clone()));
     poller.round(0).await;
+    setup.grabbed_now(2);
     setup.stand_in.set(2);
     poller.round(1).await;
     let row = setup.row().await;
@@ -219,7 +230,7 @@ async fn a_search_that_lists_their_release_judges_it() {
 #[tokio::test]
 async fn a_search_that_takes_nothing_says_why() {
     let setup = Setup::new(|file, now| {
-        let added = (vec![film(now, Some(file))], vec![grab(301, now)]);
+        let added = (vec![film(now, Some(file))], Vec::new());
         vec![(Vec::new(), Vec::new()), added]
     })
     .await;
@@ -230,6 +241,7 @@ async fn a_search_that_takes_nothing_says_why() {
     setup.world.tracker.find(vec![tiny]);
     let mut poller = setup.world.poller(None, Some(setup.radarr.clone()));
     poller.round(0).await;
+    setup.grabbed_now(2);
     setup.stand_in.set(2);
     poller.round(1).await;
     let row = setup.row().await;
@@ -244,13 +256,14 @@ async fn a_search_that_takes_nothing_says_why() {
 #[tokio::test]
 async fn a_search_no_tracker_answered_does_not_read_not_seen() {
     let setup = Setup::new(|file, now| {
-        let added = (vec![film(now, Some(file))], vec![grab(301, now)]);
+        let added = (vec![film(now, Some(file))], Vec::new());
         vec![(Vec::new(), Vec::new()), added]
     })
     .await;
     *setup.world.tracker.down.lock().unwrap() = true;
     let mut poller = setup.world.poller(None, Some(setup.radarr.clone()));
     poller.round(0).await;
+    setup.grabbed_now(2);
     setup.stand_in.set(2);
     poller.round(1).await;
     assert_eq!(setup.world.tracker.searches(), 1, "the search was made");
