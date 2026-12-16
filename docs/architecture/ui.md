@@ -83,7 +83,7 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** a product decision. `secret_list` serves only whether a Secret is set, so a fixed mask needs nothing more from the server, and its length tells nothing.
 
 ### An explanation shows only from a question mark
-**Chose:** one `Help` (`ui/src/help.tsx`): a question mark after the thing it explains, whose tooltip opens on hover, keyboard focus or a tap, above or below that thing's row. A Field's `description` is its doc comment in the Rust settings or Config type, written as [docs/conventions/writing.md](../conventions/writing.md) says: its first paragraph is the tooltip, one short line; later paragraphs are detail only agents read. A fact shown nowhere else on the page (a file's path and headers, a Level) is behind the mark too; a film's release dates are shown as a fact instead (#975). A Media path's mark shows only what its first placement method costs, or why the check failed. The mark stays on the line of what it explains: it never wraps away from it. Hover text without the mark is the browser's `title`, only for the longer form of what is shown (a full time, path, hash or a caller's id behind their name), an icon button's name ("Reset to: 10 per minute"), and the Settings count's list of what waits on its subpages. `ui/scripts/help.test.ts` fails on a tooltip or hover handler outside `help.tsx`, and on a `title` that is a sentence or reads an explanation's field (`description`, `reason`, `message`, …).
+**Chose:** one `Help` (`ui/src/help.tsx`): a question mark after the thing it explains, whose tooltip opens on hover, keyboard focus or a tap, above or below that thing's row. A Field's `description` is its doc comment in the Rust settings or Config type, written as [docs/conventions/writing.md](../conventions/writing.md) says: its first paragraph is the tooltip, one short line; later paragraphs are detail only agents read. A fact shown nowhere else on the page (a file's path and headers, a Level) is behind the mark too; a film's release dates are shown as a fact instead (#975). A Media path's mark shows only what its first placement method costs, or why the check failed. The mark stays on the line of what it explains: it never wraps away from it. Hover text without the mark is the browser's `title`, only for the longer form of what is shown (a full time, path, hash or a caller's id behind their name), an icon button's name ("Reset to: 10 per minute"), and the words of the header's Warnings count ("3 open Warnings"). `ui/scripts/help.test.ts` fails on a tooltip or hover handler outside `help.tsx`, and on a `title` that is a sentence or reads an explanation's field (`description`, `reason`, `message`, …).
 **Over:** one `Tooltip` for all hover text, explanations included, on any anchor (#563); a hint line under each field; a strings file in the UI.
 **Because:** the project (#544, #946): the page stays free of explanation, and an explanation always sits behind a question mark, so a tooltip never appears where no mark promised one. The doc comment is the one text, so agents read the same words in the schema, with the detail a person does not need in later paragraphs (#975: one string, split by a blank line, rather than a second annotation). `described.rs` fails on a key without one, and on a tooltip of more than one sentence; the copy check fails on one over 60 characters (#974). The cost: a `title` shows nothing on keyboard focus or touch, which is acceptable only because it repeats in full what the page already shows or names an icon whose `aria-label` says the same.
 
@@ -140,7 +140,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** a page needs Held and not Held Titles in one sorted list with paging; then a sort key, not two calls.
 
 ### Four top-level pages; the rest under Settings
-**Chose:** Library, Wants, Activity and Settings in the header; every other page at `/settings/<page>`. `/settings` opens its first subpage (`FIRST_SETTINGS`); every other unknown address shows NotFound. In Shadow, Compare takes Activity's place. `/activity` still opens, so links into it work. In Active, `/compare` shows NotFound. `ui/src/nav.ts` is the one UI file that asks the mode. `/settings/<page>?key=<setting key>` scrolls to that field and focuses it.
+**Chose:** Library, Wants, Activity and Settings in the header, and Warnings while one is open and not dismissed (#1830); every other page at `/settings/<page>`. `/settings` opens its first subpage (`FIRST_SETTINGS`); every other unknown address shows NotFound. In Shadow, Compare takes Activity's place. `/activity` still opens, so links into it work. In Active, `/compare` shows NotFound. `ui/src/nav.ts` is the one UI file that asks the mode. `/settings/<page>?key=<setting key>` scrolls to that field and focuses it.
 **Over:** a sidebar or nested router.
 **Because:** the project's call (#337): the header holds what people use daily.
 **Revisit if:** a page under Settings becomes a daily one.
@@ -164,7 +164,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** someone confirms the logo's terms allow shipping their file in the binary; then add it beside the notice.
 
 ### Dismissing a Warning is a write, logged as an Event
-**Chose:** `warning_dismiss` records who and when on the Warning and logs `warning_dismissed`; the Library's lines read `warning_list` with `dismissed: false, newest_first: true`. Raising the Warning again clears it.
+**Chose:** `warning_dismiss` records who and when on the Warning and logs `warning_dismissed`; the header's Warnings count and the Warnings page read `warning_list` with `dismissed: false`. Raising the Warning again clears it.
 **Over:** a Nudge, or hiding it per browser.
 **Because:** every other Warning change is an Event, and `warningsChanged` already re-reads on `warning_*`; an Event also leaves who dismissed it in Activity. Per browser would show it again on the next device.
 **Revisit if:** dismissals become frequent enough to crowd Activity.
@@ -176,7 +176,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** the page gets a filter narrower than dismissed or not; then the call takes that filter too.
 
 ### A Warning's answers are one component
-**Chose:** `WarningAnswers` renders every Warning's answers, in its panel and on the Library's line alike; one that asks first (a Profile, a confirmation) opens in place. A `file_gone` whose Title has an open Want (`WarningDetail.title_want`) links that Want by its state.
+**Chose:** `WarningAnswers` renders every Warning's answers, in its panel and on the Warnings page's row alike; one that asks first (a Profile, a confirmation) opens in place. A `file_gone` whose Title has an open Want (`WarningDetail.title_want`) links that Want by its state.
 **Over:** the line linking to the Warning's page for answers that ask first.
 **Because:** the same answer took one click on some rows and two on others (#611).
 
