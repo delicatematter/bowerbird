@@ -197,7 +197,7 @@ fn plain() -> Release {
 }
 
 /// #1516, the default `[original]`: a plain Release is taken, a `HUN` or `HUN.ENG` one
-/// never. A Release has the first language its name states.
+/// never. Dune has no language Tag, so `ENG` is no original (#2049).
 #[tokio::test]
 async fn by_default_only_the_original_is_taken() {
     let decided = Decided::of(vec![plain(), hungarian(HUN), hungarian(HUN_ENG)]).await;
@@ -206,10 +206,10 @@ async fn by_default_only_the_original_is_taken() {
         decided.rule(PLAIN, "languages"),
         ("accept".into(), "Original audio".into())
     );
-    for dub in [HUN, HUN_ENG] {
+    for (dub, held) in [(HUN, "Hungarian"), (HUN_ENG, "Hungarian, English")] {
         assert_eq!(
             decided.rule(dub, "languages"),
-            ("reject".into(), "Hungarian audio, not in languages".into())
+            ("reject".into(), format!("{held} audio, not in languages"))
         );
         assert_eq!(decided.judged(dub)["ruled_out_words"], "in other languages");
     }

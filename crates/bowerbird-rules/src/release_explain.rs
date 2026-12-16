@@ -170,8 +170,8 @@ impl Operation for ReleaseExplain {
 /// The file a Release would replace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OnDisk {
-    /// The first language its Release's name, else its Category, states.
-    pub named: Option<Language>,
+    /// The languages its Release's name, else its Category, states.
+    pub stated: Vec<Language>,
     /// With its size per Part.
     pub quality: Quality,
     pub measured: Measured,
@@ -188,7 +188,7 @@ fn explain(
     let on_disk = input.on_disk_name.as_ref().map(|name| {
         let parsed = bowerbird_parser::for_kind(kind).parse(name);
         OnDisk {
-            named: parsed.languages.first().copied(),
+            stated: parsed.languages,
             quality: parsed.quality.with_size(bytes),
             measured: Measured {
                 bytes,
@@ -257,7 +257,7 @@ pub fn judge(
     };
     let languages = Languages::new(languages, title);
     let on_disk = on_disk.map(|on_disk| {
-        let spoken = languages.spoken(languages.of_first(on_disk.named));
+        let spoken = languages.spoken(languages.of(&on_disk.stated));
         (on_disk.quality, on_disk.measured, spoken)
     });
     let mut explained = Vec::with_capacity(releases.len());
@@ -291,7 +291,7 @@ pub fn judge(
             running: running(part_count),
         };
         let fit = profile.fit(&quality, measured);
-        let language = languages.of(&parsed);
+        let language = languages.of(&parsed.languages);
         let ranked = Rank {
             parts: part_count,
             fit: fit.ok(),

@@ -20,10 +20,11 @@ use common::{Uncached, World};
 use serde_json::{Value, json};
 
 /// Name, its Tracker category's language, and whether a language is stated at all.
-const NAMES: [(&str, Option<Language>, bool); 8] = [
+const NAMES: [(&str, Option<Language>, bool); 9] = [
     ("Glass.Orchard.2019.1080p.WEB-DL-GRP", None, false),
     ("Glass.Orchard.2019.1080p.WEB-DL.ENG-GRP", None, true),
     ("Glass.Orchard.2019.1080p.WEB-DL.ITA-GRP", None, true),
+    ("Glass.Orchard.2019.1080p.WEB-DL.ITA.GER-GRP", None, true),
     (
         "Glass.Orchard.2019.1080p.WEB-DL.ITA.ENG-GRP",
         Some(Language::Italian),
@@ -74,12 +75,13 @@ fn first_reject(rules: &Value) -> Verdict {
 }
 
 /// Whether the pick list's pill says the same as a name Rule's reject: for the language
-/// Rule, its reason's first words (`Italian audio`); else the Rule's own pill word.
+/// Rule, its reason up to `, not in languages` (`Italian, German audio`); else the Rule's own
+/// pill word.
 fn same_pill(pill: Option<&str>, verdict: &Verdict) -> bool {
     match (pill, verdict) {
         (None, None) => true,
         (Some(pill), Some((rule, reason))) if rule == LANGUAGES => {
-            reason.split(',').next() == Some(pill)
+            reason.strip_suffix(", not in languages") == Some(pill)
         }
         (Some(pill), Some((rule, _))) => pill == RuledOut::Rules.short(Some(rule)),
         _ => false,
@@ -92,7 +94,8 @@ fn same_pill(pill: Option<&str>, verdict: &Verdict) -> bool {
 /// Mutations: `profile_check` judging no Rule fails on the `ITA` name. Its language judged
 /// without `own_languages` fails on the `ENG` name, the film's own. Judged only with them
 /// fails on the plain name. The pick list's pill not naming the language, or without
-/// `audio`, fails on `ITA`. Its `reason` left null fails on `ITA`.
+/// `audio`, fails on `ITA`. Its `reason` left null fails on `ITA`. The pill naming only the
+/// first language held fails on `ITA.GER`.
 #[tokio::test]
 async fn every_reader_gives_one_verdict_and_reason() {
     let world = World::new();

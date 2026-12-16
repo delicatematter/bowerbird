@@ -49,6 +49,8 @@ pub(crate) struct Judged {
     /// From the name: 2 and up for a PROPER or REPACK.
     pub revision: u8,
     pub language: Language,
+    /// Every language it holds, `language` among them.
+    pub audio: Vec<Language>,
     /// `language`'s place on `engine.languages`.
     pub language_place: Option<usize>,
     /// Size per Part it holds; with none held, the whole Release.
@@ -101,8 +103,8 @@ pub(crate) struct Held {
     pub measured: Measured,
     /// A person picked its Release: no Release betters it until they ask again.
     pub picked: bool,
-    /// The first language its Release's name, else its own name, states.
-    pub named: Option<Language>,
+    /// The languages its Release's name, else its own name, states.
+    pub stated: Vec<Language>,
     /// The Tracker its Release came from; `None` for an adopted file.
     pub indexer_id: Option<IndexerId>,
 }
@@ -110,7 +112,7 @@ pub(crate) struct Held {
 impl Held {
     /// Its language, where the Title's list puts it.
     pub fn spoken(&self, languages: &Languages) -> Spoken {
-        languages.spoken(languages.of_first(self.named))
+        languages.spoken(languages.of(&self.stated))
     }
 }
 
@@ -496,7 +498,8 @@ fn judge(
     release: Release,
 ) -> Judged {
     let parsed = parser.parse_release(&release);
-    let language = wanted.languages.of(&parsed);
+    let language = wanted.languages.of(&parsed.languages);
+    let audio = wanted.languages.audio(&parsed.languages);
     let language_place = wanted.languages.place(language);
     let refused = |release: Release, reason: String, ruled_out, held, quality, measured| Judged {
         release,
@@ -511,6 +514,7 @@ fn judge(
         lacked: None,
         revision: parsed.revision.version,
         language,
+        audio: audio.clone(),
         language_place,
         quality,
         measured,
@@ -606,6 +610,7 @@ fn judge(
             .map(|unmet: Unmet| profile.unmet_words(unmet, measured)),
         revision,
         language,
+        audio: audio.clone(),
         language_place,
         quality,
         measured,
@@ -1190,7 +1195,7 @@ mod tests {
                 quality,
                 measured,
                 picked: false,
-                named: None,
+                stated: Vec::new(),
                 indexer_id: None,
             },
         )])
@@ -1511,7 +1516,7 @@ mod tests {
                 running: Running::assumed_for(Kind::Show, 1),
             },
             picked: false,
-            named: None,
+            stated: Vec::new(),
             indexer_id: None,
         };
         let both = |tag: &str| {

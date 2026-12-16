@@ -104,7 +104,7 @@ impl Rank {
         Rank {
             parts: 0,
             fit: Some(fit),
-            language: languages.place(languages.of(&parsed)),
+            language: languages.place(languages.of(&parsed.languages)),
             preferred: order.preferred(indexer_id),
             revision: parsed.revision.version,
             seeders,

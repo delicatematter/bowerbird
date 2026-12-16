@@ -5870,7 +5870,7 @@ impl Engine {
             }
         };
         let languages = self.languages(title);
-        let release_in = languages.spoken(languages.of(&parser.parse_release(release)));
+        let release_in = languages.spoken(languages.of(&parser.parse_release(release).languages));
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
         let running = &inputs.running;
         let release_running = decide::running_of(title.kind, running, &held_ids);
@@ -7615,15 +7615,13 @@ fn held_file(
     // A placed file's own name is Bowerbird's and states no language.
     let name = (file.release_name.as_deref())
         .unwrap_or_else(|| file.path.as_str().rsplit('/').next().unwrap_or_default());
-    let named = bowerbird_parser::for_kind(kind)
+    let stated = bowerbird_parser::for_kind(kind)
         .parse(name)
         .in_category(file.category_language)
-        .languages
-        .first()
-        .copied();
+        .languages;
     Held {
         picked: false,
-        named,
+        stated,
         indexer_id: file.indexer_id.clone(),
         quality: file.quality.with_size(Some(bytes / count)),
         measured: Measured {
@@ -7923,7 +7921,7 @@ pub fn held_measured(
     let running = want::running_minutes(connection, &title.id)?;
     let held = held_on_disk(connection, &part, file, title.kind, &running)?;
     Ok(OnDisk {
-        named: held.named,
+        stated: held.stated,
         quality: held.quality,
         measured: held.measured,
     })

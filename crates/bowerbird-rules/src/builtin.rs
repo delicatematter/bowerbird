@@ -3,7 +3,9 @@
 
 use bowerbird_core::plugin::{Candidate, Decision};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{ExternalIds, HardcodedSubs, ParsedRelease, Title, language_words};
+use bowerbird_core::{
+    ExternalIds, HardcodedSubs, ParsedRelease, Title, language_words, languages_words,
+};
 
 /// Ids the Indexer attaches decide when they agree with the Title's or contradict them.
 /// Otherwise the name must be one of `Title::release_names` and the year one the Title has.
@@ -113,11 +115,15 @@ pub(crate) fn min_seeders(candidate: &Candidate<'_>) -> Decision {
 
 /// Only a Release in a language on `engine.languages` is taken.
 pub(crate) fn languages(candidate: &Candidate<'_>) -> Decision {
-    let language = candidate.languages.of(candidate.parsed);
-    let words = language_words(language);
-    match candidate.languages.place(language) {
-        Some(_) => Decision::accept(format!("{words} audio")),
-        None => Decision::reject(format!("{words} audio, not in languages")),
+    let languages = candidate.languages;
+    let stated = &candidate.parsed.languages;
+    let language = languages.of(stated);
+    match languages.place(language) {
+        Some(_) => Decision::accept(format!("{} audio", language_words(language))),
+        None => {
+            let audio = languages_words(&languages.audio(stated));
+            Decision::reject(format!("{audio} audio, not in languages"))
+        }
     }
 }
 
@@ -312,8 +318,8 @@ mod tests {
         }
     }
 
-    /// #1516: a Release has the first language it states, and only the list's are taken.
-    /// A lone `HUN` on an HD Release is Hungarian too.
+    /// #1516: only the list's languages are taken. A lone `HUN` on an HD Release is
+    /// Hungarian too. With no language Tag on the film, `ENG` is no original (#2049).
     #[test]
     fn only_a_release_in_a_listed_language_is_taken() {
         use Language::{Hungarian, Original};
@@ -336,7 +342,7 @@ mod tests {
                 &[Original],
                 hun_eng,
                 Reject,
-                "Hungarian audio, not in languages",
+                "Hungarian, English audio, not in languages",
             ),
             (&[Original], multi, Reject, "French audio, not in languages"),
             (&[Original, Hungarian], hun_eng, Accept, "Hungarian audio"),

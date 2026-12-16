@@ -3036,6 +3036,7 @@ mod tests {
                         lacked: None,
                         revision: 1,
                         language: bowerbird_core::Language::Original,
+                        audio: vec![bowerbird_core::Language::Original],
                         language_place: Some(0),
                         quality: Quality::default(),
                         measured: bowerbird_rules::Measured {

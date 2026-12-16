@@ -50,7 +50,7 @@ pub use event::{Event, RefreshFailure, ReplacedFile};
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
-pub use language::{Language, Languages, Spoken, language_words};
+pub use language::{Language, Languages, Spoken, language_words, languages_words};
 pub use library::{Library, LibraryPath, MediaPath, PlacementRule};
 pub use missed::{BestMissed, MissCause, Missed, RuledOut, SearchTerms};
 pub use mode::Mode;

@@ -1,6 +1,5 @@
 use serde::Serialize;
 
-use crate::parsed_release::ParsedRelease;
 use crate::tag::Tag;
 use crate::text_enum;
 use crate::title::Title;
@@ -107,21 +106,33 @@ impl Languages {
             .collect()
     }
 
-    /// The first language the name states. None stated, or the Title's own: `original`.
-    /// A second track is not looked at: `HUN.ENG` is Hungarian.
-    pub fn of(&self, parsed: &ParsedRelease) -> Language {
-        self.of_first(parsed.languages.first().copied())
+    /// Every audio language a name `stated` holds: `HUN.ENG` holds both. The Title's own is
+    /// `original`, and so is a name stating none. `not_english` is a dub only of a Title whose
+    /// own languages are all English, the original of any other, an untagged Title included.
+    pub fn audio(&self, stated: &[Language]) -> Vec<Language> {
+        let mut audio: Vec<Language> = Vec::new();
+        for language in named(stated) {
+            let language = match language {
+                Language::NotEnglish if !self.only_english() => Language::Original,
+                language if self.own.contains(&base(language)) => Language::Original,
+                language => language,
+            };
+            if !audio.contains(&language) {
+                audio.push(language);
+            }
+        }
+        if audio.is_empty() {
+            audio.push(Language::Original);
+        }
+        audio
     }
 
-    /// [`Languages::of`] from the first language a name states.
-    /// `not_english` is a dub only of a Title whose own languages are all English, the original
-    /// of any other, an untagged Title included.
-    pub fn of_first(&self, first: Option<Language>) -> Language {
-        match first {
-            Some(Language::NotEnglish) if !self.only_english() => Language::Original,
-            Some(language) if !self.own.contains(&base(language)) => language,
-            _ => Language::Original,
-        }
+    /// A Release's language: of those it [holds](Languages::audio), the one earliest on the
+    /// list; with none on it, the first.
+    pub fn of(&self, stated: &[Language]) -> Language {
+        (self.audio(stated).into_iter())
+            .min_by_key(|language| self.place(*language).unwrap_or(usize::MAX))
+            .unwrap_or(Language::Original)
     }
 
     fn only_english(&self) -> bool {
@@ -236,6 +247,19 @@ pub struct Spoken {
     pub place: Option<usize>,
 }
 
+/// The languages a name `stated` by name. Every `original` is left out, the one `MULTi` or
+/// `DUAL` adds and an `ORIGINAL` word alike: a second track is never guessed, so `MULTi.VFF`
+/// is French (#1137).
+fn named(stated: &[Language]) -> impl Iterator<Item = Language> + '_ {
+    (stated.iter().copied()).filter(|language| *language != Language::Original)
+}
+
+/// `Italian, English`.
+pub fn languages_words(languages: &[Language]) -> String {
+    let words: Vec<String> = (languages.iter().copied()).map(language_words).collect();
+    words.join(", ")
+}
+
 /// The metadata's original language has no region: a Brazilian film is `portuguese`.
 fn base(language: Language) -> Language {
     match language {
@@ -292,13 +316,6 @@ mod tests {
         }
     }
 
-    fn parsed(languages: &[Language]) -> ParsedRelease {
-        ParsedRelease {
-            languages: languages.to_vec(),
-            ..ParsedRelease::default()
-        }
-    }
-
     fn title_in(language: &str) -> Title {
         Title {
             id: crate::id::TitleId::generate(),
@@ -321,26 +338,30 @@ mod tests {
         }
     }
 
+    /// #2049: of every language a name states, the earliest on the list; none on it, the
+    /// first. A `MULTi` beside a named language adds no original.
     #[test]
-    fn a_release_has_the_first_language_it_states() {
-        let languages = Languages::new(&[Language::Original], &title_in("korean"));
-        for (states, is) in [
-            (vec![], Language::Original),
-            (
-                vec![Language::Hungarian, Language::English],
-                Language::Hungarian,
-            ),
-            (vec![Language::Korean], Language::Original),
-            (vec![Language::German, Language::Original], Language::German),
+    fn a_release_is_in_the_earliest_listed_language_it_names() {
+        use Language::{English, German, Hungarian, Italian, Korean, Original};
+        for (order, states, is) in [
+            (&[Original][..], vec![], Original),
+            (&[Original], vec![Hungarian, English], Hungarian),
+            (&[Original], vec![Hungarian, Korean], Original),
+            (&[Original], vec![Korean], Original),
+            (&[Original], vec![German, Original], German),
+            (&[Original, Italian], vec![German, Italian], Italian),
+            (&[Italian, Original], vec![Korean, Italian], Italian),
+            (&[Original, Italian], vec![Italian, Korean], Original),
         ] {
-            assert_eq!(languages.of(&parsed(&states)), is, "{states:?}");
+            let languages = Languages::new(order, &title_in("korean"));
+            assert_eq!(languages.of(&states), is, "{order:?} {states:?}");
         }
     }
 
     #[test]
     fn a_listed_language_that_is_the_titles_own_takes_original() {
         let languages = Languages::new(&[Language::Hungarian], &title_in("hungarian"));
-        let hun = languages.of(&parsed(&[Language::Hungarian]));
+        let hun = languages.of(&[Language::Hungarian]);
         assert_eq!(languages.place(hun), Some(0));
     }
 
@@ -354,7 +375,7 @@ mod tests {
             ("drama", Language::Original),
         ] {
             let languages = Languages::new(&[Language::Original], &title_in(own));
-            assert_eq!(languages.of_first(Some(Language::NotEnglish)), is, "{own}");
+            assert_eq!(languages.of(&[Language::NotEnglish]), is, "{own}");
         }
     }
 }

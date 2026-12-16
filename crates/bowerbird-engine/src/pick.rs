@@ -12,7 +12,7 @@ use bowerbird_core::plugin::{EpisodeOrder, PartMetadata};
 use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::{
     Caller, ErrorKind, ExternalIds, Kind, OperationError, Part, PartState, Quality, Release,
-    SearchTerms, Size, Tag, Title, date, language_words,
+    SearchTerms, Size, Tag, Title, date, languages_words,
 };
 use bowerbird_library::media_file;
 use bowerbird_rules::{CompiledProfile, TITLE_MATCH, Unmet};
@@ -432,7 +432,7 @@ fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
                 .map(|rejection| rejection.rule.as_str());
             // The row names the language nowhere else; `audio` reads it as the reason, not a fact.
             if rule == Some(bowerbird_rules::LANGUAGES) {
-                return Some(format!("{} audio", language_words(judged.language)));
+                return Some(format!("{} audio", languages_words(&judged.audio)));
             }
             ruled_out.short(rule)
         }
