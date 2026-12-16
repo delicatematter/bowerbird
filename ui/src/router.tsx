@@ -67,7 +67,7 @@ export function useLocation(): { path: string; query: URLSearchParams } {
   return { path: url.pathname, query: url.searchParams };
 }
 
-export function Link(props: { to: string; className?: string; children: ReactNode }) {
+export function Link(props: { to: string; className?: string; title?: string; children: ReactNode }) {
   const onClick = (event: MouseEvent) => {
     // Let the browser handle new-tab and other modified clicks.
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -77,7 +77,7 @@ export function Link(props: { to: string; className?: string; children: ReactNod
     navigate(props.to);
   };
   return (
-    <a href={props.to} className={props.className} onClick={onClick}>
+    <a href={props.to} className={props.className} title={props.title} onClick={onClick}>
       {props.children}
     </a>
   );

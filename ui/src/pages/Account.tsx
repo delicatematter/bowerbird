@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Empty, ErrorBox, Loading, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
@@ -7,7 +7,7 @@ import { RequiredMark } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
-import { dateLabel } from "../words";
+import { dateLabel, displayNameProblem, emailProblem, passwordMismatch } from "../words";
 
 /** Your display name and password, how people sign in and who can, and the Tokens agents got through MCP login. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
@@ -21,7 +21,7 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
       <dl className="fields account-rows">
         <dt>Name</dt>
         <dd>
-          {user.display_name}
+          <span className="user-name">{user.display_name}</span>
           <button type="button" onClick={() => setEditing("name")}>
             Edit
           </button>
@@ -42,16 +42,73 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
   );
 }
 
+/** One labeled row of a dialog, its refusal beside the input. */
+function Row(props: { id: string; label: string; required?: boolean; refusal?: string; children: ReactNode }) {
+  const { id, label, required = false, refusal, children } = props;
+  return (
+    <div className={refusal ? "field invalid" : "field"}>
+      <label className="field-key" htmlFor={id}>
+        {label}
+        <RequiredMark when={required} />
+      </label>
+      <div className="field-value">
+        {children}
+        {refusal && <span className="field-error">{refusal}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** A new password typed twice; Save waits until the two agree. */
+function NewPassword(props: {
+  id: string;
+  label: string;
+  value: string;
+  again: string;
+  required: boolean;
+  autoFocus?: boolean;
+  onChange: (value: string) => void;
+  onAgain: (again: string) => void;
+}) {
+  const { id, label, value, again, required, autoFocus, onChange, onAgain } = props;
+  return (
+    <>
+      <Row id={id} label={label} required={required}>
+        <input
+          id={id}
+          type="password"
+          autoFocus={autoFocus}
+          required={required}
+          autoComplete="new-password"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </Row>
+      <Row id={`${id}-again`} label={`Confirm ${label.toLowerCase()}`} required={required} refusal={passwordMismatch(value, again)}>
+        <input
+          id={`${id}-again`}
+          type="password"
+          required={required || value !== ""}
+          autoComplete="new-password"
+          value={again}
+          onChange={(e) => onAgain(e.target.value)}
+        />
+      </Row>
+    </>
+  );
+}
+
 function NameDialog({ user, onChanged, onClose }: { user: User; onChanged: () => void; onClose: () => void }) {
   const [name, setName] = useState(user.display_name ?? "");
   const { pending, error, run } = useAction();
   const dirty = name.trim() !== (user.display_name ?? "");
+  const refusal = displayNameProblem(name);
   return (
     <Dialog
       label="Name"
       submit="Save"
       dirty={dirty}
-      ready={dirty && name.trim() !== ""}
+      ready={dirty && name.trim() !== "" && !refusal}
       busy={pending}
       actions={error && <ErrorBox error={error} />}
       onSubmit={() =>
@@ -65,15 +122,9 @@ function NameDialog({ user, onChanged, onClose }: { user: User; onChanged: () =>
       }
       onClose={onClose}
     >
-      <div className="field" data-key="display_name">
-        <label className="field-key" htmlFor="display-name">
-          <code>display_name</code>
-          <RequiredMark when />
-        </label>
-        <div className="field-value">
-          <input id="display-name" autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-      </div>
+      <Row id="display-name" label="Name" required refusal={refusal}>
+        <input id="display-name" autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
+      </Row>
     </Dialog>
   );
 }
@@ -85,6 +136,7 @@ function NameDialog({ user, onChanged, onClose }: { user: User; onChanged: () =>
 function PasswordDialog({ user, onChanged, onClose }: { user: User; onChanged: () => void; onClose: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
   const { pending, error, run } = useAction();
   const save = () =>
     run(
@@ -102,49 +154,36 @@ function PasswordDialog({ user, onChanged, onClose }: { user: User; onChanged: (
     <Dialog
       label="Password"
       submit="Save"
-      dirty={current !== "" || next !== ""}
-      ready={next !== ""}
+      dirty={current !== "" || next !== "" || again !== ""}
+      ready={next !== "" && again === next && (!user.password || current !== "")}
       busy={pending}
       actions={error && <ErrorBox error={error} />}
       onSubmit={save}
       onClose={onClose}
     >
       {user.password && (
-        <div className="field" data-key="current_password">
-          <label className="field-key" htmlFor="password-current">
-            <code>current_password</code>
-            <RequiredMark when />
-          </label>
-          <div className="field-value">
-            <input
-              id="password-current"
-              type="password"
-              autoFocus
-              required
-              autoComplete="current-password"
-              value={current}
-              onChange={(e) => setCurrent(e.target.value)}
-            />
-          </div>
-        </div>
-      )}
-      <div className="field" data-key="password">
-        <label className="field-key" htmlFor="password-new">
-          <code>password</code>
-          <RequiredMark when />
-        </label>
-        <div className="field-value">
+        <Row id="password-current" label="Current password" required>
           <input
-            id="password-new"
+            id="password-current"
             type="password"
-            autoFocus={!user.password}
+            autoFocus
             required
-            autoComplete="new-password"
-            value={next}
-            onChange={(e) => setNext(e.target.value)}
+            autoComplete="current-password"
+            value={current}
+            onChange={(e) => setCurrent(e.target.value)}
           />
-        </div>
-      </div>
+        </Row>
+      )}
+      <NewPassword
+        id="password-new"
+        label="New password"
+        value={next}
+        again={again}
+        required
+        autoFocus={!user.password}
+        onChange={setNext}
+        onAgain={setAgain}
+      />
     </Dialog>
   );
 }
@@ -186,7 +225,15 @@ function Users({ user }: { user: User }) {
             {people.value.users.map((person) => (
               <tr key={person.id}>
                 <td className="row-name">{person.email}</td>
-                <td data-label="Name">{person.display_name ?? <span className="muted">–</span>}</td>
+                <td data-label="Name">
+                  {person.display_name ? (
+                    <span className="user-name" title={person.display_name}>
+                      {person.display_name}
+                    </span>
+                  ) : (
+                    <span className="muted">–</span>
+                  )}
+                </td>
                 <td className="muted" data-label="Added">
                   {dateLabel(person.added_at)}
                 </td>
@@ -213,44 +260,44 @@ function Users({ user }: { user: User }) {
 
 function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; onClose: () => void }) {
   const [email, setEmail] = useState("");
+  // Said once the field is left: an email is invalid until its last letters are typed.
+  const [emailLeft, setEmailLeft] = useState(false);
   const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
   const { pending, error, run } = useAction();
+  const badEmail = emailProblem(email);
   return (
     <Dialog
       label="Add user"
       submit="Add"
-      dirty={email !== "" || password !== ""}
-      ready={email.trim() !== "" && (!passwordNeeded || password !== "")}
+      dirty={email !== "" || password !== "" || again !== ""}
+      ready={!badEmail && (!passwordNeeded || password !== "") && again === password}
       busy={pending}
       actions={error && <ErrorBox error={error} />}
       onSubmit={() => run(() => call<User>("user_add", password === "" ? { email } : { email, password }), onClose)}
       onClose={onClose}
     >
-      <div className="field" data-key="email">
-        <label className="field-key" htmlFor="user-email">
-          <code>email</code>
-          <RequiredMark when />
-        </label>
-        <div className="field-value">
-          <input id="user-email" type="email" autoFocus required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </div>
-      </div>
-      <div className="field" data-key="password">
-        <label className="field-key" htmlFor="user-password">
-          <code>password</code>
-          <RequiredMark when={passwordNeeded} />
-        </label>
-        <div className="field-value">
-          <input
-            id="user-password"
-            type="password"
-            required={passwordNeeded}
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </div>
-      </div>
+      <Row id="user-email" label="Email" required refusal={emailLeft && email !== "" ? badEmail : undefined}>
+        <input
+          id="user-email"
+          type="email"
+          autoFocus
+          required
+          autoComplete="off"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          onBlur={() => setEmailLeft(true)}
+        />
+      </Row>
+      <NewPassword
+        id="user-password"
+        label="Password"
+        value={password}
+        again={again}
+        required={passwordNeeded}
+        onChange={setPassword}
+        onAgain={setAgain}
+      />
     </Dialog>
   );
 }
@@ -317,9 +364,15 @@ function Tokens() {
 }
 
 function McpAddress({ address }: { address: string | null }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"Copied" | "Failed">();
+  // Outside https and localhost `navigator.clipboard` is missing, so the call itself throws.
   const copy = (text: string) => {
-    void navigator.clipboard.writeText(text).then(() => setCopied(true));
+    void Promise.resolve()
+      .then(() => navigator.clipboard.writeText(text))
+      .then(
+        () => setCopied("Copied"),
+        () => setCopied("Failed"),
+      );
   };
   return (
     <dl className="fields">
@@ -328,7 +381,7 @@ function McpAddress({ address }: { address: string | null }) {
         <dd className="copyable">
           <code>{address}</code>
           <button type="button" onClick={() => copy(address)}>
-            {copied ? "Copied" : "Copy"}
+            {copied ?? "Copy"}
           </button>
         </dd>
       ) : (

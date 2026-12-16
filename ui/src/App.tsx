@@ -111,7 +111,9 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
         </nav>
         <SearchBar />
         <span className="account">
-          <Link to="/settings/account">{user.display_name}</Link>
+          <Link to="/settings/account" title={user.display_name ?? undefined}>
+            {user.display_name}
+          </Link>
           <SignOut onDone={onChanged} />
         </span>
       </header>

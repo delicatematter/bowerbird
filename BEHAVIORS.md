@@ -706,6 +706,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **9.14** Every Save on a page has Cancel beside it. Cancel puts every changed field back. In a field, Enter saves and Escape cancels. A stored secret's field shows a fixed mask, never the value or its length. Clicking the field clears the mask, so a new value can be typed. Left empty, the field keeps the stored value. One small control removes it. A value you must give is marked with an asterisk, the same on every page. A save without it stops at its field, which says required.
   - Tests: `ui/scripts/save-cancel.test.ts`; `errors_name_the_nested_key_in_the_fields_words`
   - Mutated: the settings page's Save drawn without Cancel failed `ui/scripts/save-cancel.test.ts` three times
+- **9.15** A new password is typed twice: at setup, when you change yours, and when you add a user. Save waits until the two agree. While they differ, the second box says Mismatch. A display name has at most 64 characters. A longer one is refused, and its field says Too long. The header and the users table cut a long name short with an ellipsis. Add user says Invalid at a bad email once you leave the field. A Copy the browser refuses reads Failed.
+  - Tests: `ui/scripts/account.test.ts`; `a_display_name_over_the_limit_is_refused`, `a_name_nobody_typed_is_cut_to_the_limit`
+  - Code: `ui/src/words.ts`, `ui/src/pages/Account.tsx`, `ui/src/pages/SignIn.tsx`; `operations::display_name`, `user::display_name_cut` (`bowerbird-auth`)
+  - Mutated: Save ready without the two passwords agreeing (the password test fails); the name limit raised by one (the name test fails); a refused Copy ignored (the Copy test fails); the server's limit raised by one (`a_display_name_over_the_limit_is_refused` fails)
 
 ## 10. Not yet
 

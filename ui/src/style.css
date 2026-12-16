@@ -561,8 +561,12 @@ button.switch[aria-checked="true"]:hover:not(:disabled)::before {
 }
 
 .site-header .account a {
+  max-width: 16rem;
+  overflow: hidden;
   color: var(--dim);
   text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .site-header .account a:hover,
@@ -3244,6 +3248,10 @@ button.help-mark:focus-visible {
     min-width: 0;
   }
 
+  .stack .user-name {
+    max-width: 100%;
+  }
+
   .stack td.num {
     text-align: left;
   }
@@ -3424,6 +3432,15 @@ button.help-mark:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.user-name {
+  display: inline-block;
+  max-width: 24rem;
+  vertical-align: bottom;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---- A list's rows, and the dialog or page its Add and Edit open (#1218) */

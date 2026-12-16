@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::auth::Auth;
 use crate::token::{self, Token};
-use crate::user::{self, Email, NewUser, User};
+use crate::user::{self, DISPLAY_NAME_MAX, Email, NewUser, User};
 
 pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryError> {
     registry
@@ -79,6 +79,18 @@ pub(crate) fn non_empty(field: &str, text: &str) -> Result<String, OperationErro
     Ok(text.to_owned())
 }
 
+/// A display name as given, trimmed: refused empty or longer than [`DISPLAY_NAME_MAX`].
+pub(crate) fn display_name(text: &str) -> Result<String, OperationError> {
+    let name = non_empty("display_name", text)?;
+    if name.chars().count() > DISPLAY_NAME_MAX {
+        return Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            format!("display_name is longer than {DISPLAY_NAME_MAX} characters"),
+        ));
+    }
+    Ok(name)
+}
+
 /// Any password but an empty one: how long is the project's call (#351).
 pub(crate) fn password_given(password: &str) -> Result<(), OperationError> {
     if password.is_empty() {
@@ -101,6 +113,7 @@ pub struct UserAddInput {
     pub email: Email,
     /// Asked for at their first sign-in when left out.
     #[serde(default)]
+    #[schemars(length(max = DISPLAY_NAME_MAX))]
     pub display_name: Option<String>,
     /// Any but empty. Without one the user signs in through OIDC only.
     #[serde(default)]
@@ -128,7 +141,7 @@ impl Operation for UserAdd {
         by_a_person(&context, "add a user")?;
         let display_name = input
             .display_name
-            .map(|name| non_empty("display_name", &name))
+            .map(|name| display_name(&name))
             .transpose()?;
         let password_hash = match input.password {
             Some(password) => Some(hash(&self.auth, password).await?),
@@ -206,6 +219,7 @@ pub struct UserSetInput {
     pub email: Option<Email>,
     /// The name the web UI shows for the user.
     #[serde(default)]
+    #[schemars(length(max = DISPLAY_NAME_MAX))]
     pub display_name: Option<String>,
     /// A new password for the caller themselves, any but empty. Ends their Sessions and
     /// revokes their Tokens.
@@ -251,7 +265,7 @@ impl Operation for UserSet {
         let subject = Subject::of(input.email, &context);
         let display_name = input
             .display_name
-            .map(|name| non_empty("display_name", &name))
+            .map(|name| display_name(&name))
             .transpose()?;
         let user_id = self
             .auth

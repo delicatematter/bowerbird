@@ -328,7 +328,7 @@ async fn setup(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, ApiEr
     let input: SetupInput = body(&bytes)?;
     let display_name = input
         .display_name
-        .map(|name| operations::non_empty("display_name", &name))
+        .map(|name| operations::display_name(&name))
         .transpose()?;
     operations::password_given(&input.password)?;
     let email = input.email.clone();
@@ -1747,6 +1747,33 @@ mod tests {
         let old = json!({"email": ADA, "password": "correct horse"});
         let reply = send(&login.app, "POST", SIGN_IN_PATH, None, Some(old)).await;
         assert_eq!(reply.status, StatusCode::OK, "the password is unchanged");
+    }
+
+    #[tokio::test]
+    async fn a_display_name_over_the_limit_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let longest = "é".repeat(crate::user::DISPLAY_NAME_MAX);
+        let input = json!({"display_name": format!("{longest}e")});
+        let reply = login.operation("user_set", &login.session, input).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.body
+        );
+        let bob = json!({"email": "bob@example.com", "display_name": format!("{longest}e")});
+        let reply = login.operation("user_add", &login.session, bob).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.body
+        );
+        let input = json!({"display_name": format!(" {longest} ")});
+        let reply = login.operation("user_set", &login.session, input).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        assert_eq!(reply.json()["display_name"], json!(longest));
     }
 
     /// #856: an agent could add a user, sign in as it and remove the owner.

@@ -276,7 +276,8 @@ impl Auth {
             return Ok(None);
         }
         let hash = self.hash_password(password).await?;
-        let display_name = display_name.unwrap_or_else(|| email.local_part().to_owned());
+        let display_name =
+            display_name.unwrap_or_else(|| user::display_name_cut(email.local_part()));
         // Checked again inside one store call, which holds the store's one connection: of
         // two racing setups, one adds the user and the other finds it.
         let added = self
@@ -312,7 +313,11 @@ impl Auth {
                         connection,
                         NewUser {
                             email: vouched.email,
-                            display_name: vouched.name,
+                            display_name: vouched
+                                .name
+                                .as_deref()
+                                .map(user::display_name_cut)
+                                .filter(|name| !name.is_empty()),
                             password_hash: None,
                         },
                     )

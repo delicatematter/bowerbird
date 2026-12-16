@@ -744,10 +744,25 @@ export const typedName = (typed: string) => typed.toLowerCase().replace(/\s/g, "
 
 /** Why the server would refuse `name` as a `ConfigItemId` (Rust `is_file_stem`), in words for a page. */
 export function nameProblem(name: string): string | undefined {
-  if (name.length > 100) return "too long";
+  if (name.length > 100) return "Too long";
   if (name === "" || /^[a-z0-9][a-z0-9._-]*$/.test(name)) return undefined;
   return /^[a-z0-9]/.test(name) ? "only a-z 0-9 . _ -" : "starts with a-z or 0-9";
 }
+
+/** `DISPLAY_NAME_MAX` in bowerbird-auth's user.rs, counted in characters as Rust does. */
+export const DISPLAY_NAME_MAX = 64;
+
+export const displayNameProblem = (name: string) => ([...name.trim()].length > DISPLAY_NAME_MAX ? "Too long" : undefined);
+
+/** `Email::from_str`'s loose check: one `@` with something on either side, no spaces. */
+export function emailProblem(email: string) {
+  const [local, domain, ...more] = email.trim().split("@");
+  const valid = local !== "" && domain !== undefined && domain !== "" && more.length === 0 && !/\s/.test(email.trim());
+  return valid ? undefined : "Invalid";
+}
+
+/** A typed-again password that differs; nothing while the second box is empty. */
+export const passwordMismatch = (password: string, again: string) => (again !== "" && again !== password ? "Mismatch" : undefined);
 
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",

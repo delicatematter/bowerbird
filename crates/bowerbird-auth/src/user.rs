@@ -84,6 +84,14 @@ impl Email {
     }
 }
 
+/// The longest display name, in characters (#1864).
+pub const DISPLAY_NAME_MAX: usize = 64;
+
+/// A name nobody typed, from an email or the OIDC provider: cut, never refused.
+pub(crate) fn display_name_cut(name: &str) -> String {
+    name.trim().chars().take(DISPLAY_NAME_MAX).collect()
+}
+
 /// A user as the store keeps it, in `user.body`. Never served: [`User`] is.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct UserRecord {
@@ -352,6 +360,13 @@ mod tests {
         ] {
             assert!(bad.parse::<Email>().is_err(), "accepted {bad:?}");
         }
+    }
+
+    #[test]
+    fn a_name_nobody_typed_is_cut_to_the_limit() {
+        let long = format!("  {}  ", "é".repeat(DISPLAY_NAME_MAX + 1));
+        assert_eq!(display_name_cut(&long), "é".repeat(DISPLAY_NAME_MAX));
+        assert_eq!(display_name_cut(" Ada "), "Ada");
     }
 
     #[tokio::test]

@@ -3,6 +3,7 @@ import { call, type OperationError } from "../api";
 import { agent, consent, setup, signIn, startOidc } from "../auth";
 import { ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
 import type { SessionState, User } from "../types";
+import { displayNameProblem, passwordMismatch } from "../words";
 
 /** A small centered card: the pages shown before the app. */
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -37,7 +38,9 @@ export const SETUP_PAGE = "/setup";
 export function Setup({ state, onDone }: { state: SessionState; onDone: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
   const { busy, error, submit } = useSubmit(() => setup(email, password), onDone);
+  const differs = passwordMismatch(password, again);
   return (
     <Card title="Set up Bowerbird">
       <form className="sign-in-form" onSubmit={submit}>
@@ -55,8 +58,13 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
+        <label>
+          Confirm password
+          <input type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
+          {differs && <span className="field-error">{differs}</span>}
+        </label>
         {error && <ErrorBox error={error} />}
-        <button type="submit" className="primary" disabled={busy}>
+        <button type="submit" className="primary" disabled={busy || again !== password}>
           Create and sign in
         </button>
       </form>
@@ -121,6 +129,7 @@ function OidcButton({ provider }: { provider: string }) {
 export function ChooseName({ user, onDone }: { user: User; onDone: () => void }) {
   const [name, setName] = useState("");
   const { busy, error, submit } = useSubmit(() => call("user_set", { display_name: name }), onDone);
+  const refusal = displayNameProblem(name);
   return (
     <Card title="Welcome">
       <p className="muted">{user.email}</p>
@@ -128,9 +137,10 @@ export function ChooseName({ user, onDone }: { user: User; onDone: () => void })
         <label>
           Name
           <input autoComplete="nickname" required autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+          {refusal && <span className="field-error">{refusal}</span>}
         </label>
         {error && <ErrorBox error={error} />}
-        <button type="submit" className="primary" disabled={busy}>
+        <button type="submit" className="primary" disabled={busy || refusal !== undefined}>
           Continue
         </button>
       </form>
