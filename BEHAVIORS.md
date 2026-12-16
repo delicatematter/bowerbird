@@ -94,8 +94,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
 ## 2. Quality and profiles
 
-- **2.1** A release's quality is what it has: source (TV, web, Blu-ray, remux), resolution, video codec, HDR, audio, and size per film or episode. Bowerbird reads these from the release name and the size the tracker reports.
-  - Tests: `film_cases`; `show_cases`; `codecs`; `hdr_and_audio`
+- **2.1** A release's quality is what it has: source (TV, web, Blu-ray, remux), resolution, video codec, HDR, audio, 3D, and size per film or episode. Bowerbird reads these from the release name and the size the tracker reports.
+  - Tests: `film_cases`; `show_cases`; `codecs`; `hdr_and_audio`; `three_d_in_every_common_spelling`
 - **2.2** A profile is a short list of levels, best first. Each level is a resolution and a size range, with an optional target size.
   - Tests: `a_release_meets_the_first_level_of_its_resolution_and_size`; `sizes_are_per_hour_of_running_time`; `levels_need_sane_numbers`
   - Code: `CompiledProfile::fit` (`bowerbird-rules/src/compiled_profile.rs`); `Profile::validate` (`bowerbird-core/src/profile.rs`)
