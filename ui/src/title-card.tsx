@@ -40,7 +40,6 @@ function KindMark({ kind }: { kind: Kind }) {
 function Card({ summary }: { summary: TitleSummary }) {
   const { title, parts_available: available, downloads } = summary;
   const film = title.kind === "film";
-  // The Complete filter's count too (#2022): short here is Incomplete there.
   const base = summary.parts_out_all;
   const ratio = base === 0 ? 0 : available / base;
   // Parts the running Downloads carry, and how many of them they have fetched, as the client last

@@ -1925,7 +1925,7 @@ export type PartGroup = {
    */
   parts_out: number;
   /**
-   * What held Parts count against, on the card and by PartCounts::complete: the Parts
+   * What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
    * [`counted_out`].
    */
   parts_out_all: number;
@@ -3264,7 +3264,7 @@ export type TitleSeason = {
    */
   parts_out: number;
   /**
-   * What held Parts count against, on the card and by PartCounts::complete: the Parts
+   * What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
    * [`counted_out`].
    */
   parts_out_all: number;
@@ -3310,7 +3310,7 @@ export type TitleSummary = {
    */
   parts_out: number;
   /**
-   * What held Parts count against, on the card and by PartCounts::complete: the Parts
+   * What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
    * [`counted_out`].
    */
   parts_out_all: number;
@@ -4418,7 +4418,7 @@ export type TitleGetOutput = {
    */
   parts_out: number;
   /**
-   * What held Parts count against, on the card and by PartCounts::complete: the Parts
+   * What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
    * [`counted_out`].
    */
   parts_out_all: number;

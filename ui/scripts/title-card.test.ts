@@ -100,10 +100,12 @@ test("#2022: a card under Incomplete reads short of every episode out, one under
   const short = { ...summary("title_short", "show", "Kestrel Bay", {}), parts_available: 7, parts_out: 7, parts_out_all: 20 };
   const whole = { ...summary("title_whole", "show", "Marrow Lane", {}), parts_available: 12, parts_out_all: 12 };
   const film = summary("title_film", "film", "Quiet Orchard", {});
+  // Not wanted, not held: `parts_out` leaves it out, `parts_out_all` counts it.
+  const filmShort = { ...summary("title_film_short", "film", "Ember Field", {}), parts_available: 0, parts_out: 0, held: false };
   const served = {
     ...answers([]),
     title_list: (args: Record<string, unknown>) =>
-      answers(args.complete === false ? [short] : args.complete === true ? [whole, film] : []).title_list,
+      answers(args.complete === false ? [short, filmShort] : args.complete === true ? [whole, film] : []).title_list,
   };
   const drawn = (card: HTMLElement) => {
     const count = card.querySelector(".held-of");
@@ -113,7 +115,10 @@ test("#2022: a card under Incomplete reads short of every episode out, one under
     const page = await mount(Library, `/?state=${state}`, served);
     return page.findAll((element) => element.classList.contains("card")).map(drawn);
   };
-  assert.deepEqual(await cards("incomplete"), [{ count: "7 of 20", bar: true }]);
+  assert.deepEqual(await cards("incomplete"), [
+    { count: "7 of 20", bar: true },
+    { count: "1080p", bar: true },
+  ]);
   assert.deepEqual(await cards("complete"), [
     { count: "12 of 12", bar: false },
     { count: "1080p", bar: false },

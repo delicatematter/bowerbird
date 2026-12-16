@@ -3606,7 +3606,7 @@ pub struct PartCounts {
     pub parts_unreleased: u32,
     /// Of `parts_out`, the ones in `needs_help`.
     pub parts_needs_help: u32,
-    /// What held Parts count against, on the card and by PartCounts::complete: the Parts
+    /// What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
     /// [`counted_out`].
     pub parts_out_all: u32,
     /// Parts `processing`: fetched, their files being put in place.
@@ -3627,6 +3627,8 @@ impl PartCounts {
     }
 
     /// Complete: every Part counted out is held, wanted or not (#2022).
+    /// Comparing counts is enough because the `available` Parts are a subset of the
+    /// [`counted_out`] ones: a held special is no longer `skipped`.
     pub fn complete(&self) -> bool {
         self.parts_available >= self.parts_out_all
     }
