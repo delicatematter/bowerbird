@@ -18,8 +18,8 @@ pub type ConfigPointers = BTreeMap<String, String>;
 pub fn lean(schema: &mut Map<String, Value>, pointers: &ConfigPointers) {
     allow_unknown_keys(schema);
     point_to_config_schema(schema, pointers);
-    inline_single_use(schema);
-    drop_null_options(schema);
+    inline_single_use(schema, pointers);
+    drop_null_options(schema, pointers);
 }
 
 /// Drops every `"additionalProperties": false` (#1265): a call with an unknown key is still
@@ -48,7 +48,7 @@ fn point_to_config_schema(schema: &mut Map<String, Value>, pointers: &ConfigPoin
 
 /// A definition referenced once is written where it is used. Drops the definitions
 /// [`point_to_config_schema`] left unreachable.
-fn inline_single_use(schema: &mut Map<String, Value>) {
+fn inline_single_use(schema: &mut Map<String, Value>, pointers: &ConfigPointers) {
     drop_unreachable_defs(schema);
     let Some(Value::Object(mut defs)) = schema.remove(DEFS) else {
         return;
@@ -69,9 +69,9 @@ fn inline_single_use(schema: &mut Map<String, Value>) {
         .map(|(name, def)| (name.clone(), def.clone()))
         .collect();
     defs.retain(|name, _| !single.contains_key(name));
-    expand(&mut root, &single);
+    expand(&mut root, &single, pointers);
     for def in defs.values_mut() {
-        expand(def, &single);
+        expand(def, &single, pointers);
     }
     if let Value::Object(root) = root {
         *schema = root;
@@ -84,7 +84,7 @@ fn inline_single_use(schema: &mut Map<String, Value>) {
 /// An optional property's `anyOf: [T, {"type": "null"}]` becomes `T`: serde reads null as
 /// absent, and leaving the property out already says it is optional. A required one keeps
 /// its null.
-fn drop_null_options(schema: &mut Map<String, Value>) {
+fn drop_null_options(schema: &mut Map<String, Value>, pointers: &ConfigPointers) {
     let required: BTreeSet<String> = match schema.get("required") {
         Some(Value::Array(names)) => names
             .iter()
@@ -98,16 +98,16 @@ fn drop_null_options(schema: &mut Map<String, Value>) {
             if let Value::Object(property) = property
                 && !required.contains(name)
             {
-                unwrap_null_option(property);
+                unwrap_null_option(property, pointers);
             }
         }
     }
     for value in schema.values_mut() {
-        each_object(value, &mut drop_null_options);
+        each_object(value, &mut |object| drop_null_options(object, pointers));
     }
 }
 
-fn unwrap_null_option(property: &mut Map<String, Value>) {
+fn unwrap_null_option(property: &mut Map<String, Value>, pointers: &ConfigPointers) {
     let Some(Value::Array(any_of)) = property.get("anyOf") else {
         return;
     };
@@ -119,12 +119,11 @@ fn unwrap_null_option(property: &mut Map<String, Value>) {
     }
     let some = some.clone();
     property.remove("anyOf");
-    merge(property, some);
+    merge(property, some, pointers);
 }
 
-/// `{"$ref": X, ..}` takes X's own keys; where both describe it, the use's description
-/// comes first.
-fn expand(value: &mut Value, single: &Map<String, Value>) {
+/// `{"$ref": X, ..}` takes X's own keys.
+fn expand(value: &mut Value, single: &Map<String, Value>, pointers: &ConfigPointers) {
     match value {
         Value::Object(object) => {
             let name = object
@@ -133,31 +132,36 @@ fn expand(value: &mut Value, single: &Map<String, Value>) {
                 .and_then(|reference| reference.strip_prefix(DEF_PREFIX));
             if let Some(Value::Object(def)) = name.and_then(|name| single.get(name)) {
                 let mut def = Value::Object(def.clone());
-                expand(&mut def, single);
+                expand(&mut def, single, pointers);
                 object.remove(REF);
                 if let Value::Object(def) = def {
-                    merge(object, def);
+                    merge(object, def, pointers);
                 }
             } else {
                 for child in object.values_mut() {
-                    expand(child, single);
+                    expand(child, single, pointers);
                 }
             }
         }
         Value::Array(all) => {
             for child in all {
-                expand(child, single);
+                expand(child, single, pointers);
             }
         }
         _ => {}
     }
 }
 
-/// `into` keeps its own keys; descriptions on both are joined, `into`'s first.
-fn merge(into: &mut Map<String, Value>, from: Map<String, Value>) {
+/// `into` keeps its own keys and takes the rest. Where both describe it, the use's
+/// description stands alone (#2146): it says what the field is to this operation, and the
+/// type's is in the full schema. A pointer to `config_schema` is joined to it; its text
+/// ("config_schema describes kind `x`.") is known by value, as no type's doc reads so.
+fn merge(into: &mut Map<String, Value>, from: Map<String, Value>, pointers: &ConfigPointers) {
     for (key, value) in from {
         match (key.as_str(), into.get_mut(&key), value) {
-            ("description", Some(Value::String(mine)), Value::String(theirs)) => {
+            ("description", Some(Value::String(mine)), Value::String(theirs))
+                if pointers.values().any(|pointer| *pointer == theirs) =>
+            {
                 mine.push(' ');
                 mine.push_str(&theirs);
             }
@@ -259,7 +263,7 @@ mod tests {
                 "type": "object",
                 "properties": {
                     "scope": {
-                        "description": "What it covers. Parts of a Title.",
+                        "description": "What it covers.",
                         "type": "object",
                         "properties": {"part": {"type": "integer", "minimum": 1}},
                     },
@@ -303,19 +307,28 @@ mod tests {
             "additionalProperties": false,
             "properties": {
                 "draft": {"anyOf": [{"$ref": "#/$defs/Profile"}, {"type": "null"}]},
+                "saved": {
+                    "anyOf": [{"$ref": "#/$defs/Saved"}, {"type": "null"}],
+                    "description": "One to try.",
+                },
             },
             "$defs": {
                 "Profile": {"type": "object", "properties": {"level": {"$ref": "#/$defs/Level"}}},
+                "Saved": {"type": "object", "description": "A Profile as saved."},
                 "Level": {"type": "string"},
             },
         });
-        let pointers = ConfigPointers::from([("Profile".to_owned(), "See profile.".to_owned())]);
+        let pointers = ConfigPointers::from([
+            ("Profile".to_owned(), "See profile.".to_owned()),
+            ("Saved".to_owned(), "See saved.".to_owned()),
+        ]);
         assert_eq!(
             leaned(schema, &pointers),
             json!({
                 "type": "object",
                 "properties": {
                     "draft": {"description": "See profile."},
+                    "saved": {"description": "One to try. See saved."},
                 },
             })
         );

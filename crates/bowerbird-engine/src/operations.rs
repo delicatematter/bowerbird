@@ -675,21 +675,18 @@ pub struct WantSearch {
 
 impl Operation for WantSearch {
     const NAME: &'static str = "want_search";
-    const DESCRIPTION: &'static str = "Start Jobs now for the missing Parts of a Want's or a \
-        Title's (a season's together), and for each available Part whose Profile still wants \
-        better than its file: search, decide and grab. A Part a running Job holds is left out. \
-        The worker does the same on its own schedule. It forgets every pick and `stopped` mark \
-        of the Title: picked files may be bettered again. With release_name \
-        (Pick release), take that one Release by hand, even one the Profile rules out, e.g. a \
-        full season Bowerbird will \
-        not take for one missing episode: nothing replaces it, and if it fails its Parts \
-        read needs_help until you search again. It asks the Title's Want for the Parts it \
-        takes, reopening it, or makes one; the Title's Profile, or its never_upgrade, stays. \
-        A held file goes only once the new one passes Verify. Follow it with job_get. A plan \
-        starts nothing and lists the Parts it would search. With no Tracker, the Title's Media path read-only, or no Media path that takes it, it starts nothing, plan or \
-        not, and answers `not_searched` (`no_tracker`, `read_only`, `no_place`), as want_get does. \
-        A canceled Want searches nothing and answers `canceled`, which want_get does not answer \
-        because its state already says Canceled; ask for it again first.";
+    const DESCRIPTION: &'static str = "Start Jobs now for the missing Parts of a Want's or \
+        a Title's (a season's together), and for each available Part whose Profile still wants \
+        better than its file: search, decide and grab. A Part a running Job holds is left out; \
+        the worker does the same on its own schedule. It forgets every pick and `stopped` mark \
+        of the Title. With release_name (Pick release), take that one Release by hand, even \
+        one the Profile rules out: nothing replaces it, and if it fails its Parts read \
+        needs_help until you search again; it reopens the Title's Want for the Parts it takes, \
+        or makes one. A held file goes only once the new one passes Verify. Follow it with \
+        job_get. A plan starts nothing and lists the Parts it would search. With no Tracker, a \
+        read-only Media path or none that takes it, it starts nothing and answers \
+        `not_searched`. A canceled Want searches nothing and answers `canceled`: ask for it \
+        again first.";
     type Input = WantSearchInput;
     type Output = WantSearchOutput;
 
@@ -969,8 +966,7 @@ pub struct TitleListInput {
     /// those holding fewer, as their card counts them.
     #[serde(default)]
     pub complete: Option<bool>,
-    /// `name` (default), `year` (newest first), `added` (latest first file first) or
-    /// `size` (most bytes on disk first).
+    /// The order of the whole list before paging.
     #[serde(default)]
     pub sort: TitleSort,
     #[serde(default)]
@@ -1011,22 +1007,13 @@ pub struct TitleList {
 
 impl Operation for TitleList {
     const NAME: &'static str = "title_list";
-    const DESCRIPTION: &'static str = "List the Library's Titles, those with a file on disk, \
-        in `sort` order (by name by default, a leading \"The\", \"A\" or \"An\" aside), or only \
-        those whose name contains `name`; `held: false` lists the Titles with nothing on disk \
-        instead (Wants nothing has arrived for), `held: null` both. `kinds`, `tags`, \
-        `media_path_id`, `min_resolution`, `below_resolution`, `resolution_unknown`, \
-        `wants_better` (what the backlog search would search an upgrade for, or a Feed may move up a Level), \
-        `profile_id`, `min_year`, `max_year`, `never_upgrade`, `warned` and `complete` narrow it \
-        further, all together. Each comes with how \
-        many of their Parts are out, how many of those are available, how many are not out \
-        yet, the progress of their running Downloads, the `bytes` of their files on disk, the \
-        lowest `resolution` among them, `unchecked` (`empty` or `cut_short`) when one of them \
-        is, `not_found`, how many a refused scan found missing, and \
-        whether a running Job is `upgrading` one of their files. Titles adopted by \
-        library_scan are here without a Want. `media_paths` counts \
-        the Titles under each Media path, in order; the input `media_path_id` lists one's; `all` is the \
-        total without it.";
+    const DESCRIPTION: &'static str = "List the Library's Titles with a file on disk, in \
+        `sort` order, or only those whose name contains `name`; `held: false` lists those with \
+        nothing on disk instead, `held: null` both. The other filters narrow it further, all \
+        together. Each comes with its Part counts, Download progress, the `bytes` and lowest \
+        `resolution` of its files on disk, and whether a running Job is `upgrading` one. \
+        Titles adopted by library_scan are here without a Want. `media_paths` counts the \
+        Titles under each Media path.";
     const READ_ONLY: bool = true;
     type Input = TitleListInput;
     type Output = TitleListOutput;
@@ -1232,27 +1219,13 @@ pub struct TitleGet {
 
 impl Operation for TitleGet {
     const NAME: &'static str = "title_get";
-    const DESCRIPTION: &'static str = "Get one Title with each season's counts, `bytes` \
-        and first and last `out_date`, its open Want, its running Jobs, `file_gone` Warnings \
-        and the progress of its running Downloads. A show's `title.status` is `continuing` or \
-        `ended`, absent when the metadata source does not say. A show's episodes count as \
-        `parts_available` of `parts_out_all`: every episode out, `skipped` ones too, and a \
-        Special only once wanted or held; the seasons' `parts_out_all` add up to the \
-        Title's. A season's Parts (release \
-        dates, `out_date`, `running`) and their media files are served only when \
-        asked: `seasons` reads only those seasons, each with its Parts; `held_or_wanted` \
-        serves the Parts of every season with one not `skipped`. A film's one Part is always \
-        served. Each media file has what its headers say \
-        (`running_seconds`, `width`, `height`, absent until read), why it was not read \
-        (`unchecked`: `disc`, `container`, `cannot_open`, `unreadable`, `empty`, `cut_short` with \
-        `declared_bytes`, the size its container says) \
-        and `not_found`, true while a refused scan found it missing; and how the Title's \
-        Profile judges it: the `level` it meets and `wants_better`, true when an upgrade is searched \
-        for, and `unmet`, why it meets no Level; `upgrading` as in title_list, and per served Part in `upgrades` (the Part and the \
-        running Job upgrading it). A show read from TheTVDB has `orders`: its other episode \
-        orders (`dvd`, `absolute`, `alternate`, `regional`, `alternate_dvd`, `alternate_two`), \
-        each episode's season and number by the `tvdb_id` its Part carries; an order the show \
-        lacks is absent.";
+    const DESCRIPTION: &'static str = "Get one Title with each season's counts, its open \
+        Want, its running Jobs and Downloads and its `file_gone` Warnings. A season's Parts \
+        and their media files are served only when asked: `seasons` names the seasons, \
+        `held_or_wanted` serves every season with a Part not `skipped`; a film's one Part is \
+        always served. Each media file has what its headers say, why it was not read, and how \
+        the Title's Profile judges it. A show read from TheTVDB has its other episode \
+        `orders`.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;

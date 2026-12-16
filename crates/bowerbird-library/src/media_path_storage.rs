@@ -288,7 +288,7 @@ pub fn get(
 pub struct MediaPathListOutput {
     /// In Config's order: a new Title goes to the first with a rule it matches.
     pub media_paths: Vec<MediaPathStatus>,
-    /// What the store holds in all the Media paths together.
+    /// What the store holds in all the Media paths together: a Title in two counts once.
     pub held: MediaPathHeld,
     /// Every Tag some Title shows: what a placement rule may name.
     pub tags: Vec<Tag>,
@@ -345,7 +345,10 @@ pub struct MediaPathStatus {
     pub default_for: Vec<Kind>,
     /// As Config gives it; unset fields mean the probe decides.
     pub storage: Storage,
-    /// Absent until the worker of a running `serve` has probed this path.
+    /// What placing a file here can do, found by trying each method once with a small file
+    /// at startup and after a Config change. Block sharing on ZFS cannot be told from a copy
+    /// by trying it; it is assumed on ZFS only. Absent until the worker of a running `serve`
+    /// has probed this path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub probe: Option<MediaPathProbe>,
     /// What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
@@ -378,26 +381,12 @@ pub struct MediaPathList {
 
 impl Operation for MediaPathList {
     const NAME: &'static str = "media_path_list";
-    const DESCRIPTION: &'static str = "List the Library's Media paths in order, each with its \
-        placement rules (a new Title goes to the first Media path with a rule it matches: the \
-        Title's Kind and every Tag the rule names), the filesystem under it \
-        and what placing a file there can do (block_share, reflink, hardlink, copy), as \
-        `serve` found by trying each once with a small file in the Media path at startup and after \
-        a Config change, and the methods a placement uses: Config's storage when it names \
-        them, else what the probe found. `probe.kept` is true once a person answered `keep` to \
-        its `read_only` Warning: no probe raises it again until one can write there. Block \
-        sharing on ZFS cannot be told from a copy by trying it; it is assumed on ZFS only. \
-        Each Media path also says when it was last scanned, \
-        how long that took (`seconds`) and what that scan found, even a scan that changed \
-        nothing, and why scans refuse it: the latest scan's refusal, or an overlap with another \
-        Media path or one of Bowerbird's own folders, which no scan or placement touches. \
-        `covered_by` names the earlier Media paths that take every Title its rules match. \
-        `default_for`: the Kinds it is the default for. `held` \
-        counts the Held Titles with a live file in the Media path, and its live files and their \
-        bytes less those a refused scan did not find; the top-level `held` is all Media paths \
-        together, a Title in two counted once. `free` and `total` are its filesystem's room left \
-        and size, read on each call, absent when the folder cannot be read or does not answer in 2 s. With no Library \
-        yet, there is no Media path. `tags` is every Tag some Title shows: what a rule may name.";
+    const DESCRIPTION: &'static str = "List the Library's Media paths in order, each with \
+        its placement rules (a new Title goes to the first Media path with a rule it matches: \
+        the Title's Kind and every Tag the rule names), what placing a file there can do as \
+        `serve` probed it, its last scan and why scans refuse it, what it holds and its \
+        filesystem's room. `tags` is every Tag some Title shows: what a rule may name. With no \
+        Library yet, there is no Media path.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = MediaPathListOutput;

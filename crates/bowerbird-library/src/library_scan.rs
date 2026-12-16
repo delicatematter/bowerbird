@@ -132,30 +132,18 @@ pub struct LibraryScan {
 impl Operation for LibraryScan {
     const NAME: &'static str = "library_scan";
     const DESCRIPTION: &'static str = "Adopt the films and episodes already in the \
-        Library's Media paths: tell film folders from show folders, match each to a Title \
-        (creating it if none matches), record its video files as media files and mark their \
-        Parts available. An episode's season and number come from its file name or season \
-        folder; a film whose name gives no title or year is looked at inside (the title, \
-        year and ids its container or an .nfo beside it carries). Never changes files on \
-        disk, never renames. Safe to rerun; files recorded before are counted as known, and \
-        a removed Title's files are never taken in again. With auto_adopt off, new files \
-        are only listed. Lists what it could not match and why. A recorded file found \
-        elsewhere by size and header keeps its record (moved); one missing everywhere is \
-        marked gone and raises a file_gone Warning; nothing is downloaded by itself. A Media \
-        path that is empty, unreadable or has more than max_gone still missing is \
-        refused unless confirm_gone is set; that refusal only marks its missing files \
-        not_found, until a scan is not refused. One that overlaps \
-        another Media path or one of Bowerbird's own folders is always refused. The other Media paths \
-        are still scanned; media_path_list shows the refusal, and a scan_refused Warning stays \
-        open until a scan of that Media path succeeds. Answers at once with the Media paths it scans and \
-        when it started; the scan goes on after the call. Refused while a scan this \
-        operation started runs. Each Media path's result is its last_scan or refused in \
-        media_path_list, and a library_scanned Event when it changed something; \
-        title_list, library_unmatched and warning_list hold what it found. Each new \
-        file is opened for its length and picture; one that could not be read says why in \
-        its media file's `unchecked`: `cannot_open` or `unreadable` (both tried again next scan), \
-        `empty` or `cut_short`. \
-        The library_scan Schedule runs it too.";
+        Library's Media paths: match each to a Title (creating one if none matches), record \
+        its video files as media files and mark their Parts available. Never changes or \
+        renames files on disk. Safe to rerun; a removed Title's files are never taken in \
+        again. With auto_adopt off, new files are only listed. A recorded file found elsewhere \
+        keeps its record; one missing everywhere is marked gone and raises a file_gone \
+        Warning. A Media path that is empty, unreadable or has more than max_gone missing is \
+        refused unless confirm_gone is set; one that overlaps another Media path or \
+        Bowerbird's own folders always is. The others are still scanned, and a scan_refused \
+        Warning stays open until a scan of that Media path succeeds. Answers at once with the \
+        Media paths it scans; refused while a scan it started runs. Each Media path's result \
+        is in media_path_list; title_list, library_unmatched and warning_list hold what it \
+        found. The library_scan Schedule runs it too.";
     type Input = LibraryScanInput;
     type Output = LibraryScanStarted;
 

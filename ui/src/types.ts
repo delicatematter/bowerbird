@@ -1874,7 +1874,12 @@ export type MediaPathStatus = {
   path: string;
   /** Which Titles go here, as Config gives them. */
   placement: PlacementRule[];
-  /** Absent until the worker of a running `serve` has probed this path. */
+  /**
+   * What placing a file here can do, found by trying each method once with a small file
+   * at startup and after a Config change. Block sharing on ZFS cannot be told from a copy
+   * by trying it; it is assumed on ZFS only. Absent until the worker of a running `serve`
+   * has probed this path.
+   */
   probe?: MediaPathProbe | null;
   /**
    * Why scans refuse the path: the latest scan's refusal, kept until a scan of it
@@ -2089,7 +2094,8 @@ export type PartGroup = {
   parts_out: number;
   /**
    * What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
-   * [`counted_out`].
+   * [`counted_out`]. Every episode out, `skipped` ones too, and a Special only once wanted
+   * or held; a show's seasons add up to its Title's.
    */
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
@@ -3436,7 +3442,8 @@ export type TitleSeason = {
   parts_out: number;
   /**
    * What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
-   * [`counted_out`].
+   * [`counted_out`]. Every episode out, `skipped` ones too, and a Special only once wanted
+   * or held; a show's seasons add up to its Title's.
    */
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
@@ -3480,7 +3487,8 @@ export type TitleSummary = {
   parts_out: number;
   /**
    * What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
-   * [`counted_out`].
+   * [`counted_out`]. Every episode out, `skipped` ones too, and a Special only once wanted
+   * or held; a show's seasons add up to its Title's.
    */
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
@@ -3806,10 +3814,7 @@ export type WantProgress = {
   wants_better: number;
 };
 
-/**
- * The order `want_list` gives Wants in. Unlike `TitleSort` it has no `order_by`: a
- * Want's state is worked out in Rust, not SQL. Ties go by `state`.
- */
+/** The order `want_list` gives Wants in. Ties go by `state`. */
 export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "next";
 
 /**
@@ -4172,7 +4177,7 @@ export type MatchAttemptListOutput = {
 };
 
 export type MediaPathListOutput = {
-  /** What the store holds in all the Media paths together. */
+  /** What the store holds in all the Media paths together: a Title in two counts once. */
   held: MediaPathHeld;
   /** In Config's order: a new Title goes to the first with a rule it matches. */
   media_paths: MediaPathStatus[];
@@ -4605,7 +4610,8 @@ export type TitleGetOutput = {
   parts_out: number;
   /**
    * What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
-   * [`counted_out`].
+   * [`counted_out`]. Every episode out, `skipped` ones too, and a Special only once wanted
+   * or held; a show's seasons add up to its Title's.
    */
   parts_out_all: number;
   /** Parts `processing`: fetched, their files being put in place. */
@@ -4868,7 +4874,7 @@ export type WantAddOutput = {
   added_at: string;
   /**
    * For a Want it had, what changed as its Events say it, e.g. `profile hd → 4k-preferred
-   * · searching`; null when nothing did.
+   * · searching`; null when nothing did, and then nothing is logged.
    */
   change: string | null;
   /**
@@ -5469,11 +5475,12 @@ export type SettingsSaveInput = {
   /**
    * Secrets to set, by name: lower case letters, digits, `.`, `_` and `-`, e.g.
    * `tracker.one.access.api_key`. Trailing line endings are dropped; never shown again.
+   * Bowerbird's own Secrets are never set.
    */
   secrets?: Record<string, string>;
   /**
    * Dotted key to its new value, e.g. `{"retention.jobs": "30d"}`. A Secret's field
-   * takes its name; its value goes in `secrets`.
+   * takes its name; its value goes in `secrets`. A key no field names is refused.
    */
   values?: Record<string, unknown>;
 };
@@ -5557,10 +5564,7 @@ export type TitleListInput = {
   profile_id?: ProfileId | null;
   /** true: only Titles with a file on disk whose resolution is unknown. */
   resolution_unknown?: boolean;
-  /**
-   * `name` (default), `year` (newest first), `added` (latest first file first) or
-   * `size` (most bytes on disk first).
-   */
+  /** The order of the whole list before paging. */
   sort?: TitleSort;
   /** Only Titles with every one of these Tags. */
   tags?: Tag[];
@@ -5763,6 +5767,7 @@ export type WantListInput = {
   name?: string | null;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
+  /** Orders the whole list before paging; ties go by `state`. */
   sort?: WantSort;
   /**
    * Only Wants in these states. Default: every state but `available` (done) and

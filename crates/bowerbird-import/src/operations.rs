@@ -624,23 +624,20 @@ pub struct ImportRun(Arc<Shared>);
 impl Operation for ImportRun {
     const NAME: &'static str = "import_run";
     const DESCRIPTION: &'static str = "Bring what a Radarr, a Sonarr or both hold into the \
-        Library, once: each film and show becomes a Title with its ids, the files it has \
-        under a Media path are adopted where they lie (a file under no Media path is counted and \
-        listed, never moved; one under a Media path that may not be mounted counts as held, \
-        nothing is wanted for it and the scan's scan_refused Warning is raised), its tags \
-        become Tags, its root folder's Media path becomes its pick unless it has one, and \
-        each monitored film or show gets its one Want, its Scope what the source monitors, \
-        under the Profile its quality profile maps to (profile_id when it has none, or one \
-        that allows nothing with a resolution); a quality profile with upgrades off sets it \
-        never to upgrade beside that Profile, so only what is missing is fetched, and back on \
-        clears that; a Title with a Want widens it, a canceled \
-        one stays canceled; unmonitored and held, never upgrade. A Title a scan made for the \
-        same files takes the ids rather than a second being made; a file a scan put on a Title of other ids moves to the right \
-        one (files_moved). Nothing is written to Radarr or Sonarr. Answers at once; import_get \
-        shows its counts as it goes, and each film or show skipped with its reason. \
-        Running it again adds only what is new. Refused while one runs. The API key lives \
-        in memory for the run only; a restart stops the run, and running it again \
-        finishes it.";
+        Library, once, writing nothing to them: each film and show becomes a Title with its \
+        ids and tags, its root folder's Media path its pick, its files under a Media path are \
+        adopted where they lie (a file under no Media path is listed, never moved), and each \
+        monitored one gets its Want, its Scope what the source monitors, under the Profile its \
+        quality profile maps to (profile_id when none fits); a quality profile with upgrades \
+        off sets never upgrade, and back on clears it; an unmonitored held one is set never to \
+        upgrade. A Title with a Want widens it; a canceled one stays canceled. A file under a \
+        Media path that may not be mounted counts as held, nothing is wanted for it, and it \
+        raises the scan's scan_refused Warning. A \
+        Title a scan made for the same files takes the ids rather than a second being made, \
+        and a file a scan put on a Title of other ids moves to the right one. Answers at once; \
+        import_get shows its counts and each skipped item with its reason. Running it again \
+        adds only what is new and finishes a run a restart stopped; refused while one runs. \
+        The API key lives in memory for the run only.";
     type Input = ImportInput;
     type Output = ImportState;
 

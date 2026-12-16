@@ -655,8 +655,10 @@ pub(crate) mod tests {
     /// once, as text, not again as `structuredContent`.
     #[tokio::test]
     async fn mcp_lists_tools_within_a_budget_and_answers_once() {
-        // #2146: back to 100_000 once the longest descriptions are trimmed.
-        const BUDGET: usize = 105_000;
+        const BUDGET: usize = 100_000;
+        // #2146: a description says what the tool does and what tells it from its
+        // neighbors; an answer's fields are described in its output schema.
+        const DESCRIPTION_BUDGET: usize = 1_300;
         let dir = tempfile::tempdir().unwrap();
         let (router, _) = router(&dir);
         let session = session_of(&router, "ada@example.com").await;
@@ -670,6 +672,17 @@ pub(crate) mod tests {
             "output schemas are left out"
         );
         assert!(bytes < BUDGET, "tools/list is {bytes} bytes, over {BUDGET}");
+        let long: Vec<_> = tools
+            .iter()
+            .filter(|tool| {
+                tool["description"].as_str().unwrap_or_default().len() > DESCRIPTION_BUDGET
+            })
+            .map(|tool| &tool["name"])
+            .collect();
+        assert!(
+            long.is_empty(),
+            "descriptions over {DESCRIPTION_BUDGET} bytes: {long:?}"
+        );
         // #1265: the list leaves out `additionalProperties: false`; a call still refuses
         // an unknown key by name.
         assert!(!list.to_string().contains("additionalProperties\":false"));

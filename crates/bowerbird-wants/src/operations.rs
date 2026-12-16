@@ -145,7 +145,7 @@ pub struct WantAddOutput {
     /// that differed.
     pub existed: bool,
     /// For a Want it had, what changed as its Events say it, e.g. `profile hd → 4k-preferred
-    /// · searching`; null when nothing did.
+    /// · searching`; null when nothing did, and then nothing is logged.
     pub change: Option<String>,
     /// Why no Job will search for it, as want_get says.
     pub not_searched: Option<NotSearched>,
@@ -174,24 +174,16 @@ impl Operation for WantAdd {
     const NAME: &'static str = "want_add";
     const DESCRIPTION: &'static str = "Ask for a Title. A Title has one Want for life: it \
         reads done once everything it asks for is in the Library and its Scope cannot grow, \
-        and stays. A show's episodes announced later join its Want when `future` is on. A \
-        Title already known (adopted by a scan, removed, or wanted before) is reused. One \
+        and stays. A Title already known (adopted, removed, or wanted before) is reused; one \
         with a Want answers that Want with `existed` true: `scope` widens it to the union of \
-        the two, which reopens a done or canceled one (a canceled one asked with no `scope` \
-        takes the default), logged as want_rescoped; `profile_id` changes its Profile as \
-        want_set does. `change` says what changed, null when nothing did, and then nothing is \
-        logged. Its files go to the first Media path with a placement rule the Title \
-        matches, unless media_path_id names another; nothing is added while that Media \
-        path is read-only (a conflict naming it and the next step). It answers at once: a Title not matched yet carries only what was given, and \
-        gets its year, ids and Parts with want_matched when the worker matches it, one Want a \
-        minute, so Wants added together wait their turn: `match_at` says when its turn is \
-        due. want_match matches one now. With release_name (Pick release) it is matched at \
-        once and takes that Release as want_search's release_name does. When there is \
-        nothing to pick, because what it names is not out or no Tracker lists a Release a \
-        pick may take, it is added on Best release and answers `picked: false`. A name no \
-        Tracker lists while others are listed, one a pick may not take, or one for a season \
-        or episode the Title lacks, is refused before anything is written. \
-        `not_searched: no_tracker`: no Job will search for it until a Tracker is used for it.";
+        the two, reopening a done or canceled one, and `profile_id` changes its Profile as \
+        want_set does. Nothing is added while its Media path is read-only. It answers at once: \
+        a Title not matched yet gets its year, ids and Parts when the worker matches it, one \
+        Want a minute (`match_at`); want_match matches one now. With release_name (Pick \
+        release) it is matched at once and takes that Release as want_search does; with \
+        nothing to pick it is added on Best release, `picked: false`. A name no Tracker lists \
+        while others are, one a pick may not take, or one for a Part the Title lacks, is \
+        refused before anything is written.";
     type Input = WantAddInput;
     type Output = WantAddOutput;
 
@@ -602,6 +594,7 @@ pub struct WantListInput {
     /// `canceled`.
     #[serde(default)]
     pub states: Option<Vec<WantState>>,
+    /// Orders the whole list before paging; ties go by `state`.
     #[serde(default)]
     pub sort: want::WantSort,
     #[serde(default)]
@@ -639,19 +632,12 @@ pub struct WantList {
 
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
-    const DESCRIPTION: &'static str = "List Wants in `state` order, needing a person \
-        first; `states` keeps only those states, by default all but available (done) and \
-        canceled. `name` \
-        keeps those whose name contains it. `sort` orders the whole list before paging: \
-        `state`, `name`, `added`, `released`, `attempted` \
-        (newest `last_attempt`) or `next` (soonest `search_at` or `match_at`). `by_state` \
-        counts every Want of that name by state. \
-        `progress.wants_better` counts held files a better Release would replace. `needs_pick`: pass the chosen tmdb_id to want_match. `missed` says why the \
-        last search of a missing one took nothing; `refusals` counts the Releases refused for \
-        those. `best_seen`: with nothing held, the best Release the last search saw, its \
-        Trackers and `why` it was not taken, per season for a show. `last_attempt`: the \
-        last search or match try and its outcome. `match_at`, `search_at`: when the worker \
-        matches or searches next. `summary`: its Title as `title_list` counts it.";
+    const DESCRIPTION: &'static str = "List Wants, needing a person first; `states` keeps \
+        only those states, by default all but available (done) and canceled, and `name` those \
+        whose name contains it. `by_state` counts every Want of that name by state. \
+        `needs_pick`: pass the chosen tmdb_id to want_match. Each says why its last search \
+        took nothing, the best Release it saw, and when the worker matches or searches it \
+        next.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
     type Output = WantListOutput;
@@ -815,14 +801,10 @@ pub struct WantGet {
 impl Operation for WantGet {
     const NAME: &'static str = "want_get";
     const DESCRIPTION: &'static str = "Get one Want: its Title, Profile, Scope and \
-        progress, with the Parts in its Scope (`skipped: true` adds the rest), each with its \
-        release dates, `out_date` and `running`; the Want's `out_date` is the soonest of its Parts not out yet. `needs_pick`: its name fits several Titles; \
-        match_attempt_list has them, want_match with a tmdb_id picks one. \
-        `state`, `progress`, `refusals`, `best_seen`, `last_attempt`, `match_at` and `search_at` as want_list serves them. \
-        `missed` says why the last search of a missing film or episode took nothing: \
-        how many distinct releases, why each group was ruled out, and the best that missed. \
-        `needs_help` says why each Part that reads Needs help does: the reason of the Job that \
-        left it so, or the open file_gone holding it. A Want deleted when \
+        progress, with the Parts in its Scope (`skipped: true` adds the rest). `needs_pick`: \
+        its name fits several Titles; match_attempt_list has them, want_match with a tmdb_id \
+        picks one. `missed` says why the last search of a missing film or episode took \
+        nothing, `needs_help` why each Part that reads Needs help does. A Want deleted when \
         fulfilled or canceled, before Wants stayed, answers as its last want_fulfilled or \
         want_canceled left it, with no `seasons`.";
     const READ_ONLY: bool = true;

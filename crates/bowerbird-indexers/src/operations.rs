@@ -123,7 +123,12 @@ pub struct TrackerList {
 
 impl Operation for TrackerList {
     const NAME: &'static str = "tracker_list";
-    const DESCRIPTION: &'static str = "Every Tracker in Config with its `name` (its script's site name, else its id), its Rate limit and, with a `quota`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, its `standing` (`none`, no Site session, hold or key answer held; `signed_in`, a form sign-in's session held; `working` or `refused`, the site's last answer to a Tracker with no form sign-in; `sign_in_held`, with `sign_in_hold` beside it), its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Tracker script with its site's name and address, its Sign-ins, its Rate limit, the Access names a new Tracker gives, and its `origin`: `builtin` (shipped in Bowerbird), `added` (a Config item, `config_list` kind `tracker_script`, with an id no built-in has) or `replaces_builtin` (a Config item run in place of the built-in of its id; deleting the item brings the built-in back); for the last two, who saved it (`by`, a name) and when (`saved_at`).";
+    const DESCRIPTION: &'static str = "Every Tracker in Config with its name, Rate limit \
+        and daily quota (calls used, reserved and left, reset at 00:00 UTC; a restart never \
+        grants a call), its `standing` and Sign-in hold as Bowerbird holds them without \
+        calling the site, and until when its Rate limit refuses calls. Also every Tracker \
+        script with its site, Sign-ins, Rate limit, the Access names a new Tracker gives, and \
+        its `origin`: built in, added, or a Config item that replaces the built-in of its id.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TrackerListOutput;
@@ -243,7 +248,19 @@ pub struct IndexerTest {
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Test a Tracker script, under the same limits as a saved one, saving nothing. Live: with `indexer_id` and `query` (a search) or `feed: true` (the first Feed page), call its site and answer the Releases found and each Listing the pages gave, with why the contract check dropped any; secrets show as markers, such as `⟦access:api_key⟧`. To try one before saving, give `script` (header and `source`, as a `tracker_script` Config item holds it), `tracker` (a `tracker` Config item for `indexer_id`), or both, in place of the saved one, which need not exist. An unsaved Tracker reads one page, reaches only its script's `hosts` and its `site.url`, and names only Secrets already set under `tracker.<indexer_id>.` (`settings_save`'s `secrets`). A live call waits under `indexer_id`'s Rate limit and counts against its quota and sign-ins: the saved Tracker's, else the unsaved one's `rate_limit`, else the script's. `indexer_response` then shows the request and response, to save as `responses`. Recorded, with no network: with `responses` (each a `function` and the Site `response` it got, as `indexer_response` serves them), run `parse` on each, or `login` for a `login` one, and answer per response what it `yields`: the Listing page (`listings`, `next`, `dropped`) with each Listing's report; the typed failure thrown (`failure`); `login`'s next Site `request`, null once signed in; or the script's own `error`, with its line where known. A request to a host outside the script's `hosts` and the response's host is an `error`. The script is `script`, else that of `indexer_id`; each response's `function` says which request it answered. An unsaved `script` or `tracker` is first checked as `settings_save` would; its `errors` come back and nothing runs.";
+    const DESCRIPTION: &'static str = "Test a Tracker script under a saved one's limits, \
+        saving nothing. Live: with `indexer_id` and `query` (a search) or `feed: true` (the \
+        first Feed page), call its site and answer the Releases found and each Listing, with \
+        why the contract check dropped any; secrets show as markers. A live call waits under \
+        the Tracker's Rate limit and counts against its quota and sign-ins; indexer_response \
+        then shows the request and response, to save as `responses`. To try one before saving, \
+        give `script`, `tracker` or both in place of the saved ones; an unsaved Tracker reads \
+        one page, reaches only its script's `hosts` and its `site.url`, and names only Secrets \
+        already set under `tracker.<indexer_id>.`. Recorded, with no network: with \
+        `responses`, run `parse` on each, or `login` for a login one, and answer what each \
+        `yields`: a Listing page, the typed failure, login's next Site request, or the \
+        script's `error`. An unsaved `script` or `tracker` is first checked as settings_save \
+        would; its `errors` come back and nothing runs.";
     const READ_ONLY: bool = true;
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;

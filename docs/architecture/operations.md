@@ -43,10 +43,16 @@
 **Revisit if:** a client needs to tell bad input apart from a failed call without parsing results.
 
 ### MCP: a lean tool list, each answer once as text
-**Chose:** `tools/list` and `GET /api/v1/operations` carry no output schemas; `GET /api/v1/operations/<name>` serves one with its output schema, and the MCP server's instructions name it. Every schema drops `$schema`, numeric `format` widths and `"default": null`; the tool list's input schemas also drop `"additionalProperties": false` (#1265), since a call with an unknown key is refused by name anyway. In them (#1367), an embedded Config item is a pointer to `config_schema`; a definition used once is inlined; an optional `anyOf: [T, null]` is `T`, since serde reads null as absent. A tool answers its JSON once, as `content[0].text`, with no `structuredContent`.
+**Chose:** `tools/list` and `GET /api/v1/operations` carry no output schemas; `GET /api/v1/operations/<name>` serves one with its output schema, and the MCP server's instructions name it. Every schema drops `$schema`, numeric `format` widths and `"default": null`; the tool list's input schemas also drop `"additionalProperties": false` (#1265), since a call with an unknown key is refused by name anyway. In them (#1367), an embedded Config item is a pointer to `config_schema`; a definition used once is inlined; an optional `anyOf: [T, null]` is `T`, since serde reads null as absent; a field's own description stands for its type's, unless the type is a Config item's pointer to `config_schema`. A tool answers its JSON once, as `content[0].text`, with no `structuredContent`.
 **Over:** output schemas in the list (425 of 514 KB, #859); raising the 100 KB budget (#1367 took the list from 98.7 KB to 83.2 KB); the answer twice, as text and as `structuredContent`, which the specification suggests when a tool declares an output schema.
-**Because:** an agent pays for `tools/list` in every session (the budget is 100 KB) and for each answer in its context. Clients hand the model the text content; `structuredContent` serves code that validates against an output schema, and no tool declares one now. An answer's JSON names its own fields.
+**Because:** an agent pays for `tools/list` in every session and for each answer in its context. Clients hand the model the text content; `structuredContent` serves code that validates against an output schema, and no tool declares one now. An answer's JSON names its own fields.
 **Revisit if:** a client we care about reads only `structuredContent`, or agents keep fetching output schemas: then serve them over MCP.
+
+### A tool's description picks the tool; its schemas describe the fields
+**Chose:** `tools/list` stays under 100 KB and each description under 1,300 bytes (#2146). A description says what the tool does, what tells it from its neighbors, and what it refuses. An answer's fields are described in the output schema, which `GET /api/v1/operations/<name>` serves, and an input's on the field.
+**Over:** raising the budget for each new operation; descriptions that walk through the answer field by field (the list reached 101.8 KB with 77 tools).
+**Because:** an agent chooses a tool from the list alone and pays for it in every session, but reads an answer's fields only once it calls.
+**Revisit if:** an agent picks the wrong tool because a moved sentence no longer tells two apart: put that sentence back.
 
 ### Secret inputs are `writeOnly` in the schema
 **Chose:** a secret Operation input carries `#[schemars(extend("writeOnly" = true))]`.

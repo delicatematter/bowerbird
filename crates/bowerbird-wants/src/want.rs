@@ -3232,10 +3232,11 @@ pub fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreEr
 }
 
 bowerbird_core::text_enum! {
-    /// The order `want_list` gives Wants in. Unlike `TitleSort` it has no `order_by`: a
-    /// Want's state is worked out in Rust, not SQL. Ties go by `state`.
+    /// The order `want_list` gives Wants in. Ties go by `state`.
     #[derive(Default)]
     pub enum WantSort ("want sort") {
+        // Unlike `TitleSort` there is no `order_by`: a Want's state is worked out in Rust,
+        // not SQL.
         /// By `state`, in the order of its values: those needing a person first.
         #[default]
         State = "state",
@@ -3790,7 +3791,8 @@ pub struct PartCounts {
     /// Of `parts_out`, the ones in `needs_help`.
     pub parts_needs_help: u32,
     /// What held Parts count against, on the card and by [`PartCounts::complete`]: the Parts
-    /// [`counted_out`].
+    /// [`counted_out`]. Every episode out, `skipped` ones too, and a Special only once wanted
+    /// or held; a show's seasons add up to its Title's.
     pub parts_out_all: u32,
     /// Parts `processing`: fetched, their files being put in place.
     pub parts_processing: u32,
