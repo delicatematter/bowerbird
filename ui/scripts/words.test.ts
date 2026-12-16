@@ -110,6 +110,7 @@ test("a held film shows Upgrading while a Job upgrades it, a Download's percent 
     want_state: null,
     downloads: [],
     upgrading: false,
+    unchecked: null,
   };
   assert.deepEqual(titleState(film), { word: "In library", tone: undefined });
   assert.deepEqual(titleState({ ...film, upgrading: true }), { word: "Upgrading" });
@@ -126,10 +127,29 @@ test("a Library card reads its Want's word, a film's too", () => {
     parts_needs_help: 0,
     downloads: [],
     upgrading: false,
+    unchecked: null,
   };
   assert.equal(titleState({ ...card, want_state: "available" }).word, "Done");
   assert.equal(titleState({ ...card, want_state: "canceled" }).word, "Canceled");
   assert.equal(titleState({ ...card, title: { kind: "show" } as Title, want_state: "may_return" }).word, "May return");
+});
+
+test("a held film whose file is not whole reads why, not In library (#1865)", () => {
+  const film = {
+    title: { kind: "film" } as Title,
+    parts_out: 1,
+    parts_available: 1,
+    parts_unreleased: 0,
+    parts_needs_help: 0,
+    want_state: null,
+    downloads: [],
+    upgrading: false,
+    unchecked: "unreadable" as const,
+  };
+  assert.deepEqual(titleState(film), { word: "Unreadable", tone: "trouble" });
+  assert.equal(titleState({ ...film, unchecked: "cut_short" }).word, "Cut short");
+  assert.equal(titleState({ ...film, want_state: "missing" }).word, "Missing", "a Want's word first");
+  assert.equal(titleState({ ...film, title: { kind: "show" } as Title }).word, "In library", "one episode is not the show");
 });
 
 test("every Want state has a short word and a line behind its question mark", () => {

@@ -3136,10 +3136,7 @@ export type TitleSummary = {
    */
   resolution: Resolution | null;
   title: Title;
-  /**
-   * `cut_short` or `empty` when one of its files on disk is: a download that never
-   * finished.
-   */
+  /** `cut_short`, `empty` or `unreadable` when one of its files on disk is: not whole. */
   unchecked: Unchecked | null;
   /** A running Job holds one of its `available` Parts: an upgrade. */
   upgrading: boolean;
@@ -4241,10 +4238,7 @@ export type TitleGetOutput = {
    */
   seasons: TitleSeason[];
   title: Title;
-  /**
-   * `cut_short` or `empty` when one of its files on disk is: a download that never
-   * finished.
-   */
+  /** `cut_short`, `empty` or `unreadable` when one of its files on disk is: not whole. */
   unchecked: Unchecked | null;
   /** Each served Part a running Job upgrades, with that Job: `upgrading`'s rule, per Part. */
   upgrades: PartUpgrade[];

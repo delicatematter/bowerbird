@@ -89,6 +89,8 @@ import {
   sizeLabel,
   newestFirst,
   titleState,
+  notWhole,
+  type Tone,
   NOT_FOUND,
   notFoundLabel,
   nameAndYear,
@@ -602,6 +604,7 @@ function Facts(props: {
                 download={downloads.find((d) => d.part_ids.includes(part.id))}
                 gone={gone}
                 upgrade={upgrades.get(part.id)}
+                broken={notWhole(summary)}
               />
               <ReleaseDate part={part} />
               <UpgradeRelease upgrade={upgrades.get(part.id)} />
@@ -1234,8 +1237,14 @@ function goneParts(warnings: Warning[]): Map<string, string> {
 
 /** Gone, opening the Warning, while its file is gone and nobody wants it again; a held Part's running upgrade
  * in its stead; Unsure beside Missing. */
-function PartWord(props: { part: DatedPart; download?: DownloadProgress; gone: Map<string, string>; upgrade?: Job }) {
-  const { part, download, gone, upgrade } = props;
+function PartWord(props: {
+  part: DatedPart;
+  download?: DownloadProgress;
+  gone: Map<string, string>;
+  upgrade?: Job;
+  broken?: { word: string; tone: Tone };
+}) {
+  const { part, download, gone, upgrade, broken } = props;
   if (upgrade) return <UpgradeWord job={upgrade} />;
   const warning = part.state === "skipped" ? gone.get(part.id) : undefined;
   if (warning) {
@@ -1245,6 +1254,7 @@ function PartWord(props: { part: DatedPart; download?: DownloadProgress; gone: M
       </Link>
     );
   }
+  if (broken && part.state === "available") return <span className={pillClass(broken.tone)}>{broken.word}</span>;
   if (part.unsure && part.state === "missing") {
     return (
       <>

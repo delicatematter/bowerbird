@@ -17,9 +17,9 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeProcessor};
-use bowerbird_core::id::MediaPathId;
+use bowerbird_core::id::{MediaPathId, UserId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Processor};
-use bowerbird_core::{PartState, Release, WantState, Warning, WarningKind};
+use bowerbird_core::{CallContext, Caller, PartState, Release, WantState, Warning, WarningKind};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_placer::FilePlacer;
 use bowerbird_wants::want;
@@ -456,4 +456,124 @@ async fn a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed() 
             .is_empty()
     );
     assert_eq!(state().await.unwrap().1, PartState::Available);
+}
+
+/// #1865: a library film whose file will not parse is not whole. A scan raises one
+/// `file_incomplete` for it, and `title_get` serves its `unchecked` as `unreadable`. With no
+/// Want that is all; a Part a Want covers is wanted again. A read that works closes the
+/// Warning and holds the Part again.
+#[tokio::test(start_paused = true)]
+async fn an_unreadable_library_file_is_not_whole_until_a_read_works() {
+    let world = World::new();
+    let profiles = common::profiles(json!({"hd": { "levels": [{ "resolution": "1080p" }] }}));
+    let plugins = Plugins {
+        profiles: profiles.clone(),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let registry = world.registry_with(&profiles, &engine);
+    let (wanted, _) = world
+        .matched_film("Arrow Lake", 2019, "hd", PartState::Missing, None)
+        .await;
+    let whole = mkv(98 * MINUTE);
+    let garbage = vec![b'x'; whole.len()];
+    let write = |bytes: &[u8]| {
+        for film in [
+            "Harbor Lights (2014)/Harbor Lights (2014).mkv",
+            "Arrow Lake (2019)/Arrow Lake (2019) 1080p WEB-DL.mkv",
+        ] {
+            let path = world.path("films").join(film);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+        }
+    };
+    let scan = || async {
+        let scanned = engine.scan_library().await.unwrap().unwrap();
+        let films = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!(films.refused, None, "{scanned:#?}");
+    };
+    // Each Title's name, `unchecked` and film Part's state, as `title_get` serves them.
+    let served = || async {
+        let call = |operation: &'static str, input| {
+            let context = CallContext {
+                caller: Caller::User(UserId::generate()),
+            };
+            registry.call(context, operation, input)
+        };
+        let listed = call("title_list", json!({ "held": null })).await.unwrap();
+        let mut served = Vec::new();
+        for item in listed["items"].as_array().unwrap() {
+            let id = &item["title"]["id"];
+            let got = call("title_get", json!({ "title_id": id })).await.unwrap();
+            served.push((
+                got["title"]["name"].as_str().unwrap().to_owned(),
+                got["unchecked"].clone(),
+                got["seasons"][0]["parts"][0]["state"].clone(),
+            ));
+        }
+        served.sort_by(|a, b| a.0.cmp(&b.0));
+        served
+    };
+    let open = || async {
+        let mut open: Vec<(String, Option<String>)> = world
+            .open_warnings(WarningKind::FileIncomplete)
+            .await
+            .into_iter()
+            .map(|w| (w.title.unwrap().name, w.reason))
+            .collect();
+        open.sort();
+        open
+    };
+    let want_state = || {
+        let title_id = wanted.title.id.clone();
+        world
+            .store
+            .call(move |c| Ok(want::of_title(c, &title_id)?.unwrap().state))
+    };
+    let unreadable = Some("unreadable".to_owned());
+
+    write(&garbage);
+    scan().await;
+    scan().await;
+    assert_eq!(
+        open().await,
+        [
+            ("Arrow Lake".to_owned(), unreadable.clone()),
+            ("Harbor Lights".to_owned(), unreadable),
+        ],
+        "one each, at every scan"
+    );
+    assert_eq!(
+        served().await,
+        [
+            (
+                "Arrow Lake".to_owned(),
+                json!("unreadable"),
+                json!("missing")
+            ),
+            (
+                "Harbor Lights".to_owned(),
+                json!("unreadable"),
+                json!("available")
+            ),
+        ],
+        "no Want: the Warning and the word are all"
+    );
+    assert_ne!(
+        want_state().await.unwrap(),
+        WantState::Available,
+        "wanted again"
+    );
+
+    write(&whole);
+    scan().await;
+    assert_eq!(open().await, [], "a read that works closes them");
+    assert_eq!(
+        served().await,
+        [
+            ("Arrow Lake".to_owned(), json!(null), json!("available")),
+            ("Harbor Lights".to_owned(), json!(null), json!("available")),
+        ]
+    );
 }

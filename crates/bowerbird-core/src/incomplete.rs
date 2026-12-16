@@ -11,7 +11,8 @@ use crate::title::Kind;
 /// run between half and full, so nothing there is ever short; with no listed running time
 /// only the container can say. An episode's listed time judges nothing: a source lists the
 /// show's usual time for episodes it has no time for, and a store cannot tell which. An
-/// empty file out of an unpack is a failed unpack.
+/// empty file out of an unpack is a failed unpack. A held file whose container will not
+/// parse is not whole either ([`Incomplete::of_held`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Incomplete {
     UnderHalf {
@@ -24,6 +25,7 @@ pub enum Incomplete {
     },
     Empty,
     UnpackFailed,
+    Unreadable,
 }
 
 impl Incomplete {
@@ -46,6 +48,16 @@ impl Incomplete {
         }
     }
 
+    /// [`Incomplete::of_unchecked`] for a Library file, where `unreadable` counts too. Verify
+    /// refuses an unreadable download without a Warning: the next Release is tried. A held
+    /// file has no next, so only a Warning tells anyone (#1865).
+    pub fn of_held(why: Unchecked, bytes: u64, declared: Option<u64>) -> Option<Self> {
+        match why {
+            Unchecked::Unreadable => Some(Self::Unreadable),
+            _ => Self::of_unchecked(why, bytes, declared),
+        }
+    }
+
     /// What was expected and what was found: "42 min listed, 9 min found".
     pub fn words(self) -> String {
         match self {
@@ -65,6 +77,7 @@ impl Incomplete {
             }
             Self::Empty => "0 bytes".to_owned(),
             Self::UnpackFailed => "unpack failed: 0 bytes".to_owned(),
+            Self::Unreadable => "unreadable".to_owned(),
         }
     }
 }

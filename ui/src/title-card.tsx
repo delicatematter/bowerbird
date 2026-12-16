@@ -12,6 +12,7 @@ import {
   helpLabel,
   kindWord,
   notFoundLabel,
+  notWhole,
   pillClass,
   sizeLabel,
   titleState,
@@ -72,7 +73,7 @@ function Card({ summary }: { summary: TitleSummary }) {
           <span className="card-state">
             {pill && <span className={pillClass(state.tone)}>{state.word}</span>}
             {film
-              ? summary.bytes > 0 && <FileLine summary={summary} />
+              ? summary.bytes > 0 && <FileLine summary={summary} named={state.word === notWhole(summary)?.word} />
               : base > 0 && (
                   <HeldOf key={`${available}/${base}/${summary.bytes}`} held={available} total={base} bytes={summary.bytes} />
                 )}
@@ -99,11 +100,11 @@ function Card({ summary }: { summary: TitleSummary }) {
 
 /**
  * "2160p · 2.7GB", or "cut short · 2.7GB"; the size alone when the line is short or the
- * resolution unknown.
+ * resolution unknown. `named`: the state word already says the file is not whole.
  */
-function FileLine({ summary }: { summary: TitleSummary }) {
+function FileLine({ summary, named }: { summary: TitleSummary; named: boolean }) {
   const size = sizeLabel(summary.bytes);
-  const lead = summary.unchecked ? UNCHECKED_WORD[summary.unchecked] : summary.resolution;
+  const lead = summary.unchecked && !named ?UNCHECKED_WORD[summary.unchecked] : summary.resolution;
   const forms = lead ? [`${lead} · ${size}`, size] : [size];
   return <Fitted key={forms[0]} forms={forms} />;
 }

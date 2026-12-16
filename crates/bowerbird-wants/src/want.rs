@@ -3256,8 +3256,7 @@ pub struct TitleSummary {
     /// The lowest resolution of its files on disk; null when one of them has none read,
     /// or none is on disk.
     pub resolution: Option<Resolution>,
-    /// `cut_short` or `empty` when one of its files on disk is: a download that never
-    /// finished.
+    /// `cut_short`, `empty` or `unreadable` when one of its files on disk is: not whole.
     pub unchecked: Option<Unchecked>,
     /// How many of its files a refused scan found missing from their path, until a scan
     /// finds them moved or marks them gone.
@@ -3634,7 +3633,7 @@ fn not_found(
 }
 
 /// Each held Title's [`HELD_BYTES`], lowest resolution on disk, and whether a file is
-/// cut short or empty.
+/// cut short, empty or unreadable.
 fn on_disk(
     connection: &Connection,
     title_ids: &[TitleId],
@@ -3681,9 +3680,12 @@ fn on_disk(
         // A resolution this build does not know counts as unknown.
         let resolution: Option<Resolution> = resolution
             .and_then(|text| serde_json::from_value(serde_json::Value::String(text)).ok());
-        let unfinished = unchecked
-            .and_then(|text| text.parse().ok())
-            .filter(|why| matches!(why, Unchecked::CutShort | Unchecked::Empty));
+        let unfinished = unchecked.and_then(|text| text.parse().ok()).filter(|why| {
+            matches!(
+                why,
+                Unchecked::CutShort | Unchecked::Empty | Unchecked::Unreadable
+            )
+        });
         if unfinished.is_some() {
             on_disk.entry(id.clone()).or_default().unchecked = unfinished;
         }

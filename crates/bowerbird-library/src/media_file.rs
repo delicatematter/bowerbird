@@ -799,7 +799,7 @@ fn incomplete_among(
         }
         let title_id = want::part(connection, &first.part_id)?.title_id;
         let why = match first.unchecked {
-            Some(why) => Incomplete::of_unchecked(why, first.bytes, first.declared_bytes),
+            Some(why) => Incomplete::of_held(why, first.bytes, first.declared_bytes),
             None => {
                 let seconds = match first.piece {
                     Some(_) => pieces_seconds.get(&first.part_id).copied().flatten(),

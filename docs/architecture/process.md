@@ -66,6 +66,12 @@
 **Because:** an extended edition doubles a film and a missing intro cuts an episode by a fifth, so only under half is beyond doubt. A file of 0 bytes is a failed unpack, not a cut. Deleting first would leave nothing while a search may find nothing. TheTVDB lists the show's usual time on its episodes, so a show of 7-minute shorts reads 15 per episode; the store cannot tell that from an episode's own time, and a wrong episode is caught by its name.
 **Revisit if:** a source marks which episode times are the episode's own.
 
+### An unreadable Library file is incomplete; an unreadable download is only refused
+**Chose:** a scan counts a held file whose container will not parse as `Incomplete` (`of_held`), with its Warning and a Want's search; Verify refuses such a download with no Warning (#1865).
+**Over:** one rule for both, or no Warning for a held one.
+**Because:** a refused download has a next Release, so nobody needs telling. A held file has none: without the Warning it reads In library while no player can open it. The scan reads it again each time, so a reader fixed later closes the Warning.
+**Revisit if:** a file players open reads unreadable to the header reader.
+
 ### A Processor or Verify refusal is a Refusal
 **Chose:** a `rejected` step result, then the Refusal path: the Release is recorded as refused and the Job searches again at once.
 **Over:** `needs_help` on the first one.

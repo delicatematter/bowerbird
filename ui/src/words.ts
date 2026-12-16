@@ -769,10 +769,16 @@ export const UNCHECKED_WORD: Record<Unchecked, string> = {
   disc: "unchecked",
   container: "unchecked",
   cannot_open: "unchecked",
-  unreadable: "unchecked",
+  unreadable: "unreadable",
   empty: "empty",
   cut_short: "cut short",
 };
+
+/** A film's state while its held file is not whole. */
+export function notWhole(summary: Pick<TitleSummary, "title" | "unchecked">): { word: string; tone: Tone } | undefined {
+  if (summary.title.kind !== "film" || !summary.unchecked) return undefined;
+  return { word: UNCHECKED_LABEL[summary.unchecked], tone: "trouble" };
+}
 
 /** "Cut short: 800MB of 6.2GB", as Verify says it; the label alone for any other reason. */
 export function uncheckedLabel(file: TitleFile): string | undefined {
@@ -1046,7 +1052,15 @@ const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
 export function titleState(
   summary: Pick<
     TitleSummary,
-    "title" | "parts_out" | "parts_available" | "parts_unreleased" | "parts_needs_help" | "want_state" | "downloads" | "upgrading"
+    | "title"
+    | "parts_out"
+    | "parts_available"
+    | "parts_unreleased"
+    | "parts_needs_help"
+    | "want_state"
+    | "downloads"
+    | "upgrading"
+    | "unchecked"
   >,
 ): { word: string; tone?: Tone } {
   const { title, parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
@@ -1064,7 +1078,8 @@ export function titleState(
   }
   if (out === 0) return { word: PART_STATE_LABEL.unreleased, tone: tone("unreleased") };
   if (available >= out) {
-    return summary.upgrading ? { word: UPGRADING } : { word: PART_STATE_LABEL.available, tone: tone("available") };
+    if (summary.upgrading) return { word: UPGRADING };
+    return notWhole(summary) ?? { word: PART_STATE_LABEL.available, tone: tone("available") };
   }
   return { word: PART_STATE_LABEL.missing, tone: tone("missing") };
 }
