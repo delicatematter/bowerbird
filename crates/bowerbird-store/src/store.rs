@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::{ErrorKind, OperationError};
 use rusqlite::Connection;
+use rusqlite::functions::FunctionFlags;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 
 /// One area's tables: `CREATE ... IF NOT EXISTS` statements, embedded with `include_str!`
@@ -184,6 +185,21 @@ fn time_statements(connection: &mut Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// SQL `comparable(text)`: [`bowerbird_core::title::comparable`], so a name filter in SQL
+/// reads names as every other name comparison does. NULL stays NULL.
+fn add_comparable(connection: &Connection) -> Result<(), StoreError> {
+    connection.create_scalar_function(
+        "comparable",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |context| {
+            let name: Option<String> = context.get(0)?;
+            Ok(name.map(|name| bowerbird_core::title::comparable(&name)))
+        },
+    )?;
+    Ok(())
+}
+
 fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     let wrap = |source: OpenError| StoreError::Open {
         path: path.to_path_buf(),
@@ -207,6 +223,7 @@ fn open(path: &Path, areas: &[Tables]) -> Result<Connection, StoreError> {
     // The scratch image has no temporary folder (docs/architecture/store.md).
     connection.pragma_update(None, "temp_store", "MEMORY")?;
     time_statements(&mut connection)?;
+    add_comparable(&connection)?;
     let areas: Vec<&Tables> = std::iter::once(&TABLES).chain(areas).collect();
     let wanted = Connection::open_in_memory()?;
     run(&wanted, &areas)?;

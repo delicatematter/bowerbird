@@ -1,5 +1,5 @@
 // Every list read a page at a time loads its next page by itself near its end.
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { MAX_PAGE, type OperationError } from "./api";
 import { remember, remembered, rereader, toOperationError } from "./common";
 import type { LiveMessage } from "./live";
@@ -191,6 +191,83 @@ export function ScrollBox({ list, children }: { list: MoreList; children: ReactN
       {children}
       <MoreOnScroll list={list} root={box} />
     </div>
+  );
+}
+
+/** How long typing rests before a text filter applies, so not every keystroke is a request. */
+const PAUSE = 250;
+
+/**
+ * Every typed filter's one rule. The box keeps what is typed. The filter follows once the text
+ * reads as a value: after a pause, or at once on Enter or when the box is emptied. Text that
+ * reads as none applies nothing and is marked. A change from elsewhere (a chip, Clear, Back)
+ * shows in the box.
+ */
+export function TextFilter(props: {
+  label: string;
+  /** The applied filter, as `read` writes it. */
+  value: string;
+  onChange: (value: string) => void;
+  /** The value the text reads as, or undefined for none. Default: the text trimmed. */
+  read?: (text: string) => string | undefined;
+  /** Text the box does not take at all. */
+  refuses?: (text: string) => boolean;
+  /** Offered under the box for what is typed so far. */
+  suggest?: (typed: string) => string[];
+  className?: string;
+}) {
+  const { value } = props;
+  const [typed, setTyped] = useState(value);
+  // The value the box last showed or applied: the address coming back with it keeps the typing.
+  const applied = useRef(value);
+  useEffect(() => {
+    if (value === applied.current) return;
+    applied.current = value;
+    setTyped(value);
+  }, [value]);
+  const latest = useRef(props);
+  latest.current = props;
+  const readOf = (text: string) => (latest.current.read ? latest.current.read(text) : text.trim());
+  const apply = (text: string) => {
+    const next = readOf(text);
+    if (next === undefined || next === latest.current.value) return;
+    applied.current = next;
+    latest.current.onChange(next);
+  };
+  useEffect(() => {
+    if (typed.trim() === "") return apply(typed);
+    const timer = setTimeout(() => apply(typed), PAUSE);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const list = useId();
+  const offered = props.suggest?.(typed) ?? [];
+  return (
+    <>
+      <input
+        type="search"
+        className={props.className}
+        aria-label={props.label}
+        placeholder={props.label}
+        list={props.suggest ? list : undefined}
+        value={typed}
+        aria-invalid={readOf(typed) === undefined || undefined}
+        onChange={(event) => {
+          if (!props.refuses?.(event.target.value)) setTyped(event.target.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          apply(typed);
+        }}
+      />
+      {props.suggest && (
+        <datalist id={list}>
+          {offered.map((option) => (
+            <option key={option} value={option} />
+          ))}
+        </datalist>
+      )}
+    </>
   );
 }
 

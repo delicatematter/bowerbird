@@ -14,10 +14,9 @@ import {
   remember,
   remembered,
   useLoad,
-  useNameFilter,
 } from "../common";
 import { type LiveMessage, wordChanged, useNow } from "../live";
-import { FilterChips, MoreOnScroll, usePagedList } from "../paged-list";
+import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
 import { TrackerNames } from "../tracker-names";
@@ -36,7 +35,7 @@ import {
   ATTEMPT_OUTCOME_LABEL,
   WANT_STATE_LABEL,
   agoLabel,
-  countOf,
+  countOfWhole,
   dateLabel,
   pillClass,
   qualityLead,
@@ -57,32 +56,37 @@ const CLOSED: WantState[] = ["available", "canceled"];
 /** The counts as `want_list` last served them, so they hold still while another filter loads. */
 const COUNTS = "want_list:by_state";
 
+/** `whole`: how many the tab shows with no name, read beside a list narrowed by one. */
+type Answer = WantListOutput & { whole?: number };
+
 export function Wants() {
   const { query } = useLocation();
   const filter = filterOf(query, EVERY);
   const { name, shown, sort } = filter;
-  const { typed, setTyped, clear } = useNameFilter(name, (next) => redirect(addressOf({ ...filter, name: next })));
   const downloads = useRunningDownloads();
-  const list = usePagedList<WantDetail, WantListOutput>({
+  const list = usePagedList<WantDetail, Answer>({
     key: `want_list:${name}:${shown}:${sort}`,
     page: PAGE,
-    read: (offset, limit) =>
-      call<WantListOutput>("want_list", { name: name || undefined, states: statesOf(shown, EVERY), sort, offset, limit }).then(
-        (listed) => {
-          remember(`${COUNTS}:${name}`, listed.by_state);
-          return listed;
-        },
-      ),
+    read: (offset, limit): Promise<Answer> => {
+      const states = statesOf(shown, EVERY);
+      // Under a name, the count reads as the Library's does: of every Want the tab shows.
+      // The tab counts come from that read too, so a name never narrows them.
+      const every: Promise<WantListOutput | undefined> =
+        name && offset === 0 ? call<WantListOutput>("want_list", { states, limit: 1 }) : Promise.resolve(undefined);
+      const page = call<WantListOutput>("want_list", { name: name || undefined, states, sort, offset, limit });
+      return Promise.all([page, every]).then(([listed, every]) => {
+        if (!name) remember(COUNTS, listed.by_state);
+        else if (every) remember(COUNTS, every.by_state);
+        return { ...listed, whole: every ? every.total : name ? list.last?.whole : undefined };
+      });
+    },
     rereadOn: (change) => rereadsWants(change, downloads),
     idOf: (want) => want.id,
   });
-  const counts = remembered<StateCount[]>(`${COUNTS}:${name}`);
+  const counts = remembered<StateCount[]>(COUNTS);
   const filtered = !!name || shown !== "open";
   const show = (next: Shown) => redirect(addressOf({ ...filter, shown: next }));
-  const clearTo = (next: typeof filter) => () => {
-    clear();
-    redirect(addressOf(next));
-  };
+  const clearTo = (next: typeof filter) => () => redirect(addressOf(next));
   // The state is shown by the counts, not a chip.
   const chips = name ? [{ key: "name", label: `“${name}”`, remove: clearTo({ ...filter, name: "" }) }] : [];
   const clearAll = clearTo({ name: "", shown: "open", sort });
@@ -93,17 +97,11 @@ export function Wants() {
     <section>
       <div className="page-head">
         <h1>Wants</h1>
-        {total !== undefined && <span className="count">{countOf(total, "want")}</span>}
+        {total !== undefined && <span className="count">{countOfWhole(total, list.last?.whole, "want")}</span>}
       </div>
       {counts && <StateCounts counts={counts} shown={shown} onShow={show} />}
       <div className="toolbar">
-        <input
-          type="search"
-          aria-label="Filter by name"
-          placeholder="Filter by name"
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-        />
+        <TextFilter label="Filter by name" value={name} onChange={(next) => redirect(addressOf({ ...filter, name: next }))} />
         <select
           aria-label="Sort"
           value={sort}

@@ -78,6 +78,8 @@ export type Page = {
   choose: (select: HTMLSelectElement, value: string) => Promise<void>;
   /** Replaces the input's text, as typing does. */
   type: (input: HTMLInputElement, text: string) => Promise<void>;
+  /** A key pressed in the element, as `Enter`. */
+  press: (element: HTMLElement, key: string) => Promise<void>;
   /** Path and query. */
   address: () => string;
 };
@@ -137,6 +139,10 @@ export async function mount(component: ComponentType, address: string, given: An
         input.dispatchEvent(new Event("keyup", { bubbles: true }));
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
+      await settle();
+    },
+    async press(element, key) {
+      await act(async () => element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
       await settle();
     },
     address: () => location.pathname + location.search,

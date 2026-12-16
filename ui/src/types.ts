@@ -5254,7 +5254,7 @@ export type TitleListInput = {
   min_resolution?: Resolution | null;
   /** Only Titles of this year or later; one with no year is left out. */
   min_year?: number | null;
-  /** Only Titles whose name contains this, case aside. */
+  /** Only Titles whose name contains this, case and punctuation aside. */
   name?: string | null;
   /** true: only Never upgrade Titles. */
   never_upgrade?: boolean;
@@ -5455,7 +5455,7 @@ export type WantGetInput = {
 export type WantListInput = {
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
-  /** Only Wants whose Title's name contains this, case aside. */
+  /** Only Wants whose Title's name contains this, case and punctuation aside. */
   name?: string | null;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;

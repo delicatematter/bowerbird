@@ -104,6 +104,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `asking_one_episode_leaves_the_held_ones_in_the_library`, `an_import_asking_one_episode_leaves_the_held_ones_in_the_library` (`crates/bowerbird-engine/tests/held_asks.rs`)
   - Code: `want::held_state` in `want::part_counts` and `title_get`; `gauges::set` (`bowerbird-wants/src/gauges.rs`), which repeats the rule in SQL; `judged` (`bowerbird-engine/src/operations.rs`)
   - Mutated: `held_state` keeping a skipped Part's state: both tests fail; `judged` judging by the state served, not `outside`: `asking_one_episode_of_a_held_show_takes_that_episode_alone` fails
+- **1.26** The name, tag and year filters are typed. Each box keeps what you typed. A filter applies once its text reads as a value, after a short pause or at once on Enter. Emptying a box takes its filter off. Text that reads as no value applies nothing and is marked. A tag applies only when some film or show has it. The tag box offers those tags as you type. The year box takes only a year or a decade. A name matches past punctuation, spaces and case, so `pj hollow` finds P.J. Hollow. A name of punctuation alone filters nothing. A list filtered by name reads as `0 of 17 titles`, on the library and on the requests alike. The state counts on the requests never narrow by name.
+  - Tests: `a_name_filter_reads_past_punctuation_and_case` (`crates/bowerbird-engine/tests/library_tabs.rs`); `every_state_is_counted_whatever_the_filter_keeps`; `ui/scripts/text-filters.test.ts`
+  - Code: `comparable` (`bowerbird-core/src/title.rs`), registered in SQL by `add_comparable` (`bowerbird-store/src/store.rs`); `name_has` (`bowerbird-wants/src/want.rs`); `TextFilter` (`ui/src/paged-list.tsx`); `countOfWhole` (`ui/src/words.ts`)
+  - Mutated: the typed name bound without `comparable`: `a_name_filter_reads_past_punctuation_and_case` fails; `knownTagsOf` taking any Tag: the unknown Tag test fails; an emptied box waiting for the pause: the emptied box test fails
 
 ## 2. Quality and profiles
 

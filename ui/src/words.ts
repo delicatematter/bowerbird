@@ -131,6 +131,10 @@ export const nameAndYear = (name: string, year?: number | null) =>
 /** "1 episode", "4 releases": every count says what it counts. */
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** A filtered list's count, "0 of 17 titles"; with no `whole`, plain `countOf`. */
+export const countOfWhole = (n: number, whole: number | undefined, one: string) =>
+  whole === undefined ? countOf(n, one) : `${n} of ${countOf(whole, one)}`;
+
 /** "34 episodes", "3 specials" or "34 episodes and 3 specials": season 0 is counted apart. */
 export function episodeCount(parts: { season: number | null }[]): string {
   const specials = parts.filter((part) => part.season === 0).length;

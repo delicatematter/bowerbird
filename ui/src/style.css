@@ -1180,17 +1180,7 @@ main {
   color: var(--dim);
 }
 
-.tag-filter {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tag-filter .tags {
-  margin: 0;
-}
-
-.tag-filter input[type="search"] {
+.toolbar input.tag-filter {
   flex-basis: 200px;
 }
 

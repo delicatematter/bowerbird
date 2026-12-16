@@ -14,7 +14,7 @@ use bowerbird_core::plugin::{
     TitleFacts, TitleMetadata, Unchecked,
 };
 use bowerbird_core::tag::classify;
-use bowerbird_core::title::{comparable_without_year, name_and_year};
+use bowerbird_core::title::{comparable, comparable_without_year, name_and_year};
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Attempt, AttemptOutcome, BestSeen, Caller, Choosing,
     CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, Judged, Kind, Language,
@@ -3116,6 +3116,24 @@ pub struct Listed {
     pub by_state: Vec<StateCount>,
 }
 
+/// The typed name as [`name_has!`] binds it. One of punctuation alone filters nothing: an
+/// empty text is in every name.
+fn name_bound(name: Option<&str>) -> Option<String> {
+    name.map(comparable).filter(|name| !name.is_empty())
+}
+
+/// The Title's name holds `$typed`, bound as [`comparable`] gives it: case and punctuation
+/// aside on both sides. A macro, as `in_library!` is: it `concat!`s into the const `TITLE_FILTER`.
+macro_rules! name_has {
+    ($typed:literal) => {
+        concat!(
+            "instr(comparable(json_extract(title.body, '$.name')), ",
+            $typed,
+            ") > 0"
+        )
+    };
+}
+
 /// The Wants whose name contains `name` and whose state is [`shown`], in `sort` order, each
 /// [`with_state`], [`with_out_date`] and `due` filled, and what `sort` reads; `limit` from
 /// `offset`.
@@ -3133,7 +3151,7 @@ pub fn list(
     offset: u32,
     limit: u32,
 ) -> Result<Listed, StoreError> {
-    let named = "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')";
+    let named = concat!("(?1 IS NULL OR ", name_has!("?1"), ")");
     // A state is worked out for every Want listed, so the many done ones are read only
     // when asked for. `fulfill` keeps `done_at` in step with the state, so a Want with it set
     // reads Done or Canceled, or the working word of a running upgrade.
@@ -3147,7 +3165,7 @@ pub fn list(
             open_want!()
         )
     };
-    let pattern = name.map(like_pattern);
+    let pattern = name_bound(name);
     let wants = wants_where(connection, &condition, [&pattern])?;
     let mut wants: Vec<WantDetail> = wants.into_iter().map(WantDetail::from).collect();
     with_state(connection, served, &mut wants)?;
@@ -3305,15 +3323,6 @@ pub fn with_out_date(connection: &Connection, wants: &mut [WantDetail]) -> Resul
         want.out_date = soonest_out(&dates)?.and_then(|(_, dates)| dates.out_date());
     }
     Ok(())
-}
-
-/// `LIKE` for a name that contains `part`: ASCII case aside, good enough for a filter box.
-fn like_pattern(part: &str) -> String {
-    let escaped = part
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_");
-    format!("%{escaped}%")
 }
 
 /// When the Want took its current match ([`WantRecord::matched_at`]).
@@ -3703,7 +3712,9 @@ const TITLE_FILTER: &str = concat!(
     "json_extract(title.body, '$.removed_at') IS NULL
          AND (:kinds IS NULL
              OR json_extract(title.body, '$.kind') IN (SELECT value FROM json_each(:kinds)))
-         AND (:name IS NULL OR json_extract(title.body, '$.name') LIKE :name ESCAPE '\\')
+         AND (:name IS NULL OR ",
+    name_has!(":name"),
+    ")
          AND (:held IS NULL OR :held = (",
     in_library!(),
     "))
@@ -3776,7 +3787,7 @@ impl<'a> FilterParams<'a> {
         Ok(Self {
             filter,
             kinds: json_unless_empty(&filter.kinds)?,
-            name: filter.name.as_deref().map(like_pattern),
+            name: name_bound(filter.name.as_deref()),
             tags: json_unless_empty(&filter.tags)?,
             resolutions: filter.min_resolution.map(at_least).transpose()?,
             below: filter.below_resolution.map(at_least).transpose()?,
@@ -7840,6 +7851,50 @@ mod tests {
             assert_eq!(
                 counted(Some(&[WantState::Available, WantState::Canceled]))?,
                 every
+            );
+            // Statement 1.26: the name reads past punctuation and case, in the counts too.
+            let named = list(
+                connection,
+                Some("lantern-HARBOR!"),
+                None,
+                WantSort::State,
+                &served,
+                &Due::default(),
+                0,
+                1,
+            )?;
+            assert_eq!(
+                named.by_state,
+                [StateCount {
+                    state: WantState::Canceled,
+                    wants: 1
+                }]
+            );
+            let open = list(
+                connection,
+                Some("ember road"),
+                None,
+                WantSort::State,
+                &served,
+                &Due::default(),
+                0,
+                1,
+            )?;
+            assert_eq!(open.total, 1);
+            let punctuation = list(
+                connection,
+                Some("!!"),
+                None,
+                WantSort::State,
+                &served,
+                &Due::default(),
+                0,
+                1,
+            )?;
+            assert_eq!(
+                punctuation.by_state.len(),
+                every.len(),
+                "no name, no filter"
             );
             Ok(())
         })

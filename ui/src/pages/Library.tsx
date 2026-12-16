@@ -1,14 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { call } from "../api";
-import {
-  Empty,
-  ErrorBox,
-  Loading,
-  remember,
-  remembered,
-  useChoices,
-  useNameFilter,
-} from "../common";
+import { Empty, ErrorBox, Loading, remember, remembered, useChoices, useMediaPaths } from "../common";
 import { rereadsLibrary } from "../live";
 import { redirect, useLocation } from "../router";
 import type { MediaPathTitles, TitleListOutput, TitleSort, TitleSummary } from "../types";
@@ -24,12 +16,12 @@ import {
   yearsOf,
   type LibraryFilter,
 } from "../library-filter";
-import { FilterChips, MoreOnScroll, usePagedList } from "../paged-list";
+import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { TitleCard } from "../title-card";
 import { UnmatchedTab, useUnmatched } from "../unmatched";
 import { HardErrors } from "../hard-errors";
-import { countOf, unmatchedWords } from "../words";
-import { tagOf } from "../placement-rules";
+import { countOfWhole, unmatchedWords } from "../words";
+import { tagSuggestions, tagsOf } from "../placement-rules";
 import { ScanHead } from "../scan";
 
 const PAGE = 60;
@@ -53,7 +45,6 @@ export function Library() {
   const address = addressOf(filters);
   const filtered = chipsOf(filters).length > 0 || !!filters.mediaPath;
   const setFilters = (next: Partial<LibraryFilter>) => redirect(addressOf({ ...filters, ...next }));
-  const { typed, setTyped, clear: clearName } = useNameFilter(filters.name, (name) => setFilters({ name }));
 
   const list = usePagedList<TitleSummary, Answer>({
     key: `title_list:${address}`,
@@ -81,18 +72,14 @@ export function Library() {
   const tabs = remembered<Tabs>(TABS);
   const total = list.total;
   const all = list.last?.library;
-  const clear = () => {
-    clearName();
-    redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort }));
-  };
+  const clear = () => redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort }));
   const chips = chipsOf(filters).map((chip) => ({
     key: chip.key,
     label: chip.label,
-    remove: () => {
-      if (chip.key === "name") clearName();
-      setFilters(chip.without);
-    },
+    remove: () => setFilters(chip.without),
   }));
+  const mediaPaths = useMediaPaths();
+  const knownTags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
 
   const unmatched = useUnmatched();
   const onUnmatched = query.has("unmatched");
@@ -160,7 +147,7 @@ export function Library() {
         <h1>Library</h1>
         {total !== undefined && (
           <span className="count">
-            {filtered && all !== undefined ? `${total} of ${countOf(all, "title")}` : countOf(total, "title")}
+            {countOfWhole(total, filtered ? all : undefined, "title")}
           </span>
         )}
         <ScanHead key={filters.mediaPath} mediaPath={filters.mediaPath} />
@@ -168,19 +155,18 @@ export function Library() {
       <HardErrors />
       <div className="toolbar library-filters">
         {tabRow}
-        <input
-          type="search"
-          aria-label="Filter by name"
-          placeholder="Filter by name"
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-        />
+        <TextFilter label="Filter by name" value={filters.name} onChange={(name) => setFilters({ name })} />
         <Choice label="Kind" value={filters.kind} options={KINDS} onChange={(kind) => setFilters({ kind })} />
         <Choice label="State" value={filters.state} options={STATES} onChange={(state) => setFilters({ state })} />
-        <TagFilter
-          tags={filters.tags}
-          seen={titles.flatMap((summary) => summary.title.tags)}
-          onChange={(tags) => setFilters({ tags })}
+        <TextFilter
+          label="Tag"
+          className="tag-filter"
+          value={filters.tags.join(" ")}
+          onChange={(tags) => setFilters({ tags: tagsOf(tags) })}
+          read={(text) =>
+            mediaPaths.status === "ready" ? knownTagsOf(text, knownTags) : tagsOf(text).join(" ")
+          }
+          suggest={(typed) => tagSuggestions(typed, knownTags)}
         />
         <Choice
           label="Quality held"
@@ -194,7 +180,15 @@ export function Library() {
           options={[{ label: "Any profile", value: "" }, ...[...profiles].map((id) => ({ label: id, value: id }))]}
           onChange={(profile) => setFilters({ profile })}
         />
-        <YearFilter year={filters.year} onChange={(year) => setFilters({ year })} />
+        <TextFilter
+          label="Year"
+          className="year-filter"
+          value={filters.year}
+          onChange={(year) => setFilters({ year })}
+          read={(text) => (text.trim() === "" || yearsOf(text.trim()) ? text.trim() : undefined)}
+          refuses={(text) => !YEAR_TYPING.test(text.trim())}
+          suggest={(typed) => DECADES.filter((decade) => decade.startsWith(typed.trim()))}
+        />
         <div className="segmented" role="group" aria-label="Only">
           <Toggle
             label="Never upgrade"
@@ -264,70 +258,11 @@ function Toggle(props: { label: string; on: boolean; onChange: (on: boolean) => 
   );
 }
 
-/** `1994` or `1990s`, applied once the text reads as one. */
-function YearFilter({ year, onChange }: { year: string; onChange: (year: string) => void }) {
-  const [typed, setTyped] = useState(year);
-  useEffect(() => setTyped(year), [year]);
-  return (
-    <>
-      <input
-        type="search"
-        className="year-filter"
-        aria-label="Year"
-        placeholder="Year"
-        list="library-decades"
-        value={typed}
-        aria-invalid={typed.trim() !== "" && !yearsOf(typed.trim())}
-        onChange={(event) => {
-          const text = event.target.value;
-          setTyped(text);
-          if (text.trim() === "" || yearsOf(text.trim())) onChange(text.trim());
-        }}
-      />
-      <datalist id="library-decades">
-        {DECADES.map((decade) => (
-          <option key={decade} value={decade} />
-        ))}
-      </datalist>
-    </>
-  );
-}
+/** What a year box takes while typed: `1994`, `1990s`, or the start of one. */
+const YEAR_TYPING = /^(\d{0,4}|\d{3}0s)$/;
 
-/** A field offering the Tags on the cards shown; the Tags chosen show among the filter chips. */
-function TagFilter(props: { tags: string[]; seen: string[]; onChange: (tags: string[]) => void }) {
-  const { tags, onChange } = props;
-  const [typed, setTyped] = useState("");
-  const offered = [...new Set(props.seen)].filter((tag) => !tags.includes(tag)).sort();
-  const add = (text: string) => {
-    const tag = tagOf(text);
-    setTyped("");
-    if (tag && !tags.includes(tag)) onChange([...tags, tag]);
-  };
-  return (
-    <div className="tag-filter">
-      <input
-        type="search"
-        aria-label="Filter by Tag"
-        placeholder="Tag"
-        list="library-tags"
-        value={typed}
-        onChange={(event) => {
-          const text = event.target.value;
-          // Picked from the list: a whole Tag at once, not typed letter by letter.
-          if (offered.includes(text)) add(text);
-          else setTyped(text);
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          add(typed);
-        }}
-      />
-      <datalist id="library-tags">
-        {offered.map((tag) => (
-          <option key={tag} value={tag} />
-        ))}
-      </datalist>
-    </div>
-  );
+/** Typed Tags, each one some Title shows, as the address holds them; undefined when one is not. */
+function knownTagsOf(text: string, known: string[]): string | undefined {
+  const tags = tagsOf(text);
+  return tags.every((tag) => known.includes(tag)) ? tags.join(" ") : undefined;
 }

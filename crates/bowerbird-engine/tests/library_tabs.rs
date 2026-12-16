@@ -387,3 +387,43 @@ async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
         assert_eq!(names(json!({"sort": sort})).await, sorted, "{sort}");
     }
 }
+
+/// Statement 1.26: a name filter reads past punctuation and case, on both sides.
+#[tokio::test]
+async fn a_name_filter_reads_past_punctuation_and_case() {
+    let world = World::new();
+    world
+        .store
+        .call(|c| {
+            for name in [
+                "P.J. Hollow: Live",
+                "Who's Afraid of Fernhollow?",
+                "Quiet Harbor",
+            ] {
+                want::title_for(c, Kind::Film, name, Some(2001), &ExternalIds::default())?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let cases = [
+        ("pj hollow", vec!["P.J. Hollow: Live"]),
+        ("whos afraid", vec!["Who's Afraid of Fernhollow?"]),
+        ("WHO'S-AFRAID!", vec!["Who's Afraid of Fernhollow?"]),
+        (
+            "hollow",
+            vec!["P.J. Hollow: Live", "Who's Afraid of Fernhollow?"],
+        ),
+        ("harbour", vec![]),
+    ];
+    for (typed, found) in cases {
+        let answer = call(&world, json!({"name": typed, "held": null})).await;
+        let names: Vec<&str> = answer["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|summary| summary["title"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, found, "{typed}");
+    }
+}

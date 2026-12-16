@@ -602,7 +602,7 @@ impl Operation for NewWantProfileSet {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WantListInput {
-    /// Only Wants whose Title's name contains this, case aside.
+    /// Only Wants whose Title's name contains this, case and punctuation aside.
     #[serde(default)]
     pub name: Option<String>,
     /// Only Wants in these states. Default: every state but `available` (done) and

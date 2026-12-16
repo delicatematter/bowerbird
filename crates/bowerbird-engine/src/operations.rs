@@ -895,7 +895,7 @@ pub struct TitleListInput {
     /// Only Titles of these Kinds, `film` or `show`. Default: both.
     #[serde(default)]
     pub kinds: Vec<Kind>,
-    /// Only Titles whose name contains this, case aside.
+    /// Only Titles whose name contains this, case and punctuation aside.
     #[serde(default)]
     pub name: Option<String>,
     /// true: only the Library, Titles with a file on disk; false: only those with none, as
