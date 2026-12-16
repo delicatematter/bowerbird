@@ -17,9 +17,14 @@ const node = (args: string[], runaway: string) =>
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  // In a container whose init never reaps, an ended orphan stays a zombie, which `kill` still finds.
+  try {
+    return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.[0] !== "Z";
+  } catch {
+    return true;
   }
 };
 
