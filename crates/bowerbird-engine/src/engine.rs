@@ -29,7 +29,7 @@ use bowerbird_library::media_file::Header;
 use bowerbird_library::{
     FEATURE_LENGTH, FileMatch, LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput,
     MediaFile, MediaPathChoice, NewMediaFile, TitleMediaPaths, gauges, in_flight, media_file,
-    media_path_storage, missing_from_disk, naming,
+    media_path_storage, missing_from_disk, naming, onboarding,
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{
@@ -280,6 +280,8 @@ fn wakes_worker(event: &Event) -> bool {
             | Event::WarningAnswered { .. }
             // A Secret's name says nothing of its user: the client's password may be it.
             | Event::SecretSaved { .. }
+            // Ending Onboarding raises what it held back (BEHAVIORS.md 8.12).
+            | Event::OnboardingSkipped { .. }
     ) || matches!(event, Event::SettingsSaved { keys, .. }
         // The round's list says at once whether the client saved answers (#2025).
         if keys.iter().any(|key| key.starts_with("qbittorrent.")))
@@ -1073,11 +1075,7 @@ impl Engine {
     /// A store error skips this round's metrics but still hands the list to the seeding sweep.
     async fn read_category(&self) -> Option<Vec<ClientDownload>> {
         let Some(client) = (self.inner.plugins.download_client)() else {
-            self.client_warning(ClientSaid::Unavailable(
-                ClientState::Off,
-                NO_CLIENT.to_owned(),
-            ))
-            .await;
+            self.no_client().await;
             return None;
         };
         let listed = client.list().await;
@@ -5434,17 +5432,33 @@ impl Engine {
     }
 
     /// At start and each round: with no download client configured, nothing is ever
-    /// downloaded, so it is a `client_unavailable`. With one configured, an open one stays as
+    /// downloaded, so once Onboarding has ended it is a `client_unavailable`. With one configured, an open one stays as
     /// it is: a restart is no change of state, and the round's `read_category` closes or
     /// rewords it.
     pub async fn check_client_configured(&self) {
         if (self.inner.plugins.download_client)().is_none() {
-            self.client_warning(ClientSaid::Unavailable(
-                ClientState::Off,
-                NO_CLIENT.to_owned(),
-            ))
-            .await;
+            self.no_client().await;
         }
+    }
+
+    /// BEHAVIORS.md 8.12. Settled while unfinished, on purpose: it closes an `error`-kind
+    /// client Warning, which no longer applies when no client exists.
+    async fn no_client(&self) {
+        let media_paths = (self.inner.library_config.library()).map_or(0, |l| l.media_paths.len());
+        let unfinished = self
+            .inner
+            .store
+            .call(move |c| onboarding::unfinished(c, media_paths))
+            .await;
+        let said = match unfinished {
+            Ok(true) => ClientSaid::Settled,
+            Ok(false) => ClientSaid::Unavailable(ClientState::Off, NO_CLIENT.to_owned()),
+            Err(error) => {
+                tracing::error!(%error, "reading whether Onboarding is unfinished");
+                return;
+            }
+        };
+        self.client_warning(said).await;
     }
 
     /// At start, before the first round: lists the client until it answers, or
@@ -8512,6 +8526,14 @@ mod tests {
         assert!(wakes_worker(&Event::SecretSaved {
             by: "wren".into(),
             secret: "qbittorrent_password".into(),
+        }));
+    }
+
+    // Mutation: `wakes_worker` without `OnboardingSkipped` fails it.
+    #[test]
+    fn a_skipped_onboarding_wakes_the_worker() {
+        assert!(wakes_worker(&Event::OnboardingSkipped {
+            by: "wren".into()
         }));
     }
 

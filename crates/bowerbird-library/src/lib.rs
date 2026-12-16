@@ -18,6 +18,7 @@ pub mod media_path_storage;
 mod moved;
 pub mod naming;
 pub mod old_library;
+pub mod onboarding;
 mod operations;
 mod own_folders;
 mod re_added;

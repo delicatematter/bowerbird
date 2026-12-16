@@ -10,7 +10,7 @@ use bowerbird_core::{
     Warning, WarningKind,
 };
 use bowerbird_engine::Indexers;
-use bowerbird_library::LibraryConfig;
+use bowerbird_library::{LibraryConfig, onboarding};
 use bowerbird_store::Store;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -52,6 +52,7 @@ pub struct SystemInfoOutput {
     /// same over a restart; this does not.
     pub started_at: String,
     /// What keeps Bowerbird from its work until a person fixes it; empty when nothing does.
+    /// While Onboarding is unfinished, only those with a Warning behind them.
     pub hard_errors: Vec<HardError>,
 }
 
@@ -115,6 +116,9 @@ impl Operation for SystemInfo {
                 };
                 let mut errors = hard_errors(&open, &media_paths, &absent, &trackers);
                 errors.extend(library.as_ref().and_then(defaults_missing));
+                if onboarding::unfinished(connection, media_paths.len())? {
+                    errors.retain(|error| !error.warning_ids.is_empty());
+                }
                 Ok(errors)
             })
             .await?;

@@ -9,8 +9,8 @@ publish.workspace = true
 bowerbird-config.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-indexers.workspace = true
+bowerbird-library.workspace = true
 bowerbird-store.workspace = true
-rusqlite.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

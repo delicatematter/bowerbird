@@ -421,3 +421,23 @@ async fn once_both_defaults_are_set_a_film_no_rule_takes_is_searched_and_its_war
     engine.tick().await.unwrap();
     assert!(feed.searches() > 0, "searched once the default takes it");
 }
+
+/// Unfinished Onboarding (no Media path, not skipped) has not reached the Media paths: a matched
+/// Want raises no `no_media_path` until a Media path ends it (#2213).
+// Mutation: `warn_no_media_path` without its `onboarding::unfinished` check fails the first assert.
+#[tokio::test(start_paused = true)]
+async fn no_media_path_waits_for_onboarding_to_end() {
+    let (world, config) = world_taking(&[Kind::Show]);
+    config.send_replace(common::library(&[]));
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed);
+    world
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    engine.pace_at(common::now()).await;
+    assert_eq!(world.open_warnings(WarningKind::NoMediaPath).await, []);
+
+    config.send_replace(taking(&world, &[Kind::Show]));
+    engine.pace_at(common::now()).await;
+    assert_eq!(world.open_warnings(WarningKind::NoMediaPath).await.len(), 1);
+}

@@ -10,6 +10,7 @@ use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
     OperationError, Registry, RegistryError,
 };
+use bowerbird_library::onboarding;
 use bowerbird_store::{Store, StoreError, Tables, event_log};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -69,23 +70,20 @@ impl Onboarding {
             .and_then(|item| item.get("media_paths"))
             .and_then(Value::as_array)
             .map_or(0, Vec::len);
-        let skipped = self
+        let (skipped, unfinished) = self
             .store
-            .call(|c| {
-                let found: Option<i64> = rusqlite::OptionalExtension::optional(c.query_row(
-                    "SELECT 1 FROM onboarding_skipped",
-                    [],
-                    |row| row.get(0),
-                ))?;
-                Ok(found.is_some())
+            .call(move |c| {
+                Ok((
+                    onboarding::skipped(c)?,
+                    onboarding::unfinished(c, media_paths)?,
+                ))
             })
             .await?;
-        let media_paths = u32::try_from(media_paths).unwrap_or(u32::MAX);
         Ok(OnboardingState {
-            media_paths,
+            media_paths: u32::try_from(media_paths).unwrap_or(u32::MAX),
             trackers: self.trackers().await?,
             skipped,
-            unfinished: media_paths == 0 && !skipped,
+            unfinished,
             metadata: self.metadata_source.unusable().map(|error| error.message),
         })
     }

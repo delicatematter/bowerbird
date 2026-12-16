@@ -2025,7 +2025,9 @@ async fn the_download_client_follows_its_saved_settings() {
     list().await;
     assert_eq!(categories(&b), ["bowerbird", "films"]);
 
-    // Emptied: no client, as at a start without one, and the round says so.
+    // Emptied: no client, as at a start without one, and the round says so once Onboarding
+    // has ended (BEHAVIORS.md 8.12).
+    call(&app, "onboarding_skip", json!({})).await;
     save(json!({"reset": ["qbittorrent.url"]})).await;
     assert_eq!(list().await["client"], "off");
     app.engine.tick().await.expect("round");

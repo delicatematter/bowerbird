@@ -4483,7 +4483,10 @@ export type SystemInfoOutput = {
    * `BOWERBIRD_COMMIT`.
    */
   commit: string;
-  /** What keeps Bowerbird from its work until a person fixes it; empty when nothing does. */
+  /**
+   * What keeps Bowerbird from its work until a person fixes it; empty when nothing does.
+   * While Onboarding is unfinished, only those with a Warning behind them.
+   */
   hard_errors: HardError[];
   /** The mode this process started in; a saved change applies at the restart it causes. */
   mode: Mode;

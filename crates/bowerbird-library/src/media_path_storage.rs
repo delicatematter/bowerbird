@@ -227,13 +227,17 @@ pub fn unplaceable(
 }
 
 /// Raises one `no_media_path` Warning per [`NoMediaPath::cause`] among the Titles of matched Wants, and closes
-/// those whose cause no Title has now. Logs in the caller's transaction.
+/// those whose cause no Title has now. Logs in the caller's transaction. Unfinished Onboarding
+/// has not reached the Media paths yet: none is raised.
 pub fn warn_no_media_path(
     connection: &Connection,
     library: &Library,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let read_only = BTreeSet::new();
     let mut causes: BTreeMap<String, Vec<Title>> = BTreeMap::new();
+    if crate::onboarding::unfinished(connection, library.media_paths.len())? {
+        return warning::no_media_path(connection, &causes);
+    }
     for title in want::matched_titles(connection)? {
         if let Some(Unplaceable::NoMediaPath(none)) =
             unplaceable_title(connection, library, &read_only, &title)?

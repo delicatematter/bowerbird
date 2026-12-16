@@ -604,7 +604,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Percent | `Percent`, `NotAPercent` | `percent` | A number with `%`, `10%`: every setting and Config field that is a share. |
 | Frequency | `Frequency`, `NotAFrequency` | `frequency` | A count per Span, `6/m`, `1000/d`, `1/2h`: every setting and Config field that is a count per time. Not a Rate. |
 | Schedule run | `ScheduleRun`, `ScheduleRunId`, `Outcome`, `Event::ScheduleRan`, `Nudge::Schedule` | `schedule_run`, `schedule_ran`, `running_since`, `outcome` | One run of a Schedule. |
-| Onboarding | `OnboardingState`, `Event::OnboardingSkipped`, `ONBOARDING_PATH` | `onboarding_get`, `onboarding_skip`, `onboarding_skipped`, `/start` | After Setup: add Media paths, add a Tracker, Import, set the download client, time the first scan. |
+| Onboarding | `OnboardingState`, `Event::OnboardingSkipped`, `ONBOARDING_PATH`, `onboarding::unfinished` | `onboarding_get`, `onboarding_skip`, `onboarding_skipped`, `unfinished`, `/start` | After Setup: add Media paths, add a Tracker, Import, set the download client, time the first scan. Unfinished until a Media path exists or it is skipped; while unfinished, what it has not set up raises no Warning and no Hard error. |
 | Logged event | `LoggedEvent` | | An Event with its log `id` and `happened_at`. |
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, after commit. |
 | Sink cursor | `SinkName` | `sink_cursor` | The last Event a Sink is done with. |

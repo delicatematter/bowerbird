@@ -266,3 +266,51 @@ async fn a_skipped_onboarding_leaves_no_download_client() {
     let listed = call(registry, "download_list", json!({"limit": 1})).await;
     assert_eq!(listed["client"], "off", "{listed}");
 }
+
+/// The open Warnings' kinds, each with when it was raised.
+async fn warnings(registry: &Registry) -> Vec<(String, i64)> {
+    let listed = call(registry, "warning_list", json!({})).await;
+    let items = listed["items"].as_array().cloned().unwrap_or_default();
+    items
+        .iter()
+        .map(|w| {
+            let raised = date::seconds(w["raised_at"].as_str().unwrap()).unwrap();
+            (w["kind"].as_str().unwrap().to_owned(), raised)
+        })
+        .collect()
+}
+
+async fn hard_errors(registry: &Registry) -> Vec<String> {
+    let info = call(registry, "system_info", json!({})).await;
+    let errors = info["hard_errors"].as_array().unwrap();
+    errors
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Unfinished Onboarding has not reached the client, the Media paths or a Tracker: none is a
+/// Warning or a Hard error until it ends, and the Warning is dated from then.
+#[tokio::test]
+async fn what_onboarding_has_not_set_up_waits_for_it_to_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = offline(dir.path());
+    let registry = &app.registry;
+    let start = date::now_seconds();
+    app.engine.check_client_configured().await;
+    app.engine.round_at(start).await.unwrap();
+    assert_eq!(warnings(registry).await, []);
+    assert_eq!(hard_errors(registry).await, Vec::<String>::new());
+
+    let ended = date::now_seconds();
+    call(registry, "onboarding_skip", json!({})).await;
+    app.engine.round_at(ended).await.unwrap();
+    let open = warnings(registry).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0].0, "client_unavailable");
+    assert!(open[0].1 >= ended, "its Since is not before the skip");
+    assert_eq!(
+        hard_errors(registry).await,
+        ["download_client", "media_paths", "trackers"]
+    );
+}
