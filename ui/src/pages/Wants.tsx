@@ -24,6 +24,7 @@ import {
   agoLabel,
   countOfWhole,
   dateLabel,
+  linesOutDate,
   pillClass,
   qualityLead,
   seasonLabel,
@@ -184,6 +185,8 @@ function WantFacts({ want }: { want: WantDetail }) {
   const next = want.matched ? want.search_at : want.match_at;
   const attempt = want.last_attempt;
   const readOnly = want.read_only_media_path;
+  // A line above that names the same date stands for it (#1907).
+  const out = linesOutDate(want) && want.released === want.out_date ? null : want.released;
   return (
     <dl className="want-facts">
       {readOnly && (
@@ -200,10 +203,10 @@ function WantFacts({ want }: { want: WantDetail }) {
       <dd>
         <Ago at={want.added_at} />
       </dd>
-      {want.released && (
+      {out && (
         <>
-          <dt>Release date</dt>
-          <dd>{dateLabel(want.released)}</dd>
+          <dt>Out</dt>
+          <dd>{dateLabel(out)}</dd>
         </>
       )}
       {(attempt || want.matched) && (

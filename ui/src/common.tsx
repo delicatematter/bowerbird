@@ -20,7 +20,7 @@ import {
   kindWord,
   partWord,
   wantLine,
-  WANT_STATE_HELP,
+  wantStateHelp,
   WANT_STATE_LABEL,
   agoLabel,
   clientSays,
@@ -403,11 +403,12 @@ export function StatePill({ state, label, to }: { state: PartState | WantState; 
   );
 }
 
-export function WantPill({ state, to }: { state: WantState; to?: string }) {
+/** `kind` is required, undefined included: a state's help may differ for a film and a show. */
+export function WantPill({ state, kind, to }: { state: WantState; kind: Kind | undefined; to?: string }) {
   return (
     <>
       <StatePill state={state} label={WANT_STATE_LABEL[state]} to={to} />
-      <Help text={WANT_STATE_HELP[state]} about={WANT_STATE_LABEL[state]} />
+      <Help text={wantStateHelp(state, kind)} about={WANT_STATE_LABEL[state]} />
     </>
   );
 }

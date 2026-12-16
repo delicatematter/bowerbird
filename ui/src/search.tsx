@@ -28,7 +28,7 @@ import { ProfileSelect } from "./profile-select";
 import { addedWith, pickAtOf, pickWaits, scopeAt, type ReleaseChoice } from "./release-pick";
 import { ReleasePicker, headWords, useReleaseList } from "./release-picker";
 import { navigate, useLocation } from "./router";
-import { ScopePicker, ScopePreview, episodesOf } from "./scope";
+import { ScopePicker, ScopePreview, episodesOf, offersNewEpisodes } from "./scope";
 import { scopeSplit } from "./scope-adding";
 import { FOUND, PAUSE_MS, apart, knownPath, merge, parse, type Row } from "./search-results";
 import { Switch } from "./switch";
@@ -456,6 +456,8 @@ export function AddDialog(props: {
   scope?: Scope;
   /** Opened from a Title already in the Library: its own Profile, which `want_add` would otherwise replace. */
   profileId?: string;
+  /** The Title holds files, so a pick of another Profile replaces `profileId` (BEHAVIORS 1.4). */
+  holdsFiles?: boolean;
   /** Episodes in the Library, from the Title page. */
   held?: PartNumber[];
   onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string) => Promise<Saved>;
@@ -526,8 +528,10 @@ export function AddDialog(props: {
   const listed = JSON.stringify([pickAt, chosen, tags]);
   const releaseName = taken?.listed === listed ? taken.name : undefined;
   const summary = show && episodes.length > 0;
+  const future = scope.future && offersNewEpisodes(looked?.title.status);
   // The summary then reads Nothing, which is the reason.
-  const none = summary && wanted.length === 0 && !scope.future;
+  const none = summary && wanted.length === 0 && !future;
+  const setsProfile = !!props.holdsFiles && chosen !== undefined && chosen !== props.profileId;
   const waits = none ? "Nothing" : pickWaits(releaseChoice, pickAt, wanted.length, list.listed, releaseName);
   const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable && waits === null;
   const nothing = notOut ? PART_STATE_LABEL.unreleased : asked === "pick" ? headWords(list) : null;
@@ -552,7 +556,7 @@ export function AddDialog(props: {
       actions={
         <>
           {/* Beside Add, so a long season list never scrolls it out of sight. */}
-          {summary && <ScopePreview wanted={wanted} skipped={skipped} future={scope.future} />}
+          {summary && <ScopePreview wanted={wanted} skipped={skipped} future={future} />}
           {waits && !none && <span className="muted">{waits}</span>}
           {/* Files already in a read-only Media path: its pill is the reason, though others may be writable. */}
           {unwritable
@@ -576,7 +580,17 @@ export function AddDialog(props: {
         <dt>
           <label htmlFor="add-profile">Profile</label>
         </dt>
-        <dd>{chosen !== undefined && <ProfileSelect id="add-profile" value={chosen} onChange={setProfile} minutes={filmMinutes} />}</dd>
+        <dd>
+          {chosen !== undefined && (
+            <ProfileSelect
+              id="add-profile"
+              value={chosen}
+              onChange={setProfile}
+              minutes={filmMinutes}
+              beside={setsProfile && <span className="pill">Sets Profile</span>}
+            />
+          )}
+        </dd>
         {offered && (
           <>
             <dt>{pickable ? <label htmlFor="add-media-path">Media path</label> : "Media path"}</dt>
@@ -648,7 +662,9 @@ export function AddDialog(props: {
       {show && (
         <>
           {lookup.status === "loading" && <Loading />}
-          {lookup.status !== "loading" && <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />}
+          {lookup.status !== "loading" && (
+            <ScopePicker episodes={episodes} scope={scope} onChange={setScope} status={looked?.title.status} />
+          )}
         </>
       )}
       {asked === "pick" && list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}

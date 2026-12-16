@@ -380,7 +380,7 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
         </Confirm>
       ) : (
         <div className="actions">
-          {want && <WantPill state={want.state} to={`/wants/${want.id}`} />}
+          {want && <WantPill state={want.state} kind={warning.title?.kind} to={`/wants/${want.id}`} />}
           {warning.answers.map((choice) => (
             <button
               key={choice}

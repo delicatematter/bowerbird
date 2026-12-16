@@ -231,6 +231,11 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   canceled: "Nothing wanted, files kept",
 };
 
+/** A Want state's help for its Kind: a film not out yet waits for one date, not for more episodes. */
+export function wantStateHelp(state: WantState, kind: Kind | undefined): string {
+  return state === "unreleased" && kind === "film" ? "Waits for its digital or disc release" : WANT_STATE_HELP[state];
+}
+
 /** What a Want's last search or match try came to. */
 export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   searching: "Searching",
@@ -310,6 +315,11 @@ export function wantLine(
   const missed = want.missed[0];
   if (missed) words.push(missed.releases > 0 ? `${missed.releases} seen, none fit` : "none seen");
   return { words, refused: want.refusals };
+}
+
+/** Whether `wantLine` names the out date: never for a canceled Want or one not matched (#1907). */
+export function linesOutDate(want: Pick<WantDetail, "state" | "matched" | "out_date">): boolean {
+  return want.matched && want.state !== "canceled" && !!want.out_date;
 }
 
 /** What `countsWords` lists after held of out, from the server's counts. */

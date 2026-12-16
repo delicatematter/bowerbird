@@ -1,7 +1,7 @@
 // The Scope picker, shared by adding a Want and changing one on the show page.
 import { chosenStart, cleared, episodeToggled, inScope, seasonOn, seasonToggled } from "./scope-adding";
 import { Switch } from "./switch";
-import type { Part, PartNumber, Scope } from "./types";
+import type { Part, PartNumber, Scope, ShowStatus } from "./types";
 import { PART_STATE_LABEL, countOf, dateLabel, episodeCode, episodeCount, episodeName, newestFirst, pad, seasonLabel, seasonsLabel } from "./words";
 
 /** `held`: in the Library; it joins the Scope only when ticked. `out`: as the server says (`part::is_out`). */
@@ -20,6 +20,9 @@ export function episodesOf(
 }
 
 type Season = { season: number; episodes: Episode[] };
+
+/** Nothing offers new episodes of an ended show (#1906). A saved `future` stays: a show that returns takes them (BEHAVIORS 1.6). */
+export const offersNewEpisodes = (status: ShowStatus | null | undefined) => status !== "ended";
 
 /** Newest first, as the Title page lists them. */
 function bySeason(episodes: Episode[]): Season[] {
@@ -45,8 +48,10 @@ export function ScopePicker(props: {
   episodes: Episode[];
   scope: Scope;
   onChange: (scope: Scope) => void;
+  /** The show's; required so no picker forgets `offersNewEpisodes`. */
+  status: ShowStatus | null | undefined;
 }) {
-  const { episodes, scope, onChange } = props;
+  const { episodes, scope, onChange, status } = props;
   const seasons = bySeason(episodes);
   const chosen = scope.selection === "all" ? undefined : scope.selection;
 
@@ -171,10 +176,12 @@ export function ScopePicker(props: {
           </ul>
         </>
       )}
-      <label className="check future">
-        <Switch on={scope.future} label="New episodes" onChange={(future) => onChange({ ...scope, future })} />
-        <span>New episodes</span>
-      </label>
+      {offersNewEpisodes(status) && (
+        <label className="check future">
+          <Switch on={scope.future} label="New episodes" onChange={(future) => onChange({ ...scope, future })} />
+          <span>New episodes</span>
+        </label>
+      )}
     </div>
   );
 }

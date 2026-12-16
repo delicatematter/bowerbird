@@ -30,7 +30,7 @@ import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../
 import { Link, navigate } from "../router";
 import { say, titleNamed } from "../notice";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
-import { episodesOf } from "../scope";
+import { episodesOf, offersNewEpisodes } from "../scope";
 import { asked, asks, scopeIsEmpty, seasonInScope, seasonToggled, showClick } from "../scope-adding";
 import type {
   MatchAttempt,
@@ -53,6 +53,7 @@ import type {
   TitleRemoveOutput,
   TitleSetOutput,
   Job,
+  Kind,
   Want,
   WantGetOutput,
   WantState,
@@ -104,6 +105,7 @@ import {
   nameAndYear,
   withoutYear,
   RELEASE_CHOICE_LABEL,
+  linesOutDate,
 } from "../words";
 import type { PickAt } from "../release-pick";
 import { TitlePick } from "../title-pick";
@@ -229,6 +231,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
       pick={pick}
       scope={asking.scope}
       profileId={title.profile_id ?? undefined}
+      holdsFiles={files.length > 0}
       held={held}
       adding={adding.pending}
       error={adding.error}
@@ -612,8 +615,9 @@ function Facts(props: {
         <>
           <dt>State</dt>
           <dd className="film-state">
-            <WantWord want={headWant} state={summary.want_state} />
-            {part && <ReleaseDate part={part} />}
+            <WantWord want={headWant} state={summary.want_state} kind={title.kind} />
+            {/* Not out yet, a Want's line that names the out date stands for it. */}
+            {part && (part.out || !linesOutDate(headWant)) && <ReleaseDate part={part} />}
             <FilesNotFound summary={summary} />
             {part?.state === "skipped" && onWant && (
               <button type="button" onClick={onWant}>
@@ -680,7 +684,10 @@ function Facts(props: {
       {released.length > 0 && (
         <>
           <dt>Released</dt>
-          <dd>{released.join(" · ")}</dd>
+          <dd>
+            {released.join(" · ")}
+            {part && <OutFromCinema part={part} />}
+          </dd>
         </>
       )}
       <dt>Media path</dt>
@@ -703,7 +710,7 @@ function Facts(props: {
           onSet={(never_upgrade) => call<TitleSetOutput>("title_set", { title_id: title.id, never_upgrade })}
         />
       </dd>
-      {show && (
+      {show && offersNewEpisodes(title.status) && (
         <>
           <dt>New episodes</dt>
           <dd>
@@ -719,7 +726,7 @@ function Facts(props: {
  * The Want's word and line as the Wants page reads them. #1198: `title_get` serves neither in full. Its served
  * `state` keys the read, so a Download's new word, which re-reads only `title_get`, moves it too.
  */
-function WantWord({ want, state }: { want: Want; state: WantState | null }) {
+function WantWord({ want, state, kind }: { want: Want; state: WantState | null; kind: Kind }) {
   const loaded = useLoad(
     `want_get:${want.id}:${state}`,
     () => call<WantGetOutput>("want_get", { want_id: want.id }),
@@ -730,7 +737,7 @@ function WantWord({ want, state }: { want: Want; state: WantState | null }) {
   return (
     <span className="state-lines">
       <span>
-        <WantPill state={detail?.state ?? state ?? want.state} to={`/wants/${want.id}`} />
+        <WantPill state={detail?.state ?? state ?? want.state} kind={kind} to={`/wants/${want.id}`} />
       </span>
       {detail && <WantLine want={detail} />}
     </span>
@@ -1318,14 +1325,14 @@ function InClient({ download }: { download: DownloadProgress }) {
 }
 
 /**
- * When it is out, by the server's day: an episode the day after it airs. Not shown once held
- * or on its way: `out` is then true whatever the dates, and "Out since" a later day would be untrue.
+ * When it is out, by the server's day: an episode the day after it airs. Not shown once held or on
+ * its way: `out` is then true whatever the dates.
  */
 function ReleaseDate({ part }: { part: DatedPart }) {
   const heldOrOnItsWay = part.state === "available" || part.state === "downloading" || part.state === "processing";
   if (!part.out_date || heldOrOnItsWay) return null;
   const episode = part.season != null;
-  const word = part.out ? "Out since " : episode ? "Airs " : part.state === "unreleased" ? "" : "Out ";
+  const word = episode && !part.out ? "Airs " : part.state === "unreleased" ? "" : "Out ";
   return (
     <span className="muted">
       {" "}
@@ -1411,6 +1418,18 @@ const RELEASES: [keyof DatedPart["release_dates"], string][] = [
   ["digital", "Digital"],
   ["physical", "Disc"],
 ];
+
+/** With only a cinema date, the out date under State is counted from it (`ReleaseDates::out_day`); unsaid, the film reads released and not out at once (#1907). */
+function OutFromCinema({ part }: { part: DatedPart }) {
+  const { cinema, digital, physical } = part.release_dates;
+  if (part.out || !cinema || digital || physical) return null;
+  return (
+    <>
+      {" "}
+      <Help text="No digital or disc date yet: out date set from cinema" about="Released" />
+    </>
+  );
+}
 
 /** A film's release dates, as "Cinema 26 Jun 2019". */
 function releaseDates(part: DatedPart): string[] {

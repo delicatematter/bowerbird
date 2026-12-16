@@ -121,7 +121,7 @@ test("a Want's card shows its poster, labeled searches and the best Release seen
   assert.match(text, /Best seenWEB-DL 1080p · 7\.1GB · North Shore · No level/);
   assert.match(text, /Last match10 min ago · Not found/);
   assert.match(text, /Next matchin 30 min/);
-  assert.match(text, /Release date1 Dec 2021/);
+  assert.match(text, /Out1 Dec 2021/);
 });
 
 test("the counts by state filter the list; Open sums the open ones", async () => {

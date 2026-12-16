@@ -80,7 +80,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_missing_film_serves_the_best_release_seen_its_trackers_and_why`; `a_show_serves_the_best_release_seen_only_for_seasons_with_nothing_held` (`crates/bowerbird-engine/tests/want_cards.rs`); `ui/scripts/wants-page.test.ts`
   - Code: `want::with_best_seen` (`bowerbird-wants/src/want.rs`); `BestSeenWords` (`ui/src/pages/Wants.tsx`)
   - Mutated: a season with an episode on disk kept its best seen: the show test fails; no trackers read: the film test fails
-- **1.20** You can sort the list by state, name, date added, release date, last search or next search. The whole list is sorted before it is split into pages. A reload keeps the order.
+- **1.20** You can sort the list by state, name, date added, out date, last search or next search. The whole list is sorted before it is split into pages. A reload keeps the order.
   - Tests: `wants_sort_by_name_added_and_release_before_paging`; `the_next_and_last_attempt_orders_put_those_without_one_last`; `ui/scripts/wants-filter.test.ts`; `ui/scripts/wants-page.test.ts`
   - Code: `want::list`, `WantSort` (`bowerbird-wants/src/want.rs`); `SORTS`, `addressOf` (`ui/src/wants-filter.ts`)
   - Mutated: release date sorted oldest first: `wants_sort_by_name_added_and_release_before_paging` fails

@@ -8,7 +8,7 @@ export const SORTS: { label: string; value: WantSort }[] = [
   { label: "By state", value: "state" },
   { label: "By name", value: "name" },
   { label: "By date added", value: "added" },
-  { label: "By release date", value: "released" },
+  { label: "By out date", value: "released" },
   { label: "By last search", value: "attempted" },
   { label: "By next search", value: "next" },
 ];

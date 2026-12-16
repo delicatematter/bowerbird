@@ -273,7 +273,7 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
       <dt>State</dt>
       <dd className="state-lines">
         <span>
-          <WantPill state={want.state} />
+          <WantPill state={want.state} kind={want.title.kind} />
         </span>
         <WantLine want={want} linked={false} />
       </dd>
@@ -419,7 +419,7 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
 
   return (
     <div className="scope-editor">
-      <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />
+      <ScopePicker episodes={episodes} scope={scope} onChange={setScope} status={want.title.status} />
       {none ? (
         <ScopePreview wanted={[]} skipped={[]} />
       ) : (
