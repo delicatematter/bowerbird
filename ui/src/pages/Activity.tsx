@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, type OperationError, call } from "../api";
-import { Ago, DownloadBar, Empty, ErrorBox, Loading, toOperationError, useLoad } from "../common";
+import { Ago, DownloadBar, Empty, ErrorBox, Loading, toOperationError, useLoad, ReleaseName } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
 import type {
@@ -517,7 +517,7 @@ function JobRow({ job }: { job: JobSummary }) {
           <TitleName title={job.title} to={job.want_id ? `/wants/${job.want_id}` : undefined} />
           {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}
           {phrase && <span className="job-phrase"> · {phrase}</span>}
-          {job.release_name && <code className="release muted">{job.release_name}</code>}
+          {job.release_name && <ReleaseName name={job.release_name} className="muted" />}
         </span>
         <span className="muted job-when">
           <Ago at={job.updated_at} />
@@ -578,7 +578,7 @@ function Refusals({ job }: { job: JobSummary }) {
           {refused.map((refusal, index) => (
             <tr key={index}>
               <td data-label="Refused">
-                <code className="release">{refusal.release_name}</code>
+                <ReleaseName name={refusal.release_name} />
               </td>
               <td data-label="Why">{refusal.reason}</td>
             </tr>
@@ -673,14 +673,14 @@ function describe(event: LoggedEvent, who: Who) {
     case "release_chosen":
       return (
         <>
-          {lead(event.by, "Chose", who)} <code>{event.release_name}</code> for <TitleName title={event.title} />
+          {lead(event.by, "Chose", who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
           {partsOf(event.parts)}
         </>
       );
     case "release_shadowed":
       return (
         <>
-          Shadow chose <code>{event.release_name}</code> for <TitleName title={event.title} />
+          Shadow chose <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
           {partsOf(event.parts)}
           {event.level_name && <> · {event.level_name}</>}
         </>
@@ -688,7 +688,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "release_grabbed":
       return (
         <>
-          {lead(null, "Sent", who)} <code>{event.release_name}</code> for <TitleName title={event.title} />
+          {lead(null, "Sent", who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
           {partsOf(event.parts)}
         </>
       );
@@ -708,14 +708,14 @@ function describe(event: LoggedEvent, who: Who) {
     case "release_refused":
       return (
         <>
-          {lead(event.by, "Refused", who)} <code>{event.release_name}</code> for <TitleName title={event.title} />
+          {lead(event.by, "Refused", who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
           {partsOf(event.parts)}: {event.reason}
         </>
       );
     case "download_replaced":
       return (
         <>
-          {lead(null, "Replaced", who)} <code>{event.release_name}</code> with <code>{event.replacement}</code> for{" "}
+          {lead(null, "Replaced", who)} <ReleaseName name={event.release_name} className="inline" /> with <ReleaseName name={event.replacement} className="inline" /> for{" "}
           <TitleName title={event.title} />
           {partsOf(event.parts)}: {event.reason}
         </>

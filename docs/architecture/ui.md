@@ -359,6 +359,16 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** a promised action is only proved by clicking it (#1434). A hand-written DOM copies whatever React touches and has no default actions. The answers come from code, not fixture files: that rule is for outside services, and these are Bowerbird's own operations, kept minimal on purpose.
 **Revisit if:** a test needs layout or focus order, which happy-dom does not compute.
 
+### A Release name wraps between its pieces
+**Chose:** `ReleaseName` (`ui/src/common.tsx`) draws every Release name, a `<wbr>` after each `.`, `-` and `_`, with `overflow-wrap: break-word`. `ui/scripts/pick-groups.test.ts` fails on a page drawing `code.release` itself and on a style that breaks one inside a piece.
+**Over:** `word-break: break-all` or `overflow-wrap: anywhere`.
+**Because:** #2019: either lets a table column shrink to one letter, so `DETAiLS` split as `DETAi` / `LS`. `break-word` still breaks a piece wider than a phone.
+
+### Pick release groups its rows by the served verdict
+**Chose:** Best, then the rows with no `ruled_out`, then those ruled out, one `tbody` each. A ruled-out row is dimmed as in a Job's story (`tr.off`), under Ruled out, its reason's question mark holding `reason`. With no Best and no row that fits, the head reads None fits.
+**Over:** a red pill for a reason a pick cannot overrule and a plain one for the rest; a verdict column.
+**Because:** #2019: a reason such as Hungarian read as the Release's language, and red means only an error. The groups read `best` and `ruled_out` as served, so the browser judges nothing.
+
 ### A Level is a bar on one fixed log scale
 **Chose:** a log scale from 250MB/h to 250GB/h, widened only by a value outside it, shared by every bar on a page. The target's number sits above the bar and the ends' below, pointing apart.
 **Over:** a linear scale; a scale fitted to the page's values; all three numbers under the bar.

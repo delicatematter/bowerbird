@@ -1987,7 +1987,8 @@ td.num {
   font-size: 13.5px;
 }
 
-.data tr.off td {
+.data tr.off td,
+.pick-list tr.off td {
   color: var(--mute);
 }
 
@@ -2283,14 +2284,16 @@ tr.arrived {
   margin-left: 8px;
 }
 
-.releases code.release,
-.failed code.release {
-  word-break: break-all;
+/* `ReleaseName` wraps at its <wbr>s. `anywhere` or `break-all` would let a table column shrink
+   to a letter and split `DETAiLS` (#2019); `break-word` breaks only a piece wider than the line. */
+code.release {
+  display: block;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
-.release {
-  display: block;
-  overflow-wrap: anywhere;
+code.release.inline {
+  display: inline;
 }
 
 .needs-help {
@@ -4392,7 +4395,7 @@ tr.row-link:hover {
 }
 
 .pick-list td:first-child,
-.pick-list th:first-child {
+.pick-list thead th:first-child {
   width: 6rem;
 }
 
@@ -4400,8 +4403,22 @@ tr.row-link:hover {
   background: var(--raised);
 }
 
-.pick-list .pill {
+.pick-list .pill,
+.pick-list .ruled-out {
   margin-left: 8px;
+}
+
+.pick-list .ruled-out {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.pick-list tbody + tbody > tr:first-child > * {
+  border-top-color: var(--edge-strong);
+}
+
+.pick-list tr.pick-group:hover {
+  background: none;
 }
 
 .pick-at {

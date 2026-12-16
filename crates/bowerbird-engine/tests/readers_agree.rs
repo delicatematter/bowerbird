@@ -74,11 +74,13 @@ fn first_reject(rules: &Value) -> Verdict {
 }
 
 /// Whether the pick list's pill says the same as a name Rule's reject: for the language
-/// Rule, the language its reason names first; else the Rule's own pill word.
+/// Rule, its reason's first words (`Italian audio`); else the Rule's own pill word.
 fn same_pill(pill: Option<&str>, verdict: &Verdict) -> bool {
     match (pill, verdict) {
         (None, None) => true,
-        (Some(pill), Some((rule, reason))) if rule == LANGUAGES => reason.starts_with(pill),
+        (Some(pill), Some((rule, reason))) if rule == LANGUAGES => {
+            reason.split(',').next() == Some(pill)
+        }
         (Some(pill), Some((rule, _))) => pill == RuledOut::Rules.short(Some(rule)),
         _ => false,
     }
@@ -89,7 +91,8 @@ fn same_pill(pill: Option<&str>, verdict: &Verdict) -> bool {
 ///
 /// Mutations: `profile_check` judging no Rule fails on the `ITA` name. Its language judged
 /// without `own_languages` fails on the `ENG` name, the film's own. Judged only with them
-/// fails on the plain name. The pick list's pill not naming the language fails on `ITA`.
+/// fails on the plain name. The pick list's pill not naming the language, or without
+/// `audio`, fails on `ITA`. Its `reason` left null fails on `ITA`.
 #[tokio::test]
 async fn every_reader_gives_one_verdict_and_reason() {
     let world = World::new();
@@ -178,6 +181,12 @@ async fn every_reader_gives_one_verdict_and_reason() {
             same_pill(row_of["ruled_out"].as_str(), &search),
             "{name}: the pick list {} for {search:?}",
             row_of["ruled_out"]
+        );
+        let reason = search.as_ref().map(|_| judged["reason"].clone());
+        assert_eq!(
+            row_of["reason"],
+            reason.unwrap_or(Value::Null),
+            "{name}: the pick list's reason"
         );
 
         let check = |own: Option<&[&str]>| {

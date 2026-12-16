@@ -1,5 +1,5 @@
 import { MAX_PAGE, call } from "../api";
-import { useLoad } from "../common";
+import { useLoad, ReleaseName } from "../common";
 import { Help } from "../help";
 import { type LiveMessage, named } from "../live";
 import { TrackerName } from "../tracker-names";
@@ -69,7 +69,7 @@ function Row({ job }: { job: JobSummary }) {
       </td>
       <td data-label="Release">
         {job.part_numbers.length > 0 && <b>{episodesLabel(job.part_numbers)} </b>}
-        {job.release_name ? <code className="release">{job.release_name}</code> : <span className="muted">{job.last_step && endedReason(job.last_step)}</span>}
+        {job.release_name ? <ReleaseName name={job.release_name} /> : <span className="muted">{job.last_step && endedReason(job.last_step)}</span>}
       </td>
       <td data-label="Quality">{job.release_quality && qualityLabel(job.release_quality)}</td>
       <td data-label="Size" className="num">

@@ -1143,6 +1143,11 @@ export type ListedRelease = {
   pickable: boolean;
   quality: Quality;
   /**
+   * `ruled_out` in full, as the search's judged step says it: `meets no level of hd: …`.
+   * Null when `ruled_out` is null, and for Running and Not wanted.
+   */
+  reason: string | null;
+  /**
    * Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
    * `Blocked`: a person canceled its Download, and a pick may still take it. `Unsure`: its
    * numbers read as several episodes, and a pick settles it for this one.

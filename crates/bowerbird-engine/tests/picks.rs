@@ -253,7 +253,7 @@ async fn the_list_puts_best_first_and_says_why_others_are_ruled_out() {
     assert!(h.added().is_empty(), "a list starts nothing");
 }
 
-/// #1535: the list words a Rule's reject as `RuledOut::short` does, but names the language.
+/// #1535, #2019: the list words a Rule's reject as `RuledOut::short` does, but names the audio language.
 /// Mutation: `rule_words` gives the pill `Burned-in subs`: fails.
 /// Mutation: pick.rs drops its languages arm: the pill says `Other language`.
 #[tokio::test(start_paused = true)]
@@ -270,7 +270,7 @@ async fn the_list_words_a_rule_as_the_rest_of_bowerbird_does() {
         "{listed:#}"
     );
     assert!(
-        rows.contains(&(json!(FRENCH), json!("French"))),
+        rows.contains(&(json!(FRENCH), json!("French audio"))),
         "{listed:#}"
     );
 }

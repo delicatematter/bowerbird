@@ -1,5 +1,5 @@
 // A choosing Job's Releases, best first: on the Want page and in an open Job's story.
-import { useChoices } from "./common";
+import { useChoices, ReleaseName } from "./common";
 import { TrackerNames } from "./tracker-names";
 import type { Choosing, LevelSummary, ProfileSummary, Rate } from "./types";
 import { levelWords, perHourWithin, qualityLead, rateBytes, sizeLabel, timeLabel } from "./words";
@@ -29,7 +29,7 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
         {choosing.collected.map((seen, at) => (
           <tr key={seen.name}>
             <td className="release-name" data-label="Release">
-              <code className="release">{seen.name}</code>
+              <ReleaseName name={seen.name} />
               {at === 0 && <span className="pill best">Best</span>}
             </td>
             <td data-label="Quality">{seen.quality ? qualityLead(seen.quality) : ""}</td>

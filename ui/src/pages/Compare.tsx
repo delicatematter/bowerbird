@@ -2,7 +2,7 @@
 import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "../api";
 import { useNow } from "../live";
-import { Empty, ErrorBox, Loading, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, useLoad, ReleaseName } from "../common";
 import { type MoreList, MoreOnScroll, usePagedList } from "../paged-list";
 import {
   GO_ACTIVE,
@@ -335,7 +335,7 @@ function Theirs({ line, differs, now }: { line: TheirLine; differs: Set<CompareD
       <span className="compare-release">
         <span className="muted">{RECORD_KIND_WORDS[line.event]}</span>{" "}
         <Part on={differs.has("release")}>
-          <code>{line.release}</code>
+          <ReleaseName name={line.release} className="inline" />
         </Part>
       </span>
       <span className="muted compare-detail">
@@ -370,7 +370,7 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
       <span className="compare-release">
         <span className="muted">{line.job_id ? CHOSE : WOULD_TAKE}</span>{" "}
         <Part on={differs.has("release")}>
-          <code>{line.release}</code>
+          <ReleaseName name={line.release} className="inline" />
         </Part>
       </span>
       <span className="muted compare-detail">

@@ -1,5 +1,6 @@
 // A Job's step results as tables: what was seen, ruled out and chosen, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
+import { ReleaseName } from "./common";
 import { ChoosingTable } from "./choosing";
 import { TrackerNames, useNames } from "./tracker-names";
 import type { Choosing, StepDetail, StepResult } from "./types";
@@ -98,7 +99,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
                 {ruledOut.map((o) => (
                   <tr key={o.name}>
                     <td data-label="Release">
-                      <code className="release">{o.name}</code>
+                      <ReleaseName name={o.name} />
                     </td>
                     <td data-label="Why">{o.judged.ruled_out_words}</td>
                   </tr>
@@ -131,7 +132,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
               <tbody>
                 <tr>
                   <td data-label="Best">
-                    <code className="release">{choosingStep.best}</code>
+                    <ReleaseName name={choosingStep.best} />
                   </td>
                   <td data-label="Level">{choosingStep.level_name}</td>
                   <td data-label="Releases" className="num">
@@ -162,7 +163,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
               <tbody>
                 <tr>
                   <td data-label="Release">
-                    <code className="release">{chosenStep.release_name}</code>
+                    <ReleaseName name={chosenStep.release_name} />
                   </td>
                   <td data-label="Size" className="num">{picked ? sizeWords(picked.judged) : "–"}</td>
                   <td data-label="Per hour" className="num">{picked ? perHourWords(picked.judged) : "–"}</td>
@@ -225,7 +226,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
           {offered.map((o) => (
             <tr key={o.name} className={o === picked ? "picked" : o.step.outcome !== "accepted" ? "off" : undefined}>
               <td data-label="Release">
-                <code className="release">{o.name}</code>
+                <ReleaseName name={o.name} />
               </td>
               <td data-label="Size" className="num">{sizeWords(o.judged)}</td>
               <td data-label="Per hour" className="num">{perHourWords(o.judged)}</td>
@@ -303,7 +304,7 @@ function Outcome({ step }: { step: StepResult }) {
           <ul>
             {step.detail.release_names.map((name, at) => (
               <li key={at}>
-                <code className="release">{name}</code>
+                <ReleaseName name={name} />
               </li>
             ))}
           </ul>
@@ -314,7 +315,7 @@ function Outcome({ step }: { step: StepResult }) {
   if (step.step === "refuse") {
     return (
       <>
-        <code className="release">{step.release_name}</code> {step.reason}
+        {step.release_name && <ReleaseName name={step.release_name} />} {step.reason}
       </>
     );
   }

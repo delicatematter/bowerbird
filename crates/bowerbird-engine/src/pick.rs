@@ -193,6 +193,9 @@ pub struct ListedRelease {
     /// `Blocked`: a person canceled its Download, and a pick may still take it. `Unsure`: its
     /// numbers read as several episodes, and a pick settles it for this one.
     pub ruled_out: Option<String>,
+    /// `ruled_out` in full, as the search's judged step says it: `meets no level of hd: …`.
+    /// Null when `ruled_out` is null, and for Running and Not wanted.
+    pub reason: Option<String>,
     /// A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not
     /// another film or show, other episodes, a Release refused before or a shared file.
     pub pickable: bool,
@@ -427,9 +430,9 @@ fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
                 .flat_map(|decision| decision.rejections())
                 .next()
                 .map(|rejection| rejection.rule.as_str());
-            // The row names the language nowhere else.
+            // The row names the language nowhere else; `audio` reads it as the reason, not a fact.
             if rule == Some(bowerbird_rules::LANGUAGES) {
-                return Some(language_words(judged.language));
+                return Some(format!("{} audio", language_words(judged.language)));
             }
             ruled_out.short(rule)
         }
@@ -758,13 +761,15 @@ impl Engine {
             let is_running = (running_release.as_ref())
                 .is_some_and(|name| name.eq_ignore_ascii_case(&one.release.name));
             let pickable = pickable && !is_running;
-            let ruled_out =
+            let (ruled_out, reason) =
                 if is_running || !pickable && parts_out && holds_running(&subject, one, &asked) {
-                    Some("Running".to_owned())
+                    (Some("Running".to_owned()), None)
                 } else if pickable && !wanted {
-                    Some("Not wanted".to_owned())
+                    (Some("Not wanted".to_owned()), None)
                 } else {
-                    ruled_out_words(verdict, &subject)
+                    let words = ruled_out_words(verdict, &subject);
+                    let reason = words.is_some().then(|| verdict.reason.clone());
+                    (words, reason)
                 };
             rows.push(ListedRelease {
                 name: one.release.name.clone(),
@@ -774,6 +779,7 @@ impl Engine {
                 seeders: one.release.seeders,
                 best: best == Some(index),
                 ruled_out,
+                reason,
                 pickable,
                 held: (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&one.release.name)),
             });

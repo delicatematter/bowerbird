@@ -17,12 +17,13 @@ import {
   toOperationError,
   useAction,
   useLoad,
+  ReleaseName,
 } from "../common";
 import { named, useNow } from "../live";
 import { Candidates } from "../pick";
 import { ProfileSetting } from "../profile-select";
 import type { PickAt } from "../release-pick";
-import { ReleasePicker, TakeButton, nothingWords, useReleaseList } from "../release-picker";
+import { ReleasePicker, TakeButton, headWords, useReleaseList } from "../release-picker";
 import { Link, navigate } from "../router";
 import { titleNamed } from "../notice";
 import { SaveCancel } from "../save-cancel";
@@ -191,7 +192,7 @@ export function WantPage({ wantId }: { wantId: string }) {
                     {missed.best && (
                       <>
                         {" · "}
-                        <code className="release">{missed.best.release_name}</code>
+                        <ReleaseName name={missed.best.release_name} />
                       </>
                     )}
                   </span>
@@ -475,7 +476,7 @@ function PickPanel(props: { want: Want; parts: Part[]; onDone: (notice?: string)
   const at: PickAt = show ? { season, episode } : {};
   const episodes = wanted.filter((part) => part.season === season && part.number != null);
   const list = useReleaseList({ title_id: want.title.id }, !show || season !== undefined ? at : undefined, true);
-  const nothing = nothingWords(list);
+  const head = headWords(list);
   const take = () =>
     run(
       () => call<WantSearchOutput>("want_search", { want_id: want.id, release_name: picked }),
@@ -522,7 +523,7 @@ function PickPanel(props: { want: Want; parts: Part[]; onDone: (notice?: string)
       )}
       {list.loaded.status === "loading" && <Loading />}
       {list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
-      {nothing && <p className="muted">{nothing}</p>}
+      {head && <p className="muted">{head}</p>}
       {list.loaded.status === "ready" && list.loaded.value && <ReleasePicker list={list.loaded.value} picked={picked} onPick={setPicked} />}
       {error && <ErrorBox error={error} />}
       <div className="actions">
@@ -681,7 +682,7 @@ export function Refused(props: { titleId: string; parts: Part[]; want: Want; onC
             <tr key={refusal.id}>
               {episodes && <td data-label="Episode">{label(refusal.part_id)}</td>}
               <td data-label="Release">
-                <code className="release">{refusal.release_name}</code>
+                <ReleaseName name={refusal.release_name} />
                 {refusal.client_download_id && seeding.includes(refusal.client_download_id) && (
                   <span className="pill">{DOWNLOAD_WORDS.seeding}</span>
                 )}

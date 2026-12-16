@@ -14,6 +14,7 @@ import {
   useChoices,
   useLoad,
   useMediaPaths,
+  ReleaseName,
 } from "../common";
 import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
 import { Confirm, useConfirm } from "../confirm";
@@ -296,7 +297,7 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
           <>
             <dt>Release</dt>
             <dd>
-              <code>{warning.release_name}</code>
+              <ReleaseName name={warning.release_name} />
             </dd>
           </>
         )}

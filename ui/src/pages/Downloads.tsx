@@ -1,7 +1,7 @@
 // The header's Downloads: what Bowerbird holds in the download client, under the client's name and state.
 import { call } from "../api";
 import { CancelDownload } from "../cancel-download";
-import { ClientWord, Empty, ErrorBox, Loading } from "../common";
+import { ClientWord, Empty, ErrorBox, Loading, ReleaseName } from "../common";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
@@ -99,10 +99,10 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
             <Link to={`/titles/${title.id}`}>
               {nameAndYear(title.name, title.year)}
             </Link>
-            <code className="release cell-note">{download.name}</code>
+            <ReleaseName name={download.name} className="cell-note" />
           </>
         ) : (
-          <code className="release">{download.name}</code>
+          <ReleaseName name={download.name} />
         )}
       </td>
       <td data-label="State">

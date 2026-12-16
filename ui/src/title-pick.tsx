@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ErrorBox, Loading, StatePill, useAction } from "./common";
 import type { PickAt } from "./release-pick";
-import { ReleasePicker, TakeButton, nothingWords, useReleaseList } from "./release-picker";
+import { ReleasePicker, TakeButton, headWords, useReleaseList } from "./release-picker";
 import type { NotSearched, Title, WantSearchOutput } from "./types";
 import { RELEASE_CHOICE_LABEL, WANT_STATE_LABEL, episodeCode, seasonLabel } from "./words";
 
@@ -12,7 +12,7 @@ export function TitlePick(props: { title: Title; at: PickAt; onClose: () => void
   const [picked, setPicked] = useState<string>();
   const { pending: busy, error, run } = useAction();
   const list = useReleaseList({ title_id: title.id }, at, true);
-  const nothing = nothingWords(list);
+  const head = headWords(list);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     panel.current?.scrollIntoView({ block: "nearest" });
@@ -38,7 +38,7 @@ export function TitlePick(props: { title: Title; at: PickAt; onClose: () => void
       </h2>
       {list.loaded.status === "loading" && <Loading />}
       {list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
-      {nothing && <p className="muted">{nothing}</p>}
+      {head && <p className="muted">{head}</p>}
       {list.loaded.status === "ready" && list.loaded.value && <ReleasePicker list={list.loaded.value} picked={picked} onPick={pick} />}
       {error && <ErrorBox error={error} />}
       <div className="actions">

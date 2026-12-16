@@ -26,7 +26,7 @@ import { numberingBox } from "./numbering-tag";
 import { mediaPathPick } from "./media-path-pick";
 import { ProfileSelect } from "./profile-select";
 import { addedWith, pickAtOf, pickWaits, scopeAt, type ReleaseChoice } from "./release-pick";
-import { ReleasePicker, nothingWords, useReleaseList } from "./release-picker";
+import { ReleasePicker, headWords, useReleaseList } from "./release-picker";
 import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf } from "./scope";
 import { scopeSplit } from "./scope-adding";
@@ -526,7 +526,7 @@ export function AddDialog(props: {
   const none = summary && wanted.length === 0 && !scope.future;
   const waits = none ? "Nothing" : pickWaits(releaseChoice, pickAt, wanted.length, list.listed, releaseName);
   const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable && waits === null;
-  const nothing = notOut ? PART_STATE_LABEL.unreleased : asked === "pick" ? nothingWords(list) : null;
+  const nothing = notOut ? PART_STATE_LABEL.unreleased : asked === "pick" ? headWords(list) : null;
   return (
     <Dialog
       label={`Add ${pick.name}`}

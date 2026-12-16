@@ -19,6 +19,7 @@ import {
   useLoad,
   useMediaPaths,
   type Loaded,
+  ReleaseName,
 } from "../common";
 import { RunningDownload } from "../cancel-download";
 import { offers } from "../want-actions";
@@ -1307,7 +1308,7 @@ function UpgradeWord({ job }: { job: Job }) {
 
 function UpgradeRelease({ upgrade }: { upgrade?: Job }) {
   if (!upgrade?.release_name) return null;
-  return <code className="release muted">{upgrade.release_name}</code>;
+  return <ReleaseName name={upgrade.release_name} className="muted" />;
 }
 
 /** An episode row's share of a Download, whose bar is in the panel above the seasons. */

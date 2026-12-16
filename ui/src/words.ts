@@ -72,6 +72,12 @@ export const NUMBERING_TAGS: Record<string, { label: string; help: string }> = {
 /** Pick release's two answers: Bowerbird chooses, or the person does. */
 export const RELEASE_CHOICE_LABEL = { best: "Best release", pick: "Pick release" } as const;
 
+/** A Release the Profile, a Rule or a Refusal turns down, wherever a list shows one. */
+export const RULED_OUT_LABEL = "Ruled out";
+
+/** Pick release's head when Best release would take none of the Releases listed. */
+export const NONE_FITS_LABEL = "None fits";
+
 export const isShow = (kind: Kind) => kind === "show";
 
 export const PART_STATE_LABEL: Record<PartState, string> = {
@@ -1453,7 +1459,7 @@ export const BOWERBIRD_NOTHING_WORDS: Record<BowerbirdNothing["cause"], string> 
   not_matched: WANT_STATE_LABEL.not_matched,
   not_listed: "Not listed",
   refused: "Refused",
-  ruled_out: "Ruled out",
+  ruled_out: RULED_OUT_LABEL,
   choosing: WANT_STATE_LABEL.choosing,
   not_seen: "Not seen",
 };

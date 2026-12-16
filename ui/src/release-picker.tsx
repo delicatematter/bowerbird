@@ -1,10 +1,11 @@
 // Pick release's list: what every Tracker has, best first, one row selected.
 import { call } from "./api";
-import { useLoad, type Loaded } from "./common";
+import { useLoad, type Loaded, ReleaseName } from "./common";
 import { Confirm, useConfirm } from "./confirm";
+import { Help } from "./help";
 import { TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, ReleaseListOutput, Tag } from "./types";
-import { PART_STATE_LABEL, qualityLead } from "./words";
+import { NONE_FITS_LABEL, PART_STATE_LABEL, RULED_OUT_LABEL, qualityLead } from "./words";
 import { listedOf, type Listed, type PickAt } from "./release-pick";
 
 /** A Title in the Library, or one not added yet as the add dialog has it. */
@@ -26,12 +27,27 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
   return { loaded, listed };
 }
 
-/** Why there is nothing to pick, in a word or two; null while there is. */
-export function nothingWords(list: ReleaseList): string | null {
-  if (list.listed !== "nothing" || list.loaded.status !== "ready" || !list.loaded.value) return null;
+const isRuledOut = (release: ListedRelease) => !release.best && release.ruled_out !== null;
+
+/**
+ * Pick release's head in a word or two: nothing out, nothing found, or none Best release would
+ * take. Null while one is Best or fits.
+ */
+export function headWords(list: ReleaseList): string | null {
+  if (list.loaded.status !== "ready" || !list.loaded.value) return null;
   const { out, releases } = list.loaded.value;
   if (!out) return PART_STATE_LABEL.unreleased;
-  return releases.length === 0 ? "Nothing found" : "Nothing to pick";
+  if (releases.length === 0) return "Nothing found";
+  return releases.some((release) => !isRuledOut(release)) ? null : NONE_FITS_LABEL;
+}
+
+/** Best, then the Releases that fit, then those ruled out: one body each, in the served order. */
+function groupsOf(releases: ListedRelease[]) {
+  return [
+    { group: "best", rows: releases.filter((release) => release.best) },
+    { group: "fits", rows: releases.filter((release) => !release.best && !isRuledOut(release)) },
+    { group: "ruled-out", rows: releases.filter(isRuledOut) },
+  ].filter(({ rows }) => rows.length > 0);
 }
 
 export function ReleasePicker(props: { list: ReleaseListOutput; picked?: string; onPick: (name: string) => void }) {
@@ -51,11 +67,20 @@ export function ReleasePicker(props: { list: ReleaseListOutput; picked?: string;
               <th>Seeds</th>
             </tr>
           </thead>
-          <tbody>
-            {releases.map((release) => (
-              <Row key={release.name} release={release} on={picked === release.name} onPick={onPick} />
-            ))}
-          </tbody>
+          {groupsOf(releases).map(({ group, rows }) => (
+            <tbody key={group} className={group}>
+              {group === "ruled-out" && (
+                <tr className="pick-group">
+                  <th colSpan={6} scope="rowgroup">
+                    {RULED_OUT_LABEL}
+                  </th>
+                </tr>
+              )}
+              {rows.map((release) => (
+                <Row key={release.name} release={release} on={picked === release.name} onPick={onPick} />
+              ))}
+            </tbody>
+          ))}
         </table>
       )}
       {releases.length === 0 && terms.length > 0 && (
@@ -81,7 +106,7 @@ export function TakeButton(props: { running?: string | null; picked?: string; bu
   if (running && picked && confirm.asking) {
     return (
       <Confirm as="span" back="Keep" busy={busy} onBack={confirm.back}>
-        Replace <code className="release">{running}</code> with <code className="release">{picked}</code>?{" "}
+        Replace <ReleaseName name={running} /> with <ReleaseName name={picked} />?{" "}
         <button type="button" className="danger" disabled={busy} onClick={onTake}>
           Replace
         </button>
@@ -103,7 +128,7 @@ export function TakeButton(props: { running?: string | null; picked?: string; bu
 
 function Row({ release, on, onPick }: { release: ListedRelease; on: boolean; onPick: (name: string) => void }) {
   return (
-    <tr className={on ? "on" : undefined}>
+    <tr className={on ? "on" : isRuledOut(release) ? "off" : undefined}>
       <td data-label="Pick">
         <button
           type="button"
@@ -116,10 +141,15 @@ function Row({ release, on, onPick }: { release: ListedRelease; on: boolean; onP
         </button>
       </td>
       <td className="release-name" data-label="Release">
-        <code className="release">{release.name}</code>
+        <ReleaseName name={release.name} />
         {release.best && <span className="pill best">Best</span>}
         {release.held && <span className="pill">{PART_STATE_LABEL.available}</span>}
-        {release.ruled_out && <span className={release.pickable ? "pill" : "pill pill-trouble"}>{release.ruled_out}</span>}
+        {release.ruled_out && (
+          <span className="ruled-out">
+            {release.ruled_out}
+            <Help text={release.reason ?? undefined} about={release.ruled_out} />
+          </span>
+        )}
       </td>
       <td data-label="Tracker">
         <TrackerName id={release.indexer_id} />

@@ -467,6 +467,23 @@ export function Poster({ url, small }: { url?: string | null; small?: boolean })
   return <div className={`${className} drawn`} aria-hidden="true" />;
 }
 
+/**
+ * A Release's name, on every page. It wraps only after `.`, `-` or `_` (#2019); a piece longer
+ * than the line still breaks, so a phone never scrolls sideways.
+ */
+export function ReleaseName({ name, className }: { name: string; className?: "inline" | "muted" | "cell-note" }) {
+  return (
+    <code className={className ? `release ${className}` : "release"}>
+      {name.split(/(?<=[._-])/).map((piece, at) => (
+        <Fragment key={at}>
+          {at > 0 && <wbr />}
+          {piece}
+        </Fragment>
+      ))}
+    </code>
+  );
+}
+
 /** Past MAX_FRAMES: `held` and `fetching` are shares of the whole. */
 export function Bar({ held, fetching }: { held: number; fetching: number }) {
   return (
