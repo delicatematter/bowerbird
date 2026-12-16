@@ -498,6 +498,11 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** eight small line graphs are a few dozen lines of code, and a library would outweigh them. The theme has no series colors, and a color alone does not read with color off.
 **Revisit if:** a graph needs more than four series drawn at once, past what dashes tell apart.
 
+### A graph fills its box from the second poll, or reads Waiting
+**Chose:** the time axis spans the polls held, its ends in moment words. The value scale tops at a rounded step above the peak. A rate is drawn flat across the interval it averages, so two polls draw a line. A graph with no line reads Waiting (`STATS_WAITING`) in place of the plot. `ui/scripts/stats-page.test.ts` holds each of these.
+**Over:** a fixed half-hour axis with the line growing from the left; a scale at the peak; a blank box.
+**Because:** #2195: a fixed axis left the first minutes as a dash at the left edge, and a box with no line, scale or word read as broken. A rounded top reads at a glance. A flat zero needs a scale to tell it from the base line.
+
 ### Every list read a page at a time loads as you scroll; a list above another scrolls in its own box
 **Chose:** one `MoreOnScroll` at the end of every list read a page at a time: the next page is read 800px before the end comes into view. A list with another below it (Activity's Jobs ended; Unmatched's Needs a match and No match) sits in a `ScrollBox`, 60vh tall, and grows only as that box is scrolled. Activity's lists read by cursor and offset with their own readers, not `usePagedList`.
 **Over:** Previous and Next by address; a Show more button; stacked lists growing with the page, which made the list below unreachable once the one above kept loading.

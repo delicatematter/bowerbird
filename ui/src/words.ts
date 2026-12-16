@@ -1702,6 +1702,9 @@ export const BOWERBIRD_NOTHING_HELP: Record<BowerbirdNothing["cause"], string> =
 /** A cell that chose nothing. */
 export const NOTHING = "Nothing";
 
+/** A Stats graph before its second poll. */
+export const STATS_WAITING = "Waiting";
+
 /** Bowerbird's verdict on a Not seen row's Release. */
 export const COMPARE_VERDICT_WORDS: Record<CompareVerdict["verdict"], string> = {
   takes: "Takes",

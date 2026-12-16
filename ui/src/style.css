@@ -1321,6 +1321,40 @@ td .field-error {
   margin-bottom: 10px;
 }
 
+.stats-chart {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 8px;
+  color: var(--mute);
+  font-size: var(--type-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  height: 120px;
+}
+
+.stats-time {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.stats-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 120px;
+  margin: 0;
+  color: var(--mute);
+}
+
 .stats-plot {
   display: block;
   width: 100%;

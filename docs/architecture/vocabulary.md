@@ -657,7 +657,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Log level | `LogLevel` | `log_level`, `--log-level` | The lowest level of Bowerbird's own lines written: `debug`, `info`, `warn`, `error` or `fatal`. Not a Profile's Level. |
 | Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set` | `/metrics` | Metrics read from the store or memory at each scrape. [metrics.md](../metrics.md). |
 | Metrics switch | `ObservabilitySettings::metrics` | `observability.metrics` | Whether `/metrics` serves; off, it answers 404. |
-| Stats page | `Stats`, `Collected` (UI) | `/settings/stats` | Graphs of `/metrics`, polled while the page is open and kept in memory only. |
+| Stats page | `Stats`, `Collected` (UI) | `/settings/stats` | Graphs of `/metrics`, polled while the page is open and kept in memory only. A graph before its second poll reads Waiting. |
 | Health probe | | `/livez`, `/health` | Unauthenticated liveness and store checks. |
 | Memory cache | `MemoryCache` | `memory_cache` | Values kept in the process, lost at a restart. |
 | File cache | `FileCache`, `past_the_cache`, `is_past_the_cache` | `file_cache` | Responses fetched from outside, kept on disk by URL with expiry. A Metadata source call inside `past_the_cache` asks the service and caches its answer. |

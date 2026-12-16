@@ -72,12 +72,10 @@ test("two polls draw two points, and the numbers shown are the endpoint's", asyn
       'bowerbird_operation_duration_seconds_bucket{le="+Inf"} 3',
     ].join("\n");
   const page = await mount(Stats, "/settings/stats", { "/metrics": metrics(text), tracker_list: TRACKERS });
-  const speed = graph(page, "bowerbird_downloads_speed_bytes");
-  assert.deepEqual(legend(speed), ["↓ 1.5MB/s", "↑ 0B/s"]);
-  assert.equal(points(speed, "down").length, 1);
 
   await poll();
   assert.equal(fetches, 2);
+  const speed = graph(page, "bowerbird_downloads_speed_bytes");
   assert.deepEqual(legend(speed), ["↓ 2.5MB/s", "↑ 0B/s"]);
   assert.equal(points(speed, "down").length, 2);
   // 20 calls in 10 s, 5 of them failed.
@@ -87,9 +85,56 @@ test("two polls draw two points, and the numbers shown are the endpoint's", asyn
   assert.deepEqual(legend(graph(page, "bowerbird_warnings")), ["Warnings 3"]);
 });
 
+// #2195: a box with no line read as broken.
+// Mutation: drawing a graph whose series hold one value each: Warnings shows an empty plot, not Waiting.
+test("before the second poll every graph reads Waiting", async () => {
+  const text = () => 'bowerbird_warnings{kind="file_gone"} 2\nbowerbird_indexer_requests_total{indexer="lanternhall",outcome="ok"} 40';
+  const page = await mount(Stats, "/settings/stats", { "/metrics": metrics(text), tracker_list: TRACKERS });
+  const figures = page.findAll((element) => element.tagName === "FIGURE");
+  assert.equal(figures.length, 8);
+  for (const figure of figures) {
+    assert.equal(figure.querySelector(".stats-none")?.textContent, "Waiting", figure.dataset.metric);
+    assert.equal(figure.querySelector("svg"), null, figure.dataset.metric);
+  }
+});
+
+// Mutations: a fixed half-hour time axis puts the second point at 3.4, not 600.0; the scale's top left at
+// the peak reads 120/m; a counter's rate drawn only at its own poll leaves Tracker calls reading Nothing.
+test("from the second poll a graph draws its line across, its scale and its time range", async () => {
+  const text = (n: number) =>
+    [
+      `bowerbird_indexer_requests_total{indexer="lanternhall",outcome="ok"} ${n === 1 ? 40 : 60}`,
+      'bowerbird_warnings{kind="file_gone"} 3',
+      "bowerbird_metadata_requests_total{source=\"tmdb\",answer=\"cache\"} 5",
+    ].join("\n");
+  const page = await mount(Stats, "/settings/stats", { "/metrics": metrics(text), tracker_list: TRACKERS });
+  await poll();
+  const warnings = graph(page, "bowerbird_warnings");
+  assert.deepEqual(points(warnings, ""), ["0.0,48.0", "600.0,48.0"]);
+  const scale = (figure: HTMLElement) => [...figure.querySelectorAll("[data-scale]")].map((span) => span.textContent);
+  assert.deepEqual(scale(warnings), ["5", "0"]);
+  assert.deepEqual(
+    [...warnings.querySelectorAll("[data-time]")].map((span) => span.textContent),
+    ["10 s ago", "just now"],
+  );
+  // 20 calls in 10 s is 120/m; the scale tops at the next 1, 2 or 5. The rate holds across its interval.
+  const calls = graph(page, "bowerbird_indexer_requests_total");
+  assert.deepEqual(scale(calls), ["200/m", "0"]);
+  assert.deepEqual(points(calls, "lanternhall"), ["0.0,48.0", "600.0,48.0"]);
+  // A counter that did not move draws a flat line at 0 under a scale of 1/m.
+  const metadata = graph(page, "bowerbird_metadata_requests_total");
+  assert.deepEqual(scale(metadata), ["1/m", "0"]);
+  assert.deepEqual(legend(metadata), ["Cached 0/m"]);
+  assert.equal(metadata.querySelector(".stats-none"), null);
+});
+
 // Mutation: no cap on series kept: the legend shows d97 to d100. No shift of old points: 300 points.
 test("the window stays bounded over many polls", async () => {
-  const text = (n: number) => `bowerbird_downloads_speed_bytes{direction="d${n}"} ${n}\nbowerbird_warnings{kind="file_gone"} ${n}`;
+  // The nth poll lists d1 to dn, each holding its number.
+  const text = (n: number) =>
+    [...Array.from({ length: n }, (_, i) => `bowerbird_downloads_speed_bytes{direction="d${i + 1}"} ${i + 1}`), `bowerbird_warnings{kind="file_gone"} ${n}`].join(
+      "\n",
+    );
   const page = await mount(Stats, "/settings/stats", { "/metrics": metrics(text), tracker_list: TRACKERS });
   await poll(99);
   // The first eight series seen hold their places; the four highest of them are drawn.
@@ -98,6 +143,18 @@ test("the window stays bounded over many polls", async () => {
   const warnings = graph(page, "bowerbird_warnings");
   assert.equal(points(warnings, "").length, POINTS);
   assert.deepEqual(legend(warnings), ["Warnings 300"]);
+});
+
+// Mutation: a counter's run starting at the poll before its first value: once the window is full, at[-1] gives NaN.
+test("a counter keeps its line once the window is full", async () => {
+  const text = (n: number) => `bowerbird_indexer_requests_total{indexer="lanternhall",outcome="ok"} ${n * 10}`;
+  const page = await mount(Stats, "/settings/stats", { "/metrics": metrics(text), tracker_list: TRACKERS });
+  // One at a time: polls ticked together land at one moment, which a counter reads as no interval.
+  for (let i = 0; i < POINTS + 1; i += 1) await poll();
+  const line = points(graph(page, "bowerbird_indexer_requests_total"), "lanternhall");
+  assert.ok(!line.some((point) => point.includes("NaN")), line[0]);
+  assert.equal(line[0]?.split(",")[0], "0.0");
+  assert.equal(line[line.length - 1]?.split(",")[0], "600.0");
 });
 
 // Mutation: the visibility listener left out: the hidden tab fetches 30 more times.

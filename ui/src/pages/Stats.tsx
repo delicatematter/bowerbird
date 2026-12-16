@@ -8,7 +8,6 @@ import {
   GAP_SECONDS,
   METRICS_PATH,
   METRICS_SWITCH,
-  POINTS,
   POLL_SECONDS,
   latest,
   parseMetrics,
@@ -19,7 +18,17 @@ import {
 } from "../stats";
 import { useNames, type Names } from "../tracker-names";
 import type { JobOutcome } from "../types";
-import { DIRECTION_WORDS, JOB_OUTCOME_LABEL, JOB_STATE_LABEL, METADATA_ANSWER_WORDS, METRICS_OFF, POLL_FAILED, speedLabel } from "../words";
+import {
+  DIRECTION_WORDS,
+  JOB_OUTCOME_LABEL,
+  JOB_STATE_LABEL,
+  METADATA_ANSWER_WORDS,
+  METRICS_OFF,
+  POLL_FAILED,
+  STATS_WAITING,
+  momentLabel,
+  speedLabel,
+} from "../words";
 import { EVENTS, type EventName } from "./Activity";
 
 type Graph = GraphSpec & {
@@ -92,6 +101,16 @@ const figure = (value: number) => (value >= 10 || Number.isInteger(value) ? Stri
 function valueLabel(graph: Graph, value: number): string {
   if (graph.bytes) return speedLabel(value);
   return graph.counter ? `${figure(value * 60)}/m` : figure(value);
+}
+
+/** The scale's top: the peak rounded up to 1, 2 or 5 times a power of ten as the graph reads it, at least 1. */
+function scaleTop(graph: Graph, peak: number): number {
+  const per = graph.counter && !graph.bytes ? 60 : 1;
+  const read = Math.max(1, peak * per);
+  const power = 10 ** Math.floor(Math.log10(read));
+  // The slack keeps float error from lifting an exact step to the next.
+  const step = [1, 2, 5, 10].find((one) => one * power >= read * (1 - 1e-9)) ?? 10;
+  return (step * power) / per;
 }
 
 type Poll = { off: boolean; failed: boolean };
@@ -173,8 +192,11 @@ const HEIGHT = 120;
 const DASHES = ["", "6 4", "2 3", "8 3 2 3"];
 const STROKES = ["var(--ink)", "var(--dim)", "var(--mute)", "var(--ink)"];
 
-/** The stretches of a series with a value at each poll and no gap between polls. */
-function runs(values: (number | null)[], at: number[]): [number, number][][] {
+/**
+ * The stretches of a series with a value at each poll and no gap between polls. A counter's rate is its mean
+ * since the poll before, so it is drawn flat across that interval: two polls already draw a line.
+ */
+function runs(values: (number | null)[], at: number[], counter: boolean): [number, number][][] {
   const found: [number, number][][] = [];
   let run: [number, number][] = [];
   values.forEach((value, i) => {
@@ -183,6 +205,7 @@ function runs(values: (number | null)[], at: number[]): [number, number][][] {
       if (run.length > 0) found.push(run);
       run = [];
     }
+    if (value !== null && counter && joined) run.push([at[i - 1] as number, value]);
     if (value !== null) run.push([at[i] as number, value]);
   });
   if (run.length > 0) found.push(run);
@@ -190,36 +213,56 @@ function runs(values: (number | null)[], at: number[]): [number, number][][] {
 }
 
 function GraphView({ graph, series, at, names }: { graph: Graph; series: Map<string, Series>; at: number[]; names: Names }) {
-  const drawn = shown(series);
-  const peak = Math.max(0, ...drawn.flatMap((one) => one.values.map((v) => v ?? 0)));
-  const top = peak > 0 ? peak : 1;
+  const drawn = shown(series).map((one) => ({ one, lines: runs(one.values, at, graph.counter).filter((run) => run.length > 1) }));
+  if (!drawn.some(({ lines }) => lines.length > 0)) {
+    return (
+      <figure className="stats-graph" data-metric={graph.metric}>
+        <figcaption>
+          <h2>{graph.title}</h2>
+        </figcaption>
+        <p className="stats-none">{STATS_WAITING}</p>
+      </figure>
+    );
+  }
+  const peak = Math.max(0, ...drawn.flatMap(({ one }) => one.values.map((v) => v ?? 0)));
+  const top = scaleTop(graph, peak);
   const start = at[0] as number;
-  // A window not yet full keeps its length, so the line grows from the left.
-  const end = Math.max(at[at.length - 1] as number, start + (POINTS - 1) * POLL_SECONDS);
+  const end = at[at.length - 1] as number;
   const x = (t: number) => (((t - start) / (end - start)) * WIDTH).toFixed(1);
   const y = (v: number) => (HEIGHT - (v / top) * HEIGHT).toFixed(1);
+  const moment = (t: number) => momentLabel(new Date(t * 1000).toISOString(), end * 1000);
   const name = (key: string) => (graph.name ? graph.name(key, names) : graph.title);
   return (
     <figure className="stats-graph" data-metric={graph.metric}>
       <figcaption>
         <h2>{graph.title}</h2>
       </figcaption>
-      <svg className="stats-plot" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
-        <line className="stats-base" x1="0" x2={WIDTH} y1={HEIGHT} y2={HEIGHT} />
-        {drawn.map((one, i) =>
-          runs(one.values, at).map((run) => (
-            <polyline
-              key={`${one.key}-${run[0]?.[0]}`}
-              data-series={one.key}
-              points={run.map(([t, v]) => `${x(t)},${y(v)}`).join(" ")}
-              stroke={STROKES[i]}
-              strokeDasharray={DASHES[i] || undefined}
-            />
-          )),
-        )}
-      </svg>
+      <div className="stats-chart">
+        <div className="stats-scale">
+          <span data-scale="top">{valueLabel(graph, top)}</span>
+          <span data-scale="zero">0</span>
+        </div>
+        <svg className="stats-plot" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
+          <line className="stats-base" x1="0" x2={WIDTH} y1={HEIGHT} y2={HEIGHT} />
+          {drawn.map(({ one, lines }, i) =>
+            lines.map((run) => (
+              <polyline
+                key={`${one.key}-${run[0]?.[0]}`}
+                data-series={one.key}
+                points={run.map(([t, v]) => `${x(t)},${y(v)}`).join(" ")}
+                stroke={STROKES[i]}
+                strokeDasharray={DASHES[i] || undefined}
+              />
+            )),
+          )}
+        </svg>
+        <div className="stats-time">
+          <span data-time="start">{moment(start)}</span>
+          <span data-time="end">{moment(end)}</span>
+        </div>
+      </div>
       <ul className="stats-legend">
-        {drawn.map((one, i) => {
+        {drawn.map(({ one }, i) => {
           const value = latest(one);
           return (
             <li key={one.key} data-series={one.key}>
