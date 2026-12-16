@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::part::is_out;
-use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
+use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery, past_the_cache};
 use bowerbird_core::tag::{classify, suggested};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, ExternalIds, Kind, Mode, Nudge, Operation,
@@ -601,7 +601,7 @@ pub struct TitleRefresh {
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes them) and updates changed release dates, leaving existing Parts' states alone. A refresh the store refuses, such as an answer listing no episodes for a show that has them, changes nothing, and a call naming that Title is refused. Without title_id it refreshes every matched show whose Want may still grow, and answers at once with how many; the refresh goes on after the call and ends with a shows_refreshed Event (event_list) counting what changed and naming each show that failed. Refused while such a refresh runs. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several, or joins the Title that already is that entry; the answer's title_id then names that Title. With tmdb_id (or tvdb_id or imdb_id) a matched Title is matched to that entry instead: its name, year and ids follow it, its files stay where they are on the Parts of the same season and number, a held Part the entry does not list gets a parts_unlisted Warning, and its Want, Profile, Media path and folder stay. What searches for the old entry found is dropped, and the Want is searched again at once. Refused while a Part is being fetched.";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes them) and updates changed release dates, leaving existing Parts' states alone. A refresh the store refuses, such as an answer listing no episodes for a show that has them, changes nothing, and a call naming that Title is refused. A refresh by title_id alone asks the source itself, not its cached answer. Without title_id it refreshes every matched show whose Want may still grow, and answers at once with how many; the refresh goes on after the call and ends with a shows_refreshed Event (event_list) counting what changed and naming each show that failed. Refused while such a refresh runs. A Title the source renamed takes the new name and keeps the old one as an alias; its folder on disk keeps the old name. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several, or joins the Title that already is that entry; the answer's title_id then names that Title. With tmdb_id (or tvdb_id or imdb_id) a matched Title is matched to that entry instead: its name, year and ids follow it, its files stay where they are on the Parts of the same season and number, a held Part the entry does not list gets a parts_unlisted Warning, and its Want, Profile, Media path and folder stay. What searches for the old entry found is dropped, and the Want is searched again at once. Refused while a Part is being fetched.";
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 
@@ -817,7 +817,7 @@ fn suggest(found: &[TitleMetadata]) -> String {
     }
 }
 
-/// What `title_refresh` runs for one matched Title.
+/// What `title_refresh` runs for one matched Title; its lookup goes past the File cache (#1776).
 pub async fn refresh(
     source: &dyn MetadataSource,
     store: &Store,
@@ -833,7 +833,7 @@ pub async fn refresh(
         .with_hint("want_match its Want first"));
     }
     let today = bowerbird_core::date::today();
-    let refreshed = refresh_one(source, store, bus, &title, &today).await?;
+    let refreshed = past_the_cache(refresh_one(source, store, bus, &title, &today)).await?;
     Ok(TitleRefreshOutput {
         refreshed: vec![refreshed],
         refreshing: 0,

@@ -601,6 +601,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_whole_show_matched_before_any_episode_takes_the_first_ones_listed` (`crates/bowerbird-engine/tests/refresh.rs`); `a_title_listing_nothing_takes_its_first_parts_as_before_or_later`; `a_name_is_not_listed_when_the_scope_would_take_what_the_title_lacks`
   - Code: `Announced::given`, `Scope::includes_at` (`bowerbird-core/src/want.rs`)
   - Mutated: `merge_parts` not calling `Announced::given`: every episode is skipped and `a_whole_show_matched_before_any_episode_takes_the_first_ones_listed` fails; `Selection::All` taking only `Before`: `a_title_listing_nothing_takes_its_first_parts_as_before_or_later` fails
+- **6.13** Looking up one film or show again asks the metadata service itself, not its saved answer. It asks once. Looking up every show reads the saved answers; the worker goes past them only as in 3.13.
+  - Tests: `refreshing_one_title_asks_past_the_cache_once_and_every_show_does_not` (`crates/bowerbird-engine/tests/refresh.rs`)
+  - Code: `refresh` (`bowerbird-metadata/src/operations.rs`), `past_the_cache` (`bowerbird-core/src/plugin/metadata_source.rs`)
+  - Mutated: the one-Title lookup outside `past_the_cache` (main before #1776) failed it ("one lookup, past the cache"); the refresh of every show inside it failed it ("every show and the worker read the cache")
 
 ## 7. When things go wrong
 

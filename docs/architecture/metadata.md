@@ -119,6 +119,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** a known Part may be mid-Job or in the Library; `mark_out` already flips `unreleased` once a date passes. A dropped episode may still have a file.
 **Revisit if:** postponed episodes sit in `missing` long enough to waste Searches, or the File cache (24 hours) makes a moved air date or new episode arrive too late.
 
+### A person's refresh of one Title goes past the File cache ([#1776](https://github.com/delicatematter/bowerbird/issues/1776))
+**Chose:** `title_refresh` with a `title_id` looks the Title up inside `past_the_cache`. Without one, the File cache answers; the worker goes past it only for a feed release the show does not list (3.13).
+**Over:** every refresh past the cache; a `fresh` input, since a click on one Title always means the person wants news.
+**Because:** a person refreshes one Title because the source has news, such as a new season, and the cache may hold the day-old answer without it. That costs one lookup per click. A refresh of every show is hundreds of lookups the daily run already makes; past the cache it would spend the Rate limit on answers that rarely changed.
+**Revisit if:** the page refreshes a Title without a click.
+
 ### An answer with no episodes is a failed refresh
 **Chose:** `refresh_title` refuses an answer that lists no Parts for a Title with numbered Parts and changes nothing. The worker logs it as a failed refresh. `title_refresh` over all shows lists it, like any refused refresh, under `failed`; for one Title it answers a Conflict.
 **Over:** taking the answer, which marks every episode `dropped`.

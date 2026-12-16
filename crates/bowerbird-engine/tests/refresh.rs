@@ -8,6 +8,7 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata, TitleQuery};
@@ -331,4 +332,81 @@ async fn a_whole_show_matched_before_any_episode_takes_the_first_ones_listed() {
         .unwrap();
     let third = parts.iter().find(|p| p.number == Some(3)).unwrap();
     assert_eq!(third.state, PartState::Skipped, "announced later");
+}
+
+/// #1776: a person's `title_refresh` of one Title asks the source past its File cache, once.
+/// A refresh of every show and a worker run with no feed release the show does not list
+/// still read the cache.
+#[tokio::test(start_paused = true)]
+async fn refreshing_one_title_asks_past_the_cache_once_and_every_show_does_not() {
+    let world = World::new();
+    let source = Arc::new(ChangingSource::default());
+    let lanterns = show(
+        "Paper Lanterns",
+        900_141,
+        ShowStatus::Continuing,
+        &[(1, 1, "2025-03-01")],
+    );
+    source.set(lanterns.clone());
+    let title_id = world.wanted_show(&lanterns, "any").await;
+    source.set(show(
+        "Paper Lanterns",
+        900_141,
+        ShowStatus::Continuing,
+        &[(1, 1, "2025-03-01"), (2, 1, "2099-05-01")],
+    ));
+    let mut registry = Registry::default();
+    bowerbird_metadata::register(
+        &mut registry,
+        &(source.clone() as Arc<dyn MetadataSource>),
+        &world.store,
+        &world.bus,
+        &world.library_config,
+        &bowerbird_cache::Caches::new(world.dir.path().join("cache")),
+        &bowerbird_wants::testing::served(),
+        bowerbird_core::Mode::Active,
+    )
+    .unwrap();
+    let context = || CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let past = || source.past_the_cache.load(Ordering::Relaxed);
+    let before = source.lookups(&lanterns);
+
+    let input = json!({"title_id": title_id});
+    registry
+        .call(context(), "title_refresh", input)
+        .await
+        .unwrap();
+    assert_eq!(
+        (source.lookups(&lanterns) - before, past()),
+        (1, 1),
+        "one lookup, past the cache"
+    );
+    assert_eq!(
+        episodes(&world, &title_id).await,
+        [
+            (1, 1, "2025-03-01".to_owned()),
+            (2, 1, "2099-05-01".to_owned()),
+        ]
+    );
+
+    let mut events = world.bus.subscribe();
+    let every = registry.call(context(), "title_refresh", json!({}));
+    every.await.unwrap();
+    while !matches!(
+        events.recv().await.unwrap().event,
+        Event::ShowsRefreshed { .. }
+    ) {}
+    let plugins = Plugins {
+        metadata_source: source.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    run(&engine, now()).await;
+    assert_eq!(
+        (source.lookups(&lanterns) - before, past()),
+        (3, 1),
+        "every show and the worker read the cache"
+    );
 }
