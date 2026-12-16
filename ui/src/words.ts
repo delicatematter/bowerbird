@@ -39,7 +39,7 @@ import type {
   ProfileSummary,
   Quality,
   Revision,
-  ScriptOrigin,
+  ItemOrigin,
   SeedingRule,
   Title,
   TitleFile,
@@ -1024,7 +1024,7 @@ export const TEST_FAILED = "Failed";
 /** Bowerbird calls it: unset, off, sign_in_held and paused it does not. */
 export const trackerOn = (state: TrackerState) => !["unset", "off", "sign_in_held", "paused"].includes(state);
 
-export const SCRIPT_ORIGIN_WORDS: Record<ScriptOrigin, string> = {
+export const ITEM_ORIGIN_WORDS: Record<ItemOrigin, string> = {
   builtin: "Built in",
   added: "Added",
   replaces_builtin: "Replaces built-in",

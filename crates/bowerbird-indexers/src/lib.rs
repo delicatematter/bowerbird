@@ -42,8 +42,7 @@ pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{StoredRateLimits, TABLES};
 pub use tracker::{Searching, Site, Tracker};
 pub use tracker_script::{
-    IndexerScripts, ScriptOrigin, SignIn, TrackerScript, built_in, check_source,
-    validate_indexer_script,
+    IndexerScripts, SignIn, TrackerScript, built_in, check_source, validate_indexer_script,
 };
 pub use tracker_script_contract::{
     ScriptContractBuiltIn, ScriptContractFailure, ScriptContractFunction,

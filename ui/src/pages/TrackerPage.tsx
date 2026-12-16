@@ -15,7 +15,7 @@ import { at } from "../tree";
 import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedScript, OperationError, PlacementRule, RateLimit, SignInHold } from "../types";
 import {
   HOLD_WHY_WORDS,
-  SCRIPT_ORIGIN_WORDS,
+  ITEM_ORIGIN_WORDS,
   countOf,
   pillClass,
   scriptSavedWords,
@@ -308,7 +308,7 @@ function ScriptOrigin({ script }: { script: ListedScript }) {
   const saved = scriptSavedWords(script, Date.now());
   return (
     <p className="tracker-script-origin">
-      <span className="pill">{SCRIPT_ORIGIN_WORDS[script.origin]}</span>
+      <span className="pill">{ITEM_ORIGIN_WORDS[script.origin]}</span>
       {saved && <span className="muted">{saved}</span>}
     </p>
   );

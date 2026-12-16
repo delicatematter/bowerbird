@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use bowerbird_core::config::{ItemOrigin, with_origins};
 use bowerbird_core::id::TrackerScriptId;
 use bowerbird_core::{ConfigKind, Kind, KindReceiver, SaveItems, ValidationError, url_field};
 use bowerbird_http::RateLimit;
@@ -21,19 +22,6 @@ bowerbird_core::text_enum! {
         /// form, which the script's `login` describes; Bowerbird sends it and keeps the Site
         /// session.
         Form = "form",
-    }
-}
-
-bowerbird_core::text_enum! {
-    /// Where a Tracker script comes from. A Config item runs with the operator's tracker
-    /// credentials, so Settings says which ones are not shipped.
-    pub enum ScriptOrigin ("script origin") {
-        /// Shipped in the binary.
-        Builtin = "builtin",
-        /// A Config item with an id no built-in script has.
-        Added = "added",
-        /// A Config item with a built-in script's id, run in its place.
-        ReplacesBuiltin = "replaces_builtin",
     }
 }
 
@@ -374,19 +362,8 @@ impl IndexerScripts {
     }
 
     /// Every script by id, a Config item over the built-in one of its id.
-    pub fn all(&self) -> BTreeMap<TrackerScriptId, (TrackerScript, ScriptOrigin)> {
-        let mut all: BTreeMap<_, _> = (self.built_in.iter())
-            .map(|(id, script)| (id.clone(), (script.clone(), ScriptOrigin::Builtin)))
-            .collect();
-        for (id, script) in self.config.borrow().iter() {
-            let origin = if self.built_in.contains_key(id) {
-                ScriptOrigin::ReplacesBuiltin
-            } else {
-                ScriptOrigin::Added
-            };
-            all.insert(id.clone(), (script.clone(), origin));
-        }
-        all
+    pub fn all(&self) -> BTreeMap<TrackerScriptId, (TrackerScript, ItemOrigin)> {
+        with_origins(&self.built_in, &self.config.borrow())
     }
 }
 

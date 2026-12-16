@@ -1,14 +1,15 @@
+use bowerbird_core::config::ItemOrigin;
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::{Level, Percent, Profile, Rate, Size, Span};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::profiles::{ProfileOrigin, Profiles};
+use crate::profiles::Profiles;
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ProfileSummary {
     pub id: ProfileId,
-    pub origin: ProfileOrigin,
+    pub origin: ItemOrigin,
     /// In words: what it takes first and when it stops replacing.
     pub description: Option<String>,
     /// Best first, as written, each with what it comes to for a two-hour film.

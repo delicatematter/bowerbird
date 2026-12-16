@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
+use bowerbird_core::config::ItemOrigin;
 use bowerbird_core::id::{IndexerId, TrackerScriptId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
@@ -20,7 +21,7 @@ use crate::recorded::{RecordedResponse, TestedResponse, run_recorded};
 use crate::sign_in::{Standing, StandingDetail};
 use crate::sign_in_hold::SignInHold;
 use crate::tracker::Tracker;
-use crate::tracker_script::{ScriptOrigin, SignIn, TrackerScript, check_source};
+use crate::tracker_script::{SignIn, TrackerScript, check_source};
 use crate::tracker_script_contract::TrackerScriptContract;
 
 /// `feed_pages`: the most Feed pages one poll reads, which the engine holds.
@@ -68,7 +69,7 @@ pub struct ListedScript {
     pub sign_in: Vec<SignIn>,
     /// The Access names a Tracker using it gives.
     pub access: Vec<String>,
-    pub origin: ScriptOrigin,
+    pub origin: ItemOrigin,
     /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
     /// Absent for a built-in script, and once Retention pruned that Event.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -167,7 +168,7 @@ impl Operation for TrackerList {
             .await?;
         let scripts = (self.indexers.scripts().all().into_iter())
             .map(|(id, (script, origin))| {
-                let saved = (origin != ScriptOrigin::Builtin)
+                let saved = (origin != ItemOrigin::Builtin)
                     .then(|| saved.get(id.as_str()))
                     .flatten();
                 ListedScript {

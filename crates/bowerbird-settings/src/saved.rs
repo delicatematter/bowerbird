@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use bowerbird_core::config::changed_fields;
 use bowerbird_core::{ValidationError, confined};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -258,8 +259,10 @@ impl SavedSettings {
         let mut in_force = self.in_force.lock().map_err(|_| SaveError::Poisoned)?;
         write_atomically(&next.path(), &format!("{HEADER}{body}"))?;
         *next = prepared.next;
-        let mut changed = Vec::new();
-        changed_keys("", &in_force, &next.configured, &mut changed);
+        let changed = changed_fields(
+            &Value::Object(in_force.clone()),
+            &Value::Object(next.configured.clone()),
+        );
         // Latched: once `serve` is going down, a save back to the running values still
         // answers `restarting`, and a later save does not move the restart. A save that
         // restarts publishes nothing: no reader sees half of it. A locked key changes only by
@@ -287,29 +290,6 @@ impl Prepared {
     /// Every section as the save would leave it, as [`SettingsView::values`].
     pub fn values(&self) -> &Map<String, Value> {
         &self.next.configured
-    }
-}
-
-/// Each dotted key whose value differs between `old` and `new`, at the first level where it
-/// does: a whole list, or a group set to null.
-fn changed_keys(
-    prefix: &str,
-    old: &Map<String, Value>,
-    new: &Map<String, Value>,
-    out: &mut Vec<String>,
-) {
-    for name in old
-        .keys()
-        .chain(new.keys().filter(|name| !old.contains_key(*name)))
-    {
-        let key = format!("{prefix}{name}");
-        match (old.get(name), new.get(name)) {
-            (Some(Value::Object(old)), Some(Value::Object(new))) => {
-                changed_keys(&format!("{key}."), old, new, out);
-            }
-            (old, new) if old != new => out.push(key),
-            _ => {}
-        }
     }
 }
 

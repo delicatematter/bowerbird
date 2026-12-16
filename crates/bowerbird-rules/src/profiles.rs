@@ -1,22 +1,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use bowerbird_core::config::{ItemOrigin, with_origins};
 use bowerbird_core::id::ProfileId;
-use bowerbird_core::{ErrorKind, KindReceiver, OperationError, Profile, text_enum};
+use bowerbird_core::{ErrorKind, KindReceiver, OperationError, Profile};
 
 use crate::builtin_profiles::builtin_profiles;
 use crate::compiled_profile::CompiledProfile;
-
-text_enum! {
-    /// The words of `ScriptOrigin`, for the same idea.
-    pub enum ProfileOrigin ("profile origin") {
-        Builtin = "builtin",
-        /// A Config item with an id no built-in has.
-        Added = "added",
-        /// A Config item in place of the built-in of its id; deleting it brings that one back.
-        ReplacesBuiltin = "replaces_builtin",
-    }
-}
 
 /// Every Profile by id: Config's, then the built-in ones. Read at every lookup, so an
 /// applied Profile change reaches the next one. Cheap to clone.
@@ -64,22 +54,9 @@ impl Profiles {
     }
 
     /// Every Profile by id; a Config one replaces the built-in one of the same id.
-    pub fn list(&self) -> Vec<(ProfileId, Profile, ProfileOrigin)> {
-        let config = self.config.borrow();
-        let mut all: BTreeMap<ProfileId, (Profile, ProfileOrigin)> = self
-            .builtin
-            .iter()
-            .map(|(id, profile)| (id.clone(), (profile.clone(), ProfileOrigin::Builtin)))
-            .collect();
-        for (id, profile) in config.iter() {
-            let origin = if self.builtin.contains_key(id) {
-                ProfileOrigin::ReplacesBuiltin
-            } else {
-                ProfileOrigin::Added
-            };
-            all.insert(id.clone(), (profile.clone(), origin));
-        }
-        all.into_iter()
+    pub fn list(&self) -> Vec<(ProfileId, Profile, ItemOrigin)> {
+        with_origins(&self.builtin, &self.config.borrow())
+            .into_iter()
             .map(|(id, (profile, origin))| (id, profile, origin))
             .collect()
     }
@@ -130,14 +107,11 @@ mod tests {
         let matching: Vec<_> = listed.iter().filter(|(each, ..)| *each == id).collect();
         assert_eq!(matching.len(), 1);
         let (_, profile, origin) = matching[0];
-        assert_eq!(*origin, ProfileOrigin::ReplacesBuiltin);
+        assert_eq!(*origin, ItemOrigin::ReplacesBuiltin);
         assert_eq!(profile.choose_after, Some(Span::hours(6)));
         assert!(listed.len() > 2, "the other built-in Profiles stay");
         let origin_of = |id: &ProfileId| listed.iter().find(|(each, ..)| each == id).map(|e| e.2);
-        assert_eq!(origin_of(&added), Some(ProfileOrigin::Added));
-        assert_eq!(
-            origin_of(&ProfileId::new("4k")),
-            Some(ProfileOrigin::Builtin)
-        );
+        assert_eq!(origin_of(&added), Some(ItemOrigin::Added));
+        assert_eq!(origin_of(&ProfileId::new("4k")), Some(ItemOrigin::Builtin));
     }
 }

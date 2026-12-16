@@ -147,6 +147,38 @@ text_enum! {
     }
 }
 
+text_enum! {
+    /// Where a Profile or Tracker script comes from. A Config script runs with the operator's
+    /// tracker credentials, so Settings says which ones are not shipped.
+    pub enum ItemOrigin ("item origin") {
+        /// Shipped in the binary.
+        Builtin = "builtin",
+        /// A Config item with an id no built-in has.
+        Added = "added",
+        /// A Config item with a built-in's id, in its place; deleting it brings that one back.
+        ReplacesBuiltin = "replaces_builtin",
+    }
+}
+
+/// Every item by id with its origin: a Config item replaces the built-in of its id.
+pub fn with_origins<Id: Ord + Clone, T: Clone>(
+    builtin: &BTreeMap<Id, T>,
+    config: &BTreeMap<Id, T>,
+) -> BTreeMap<Id, (T, ItemOrigin)> {
+    let mut all: BTreeMap<_, _> = (builtin.iter())
+        .map(|(id, item)| (id.clone(), (item.clone(), ItemOrigin::Builtin)))
+        .collect();
+    for (id, item) in config {
+        let origin = if builtin.contains_key(id) {
+            ItemOrigin::ReplacesBuiltin
+        } else {
+            ItemOrigin::Added
+        };
+        all.insert(id.clone(), (item.clone(), origin));
+    }
+    all
+}
+
 /// One item changed by a save, with its new content (`None` once deleted).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ConfigChange {
@@ -160,8 +192,8 @@ pub struct ConfigChange {
     pub changed: Option<Vec<String>>,
 }
 
-/// The dotted fields that differ between two versions of an item; a missing field reads as
-/// null. A list is one field: a Level added to a Profile reads `levels`.
+/// The dotted fields that differ between two versions of a Config item or of the settings; a
+/// missing field reads as null. A list is one field: a Level added to a Profile reads `levels`.
 pub fn changed_fields(before: &serde_json::Value, after: &serde_json::Value) -> Vec<String> {
     let mut changed = Vec::new();
     differ("", before, after, &mut changed);

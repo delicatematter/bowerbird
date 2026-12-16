@@ -853,6 +853,12 @@ export type Item = {
   item: unknown;
 };
 
+/**
+ * Where a Profile or Tracker script comes from. A Config script runs with the operator's
+ * tracker credentials, so Settings says which ones are not shipped.
+ */
+export type ItemOrigin = "builtin" | "added" | "replaces_builtin";
+
 export type Job = {
   /**
    * RFC 3339, UTC: when it chooses among the Releases it collects, set once something
@@ -1145,7 +1151,7 @@ export type ListedScript = {
   by?: CallerName | null;
   id: TrackerScriptId;
   name: string | null;
-  origin: ScriptOrigin;
+  origin: ItemOrigin;
   /** What a new Tracker using it is held to: the script's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
   /** RFC 3339, UTC: when `by` saved it. */
@@ -2055,9 +2061,6 @@ export type ProfileMapped = {
   upgrades: boolean;
 };
 
-/** The words of `ScriptOrigin`, for the same idea. */
-export type ProfileOrigin = "builtin" | "added" | "replaces_builtin";
-
 export type ProfileSummary = {
   /** With the default filled in. */
   choose_after: Span;
@@ -2068,7 +2071,7 @@ export type ProfileSummary = {
   item: Profile;
   /** Best first, as written, each with what it comes to for a two-hour film. */
   levels: LevelSummary[];
-  origin: ProfileOrigin;
+  origin: ItemOrigin;
   /** With the default filled in. */
   tolerance: Percent;
 };
@@ -2599,12 +2602,6 @@ export type ScriptLimits = {
    */
   max_wall_time: Span;
 };
-
-/**
- * Where a Tracker script comes from. A Config item runs with the operator's tracker
- * credentials, so Settings says which ones are not shipped.
- */
-export type ScriptOrigin = "builtin" | "added" | "replaces_builtin";
 
 /**
  * What the Search stage asks every Indexer. A protocol uses the ids when its Indexer

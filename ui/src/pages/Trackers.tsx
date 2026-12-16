@@ -11,7 +11,7 @@ import { at, withAt } from "../tree";
 import { Named, namesOf, useTrackerList, type Names } from "../tracker-names";
 import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedScript, ListedTracker } from "../types";
 import {
-  SCRIPT_ORIGIN_WORDS,
+  ITEM_ORIGIN_WORDS,
   TRACKER_STATE_WORDS,
   pillClass,
   scriptSavedWords,
@@ -130,7 +130,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; sc
       </td>
       <td data-label="Script">
         {typeof scriptId === "string" && <Named id={scriptId} name={names.script(scriptId)} />}{" "}
-        {script && script.origin !== "builtin" && <span className="pill">{SCRIPT_ORIGIN_WORDS[script.origin]}</span>}
+        {script && script.origin !== "builtin" && <span className="pill">{ITEM_ORIGIN_WORDS[script.origin]}</span>}
       </td>
       <td data-label="Seeding">{listed && seedingWords(listed.seeding)}</td>
       {/* Its last poll, not on or off: beside the On Switch, a plain "on" read as a second one. */}
@@ -214,7 +214,7 @@ function ScriptRow({ file, name, script, reset }: { file: Item; name: string; sc
       <td data-label="Origin">
         {/* Undefined for a file Config refused. */}
         {script ? (
-          <span className="pill">{SCRIPT_ORIGIN_WORDS[script.origin]}</span>
+          <span className="pill">{ITEM_ORIGIN_WORDS[script.origin]}</span>
         ) : (
           <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>
         )}
