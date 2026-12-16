@@ -79,6 +79,10 @@ export const NUMBERING_TAGS: Record<string, { label: string; help: string }> = {
 /** Pick release's two answers: Bowerbird chooses, or the person does. */
 export const RELEASE_CHOICE_LABEL = { best: "Best release", pick: "Pick release" } as const;
 
+/** Want on an episode or a film; `asks` ends it in "…" where it opens the add dialog. A season's Switch: `WANTED_LABEL` (#2004). */
+export const wantLabel = (asks: boolean) => (asks ? "Want…" : "Want");
+export const WANTED_LABEL = "Wanted";
+
 /** A download cancel's two choices: both remove it; the first then opens Pick release. */
 export const SELECT_DIFFERENT_LABEL = "Select different release";
 export const CANCEL_AND_REMOVE_LABEL = "Cancel and remove";

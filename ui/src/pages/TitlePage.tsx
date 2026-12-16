@@ -51,6 +51,7 @@ import {
   UNCHECKED_WORD,
   UNMATCHABLE_SHORT,
   WANT_STATE_LABEL,
+  WANTED_LABEL,
   containerLabel,
   dateLabel,
   headerLabels,
@@ -58,6 +59,7 @@ import {
   revisionWord,
   spanMinutes,
   upgradeWord,
+  wantLabel,
   downloadsLabel,
   episodeCode,
   episodeName,
@@ -312,6 +314,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                   downloadByPart={downloadByPart}
                   gone={gone}
                   upgrades={upgrades}
+                  wantAsks={asks(want)}
                   open={group === opened}
                   wanted={wantedSeason(group)}
                   cancels={cancels(group)}
@@ -332,6 +335,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                     downloadByPart={downloadByPart}
                     gone={gone}
                     upgrades={upgrades}
+                    wantAsks={asks(want)}
                     open={false}
                     wanted={wantedSeason(group)}
                     cancels={cancels(group)}
@@ -443,7 +447,7 @@ function Facts(props: {
             <FilesNotFound summary={summary} />
             {part?.state === "skipped" && onWant && (
               <button type="button" onClick={onWant}>
-                Want
+                {wantLabel(true)}
               </button>
             )}
           </dd>
@@ -473,7 +477,7 @@ function Facts(props: {
               <FilesNotFound summary={summary} />
               {part.state === "skipped" && onWant && (
                 <button type="button" onClick={onWant}>
-                  Want
+                  {wantLabel(true)}
                 </button>
               )}
             </dd>
@@ -737,6 +741,8 @@ type EpisodeProps = {
   downloadByPart: Map<string, DownloadProgress>;
   gone: Map<string, string>;
   upgrades: Map<string, Job>;
+  /** An episode's Want opens the add dialog: the show has no open Want. */
+  wantAsks: boolean;
   onPick?: (at: PickAt) => void;
   /** Where Pick release is open, drawn as `pickPanel` under that season's head or that episode's row. */
   picking?: PickAt;
@@ -767,7 +773,7 @@ function Season(
       <summary>
         <h2>{seasonLabel(season)}</h2>
         {want && (
-          <SeasonSwitch title={title} label={`Want ${seasonLabel(season)}`} on={wanted} cancels={cancels} onClick={() => want()} />
+          <SeasonSwitch title={title} label={`${seasonLabel(season)} ${WANTED_LABEL.toLowerCase()}`} on={wanted} cancels={cancels} onClick={() => want()} />
         )}
         {season != null && episodes.onPick && group.parts_out_all > 0 && (
           // Inside <summary>, a click would also fold the season.
@@ -857,7 +863,7 @@ function SeasonSwitch(props: { title: Title; label: string; on: boolean; cancels
             disabled={action.pending}
             onChange={(next) => (cancels && !next ? confirm.ask(true) : click(next))}
           />
-          <span>Want</span>
+          <span>{WANTED_LABEL}</span>
         </label>
       )}
       {action.error && <ErrorBox error={action.error} />}
@@ -893,7 +899,7 @@ function byPart(files: TitleFile[]): Map<string, TitleFile[]> {
 }
 
 function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart }) {
-  const { parts, filesByPart, downloadByPart, gone, upgrades, want, onPick, picking, pickPanel } = props;
+  const { parts, filesByPart, downloadByPart, gone, upgrades, wantAsks, want, onPick, picking, pickPanel } = props;
   const action = useAction();
   const ask = (number: number) => {
     const asking = want?.(number);
@@ -925,11 +931,11 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
                     {want && part.state === "skipped" && part.number != null && (
                       <button
                         type="button"
-                        aria-label={`Want ${episodeCode(part.season, part.number)}`}
+                        aria-label={`${wantLabel(false)} ${episodeCode(part.season, part.number)}`}
                         disabled={action.pending}
                         onClick={() => part.number != null && ask(part.number)}
                       >
-                        Want
+                        {wantLabel(wantAsks)}
                       </button>
                     )}
                   </td>

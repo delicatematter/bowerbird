@@ -42,7 +42,7 @@ const MOST_ROUNDS = 1000;
 /** One operation call the page made. */
 export type Call = { name: string; args: Record<string, unknown> };
 
-/** By operation name, or by path for the rest (`/auth/session`): a value, or a function of the arguments; a `refusal` refuses. */
+/** By operation name, or by path for the rest (`/auth/session`): a value, or a function of the arguments, which may return a promise to answer later; a `refusal` refuses. */
 export type Answers = Record<string, unknown | ((args: Record<string, unknown>) => unknown)>;
 
 let answers: Answers = {};
@@ -71,7 +71,7 @@ Object.assign(globalThis, {
     calls.push({ name, args });
     if (!(name in answers)) return respond({ error: { kind: "not_found", message: `no answer for ${name}` } }, 404);
     const answer = answers[name];
-    const body = typeof answer === "function" ? (answer as (args: Record<string, unknown>) => unknown)(args) : answer;
+    const body = await (typeof answer === "function" ? (answer as (args: Record<string, unknown>) => unknown)(args) : answer);
     return body instanceof Response ? body : respond(body);
   },
 });

@@ -420,6 +420,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #1890: Tab reached the page behind once a cycle, Back left the page, and 1,400 buttons on one show were all named Want.
 **Revisit if:** two dialogs ever stack.
 
+### A dialog opens once what it shows is read
+**Chose:** `Dialog`'s `loading`: until its reads answer, its `Modal` is busy and shows only the backdrop and a Loading line (`.dialog-waiting`); then the dialog opens whole.
+**Over:** a Loading line inside the open dialog; a placeholder of its final layout.
+**Because:** #2004: the add dialog read Loading… and then grew by half a screen under the pointer. A placeholder would need a show's seasons before they are read.
+**Revisit if:** a dialog's reads take long enough that an empty backdrop reads as broken.
+
 ### An action's sign is one notice in the app's frame, fading by CSS
 **Chose:** `say` (`ui/src/notice.tsx`) sets one notice, a word and what was touched (a Title as a link), drawn by `Notice` in the app's frame, fixed at the bottom. A CSS fade ends it; hovering pauses the fade. Save and Add say it for every page: the shared form code says Saved or Added with what the page's save answers. `CancelWantConfirm` says Canceled.
 **Over:** each page's own notice line; a timer in script; a React context; a `say` call left to each page.

@@ -712,6 +712,34 @@ async fn want_get_names_the_file_gone_a_deleted_episode_needs_help_for() {
     );
 }
 
+/// #2081: a `file_gone` carries no `want_id`, yet `warning_list` by `want_id` lists it: a
+/// Want's Warnings are every open one about its Title.
+#[tokio::test(start_paused = true)]
+async fn a_wants_warnings_list_the_file_gone_about_its_title() {
+    let h = Harness::new();
+    h.engine.follow(now()).await;
+    let want = h
+        .world
+        .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(60))
+        .await;
+    let title_id = want.title.id.clone();
+    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
+    let parts = parts.await.unwrap();
+    let file = "Copper Street (2019)/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv";
+    h.hold(parts[0].id.clone(), file, "1080p").await;
+    h.delete(file);
+    h.scan().await;
+    let gone = h.world.open_warnings(WarningKind::FileGone).await;
+    let listed = h.call("warning_list", json!({ "want_id": want.id })).await;
+    let ids: Vec<&Value> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| &w["id"])
+        .collect();
+    assert_eq!(ids, [&json!(gone[0].id)], "{listed:#}");
+}
+
 /// The deleted file of a done film put back: the next scan closes its `file_gone` and the
 /// Want reads Done again, `want_fulfilled` logged once more.
 #[tokio::test(start_paused = true)]

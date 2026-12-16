@@ -164,3 +164,34 @@ test("a scan says who started it", async () => {
   assert.match(shown.text(), /Ada scanned films/);
   assert.match(shown.text(), /Bowerbird scanned films/);
 });
+
+const change = (id: string) => ({ part_id: id, title_id: TITLE.id, season: 1, number: 1, state: "missing" });
+const rescoped = (id: string, title: object, unskipped: number, skipped: number) => ({
+  id,
+  happened_at: AT,
+  name: "want_rescoped",
+  by: "user_ada",
+  skipped: Array.from({ length: skipped }, (_, at) => change(`part_out${at}`)),
+  unskipped: Array.from({ length: unskipped }, (_, at) => change(`part_in${at}`)),
+  want: { ...want, title },
+});
+
+/** #2028. Mutation: `rescopedWords` ignoring the kind: the film reads "wanted 1 more episode of". */
+test("a film wanted again reads so, with no episodes and no counts", async () => {
+  const shown = await mount(Activity, "/activity", page([rescoped("e1", TITLE, 1, 0)], { user_ada: { name: "Ada", removed: false } }));
+  const line = words(shown.find("Lantern Harbor (2019)", "a").closest("tr") ?? document.body);
+  assert.match(line, /Ada wanted Lantern Harbor \(2019\) again$/);
+  assert.doesNotMatch(line, /episode|\d+ (in|out|more)/);
+});
+
+/** #2028. Mutation: the counts back as "· 3 in · 1 out": neither line reads more or fewer. */
+test("a show's re-scope counts the episodes it gained and lost in words", async () => {
+  const show = { ...TITLE, id: "title_saltmarsh", kind: "show", name: "Saltmarsh Lane" };
+  const shown = await mount(
+    Activity,
+    "/activity",
+    page([rescoped("e2", show, 3, 0), rescoped("e1", show, 1, 2)], { user_ada: { name: "Ada", removed: false } }),
+  );
+  assert.match(shown.text(), /Ada wanted 3 more episodes of Saltmarsh Lane \(2019\)/);
+  assert.match(shown.text(), /Ada wanted 1 more and 2 fewer episodes of Saltmarsh Lane \(2019\)/);
+});

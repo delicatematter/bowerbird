@@ -1,5 +1,5 @@
 // node --test scripts/
-// #1888: a show's season rows: the switch says Want, a folded row counts its specials, the strip
+// #1888: a show's season rows: the switch says Wanted, a folded row counts its specials, the strip
 // numbers a short season only, and an episode's buttons keep their columns.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -101,13 +101,13 @@ const head = (shown: Awaited<ReturnType<typeof page>>, name: string) => {
   return summary;
 };
 
-// Mutation: the label's <span>Want</span> dropped: the switch is found by its aria-label only.
-test("a season's switch carries the visible word Want", async () => {
+// Mutation: the label's <span>Wanted</span> dropped: the switch is found by its aria-label only.
+test("a season's switch carries the visible word Wanted", async () => {
   const shown = await page();
-  const toggle = shown.find("Want Season 2", "button");
+  const toggle = shown.find("Season 2 wanted", "button");
   const label = toggle.closest("label");
   assert.ok(label, "the switch sits in a label");
-  assert.equal(words(label), "Want");
+  assert.equal(words(label), "Wanted");
 });
 
 // Mutation: Folded without its specials term reads "1 season · 10 episodes".
@@ -137,7 +137,7 @@ test("an episode's Want and Pick release keep their own columns", async () => {
   const row = (code: string) => shown.find(code, "td").parentElement as HTMLTableRowElement;
   const at = (tr: HTMLTableRowElement, name: string) =>
     [...tr.cells].findIndex((cell) => [...cell.querySelectorAll("button")].some((button) => words(button) === name));
-  assert.equal(at(row("S01E10"), "Want"), at(row("S01E09"), "Pick release") - 1);
+  assert.equal(at(row("S01E10"), "Want…"), at(row("S01E09"), "Pick release") - 1);
   assert.equal(at(row("S01E10"), "Pick release"), -1, "not out: nothing to pick");
   assert.ok(at(row("S01E09"), "Pick release") < [...row("S01E09").cells].findIndex((cell) => cell.className === "value"));
 });
@@ -169,7 +169,7 @@ test("a cut episode name carries its full text, and one in capitals reads like i
 });
 
 // #1921. Mutations: `onWant` asking for the season whole (want_add names season 2); `onWantOf`
-// always giving the switch (Want Season 1 is found).
+// always giving the switch (Season 1 wanted is found).
 test("on a held show with no Want, a season's switch asks for its unheld episodes only", async () => {
   const held = { ...title_get, seasons: title_get.seasons.map((s) => (s.season === 1 ? { ...s, parts: seasonOne.slice(0, 9) } : s)) };
   const shown = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
@@ -180,8 +180,8 @@ test("on a held show with no Want, a season's switch asks for its unheld episode
     release_list: { out: true, unsearched: [], releases: [] },
     want_add: { id: "want_1", matched: true, state: "wanted" },
   });
-  assert.equal(shown.findAll((element) => element.getAttribute("aria-label") === "Want Season 1").length, 0, "all held: no switch");
-  await shown.click(shown.find("Want Season 2", "button"));
+  assert.equal(shown.findAll((element) => element.getAttribute("aria-label") === "Season 1 wanted").length, 0, "all held: no switch");
+  await shown.click(shown.find("Season 2 wanted", "button"));
   // The dialog draws outside the page's root.
   const dialog = document.querySelector("[role=dialog]");
   const add = [...(dialog?.querySelectorAll("button") ?? [])].find((button) => words(button) === "Add");
@@ -203,4 +203,26 @@ test("no two buttons on a show's page share a name, and an episode's Want names 
   assert.deepEqual(names.filter((name, at) => names.indexOf(name) !== at), []);
   assert.ok(names.includes("Want S01E10"));
   assert.ok(names.includes("Pick release S02E01"));
+});
+
+// #2004: one word per control. Mutations: `wantAsks` not passed (the episode reads Want with no Want open); `wantLabel`
+// ignoring `asks` (Want… while the show's Want adds it at once); the switch's word back to Want.
+test("an episode's Want ends in … only where it opens the add dialog, and no season switch shares its word", async () => {
+  type Shown = Awaited<ReturnType<typeof page>>;
+  const visible = (shown: Shown, code: string) => words(shown.find(`Want ${code}`, "button"));
+  const switches = (shown: Shown) => shown.findAll((element) => element.classList.contains("season-want")).map((element) => words(element));
+
+  const asking = await page();
+  assert.equal(visible(asking, "S01E10"), "Want…");
+  assert.ok(switches(asking).length > 0);
+  assert.deepEqual([...new Set(switches(asking))], ["Wanted"]);
+
+  const want = { id: "want_1", matched: true, state: "missing", scope: { selection: { seasons: [2], parts: [], seasonless: false }, future: false, specials: false } };
+  const open = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
+    title_get: { ...title_get, want },
+    tracker_list: { scripts: [], trackers: [] },
+    profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
+  });
+  assert.equal(visible(open, "S01E10"), "Want");
+  assert.deepEqual([...new Set(switches(open))], ["Wanted"]);
 });

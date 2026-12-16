@@ -64,7 +64,7 @@ const dialog = () => {
 };
 
 async function openAdd(shown: Awaited<ReturnType<typeof titlePage>>) {
-  await shown.click(shown.find("Want", "button"));
+  await shown.click(shown.find("Want…", "button"));
   return dialog();
 }
 

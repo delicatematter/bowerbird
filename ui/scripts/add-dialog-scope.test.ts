@@ -183,3 +183,33 @@ test("Pick release stays chosen when nothing is chosen, and Add names what it wa
   await dialog.click("Best release");
   assert.equal(dialog.add().disabled, false);
 });
+
+// #2004: the dialog grew by its episode tree once the lookup came. Mutation: AddDialog without `loading`: the dialog is
+// there before the lookup answers.
+test("the Add dialog opens once its lookup is read, with its episodes", async () => {
+  let answer: (value: unknown) => void = () => {};
+  const later = new Promise((resolve) => (answer = resolve));
+  const other = { ...ids, tvdb_id: 42 };
+  await mount(
+    () =>
+      createElement(AddDialog, {
+        pick: { kind: "show", name: "Fernhollow", year: 2012, ids: other },
+        onAdd: () => Promise.resolve(false),
+        onClose: () => {},
+        adding: false,
+      }),
+    "/",
+    {
+      title_lookup: () => later.then(() => ({ ...title_lookup, title: { ...title_lookup.title, name: "Fernhollow", ids: other } })),
+      profile_list: { profiles: [], new_want_profile_id: "hd", titles: {} },
+    },
+  );
+  const waiting = document.querySelector<HTMLElement>("[role=dialog][aria-busy=true]");
+  assert.ok(waiting, "busy while the lookup is out");
+  assert.doesNotMatch(words(waiting), /Choose seasons or episodes/);
+  await act(async () => answer(undefined));
+  await settle();
+  const dialog = document.querySelector<HTMLElement>("[role=dialog]:not([aria-busy])");
+  assert.ok(dialog, "open once read");
+  assert.match(words(dialog), /Choose seasons or episodes/);
+});

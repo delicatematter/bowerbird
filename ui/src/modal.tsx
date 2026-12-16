@@ -18,6 +18,8 @@ const reachable = (box: HTMLElement) =>
 export function Modal(props: {
   label: string;
   className?: string;
+  /** Still reading what it shows. */
+  busy?: boolean;
   onClose: () => void;
   onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLFormElement>) => void;
@@ -77,6 +79,7 @@ export function Modal(props: {
         role="dialog"
         aria-modal="true"
         aria-label={props.label}
+        aria-busy={props.busy || undefined}
         onSubmit={props.onSubmit ?? ((event) => event.preventDefault())}
         onKeyDown={props.onKeyDown}
       >
@@ -86,3 +89,4 @@ export function Modal(props: {
     document.body,
   );
 }
+

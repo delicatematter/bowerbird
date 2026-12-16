@@ -988,7 +988,7 @@ impl Operation for WantCancel {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WarningListInput {
-    /// Only this Want's Warnings.
+    /// Only those about this Want or its Title.
     #[serde(default)]
     pub want_id: Option<WantId>,
     /// true: only dismissed ones; false: only those not dismissed. Default: both.

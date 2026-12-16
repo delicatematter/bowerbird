@@ -766,6 +766,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `every_reader_gives_one_search_outcome` (`crates/bowerbird-engine/tests/readers_agree.rs`); `a_tracker_unanswered_for_an_hour_raises_one_warning_its_first_answer_closes` (`crates/bowerbird-engine/tests/unanswered.rs`)
   - Code: `Missed::outcome` (`bowerbird-core/src/missed.rs`)
   - Mutated: `Missed::outcome` failing on any tracker not searched (the mixed row reads failed)
+- **7.16** A request's page lists every open warning about its title, with its answers. A warning that a file is gone names no request, yet it lists there too. Agents get the same list from `warning_list` with `want_id`.
+  - Tests: `a_wants_warnings_list_the_file_gone_about_its_title` (`crates/bowerbird-engine/tests/gone_files.rs`)
+  - Code: `ABOUT_TITLE`, `warning::list_page` (`bowerbird-wants/src/warning.rs`); `WantPage` (`ui/src/pages/WantPage.tsx`)
+  - Mutated: `warning_list` filtering on the warning's own `want_id` alone (the test lists nothing)
 
 ## 8. Your existing library
 

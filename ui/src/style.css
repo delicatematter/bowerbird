@@ -2382,7 +2382,9 @@ tr.arrived {
   cursor: pointer;
 }
 
-.scope .held {
+/* A switch's height: an In library row centers on the line its neighbors' switches do (#2004). */
+.scope .check.held {
+  min-height: 26px;
   cursor: default;
 }
 
@@ -3287,6 +3289,15 @@ button.help-mark:focus-visible {
 }
 
 /* Within the backdrop's padding, so Save and Cancel stay in view while the fields scroll. */
+/* Only the Loading line shows until the dialog's reads answer (#2004). */
+.dialog.dialog-waiting {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
 .dialog {
   display: flex;
   flex-direction: column;
@@ -3651,6 +3662,10 @@ button.help-mark:focus-visible {
 @media (max-width: 40rem) {
   button.switch {
     height: 44px;
+  }
+
+  .scope .check.held {
+    min-height: 44px;
   }
 
   /* A dialog is the whole screen. */

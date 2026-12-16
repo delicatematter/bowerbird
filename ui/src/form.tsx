@@ -1,7 +1,7 @@
 // The one dialog and the one form page: a list's Add and Edit open one of them, never a form on the list (#1218).
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { Confirm } from "./confirm";
-import { ErrorBox } from "./common";
+import { ErrorBox, Loading } from "./common";
 import { PageHead } from "./page-head";
 import { useDraft } from "./fields";
 import { Modal } from "./modal";
@@ -52,9 +52,11 @@ function Buttons(props: FormProps & { onCancel: () => void; className?: string }
 
 /**
  * Over the page, in a `Modal`: Cancel, Escape, Back and a click beside it close it, asking first in place when `dirty`.
- * `head` replaces the plain heading.
+ * `head` replaces the plain heading. While `loading` it shows only a Loading line, so it opens once, whole (#2004).
  */
-export function Dialog(props: FormProps & { label: string; head?: ReactNode; className?: string; dirty?: boolean; onClose: () => void }) {
+export function Dialog(
+  props: FormProps & { label: string; head?: ReactNode; className?: string; dirty?: boolean; loading?: boolean; onClose: () => void },
+) {
   // While asking: what had focus, to go back to on Keep.
   const [asking, setAsking] = useState<Element | null>();
   const close = () => {
@@ -68,7 +70,8 @@ export function Dialog(props: FormProps & { label: string; head?: ReactNode; cla
   return (
     <Modal
       label={props.label}
-      className={props.className}
+      className={props.loading ? "dialog-waiting" : props.className}
+      busy={props.loading}
       onClose={close}
       onKeyDown={enterSubmits}
       onSubmit={(event) => {
@@ -76,19 +79,25 @@ export function Dialog(props: FormProps & { label: string; head?: ReactNode; cla
         if (!props.busy && props.ready !== false) void sayDone(props.submit, props.onSubmit());
       }}
     >
-      {props.head ?? (
-        <div className="dialog-head">
-          <h2>{props.label}</h2>
-        </div>
-      )}
-      <div className="dialog-scroll">{props.children}</div>
-      {asking === undefined ? (
-        // The dialog's own className is not the buttons'.
-        <Buttons {...props} className={undefined} onCancel={close} />
+      {props.loading ? (
+        <Loading />
       ) : (
-        <Confirm as="div" action="Close" onConfirm={props.onClose} onBack={keep}>
-          Close without saving?
-        </Confirm>
+        <>
+          {props.head ?? (
+            <div className="dialog-head">
+              <h2>{props.label}</h2>
+            </div>
+          )}
+          <div className="dialog-scroll">{props.children}</div>
+          {asking === undefined ? (
+            // The dialog's own className is not the buttons'.
+            <Buttons {...props} className={undefined} onCancel={close} />
+          ) : (
+            <Confirm as="div" action="Close" onConfirm={props.onClose} onBack={keep}>
+              Close without saving?
+            </Confirm>
+          )}
+        </>
       )}
     </Modal>
   );
@@ -140,7 +149,7 @@ export function Refusals() {
 type DraftForm = Omit<FormProps, "busy" | "actions" | "onSubmit"> & { /** What the Notice names once saved. */ name: string };
 
 /** A Dialog over a form `DraftProvider`: Save sends its Draft. */
-export function DraftDialog(props: DraftForm & { label: string; dirty?: boolean; onClose: () => void }) {
+export function DraftDialog(props: DraftForm & { label: string; dirty?: boolean; loading?: boolean; onClose: () => void }) {
   const draft = useDraft();
   return (
     <Dialog

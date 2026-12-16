@@ -181,11 +181,16 @@ pub fn list(connection: &Connection) -> Result<Vec<Warning>, StoreError> {
     ids.iter().map(|id| get(connection, id)).collect()
 }
 
+/// About Want `?1`'s Title.
+const ABOUT_TITLE: &str =
+    "EXISTS (SELECT 1 FROM want WHERE want.id = ?1 AND want.title_id = warning.title_id)";
+
 const IS_DISMISSED: &str = "(json_extract(body, '$.dismissed') IS NOT NULL)";
 
 /// Which open Warnings `list_page` reads.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WarningFilter<'a> {
+    /// The Want's own Warnings and every one about its Title: a `file_gone` names no Want.
     pub want_id: Option<&'a WantId>,
     /// Only dismissed ones, or only those not dismissed; `None` for both.
     pub dismissed: Option<bool>,
@@ -199,8 +204,9 @@ pub fn list_page(
     offset: u32,
     limit: u32,
 ) -> Result<(Vec<Warning>, u32), StoreError> {
-    let filter_where =
-        format!("WHERE (?1 IS NULL OR want_id = ?1) AND (?2 IS NULL OR {IS_DISMISSED} = ?2)");
+    let filter_where = format!(
+        "WHERE (?1 IS NULL OR want_id = ?1 OR {ABOUT_TITLE}) AND (?2 IS NULL OR {IS_DISMISSED} = ?2)"
+    );
     let matches = (filter.want_id, filter.dismissed);
     let total = connection.query_row(
         &format!("SELECT count(*) FROM warning {filter_where}"),

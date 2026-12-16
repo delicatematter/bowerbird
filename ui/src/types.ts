@@ -5859,7 +5859,7 @@ export type WarningListInput = {
   newest_first?: boolean;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
-  /** Only this Want's Warnings. */
+  /** Only those about this Want or its Title. */
   want_id?: WantId | null;
 };
 

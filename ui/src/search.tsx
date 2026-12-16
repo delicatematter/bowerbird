@@ -538,6 +538,7 @@ export function AddDialog(props: {
     <Dialog
       label={`Add ${pick.name}`}
       className="add-dialog"
+      loading={lookup.status === "loading" || choices.status === "loading"}
       head={
         <div className="dialog-head">
           <Poster url={pick.poster} small />
@@ -656,14 +657,7 @@ export function AddDialog(props: {
           ))}
       </dl>
       {lookup.status === "failed" && <ErrorBox error={lookup.error} />}
-      {show && (
-        <>
-          {lookup.status === "loading" && <Loading />}
-          {lookup.status !== "loading" && (
-            <ScopePicker episodes={episodes} scope={scope} onChange={setScope} status={looked?.title.status} />
-          )}
-        </>
-      )}
+      {show && <ScopePicker episodes={episodes} scope={scope} onChange={setScope} status={looked?.title.status} />}
       {asked === "pick" && list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
       {releaseChoice === "pick" && list.loaded.status === "loading" && <Loading />}
       {releaseChoice === "pick" && list.loaded.status === "ready" && list.loaded.value && (

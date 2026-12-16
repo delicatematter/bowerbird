@@ -15,6 +15,7 @@ import type {
   Part,
   Title,
   TitleGetOutput,
+  Want,
   WantGetOutput,
 } from "../types";
 import { CancelDownload } from "../cancel-download";
@@ -37,6 +38,7 @@ import {
   endedReason,
   episodeCode,
   episodesLabel,
+  isShow,
   jobReleaseName,
   jobWord,
   MOVED_LABEL,
@@ -290,7 +292,7 @@ type Described = { label: string; group: EventGroup };
 export const EVENTS: Record<EventName, Described> = {
   want_added: { label: "Wanted", group: "wants" },
   want_matched: { label: "Matched", group: "wants" },
-  want_rescoped: { label: "Episodes changed", group: "wants" },
+  want_rescoped: { label: "Want widened or narrowed", group: "wants" },
   want_changed: { label: "Want changed", group: "wants" },
   want_fulfilled: { label: `Want ${WANT_STATE_LABEL.available.toLowerCase()}`, group: "wants" },
   want_canceled: { label: "Canceled", group: "wants" },
@@ -596,6 +598,17 @@ function partsOf(parts: Part[]): string {
   return numbers.length > 0 ? ` ${episodesLabel(numbers)}` : "";
 }
 
+/**
+ * A re-scope by its Title's kind (#2028): a film is wanted again; a show counts the episodes it
+ * gained and lost, or names its Scope when only new episodes or specials changed.
+ */
+function rescopedWords(want: Want, more: number, fewer: number): [string, string] {
+  if (!isShow(want.title.kind)) return ["wanted", " again"];
+  const counts = [more > 0 && `${more} more`, fewer > 0 && `${fewer} fewer`].filter(Boolean).join(" and ");
+  if (!counts) return ["changed the episodes of", ` to ${scopeLabel(want.scope, want.title.kind)}`];
+  return [`wanted ${counts} ${more + fewer === 1 ? "episode" : "episodes"} of`, ""];
+}
+
 /** Who caused the Event, as stored; `null` when Bowerbird did it itself. */
 function byOf(event: LoggedEvent): string | null | undefined {
   return "by" in event ? event.by : undefined;
@@ -617,15 +630,15 @@ function describe(event: LoggedEvent, who: Who) {
       return <>{lead(event.by, "Wanted", who)} <TitleName title={event.want.title} /></>;
     case "want_matched":
       return <>{lead(event.by, "Matched", who)} <TitleName title={event.want.title} /></>;
-    case "want_rescoped":
+    case "want_rescoped": {
+      const [verb, after] = rescopedWords(event.want, event.unskipped.length, event.skipped.length);
       return (
         <>
-          {who(event.by)} changed the episodes of <TitleName title={event.want.title} /> to{" "}
-          {scopeLabel(event.want.scope, event.want.title.kind)}
-          {event.unskipped.length > 0 && <> · {event.unskipped.length} in</>}
-          {event.skipped.length > 0 && <> · {event.skipped.length} out</>}
+          {who(event.by)} {verb} <TitleName title={event.want.title} />
+          {after}
         </>
       );
+    }
     case "want_changed":
       return (
         <>

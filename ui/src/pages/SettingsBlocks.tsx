@@ -485,7 +485,15 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
       {body}
     </DraftPage>
   ) : (
-    <DraftDialog label={label} name={named} dirty={dirty} submit={adding ? "Add" : "Save"} ready={ready} onClose={onDone}>
+    <DraftDialog
+      label={label}
+      name={named}
+      dirty={dirty}
+      submit={adding ? "Add" : "Save"}
+      ready={ready}
+      loading={!failed && (!fields || list.status !== "ready")}
+      onClose={onDone}
+    >
       {body}
     </DraftDialog>
   );
