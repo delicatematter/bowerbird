@@ -28,11 +28,10 @@ test("two films of one name and year show their running times, and Enter takes t
   });
   const input = page.find<HTMLInputElement>("Search films and shows", "input");
   await page.type(input, "harbor lights 2016");
-  // `words` reads the no-break space as a space.
   const rows = page.findAll((element) => element.getAttribute("role") === "option").map(words);
   assert.deepEqual(
-    rows.map((row) => /\(2016\) Film (\d+ min)/.exec(row)?.[1]),
-    ["128 min", "22 min"],
+    rows.map((row) => /\(2016\) Film ((\d+ h )?\d+ min)/.exec(row)?.[1]),
+    ["2 h 8 min", "22 min"],
     rows.join(" | "),
   );
 

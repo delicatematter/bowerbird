@@ -1,6 +1,6 @@
 // node --test has no bundler: imports name the file.
 import type { Found, Known, TitleMetadata } from "./types";
-import { isShow, minutesLabel } from "./words.ts";
+import { durationLabel, isShow } from "./words.ts";
 
 /** #346: the local answer at every key, the metadata source after this pause. */
 export const PAUSE_MS = 500;
@@ -74,7 +74,7 @@ export function apart(rows: Row[]): Map<string, string> {
     if ((shared.get(nameKey(title)) ?? 0) < 2) continue;
     const minutes = isShow(title.kind) ? undefined : title.parts[0]?.running_minutes;
     const network = isShow(title.kind) ? title.facts.studios[0] : undefined;
-    const fact = minutes ? minutesLabel(minutes) : network;
+    const fact = minutes ? durationLabel(minutes * 60) : network;
     if (fact) facts.set(key, fact);
   }
   return facts;

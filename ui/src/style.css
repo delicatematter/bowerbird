@@ -112,9 +112,10 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
-/* A year, count or size: the text's own face, its digits one width so columns line up. */
+/* A year, count, size or duration: digits one width so columns line up, never broken from its unit. */
 .figure {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 h1 {

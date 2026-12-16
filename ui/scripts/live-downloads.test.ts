@@ -86,7 +86,7 @@ test("a stuck Download leads with Not started or Stalled and how long, not the c
   assert.deepEqual(downloadWords(unstarted, NOW).lead, ["Not started for 5 h"]);
   const since = "2026-12-10T09:00:00Z";
   const stalled = progress({ progress: 0.4, message: "stalled", stuck: { kind: "stalled", since } });
-  assert.deepEqual(downloadWords(stalled, NOW).lead, ["Stalled for 3 d", "40%"]);
+  assert.deepEqual(downloadWords(stalled, NOW).lead, ["Stalled for 3 d 1 h", "40%"]);
   const brief = progress({ stuck: { kind: "stalled", since: "2026-12-13T09:48:00Z" } });
   assert.deepEqual(downloadWords(brief, NOW).lead, ["Stalled for 12 min", "25%"]);
 });

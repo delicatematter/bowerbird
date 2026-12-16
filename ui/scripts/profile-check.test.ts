@@ -47,7 +47,27 @@ test("a typed running time goes as typed, and the answer's shows with the result
   await page.type(labeled(page, "Running time"), "2h10m");
   await page.click(page.find("Check", "button"));
   assert.equal(calls.find((call) => call.name === "profile_check")?.args.running, "2h10m");
-  assert.match(page.text(), /2h, running time assumed/);
+  assert.match(page.text(), /2 h, running time assumed/);
+});
+
+// #2100: the running time read "2h10m" beside a Level's "2 h 10 min".
+// Mutation: the line back on `result.running.length`.
+test("the running time reads as the Levels' words read it", async () => {
+  const level = { level: 1, resolution: "1080p", met: true, on_target: false, why: "meets it, off target (3GB/h, 6.5GB for 2 h 10 min)" };
+  const page = await open({ ...CHECKED, running: { length: "2h10m", assumed: false }, per_hour: "4.38GB/h", levels: [level] });
+  await page.type(labeled(page, "Release name"), "Film.2020.1080p.WEB-DL-A");
+  await page.click(page.find("Check", "button"));
+  assert.equal(page.text().match(/2 h 10 min/g)?.length, 2);
+  assert.doesNotMatch(page.text(), /2h10m/);
+});
+
+// A pack runs past a day; the why is `Running::words` for 30 h (running.rs).
+test("a running time past a day reads in days, as the Levels' words read it", async () => {
+  const level = { level: 1, resolution: "1080p", met: true, on_target: false, why: "meets it, off target (3GB/h, 90GB for 1 d 6 h)" };
+  const page = await open({ ...CHECKED, running: { length: "30h", assumed: false }, per_hour: "3GB/h", levels: [level] });
+  await page.type(labeled(page, "Release name"), "Show.S01.1080p.WEB-DL-A");
+  await page.click(page.find("Check", "button"));
+  assert.equal(page.text().match(/1 d 6 h/g)?.length, 2);
 });
 
 // `profile_check`'s refusal of a bad Span, word for word as the server answers it.

@@ -69,11 +69,19 @@ impl Running {
         f64::from(self.minutes()) / 60.0
     }
 
-    /// `2 h`, `45 min`, `1 h 30 min`, with `, running time assumed` when it was.
+    /// `2 h`, `45 min`, `1 h 30 min`, `1 d 6 h`, with `, running time assumed` when it was.
+    /// From a day, whole hours half up, as the UI's `durationLabel` writes it.
     pub fn words(self) -> String {
         let (hours, minutes) = (self.minutes() / 60, self.minutes() % 60);
         let mut words = match (hours, minutes) {
             (0, m) => format!("{m} min"),
+            (24.., _) => {
+                let hours = (self.minutes() + 30) / 60;
+                match (hours / 24, hours % 24) {
+                    (d, 0) => format!("{d} d"),
+                    (d, h) => format!("{d} d {h} h"),
+                }
+            }
             (h, 0) => format!("{h} h"),
             (h, m) => format!("{h} h {m} min"),
         };
@@ -124,5 +132,7 @@ mod tests {
             "2 h, running time assumed"
         );
         assert_eq!(Running::of(Kind::Show, []).minutes(), 45);
+        assert_eq!(Running::known(30 * 60 + 15).words(), "1 d 6 h");
+        assert_eq!(Running::known(48 * 60 + 40).words(), "2 d 1 h");
     }
 }

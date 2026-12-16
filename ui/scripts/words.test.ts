@@ -445,9 +445,9 @@ test("folded seasons read as runs, Specials last", () => {
 test("a file's header facts: runtime, picture and overall bitrate, each absent until read", () => {
   const file = (more: Partial<TitleFile>) => ({ bytes: 2_700_000_000, ...more }) as TitleFile;
   assert.deepEqual(headerLabels(file({ running_seconds: 7860, width: 3840, height: 1608 })), {
-    runtime: "131\u00a0min",
+    runtime: "2 h 11 min",
     picture: "3840\u00d71608",
-    bitrate: "2.7\u00a0Mb/s",
+    bitrate: "2.75Mb/s",
   });
   assert.deepEqual(headerLabels(file({})), { runtime: undefined, picture: undefined, bitrate: undefined });
   assert.equal(containerLabel("National Treasure (2004)/National Treasure (2004).mkv"), "MKV");
@@ -580,11 +580,11 @@ test("a Tracker's seeding rule reads as #1217's decision table names it", () => 
   assert.equal(seedingWords({ managed: false }), "Unmanaged");
   // Conditions saved under Unmanaged are not followed.
   assert.equal(seedingWords({ managed: false, ratio: 2, seed_time: "5d" }), "Unmanaged");
-  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", remove_when: "any" }), "ratio 2 · 5d");
-  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", remove_when: "all" }), "ratio 2 + 5d");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", remove_when: "any" }), "ratio 2 · 5 d");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", remove_when: "all" }), "ratio 2 + 5 d");
   for (const when of ["any", "all"] as const) {
     assert.equal(seedingWords({ managed: true, ratio: 1.5, remove_when: when }), "ratio 1.5", when);
-    assert.equal(seedingWords({ managed: true, seed_time: "1d12h", remove_when: when }), "1d12h", when);
+    assert.equal(seedingWords({ managed: true, seed_time: "1d12h", remove_when: when }), "1 d 12 h", when);
   }
   // `0s` is how a person asks for at once (#1217).
   assert.equal(seedingWords({ managed: true, seed_time: "0s" }), "At once");

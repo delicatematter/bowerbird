@@ -73,6 +73,11 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** #1887: one search read "searched 23:33" and "22 s ago" on one page, and a last run at "15:16" with no day read as current.
 **Revisit if:** a page needs exact times, such as a log; then it shows them in a column, not a second form beside this one.
 
+### A size and a duration read one way
+**Chose:** `durationLabel` in `ui/src/words.ts`, the form of the server's `Running::words`: the largest unit and the next ("2 h 11 min", "3 d 4 h"). `spanLabel` reads a served Span through it. A size goes through `sizeLabel` ([vocabulary.md](vocabulary.md), Size). `ui/scripts/one-duration-size.test.ts` fails on a page that writes a unit after a number itself or shows a served Span or Size as it came.
+**Over:** a Span as served ("2h10m") or minutes alone ("131 min") on a page.
+**Because:** #2100: a Profile Check read "2h10m" beside its Levels' "2 h 10 min". A field's value stays as typed (`15m`), since that is what the setting reads; MCP and CLI answers keep raw values.
+
 ### An empty list reads one way
 **Chose:** `Empty` for every empty list, its line "No" and what it lists ("No wants", "No Tokens"), with at most one action, a button. A filtered list with nothing in it is `NoMatches`: "Nothing matches" and the page's one Clear filters. `FilterChips` offers Clear filters for two chips or more, and only while the list has rows. A search with no answer reads "Nothing found". `ui/scripts/empty-lists.test.ts` fails on another literal title for `Empty`, on "Nothing matches" outside `NoMatches`, and on two Clear filters on one page.
 **Over:** each page its own line ("Nothing wanted", "Library empty", "None"); a Clear link beside the chips and a Clear filters button below them.

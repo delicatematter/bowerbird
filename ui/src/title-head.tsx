@@ -47,7 +47,7 @@ import {
   WANT_STATE_LABEL,
   episodesLabel,
   isShow,
-  minutesLabel,
+  durationLabel,
   partNumbers,
   nameAndYear,
   removeTitleQuestion,
@@ -86,7 +86,7 @@ export function TitleHead(props: {
           <KindTag kind={title.kind} />
           <Year year={title.year} />
           {show && title.status && <span>{SHOW_STATUS_LABEL[title.status]}</span>}
-          {!show && minutes != null && <span className="figure">{minutesLabel(minutes)}</span>}
+          {!show && minutes != null && <span className="figure">{durationLabel(minutes * 60)}</span>}
           {title.ids.tmdb_id != null && (
             <a href={`https://www.themoviedb.org/${show ? "tv" : "movie"}/${title.ids.tmdb_id}`} target="_blank" rel="noreferrer">
               TMDB

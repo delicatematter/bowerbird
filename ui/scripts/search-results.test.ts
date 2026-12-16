@@ -53,7 +53,7 @@ test("rows of one Kind, name and year tell themselves apart by a fact", () => {
   const facts = apart(rows);
   assert.deepEqual(
     rows.map((row) => facts.get(row.key)),
-    ["128 min", "22 min", undefined, undefined, undefined],
+    ["2 h 8 min", "22 min", undefined, undefined, undefined],
     "a show and another name share nothing",
   );
 });

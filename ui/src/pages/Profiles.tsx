@@ -9,7 +9,7 @@ import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from 
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
 import type { ConfigListOutput, Item, NewWantProfileSetOutput, ProfileCheckOutput, ProfileSummary } from "../types";
-import { countOf, DEFAULT_PROFILE_LABEL, qualityLabel } from "../words";
+import { countOf, DEFAULT_PROFILE_LABEL, qualityLabel, spanLabel } from "../words";
 import { ConfigItemForm, RemoveItem, type Seed } from "./SettingsBlocks";
 
 const PROFILES = "/settings/profiles";
@@ -229,7 +229,7 @@ function Check({ profile }: { profile: string }) {
       {result && (
         <div className="check-result">
           <p>
-            <b>{qualityLabel(result.quality)}</b> · {result.running.length}
+            <b>{qualityLabel(result.quality)}</b> · {spanLabel(result.running.length)}
             {result.running.assumed && ", running time assumed"}
             {result.per_hour && ` · ${result.per_hour}`} ·{" "}
             {result.level != null && !result.rule_reason ? (

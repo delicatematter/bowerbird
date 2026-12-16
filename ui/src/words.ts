@@ -569,18 +569,50 @@ export function revisionWord(revision: Revision): string | undefined {
   return revision.repack ? "Repack" : "Proper";
 }
 
-/** "131 min". */
-export const minutesLabel = (minutes: number) => `${minutes}\u00a0min`;
+const DURATION_UNITS: [number, string][] = [
+  [86_400, "d"],
+  [3_600, "h"],
+  [60, "min"],
+];
+
+/**
+ * The one way a length of time reads (ui.md, "A size and a duration read one way"): its largest unit and
+ * the next, the next left out at 0: "45 s", "3 min", "2 h 11 min", "3 d 4 h". From a day, whole
+ * hours. The server's `Running::words` writes a running time the same way.
+ */
+export function durationLabel(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  if (whole < 60) return `${whole} s`;
+  const step = whole < 86_400 ? 60 : 3_600;
+  const rounded = Math.round(whole / step) * step;
+  const at = DURATION_UNITS.findIndex(([unit]) => rounded >= unit);
+  const [unit, word] = DURATION_UNITS[at];
+  const lead = `${Math.floor(rounded / unit)} ${word}`;
+  const next = DURATION_UNITS[at + 1];
+  const rest = next && unit > 60 ? Math.floor((rounded % unit) / next[0]) : 0;
+  return rest > 0 && next ? `${lead} ${rest} ${next[1]}` : lead;
+}
+
+/** A served Span as `durationLabel` writes it: `2h10m` reads "2 h 10 min"; as served when it does not parse. */
+export function spanLabel(span: Span): string {
+  const seconds = spanSeconds(span);
+  return seconds == null ? span : durationLabel(seconds);
+}
 
 /** What the file's headers say, each absent until a scan or Verify read it. */
 export function headerLabels(file: TitleFile): { runtime?: string; picture?: string; bitrate?: string } {
   const seconds = file.running_seconds;
   return {
-    runtime: seconds ? minutesLabel(Math.round(seconds / 60)) : undefined,
+    runtime: seconds ? durationLabel(seconds) : undefined,
     picture: file.width && file.height ? `${file.width}\u00d7${file.height}` : undefined,
     // Overall: the whole file's bytes over its length, audio and subtitles included.
-    bitrate: seconds ? `${((file.bytes * 8) / seconds / 1e6).toFixed(1)}\u00a0Mb/s` : undefined,
+    bitrate: seconds ? bitrateLabel((file.bytes * 8) / seconds) : undefined,
   };
+}
+
+/** Bits per second as a video's bitrate is written, to three significant digits like a size: "12.3Mb/s". */
+export function bitrateLabel(bitsPerSecond: number): string {
+  return `${Number((bitsPerSecond / 1e6).toPrecision(3))}Mb/s`;
 }
 
 /** "MKV": the file's extension. */
@@ -682,9 +714,9 @@ export function timeLabel(rfc3339: string): string {
   return `${dateLabel(rfc3339)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** "every 15m", "every 1d". */
+/** "every 15 min", "every 1 d". */
 export function whenLabel(when: Span): string {
-  return `every ${when}`;
+  return `every ${spanLabel(when)}`;
 }
 
 const SPAN = /^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/;
@@ -1178,14 +1210,14 @@ export const UNMANAGED_HELP = `Bowerbird removes nothing: ${DOWNLOAD_CLIENT_NAME
 
 /**
  * A Tracker's seeding rule: Unmanaged, At once, or its conditions joined by `·` under any and `+` under all
- * (`ratio 2 · 5d`). A `0s` seed time is met at once: under any it is the whole rule, under all it adds nothing.
+ * (`ratio 2 · 5 d`). A `0s` seed time is met at once: under any it is the whole rule, under all it adds nothing.
  */
 export function seedingWords(rule: SeedingRule): string {
   if (!rule.managed) return "Unmanaged";
   const all = rule.remove_when === "all";
   const atOnce = rule.seed_time != null && spanSeconds(rule.seed_time) === 0;
   if (atOnce && (!all || rule.ratio == null)) return "At once";
-  const terms = [rule.ratio != null && `ratio ${rule.ratio}`, !atOnce && rule.seed_time].filter(Boolean);
+  const terms = [rule.ratio != null && `ratio ${rule.ratio}`, !atOnce && rule.seed_time != null && spanLabel(rule.seed_time)].filter(Boolean);
   return terms.join(all ? " + " : " · ");
 }
 
@@ -1446,20 +1478,10 @@ export const REACHED_WORDS: Record<Reached, string> = {
   wrong_app: "Wrong app",
 };
 
-/** "45 s", "3 min", "1 h 05 min". */
-function durationLabel(seconds: number): string {
-  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h ${pad(minutes % 60)} min`;
-}
-
-/** "Not started for 5 h", "Stalled for 3 d": how long a running Download has had no byte, or no new one. */
+/** "Not started for 5 h", "Stalled for 3 d 2 h": how long a running Download has had no byte, or no new one. */
 export function stuckWords(stuck: Stuck, now: number): string {
-  const seconds = Math.max(0, (now - new Date(stuck.since).getTime()) / 1000);
-  const hours = Math.floor(seconds / 3600);
-  const span = hours < 1 ? `${Math.max(1, Math.floor(seconds / 60))} min` : hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
-  return `${STUCK_LABEL[stuck.kind]} for ${span}`;
+  const seconds = Math.max(1, (now - new Date(stuck.since).getTime()) / 1000);
+  return `${STUCK_LABEL[stuck.kind]} for ${durationLabel(seconds)}`;
 }
 
 /** An outage's or a fault's message is a chain of causes, not page words. */
@@ -1489,7 +1511,7 @@ export function downloadWords(d: DownloadProgress, now: number): { lead: string[
       ? [
           percent(d.progress),
           d.bytes_per_second != null ? speedWords("down", d.bytes_per_second) : null,
-          d.seconds_left != null ? `${durationLabel(d.seconds_left)} left` : null,
+          d.seconds_left != null ? `${durationLabel(Math.max(1, d.seconds_left))} left` : null,
         ]
       : d.stuck && downloading
         ? [stuckWords(d.stuck, now), d.progress > 0 ? percent(d.progress) : null]

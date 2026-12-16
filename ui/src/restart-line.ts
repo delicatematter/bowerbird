@@ -1,3 +1,5 @@
+import { durationLabel } from "./words.ts";
+
 /** An unplanned loss stays unseen this long, so a blip passes quietly. */
 const QUIET_MS = 15_000;
 /** No answer this long after the loss reads as a failed restart. */
@@ -58,7 +60,7 @@ function step(state: RestartState, input: RestartInput): RestartState {
 function words(state: RestartState, now: number): string | undefined {
   if (state.backAt !== undefined) return now - state.backAt < BACK_MS ? "Back online" : undefined;
   const since = lossStart(state);
-  if (state.countdown && (since === undefined || now < since)) return `Restarting in ${state.countdown.seconds}`;
+  if (state.countdown && (since === undefined || now < since)) return `Restarting in ${durationLabel(state.countdown.seconds)}`;
   if (!shown(state, now) || since === undefined) return undefined;
   return now - since >= OFFLINE_MS ? "Offline" : "Connecting…";
 }

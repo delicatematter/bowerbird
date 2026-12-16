@@ -27,6 +27,7 @@ import {
   THEIR_NOTHING_WORDS,
   momentLabel,
   sizeLabel,
+  spanLabel,
 } from "./words.ts";
 
 export const COMPARE_SIDE_WORDS: Record<CompareSide, string> = {
@@ -213,8 +214,8 @@ export function choiceCounts(by: ChoiceKindCounts): { label: string; count: stri
     .concat(by.bytes > 0 ? [{ label: "Size", count: sizeLabel(by.bytes) }] : []);
 }
 
-/** "Bowerbird 38m": who chose first, and by how much. */
-export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.side]} ${first.by}`;
+/** "Bowerbird 38 min": who chose first, and by how much. */
+export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.side]} ${spanLabel(first.by)}`;
 
 /** What found a grab, and its score when not 0: their history's why. */
 export function theirWhy(line: TheirLine): string[] {
