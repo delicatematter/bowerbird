@@ -217,6 +217,7 @@ async function main() {
       { name: "library-no-match", path: "/?name=zzzz" },
       { name: "library-unmatched", path: "/?unmatched" },
       { name: "wants", path: "/wants" },
+      { name: "downloads", path: "/downloads" },
       { name: "activity", path: "/activity", open: ".job-head" },
       { name: "compare", path: "/compare", open: ".compare-name .fold" },
       ...titles.items.map(({ title }) => ({ name: `title-${title.name}`, path: `/titles/${title.id}` })),

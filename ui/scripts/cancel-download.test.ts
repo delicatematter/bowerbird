@@ -58,14 +58,14 @@ const answers: Answers = {
 const sent = (name: string) => calls.filter((call) => call.name === name).map((call) => call.args);
 
 test("only a running Download Bowerbird added has Cancel", async () => {
-  const page = await mount(Downloads, "/settings/downloads", answers);
+  const page = await mount(Downloads, "/downloads", answers);
   const buttons = page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Cancel…");
   assert.equal(buttons.length, 1);
 });
 
 // Mutation: the question leaves out the Tracker: the text check fails.
 test("the confirm names the Tracker and what came down, then cancels that Job", async () => {
-  const page = await mount(Downloads, "/settings/downloads", answers);
+  const page = await mount(Downloads, "/downloads", answers);
   await page.click(page.find("Cancel…", "button"));
   assert.deepEqual(sent("job_list"), [{ title_id: title.id, state: "running" }]);
   assert.match(page.text(), /Cancel and delete it\? 1\.2GB of 4GB came from nightjar\./);
@@ -75,7 +75,7 @@ test("the confirm names the Tracker and what came down, then cancels that Job", 
 });
 
 test("Keep backs out without canceling", async () => {
-  const page = await mount(Downloads, "/settings/downloads", answers);
+  const page = await mount(Downloads, "/downloads", answers);
   await page.click(page.find("Cancel…", "button"));
   await page.click(page.find("Keep", "button"));
   assert.deepEqual(sent("download_cancel"), []);

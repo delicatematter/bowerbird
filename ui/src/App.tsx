@@ -5,6 +5,7 @@ import { ErrorBox, Loading, NotFound, forgetLoaded, toOperationError, useLoad } 
 import { startLive, useRestartLine } from "./live";
 import { Activity } from "./pages/Activity";
 import { Compare } from "./pages/Compare";
+import { DOWNLOADS_PATH, Downloads } from "./pages/Downloads";
 import { COMPARE_PATH } from "./compare";
 import { showsCompare } from "./nav";
 import { Library } from "./pages/Library";
@@ -94,6 +95,9 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           </Link>
           <Link to="/wants" className={tab === "wants" ? "on" : on("/wants")}>
             Wants
+          </Link>
+          <Link to={DOWNLOADS_PATH} className={on(DOWNLOADS_PATH)}>
+            Downloads
           </Link>
           {mode && showsCompare(mode) ? (
             <Link to={COMPARE_PATH} className={on(COMPARE_PATH)}>
@@ -195,6 +199,7 @@ function Page(props: {
   if (path === "/") return <Library />;
   if (path === ONBOARDING_PATH) return <Onboarding />;
   if (path === "/wants") return <Wants />;
+  if (path === DOWNLOADS_PATH) return <Downloads />;
   if (path === "/activity") return <Activity />;
   if (path === COMPARE_PATH) return !mode ? <Loading /> : showsCompare(mode) ? <Compare /> : <NotFound />;
   const settings = /^\/settings\/([a-z]+)$/.exec(path)?.[1];

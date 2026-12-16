@@ -1,5 +1,4 @@
-// Settings > Downloads: whether the download client answers, and what Bowerbird holds in it.
-import type { ReactNode } from "react";
+// The header's Downloads: what Bowerbird holds in the download client, under the client's name and state.
 import { call } from "../api";
 import { CancelDownload } from "../cancel-download";
 import { Empty, ErrorBox, Loading } from "../common";
@@ -7,7 +6,7 @@ import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import type { ClientState, DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, PART_STATE_LABEL, type Tone, nameAndYear, percent, pillClass, seedingWords, sizeLabel, timeLabel } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, type Tone, nameAndYear, percent, pillClass, seedingWords, sizeLabel, timeLabel } from "../words";
 
 const CLIENT_TONE: Partial<Record<ClientState, Tone>> = { off: "off", refused: "trouble" };
 
@@ -23,17 +22,36 @@ function useDownloads() {
   });
 }
 
-/** The client's state, for the page's head. */
-export function ClientPill({ client }: { client?: ClientState }) {
+export const DOWNLOADS_PATH = "/downloads";
+const CLIENT_SETTINGS = "/settings/downloads";
+
+/** The client's name beside its state; `linked` makes the name a link to the client's settings. */
+export function ClientPill({ client, linked }: { client?: ClientState; linked?: boolean }) {
   if (!client) return null;
-  return <span className={pillClass(CLIENT_TONE[client])}>{CLIENT_STATE_WORDS[client]}</span>;
+  return (
+    <span className="client-state">
+      {linked ? <Link to={CLIENT_SETTINGS}>{DOWNLOAD_CLIENT_NAME}</Link> : DOWNLOAD_CLIENT_NAME}{" "}
+      <span className={pillClass(CLIENT_TONE[client])}>{CLIENT_STATE_WORDS[client]}</span>
+    </span>
+  );
 }
 
-/** The list, and through `children` the client's state for the page's head: one read, since it asks the client. */
-export function Downloads({ children }: { children?: (client: ClientState | undefined, list: ReactNode) => ReactNode }) {
+/** The client's state comes with the list: one call asks the client both. */
+export function useClientState(): ClientState | undefined {
+  return useDownloads().last?.client;
+}
+
+export function Downloads() {
   const list = useDownloads();
-  const drawn = <DownloadList list={list} />;
-  return children ? children(list.last?.client, drawn) : drawn;
+  return (
+    <section>
+      <div className="page-head">
+        <h1>Downloads</h1>
+        <ClientPill client={list.last?.client} linked />
+      </div>
+      <DownloadList list={list} />
+    </section>
+  );
 }
 
 function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {

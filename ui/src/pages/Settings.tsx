@@ -6,7 +6,7 @@ import { DraftProvider } from "../fields";
 import { Link } from "../router";
 import type { SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
-import { ClientPill, Downloads } from "./Downloads";
+import { ClientPill, useClientState } from "./Downloads";
 import { Trackers } from "./Trackers";
 import { Profiles } from "./Profiles";
 import { ConfigItems, MediaPaths, SettingValues, type SettingsPage } from "./SettingsBlocks";
@@ -98,6 +98,10 @@ function Subpage(props:{ page: SettingsPage; title: string; head?: ReactNode; ch
   );
 }
 
+function DownloadSettings() {
+  return <Subpage page="downloads" title="Downloads" head={<ClientPill client={useClientState()} />} />;
+}
+
 /** One subpage: its own blocks, its Config items, then its settings, all saved by one Save. */
 export function SettingsSubpage(props: { page: SettingsPage; user: User; onChanged: () => void }) {
   return (
@@ -128,15 +132,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
     case "trackers":
       return <Trackers />;
     case "downloads":
-      return (
-        <Downloads>
-          {(client, list) => (
-            <Subpage page={page} title="Downloads" head={<ClientPill client={client} />}>
-              {list}
-            </Subpage>
-          )}
-        </Downloads>
-      );
+      return <DownloadSettings />;
     case "metadata":
       return (
         <Subpage page={page} title="Metadata">

@@ -144,10 +144,10 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** the project's call (#340): something asked for with nothing on disk is not in the Library. An agent asking for the Library should get the Library without knowing a flag. A live file, not an `available` Part, is the test, so a Part gone `needs_help` in an upgrade whose old file stays is still held, and a gone file is not. A Title page that redirected to the Want while nothing was held left the Want with no way to its Title's Tags, Media path and ids (#548).
 **Revisit if:** a page needs Held and not Held Titles in one sorted list with paging; then a sort key, not two calls.
 
-### Four top-level pages; the rest under Settings
-**Chose:** Library, Wants, Activity and Settings in the header, and Warnings while one is open and not dismissed (#1830); every other page at `/settings/<page>`. `/settings` opens its first subpage (`FIRST_SETTINGS`); every other unknown address shows NotFound. In Shadow, Compare takes Activity's place. `/activity` still opens, so links into it work. In Active, `/compare` shows NotFound. `ui/src/nav.ts` is the one UI file that asks the mode. `/settings/<page>?key=<setting key>` scrolls to that field and focuses it.
+### Five top-level pages; the rest under Settings
+**Chose:** Library, Wants, Downloads, Activity and Settings in the header, and Warnings while one is open and not dismissed (#1830). Downloads lists what the client holds; its settings stay at `/settings/downloads` (#1868). Every other page at `/settings/<page>`. `/settings` opens its first subpage (`FIRST_SETTINGS`); every other unknown address shows NotFound. In Shadow, Compare takes Activity's place. `/activity` still opens, so links into it work. In Active, `/compare` shows NotFound. `ui/src/nav.ts` is the one UI file that asks the mode. `/settings/<page>?key=<setting key>` scrolls to that field and focuses it.
 **Over:** a sidebar or nested router.
-**Because:** the project's call (#337): the header holds what people use daily.
+**Because:** the project's call (#337): the header holds what people use daily. A person looks for running downloads outside Settings (#1868).
 **Revisit if:** a page under Settings becomes a daily one.
 
 ### Desktop first; a phone only must not scroll sideways

@@ -62,7 +62,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `with_nothing_to_pick_a_named_release_is_added_on_best_release`; `a_film_not_out_lists_nothing_and_is_added_on_best_release`; `a_season_the_source_lists_nothing_of_yet_lists_nothing`; `a_name_for_a_season_or_episode_the_show_lacks_is_refused`; `a_name_by_absolute_number_names_its_one_episode`; `a_name_for_an_episode_not_out_yet_is_added_on_best_release`; `want_search_with_a_name_for_a_season_the_show_lacks_is_refused` (`crates/bowerbird-engine/tests/picks.rs`); `ui/scripts/release-pick.test.ts`
   - Code: `any_out`, `any_pickable`, `named`, `Engine::listed` (`bowerbird-engine/src/pick.rs`); `pickAtOf`, `addedWith`, `canAdd` (`ui/src/release-pick.ts`)
   - Mutated: `listed` answering take with nothing pickable, the add refused; `any_out` always true, a film not out searched; `asked` refusing a season with no episodes; `addedWith` keeping Pick release with nothing listed; `pickAtOf` ignoring `out`; `named` refusing no empty list; `named` ignoring absolute numbers
-- **1.15** A list shown a page at a time loads its next page by itself as you scroll near its end. A list with another below it scrolls in its own box, so the list below stays in reach. The Library, Settings > Downloads, Unmatched and Activity have no Next or Show more button. A small sign shows while a page loads. At the end of the list nothing more shows. Going back to the library from a title's page shows the same titles at the same place.
+- **1.15** A list shown a page at a time loads its next page by itself as you scroll near its end. A list with another below it scrolls in its own box, so the list below stays in reach. The Library, Downloads, Unmatched and Activity have no Next or Show more button. A small sign shows while a page loads. At the end of the list nothing more shows. Going back to the library from a title's page shows the same titles at the same place.
   - Tests: `ui/scripts/library-scroll.test.ts`; `ui/scripts/activity-scroll.test.ts`; `ui/scripts/unmatched-page.test.ts`; `ui/scripts/cancel-download.test.ts`
   - Code: `usePagedList`, `MoreOnScroll`, `ScrollBox` (`ui/src/paged-list.tsx`); the Back scroll in `useLocation` (`ui/src/router.tsx`)
   - Waits on #1833: Wants, Warnings and Compare still page with Next
@@ -517,6 +517,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/compare-page.test.ts`
   - Code: `ui/src/pages/Compare.tsx`; `comparedLines` (`ui/src/compare.ts`)
   - Mutated: no part marked; every line of a side marked, not only its latest (each fails the page test)
+- **5.30** The header has a Downloads entry. Its page lists the downloads in qBittorrent under Bowerbird's category. Its head names the client beside its state, like qBittorrent Answering. The client's name links to its settings. Settings > Downloads keeps the client's settings. Its head shows the same name and state, and it lists no download.
+  - Tests: `ui/scripts/downloads-page.test.ts`
+  - Code: `Downloads`, `ClientPill` (`ui/src/pages/Downloads.tsx`); the header in `ui/src/App.tsx`
+  - Mutated: the header entry pointed elsewhere (the click test fails); the state drawn without the name (both head tests fail); Settings > Downloads drawing the list again (the settings test fails)
 
 ## 6. When things come out
 

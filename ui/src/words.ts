@@ -721,10 +721,13 @@ export function ordinal(n: number): string {
   return `${n}${suffix}`;
 }
 
+/** The only download client (BEHAVIORS 10.3). */
+export const DOWNLOAD_CLIENT_NAME = "qBittorrent";
+
 const CHOICE_NAMES: Record<string, string> = {
   auth: "Sign-in",
   oidc: "OIDC",
-  qbittorrent: "qBittorrent",
+  qbittorrent: DOWNLOAD_CLIENT_NAME,
   sd: "SD",
   xfs: "XFS",
   zfs: "ZFS",
@@ -1130,7 +1133,7 @@ export const DOWNLOAD_WORDS = {
   seeding: "Seeding",
 } satisfies Record<DownloadState | "seeding", string>;
 
-/** The download client's state, the same on Settings > Downloads and its Warning. */
+/** The download client's state, the same on both Downloads pages and its Warning. */
 export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
   off: "Not set up",
   down: "Not answering",
