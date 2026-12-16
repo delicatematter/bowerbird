@@ -243,7 +243,7 @@ A Release a Job gave up on reads Refused on every page, never "given up" or "fai
 
 A Stuck Download's word reads with its span: "Stalled for 3 d". A stale figure's age reads "reported 26 s ago".
 
-**Miss reasons** (`RuledOut::words`, `RuledOut::short`, `Unmet::short`, `Missed::lead`): why a search took nothing, the same words on every page and in `want_get`. A count leads each group: "12 outside the Profile, 4 in other languages". The pill in Pick Release and Best seen is the short form. A Tracker reads by its name (`missedLead`, `MissedWords`). The closest Release follows: "closest: WEB-DL 2160p, no Level for 2160p". No reason line ends on " · " (`dotJoined`).
+**Miss reasons** (`RuledOut::words`, `RuledOut::short`, `Unmet::short`, `Missed::lead`): why a search took nothing, the same words on every page and in `want_get`. A count leads each group: "12 outside the Profile, 4 in other languages". The pill in Pick Release and Best seen, and Compare's Turned down count, is the short form. A Tracker reads by its name (`missedLead`, `MissedWords`). The closest Release follows: "closest: WEB-DL 2160p, no Level for 2160p". No reason line ends on " · " (`dotJoined`).
 
 | Reason | After a count | Pill |
 |---|---|---|
@@ -522,7 +522,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Choice kind | `ChoiceKind`, `ChoiceKindCounts`, `bowerbird_engine::held_level` | `kind`, `held_level`, `choice_by`, `missing`, `higher_level`, `same_level` | What a Shadow choice does for its Part: fills it, or replaces the file held at the choice from a higher Level or the same one. `choice_by` counts the rows they chose nothing on. Not a media Kind. |
 | Their nothing | `TheirNothing`, `TheirNothingCounts`, `FileCutoff`, `their_nothing` | `nothing`, `their_nothing_by`, `compare_cutoff`, `compare_cutoff_read`, `met`, `not_met`, `no_file`, `not_read`, `not_connected` | Why Sonarr or Radarr chose nothing where Bowerbird chose: no grab in their history, and what the hourly Import last read of their file. Met or Not met: its `qualityCutoffNotMet`. No file. Not read: no whole read yet, or no ids to join their file. Not connected: no source stored for its Kind. |
 | Ruled out by | `RuledOutBy` | `by` | Who judged a Ruled out Release: a Job, a Feed whose reject `release_explain` judges again now unless Passed over or Not listed, or a Compare search. Not the Rules' `RuledOut`. |
-| Compare verdict | `CompareVerdict`, `CompareVerdictCounts`, `bowerbird_rules::judge`, `OnDisk`, `compareVerdictWords`, `verdictCounts` | `verdict`, `not_seen_by`, `takes`, `turned_down` (`by`, `turned_down_by`), `other_title`, `other_part` | What Bowerbird makes of a Not seen row's Release, judged now as `release_explain` judges a name, with the stored Title and the file held at their grab: Takes, Turned down (by a Rule, `level` or `upgrade`), Other Title, Other episode. Not the Rules' Verdict. |
+| Compare verdict | `CompareVerdict`, `CompareVerdictCounts`, `TurnedDownCount`, `bowerbird_rules::judge`, `OnDisk`, `compareVerdictWords`, `verdictCounts` | `verdict`, `not_seen_by`, `takes`, `turned_down` (`by`, `turned_down_by`), `other_title`, `other_part` | What Bowerbird makes of a Not seen row's Release, judged now as `release_explain` judges a name, with the stored Title and the file held at their grab: Takes, Turned down (by a Rule, `level` or `upgrade`; counted with `RuledOut::short`), Other Title, Other episode. Not the Rules' Verdict. |
 
 | Outcome | snake_case | When |
 |---|---|---|

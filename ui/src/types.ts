@@ -459,8 +459,8 @@ export type CompareVerdictCounts = {
   other_title: number;
   takes: number;
   turned_down: number;
-  /** `turned_down` by what turned it down, as `by` names it. */
-  turned_down_by: Record<string, number>;
+  /** `turned_down` by what turned it down, most first. */
+  turned_down_by: TurnedDownCount[];
 };
 
 /** The ids both sides hold for a film or an episode. */
@@ -3636,6 +3636,14 @@ export type Tracker = {
   seeding?: SeedingRule | null;
   /** The site and how to reach it. */
   site: Site;
+};
+
+export type TurnedDownCount = {
+  /** As the verdict's `by` names it. */
+  by: string;
+  count: number;
+  /** `RuledOut::short`'s words: `Hardcoded subs`. */
+  words: string;
 };
 
 /**

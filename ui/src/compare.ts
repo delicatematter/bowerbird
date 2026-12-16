@@ -169,9 +169,7 @@ export function theirSides(row: CompareRow): string {
 
 /** The Not seen rows by verdict; Turned down's question mark counts what turned them down. */
 export function verdictCounts(counts: CompareVerdictCounts): { word: string; count: number; help?: string }[] {
-  const by = Object.entries(counts.turned_down_by)
-    .map(([rule, count]) => `${rule} ${count}`)
-    .join(" · ");
+  const by = counts.turned_down_by.map(({ words, count }) => `${words} ${count}`).join(" · ");
   return [
     { word: COMPARE_VERDICT_WORDS.takes, count: counts.takes },
     { word: COMPARE_VERDICT_WORDS.turned_down, count: counts.turned_down, help: by || undefined },

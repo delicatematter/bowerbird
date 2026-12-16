@@ -227,14 +227,18 @@ test("a Not seen verdict is a word, with the Level, the reason or the episode na
 });
 
 test("the Not seen counts name what turned each down", () => {
-  const counts = { takes: 4, turned_down: 3, other_title: 1, other_part: 0, turned_down_by: { level: 2, upgrade: 1 } };
+  const turned_down_by = [
+    { by: "level", words: "Outside the Profile", count: 2 },
+    { by: "upgrade", words: "Not better", count: 1 },
+  ];
+  const counts = { takes: 4, turned_down: 3, other_title: 1, other_part: 0, turned_down_by };
   assert.deepEqual(verdictCounts(counts), [
     { word: "Takes", count: 4 },
-    { word: "Turned down", count: 3, help: "level 2 · upgrade 1" },
+    { word: "Turned down", count: 3, help: "Outside the Profile 2 · Not better 1" },
     { word: "Other Title", count: 1 },
     { word: "Other episode", count: 0 },
   ]);
-  assert.equal(verdictCounts({ ...counts, turned_down: 0, turned_down_by: {} })[1].help, undefined);
+  assert.equal(verdictCounts({ ...counts, turned_down: 0, turned_down_by: [] })[1].help, undefined);
 });
 
 test("opening a row shows the Job behind Bowerbird's nothing, else behind its latest pick", () => {

@@ -9,7 +9,7 @@ use bowerbird_core::plugin::Verdict;
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, Hdr, Kind, Language, Languages, Limit, Offset, Operation,
-    OperationError, Page, PartState, Quality, Span, Title, date,
+    OperationError, Page, PartState, Quality, RuledOut, Span, Title, date,
 };
 use bowerbird_engine::EngineSettings;
 use bowerbird_import::ImportSource;
@@ -252,8 +252,31 @@ pub struct CompareVerdictCounts {
     pub turned_down: u32,
     pub other_title: u32,
     pub other_part: u32,
-    /// `turned_down` by what turned it down, as `by` names it.
-    pub turned_down_by: BTreeMap<String, u32>,
+    /// `turned_down` by what turned it down, most first.
+    pub turned_down_by: Vec<TurnedDownCount>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TurnedDownCount {
+    /// As the verdict's `by` names it.
+    pub by: String,
+    /// `RuledOut::short`'s words: `Hardcoded subs`.
+    pub words: String,
+    pub count: u32,
+}
+
+/// The verdict's `by` for a name that meets no Level.
+const LEVEL: &str = "level";
+/// The verdict's `by` for a name not better than the file held.
+const UPGRADE: &str = "upgrade";
+
+/// `by` in words, from the one place a ruled-out reason is worded.
+fn turned_down_words(by: &str) -> &'static str {
+    match by {
+        LEVEL => RuledOut::NoLevel.short(None),
+        UPGRADE => RuledOut::NotUpgrade.short(None),
+        rule => RuledOut::Rules.short(Some(rule)),
+    }
 }
 
 /// Each source, true when its connection is stored.
@@ -541,6 +564,8 @@ impl Operation for CompareList {
         for (row, _) in &found {
             counts.count(row);
         }
+        let turned_down = &mut counts.bowerbird_nothing_by.not_seen_by.turned_down_by;
+        turned_down.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.by.cmp(&b.by)));
         counts.choice_by = choice_counts(found.iter().map(|(row, _)| row), since);
         let rows: Vec<_> = found
             .into_iter()
@@ -619,7 +644,15 @@ impl CompareCounts {
             *match verdict {
                 CompareVerdict::Takes { .. } => &mut by.takes,
                 CompareVerdict::TurnedDown { by: rule, .. } => {
-                    *by.turned_down_by.entry(rule.clone()).or_default() += 1;
+                    let counts = &mut by.turned_down_by;
+                    match counts.iter_mut().find(|count| count.by == *rule) {
+                        Some(count) => count.count += 1,
+                        None => counts.push(TurnedDownCount {
+                            by: rule.clone(),
+                            words: turned_down_words(rule).to_owned(),
+                            count: 1,
+                        }),
+                    }
                     &mut by.turned_down
                 }
                 CompareVerdict::OtherTitle { .. } => &mut by.other_title,
@@ -1721,11 +1754,11 @@ fn verdict(
         });
     }
     let by = if release.level.is_none() {
-        "level"
+        LEVEL
     } else if let Some(rejected) = rejections.first() {
         &rejected.rule
     } else if (release.upgrade.as_ref()).is_some_and(|upgrade| !upgrade.is_upgrade) {
-        "upgrade"
+        UPGRADE
     } else {
         return Some(CompareVerdict::Takes {
             level: release.level_name().to_owned(),
@@ -1913,4 +1946,19 @@ fn judged(
         );
     }
     Ok(judged)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Mutation: `reject_3d` dropped from `rule_words` (the 3D Rule reads the fallback).
+    #[test]
+    fn every_turned_down_reason_has_its_own_words() {
+        let fallback = RuledOut::Rules.short(None);
+        let rules = bowerbird_rules::RULE_CHAIN.iter().map(|(rule, _)| *rule);
+        for by in [LEVEL, UPGRADE].into_iter().chain(rules) {
+            assert_ne!(turned_down_words(by), fallback, "{by}");
+        }
+    }
 }

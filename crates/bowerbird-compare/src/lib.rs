@@ -14,7 +14,7 @@ pub use compare_list::{
     ChoiceKindCounts, CompareConnected, CompareCounts, CompareDiff, CompareDiffCounts,
     CompareFirst, CompareListInput, CompareListOutput, CompareOutcome, CompareRead, CompareReads,
     CompareRow, CompareSide, CompareVerdict, CompareVerdictCounts, RuledOutBy, TheirCell,
-    TheirLine, TheirNothingCounts,
+    TheirLine, TheirNothingCounts, TurnedDownCount,
 };
 pub use compare_record::{CompareRecord, ComparedPart, GrabbedFrom, RecordKind, list};
 pub use compare_search::{CompareSearch, searches};

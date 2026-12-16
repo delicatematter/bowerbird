@@ -966,7 +966,8 @@ async fn bowerbird_nothing_says_why_and_each_cause_is_counted() {
         list["counts"]["bowerbird_nothing_by"],
         json!({"not_wanted": 1, "not_matched": 1, "not_listed": 1, "refused": 1,
             "ruled_out": 3, "choosing": 1, "not_seen": 1, "not_seen_by": {"takes": 0,
-                "turned_down": 1, "other_title": 0, "other_part": 0, "turned_down_by": {"level": 1}}})
+                "turned_down": 1, "other_title": 0, "other_part": 0, "turned_down_by": [
+                    {"by": "level", "words": "Outside the Profile", "count": 1}]}})
     );
     assert_eq!(
         list["items"][1]["theirs"]["lines"][0]["indexer"],
@@ -2034,7 +2035,10 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
     assert_eq!(
         list["counts"]["bowerbird_nothing_by"]["not_seen_by"],
         json!({"takes": 4, "turned_down": 3, "other_title": 1, "other_part": 1,
-            "turned_down_by": {"level": 1, "reject_hardcoded_subs": 1, "upgrade": 1}})
+            "turned_down_by": [
+                {"by": "level", "words": "Outside the Profile", "count": 1},
+                {"by": "reject_hardcoded_subs", "words": "Hardcoded subs", "count": 1},
+                {"by": "upgrade", "words": "Not better", "count": 1}]})
     );
 }
 
