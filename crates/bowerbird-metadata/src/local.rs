@@ -137,7 +137,8 @@ pub(crate) struct Query<'a> {
 
 /// Where a search result stands; lower first. The one ranking of every search answer, films
 /// and shows alike (BEHAVIORS 1.9): the name's fit, the asked year, a Title Bowerbird has,
-/// then the more Votes. A source that counts no Votes for a title counts as zero.
+/// then the more Votes. Where the source counts no Votes, each language it names the title
+/// in stands in for `VOTES_PER_NAME_LANGUAGE`; with neither, zero.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct SearchOrder {
     fit: Rank,
@@ -152,9 +153,22 @@ impl SearchOrder {
             fit,
             other_year: year.is_some_and(|asked| found.title.year != Some(asked)),
             not_ours: found.known.is_none(),
-            votes: Reverse(found.title.facts.votes.unwrap_or(0)),
+            votes: Reverse(votes(&found.title.facts)),
         }
     }
+}
+
+/// See docs/architecture/metadata.md: TheTVDB counts no Votes (#2031).
+const VOTES_PER_NAME_LANGUAGE: u64 = 500;
+
+fn votes(facts: &TitleFacts) -> u64 {
+    (facts.votes)
+        .or_else(|| {
+            facts
+                .name_languages
+                .map(|n| u64::from(n) * VOTES_PER_NAME_LANGUAGE)
+        })
+        .unwrap_or(0)
 }
 
 struct Ranked {

@@ -174,6 +174,8 @@ pub struct TitleFacts {
     pub rating: Option<Rating>,
     /// How many people rated it at the source: how well known it is. Search ranks by it.
     pub votes: Option<u64>,
+    /// How many languages the source names it in. Search reads it where `votes` is absent.
+    pub name_languages: Option<u32>,
 }
 
 impl TitleFacts {

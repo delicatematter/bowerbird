@@ -136,6 +136,7 @@ impl About {
                 .vote_average
                 .and_then(|score| Rating::out_of_ten(score, self.vote_count.unwrap_or(0))),
             votes: self.vote_count,
+            name_languages: None,
         }
     }
 }

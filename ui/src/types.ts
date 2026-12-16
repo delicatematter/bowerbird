@@ -3166,6 +3166,8 @@ export type TitleFacts = {
   genres: string[];
   /** Finer than genres: `stand-up comedy`, `based on novel`. */
   keywords: string[];
+  /** How many languages the source names it in. Search reads it where `votes` is absent. */
+  name_languages: number | null;
   /** ISO 639-1, e.g. `en`. */
   original_language: string | null;
   /** The metadata source's users' score out of 10, to a tenth. */

@@ -159,6 +159,7 @@ impl Show {
                 show_type,
                 rating: self.rating.as_ref().and_then(Rating::from_votes),
                 votes: (self.rating.as_ref()).and_then(|rating| rating.get("count")?.as_u64()),
+                name_languages: None,
             },
             orders: Vec::new(),
         }

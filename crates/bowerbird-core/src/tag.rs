@@ -221,6 +221,7 @@ mod tests {
                     show_type: None,
                     rating: None,
                     votes: None,
+                    name_languages: None,
                 },
                 &["1970s", "crime", "drama", "english", "film"],
             ),

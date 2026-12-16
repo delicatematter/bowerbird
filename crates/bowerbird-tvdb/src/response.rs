@@ -279,6 +279,7 @@ fn facts(
     network: Option<String>,
     language: Option<&str>,
     country: Option<&str>,
+    name_languages: usize,
 ) -> TitleFacts {
     TitleFacts {
         show_type: codes::show_type(&genres),
@@ -291,10 +292,11 @@ fn facts(
             .map(str::to_owned)
             .into_iter()
             .collect(),
-        // TheTVDB gives no users' score: its `score` counts popularity.
-        // #2031: a popularity measure for search ranking goes here.
+        // TheTVDB gives no users' score: its `score` counts popularity, and only a call per
+        // show reads it.
         rating: None,
         votes: None,
+        name_languages: u32::try_from(name_languages).ok().filter(|&n| n > 0),
     }
 }
 
@@ -314,6 +316,7 @@ impl SearchResult {
     /// No Parts: [`Series::into_metadata`] has the episodes.
     pub fn into_metadata(mut self, kind: Kind) -> Option<TitleMetadata> {
         let tvdb_id = self.tvdb_id.trim().parse().ok()?;
+        let name_languages = self.translations.len();
         let english = self.translations.remove(ENGLISH);
         let (name, original) = english_name(self.name, english);
         let others = original.clone().into_iter().chain(self.aliases);
@@ -338,6 +341,7 @@ impl SearchResult {
                 self.network,
                 self.primary_language.as_deref(),
                 self.country.as_deref(),
+                name_languages,
             ),
             orders: Vec::new(),
         })
@@ -406,6 +410,12 @@ impl Series {
             .filter(|order| !order.episodes.is_empty())
             .collect();
         let translations = self.translations.unwrap_or_default();
+        let mut named_in: Vec<&str> = (translations.name_translations.iter())
+            .map(|translation| translation.language.as_str())
+            .collect();
+        named_in.sort_unstable();
+        named_in.dedup();
+        let name_languages = named_in.len();
         let mut english_aliases = Vec::new();
         let mut english_name = None;
         for translation in translations.name_translations {
@@ -450,6 +460,7 @@ impl Series {
                 network.map(|network| network.name),
                 self.original_language.as_deref(),
                 self.original_country.as_deref(),
+                name_languages,
             ),
             orders,
         }

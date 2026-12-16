@@ -91,7 +91,10 @@ async fn a_show_is_found_by_its_english_name_with_its_ids() {
     assert_eq!(first.facts.countries, ["JP"]);
     assert_eq!(first.facts.show_type, Some(ShowType::Miniseries));
     assert!(first.parts.is_empty(), "a search lists no episodes");
+    assert_eq!(first.facts.votes, None);
+    assert_eq!(first.facts.name_languages, Some(2));
     assert_eq!(found[1].ids, by_tvdb_id(900002), "no outside ids");
+    assert_eq!(found[1].facts.name_languages, None, "`null` translations");
 
     let unknown = TitleQuery {
         name: "Copper Hollow".into(),
@@ -112,6 +115,11 @@ async fn a_show_lists_every_aired_episode_with_its_tvdb_id() {
     assert_eq!(show.year, Some(2019));
     assert_eq!(show.status, Some(ShowStatus::Continuing));
     assert_eq!(show.facts.studios, ["Made-Up Network"]);
+    assert_eq!(
+        show.facts.name_languages,
+        Some(2),
+        "an alias adds no language"
+    );
     assert!(
         show.aliases
             .contains(&"Harbor Lights: The Keeper".to_owned())

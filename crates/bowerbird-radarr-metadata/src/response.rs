@@ -125,6 +125,7 @@ impl Movie {
                     .and_then(Rating::from_votes),
                 votes: (self.movie_ratings.as_ref())
                     .and_then(|ratings| ratings.get("Tmdb")?.get("Count")?.as_u64()),
+                name_languages: None,
             },
             orders: Vec::new(),
         }

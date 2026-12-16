@@ -249,3 +249,42 @@ async fn a_two_word_query_lists_only_results_holding_it() {
         "nothing holds the name: the source matched on what we cannot see"
     );
 }
+
+/// A show as TheTVDB answers it: no Votes, named in `languages` languages.
+fn unvoted_show(tmdb_id: u64, name: &str, year: u16, languages: u32) -> TitleMetadata {
+    let mut show = title(Kind::Show, tmdb_id, name, year, None);
+    show.facts.name_languages = Some(languages);
+    show
+}
+
+/// #2031: shows from a source that counts no Votes, beside rated films of their name. Each
+/// language a show is named in stands in for Votes: a show named widely passes all but
+/// a famous film, and a show named once passes only a film almost nobody rated.
+#[tokio::test(start_paused = true)]
+async fn a_show_without_votes_ranks_by_the_languages_it_is_named_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = Arc::new(Answers {
+        films: vec![
+            title(Kind::Film, ART_FILM, "Night Ferry", 2014, Some(40)),
+            title(Kind::Film, REMAKE, "Night Ferry", 1998, Some(25000)),
+            title(Kind::Film, SHORT, "Night Ferry", 2020, Some(900)),
+        ],
+        shows: vec![
+            unvoted_show(OLD_DRAMA, "Night Ferry", 1979, 1),
+            unvoted_show(DRAMA, "Night Ferry", 2011, 30),
+        ],
+        ..Answers::default()
+    });
+    let registry = registry(&dir, Arc::clone(&source) as Arc<dyn MetadataSource>);
+    let ranked = [REMAKE, DRAMA, SHORT, OLD_DRAMA, ART_FILM];
+
+    let found = call(&registry, "title_search", json!({"name": "night ferry"})).await;
+    assert_eq!(ids(&found), ranked);
+    assert_eq!(source.searches.load(Ordering::Relaxed), 2, "one per Kind");
+
+    // Local search ranks the answers it kept by the same rule, with no call.
+    let typed = json!({"local": true, "name": "night ferry"});
+    let found = call(&registry, "title_search", typed).await;
+    assert_eq!(ids(&found), ranked);
+    assert_eq!(source.searches.load(Ordering::Relaxed), 2);
+}

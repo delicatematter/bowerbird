@@ -176,14 +176,20 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 ### Search ranks the better known by its vote count
 **Chose:** after the name's fit and the asked year, search ranks by Votes, the source's vote count, not by popularity. The local answer's order is total (`Ranked::order` in `bowerbird-metadata/src/local.rs`).
 **Over:** TMDB's `popularity`; keeping the source's order.
-**Because:** #1897: a 22-minute short ranked above the well-known feature of its name and year, and Enter took it. Ties kept the Searched cache's hash order, which changed between calls. `popularity` is a trending score that moves daily, and only TMDB gives it; a vote count is in every film and show source but TheTVDB, already in its answer.
+**Because:** #1897: a 22-minute short ranked above the well-known feature of its name and year, and Enter took it. Ties kept the Searched cache's hash order, which changed between calls. `popularity` is a trending score that moves daily, and only TMDB gives it; a vote count is in every film and show source but TheTVDB, already in its answer. TheTVDB's stand-in is below.
 **Revisit if:** a famous Title with few votes at one source ranks below an obscure namesake.
 
 ### Films and shows rank together by Votes
-**Chose:** `title_search` without a Kind asks the film and the show source and ranks one list by `SearchOrder` (`local.rs`), the key local search uses too. Votes are compared across Kinds as counted; a result with no count counts as zero. When any result holds the typed name, results that do not are left out (#2026).
+**Chose:** `title_search` without a Kind asks the film and the show source and ranks one list by `SearchOrder` (`local.rs`), the key local search uses too. Votes are compared across Kinds as counted; a result with neither Votes nor a stand-in counts as zero. When any result holds the typed name, results that do not are left out (#2026).
 **Over:** taking turns between the film and show lists; a show's popularity from its detail page; keeping every answer the source gave.
-**Because:** turns put a same-named obscure film above the famous show whenever films went first. A detail page per result is one more call each. Sonarr shows Skyhook's `rating.count` on its own search results, so the default show source carries Votes. TheTVDB's answers have none: under a `tvdb.api_key` its shows lose ties to rated films (#2031).
+**Because:** turns put a same-named obscure film above the famous show whenever films went first. A detail page per result is one more call each. Sonarr shows Skyhook's `rating.count` on its own search results, so the default show source carries Votes.
 **Revisit if:** one source's counts run so far below another's that a known show ranks under a film few have heard of.
+
+### TheTVDB's shows stand in 500 Votes per language they are named in ([#2031](https://github.com/delicatematter/bowerbird/issues/2031))
+**Chose:** TheTVDB counts no Votes. Its search answer's `translations` and its record's `nameTranslations` list the languages a show is named in, kept as `TitleFacts::name_languages`. `SearchOrder` reads 500 Votes for each where `votes` is absent. A Title stored before this has neither and counts zero until its next refresh.
+**Over:** zero, which put every TheTVDB show under every rated film of its name; its `score`, a popularity on another scale that only a call per show reads; writing the stand-in into `votes`, which `title_get` would serve as people who rated.
+**Because:** editors translate a show's name into more languages the more widely it is watched, and the answer already holds them, so the stand-in costs no call. A famous show is named in dozens of languages and a famous film has tens of thousands of Votes; an obscure show is named in one or two and an obscure film has a few dozen. 500 sets those side by side.
+**Revisit if:** with a `tvdb.api_key`, a known show still ranks under an obscure film of its name, or an obscure show over a known film.
 
 ## Sources
 
