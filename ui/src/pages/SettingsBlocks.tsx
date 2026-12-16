@@ -8,7 +8,7 @@ import { PlacementRules, ruleWords } from "../media-path-form";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
-import { DraftProvider, FieldEditor, HelpMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
+import { DraftProvider, FieldEditor, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { at, withAt } from "../tree";
@@ -498,6 +498,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
         <div className={`field${problem ? " invalid" : ""}`} data-key="id">
           <label className="field-key" htmlFor={`${kind}-new-name`}>
             Name
+            <RequiredMark when />
           </label>
           <div className="field-value">
             <input id={`${kind}-new-name`} type="text" autoFocus required value={name} onChange={(event) => rename(event.target.value)} />
@@ -855,6 +856,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
         <div className={`field${nameError ? " invalid" : ""}`} data-key="id">
           <span className="field-key">
             <code>id</code>
+            <RequiredMark when />
             <HelpMark field={field.fields.find((child) => child.key === "id") ?? field} name="id" />
           </span>
           <div className="field-value">

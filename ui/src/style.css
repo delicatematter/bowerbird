@@ -2518,6 +2518,21 @@ td.move {
   gap: 12px;
 }
 
+.save-cancel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.page-head-save {
+  margin-left: auto;
+  align-self: center;
+}
+
+.tracker-state + .page-head-save {
+  margin-left: 0;
+}
+
 .save-bar.top {
   position: absolute;
   top: 0;
@@ -2527,7 +2542,7 @@ td.move {
 
 /* The top Save bar sits over the head's right end: an Add there moves left of it. */
 .settings-page:has(.save-bar.top) .page-head:has(.add-item) {
-  padding-right: 11rem;
+  padding-right: 16rem;
 }
 
 .save-bar.bottom {
@@ -2664,6 +2679,13 @@ button.fold:hover {
 
 .field.changed .field-key code {
   color: var(--ink);
+}
+
+/* Ink, not red: red already says changed. */
+.required-mark {
+  margin-left: 2px;
+  color: var(--ink);
+  font-weight: 600;
 }
 
 /* The question mark: small and quiet, after what it explains, taking no row of its own. */

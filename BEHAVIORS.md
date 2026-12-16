@@ -669,6 +669,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/compare-connections.test.ts`; `a_test_says_whether_each_stored_connection_answers`
   - Code: `ui/src/pages/CompareConnections.tsx`, `ui/src/compare-connection.ts`; `compare_test` (`bowerbird-compare/src/operations.rs`)
   - Mutated: the state drawn without its trouble tone and the test on open removed (the ready, refused and wrong app tests fail)
+- **9.14** Every Save on a page has Cancel beside it. Cancel puts every changed field back. In a field, Enter saves and Escape cancels. A stored secret's field shows a fixed mask, never the value or its length. Clicking the field clears the mask, so a new value can be typed. Left empty, the field keeps the stored value. One small control removes it. A value you must give is marked with an asterisk, the same on every page. A save without it stops at its field, which says required.
+  - Tests: `ui/scripts/save-cancel.test.ts`; `errors_name_the_nested_key_in_the_fields_words`
+  - Mutated: the settings page's Save drawn without Cancel failed `ui/scripts/save-cancel.test.ts` three times
 
 ## 10. Not yet
 

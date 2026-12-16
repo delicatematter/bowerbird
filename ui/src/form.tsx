@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { ErrorBox } from "./common";
 import { useDraft } from "./fields";
 import { Link, navigate } from "./router";
+import { SaveCancel } from "./save-cancel";
 
 type FormProps = {
   /** What Save reads: "Save", "Add". */
@@ -26,17 +27,22 @@ function enterSubmits(event: KeyboardEvent<HTMLFormElement>) {
   event.currentTarget.requestSubmit();
 }
 
-function Buttons(props: FormProps & { onCancel: () => void }) {
+/** Escape cancels; Enter submits. */
+const formKeys = (cancel: () => void) => (event: KeyboardEvent<HTMLFormElement>) => {
+  if (event.key === "Escape" && !event.defaultPrevented) {
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+    return;
+  }
+  enterSubmits(event);
+};
+
+function Buttons(props: FormProps & { onCancel: () => void; className?: string }) {
   return (
-    <div className="actions form-actions">
-      <button type="submit" className="primary" disabled={props.busy || props.ready === false}>
-        {props.submit}
-      </button>
-      <button type="button" onClick={props.onCancel}>
-        Cancel
-      </button>
+    <SaveCancel className={props.className ?? "actions form-actions"} submit={props.submit} disabled={props.busy || props.ready === false} onCancel={props.onCancel}>
       {props.actions}
-    </div>
+    </SaveCancel>
   );
 }
 
@@ -77,15 +83,7 @@ export function Dialog(props: FormProps & { label: string; head?: ReactNode; cla
         role="dialog"
         aria-modal="true"
         aria-label={props.label}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && !event.defaultPrevented) {
-            event.preventDefault();
-            event.stopPropagation();
-            close();
-            return;
-          }
-          enterSubmits(event);
-        }}
+        onKeyDown={formKeys(close)}
         onSubmit={(event) => {
           event.preventDefault();
           if (!props.busy && props.ready !== false) props.onSubmit();
@@ -104,13 +102,17 @@ export function Dialog(props: FormProps & { label: string; head?: ReactNode; cla
   );
 }
 
-/** A thing with sections, on its own address: back to its list above the heading, Cancel goes back there. */
-export function FormPage(props: FormProps & { title: ReactNode; side?: ReactNode; back: { to: string; label: string } }) {
+/**
+ * A thing with sections, on its own address: back to its list above the heading; Cancel and Escape go back there.
+ * `top` puts Save and Cancel at the head's right end too.
+ */
+export function FormPage(props: FormProps & { title: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean }) {
+  const cancel = () => navigate(props.back.to);
   return (
     <form
       className="form-page"
       noValidate
-      onKeyDown={enterSubmits}
+      onKeyDown={formKeys(cancel)}
       onSubmit={(event) => {
         event.preventDefault();
         if (!props.busy && props.ready !== false) props.onSubmit();
@@ -122,9 +124,10 @@ export function FormPage(props: FormProps & { title: ReactNode; side?: ReactNode
       <div className="page-head">
         <h1>{props.title}</h1>
         {props.side}
+        {props.top && <Buttons {...props} actions={undefined} className="page-head-save" onCancel={cancel} />}
       </div>
       {props.children}
-      <Buttons {...props} onCancel={() => navigate(props.back.to)} />
+      <Buttons {...props} onCancel={cancel} />
     </form>
   );
 }
@@ -158,7 +161,7 @@ export function DraftDialog(props: DraftForm & { label: string; dirty?: boolean;
 }
 
 /** A FormPage over a form `DraftProvider`; leaving it unsaved asks through the Draft's guard. */
-export function DraftPage(props: DraftForm & { title: ReactNode; side?: ReactNode; back: { to: string; label: string } }) {
+export function DraftPage(props: DraftForm & { title: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean }) {
   const draft = useDraft();
   return (
     <FormPage

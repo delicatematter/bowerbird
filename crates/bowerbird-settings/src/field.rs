@@ -128,8 +128,12 @@ impl Field {
         if value.is_null() && (self.nullable || self.shape == Shape::Any) {
             return;
         }
-        // A form sends an emptied field as null, and a key left empty as an empty name.
-        if (value.is_null() && self.required) || (self.shape == Shape::Secret && value == "") {
+        // A form sends an emptied field as null, a key left empty as an empty name, and an
+        // emptied text as "": a required text left empty is as missing as one left out.
+        if (value.is_null() && self.required)
+            || (self.shape == Shape::Secret && value == "")
+            || (self.shape == Shape::Text && self.required && value == "")
+        {
             out.push(ValidationError::new(key, "required"));
             return;
         }
@@ -710,6 +714,7 @@ mod tests {
         assert_eq!(errors(json!({"name": "a", "port": null})), []);
         assert_eq!(errors(json!({})), [pair("name", "required")]);
         assert_eq!(errors(json!({"name": null})), [pair("name", "required")]);
+        assert_eq!(errors(json!({"name": ""})), [pair("name", "required")]);
         assert_eq!(
             errors(json!({"name": "a", "port": 1.5})),
             [pair("port", "a whole number, at least 1")]

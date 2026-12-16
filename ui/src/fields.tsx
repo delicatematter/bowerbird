@@ -9,7 +9,8 @@ import { Switch } from "./switch";
 import { restarted } from "./live";
 import { setLeaveGuard } from "./router";
 import { Help } from "./help";
-import { marks } from "./field-marks";
+import { marks, mustGive, scalar } from "./field-marks";
+import { SaveCancel } from "./save-cancel";
 import { at, withAt } from "./tree";
 import {
   chosen,
@@ -37,6 +38,8 @@ import { choiceWords, everyError, groupWords, isFrequency, percentValue, rateByt
 function invalid(field: Field, value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (value === null) return field.nullable ? undefined : field.required ? "required" : field.expects;
+  // As settings_save refuses it: an emptied required text is missing, not text.
+  if (value === "" && field.required && field.shape === "text") return "required";
   const within = (n: number) => (field.minimum == null || n >= field.minimum) && (field.maximum == null || n <= field.maximum);
   const fits =
     field.shape === "integer"
@@ -91,6 +94,15 @@ export function useDraft(): Draft {
 }
 
 const LEAVE = "Leave without saving?";
+
+/** Scrolls to the first refused field and focuses its input: in the open dialog, as the page behind is inert. */
+function stopAt() {
+  const where = document.querySelector("[role=dialog]") ?? document;
+  const field = where.querySelector(".field-error")?.closest(".field, .field-group, .map-row, tr, .list-row");
+  if (!field) return;
+  field.scrollIntoView?.({ block: "center" });
+  field.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
+}
 
 /**
  * Holds one page's edits, and its Save buttons at the top right and at the bottom. With `onSaved` it holds one form's
@@ -219,30 +231,43 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     Promise.all([saveSchedules(), saveSettings()])
       .then(([schedulesSaved, settingsSaved]) => {
         if (schedulesSaved && settingsSaved) setDone((n) => n + 1);
+        // Once React has drawn the refusals.
+        else setTimeout(stopAt);
         announceChange();
       })
       .catch((error: unknown) => setFailed(toOperationError(error)))
       .finally(() => setSaving(false));
   };
 
+  /** Every field back to what is saved. */
+  const cancel = () => {
+    setSettings({});
+    setItems({});
+    setSecrets({});
+    setForgotten([]);
+    setSchedules({});
+    setScheduleErrors({});
+    setErrors([]);
+    setFailed(undefined);
+  };
+
   const bar = (where: string) =>
     changes > 0 && (
       <div className={`save-bar ${where}`}>
         <span className="changed-count">{changes} changed</span>
-        <button type="button" className="primary" disabled={saving} onClick={save}>
-          Save
-        </button>
+        <SaveCancel disabled={saving} onSave={save} onCancel={cancel} />
       </div>
     );
 
-  // Enter in a Field or a Schedule's row saves, as in a form; one in a form of its own, or an Add
-  // box, is not ours.
-  const enter = (event: KeyboardEvent) => {
+  // Enter in a Field or a Schedule's row saves and Escape cancels, as in a form; a key in a form of its own, or
+  // an Add box, is not ours.
+  const keys = (event: KeyboardEvent) => {
     const input = event.target;
-    if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if ((event.key !== "Enter" && event.key !== "Escape") || event.defaultPrevented || event.nativeEvent.isComposing) return;
     if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field, tr[data-schedule]") || changes === 0 || saving) return;
     event.preventDefault();
-    save();
+    if (event.key === "Enter") save();
+    else cancel();
   };
 
   return (
@@ -268,7 +293,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
       {onSaved ? (
         children
       ) : (
-        <div className="draft" onKeyDown={enter}>
+        <div className="draft" onKeyDown={keys}>
           {bar("top")}
           {failed && <ErrorBox error={failed} />}
           {children}
@@ -345,6 +370,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key}>
       <span className="field-key">
         <code>{name}</code>
+        <RequiredMark when={mustGive(field)} />
         <HelpMark field={field} name={name} id={described} />
         {changed && <span className="visually-hidden"> changed</span>}
       </span>
@@ -394,6 +420,17 @@ function RestartsPill({ why, name }: { why: string; name: string }) {
     <span className="field-mark">
       <span className="pill">Restarts</span>
       <Help text={why} about={`${name} restarts`} />
+    </span>
+  );
+}
+
+/** The one mark of a value that must be given, after its key, on every page. */
+export function RequiredMark({ when }: { when: boolean }) {
+  if (!when) return null;
+  return (
+    <span className="required-mark">
+      <span aria-hidden="true">*</span>
+      <span className="visually-hidden"> required</span>
     </span>
   );
 }
@@ -640,7 +677,13 @@ function secretName(prefix: string, label: string): string {
 
 export const useSecretList = () => useLoad("secret_list", () => call<SecretListOutput>("secret_list", {}));
 
-/** The field holds the Secret's name; a value typed waits in the Draft and is never shown again. */
+/** A stored Secret's field shows this, never the value or its length. */
+export const SECRET_MASK = "••••••••";
+
+/**
+ * One field: the mask while a value is stored, gone on focus so a new one can be typed; left empty, the stored
+ * value stays. The setting holds the Secret's name; a value typed waits in the Draft and is never shown again.
+ */
 function SecretInput(props: {
   field: Field;
   value: unknown;
@@ -652,7 +695,7 @@ function SecretInput(props: {
   const draft = useDraft();
   const prefix = useContext(SecretPrefix);
   const list = useSecretList();
-  const [replacing, setReplacing] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [before, setBefore] = useState<SecretTyping["before"]>();
   const named = typeof props.value === "string" && props.value !== "" ? props.value : null;
   const name = named ?? secretName(prefix, props.label);
@@ -665,43 +708,35 @@ function SecretInput(props: {
     setBefore(typed.field.before);
     if (!same(typed.field.value, props.value)) props.onChange(typed.field.value);
   };
-  const remove = () => {
+  const clear = () => {
     draft.setSecret(name, undefined);
     if (named !== null) draft.forgetSecret(named);
-    setReplacing(false);
     setBefore(undefined);
     props.onChange(null);
   };
-  const pill = <span className={isSet ? "pill" : "pill pill-off"}>{isSet ? "Set" : "Unset"}</span>;
-  if (props.field.locked) return pill;
+  if (props.field.locked) return <span className="locked-value">{isSet ? SECRET_MASK : unsetWord(props.field)}</span>;
   return (
     <span className="secret">
-      {pill}
-      {isSet && !replacing && pending === undefined ? (
-        <button type="button" disabled={props.disabled} onClick={() => setReplacing(true)}>
-          Replace
-        </button>
-      ) : (
-        <input
-          type="password"
-          autoComplete="new-password"
-          aria-label={props.label}
-          aria-describedby={props.describedBy}
-          value={pending ?? ""}
-          disabled={props.disabled}
-          onChange={(e) => type(e.target.value)}
-        />
-      )}
+      <input
+        type="password"
+        autoComplete="new-password"
+        aria-label={props.label}
+        aria-describedby={props.describedBy}
+        value={pending ?? ""}
+        placeholder={isSet && !focused ? SECRET_MASK : undefined}
+        disabled={props.disabled}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => type(e.target.value)}
+      />
       {(named !== null || pending !== undefined) && props.field.nullable && (
-        <button type="button" disabled={props.disabled} onClick={remove}>
-          Remove
+        <button type="button" className="remove" title="Remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={clear}>
+          ×
         </button>
       )}
     </span>
   );
 }
-
-const scalar = (field: Field) => ["text", "integer", "number", "span", "rate", "percent", "frequency", "choice", "switch", "secret", "profile", "media_path"].includes(field.shape);
 
 function ListInput(props: {
   field: Field;
@@ -730,6 +765,7 @@ function ListInput(props: {
               {item.fields.map((column) => (
                 <th key={column.key}>
                   <code>{column.key}</code>
+                  <RequiredMark when={mustGive(column)} />
                   <HelpMark field={column} name={column.key} />
                 </th>
               ))}

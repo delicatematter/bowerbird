@@ -102,13 +102,10 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     <span className="tracker-state">
       {!adding && <StateWord listed={tracker} feed={feed} on={switchedOn(file?.item)} />}
       {tracker?.refused_until && <span>until {shortTimeLabel(tracker.refused_until, Date.now())}</span>}
-      <button type="submit" className="primary" disabled={!ready || draft.saving}>
-        Save
-      </button>
     </span>
   );
   return (
-    <DraftPage title={title} side={side} back={{ to: "/settings/trackers", label: "Trackers" }} submit="Save" ready={ready}>
+    <DraftPage title={title} side={side} back={{ to: "/settings/trackers", label: "Trackers" }} submit="Save" ready={ready} top>
       <ItemErrors file={file} errors={errors} fields={fields} />
       <SecretNamesUnder value={`tracker.${id}.`}>
         <div className="tracker-sections">

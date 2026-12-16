@@ -932,7 +932,7 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             (
                 "tracker_script",
                 "tracker_scripts",
-                json!({"url": url, "source": ""}),
+                json!({"url": url, "source": "return {}"}),
             ),
             (
                 "jellyfin_sink",

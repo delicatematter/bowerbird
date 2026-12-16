@@ -24,6 +24,7 @@ import { ProfileSetting } from "../profile-select";
 import type { PickAt } from "../release-pick";
 import { ReleasePicker, nothingWords, useReleaseList } from "../release-picker";
 import { Link, navigate } from "../router";
+import { SaveCancel } from "../save-cancel";
 import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
 import type {
   Choosing,
@@ -427,14 +428,7 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
       <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />
       {plan && <ScopePreview wanted={plan.unskipped.map((change) => change.part)} skipped={plan.skipped.map((change) => change.part)} existing />}
       {error && <ErrorBox error={error} />}
-      <div className="actions">
-        <button type="button" className="primary" disabled={saving || !plan} onClick={save}>
-          Save
-        </button>
-        <button type="button" onClick={onClose}>
-          Close
-        </button>
-      </div>
+      <SaveCancel className="actions" disabled={saving || !plan} onSave={save} onCancel={onClose} />
     </div>
   );
 }

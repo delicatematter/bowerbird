@@ -3,6 +3,7 @@ import { call } from "../api";
 import { Empty, ErrorBox, Loading, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
+import { RequiredMark } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
@@ -67,6 +68,7 @@ function NameDialog({ user, onChanged, onClose }: { user: User; onChanged: () =>
       <div className="field" data-key="display_name">
         <label className="field-key" htmlFor="display-name">
           <code>display_name</code>
+          <RequiredMark when />
         </label>
         <div className="field-value">
           <input id="display-name" autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
@@ -111,6 +113,7 @@ function PasswordDialog({ user, onChanged, onClose }: { user: User; onChanged: (
         <div className="field" data-key="current_password">
           <label className="field-key" htmlFor="password-current">
             <code>current_password</code>
+            <RequiredMark when />
           </label>
           <div className="field-value">
             <input
@@ -128,6 +131,7 @@ function PasswordDialog({ user, onChanged, onClose }: { user: User; onChanged: (
       <div className="field" data-key="password">
         <label className="field-key" htmlFor="password-new">
           <code>password</code>
+          <RequiredMark when />
         </label>
         <div className="field-value">
           <input
@@ -225,6 +229,7 @@ function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; o
       <div className="field" data-key="email">
         <label className="field-key" htmlFor="user-email">
           <code>email</code>
+          <RequiredMark when />
         </label>
         <div className="field-value">
           <input id="user-email" type="email" autoFocus required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -233,6 +238,7 @@ function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; o
       <div className="field" data-key="password">
         <label className="field-key" htmlFor="user-password">
           <code>password</code>
+          <RequiredMark when={passwordNeeded} />
         </label>
         <div className="field-value">
           <input
