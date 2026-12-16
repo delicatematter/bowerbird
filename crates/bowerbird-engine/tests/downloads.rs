@@ -190,6 +190,94 @@ async fn a_canceled_wants_download_reads_stopping_until_it_leaves_the_client() {
     assert_eq!(got["downloads"], json!([]), "gone with the Download");
 }
 
+/// #1954: two Jobs share one Download, each for its own episode. The newer one's episode
+/// leaves the Scope: that Job stops, the Download stays for the other, and every page
+/// serves it running, Cancel acting on the Job that goes on.
+// Mutation: `held_by` keeping the last running Job per Download: the row reads stopping.
+#[tokio::test]
+async fn a_download_another_job_still_holds_does_not_read_stopping() {
+    let world = World::new();
+    let shared = |name: &str| Release {
+        info_hash: Some(format!("{:040x}", 9).parse().unwrap()),
+        ..common::release_from("fake", name)
+    };
+    let plugins = Plugins {
+        indexers: common::indexers(vec![(
+            "fake",
+            FakeFeed::finding(vec![
+                shared("Shoal.Bay.S01E01.1080p.WEB-DL-GROUP"),
+                shared("Shoal.Bay.S01E02.1080p.WEB-DL-GROUP"),
+            ]),
+        )]),
+        profiles: up(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let registry = world.registry_with(&up(), &engine);
+    let call = |name: &'static str, input: serde_json::Value| {
+        let registry = &registry;
+        async move {
+            let caller = Caller::User(UserId::generate());
+            registry
+                .call(CallContext { caller }, name, input)
+                .await
+                .unwrap()
+        }
+    };
+    let want = world
+        .matched_show("Shoal Bay", 2020, "up", &[(1, 1), (1, 2)], None)
+        .await;
+    let title_id = want.title.id.clone();
+    let scope = |numbers: &[u32]| {
+        let parts: Vec<_> = numbers
+            .iter()
+            .map(|number| json!({"season": 1, "number": number}))
+            .collect();
+        json!({"want_id": want.id, "scope": {"selection": {"parts": parts}, "future": false}})
+    };
+    let listed = || async {
+        let items = call("download_list", json!({})).await["items"].clone();
+        assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
+        items[0].clone()
+    };
+
+    call("want_rescope", scope(&[1])).await;
+    engine.search_title(title_id.clone()).await.unwrap();
+    engine.tick_at(common::now()).await.unwrap();
+    let first = listed().await["job_id"].clone();
+    call("want_rescope", scope(&[1, 2])).await;
+    engine.search_title(title_id.clone()).await.unwrap();
+    engine.tick_at(common::now()).await.unwrap();
+    assert_eq!(world.client.added().len(), 2, "each Job added its Release");
+    // `listed` finds one Download: the client keeps one per info hash.
+    listed().await;
+
+    let half = DownloadFigures {
+        bytes: Some(100),
+        bytes_done: Some(50),
+        ..DownloadFigures::default()
+    };
+    world
+        .client
+        .set_status(&id(0), DownloadState::Downloading, 0.5, half);
+    engine.tick_at(common::now()).await.unwrap();
+    call("want_rescope", scope(&[1])).await;
+
+    let row = listed().await;
+    assert_eq!(
+        (&row["stopping"], &row["job_id"]),
+        (&json!(false), &first),
+        "{row}"
+    );
+    let input = json!({"title_id": title_id, "held_or_wanted": true});
+    let got = call("title_get", input).await;
+    assert_eq!(got["downloads"][0]["stopping"], false, "{got}");
+
+    engine.tick_at(common::now()).await.unwrap();
+    assert!(world.client.removed().is_empty(), "the first Job holds it");
+    assert_eq!(listed().await["stopping"], false);
+}
+
 #[tokio::test]
 async fn the_seeding_sweep_reads_every_ratio_from_the_rounds_one_list() {
     let rule = managed(Some(2.0), None, RemoveWhen::Any);

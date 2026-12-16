@@ -133,7 +133,7 @@ pub struct DownloadSummary {
     pub seeding: Option<SeedingRule>,
     /// Kept while its Job's question is open.
     pub needs_help: bool,
-    /// No Part its running Job holds is wanted any more: its Job lets go of it at the worker's
+    /// Every running Job holding it has no wanted Part left: they let go of it at the worker's
     /// next round.
     pub stopping: bool,
     /// As its running Job's Parts last stored it.
@@ -266,25 +266,32 @@ fn held_by(
         seeding_since: Option<String>,
         seeding: Option<SeedingRule>,
         needs_help: bool,
-        /// Empty for a seeding one, which is never stopping.
-        // #1954: one Job's Parts decide stopping when two Jobs share the Download
-        part_ids: Vec<PartId>,
+        /// Every running Job holding it stops.
+        stopping: bool,
+        stuck: Option<Stuck>,
     }
     let mut holders: HashMap<ClientDownloadId, Holder> = HashMap::new();
     for row in job::running(connection)? {
-        if let Some(id) = row.job.client_download_id {
-            holders.insert(
-                id,
-                Holder {
-                    job_id: row.job.id,
-                    title_id: row.job.title_id,
-                    seeding_since: None,
-                    seeding: None,
-                    needs_help: false,
-                    part_ids: row.job.part_ids,
-                },
-            );
+        let Some(id) = row.job.client_download_id else {
+            continue;
+        };
+        // Jobs share a Download (#1954): the row names one that goes on, so Cancel acts.
+        if holders.get(&id).is_some_and(|other| !other.stopping) {
+            continue;
         }
+        let stored = want::download_of(connection, &row.job.part_ids)?;
+        holders.insert(
+            id,
+            Holder {
+                job_id: row.job.id,
+                title_id: row.job.title_id,
+                seeding_since: None,
+                seeding: None,
+                needs_help: false,
+                stopping: stored.as_ref().is_some_and(|progress| progress.stopping),
+                stuck: stored.and_then(|progress| progress.stuck),
+            },
+        );
     }
     for seeding in job::seeding(connection, date::now_seconds())? {
         if seeding.removal_unanswered {
@@ -298,7 +305,8 @@ fn held_by(
                 seeding_since: Some(date::timestamp(seeding.since)),
                 seeding: Some((seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
                 needs_help: seeding.needs_help,
-                part_ids: Vec::new(),
+                stopping: false,
+                stuck: None,
             },
         );
     }
@@ -318,16 +326,14 @@ fn held_by(
             });
             continue;
         };
-        let stored = want::download_of(connection, &holder.part_ids)?;
-        let stopping = stored.as_ref().is_some_and(|progress| progress.stopping);
         summaries.push(DownloadSummary {
             title: Some(title_of(connection, &mut titles, &holder.title_id)?),
             job_id: Some(holder.job_id),
             seeding_since: holder.seeding_since,
             seeding: holder.seeding,
             needs_help: holder.needs_help,
-            stopping,
-            stuck: stored.and_then(|progress| progress.stuck),
+            stopping: holder.stopping,
+            stuck: holder.stuck,
             download,
         });
     }

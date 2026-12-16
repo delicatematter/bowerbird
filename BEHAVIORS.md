@@ -565,6 +565,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_stuck_download_counts_under_its_stuck_word_not_downloading`; `a_stuck_downloads_parts_count_under_its_word_and_download_list_serves_it` (`crates/bowerbird-engine/tests/download_faults.rs`); `ui/scripts/download-words.test.ts`; `ui/scripts/words.test.ts`; `ui/scripts/live-downloads.test.ts`
   - Code: `WantProgress::of` (`bowerbird-core/src/want.rs`); `DownloadSummary::stuck`; `downloadWord`, `downloadsLabel`, `jobWord` (`ui/src/words.ts`); `ClientWord` (`ui/src/common.tsx`); `newWord` (`ui/src/live-downloads.ts`)
   - Mutated: `downloadWord` reading `state` before `stuck` (every page test and the word tests fail); a not-started Part counted as downloading (the `download_faults` test fails)
+- **5.33** A download reads Stopping only when it is about to leave qBittorrent. Two jobs can share one download. When one stops, the download stays for the other and does not read Stopping. A download no running job holds never reads Stopping.
+  - Tests: `a_download_another_job_still_holds_does_not_read_stopping`; `a_cancel_drops_progress_no_running_job_holds`
+  - Code: `held_by` (`crates/bowerbird-engine/src/operations.rs`); `want::set_stopping`
+  - Mutated: `held_by` keeping the last running Job per download (the row reads Stopping); `set_stopping` marking without a running Job (both Parts read Stopping)
 
 ## 6. When things come out
 

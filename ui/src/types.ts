@@ -571,7 +571,7 @@ export type DownloadSummary = {
   seeding_since: string | null;
   state: DownloadState;
   /**
-   * No Part its running Job holds is wanted any more: its Job lets go of it at the worker's
+   * Every running Job holding it has no wanted Part left: they let go of it at the worker's
    * next round.
    */
   stopping: boolean;

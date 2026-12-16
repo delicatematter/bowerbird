@@ -5064,8 +5064,8 @@ pub fn find_show_part(
 
 /// Any state but `downloading` or `skipped` forgets the Download progress: a Job settles its
 /// held Parts `available` at every step, which clears an upgrade's. `skipped` keeps it,
-/// stopping, since the Download stays in the client until the Job ends (#1905);
-/// [`forget_download`] clears it then. [`mark_stopping`] marks an `available` one.
+/// stopping, while its Job runs ([`set_stopping`]), since the Download stays in the client
+/// until the Job ends (#1905); [`forget_download`] clears it then. [`mark_stopping`] marks an `available` one.
 pub fn set_part_state(
     connection: &Connection,
     id: &PartId,
@@ -5075,10 +5075,9 @@ pub fn set_part_state(
         return Ok(());
     };
     part.part.state = state;
-    match (state, &mut part.download) {
-        (PartState::Downloading, _) => {}
-        // #1954: marked even when no running Job holds the Part any more
-        (PartState::Skipped, Some(download)) => download.stopping = true,
+    match state {
+        PartState::Downloading => {}
+        PartState::Skipped => set_stopping(connection, &mut part, true)?,
         _ => part.download = None,
     }
     write_part(connection, &part)
@@ -5090,11 +5089,40 @@ fn mark_stopping(connection: &Connection, id: &PartId, stopping: bool) -> Result
     let Some(mut part) = read_part_if_any(connection, id)? else {
         return Ok(());
     };
-    match &mut part.download {
-        Some(download) if download.stopping != stopping => download.stopping = stopping,
-        _ => return Ok(()),
+    let before = part.download.clone();
+    set_stopping(connection, &mut part, stopping)?;
+    if part.download == before {
+        return Ok(());
     }
     write_part(connection, &part)
+}
+
+/// The one rule for a Part's Download progress reading stopping (#1954): only while a running
+/// Job holds the Part with that Download, since only that Job's end clears the mark. Progress
+/// that outlived its Job is dropped instead, whether marking or unmarking. Only
+/// `client_download_id` is matched: a `seeding_out` holder is never running.
+fn set_stopping(
+    connection: &Connection,
+    part: &mut PartRecord,
+    stopping: bool,
+) -> Result<(), StoreError> {
+    let Some(download) = &mut part.download else {
+        return Ok(());
+    };
+    let held: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
+             WHERE job_part.part_id = ?1
+             AND json_extract(job.body, '$.state') = 'running'
+             AND json_extract(job.body, '$.client_download_id') = ?2)",
+        (&part.part.id, download.client_download_id.as_str()),
+        |row| row.get(0),
+    )?;
+    if held {
+        download.stopping = stopping;
+    } else {
+        part.download = None;
+    }
+    Ok(())
 }
 
 /// Clears a Part's Download progress, as its Job ends.
@@ -7564,7 +7592,8 @@ mod tests {
                 insert_job(
                     connection,
                     title_id,
-                    &part_id,
+                    &[&part_id],
+                    None,
                     ("failed", "decide"),
                     at,
                     true,
@@ -7593,26 +7622,33 @@ mod tests {
         .await;
     }
 
-    /// A Job for `part_id` in `state` at `stage`, last updated at `updated_at`; with
-    /// `missed`, its `choose` step failed.
+    /// A Job for `part_ids` in `state` at `stage`, last updated at `updated_at`, holding the
+    /// client's Download `held`; with `missed`, its `choose` step failed.
     fn insert_job(
         connection: &Connection,
         title_id: &TitleId,
-        part_id: &PartId,
+        part_ids: &[&PartId],
+        held: Option<&str>,
         (state, stage): (&str, &str),
         updated_at: &str,
         missed: bool,
     ) -> Result<JobId, StoreError> {
         let job_id = JobId::generate();
-        let body = serde_json::json!({ "state": state, "stage": stage, "updated_at": updated_at });
+        let mut body =
+            serde_json::json!({ "state": state, "stage": stage, "updated_at": updated_at });
+        if let Some(held) = held {
+            body["client_download_id"] = held.into();
+        }
         connection.execute(
             "INSERT INTO job (id, title_id, body) VALUES (?1, ?2, ?3)",
             (&job_id, title_id, body.to_string()),
         )?;
-        connection.execute(
-            "INSERT INTO job_part (job_id, part_id) VALUES (?1, ?2)",
-            (&job_id, part_id),
-        )?;
+        for part_id in part_ids {
+            connection.execute(
+                "INSERT INTO job_part (job_id, part_id) VALUES (?1, ?2)",
+                (&job_id, part_id),
+            )?;
+        }
         if missed {
             let step = serde_json::json!({ "step": "choose", "outcome": "failed" });
             connection.execute(
@@ -7650,7 +7686,8 @@ mod tests {
                 insert_job(
                     connection,
                     &ember.title.id,
-                    &part_id,
+                    &[&part_id],
+                    None,
                     state,
                     updated_at,
                     false,
@@ -8586,6 +8623,17 @@ mod tests {
             )?;
             let s1e1 = parts(connection, &want.title.id)?[0].id.clone();
             place(connection, &s1e1)?;
+            let running = ("running", "fetch");
+            let title_id = &want.title.id;
+            insert_job(
+                connection,
+                title_id,
+                &[&s1e1],
+                Some("upgrade"),
+                running,
+                TODAY,
+                false,
+            )?;
             let progress = |fraction: f64| {
                 serde_json::from_value(serde_json::json!({
                     "client_download_id": "upgrade", "part_ids": [s1e1], "state": "downloading",
@@ -8615,6 +8663,58 @@ mod tests {
             Ok(())
         })
         .await;
+    }
+
+    /// #1954: progress whose Job ended without settling its Part goes at a cancel. Marked
+    /// stopping, nothing would ever clear it.
+    // Mutation: `set_stopping` marking without asking for a running Job: it reads stopping.
+    #[tokio::test]
+    async fn a_cancel_drops_progress_no_running_job_holds() {
+        let served = with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                date::now_seconds(),
+                &adopts_nothing(),
+                None,
+            )?;
+            let title_id = want.title.id;
+            let fetching = parts(connection, &title_id)?[0].id.clone();
+            set_part_state(connection, &fetching, PartState::Downloading)?;
+            let ended = ("failed", "fetch");
+            insert_job(
+                connection,
+                &title_id,
+                &[&fetching],
+                Some("ended"),
+                ended,
+                TODAY,
+                false,
+            )?;
+            set_download(
+                connection,
+                &serde_json::from_value(serde_json::json!({
+                    "client_download_id": "ended", "part_ids": [fetching], "state": "downloading",
+                    "progress": 0.5, "bytes": 1000, "bytes_done": null,
+                    "bytes_per_second": null, "seconds_left": null, "message": null,
+                    "reported_at": "2026-12-12T00:00:00Z"
+                }))?,
+            )?;
+            let ids = std::slice::from_ref(&fetching);
+            assert!(download_of(connection, ids)?.is_some(), "kept");
+
+            cancel(connection, &bus, &want.id, "local")?;
+            let mut by_title = downloads(connection, std::slice::from_ref(&title_id))?;
+            Ok(by_title.remove(&title_id).unwrap_or_default())
+        })
+        .await;
+        assert_eq!(served, []);
     }
 
     // Mutation: `known.stopping &= progress.stopping` alone keeps E1's frozen 0.25.
@@ -8651,6 +8751,16 @@ mod tests {
             for id in &ids {
                 set_part_state(connection, id, PartState::Downloading)?;
             }
+            let (held, running) = (Some("pack"), ("running", "fetch"));
+            insert_job(
+                connection,
+                &title_id,
+                &[&ids[0], &ids[1]],
+                held,
+                running,
+                TODAY,
+                false,
+            )?;
             set_download(connection, &progress(0.25)?)?;
             set_part_state(connection, &ids[0], PartState::Skipped)?;
             set_download(connection, &progress(0.75)?)?;
