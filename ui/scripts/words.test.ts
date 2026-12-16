@@ -697,3 +697,10 @@ test("a product noun keeps its capital in a label, a count and a state", async (
   assert.deepEqual(w.RELEASE_CHOICE_LABEL, { best: "Best Release", pick: "Pick Release" });
   assert.equal(w.countsWords({ parts: 3, available: 1 }), "1 of 3 wanted episodes in Library");
 });
+
+test("a changed value hides a URL's password and reads an empty string as unset", async () => {
+  const { changedValueWords } = await import("../src/words.ts");
+  assert.equal(changedValueWords("http://user:pw@host:8080/x"), "http://host:8080/x");
+  assert.equal(changedValueWords("see a@b.org"), "see a@b.org");
+  assert.equal(changedValueWords(""), "unset");
+});

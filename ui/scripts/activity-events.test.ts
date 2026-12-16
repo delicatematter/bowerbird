@@ -195,3 +195,68 @@ test("a show's re-scope counts the episodes it gained and lost in words", async 
   assert.match(shown.text(), /Ada wanted 3 more episodes of Saltmarsh Lane \(2019\)/);
   assert.match(shown.text(), /Ada wanted 1 more and 2 fewer episodes of Saltmarsh Lane \(2019\)/);
 });
+
+const ADA = { user_ada: { name: "Ada", removed: false } };
+const library = (id: string, from: boolean, to: boolean) => ({
+  id,
+  happened_at: AT,
+  name: "config_applied",
+  by: "user_ada",
+  changes: [
+    {
+      kind: "library",
+      id: "library",
+      action: "update",
+      item: {},
+      changed: ["adopted_follow"],
+      values: [{ key: "adopted_follow", from, to }],
+    },
+  ],
+});
+
+/** #2196. Mutation: `ChangedValues` leaves the values out: both lines read "changed Library: adopted_follow". */
+test("a Library change reads each value before and after", async () => {
+  const shown = await mount(Activity, "/activity", page([library("e2", true, false), library("e1", false, true)], ADA));
+  const lines = shown.findAll((element) => element.tagName === "TR").map((row) => words(row));
+  assert.match(lines[0] ?? "", /Ada changed Library: adopted_follow on → off$/);
+  assert.match(lines[1] ?? "", /Ada changed Library: adopted_follow off → on$/);
+});
+
+/** #2196. Mutation: `ChangedValues` reads `from`/`to` of a Secret: the line reads "unset → unset". */
+test("a saved Secret's key reads with no value", async () => {
+  const saved = {
+    id: "e1",
+    happened_at: AT,
+    name: "settings_saved",
+    by: "user_ada",
+    keys: ["qbittorrent.password", "metadata.films"],
+    values: [
+      { key: "qbittorrent.password", from: null, to: null, secret: true },
+      { key: "metadata.films", from: "tmdb", to: "relay" },
+    ],
+  };
+  const shown = await mount(Activity, "/activity", page([saved], ADA));
+  assert.match(shown.text(), /Ada saved qbittorrent\.password, metadata\.films tmdb → relay/);
+  assert.doesNotMatch(shown.text(), /unset/);
+});
+
+/** #2196. Mutation: the Gap word without `Help`: no "About Gap: catching up" mark. */
+test("a Feed's Gap word has a help mark", async () => {
+  const feed = {
+    indexer_id: "harbor",
+    has_feed: true,
+    polled_at: AT,
+    error: null,
+    failing: null,
+    unanswered_since: null,
+    seen: 3,
+    matched: 0,
+    dropped: {},
+    gap_open: true,
+    gap_opened_at: AT,
+  };
+  const shown = await mount(Activity, "/activity", { ...page([]), feed_list: { feeds: [feed] } });
+  const mark = shown.find("About Gap: catching up", "button");
+  const tip = document.getElementById(mark.getAttribute("aria-describedby") ?? "");
+  assert.equal(tip?.textContent, "A poll missed some Releases, so the backlog search hurries");
+});

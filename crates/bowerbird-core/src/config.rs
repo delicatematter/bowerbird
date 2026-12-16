@@ -189,17 +189,77 @@ pub struct ConfigChange {
     pub id: ConfigItemId,
     pub action: ConfigAction,
     pub item: Option<serde_json::Value>,
-    /// `Some` lists an update's changed fields, dotted (`access.api_key`), never their values;
-    /// empty for a create, delete or reset. `None` on a first save over a built-in item, whose
-    /// old content is not at hand.
+    /// `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create,
+    /// delete or reset. `None` on a first save over a built-in item, whose old content is not
+    /// at hand. Kept beside `values` so Events logged before #2196 still read.
     pub changed: Option<Vec<String>>,
+    /// `changed` with each field's value before and after. Empty in Events logged before #2196.
+    #[serde(default)]
+    pub values: Vec<ChangedValue>,
+}
+
+/// A field a save changed, with its value before and after; null where it was or is unset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ChangedValue {
+    /// Dotted, whole: `adopted_follow`, `engine.languages`.
+    pub key: String,
+    pub from: serde_json::Value,
+    pub to: serde_json::Value,
+    /// A Secret field: `from` and `to` are null, and only the change is told.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
+}
+
+impl ChangedValue {
+    /// A key that is one of `secrets` (Secret fields' dotted keys), sits inside one, or holds
+    /// one (a group set whole) tells no value.
+    pub fn new(
+        key: String,
+        from: &serde_json::Value,
+        to: &serde_json::Value,
+        secrets: &[String],
+    ) -> Self {
+        let under = |inner: &str, outer: &str| {
+            (inner.strip_prefix(outer)).is_some_and(|rest| rest.starts_with('.'))
+        };
+        let secret = (secrets.iter())
+            .any(|secret| *secret == key || under(&key, secret) || under(secret, &key));
+        let shown = |value: &serde_json::Value| {
+            if secret {
+                serde_json::Value::Null
+            } else {
+                value.clone()
+            }
+        };
+        Self {
+            from: shown(from),
+            to: shown(to),
+            key,
+            secret,
+        }
+    }
 }
 
 /// The dotted fields that differ between two versions of a Config item or of the settings; a
 /// missing field reads as null. A list is one field: a Level added to a Profile reads `levels`.
 pub fn changed_fields(before: &serde_json::Value, after: &serde_json::Value) -> Vec<String> {
+    changed_values("", before, after, &[])
+        .into_iter()
+        .map(|changed| changed.key)
+        .collect()
+}
+
+/// [`changed_fields`] with their values, keyed under `at`; see [`ChangedValue::new`].
+pub fn changed_values(
+    at: &str,
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+    secrets: &[String],
+) -> Vec<ChangedValue> {
     let mut changed = Vec::new();
-    differ("", before, after, &mut changed);
+    differ(at, before, after, &mut |key, from, to| {
+        changed.push(ChangedValue::new(key, from, to, secrets));
+    });
     changed
 }
 
@@ -207,12 +267,12 @@ fn differ(
     at: &str,
     before: &serde_json::Value,
     after: &serde_json::Value,
-    changed: &mut Vec<String>,
+    changed: &mut impl FnMut(String, &serde_json::Value, &serde_json::Value),
 ) {
     let (serde_json::Value::Object(before), serde_json::Value::Object(after)) = (before, after)
     else {
         if before != after && !at.is_empty() {
-            changed.push(at.to_owned());
+            changed(at.to_owned(), before, after);
         }
         return;
     };
@@ -233,7 +293,36 @@ fn differ(
 mod tests {
     use serde_json::json;
 
-    use super::changed_fields;
+    use super::{ChangedValue, changed_fields, changed_values};
+
+    /// Mutation: `changed_values` keeps a Secret field's values: `access.api_key` reads its
+    /// name; without the "holds one" case, `login` reads the name inside it.
+    #[test]
+    fn changed_values_tell_each_value_and_hide_a_secret_fields() {
+        let before = json!({"access": {"api_key": "a.key", "user": "u"}, "follow": false});
+        let after = json!({
+            "access": {"api_key": "b.key", "user": "v"},
+            "follow": true,
+            "login": {"password": "c.key"},
+        });
+        let secrets = ["access.api_key".to_owned(), "login.password".to_owned()];
+        let changed = changed_values("", &before, &after, &secrets);
+        let value = |key: &str, from, to, secret| ChangedValue {
+            key: key.to_owned(),
+            from,
+            to,
+            secret,
+        };
+        assert_eq!(
+            changed,
+            [
+                value("access.api_key", json!(null), json!(null), true),
+                value("access.user", json!("u"), json!("v"), false),
+                value("follow", json!(false), json!(true), false),
+                value("login", json!(null), json!(null), true),
+            ]
+        );
+    }
 
     /// Mutation: `differ` pushes `at` for equal values too: `name` and `levels` read changed.
     #[test]

@@ -162,8 +162,12 @@ pub enum Event {
     SettingsSaved {
         /// The Caller, as `Caller` displays.
         by: String,
-        /// Dotted keys, without their values.
+        /// Dotted keys as the save named them.
         keys: Vec<String>,
+        /// Each setting under `keys` with its value before and after. Empty in Events logged
+        /// before #2196.
+        #[serde(default)]
+        values: Vec<crate::config::ChangedValue>,
     },
     /// A Secret was set by `settings_save`; the Event never holds its value.
     SecretSaved {

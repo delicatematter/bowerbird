@@ -34,6 +34,14 @@ pub(crate) struct FeedRow {
     pub gap_opened_at: Option<i64>,
 }
 
+impl FeedRow {
+    /// When its gap opened, while the backlog search still hurries for it: `window` seconds
+    /// (`trackers.backlog_catch_up_hours`).
+    pub(crate) fn catching_up_since(&self, window: i64, now: i64) -> Option<i64> {
+        (self.gap_opened_at).filter(|opened| opened.saturating_add(window) > now)
+    }
+}
+
 /// A Feed as stored; [`Feed`] adds what Config says of its Indexer.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct FeedRecord {

@@ -1012,6 +1012,27 @@ export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   reset: "reset",
 };
 
+/**
+ * A changed setting's or Config field's value as Activity tells it: "on", "unset", "english, german".
+ * Undefined for a group or a list of groups, which a line names by key alone.
+ * Not `shownValue` (fields.tsx): Activity has no schema, so a choice reads raw and unset is one word.
+ * A URL's `user:password@` is dropped: it is not a Secret field.
+ */
+export function changedValueWords(value: unknown): string | undefined {
+  if (value === null || value === undefined || value === "") return "unset";
+  if (typeof value === "boolean") return value ? "on" : "off";
+  if (typeof value === "number") return String(value);
+  if (typeof value === "string") return value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
+  if (!Array.isArray(value)) return undefined;
+  if (value.length === 0) return "none";
+  const items = value.map(changedValueWords);
+  return items.every((item, index) => item !== undefined && !Array.isArray(value[index])) ? items.join(", ") : undefined;
+}
+
+/** A Feed with a gap open (`feed_list` `gap_open`), and its tip. */
+export const FEED_GAP_LABEL = "Gap: catching up";
+export const FEED_GAP_HELP = "A poll missed some Releases, so the backlog search hurries";
+
 export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   disc: "Disc image",
   container: "Unreadable format",

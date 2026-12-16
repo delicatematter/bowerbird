@@ -277,6 +277,16 @@ export type Change = {
   kind: string;
 };
 
+/** A field a save changed, with its value before and after; null where it was or is unset. */
+export type ChangedValue = {
+  from: unknown;
+  /** Dotted, whole: `adopted_follow`, `engine.languages`. */
+  key: string;
+  /** A Secret field: `from` and `to` are null, and only the change is told. */
+  secret?: boolean;
+  to: unknown;
+};
+
 /** What a Shadow choice does for one Part: fill it, or replace the file it held. */
 export type ChoiceKind = "missing" | "higher_level" | "same_level";
 
@@ -480,14 +490,16 @@ export type ConfigAction = "create" | "delete" | "update" | "reset";
 export type ConfigChange = {
   action: ConfigAction;
   /**
-   * `Some` lists an update's changed fields, dotted (`access.api_key`), never their values;
-   * empty for a create, delete or reset. `None` on a first save over a built-in item, whose
-   * old content is not at hand.
+   * `Some` lists an update's changed fields, dotted (`access.api_key`); empty for a create,
+   * delete or reset. `None` on a first save over a built-in item, whose old content is not
+   * at hand. Kept beside `values` so Events logged before #2196 still read.
    */
   changed: string[] | null;
   id: ConfigItemId;
   item: unknown;
   kind: string;
+  /** `changed` with each field's value before and after. Empty in Events logged before #2196. */
+  values: ChangedValue[];
 };
 
 /**
@@ -1559,9 +1571,14 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
-  /** Dotted keys, without their values. */
+  /** Dotted keys as the save named them. */
   keys: string[];
   name: "settings_saved";
+  /**
+   * Each setting under `keys` with its value before and after. Empty in Events logged
+   * before #2196.
+   */
+  values: ChangedValue[];
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;

@@ -649,6 +649,7 @@ mod tests {
                 action,
                 item: None,
                 changed: None,
+                values: Vec::new(),
             }],
         };
         for (id, action) in [

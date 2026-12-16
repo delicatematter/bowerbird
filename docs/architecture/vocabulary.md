@@ -448,7 +448,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 |---|---|---|---|
 | Feed | `Feed`, `IndexerProtocol::feed_page` | `feed`, `feed_list`, `feed_poll` | An Indexer's list of its newest Releases, polled by the `feed_poll` Schedule. |
 | Cursor | `Cursor` | `cursor` | The newest Release a Feed's last complete poll processed. |
-| Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. |
+| Gap | `Event::FeedGap`, `FeedRow::catching_up_since`, `FEED_GAP_LABEL` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages. The gap stays open, and the backlog search hurries, for `trackers.backlog_catch_up_hours`. |
 | Backlog search | `BacklogSearch`, `pacing::backlog_queue`, `pacing::search_groups`, `backlog_search::read`; stored in the `comb` table | `trackers.backlog_search` | The worker's steady search over everything missing or wanting better, one search per `trackers.backlog_search` Span (a season's due Parts are one search), the longest unsearched first. Not a Schedule. A season search's leftovers are searched alone next. |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A Release id a Feed showed: not judged again for 14 days. |
 | Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A Feed Release Decide turned down for a Title with an open Want, one its Tracker is not used for (Passed over), or one naming an episode its show does not list (Not listed). Not a Refusal. Kept 14 days, at most 200 per Title. `compare_list` reads them. |
@@ -649,7 +649,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Config item | `Item`, `ConfigItemId`; UI `ItemTrouble` | `item`, `id` | One file in a Config kind's folder; its id is the file name. One the running process leaves out reads Ignored, or Not valid YAML; not an Ignored path. |
 | Kind receiver | `KindReceiver` | | A kind's valid items, replaced on every save that touches it. |
 | Plan, apply | `Commit` | `plan`, `applied` | A dry run that answers what a change would do, then the change. |
-| Config change | `Change`, `Written`, `ConfigChange`, `changed_fields` | `config`, `changes`, `config_applied`, `changed` | An item to create, replace or delete; what was written; the record in `config_applied`. `changed`: the dotted fields an update changed, not a `change`. |
+| Config change | `Change`, `Written`, `ConfigChange`, `changed_fields`, `ChangedValue`, `changed_values` | `config`, `changes`, `config_applied`, `changed`, `values` | An item to create, replace or delete; what was written; the record in `config_applied`. `changed`: the dotted fields an update changed, not a `change`. `values`: each with its value before and after, a Secret field's left null; `settings_saved` carries them too. |
 | Save items | `SaveItems`, `InSave` | | A save's items as a kind's check sees them, before they are written. |
 | Config action | `ConfigAction` | `action` | `create`, `update`, `delete` or `reset`. A first save over a built-in item is `update`, and deleting that item is `reset`: the built-in is back. |
 | Item origin | `ItemOrigin`, `with_origins` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether a Profile or Tracker script is shipped, a Config item with a new id, or a Config item in place of the built-in of its id. Not a setting's Origin. |

@@ -93,9 +93,7 @@ impl Engine {
             let failing = stored.is_some_and(|s| s.failing.is_some());
             metrics::gauge!("bowerbird_indexer_failing", "indexer" => indexer.clone())
                 .set(f64::from(u8::from(failing)));
-            let gap_open = stored
-                .and_then(|s| s.row.gap_opened_at)
-                .is_some_and(|at| at.saturating_add(window) > now);
+            let gap_open = stored.is_some_and(|s| s.row.catching_up_since(window, now).is_some());
             metrics::gauge!("bowerbird_indexer_gap_open", "indexer" => indexer.clone())
                 .set(f64::from(u8::from(gap_open)));
             if let Some(read) = stored.and_then(|s| s.row.succeeded_at) {

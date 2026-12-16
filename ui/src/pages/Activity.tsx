@@ -5,6 +5,7 @@ import { When, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, toOpera
 import { liveDownload, named, onChange, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
 import type {
+  ChangedValue,
   ConfigChange,
   EventListOutput,
   FeedListOutput,
@@ -31,6 +32,9 @@ import {
   BOWERBIRD,
   CONFIG_ACTION_LABEL,
   NOT_READ_LABEL,
+  FEED_GAP_HELP,
+  FEED_GAP_LABEL,
+  changedValueWords,
   WANT_STATE_LABEL,
   WARNING_CLOSED_LABEL,
   canceledByLabel,
@@ -865,7 +869,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "settings_saved":
       return (
         <>
-          {who(event.by)} saved <code>{event.keys.join(", ")}</code>
+          {who(event.by)} saved <ChangedValues keys={event.keys} values={event.values} />
         </>
       );
     case "secret_saved":
@@ -927,7 +931,7 @@ function describe(event: LoggedEvent, who: Who) {
   }
 }
 
-/** "added Tracker Juniper Bay · changed Profile hd: `cutoff, levels`": the fields, never a value. */
+/** "added Tracker Juniper Bay · changed Library: `adopted_follow` off → on". */
 function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
   const names = useNames();
   return changes.map((change, index) => (
@@ -936,11 +940,31 @@ function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
       {CONFIG_ACTION_LABEL[change.action]} {configItemWords(change.kind, change.id, names.item(change.kind, change.id))}
       {change.changed && change.changed.length > 0 && (
         <>
-          : <code>{change.changed.join(", ")}</code>
+          : <ChangedValues keys={change.changed} values={change.values} />
         </>
       )}
     </span>
   ));
+}
+
+/**
+ * Each changed key, whole, with its value before and after: "`engine.languages` english → english, german".
+ * A Secret, or a group, reads by key alone. An Event logged before #2196 holds no values, so its keys read alone.
+ */
+function ChangedValues(props: { keys: string[]; values: ChangedValue[] | undefined }) {
+  const told: Partial<ChangedValue>[] = props.values?.length ? props.values : props.keys.map((key) => ({ key }));
+  return told.map((value, index) => {
+    const shown = !value.secret && "from" in value;
+    const from = shown ? changedValueWords(value.from) : undefined;
+    const to = shown ? changedValueWords(value.to) : undefined;
+    return (
+      <span key={index}>
+        {index > 0 && ", "}
+        <code>{value.key}</code>
+        {from !== undefined && to !== undefined && ` ${from} → ${to}`}
+      </span>
+    );
+  });
 }
 
 /** Each followed Feed: its last poll and a gap being caught up. */
@@ -987,7 +1011,11 @@ function Feeds() {
                 )}
               </td>
               <td>
-                {feed.gap_open && <span className="cell-note">Gap: catching up</span>}
+                {feed.gap_open && (
+                  <span className="cell-note">
+                    {FEED_GAP_LABEL} <Help text={FEED_GAP_HELP} about={FEED_GAP_LABEL} />
+                  </span>
+                )}
                 {feed.error && <span className="cell-note">{feed.error}</span>}
                 {feed.failing && feed.failing !== feed.error && <span className="cell-note">{feed.failing}</span>}
               </td>

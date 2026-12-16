@@ -44,7 +44,8 @@ pub mod words;
 
 pub use access::{Access, FilledLink, SecretMarker, mark_unlisted, percent_encode_marked};
 pub use config::{
-    ConfigAction, ConfigChange, ConfigKind, InSave, KindReceiver, SaveItems, ValidationError,
+    ChangedValue, ConfigAction, ConfigChange, ConfigKind, InSave, KindReceiver, SaveItems,
+    ValidationError,
 };
 pub use event::{Event, RefreshFailure, ReplacedFile};
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};

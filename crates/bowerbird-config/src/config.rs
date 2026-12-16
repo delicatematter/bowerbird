@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::EventBus;
-use bowerbird_core::config::{changed_fields, foreign_secrets, nests};
+use bowerbird_core::config::{ChangedValue, changed_values, foreign_secrets, nests};
 use bowerbird_core::confined;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{
@@ -132,7 +132,7 @@ pub struct Written {
     #[serde(skip)]
     text: Option<String>,
     #[serde(skip)]
-    changed: Option<Vec<String>>,
+    changed: Option<Vec<ChangedValue>>,
 }
 
 /// What [`Config::save`] wrote.
@@ -520,7 +520,12 @@ impl Config {
                 (None, Some(_)) if builtin => (ConfigAction::Update, None),
                 (None, Some(_)) => (ConfigAction::Create, Some(Vec::new())),
                 (Some(before), Some(item)) => {
-                    (ConfigAction::Update, Some(changed_fields(before, item)))
+                    let secrets: Vec<String> = (any.secret_fields(before).into_iter())
+                        .chain(any.secret_fields(item))
+                        .map(|(field, _)| field)
+                        .collect();
+                    let changed = changed_values("", before, item, &secrets);
+                    (ConfigAction::Update, Some(changed))
                 }
                 (Some(_), None) if builtin => (ConfigAction::Reset, Some(Vec::new())),
                 (Some(_), None) => (ConfigAction::Delete, Some(Vec::new())),
@@ -618,11 +623,12 @@ impl Config {
                 secrets: saved_secrets,
             });
         };
-        let keys = settings.commit(prepared)?;
+        let (keys, values) = settings.commit(prepared)?;
         let transaction = connection.transaction().map_err(StoreError::from)?;
         let event = Event::SettingsSaved {
             by,
             keys: keys.clone(),
+            values,
         };
         let logged = event_log::append(&transaction, &event)?;
         transaction.commit().map_err(StoreError::from)?;
@@ -655,7 +661,9 @@ impl Config {
                     id: write.id.clone(),
                     action: write.action,
                     item: write.item.clone(),
-                    changed: write.changed.clone(),
+                    changed: (write.changed.as_ref())
+                        .map(|changed| changed.iter().map(|value| value.key.clone()).collect()),
+                    values: write.changed.clone().unwrap_or_default(),
                 })
                 .collect(),
         };
@@ -1503,6 +1511,60 @@ mod tests {
         assert_eq!(
             changed,
             [Some(Vec::<String>::new()), Some(vec!["path".to_owned()])]
+        );
+    }
+
+    /// #2196. Mutation: `check` passes no `secrets` to `changed_values`: `key` tells the
+    /// Secret's name.
+    #[tokio::test]
+    async fn an_update_tells_each_value_but_a_secrets() {
+        let dir = TempDir::new().unwrap();
+        let (config, _) = config(&dir);
+        let user = Caller::User(bowerbird_core::id::UserId::generate());
+        let secret = |name: &str| {
+            let name = SecretName::try_new(name).unwrap();
+            BTreeMap::from([(name, Plaintext::new("hunter2".to_owned()))])
+        };
+        let item = |path: &str, key: &str| Some(json!({"path": path, "key": key}));
+        for (path, key) in [
+            ("/media/films", "library.films.a"),
+            ("/media/movies", "library.films.b"),
+        ] {
+            config
+                .save(
+                    vec![change("films", item(path, key))],
+                    None,
+                    secret(key),
+                    &user,
+                )
+                .await
+                .unwrap();
+        }
+        let events = config
+            .store
+            .call(|connection| event_log::after(connection, None, 10))
+            .await
+            .unwrap();
+        let values = events
+            .iter()
+            .filter_map(|logged| match &logged.event {
+                Event::ConfigApplied { changes, .. } => Some(changes[0].values.clone()),
+                _ => None,
+            })
+            .next_back()
+            .unwrap();
+        let value = |key: &str, from: Value, to: Value, secret| ChangedValue {
+            key: key.to_owned(),
+            from,
+            to,
+            secret,
+        };
+        assert_eq!(
+            values,
+            [
+                value("key", Value::Null, Value::Null, true),
+                value("path", json!("/media/films"), json!("/media/movies"), false),
+            ]
         );
     }
 

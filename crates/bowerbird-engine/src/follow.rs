@@ -779,6 +779,7 @@ impl Engine {
             let stored = rows.iter().find(|stored| stored.indexer_id == id);
             let row = stored.map(|stored| stored.row.clone()).unwrap_or_default();
             let has_feed = indexer.has_feed();
+            let gap_open = row.catching_up_since(window, now).is_some();
             feeds.push(Feed {
                 indexer_id: id,
                 has_feed,
@@ -791,9 +792,7 @@ impl Engine {
                 seen: row.seen,
                 matched: row.matched,
                 dropped: row.dropped,
-                gap_open: row
-                    .gap_opened_at
-                    .is_some_and(|at| at.saturating_add(window) > now),
+                gap_open,
                 gap_opened_at: row.gap_opened_at.map(date::timestamp),
             });
         }

@@ -2127,10 +2127,7 @@ impl Engine {
         let feeds = self.inner.store.call(|c| feed::all(c)).await?;
         Ok(feeds
             .iter()
-            .filter_map(|feed| {
-                let opened = feed.row.gap_opened_at?;
-                (opened.saturating_add(window) > now).then_some(opened)
-            })
+            .filter_map(|feed| feed.row.catching_up_since(window, now))
             .min())
     }
 
@@ -8538,6 +8535,7 @@ mod tests {
         let saved = |key: &str| Event::SettingsSaved {
             by: "wren".into(),
             keys: vec![key.into()],
+            values: Vec::new(),
         };
         assert!(wakes_worker(&saved("qbittorrent.url")));
         assert!(!wakes_worker(&saved("engine.poll_interval_seconds")));

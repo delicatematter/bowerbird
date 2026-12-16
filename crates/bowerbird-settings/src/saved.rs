@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use bowerbird_core::config::changed_fields;
+use bowerbird_core::config::{ChangedValue, changed_fields, changed_values};
 use bowerbird_core::{ValidationError, confined};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -69,6 +69,8 @@ pub struct Prepared {
     next: Effective,
     /// Only those whose value in the file changes.
     keys: Vec<String>,
+    /// `keys` with their values before and after, as the `settings_saved` Event tells them.
+    changed: Vec<ChangedValue>,
 }
 
 impl Prepared {
@@ -227,14 +229,32 @@ impl SavedSettings {
             next.with_file(file).map_err(by_key)?
         };
         // A value the file already holds, or a reset of a key it lacks, changes nothing.
-        let keys = keys
+        let keys: Vec<String> = keys
             .into_iter()
             .filter(|key| path_of(&base, key) != path_of(built.file(), key))
+            .collect();
+        let secrets = secret_keys(&all);
+        let null = Value::Null;
+        let value =
+            |tree: &Map<String, Value>, key: &str| path_of(tree, key).unwrap_or(&null).clone();
+        // Values in force, defaults included. A key set to the value it already took still
+        // reads, from and to alike, so the Event names every key the file changed.
+        let values = (keys.iter())
+            .flat_map(|key| {
+                let (from, to) = (value(&next.configured, key), value(&built.configured, key));
+                let changed = changed_values(key, &from, &to, &secrets);
+                if changed.is_empty() {
+                    vec![ChangedValue::new(key.clone(), &from, &to, &secrets)]
+                } else {
+                    changed
+                }
+            })
             .collect();
         Ok(Prepared {
             base,
             next: built,
             keys,
+            changed: values,
         })
     }
 
@@ -247,7 +267,10 @@ impl SavedSettings {
     }
 
     /// Writes the file `prepared` checked, unless it changed since. Blocks on file I/O.
-    pub fn commit(&self, prepared: Prepared) -> Result<Vec<String>, SaveError> {
+    pub fn commit(
+        &self,
+        prepared: Prepared,
+    ) -> Result<(Vec<String>, Vec<ChangedValue>), SaveError> {
         let mut next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
         unchanged(&next, &prepared)?;
         let body = if prepared.next.file().is_empty() {
@@ -282,7 +305,7 @@ impl SavedSettings {
             self.restart
                 .send_replace(restart.then(|| Instant::now() + RESTART_HOLD));
         }
-        Ok(prepared.keys)
+        Ok((prepared.keys, prepared.changed))
     }
 }
 
@@ -369,6 +392,19 @@ fn mark(field: &mut Field, locked: &BTreeMap<String, String>, restarts: &BTreeMa
     if field.locked.is_some() {
         field.restarts = None;
     }
+}
+
+/// Every Secret field's dotted key, and every list or map of them.
+fn secret_keys(fields: &[Field]) -> Vec<String> {
+    let mut keys = Vec::new();
+    for field in fields {
+        let item = field.item.as_ref().map(|item| item.shape);
+        if field.shape == Shape::Secret || item == Some(Shape::Secret) {
+            keys.push(field.key.clone());
+        }
+        keys.extend(secret_keys(&field.fields));
+    }
+    keys
 }
 
 fn find<'a>(fields: &'a [Field], key: &str) -> Option<&'a Field> {
@@ -668,6 +704,34 @@ mod tests {
 
     fn fields_with_errors(errors: Vec<ValidationError>) -> Vec<String> {
         errors.into_iter().map(|error| error.field).collect()
+    }
+
+    /// #2196. Mutation: `prepare` drops the from-equals-to entry: the `workers` save tells
+    /// nothing.
+    #[test]
+    fn a_save_tells_each_keys_value_before_and_after() {
+        let (_dir, saved) = started(FILE);
+        let told = |set: Value, reset: &[&str]| {
+            let set: BTreeMap<String, Value> = serde_json::from_value(set).unwrap();
+            let reset = reset.iter().map(|key| (*key).to_owned()).collect();
+            let (_, values) = saved.commit(saved.prepare(set, reset).unwrap()).unwrap();
+            (values.into_iter())
+                .map(|value| (value.key, value.from, value.to))
+                .collect::<Vec<_>>()
+        };
+        let url = |from: &str, to: &str| ("radarr.url".to_owned(), json!(from), json!(to));
+        assert_eq!(
+            told(json!({"radarr.url": "http://saved"}), &[]),
+            [url("http://file", "http://saved")]
+        );
+        assert_eq!(
+            told(json!({}), &["radarr.url"]),
+            [url("http://saved", "http://default")]
+        );
+        assert_eq!(
+            told(json!({"radarr.workers": 1}), &[]),
+            [("radarr.workers".to_owned(), json!(1), json!(1))]
+        );
     }
 
     #[test]
