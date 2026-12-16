@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{Changed, Engine, judge_held, wanting_better, wanting_better_when_done};
 use crate::feed::Feed;
-use crate::job::{self, Job, JobRow, JobState, Stage, StepResult};
+use crate::job::{self, Job, JobRow, JobState, StepDetail, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
 use crate::plugins::SeedingRules;
 use crate::refusal::{self, Refusal};
@@ -224,11 +224,11 @@ impl Operation for DownloadCancelOp {
     const NAME: &'static str = "download_cancel";
     const DESCRIPTION: &'static str = "Cancel a running Job's Download. The worker removes it \
         from the client with its files at its next round, even a complete one, and blocks its \
-        Release for the Job's Parts. Best release then takes the next best, and the Want stays \
-        open. release_list marks a blocked Release `Blocked`, and a pick may still take it. A \
-        canceled pick is no longer picked. Refused (a conflict) for a Job with no Download in \
-        the client: one seeding after placing, or ended. Answers the Job, and `change` null \
-        when this cancel was asked already.";
+        Release for its Parts, which read `stopped` until a pick or want_search. release_list \
+        marks a blocked Release `Blocked`, and a pick may still take it. A canceled pick is no \
+        longer picked. Refused (a conflict) for a Job with no Download in the client: one \
+        seeding after placing, or ended. Answers the Job, and `change` null when this cancel \
+        was asked already.";
     type Input = DownloadCancelInput;
     type Output = DownloadCancelOutput;
 
@@ -674,9 +674,10 @@ impl Operation for WantSearch {
     const DESCRIPTION: &'static str = "Start Jobs now for the missing Parts of a Want's or a \
         Title's (a season's together), and for each available Part whose Profile still wants \
         better than its file: search, decide and grab. A Part a running Job holds is left out. \
-        The worker does the same on its own schedule. It forgets every pick of the Title: \
-        picked files may be bettered again. With release_name (Pick release), take that one \
-        Release by hand, even one the Profile rules out, e.g. a full season Bowerbird will \
+        The worker does the same on its own schedule. It forgets every pick and `stopped` mark \
+        of the Title: picked files may be bettered again. With release_name \
+        (Pick release), take that one Release by hand, even one the Profile rules out, e.g. a \
+        full season Bowerbird will \
         not take for one missing episode: nothing replaces it, and if it fails its Parts \
         read needs_help until you search again. It asks the Title's Want for the Parts it \
         takes, reopening it, or makes one; the Title's Profile, or its never_upgrade, stays. \
@@ -1454,8 +1455,7 @@ pub struct JobSummary {
     pub needs_help: bool,
     /// What a failed Job came to; null for any other.
     pub outcome: Option<JobOutcome>,
-    /// A failed Job that ended on a person's cancel: the search after it found nothing to
-    /// send. It reads Canceled, not Failed.
+    /// A Job a person's Cancel and remove ended. It reads Canceled, then who canceled.
     pub canceled: Option<JobCanceled>,
     /// A canceled Job whose Parts another Job took (its `step aside` step). It reads Taken
     /// over, not Canceled.
@@ -1528,23 +1528,23 @@ fn placed(connection: &Connection, job: &Job) -> Result<Option<Placed>, StoreErr
     }))
 }
 
-/// A Job that failed in Decide, where nothing else to send ends it, after a person's cancel.
-/// A Release sent after the cancel that fails later writes no refuse step of its own, so the
-/// stage tells the two apart.
+/// A failed Job a person's Cancel and remove ended: its newest step is that cancel's refuse
+/// step.
 fn canceled(
     connection: &Connection,
     job: &Job,
     needs_help: bool,
+    last_step: Option<&StepResult>,
 ) -> Result<Option<JobCanceled>, StoreError> {
-    if job.state != JobState::Failed || job.stage != Stage::Decide || needs_help {
+    if job.state != JobState::Failed || needs_help {
         return Ok(None);
     }
-    let Some(by) = job::ended_on_cancel(connection, &job.id)? else {
+    let Some(StepDetail::Canceled { by }) = last_step.and_then(|step| step.detail.as_ref()) else {
         return Ok(None);
     };
     let mut names = caller_names(connection, date::now_seconds(), Some(by.as_str()))?;
     Ok(Some(JobCanceled {
-        by: names.remove(&by),
+        by: names.remove(by),
     }))
 }
 
@@ -1630,7 +1630,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
                 replaced_files
             },
             refusals: job::refusals(connection, &job.id)?,
-            canceled: canceled(connection, &job, needs_help)?,
+            canceled: canceled(connection, &job, needs_help, last_step.as_ref())?,
             taken_over: taken_over(connection, &job, last_step.as_ref())?,
             needs_help,
             outcome: outcome(connection, &job)?,

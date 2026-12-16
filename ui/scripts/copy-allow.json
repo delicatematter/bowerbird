@@ -1,5 +1,10 @@
 [
   {
+    "file": "src/words.ts",
+    "text": "Select different release",
+    "reason": "Says exactly what the choice does (#1899)."
+  },
+  {
     "file": "src/attribution.tsx",
     "text": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
     "reason": "TMDB API terms require this notice (#330)."

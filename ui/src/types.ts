@@ -461,6 +461,8 @@ export type DatedPart = {
   /** Its Release is a Shadow choice: its Want counts it `shadowed`. */
   shadowed: boolean;
   state: PartState;
+  /** Its Want counts it `stopped`. */
+  stopped: boolean;
   title_id: TitleId;
   /**
    * TheTVDB's id of the episode, as of the last match or refresh; absent where the
@@ -941,10 +943,7 @@ export type JobState = "running" | "succeeded" | "failed" | "canceled";
 
 /** A Job with what it is for, so a list can name it without reading each Title. */
 export type JobSummary = {
-  /**
-   * A failed Job that ended on a person's cancel: the search after it found nothing to
-   * send. It reads Canceled, not Failed.
-   */
+  /** A Job a person's Cancel and remove ended. It reads Canceled, then who canceled. */
   canceled: JobCanceled | null;
   /**
    * RFC 3339, UTC: when it chooses among the Releases it collects, set once something
@@ -3747,6 +3746,8 @@ export type WantProgress = {
   shadowed: number;
   /** Downloading, its Download Stuck with no new byte. */
   stalled: number;
+  /** Missing, held back by a person's cancel ([`PartActivity::stopped`]). */
+  stopped: number;
   unreleased: number;
   /**
    * Of `available`, those whose file the Profile wants better: below its top Level, off
@@ -3765,7 +3766,7 @@ export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "
  * Where a Want stands, in one word: the first of these that holds, in this order, and
  * `want_list`'s order. Canceled is read before every other.
  */
-export type WantState = "needs_pick" | "not_matched" | "needs_help" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "shadowed" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "available" | "canceled";
+export type WantState = "needs_pick" | "not_matched" | "needs_help" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "shadowed" | "queued" | "processing" | "choosing" | "searching" | "stopped" | "missing" | "unreleased" | "may_return" | "available" | "canceled";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open

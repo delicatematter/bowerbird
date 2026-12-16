@@ -1587,28 +1587,19 @@ impl Offered {
     }
 }
 
-/// #1879: a person cancels each Release in turn and the search after finds nothing: the Job
-/// names the cancel and who made it, after a Forget too.
+/// #1879, #1899: a person's Cancel and remove ends the Job, which reads Canceled, naming who
+/// canceled, after a Forget too.
 /// Mutation: the cancel's refuse step names no one: null once forgotten.
 #[tokio::test]
-async fn a_job_whose_cancel_left_nothing_to_send_names_who_canceled() {
+async fn a_job_canceled_and_removed_names_who_canceled() {
     for of in BOTH {
         let offered = offered(of, World::new(), None).await;
-        let [first, second] = offered.names;
         let ada = offered.world.person("Ada").await;
         offered.tick().await;
-        offered.cancel_download_as(ada.clone()).await.unwrap();
-        offered.tick().await;
-        offered.tick().await;
-        assert_eq!(offered.added(), [first, second], "{of:?}");
-        assert_eq!(
-            offered.newest_job().await["canceled"],
-            serde_json::Value::Null,
-            "{of:?}: it goes on with the next"
-        );
         offered.cancel_download_as(ada).await.unwrap();
         offered.tick().await;
         offered.tick().await;
+        assert_eq!(offered.added(), [offered.names[0]], "{of:?}");
 
         let job = offered.newest_job().await;
         assert_eq!(job["state"], "failed", "{of:?}: {job:#}");
@@ -1619,38 +1610,6 @@ async fn a_job_whose_cancel_left_nothing_to_send_names_who_canceled() {
         let job = offered.newest_job().await;
         assert_eq!(job["canceled"], by_ada, "{of:?}: forgotten");
     }
-}
-
-/// #1879: after a cancel the next Release is sent, then fails in Fetch on its Tracker
-/// switched off, which writes no refuse step: the Job failed on that Release, not on the
-/// cancel. Mutation: `canceled` leaves out the Decide guard: it reads canceled.
-#[tokio::test]
-async fn a_job_whose_next_release_failed_after_a_cancel_names_no_cancel() {
-    let mut offered = offered(Of::Film, World::new(), None).await;
-    offered.tick().await;
-    offered.cancel_download().await.unwrap();
-    let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
-    offered.world.client.fail_adds(Some(down));
-    offered.tick().await;
-    offered.tick().await;
-    let tried = offered.added();
-    assert_eq!(
-        tried.last().map(String::as_str),
-        Some(offered.names[1]),
-        "{tried:?}"
-    );
-    offered.world.client.fail_adds(None);
-    let off = Plugins {
-        indexers: common::indexers(Vec::new()),
-        ..offered.plugins.clone()
-    };
-    offered.engine = (offered.world).engine(offered.world.settings(), off);
-    offered.tick_after(1).await;
-    offered.tick_after(2).await;
-    let job = offered.newest_job().await;
-    assert_eq!(job["state"], "failed", "{job:#}");
-    assert_eq!(job["stage"], "fetch", "{job:#}");
-    assert_eq!(job["canceled"], serde_json::Value::Null, "{job:#}");
 }
 
 impl Offered {
@@ -1676,29 +1635,12 @@ impl Offered {
     }
 }
 
-/// #1879: a Job whose next Download vanished after a person's cancel failed on that, not on
-/// the cancel. Mutation: `ended_on_cancel` reads the oldest refuse step: it reads canceled.
-#[tokio::test]
-async fn a_job_refused_after_a_cancel_names_no_cancel() {
-    let offered = offered(Of::Film, World::new(), None).await;
-    offered.tick().await;
-    offered.cancel_download().await.unwrap();
-    offered.tick().await;
-    offered.tick().await;
-    assert_eq!(offered.added(), offered.names);
-    offered.world.client.forget(&id(2));
-    offered.tick().await;
-    offered.tick().await;
-    let job = offered.newest_job().await;
-    assert_eq!(job["state"], "failed", "{job:#}");
-    assert_eq!(job["canceled"], serde_json::Value::Null, "{job:#}");
-}
-
-/// BEHAVIORS.md 5.15: a canceled Download is removed with its files, its Release is blocked,
-/// and the next best is taken at once. A later search never takes the blocked one.
+/// BEHAVIORS.md 5.15: a canceled Download is removed with its files and its Release is
+/// blocked. Nothing takes its place until the person asks: their search takes the next best,
+/// and never the blocked one.
 /// Mutation: `cancel_download` writes no Refusal: the search adds the first again.
 #[tokio::test]
-async fn a_canceled_download_is_removed_and_the_next_best_is_taken() {
+async fn a_canceled_download_is_removed_and_the_next_best_waits_for_an_ask() {
     for of in BOTH {
         let mut offered = offered(of, World::new(), None).await;
         let [first, second] = offered.names;
@@ -1733,31 +1675,27 @@ async fn a_canceled_download_is_removed_and_the_next_best_is_taken() {
             "{of:?}"
         );
         offered.tick().await;
+        assert_eq!(offered.added(), [first], "{of:?}: nothing by itself");
+        assert_eq!(offered.part_state().await, PartState::Missing, "{of:?}");
+
+        let search = offered.engine.search_title(offered.title_id.clone());
+        search.await.unwrap();
+        offered.tick().await;
         assert_eq!(offered.added(), [first, second], "{of:?}: the next best");
         assert_eq!(offered.part_state().await, PartState::Downloading, "{of:?}");
-
-        offered
-            .engine
-            .search_title(offered.title_id.clone())
-            .await
-            .unwrap();
-        offered.tick().await;
-        assert_eq!(offered.added(), [first, second], "{of:?}: never again");
     }
 }
 
-/// #1867: a person cancels the first, forgets its Refusal, cancels the second, and the Job
-/// takes the first again and places it. Its answer reads the first forgotten, not refused.
+/// #1867: a person cancels the first and forgets its Refusal; their search takes the first
+/// again and places it. The canceled Job reads the first forgotten, not refused.
 /// Mutation: `job::refusals` reads every refusal as kept: the first reads refused.
 #[tokio::test]
 async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
     let offered = offered(Of::Film, World::new(), None).await;
-    let [first, second] = offered.names;
+    let [first, _] = offered.names;
     offered.tick().await;
     offered.cancel_download().await.unwrap();
     offered.tick().await;
-    offered.tick().await;
-    assert_eq!(offered.added(), [first, second]);
 
     let mut registry = Registry::default();
     bowerbird_engine::register(&mut registry, &offered.engine, &offered.world.store).unwrap();
@@ -1774,10 +1712,10 @@ async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
         .unwrap();
     let input = serde_json::json!({ "part_id": parts[0].id });
     call("refusal_clear", input).await.unwrap();
-    offered.cancel_download().await.unwrap();
+    let search = offered.engine.search_title(offered.title_id.clone());
+    search.await.unwrap();
     offered.tick().await;
-    offered.tick().await;
-    assert_eq!(offered.added(), [first, second, first], "taken again");
+    assert_eq!(offered.added(), [first, first], "taken again");
     let file = DownloadFile {
         path: PathBuf::from(format!("/downloads/{first}.mkv")),
         bytes: 4 * GB,
@@ -1793,24 +1731,21 @@ async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
     )
     .await
     .unwrap();
-    let job_id = &listed["items"][0]["id"];
-    let got = call("job_get", serde_json::json!({ "job_id": job_id }))
+    let placed = &listed["items"][0];
+    assert_eq!(placed["state"], "succeeded", "{listed:#}");
+    assert_eq!(placed["release_name"], first, "{listed:#}");
+    let canceled = &listed["items"][1]["id"];
+    let got = call("job_get", serde_json::json!({ "job_id": canceled }))
         .await
         .unwrap();
-    assert_eq!(got["job"]["state"], "succeeded", "{got:#}");
-    assert_eq!(got["job"]["release_name"], first, "{got:#}");
+    assert_eq!(got["job"]["state"], "failed", "{got:#}");
     let refusals: Vec<(String, bool)> = (got["refusals"].as_array().unwrap().iter())
         .map(|refusal| {
             let name = refusal["release_name"].as_str().unwrap().to_owned();
             (name, refusal["forgotten"].as_bool().unwrap())
         })
         .collect();
-    assert_eq!(
-        refusals,
-        [(first.to_owned(), true), (second.to_owned(), false)],
-        "{got:#}"
-    );
-    assert_eq!(listed["items"].as_array().unwrap().len(), 1, "one Job");
+    assert_eq!(refusals, [(first.to_owned(), true)], "{got:#}");
 }
 
 /// A complete Download is removed at once too: the cancel does not wait out its Tracker's

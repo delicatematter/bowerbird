@@ -29,7 +29,8 @@ export function useConfirm<T = true>() {
 }
 
 /**
- * The open confirm: the question in `children`, the destructive `action`, then Keep. Focus starts on Keep; Escape keeps.
+ * The open confirm: the question in `children`, any `other` choice, the destructive `action`, then Keep. Focus starts on
+ * Keep; Escape keeps.
  * The one place a destructive button is drawn (`button.danger`).
  */
 export function Confirm(props: {
@@ -39,8 +40,9 @@ export function Confirm(props: {
   busy?: boolean;
   as?: "p" | "span" | "div";
   children?: ReactNode;
+  other?: ReactNode;
 }) {
-  const { action, onConfirm, onBack, busy = false, as: Tag = "p", children } = props;
+  const { action, onConfirm, onBack, busy = false, as: Tag = "p", children, other } = props;
   const safe = useRef<HTMLButtonElement>(null);
   useEffect(() => safe.current?.focus(), []);
   const onKeyDown = (event: KeyboardEvent) => {
@@ -53,6 +55,8 @@ export function Confirm(props: {
       {children}
       {children != null && " "}
       <span className="confirm-choices">
+        {other}
+        {other != null && " "}
         <button type="button" className="danger" disabled={busy} onClick={onConfirm}>
           {action}
         </button>{" "}

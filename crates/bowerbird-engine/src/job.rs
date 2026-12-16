@@ -699,6 +699,9 @@ pub(crate) struct Transition {
     pub put_off: Option<ClientDownloadId>,
     /// Fetch read `client_download_id`'s file list from its torrent file.
     pub listed: bool,
+    /// A person's Cancel and remove ended the Job: its Parts wait for them
+    /// ([`want::set_stopped`]).
+    pub stopped: bool,
 }
 
 /// [`SeedingOut`] before it is dated.
@@ -885,6 +888,8 @@ pub(crate) fn start_picked(
             take_from(transaction, &other, part_id, by, now)?;
         }
     }
+    // A pick is the person's ask: what their cancel stopped goes on.
+    want::set_stopped(transaction, parts, false)?;
     let want_id = want::of_title(transaction, title_id)?.map(|want| want.id);
     let at = date::timestamp(now);
     write(
@@ -1258,6 +1263,9 @@ pub(crate) fn apply(
     };
     for part_id in &parts {
         settle(transaction, part_id, transition.part_state)?;
+    }
+    if transition.stopped {
+        want::set_stopped(transaction, &parts, true)?;
     }
     // Settling would leave a Part with a file `available`; a refusal is for a person.
     let guarded = transition
@@ -2098,20 +2106,6 @@ pub(crate) fn left_needs_help(connection: &Connection, id: &JobId) -> Result<boo
     Ok(found)
 }
 
-/// Who canceled, when the Job's newest refuse step is a person's cancel. Its caller also
-/// checks the Job ended in Decide: a Release sent after the cancel can fail with no refuse
-/// step of its own.
-pub(crate) fn ended_on_cancel(
-    connection: &Connection,
-    id: &JobId,
-) -> Result<Option<String>, StoreError> {
-    let newest = steps_of(connection, id, Some(REFUSE_STEP))?.pop();
-    Ok(match newest.and_then(|step| step.detail) {
-        Some(StepDetail::Canceled { by }) => Some(by),
-        _ => None,
-    })
-}
-
 /// Whether a Job of the Title started after `id` placed the Part. Ids are in order of
 /// creation; `started_at` is to the second, which two Jobs can share.
 pub(crate) fn placed_after(
@@ -2552,7 +2546,7 @@ pub(crate) fn ask_cancel(
         by,
         pick: None,
     });
-    // A canceled pick is no longer the person's choice: Best release goes on for its Parts.
+    // A canceled pick is no longer the person's choice: what comes next is theirs to ask.
     // Only a Part with no file carries the pick's mark; a held file keeps its own.
     if record.picked {
         record.picked = false;
@@ -2592,6 +2586,14 @@ pub(crate) fn forget_picks(connection: &Connection, title_id: &TitleId) -> Resul
     let mut forgotten = want::picked(connection, title_id)?;
     forgotten.retain(|id| !kept.contains(id));
     want::set_picked(connection, &forgotten, false)
+}
+
+/// A person's search lets every Part of the Title their cancel stopped be searched again.
+pub(crate) fn forget_stops(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
+    let parts: Vec<PartId> = (want::parts(connection, title_id)?.into_iter())
+        .map(|part| part.id)
+        .collect();
+    want::set_stopped(connection, &parts, false)
 }
 
 /// Whether what a Feed offered the Job, or brought it to judge with its search, moved since
@@ -2745,6 +2747,7 @@ mod tests {
             shadowed: false,
             put_off: None,
             listed: false,
+            stopped: false,
         }
     }
 

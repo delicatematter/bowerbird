@@ -635,7 +635,11 @@ async fn a_blocked_release_is_listed_blocked_and_a_pick_takes_it() {
     assert_eq!(h.added(), [BEST], "Best release does not take it again");
     let got = h.want(&added["id"]).await;
     let part = &got["seasons"][0]["parts"][0];
-    assert_eq!(part["state"], "missing", "keeps looking: {got:#}");
+    assert_eq!(part["state"], "missing", "{got:#}");
+    assert_eq!(
+        got["want"]["state"], "stopped",
+        "waits for the person: {got:#}"
+    );
 
     let listed = h.list().await;
     let rows = listed["releases"].as_array().unwrap();
@@ -652,8 +656,8 @@ async fn a_blocked_release_is_listed_blocked_and_a_pick_takes_it() {
     assert_eq!(h.added(), [BEST, BEST], "picked by hand");
 }
 
-/// A canceled pick is no longer the person's choice: Best release takes the best, and its
-/// file is not marked picked.
+/// A canceled pick is no longer the person's choice: their Best release takes the best, and
+/// its file is not marked picked.
 /// Mutation: `ask_cancel` keeps `picked`: the placed file reads picked.
 #[tokio::test(start_paused = true)]
 async fn a_canceled_pick_goes_on_to_best_release() {
@@ -667,11 +671,137 @@ async fn a_canceled_pick_goes_on_to_best_release() {
     for minute in 1..=3 {
         h.run(start + minute * MINUTE).await;
     }
+    assert_eq!(h.added(), [LOW], "nothing in its place by itself");
+    let input = json!({ "want_id": added["id"] });
+    h.call("want_search", input).await.unwrap();
+    h.run(start + 4 * MINUTE).await;
     assert_eq!(h.added(), [LOW, BEST]);
     h.finish(2, start + 4 * MINUTE).await;
     let got = h.want(&added["id"]).await;
     assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
     assert_eq!(got["want"]["picked"], json!([]), "{got:#}");
+}
+
+/// `any` added with Best release, its first Download canceled with Cancel and remove.
+async fn canceled_and_removed(h: &Harness, start: i64) -> Value {
+    let input = json!({
+        "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
+        "profile_id": "any",
+    });
+    let added = h.call("want_add", input).await.unwrap();
+    h.run(start).await;
+    assert_eq!(h.added(), [BEST], "the best first");
+    h.cancel_download().await;
+    for minute in 1..=3 {
+        h.run(start + minute * MINUTE).await;
+    }
+    assert_eq!(
+        h.world.client.removed(),
+        [ClientDownloadId::new("fake-1")],
+        "removed"
+    );
+    added
+}
+
+/// BEHAVIORS.md 5.15 (#1899): Cancel and remove sends nothing in the Download's place, and no
+/// Feed Release or scheduled search takes one for it later. The Want and its Part read
+/// Stopped; the Job reads Canceled.
+/// Mutation: `refuse` goes back to Search after a person's cancel: the next best is added.
+/// Mutation: `SEARCHED` leaves out the `stopped` mark: the Feed's 720p is taken.
+#[tokio::test(start_paused = true)]
+async fn cancel_and_remove_sends_nothing_and_no_later_search_takes_one() {
+    let h = Harness::new(Mode::default());
+    let start = now();
+    let added = canceled_and_removed(&h, start).await;
+    assert_eq!(h.added(), [BEST], "nothing in its place");
+    let searches = h.tracker.searches();
+
+    let got = h.want(&added["id"]).await;
+    assert_eq!(got["want"]["state"], "stopped", "{got:#}");
+    let part = &got["seasons"][0]["parts"][0];
+    assert_eq!(
+        (&part["state"], &part["stopped"]),
+        (&json!("missing"), &json!(true))
+    );
+    let jobs = h.call("job_list", json!({})).await.unwrap();
+    let job = &jobs["items"][0];
+    assert_eq!(job["state"], "failed", "{jobs:#}");
+    assert!(job["canceled"].is_object(), "who canceled: {jobs:#}");
+
+    h.tracker
+        .publish(vec![release("Larkspur.2020.720p.BluRay-OTHERGROUP")]);
+    for at in (0..2 * DAY).step_by(15 * 60) {
+        h.run(start + 4 * MINUTE + at).await;
+        h.engine.search_missing(start + at, false).await.unwrap();
+    }
+    assert_eq!(
+        h.added(),
+        [BEST],
+        "two days of Feed and backlog rounds take nothing"
+    );
+    assert_eq!(h.tracker.searches(), searches, "nothing searched for it");
+    let got = h.want(&added["id"]).await;
+    assert_eq!(got["want"]["state"], "stopped", "{got:#}");
+}
+
+/// #1899: after Cancel and remove, the person's Best release (a search of the Want) sends the
+/// next fitting Release, never the canceled one.
+/// Mutation: `search_title` keeps the `stopped` mark: nothing is searched.
+#[tokio::test(start_paused = true)]
+async fn best_release_after_cancel_and_remove_sends_the_next_fitting() {
+    let h = Harness::new(Mode::default());
+    let start = now();
+    let added = canceled_and_removed(&h, start).await;
+    let plan = json!({ "want_id": added["id"], "plan": true });
+    let planned = h.call("want_search", plan).await.unwrap();
+    assert_eq!(
+        planned["part_ids"].as_array().map(Vec::len),
+        Some(1),
+        "{planned:#}"
+    );
+
+    h.call("want_search", json!({ "want_id": added["id"] }))
+        .await
+        .unwrap();
+    h.run(start + 4 * MINUTE).await;
+    assert_eq!(h.added(), [BEST, LOW]);
+    let got = h.want(&added["id"]).await;
+    assert_eq!(got["want"]["state"], "queued", "{got:#}");
+}
+
+/// #1899: Cancel and remove on a held film's upgrade keeps the held file, and no later Feed
+/// Release upgrades it until the person asks.
+/// Mutation: `kept_as_is!` leaves out the `stopped` mark: the Feed's other 1080p is taken.
+#[tokio::test(start_paused = true)]
+async fn cancel_and_remove_on_an_upgrade_takes_no_other() {
+    let h = Harness::with(Mode::default(), OUT, vec![release(LOW)]);
+    let start = now();
+    let input = json!({
+        "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
+        "profile_id": "any",
+    });
+    let added = h.call("want_add", input).await.unwrap();
+    h.run(start).await;
+    h.finish(1, start + MINUTE).await;
+    h.tracker.publish(vec![release(BEST)]);
+    for minute in 2..=4 {
+        h.run(start + minute * MINUTE).await;
+    }
+    assert_eq!(h.added(), [LOW, BEST], "the upgrade");
+    h.cancel_download().await;
+    for minute in 5..=7 {
+        h.run(start + minute * MINUTE).await;
+    }
+    assert_eq!(h.world.client.removed(), [ClientDownloadId::new("fake-2")]);
+
+    h.tracker
+        .publish(vec![release("Larkspur.2020.1080p.BluRay-OTHERGROUP")]);
+    for at in (0..DAY).step_by(15 * 60) {
+        h.run(start + 8 * MINUTE + at).await;
+    }
+    assert_eq!(h.added(), [LOW, BEST], "no other upgrade");
+    let got = h.want(&added["id"]).await;
+    assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
 }
 
 /// BEHAVIORS.md 1.24: a list for what a running Download holds lists what the Trackers have,

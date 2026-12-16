@@ -283,10 +283,16 @@
 **Revisit if:** that case turns up on a real Job.
 
 ### A Job that ended on a cancel stays `failed` and reads Canceled (#1879)
-**Chose:** the Job stays `failed`. `job_list` serves `canceled` when it ended in Decide and its newest refuse step is a person's cancel. The step names who canceled (`StepDetail::Canceled`).
+**Chose:** the Job stays `failed`. `job_list` serves `canceled` when its newest step is a person's cancel's refuse step, where Cancel and remove ends it (#1899). The step names who canceled (`StepDetail::Canceled`).
 **Over:** ending such a Job in state `canceled`.
 **Because:** `canceled` means no search ran: pacing skips such a Job when it reads when a Part was last searched, and the fold reads `failed`.
 **Revisit if:** another reader needs to tell such a Job apart from a failed one.
+
+### Cancel and remove stops the Parts, not the Want (#1899)
+**Chose:** a stored mark on each Part the canceled Job held (`PartRecord::stopped`). The backlog search, the Feed and upgrades skip a marked Part. `want_search` clears every mark of the Title; a pick clears its Parts'.
+**Over:** a mark on the Want; ending the Job with nothing more, so the next round searches again.
+**Because:** a product decision, and nothing is sent by itself. Without a mark the backlog search finds the Part missing and sends the next best within a round, so Cancel would only delay it. A Want-wide mark would stop a show's other episodes too.
+**Revisit if:** people expect asking for a Title again (`want_add`) to clear it as well.
 
 ### Stall clocks live in memory, their start in the stored progress
 **Chose:** the worker keeps each running Download's last progress and when it last moved, by Job, in memory. The clock runs only while the client says `downloading`. Once a Download has been stuck 10 minutes, its kind and start go into the stored `DownloadProgress.stuck`; a restart resumes the clock from there.

@@ -1,6 +1,7 @@
 // node --test scripts/
 // #1517: Cancel on a Download Bowerbird added. The confirm names the Tracker and what came
-// down so far; a seeding Download and one Bowerbird did not add have no Cancel.
+// down so far; a seeding Download and one Bowerbird did not add have no Cancel. #1899: it offers
+// Cancel this one.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
@@ -51,7 +52,7 @@ const answers: Answers = {
     total: 3,
     next_offset: null,
   },
-  job_list: { items: [{ id: "job_running0000000000", indexer_id: "nightjar" }], total: 1, next_offset: null },
+  job_list: { items: [{ id: "job_running0000000000", indexer_id: "nightjar", want_id: "want_larkspur00000000" }], total: 1, next_offset: null },
   download_cancel: { job: {}, change: "cancel asked" },
 };
 
@@ -64,14 +65,27 @@ test("only a running Download Bowerbird added has Cancel", async () => {
 });
 
 // Mutation: the question leaves out the Tracker: the text check fails.
-test("the confirm names the Tracker and what came down, then cancels that Job", async () => {
+test("the confirm names the Tracker and what came down, then Cancel and remove cancels that Job", async () => {
   const page = await mount(Downloads, "/downloads", answers);
   await page.click(page.find("Cancel…", "button"));
   assert.deepEqual(sent("job_list"), [{ title_id: title.id, state: "running" }]);
   assert.match(page.text(), /Cancel and delete it\? 1\.2GB of 4GB came from nightjar\./);
+  const inConfirm = (element: HTMLElement) => element.tagName === "BUTTON" && element.closest(".confirm") !== null;
+  const choices = page.findAll(inConfirm).map((button) => button.textContent);
+  assert.deepEqual(choices, ["Cancel this one", "Keep"]);
   assert.deepEqual(sent("download_cancel"), [], "nothing before the confirm");
-  await page.click(page.find("Cancel download", "button"));
+  await page.click(page.find("Cancel and remove", "button"));
   assert.deepEqual(sent("download_cancel"), [{ job_id: "job_running0000000000" }]);
+  assert.equal(page.address(), "/downloads", "nothing to pick");
+});
+
+// Mutation: Select different release stays on the page: the address check fails.
+test("Select different release cancels, then opens Pick release on the Want", async () => {
+  const page = await mount(Downloads, "/downloads", answers);
+  await page.click(page.find("Cancel…", "button"));
+  await page.click(page.find("Select different release", "button"));
+  assert.deepEqual(sent("download_cancel"), [{ job_id: "job_running0000000000" }]);
+  assert.equal(page.address(), "/wants/want_larkspur00000000?pick=1");
 });
 
 test("Keep backs out without canceling", async () => {

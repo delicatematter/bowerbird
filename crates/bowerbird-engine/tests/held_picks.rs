@@ -511,6 +511,39 @@ async fn a_canceled_pick_keeps_an_earlier_pick() {
     assert_eq!(lib.added(), [LOW, OTHER], "nothing replaces a pick");
 }
 
+/// #1899: Cancel and remove on a held film's pick never touches the held file, and a day of
+/// Feed rounds takes nothing for it. The Want reads what it holds, not Stopped.
+/// Mutation: `job::settle` ignores the live file: the held Part reads missing and stopped.
+#[tokio::test(start_paused = true)]
+async fn cancel_and_remove_on_a_held_film_leaves_its_file() {
+    let lib = lib(true).await;
+    lib.pick(LOW).await;
+    lib.engine.tick().await.unwrap();
+    lib.cancel_download().await;
+    for _ in 0..3 {
+        lib.engine.tick().await.unwrap();
+    }
+    assert_eq!(lib.client.removed(), [ClientDownloadId::new("fake-1")]);
+    assert_eq!(read(&lib.old()), OLD, "the held file is untouched");
+    assert_eq!(lib.live().await, [format!("media:{OLD_PATH}")]);
+    assert_eq!(lib.release_of_live().await, [Some(HELD.to_owned())]);
+
+    lib.tracker.publish(vec![release_from("tracker", OTHER)]);
+    let start = now();
+    for at in (0..DAY).step_by(15 * 60) {
+        lib.run(start + at).await;
+    }
+    assert_eq!(lib.added(), [LOW], "nothing in its place");
+    let wants = lib.call(
+        "want_list",
+        json!({ "states": ["available", "may_return", "stopped"] }),
+    );
+    let wants = wants.await.unwrap();
+    let want = &wants["items"][0];
+    assert_eq!(want["state"], "available", "{wants:#}");
+    assert_eq!(read(&lib.old()), OLD);
+}
+
 /// A cancel read after Process placed the pick's file: the file is recorded (5.14), but
 /// it is no longer the person's choice.
 /// Mutation: `apply` marks the placed Parts picked whatever the record says: it reads picked.

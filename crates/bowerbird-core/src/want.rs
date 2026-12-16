@@ -553,6 +553,9 @@ pub struct WantProgress {
     pub available: u32,
     /// Out, and nothing running for it.
     pub missing: u32,
+    /// Missing, held back by a person's cancel ([`PartActivity::stopped`]).
+    #[serde(default)]
+    pub stopped: u32,
     pub searching: u32,
     /// Searching, its Job choosing among Releases at its `choose_at`.
     pub choosing: u32,
@@ -617,6 +620,9 @@ pub struct PartActivity {
     /// `skipped` in the Scope because its file is gone, named by an open `file_gone`
     /// Warning: it counts as Needs help until a person answers.
     pub gone: bool,
+    /// A person's Cancel and remove left it waiting for them: nothing is searched for it
+    /// until they pick or search.
+    pub stopped: bool,
 }
 
 /// What a Part's running Job and stored Download show, read for [`PartActivity::new`].
@@ -657,6 +663,7 @@ impl PartActivity {
             judged: Judged::GoodEnough,
             counts: true,
             gone: false,
+            stopped: false,
         }
     }
 }
@@ -682,6 +689,7 @@ impl WantProgress {
                 _ if part.shadowed => &mut progress.shadowed,
                 _ if part.queued => &mut progress.queued,
                 PartState::Available => &mut progress.available,
+                PartState::Missing if part.stopped => &mut progress.stopped,
                 PartState::Missing => &mut progress.missing,
                 PartState::Searching => &mut progress.searching,
                 PartState::Downloading => match (part.stuck, part.client) {
@@ -761,6 +769,8 @@ text_enum! {
         // A Job collects Releases to choose among at its `choose_at`.
         Choosing = "choosing",
         Searching = "searching",
+        // A person's Cancel and remove left a missing Part waiting for them.
+        Stopped = "stopped",
         Missing = "missing",
         // Everything out is held, and a Part is not out yet or the show lists none.
         Unreleased = "unreleased",
@@ -805,6 +815,7 @@ impl WantState {
             (either(|n| n.processing), Self::Processing),
             (p.choosing > 0, Self::Choosing),
             (p.searching > 0, Self::Searching),
+            (p.stopped > 0, Self::Stopped),
             (p.missing > 0, Self::Missing),
             // A show listing no episode has nothing out yet, ended or not (#1770).
             (p.unreleased > 0 || f.lists_none, Self::Unreleased),
@@ -1012,7 +1023,7 @@ mod tests {
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
         type Step = fn(&mut WantFacts, &mut WantProgress);
-        let steps: [(Step, WantState); 22] = [
+        let steps: [(Step, WantState); 23] = [
             (|_, _| {}, WantState::Canceled),
             (|f, _| f.canceled = false, WantState::Available),
             (
@@ -1032,6 +1043,7 @@ mod tests {
                 WantState::Unreleased,
             ),
             (|_, p| p.missing = 1, WantState::Missing),
+            (|_, p| p.stopped = 1, WantState::Stopped),
             (|_, p| p.searching = 1, WantState::Searching),
             (|_, p| p.choosing = 1, WantState::Choosing),
             (|_, p| p.processing = 1, WantState::Processing),
@@ -1059,7 +1071,7 @@ mod tests {
         let mut progress = WantProgress::default();
         for (row, (step, want)) in steps.into_iter().enumerate() {
             step(&mut facts, &mut progress);
-            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 22 - row);
+            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 23 - row);
         }
     }
 

@@ -750,6 +750,8 @@ pub struct DatedPart {
     pub shadowed: bool,
     /// Missing, and its last search found only Unsure Releases for it (`want::unsure`).
     pub unsure: bool,
+    /// Its Want counts it `stopped`.
+    pub stopped: bool,
 }
 
 /// `parts` must be sorted by season, as `want::parts` returns them; `running` is
@@ -783,6 +785,7 @@ pub fn by_season(
             queued: adds.is_some_and(|a| a.queued),
             shadowed: adds.is_some_and(|a| a.shadowed),
             unsure: unsure.contains(&part.id) && part.state == PartState::Missing,
+            stopped: adds.is_some_and(|a| a.stopped) && part.state == PartState::Missing,
             part,
         };
         match groups.last_mut() {

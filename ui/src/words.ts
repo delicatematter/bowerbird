@@ -75,6 +75,10 @@ export const NUMBERING_TAGS: Record<string, { label: string; help: string }> = {
 /** Pick release's two answers: Bowerbird chooses, or the person does. */
 export const RELEASE_CHOICE_LABEL = { best: "Best release", pick: "Pick release" } as const;
 
+/** A download cancel's two choices: both remove it; the first then opens Pick release. */
+export const SELECT_DIFFERENT_LABEL = "Select different release";
+export const CANCEL_AND_REMOVE_LABEL = "Cancel and remove";
+
 /** A Release the Profile, a Rule or a Refusal turns down, wherever a list shows one. */
 export const RULED_OUT_LABEL = "Ruled out";
 
@@ -235,6 +239,7 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   processing: "Processing",
   choosing: "Choosing",
   searching: "Searching",
+  stopped: "Stopped",
   missing: "Missing",
   unreleased: "Not out yet",
   may_return: "May return",
@@ -261,6 +266,7 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   processing: "Unpacking, checking or moving into the Library",
   choosing: "Collecting releases to choose the best",
   searching: "Asking the Trackers now",
+  stopped: "Download canceled: waits for Search now or a pick",
   missing: "Out, not in the Library, nothing on the way",
   unreleased: "All out so far here, more to come",
   may_return: "All here, the show may get more episodes",
@@ -319,6 +325,7 @@ const COUNTED: [keyof WantProgress, string][] = [
   ["processing", "processing"],
   ["choosing", "choosing"],
   ["searching", "searching"],
+  ["stopped", "stopped"],
   ["missing", "missing"],
   ["unreleased", "not out yet"],
 ];
@@ -412,9 +419,10 @@ export function seasonWords(
 
 /** A Part's word, as its Want counts it; while it downloads, the stream's `download` is newer than the read. */
 export function partWord(
-  part: Pick<DatedPart, "state" | "choosing" | "queued" | "shadowed">,
+  part: Pick<DatedPart, "state" | "choosing" | "queued" | "shadowed" | "stopped">,
   download?: DownloadWordOf,
 ): string {
+  if (part.stopped) return WANT_STATE_LABEL.stopped;
   if (part.choosing) return WANT_STATE_LABEL.choosing;
   if (part.shadowed) return WANT_STATE_LABEL.shadowed;
   if (part.state === "downloading" && download) return downloadWord(download);
@@ -443,6 +451,7 @@ export function tone(state: PartState | WantState): Tone {
       return "trouble";
     case "skipped":
     case "canceled":
+    case "stopped":
     case "paused":
       return "off";
     default:

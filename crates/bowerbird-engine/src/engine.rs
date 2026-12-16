@@ -2236,6 +2236,7 @@ impl Engine {
                 let title = want::title(&transaction, &title_id)?;
                 // Asking for the best again lets picked files be bettered.
                 job::forget_picks(&transaction, &title_id)?;
+                job::forget_stops(&transaction, &title_id)?;
                 // Asking ends a Feed's wait: its Job searches now and chooses at once.
                 let mut asked = Vec::new();
                 for row in job::running(&transaction)? {
@@ -2285,11 +2286,14 @@ impl Engine {
             .inner
             .store
             .call(move |c| {
+                // As `search_title` searches; dropping the transaction rolls it back.
+                let transaction = c.transaction()?;
+                job::forget_stops(&transaction, &title_id)?;
                 search_now(
-                    c,
+                    &transaction,
                     &profiles,
                     (&languages, when_done),
-                    &want::title(c, &title_id)?,
+                    &want::title(&transaction, &title_id)?,
                 )
             })
             .await?;
@@ -2835,7 +2839,7 @@ impl Engine {
                     }
                 }
             }
-            (_, stage, _, _) => Some(stopped(Stop {
+            (_, stage, _, _) => Some(ended_on(Stop {
                 part_state: PartState::Missing,
                 step: NewStepResult::new(
                     stage,
@@ -3778,7 +3782,7 @@ impl Engine {
     ) -> Option<Transition> {
         let job = &running.job;
         let Some(client) = (self.inner.plugins.download_client)() else {
-            return Some(stopped(Stop {
+            return Some(ended_on(Stop {
                 part_state: PartState::NeedsHelp,
                 step: NewStepResult::new(
                     Stage::Fetch,
@@ -4812,7 +4816,8 @@ impl Engine {
     /// Records the Refusal, removes the Download when nothing was placed from it, and
     /// sends the Job back to Search at once for the Parts still wanted, however many
     /// Releases were refused before. With `placed` the Job ends: what it placed stays, and
-    /// the backlog search takes the rest.
+    /// the backlog search takes the rest. A person's cancel ends it, its Parts stopped: nothing
+    /// takes its place by itself (BEHAVIORS.md 5.15).
     async fn refuse(
         &self,
         job: &Job,
@@ -4889,7 +4894,7 @@ impl Engine {
             release_name: release.name.clone(),
             client_download_id: job.client_download_id.clone(),
             reason,
-            blocked_by,
+            blocked_by: blocked_by.clone(),
             unsure: cause == RefusalCause::Unsure,
         });
         if let Some(mut placed) = placed {
@@ -4899,6 +4904,16 @@ impl Engine {
                 refused,
                 warning,
                 ..placed
+            });
+        }
+        if blocked_by.is_some() {
+            return Some(Transition {
+                events,
+                refused,
+                seed_out,
+                warning,
+                stopped: true,
+                ..ended(stage, JobState::Failed, PartState::Missing, steps)
             });
         }
         // A person's pick is never swapped for another Release: they choose what comes next.
@@ -5149,7 +5164,7 @@ impl Engine {
     }
 
     /// Removes the Download a person canceled, with its files, unless another hold remains,
-    /// and blocks its Release for the Job's Parts. The Job then searches, as after a Refusal:
+    /// and blocks its Release for the Job's Parts. The Job ends there ([`Engine::refuse`]):
     /// Best release skips a blocked Release, and a pick may still take it. `None` while the
     /// client is unreachable.
     async fn cancel_download(
@@ -5424,7 +5439,7 @@ impl Engine {
         match lost {
             Lost::Stop(stop) => {
                 self.inner.watches.lock().await.remove(&job.id);
-                Some(self.seed_out_ended(job, release, stopped(stop)))
+                Some(self.seed_out_ended(job, release, ended_on(stop)))
             }
             Lost::Gone(reason) => {
                 self.refuse_all(
@@ -8121,6 +8136,7 @@ fn ended(
         shadowed: false,
         put_off: None,
         listed: false,
+        stopped: false,
     }
 }
 
@@ -8288,7 +8304,7 @@ fn shadow_choice_dropped() -> Transition {
     }
 }
 
-fn stopped(stop: Stop) -> Transition {
+fn ended_on(stop: Stop) -> Transition {
     ended(
         stop.step.stage,
         JobState::Failed,

@@ -1,11 +1,13 @@
-// A running Download Bowerbird added: its Release and bar, and Cancel, which removes it with its files and blocks its Release (#1517).
+// A running Download Bowerbird added: its Release and bar, and Cancel, which removes it with its files and blocks its Release
+// (#1517, #1899).
 import { call } from "./api";
 import { DownloadBar, ErrorBox, useAction, ReleaseName } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { liveDownload } from "./live";
+import { navigate } from "./router";
 import { TrackerName } from "./tracker-names";
 import type { DownloadCancelOutput, DownloadProgress, Job, JobListOutput } from "./types";
-import { sizeLabel } from "./words";
+import { CANCEL_AND_REMOVE_LABEL, SELECT_DIFFERENT_LABEL, sizeLabel } from "./words";
 
 /** A Title's running Download on its Title and Want pages: its Release by name, its bar and Cancel. */
 export function RunningDownload(props: { titleId: string; jobs: Job[]; download: DownloadProgress }) {
@@ -40,32 +42,47 @@ function Question({ tracker, download }: { tracker: string; download: Figures })
   );
 }
 
-/** Cancel…, then the confirm. The Tracker is read when asked: only `job_list` serves it. */
+/** Cancel…, then the confirm. The Tracker and the Want are read when asked: only `job_list` serves them. */
 export function CancelDownload(props: { jobId: string; titleId: string; download: Figures }) {
   const { jobId, titleId, download } = props;
-  const confirm = useConfirm<string>();
+  const confirm = useConfirm<{ tracker: string; wantId: string | null }>();
   const action = useAction();
   // A Job missing from the list has ended: nothing to cancel, so nothing to ask.
   const ask = () =>
     action.run(
       () => call<JobListOutput>("job_list", { title_id: titleId, state: "running" }),
       (listed) => {
-        const tracker = listed.items.find((job) => job.id === jobId)?.indexer_id;
-        if (tracker) confirm.ask(tracker);
+        const job = listed.items.find((one) => one.id === jobId);
+        if (job?.indexer_id) confirm.ask({ tracker: job.indexer_id, wantId: job.want_id });
       },
     );
-  const cancel = () => action.run(() => call<DownloadCancelOutput>("download_cancel", { job_id: jobId }), confirm.done);
+  const cancel = (then: () => void) =>
+    action.run(
+      () => call<DownloadCancelOutput>("download_cancel", { job_id: jobId }),
+      () => {
+        confirm.done();
+        then();
+      },
+    );
+  const wantId = confirm.asking?.wantId;
   return (
     <div className="cancel-download">
       {confirm.asking ? (
         <Confirm
           as="span"
-          action={action.pending ? "Canceling…" : "Cancel download"}
+          action={action.pending ? "Canceling…" : CANCEL_AND_REMOVE_LABEL}
           busy={action.pending}
-          onConfirm={cancel}
+          onConfirm={() => cancel(() => {})}
           onBack={confirm.back}
+          other={
+            wantId && (
+              <button type="button" disabled={action.pending} onClick={() => cancel(() => navigate(`/wants/${wantId}?pick=1`))}>
+                {SELECT_DIFFERENT_LABEL}
+              </button>
+            )
+          }
         >
-          <Question tracker={confirm.asking} download={download} />
+          <Question tracker={confirm.asking.tracker} download={download} />
         </Confirm>
       ) : (
         <button ref={confirm.opener} type="button" disabled={action.pending} onClick={ask}>

@@ -153,6 +153,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Processing | `processing` | A Part, or a held file's upgrade, is processing. |
 | Choosing | `choosing` | A Job is choosing for a Part. |
 | Searching | `searching` | A Part is searching. Not a Tracker's `searching` section, which holds how it is searched. |
+| Stopped | `stopped` | A missing Part is Stopped (`WantProgress::stopped`). |
 | Missing | `missing` | A Part is missing. |
 | Not out yet | `unreleased` | Everything out is held, and a Part is not out yet or the show lists no episode yet. |
 | May return | `may_return` | Everything is held, and the Scope is not closed. |
@@ -160,6 +161,8 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Canceled | `canceled` | The Scope is empty. |
 
 **Closed** (`Scope::closed`, `want::season_closed`): nothing more can come into a Scope. A season is Closed once the show has ended, or, for a season not 0, once a later season is listed.
+
+**Stopped** (`PartRecord::stopped`, `want::set_stopped`, `want::forget_stops`, `DatedPart::stopped`): a Part whose Download a person canceled with Cancel and remove. No backlog search, Feed or upgrade takes a Release for it (`SEARCHED`, `kept_as_is!`) until a person picks one or searches the Want (`want_search`). A held one reads what it holds. Not Stopping, a Download about to leave the client.
 
 **Asked** (`PartRecord::asked`, `want::asked`, `want::rematch`): a Part an ask moved to `missing`, or a missing Part whose Title's match changed, that no search Job has started for since. The worker searches it at once. Not `Missed::asked`, a count of Trackers.
 
@@ -204,7 +207,7 @@ Rust `JobState`, column `state`.
 | `running` | Its Stage's Want state: Searching, Choosing, Processing; in Fetch its Download's word (Download words), Shadowed while it holds a Shadow choice |
 | `succeeded` | In library |
 | `failed`, `needs_help` | Needs help |
-| `failed`, `canceled` (it ended in Decide and its newest refuse step is a person's cancel: the search after found nothing to send) | Canceled, then who canceled |
+| `failed`, `canceled` (its newest step is a person's cancel's refuse step) | Canceled, then who canceled |
 | `failed`, outcome `nothing_found` | Nothing found |
 | `failed`, outcome `none_fit` | None fits |
 | `failed`, otherwise | Failed |
@@ -281,7 +284,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Refusal cause | `RefusalCause` | `cause` | Why a Release was refused, in one word: `not_added`, `failed`, `not_started`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `wrong_video`, `unchecked`, `wrong_torrent`, `other_title`, `canceled`, `unsure`, `ruled_out`. A Refusal with cause `unsure` carries `Refusal::unsure`, and a pick may take it. |
 | Needs help cause | `want::NeedsHelp`, `want::HelpCause` | `needs_help` (`want_get`), `from` (`job`, `file_gone`) | Why Parts read Needs help now: for a `needs_help` Part, the reason of its newest Job when that Job left it so; for a gone one, its open `file_gone`. Not a Refusal. |
 | Blocked | `Refusal::blocked_by`, `Refused::blocked`, `pick::blocked` | `blocked_by`, `Blocked` (`release_list`'s `ruled_out`) | A Refusal with `cause` `canceled` and a `blocked_by`: a person canceled its Download, or picked another over it. Decide never takes it again, but a pick may. |
-| Cancel a download | `JobRecord::cancel`, `job::DownloadCancel` (the stored ask), `DownloadCancelOp`, `job::ask_cancel`, `Engine::cancel_download` | `download_cancel`, `cancel` | A person asks to stop a running Job's Download. The worker removes it with its files, blocks its Release and searches again. Not `want_cancel`: the Want stays open. |
+| Cancel a download | `JobRecord::cancel`, `job::DownloadCancel` (the stored ask), `DownloadCancelOp`, `job::ask_cancel`, `Engine::cancel_download` | `download_cancel`, `cancel` | A person asks to stop a running Job's Download. The worker removes it with its files, blocks its Release and ends the Job; its Parts are Stopped. The confirm's two choices, Cancel and remove and Select different release, both ask it; the second then opens Pick release. Not `want_cancel`: the Want stays open. |
 | Best release | `RELEASE_CHOICE_LABEL.best`, `want::PickAnswer::BestRelease`, UI `addedWith` | `picked: false` (`want_add`) | The add dialog's default answer to Release: Decide chooses. Pick release falls back to it when nothing is out or nothing listed can be picked. |
 | Pick release | `pick.rs`, `Engine::pick`, `PartRecord::picked`, `Job::picked` (stored `JobRecord::picked`), `ReleaseListOutput` | `release_list`, `release_name` (`want_add`, `want_search`), `picked` (`WantDetail`), `job.picked`, `held` (`ListedRelease`), `reason` (`ListedRelease`) || A person takes one Release from `release_list`, overruling the Profile and the Rules but `title_match`. Its Job starts at Fetch, taking its Parts from a Job that has not chosen (`job::take_from`). A Download that holds all a list asks for is replaced: its Job goes on with the pick (`job::ask_pick_over`), or hands the pick its Parts and keeps the rest (`job::give_to_pick`). `release_list`'s `running_release` names it. Its file is never bettered, and a failed pick reads needs help, until Search now, another pick or a Profile change; a pick still downloading keeps its mark through Search now and a Profile change (`job::forget_picks`). From a Title's page it replaces a held file and asks the Title's one Want (`want::ask_pick`). `held` marks the Release a held file came from (`MediaFile::release_name`). |
 | Pick lists | Memory cache `pick::PickLists`, `KEPT_FOR` | | `release_list`'s answers, kept half an hour for a pick to take with no second search. |

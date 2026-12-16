@@ -20,7 +20,7 @@ import { named } from "../live";
 import { Candidates } from "../pick";
 import { ProfileSetting } from "../profile-select";
 import { TitlePick } from "../title-pick";
-import { Link, navigate } from "../router";
+import { Link, navigate, redirect, useLocation } from "../router";
 import { say, titleNamed } from "../notice";
 import { SaveCancel } from "../save-cancel";
 import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
@@ -89,6 +89,14 @@ export function WantPage({ wantId }: { wantId: string }) {
   );
   const [scoping, setScoping] = useState(false);
   const [panel, setPanel] = useState<HeadPanel>();
+  // `?pick=1`: a cancel's Select different release, from this page or another.
+  const { path, query } = useLocation();
+  const askedToPick = query.has("pick");
+  useEffect(() => {
+    if (!askedToPick) return;
+    setPanel({ pick: {} });
+    redirect(path);
+  }, [askedToPick, path]);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
     if (loaded.error.kind === "not_found") return <NotFound />;

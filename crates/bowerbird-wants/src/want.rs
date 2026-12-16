@@ -1457,6 +1457,7 @@ pub fn activity(
         let part = PartActivity {
             counts: counts_toward_done(&record.part, out_day, record.dropped, status),
             gone,
+            stopped: record.stopped,
             ..PartActivity::new(record.part.state, *job)
         };
         activity.insert(id.clone(), part);
@@ -2759,12 +2760,14 @@ macro_rules! picked {
     };
 }
 
-/// A Part whose file nothing betters: a person picked it, or its Title is never upgraded.
+/// A Part whose file nothing betters: a person picked it, or canceled its upgrade
+/// ([`PartRecord::stopped`]), or its Title is never upgraded.
 macro_rules! kept_as_is {
     () => {
         concat!(
             "(",
             picked!(),
+            " OR coalesce(json_extract(part.body, '$.stopped'), 0)",
             " OR coalesce(json_extract(title.body, '$.never_upgrade'), 0))"
         )
     };
@@ -2789,6 +2792,25 @@ pub fn set_picked(connection: &Connection, ids: &[PartId], picked: bool) -> Resu
         };
         if part.picked != picked {
             part.picked = picked;
+            write_part(connection, &part)?;
+        }
+    }
+    Ok(())
+}
+
+/// Marks the Parts [`PartRecord::stopped`] (a person's Cancel and remove) or clears it (they
+/// picked or searched). A `skipped` one is not wanted, so nothing waits.
+pub fn set_stopped(
+    connection: &Connection,
+    ids: &[PartId],
+    stopped: bool,
+) -> Result<(), StoreError> {
+    for id in ids {
+        let Some(mut part) = read_part_if_any(connection, id)? else {
+            continue;
+        };
+        if part.stopped != stopped && !(stopped && part.part.state == PartState::Skipped) {
+            part.stopped = stopped;
             write_part(connection, &part)?;
         }
     }
@@ -4440,8 +4462,9 @@ pub struct WantedPart {
 }
 
 /// Which `missing` Parts are searched, by the backlog search, the Feed and a manual search alike:
-/// not one the source dropped.
-const SEARCHED: &str = "NOT coalesce(json_extract(part.body, '$.dropped'), 0)";
+/// not one the source dropped, nor one [`PartRecord::stopped`].
+const SEARCHED: &str = "NOT coalesce(json_extract(part.body, '$.dropped'), 0)
+    AND NOT coalesce(json_extract(part.body, '$.stopped'), 0)";
 
 /// Every `missing` Part of a Title with a matched Want, oldest Title first, that is
 /// [`SEARCHED`].
@@ -5775,6 +5798,10 @@ pub(crate) struct PartRecord {
     /// person asks again: Search now, another pick, or a Profile change.
     #[serde(default)]
     pub picked: bool,
+    /// A person canceled its Download with Cancel and remove: no backlog search, Feed or
+    /// upgrade takes a Release for it until they pick one or search ([`set_stopped`]).
+    #[serde(default)]
+    pub stopped: bool,
 }
 
 impl PartRecord {
@@ -5789,6 +5816,7 @@ impl PartRecord {
             dropped: false,
             asked: false,
             picked: false,
+            stopped: false,
         }
     }
 }
