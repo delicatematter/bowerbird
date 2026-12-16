@@ -407,6 +407,7 @@ impl World {
                     &metadata,
                     None,
                     &today,
+                    bowerbird_core::date::now_seconds(),
                     &want::adopts_nothing(),
                     None,
                 )
@@ -745,6 +746,7 @@ impl World {
                     &metadata,
                     None,
                     &today,
+                    bowerbird_core::date::now_seconds(),
                     &want::adopts_nothing(),
                     None,
                 )?;

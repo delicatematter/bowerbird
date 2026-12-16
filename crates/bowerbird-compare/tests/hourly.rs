@@ -3,14 +3,16 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bowerbird_compare::POLL_EVERY;
+use bowerbird_core::start::START_WAITS;
 use bowerbird_core::{Nudge, date};
 use bowerbird_secrets::{Plaintext, SecretName};
 use common::{KEY, StandIn, World, at};
 use serde_json::Value;
 use tokio::sync::broadcast::Receiver;
+use tokio::time::Instant;
 
 /// #1701: a read that fails is a Warning naming the source and the cause, not only a log line.
 #[tokio::test(start_paused = true)]
@@ -67,15 +69,20 @@ async fn a_source_that_answers_a_moment_after_a_start_raises_no_warning() {
     let mut nudges = world.bus.subscribe_nudges();
     let sonarr = Some(format!("{url}/sonarr"));
     stand_in.set(1);
-    stand_in.down_for(Duration::from_secs(20));
-    let started = tokio::time::Instant::now();
+    stand_in.down_tries(3);
     world.poller(sonarr.clone(), None).start();
     until_tried(&stand_in, 4).await;
     poll_ends(&mut nudges).await;
 
     let tried = stand_in.tried();
     assert_eq!(tried.len(), 4, "the fourth try answers");
-    assert!(tried[3] - started < Duration::from_secs(60));
+    for (pair, wait) in tried.windows(2).zip(START_WAITS) {
+        assert!(
+            pair[1] - pair[0] >= wait,
+            "{:?} after a wait of {wait:?}",
+            pair[1] - pair[0]
+        );
+    }
     assert_eq!(world.warnings().await, Vec::<Value>::new());
     let list = world.compare_list(sonarr, None).await;
     assert!(list["reads"]["sonarr"]["read_at"].is_string(), "{list}");
@@ -89,22 +96,23 @@ async fn a_source_that_never_answers_after_a_start_is_one_warning_after_the_trie
     let world = World::new();
     let mut nudges = world.bus.subscribe_nudges();
     stand_in.set(1);
-    stand_in.down_for(POLL_EVERY * 2);
+    stand_in.down_tries(START_WAITS.len() + 1);
     world.poller(Some(format!("{url}/sonarr")), None).start();
-    until_tried(&stand_in, 4).await;
+    until_tried(&stand_in, START_WAITS.len()).await;
     assert_eq!(world.warnings().await, Vec::<Value>::new(), "not yet");
 
-    until_tried(&stand_in, 5).await;
+    until_tried(&stand_in, START_WAITS.len() + 1).await;
     poll_ends(&mut nudges).await;
     let warnings = world.warnings().await;
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert_eq!(warnings[0]["kind"], "history_unreadable");
-    assert_eq!(stand_in.tried().len(), 5);
+    assert_eq!(stand_in.tried().len(), START_WAITS.len() + 1);
 }
 
 /// Moves the clock a second at a time until the stand-in has had `tries` history calls.
+/// Bounded on the test's clock: the start's tries end before the next poll.
 async fn until_tried(stand_in: &StandIn, tries: usize) {
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + POLL_EVERY;
     while stand_in.tried().len() < tries {
         assert!(
             Instant::now() < deadline,
@@ -129,19 +137,14 @@ fn hold_clock() {
     });
 }
 
-/// Waits, in real time, until a poll and any Import it ran have ended.
+/// Waits until a poll and any Import it ran have ended.
 async fn poll_ends(nudges: &mut Receiver<Nudge>) {
-    let deadline = Instant::now() + Duration::from_secs(60);
     let (mut polled, mut importing) = (false, false);
     while !polled || importing {
-        match nudges.try_recv() {
-            Ok(Nudge::Compare) => polled = true,
-            Ok(Nudge::Import { running }) => importing = running,
-            Ok(_) => {}
-            Err(_) => {
-                assert!(Instant::now() < deadline, "no poll ended");
-                tokio::task::yield_now().await;
-            }
+        match nudges.recv().await.unwrap() {
+            Nudge::Compare => polled = true,
+            Nudge::Import { running } => importing = running,
+            _ => {}
         }
     }
 }

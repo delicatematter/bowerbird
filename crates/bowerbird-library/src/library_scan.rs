@@ -4653,6 +4653,7 @@ mod tests {
                         &metadata,
                         None,
                         day,
+                        bowerbird_core::date::now_seconds(),
                         &want::adopts_nothing(),
                         None,
                     )?;

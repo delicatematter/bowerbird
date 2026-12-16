@@ -223,6 +223,7 @@ async fn done_season_1(world: &World, registry: &Registry) -> Value {
                 &listed(),
                 None,
                 &date::today(),
+                bowerbird_core::date::now_seconds(),
                 &want::adopts_nothing(),
                 None,
             )?;

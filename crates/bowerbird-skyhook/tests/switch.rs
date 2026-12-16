@@ -147,6 +147,7 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
                 &metadata,
                 None,
                 "2026-12-12",
+                bowerbird_core::date::now_seconds(),
                 &want::adopts_nothing(),
                 None,
             )
@@ -295,6 +296,7 @@ async fn switching_a_film_between_sources_keeps_its_title_and_file() {
                 &metadata,
                 None,
                 "2026-12-12",
+                bowerbird_core::date::now_seconds(),
                 &want::adopts_nothing(),
                 None,
             )

@@ -1914,6 +1914,7 @@ mod tests {
                     &metadata,
                     None,
                     &match_today,
+                    bowerbird_core::date::now_seconds(),
                     &want::adopts_nothing(),
                     None,
                 )?;

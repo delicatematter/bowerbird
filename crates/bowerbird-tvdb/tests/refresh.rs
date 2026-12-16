@@ -110,6 +110,7 @@ async fn a_show_read_from_skyhook_gains_episode_ids_and_orders_and_keeps_its_fil
                 &metadata,
                 None,
                 "2026-12-15",
+                bowerbird_core::date::now_seconds(),
                 &want::adopts_nothing(),
                 None,
             )

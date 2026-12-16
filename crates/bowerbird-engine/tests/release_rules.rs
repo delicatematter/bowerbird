@@ -367,7 +367,17 @@ async fn a_release_in_the_films_own_language_is_the_original() {
             };
             let today = bowerbird_core::date::today();
             let adopts = want::adopts_nothing();
-            want::match_title(c, &bus, &want.id, &metadata, None, &today, &adopts, None)
+            want::match_title(
+                c,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                &today,
+                bowerbird_core::date::now_seconds(),
+                &adopts,
+                None,
+            )
         })
         .await
         .unwrap();

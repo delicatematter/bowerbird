@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
@@ -41,8 +40,9 @@ pub const KEY: &str = "hand-written-key";
 pub struct StandIn {
     answer: Arc<AtomicUsize>,
     asked: Arc<Mutex<Vec<(String, String)>>>,
-    /// History calls answer 503 until then, on the test's clock.
-    down_until: Arc<Mutex<Option<Instant>>>,
+    /// How many history calls are still to answer 503. A count, not a time: under load a
+    /// real socket's answer can come back after the paused clock moved on.
+    down_tries: Arc<AtomicUsize>,
     /// When each history call came, answered or not.
     tried: Arc<Mutex<Vec<Instant>>>,
     /// History leaves out records before the asked `date`, as Sonarr and Radarr do. The
@@ -80,14 +80,11 @@ impl StandIn {
         let n = self.answer.load(Ordering::SeqCst);
         let name = match call.path.split('/').collect::<Vec<_>>().as_slice() {
             ["", source, "api", "v3", "history", "since"] => {
-                let now = Instant::now();
-                self.tried.lock().unwrap().push(now);
-                if self
-                    .down_until
-                    .lock()
-                    .unwrap()
-                    .is_some_and(|until| now < until)
-                {
+                self.tried.lock().unwrap().push(Instant::now());
+                let down = self
+                    .down_tries
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+                if down.is_ok() {
                     return Answer::Made(StatusCode::SERVICE_UNAVAILABLE.into_response());
                 }
                 let asked = call.query.get("date").cloned().unwrap_or_default();
@@ -124,9 +121,9 @@ impl StandIn {
         self.answer.store(n, Ordering::SeqCst);
     }
 
-    /// History calls answer 503 for `down` from now.
-    pub fn down_for(&self, down: Duration) {
-        *self.down_until.lock().unwrap() = Some(Instant::now() + down);
+    /// The next `tries` history calls answer 503.
+    pub fn down_tries(&self, tries: usize) {
+        self.down_tries.store(tries, Ordering::SeqCst);
     }
 
     pub fn tried(&self) -> Vec<Instant> {

@@ -951,7 +951,8 @@ impl Engine {
         let matched = bowerbird_metadata::with_namesakes(source, metadata).await?;
         let (bus, id) = (self.inner.bus.clone(), want_id.clone());
         let adopt_kept_of = media_file::adopt_kept_of(self.inner.library_config.clone());
-        let today = date::today();
+        let now = date::now_seconds();
+        let today = date::date(now.div_euclid(86_400));
         let written = self
             .inner
             .store
@@ -963,6 +964,7 @@ impl Engine {
                     &matched.metadata,
                     matched.namesakes,
                     &today,
+                    now,
                     &adopt_kept_of,
                     None,
                 )

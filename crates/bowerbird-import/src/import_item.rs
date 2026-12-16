@@ -1581,6 +1581,7 @@ mod tests {
             &metadata,
             None,
             "2026-12-14",
+            bowerbird_core::date::now_seconds(),
             &want::adopts_nothing(),
             None,
         )?;

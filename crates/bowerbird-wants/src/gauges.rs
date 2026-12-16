@@ -203,6 +203,7 @@ mod tests {
                     &dune_metadata,
                     None,
                     today,
+                    bowerbird_core::date::now_seconds(),
                     &want::adopts_nothing(),
                     None,
                 )?;
@@ -222,6 +223,7 @@ mod tests {
                     &future_metadata,
                     None,
                     today,
+                    bowerbird_core::date::now_seconds(),
                     &want::adopts_nothing(),
                     None,
                 )?;
@@ -289,6 +291,7 @@ mod tests {
                     &metadata,
                     None,
                     "2026-12-11",
+                    bowerbird_core::date::now_seconds(),
                     &want::adopts_nothing(),
                     None,
                 )?;

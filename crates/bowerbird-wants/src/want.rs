@@ -649,7 +649,8 @@ fn publish(bus: &EventBus, logged: Vec<LoggedEvent>) {
 /// another Title that is the same, the Want moves to that one and its own empty Title is
 /// dropped. Publishes `want_matched`, and `want_fulfilled` when everything is already on
 /// disk; the Want returned is then the one that went. A removed Title it moves to is
-/// brought back with its kept files.
+/// brought back with its kept files. `now` is its `matched_at`: a search in the same round,
+/// at the same `now`, is not from before the match. Take `now` no later than that search.
 #[expect(
     clippy::too_many_arguments,
     reason = "adoption is the library area's, passed in as a handle"
@@ -661,6 +662,7 @@ pub fn match_title(
     metadata: &TitleMetadata,
     namesakes: Option<Namesakes>,
     today: &str,
+    now: i64,
     adopt_kept_of: &AdoptKeptOf,
     by: Option<&str>,
 ) -> Result<Want, StoreError> {
@@ -745,7 +747,7 @@ pub fn match_title(
         settle_moved(&transaction, &moved, &want.scope, metadata, today)?;
     }
     let mut record = read_want(&transaction, id)?;
-    record.matched_at = Some(date::timestamp(date::now_seconds()));
+    record.matched_at = Some(date::timestamp(now));
     write_want(&transaction, &record)?;
     let matched = get(&transaction, id)?;
     let mut logged = merged_titles;
@@ -6124,6 +6126,7 @@ mod tests {
                             &film_metadata("2021-11-23"),
                             None,
                             TODAY,
+                            date::now_seconds(),
                             &adopts_nothing(),
                             None,
                         )?;
@@ -6169,6 +6172,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6271,6 +6275,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6307,6 +6312,7 @@ mod tests {
                 &metadata,
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6347,6 +6353,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6418,6 +6425,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6471,6 +6479,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6548,6 +6557,7 @@ mod tests {
                 &metadata,
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6608,6 +6618,7 @@ mod tests {
                 &metadata,
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6640,6 +6651,7 @@ mod tests {
                 &metadata,
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6686,6 +6698,7 @@ mod tests {
                 &metadata,
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6718,6 +6731,7 @@ mod tests {
                 &metadata,
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6820,6 +6834,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -6856,6 +6871,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             );
@@ -6915,6 +6931,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -7120,6 +7137,7 @@ mod tests {
                 &film_metadata("2026-06-01"),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -7231,6 +7249,7 @@ mod tests {
                 &metadata,
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -7271,6 +7290,7 @@ mod tests {
                     &film_metadata("2026-06-01"),
                     None,
                     TODAY,
+                    date::now_seconds(),
                     &adopts_nothing(),
                     None,
                 )?;
@@ -7331,7 +7351,15 @@ mod tests {
         };
         let adopts = adopts_nothing();
         match_title(
-            connection, &bus, &want.id, &metadata, None, TODAY, &adopts, None,
+            connection,
+            &bus,
+            &want.id,
+            &metadata,
+            None,
+            TODAY,
+            date::now_seconds(),
+            &adopts,
+            None,
         )?;
         edit_want(connection, &want.id, |want| want.added_at = added_at.into())?;
         get(connection, &want.id)
@@ -8033,6 +8061,7 @@ mod tests {
                 &film_metadata("2021-11-23"),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -8078,6 +8107,7 @@ mod tests {
                 &film_metadata("2021-11-23"),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -8103,6 +8133,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -8222,6 +8253,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -8397,6 +8429,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -8451,6 +8484,7 @@ mod tests {
                 &show_metadata(),
                 None,
                 TODAY,
+                date::now_seconds(),
                 &adopts_nothing(),
                 None,
             )?;
@@ -8522,6 +8556,7 @@ mod tests {
                     &show_metadata(),
                     None,
                     TODAY,
+                    date::now_seconds(),
                     &adopts_nothing(),
                     None,
                 )?;

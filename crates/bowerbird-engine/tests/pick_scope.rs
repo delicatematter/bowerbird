@@ -113,7 +113,9 @@ impl Harness {
             "profile_id": "hd",
         });
         let added = self.call("want_add", input).await.unwrap();
-        let start = now();
+        // Behind the wall clock, so a match stamped by the wall clock and not by the round's
+        // `now` hides the round's own search (#1986).
+        let start = now() - 10 * MINUTE;
         for minute in 0..3 {
             self.run(start + minute * MINUTE).await;
         }

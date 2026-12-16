@@ -511,6 +511,7 @@ impl Operation for WantMatch {
                     &matched.metadata,
                     matched.namesakes,
                     &today,
+                    bowerbird_core::date::now_seconds(),
                     &adopt_kept_of,
                     Some(&by),
                 )?;

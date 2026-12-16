@@ -1475,7 +1475,7 @@ impl Engine {
                 namesakes,
             }) => {
                 let bus = self.inner.bus.clone();
-                let today = date::today();
+                let today = date::date(now.div_euclid(86_400));
                 let (id, title) = (want_id.clone(), title_id.clone());
                 let adopt_kept_of = media_file::adopt_kept_of(self.inner.library_config.clone());
                 let matched = self
@@ -1489,6 +1489,7 @@ impl Engine {
                             &metadata,
                             namesakes,
                             &today,
+                            now,
                             &adopt_kept_of,
                             None,
                         )?;
