@@ -860,7 +860,7 @@ pub struct LibraryUnmatchedInput {
     /// Only this Media path's.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Only these reasons. Default: every reason.
+    /// Only these reasons. Default: every reason that waits on a person, so not `removed`.
     #[serde(default)]
     pub reasons: Vec<Unmatchable>,
     /// Only this path and those inside it, as library_unmatched lists paths.
@@ -884,13 +884,15 @@ pub struct MediaPathUnmatched {
 pub struct LibraryUnmatchedOutput {
     #[serde(flatten)]
     pub page: Page<MediaPathUnmatched>,
-    /// Every Media path's count whatever the filters; one with none is absent.
+    /// Each Media path's count of the rows `reasons` (or its default) lists, whatever
+    /// `media_path_id`; one with none is absent.
     pub media_paths: BTreeMap<MediaPathId, u32>,
-    /// Every reason's count across Media paths whatever the filters; one with none is absent.
+    /// Each reason's count within `media_path_id`, whatever `reasons`; one with none is
+    /// absent.
     pub reasons: BTreeMap<Unmatchable, u32>,
-    /// Across Media paths, those not `removed`: what waits on a person.
+    /// Within `media_path_id`, those that wait on a person: what the default `reasons` lists.
     pub waiting: u32,
-    /// What library_ignore set aside, by Media path; only `media_path_id`'s when given.
+    /// What library_ignore set aside, by Media path, whatever the filters.
     pub ignored: BTreeMap<MediaPathId, Vec<LibraryPath>>,
 }
 
@@ -902,7 +904,8 @@ impl Operation for LibraryUnmatched {
     const NAME: &'static str = "library_unmatched";
     const DESCRIPTION: &'static str = "List what each Media path's last library_scan could not \
         match and why, by Media path then path, with counts by Media path and by reason, and \
-        the paths library_ignore set aside (`ignored`).";
+        the paths library_ignore set aside (`ignored`). A removed Title's kept files \
+        (`removed`) wait on nobody: they are listed only when `reasons` names them.";
     const READ_ONLY: bool = true;
     type Input = LibraryUnmatchedInput;
     type Output = LibraryUnmatchedOutput;
@@ -945,21 +948,31 @@ fn unmatched_page(
             row.get::<_, u32>(2)?,
         ))
     })?;
+    let media_path_id = input.media_path_id.as_ref().map(MediaPathId::as_str);
+    let listed: Vec<Unmatchable> = if input.reasons.is_empty() {
+        Unmatchable::ALL
+            .iter()
+            .copied()
+            .filter(|r| r.waits())
+            .collect()
+    } else {
+        input.reasons.clone()
+    };
+    // Each filter's counts follow the other filter, so a count beside an option is what
+    // choosing it lists.
     for count in counts {
-        let (media_path_id, reason, n) = count?;
-        *media_paths.entry(media_path_id).or_insert(0) += n;
-        *reasons.entry(reason).or_insert(0) += n;
-        if reason != Unmatchable::Removed {
-            waiting += n;
+        let (place, reason, n) = count?;
+        if media_path_id.is_none_or(|id| id == place.as_str()) {
+            *reasons.entry(reason).or_insert(0) += n;
+            if reason.waits() {
+                waiting += n;
+            }
+        }
+        if listed.contains(&reason) {
+            *media_paths.entry(place).or_insert(0) += n;
         }
     }
-
-    let media_path_id = input.media_path_id.as_ref().map(MediaPathId::as_str);
-    let reasons_filter = if input.reasons.is_empty() {
-        None
-    } else {
-        Some(serde_json::to_string(&input.reasons)?)
-    };
+    let reasons_filter = serde_json::to_string(&listed)?;
     // Agents pass "Heat (1995)/" as often as "Heat (1995)"; "" or "/" means no folder.
     let under = input
         .under
@@ -968,11 +981,11 @@ fn unmatched_page(
         .filter(|under| !under.is_empty());
     // As settle reads a folder: not a sibling sharing its name's start.
     let condition = "(?1 IS NULL OR media_path_id = ?1)
-        AND (?2 IS NULL OR json_extract(body, '$.reason') IN (SELECT value FROM json_each(?2)))
+        AND json_extract(body, '$.reason') IN (SELECT value FROM json_each(?2))
         AND (?3 IS NULL OR path = ?3 OR substr(path, 1, length(?3) + 1) = ?3 || '/')";
     let total: u32 = connection.query_row(
         &format!("SELECT count(*) FROM library_unmatched WHERE {condition}"),
-        (media_path_id, reasons_filter.as_deref(), under),
+        (media_path_id, reasons_filter.as_str(), under),
         |row| row.get(0),
     )?;
     let items = read_unmatched(
@@ -983,18 +996,16 @@ fn unmatched_page(
         ),
         (
             media_path_id,
-            reasons_filter.as_deref(),
+            reasons_filter.as_str(),
             under,
             input.limit.get(),
             input.offset.get(),
         ),
     )?;
     let mut ignored: BTreeMap<MediaPathId, Vec<LibraryPath>> = BTreeMap::new();
-    let mut statement = connection.prepare(
-        "SELECT media_path_id, path FROM library_ignored
-         WHERE ?1 IS NULL OR media_path_id = ?1 ORDER BY media_path_id, path",
-    )?;
-    let rows = statement.query_map([media_path_id], |row| {
+    let mut statement = connection
+        .prepare("SELECT media_path_id, path FROM library_ignored ORDER BY media_path_id, path")?;
+    let rows = statement.query_map([], |row| {
         Ok((
             MediaPathId::new(row.get::<_, String>(0)?),
             LibraryPath::new(row.get::<_, String>(1)?),
@@ -2714,7 +2725,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn library_unmatched_filters_pages_and_counts_everything() {
+    async fn library_unmatched_filters_and_pages() {
         let dir = tempfile::tempdir().unwrap();
         let store = store_in(dir.path());
         store
@@ -2762,11 +2773,8 @@ mod tests {
         );
         assert_eq!(
             under.media_paths,
-            BTreeMap::from([
-                (MediaPathId::new("films"), 4),
-                (MediaPathId::new("shows"), 1)
-            ]),
-            "counts ignore the filters"
+            BTreeMap::from([(MediaPathId::new("films"), 3)]),
+            "Media paths count within the reasons asked"
         );
         assert_eq!(under.reasons[&Unmatchable::ExtraVideo], 3);
         assert_eq!(under.waiting, 4, "a removed Title's file waits on nobody");
@@ -2793,10 +2801,103 @@ mod tests {
             ..Default::default()
         })
         .await;
-        assert_eq!((first.page.total, first.page.next_offset), (5, Some(2)));
+        assert_eq!(
+            (first.page.total, first.page.next_offset),
+            (4, Some(2)),
+            "a removed Title's file is listed only when asked"
+        );
         assert_eq!(
             paths(&first),
             ["Heat (1995) Extended/x.mkv", "Heat (1995)/sample.mkv"]
+        );
+    }
+
+    /// The Unmatched tab, its list's head and each filter's options read these counts.
+    #[tokio::test]
+    async fn library_unmatched_counts_agree_with_what_each_filter_lists() {
+        use bowerbird_core::{CallContext, Caller};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        store
+            .call(|connection| {
+                connection.execute_batch(
+                    "INSERT INTO library_unmatched (media_path_id, path, body)
+                     SELECT column1, column2,
+                         json_object('media_path_id', column1, 'path', column2, 'reason', column3)
+                     FROM (VALUES
+                     ('films', 'Quiet Orchard (1931)/sample.mkv', 'extra_video'),
+                     ('films', 'home video.mkv', 'no_year'),
+                     ('films', 'Lantern Bay (1958)/lantern.mkv', 'removed'),
+                     ('shows', 'Garden Fete/s01e01.mkv', 'removed'),
+                     ('shows', 'loose.mkv', 'no_show_folder'));
+                     INSERT INTO library_ignored (media_path_id, path) VALUES ('shows', 'Extras');",
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let read = |media_path_id: Option<&str>, reasons: Vec<Unmatchable>| {
+            let input = LibraryUnmatchedInput {
+                media_path_id: media_path_id.map(MediaPathId::new),
+                reasons,
+                ..Default::default()
+            };
+            let operation = LibraryUnmatched {
+                store: store.clone(),
+            };
+            async move {
+                let context = CallContext {
+                    caller: Caller::User(bowerbird_core::id::UserId::generate()),
+                };
+                operation.call(context, input).await.unwrap()
+            }
+        };
+
+        let every = read(None, vec![]).await;
+        assert_eq!(every.page.total, 3, "removed rows wait on nobody");
+        assert_eq!(every.waiting, every.page.total);
+        assert_eq!(every.media_paths.values().sum::<u32>(), every.page.total);
+        for (place, n) in &every.media_paths {
+            let one = read(Some(place.as_str()), vec![]).await;
+            assert_eq!(one.page.total, *n, "{place} counts what choosing it lists");
+            assert_eq!(one.waiting, *n, "{place}'s Every reason");
+        }
+        for (reason, n) in &every.reasons {
+            let one = read(None, vec![*reason]).await;
+            assert_eq!(one.page.total, *n, "{reason} counts what choosing it lists");
+            assert_eq!(
+                one.media_paths.values().sum::<u32>(),
+                *n,
+                "{reason}'s Every place"
+            );
+        }
+        assert_eq!(every.reasons[&Unmatchable::Removed], 2);
+
+        let films = read(Some("films"), vec![]).await;
+        assert_eq!(
+            films.reasons,
+            BTreeMap::from([
+                (Unmatchable::NoYear, 1),
+                (Unmatchable::ExtraVideo, 1),
+                (Unmatchable::Removed, 1),
+            ]),
+            "reasons count within the Media path asked"
+        );
+        assert_eq!(
+            films.ignored,
+            BTreeMap::from([(MediaPathId::new("shows"), vec![LibraryPath::new("Extras")])]),
+            "every Media path's ignores, as the Ignored filter counts each"
+        );
+        let removed = read(Some("films"), vec![Unmatchable::Removed]).await;
+        assert_eq!(removed.page.total, films.reasons[&Unmatchable::Removed]);
+        assert_eq!(
+            removed.media_paths,
+            BTreeMap::from([
+                (MediaPathId::new("films"), 1),
+                (MediaPathId::new("shows"), 1)
+            ]),
+            "Media paths count within the reason asked"
         );
     }
 

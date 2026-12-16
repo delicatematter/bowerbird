@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
-import { ErrorBox, Loading, announceChange, toOperationError, useAction, useLoad } from "./common";
-import { Confirm, useConfirm } from "./confirm";
+import { Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, useLoad } from "./common";
 import { type LiveMessage } from "./live";
 import { MoreOnScroll, ScrollBox, usePagedList } from "./paged-list";
 import { Candidates } from "./pick";
@@ -39,10 +38,39 @@ const unmatchedChanged = (change: LiveMessage) =>
 
 const FILES_PAGE = 50;
 
-/** The counts come whatever the filters, so one row is enough for them. */
-function loadUnmatchedCounts() {
-  return call<LibraryUnmatchedOutput>("library_unmatched", { limit: 1 });
+/** The Reason filter's option for paths library_ignore set aside; not an Unmatchable. */
+const IGNORED = "ignored";
+
+type Filtered = { place: string; reason: Unmatchable | typeof IGNORED | "" };
+
+function useFiltered(): Filtered {
+  const { query } = useLocation();
+  return { place: query.get("place") ?? "", reason: (query.get("reason") ?? "") as Filtered["reason"] };
 }
+
+const reasonsOf = (reason: Filtered["reason"]): Unmatchable[] => (reason && reason !== IGNORED ? [reason] : []);
+
+/** One row is enough: each count follows the other filter, whatever the page. */
+function useUnmatchedCounts({ place, reason }: Filtered) {
+  const reasons = reasonsOf(reason);
+  return useLoad(
+    `library_unmatched:count:${place}:${reasons.join()}`,
+    () => call<LibraryUnmatchedOutput>("library_unmatched", { media_path_id: place || undefined, reasons, limit: 1 }),
+    unmatchedChanged,
+  );
+}
+
+/** Ignored paths in `place`, or in every Media path. */
+function ignoredIn(counts: LibraryUnmatchedOutput, place: string): { media_path_id: string; path: string }[] {
+  return Object.entries(counts.ignored)
+    .filter(([id]) => !place || id === place)
+    .flatMap(([media_path_id, paths]) => paths.map((path) => ({ media_path_id, path })));
+}
+
+const sum = (counts: Record<string, number | undefined>) => Object.values(counts).reduce<number>((all, n) => all + (n ?? 0), 0);
+
+/** What only the Reason filter lists: removed Titles' files and ignored paths. */
+const onlyByReason = (counts: LibraryUnmatchedOutput, place: string) => sum(counts.reasons) - counts.waiting + ignoredIn(counts, place).length;
 
 // A match or a pick writes title_changed; a scan adds more to fill in.
 export const picksChanged = (change: LiveMessage) =>
@@ -61,30 +89,36 @@ function loadNotFound(offset: number, limit: number) {
   return call<MatchAttemptListOutput>("match_attempt_list", { not_found: true, offset, limit });
 }
 
-/** What waits on a person from disk; `total` only once every count has loaded. */
+/**
+ * What waits on a person from disk; `total` only once every count has loaded. The tab stays
+ * `shown` while something only the Reason filter lists is there, so it stays reachable.
+ */
 export function useUnmatched(): UnmatchedCounts {
-  const unmatched = useLoad("library_unmatched:count", loadUnmatchedCounts, unmatchedChanged);
+  const unmatched = useUnmatchedCounts({ place: "", reason: "" });
   const picks = useLoad("match_attempt_list:count", () => loadPicks(0, 1), picksChanged);
   const notFound = useLoad("match_attempt_list:not_found_count", () => loadNotFound(0, 1), picksChanged);
-  // A file whose Title was removed is there on purpose: nobody needs to say what it is.
   const files = unmatched.status === "ready" ? unmatched.value.waiting : 0;
   const pickCount = picks.status === "ready" ? picks.value.total : 0;
   const notFoundCount = notFound.status === "ready" ? notFound.value.total : 0;
   const ready = unmatched.status === "ready" && picks.status === "ready" && notFound.status === "ready";
-  return { files, picks: pickCount, notFound: notFoundCount, total: ready ? files + pickCount + notFoundCount : undefined };
+  if (!ready) return { files, picks: pickCount, notFound: notFoundCount };
+  const total = files + pickCount + notFoundCount;
+  return { files, picks: pickCount, notFound: notFoundCount, total, shown: total + onlyByReason(unmatched.value, "") > 0 };
 }
 
 /** The Library's Unmatched tab: its row of tabs and filters, then Needs a match, Not found and Not recognized. */
-export function UnmatchedTab({ tabs }: { tabs: ReactNode }) {
+export function UnmatchedTab({ tabs, total }: { tabs: ReactNode; total?: number }) {
+  const filtered = useFiltered();
   return (
     <>
       <div className="toolbar library-filters">
         {tabs}
         <Filters />
       </div>
+      {total === 0 && !filtered.reason && <Empty title="Nothing to match" />}
       <Attempts heading="Needs a match" needsPick />
       <Attempts heading="Not found" needsPick={false} />
-      <Unrecognized />
+      {filtered.reason === IGNORED ? <Ignored place={filtered.place} /> : <Unrecognized {...filtered} />}
     </>
   );
 }
@@ -101,40 +135,45 @@ function useFilter(): (name: Filter, value: string) => void {
   };
 }
 
-/** Place and Reason, each only with more than one option; each option counts its own. */
+/**
+ * Place and Reason, each only with more than one option or with something only it lists.
+ * Each option counts what choosing it lists, so the chosen one reads the list's own count.
+ */
 function Filters() {
-  const { query } = useLocation();
+  const filtered = useFiltered();
+  const { place, reason } = filtered;
   const filter = useFilter();
-  const counts = useLoad("library_unmatched:count", loadUnmatchedCounts, unmatchedChanged);
+  const counts = useUnmatchedCounts(filtered);
   if (counts.status !== "ready") return null;
-  const { media_paths, reasons } = counts.value;
-  const place = query.get("place") ?? "";
-  const reason = (query.get("reason") ?? "") as Unmatchable | "";
+  const { media_paths, reasons, waiting } = counts.value;
+  const ignored = ignoredIn(counts.value, place).length;
+  const byPlace =
+    reason === IGNORED ? Object.fromEntries(Object.entries(counts.value.ignored).map(([id, paths]) => [id, paths.length])) : media_paths;
   // A filter whose rows are all gone keeps its option, or nothing on the page could clear it.
-  const places = [...new Set([...Object.keys(media_paths), ...(place ? [place] : [])])];
-  const counted = [
-    ...new Set([...(Object.keys(reasons) as Unmatchable[]).filter((r) => (reasons[r] ?? 0) > 0), ...(reason ? [reason] : [])]),
-  ];
+  const places = [...new Set([...Object.keys(byPlace), ...(place ? [place] : [])])];
+  const counted = [...new Set([...(Object.keys(reasons) as Unmatchable[]).filter((r) => (reasons[r] ?? 0) > 0), ...reasonsOf(reason)])];
+  const ignoredOption = ignored > 0 || reason === IGNORED;
   return (
     <>
       {(places.length > 1 || !!place) && (
         <select aria-label="Place" value={place} onChange={(e) => filter("place", e.target.value)}>
-          <option value="">Every place ({counts.value.total})</option>
+          <option value="">Every place ({sum(byPlace)})</option>
           {places.map((id) => (
             <option key={id} value={id}>
-              {id} ({media_paths[id] ?? 0})
+              {id} ({byPlace[id] ?? 0})
             </option>
           ))}
         </select>
       )}
-      {(counted.length > 1 || !!reason) && (
+      {(counted.length > 1 || onlyByReason(counts.value, place) > 0 || !!reason) && (
         <select aria-label="Reason" value={reason} onChange={(e) => filter("reason", e.target.value)}>
-          <option value="">Every reason ({counts.value.total})</option>
+          <option value="">Every reason ({waiting})</option>
           {counted.map((r) => (
             <option key={r} value={r}>
               {UNMATCHABLE_SHORT[r]} ({reasons[r] ?? 0})
             </option>
           ))}
+          {ignoredOption && <option value={IGNORED}>Ignored ({ignored})</option>}
         </select>
       )}
     </>
@@ -142,17 +181,14 @@ function Filters() {
 }
 
 /** What the last scans could not place, by place and reason. */
-function Unrecognized() {
-  const { query } = useLocation();
-  const place = query.get("place") ?? "";
-  const reason = (query.get("reason") ?? "") as Unmatchable | "";
+function Unrecognized({ place, reason }: Filtered) {
   const list = usePagedList<MediaPathUnmatched, LibraryUnmatchedOutput>({
     key: `library_unmatched:${place}:${reason}`,
     page: FILES_PAGE,
     read: (offset, limit) =>
       call<LibraryUnmatchedOutput>("library_unmatched", {
         media_path_id: place || undefined,
-        reasons: reason ? [reason] : [],
+        reasons: reasonsOf(reason),
         offset,
         limit,
       }),
@@ -186,6 +222,58 @@ function Unrecognized() {
       )}
       <MoreOnScroll list={list.scroll} />
     </div>
+  );
+}
+
+/** Paths library_ignore set aside, each with Restore. #1979: a restored path is listed again only at the next scan. */
+function Ignored({ place }: { place: string }) {
+  const counts = useUnmatchedCounts({ place, reason: IGNORED });
+  if (counts.status !== "ready") return counts.status === "failed" ? <ErrorBox error={counts.error} /> : <Loading />;
+  const paths = ignoredIn(counts.value, place);
+  const many = Object.keys(counts.value.ignored).length > 1;
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h2>Ignored</h2>
+        <span className="muted">{paths.length}</span>
+      </div>
+      {paths.length === 0 ? (
+        <p className="muted">
+          None here. <Link to="/?unmatched">Show every file</Link>
+        </p>
+      ) : (
+        <ul className="disk-files">
+          {paths.map((ignored) => (
+            <IgnoredRow key={`${ignored.media_path_id}/${ignored.path}`} {...ignored} showMediaPath={many} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function IgnoredRow({ media_path_id, path, showMediaPath }: { media_path_id: string; path: string; showMediaPath: boolean }) {
+  const restore = useAction();
+  return (
+    <li className="disk-file">
+      <div className="disk-file-head">
+        <span>
+          <code>{path}</code>
+          {showMediaPath && <span className="cell-note">{media_path_id}</span>}
+        </span>
+        <span className="disk-file-actions">
+          <button
+            type="button"
+            aria-label={`Restore ${path}`}
+            disabled={restore.pending}
+            onClick={() => restore.run(() => call("library_ignore", { media_path_id, path, undo: true }))}
+          >
+            Restore
+          </button>
+        </span>
+      </div>
+      {restore.error && <ErrorBox error={restore.error} />}
+    </li>
   );
 }
 
@@ -295,7 +383,6 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
 /** One file or folder the scan left alone, and what a person can say about it. */
 function FileRow({ mediaPathId, file, showMediaPath }: { mediaPathId: string; file: MediaPathUnmatched; showMediaPath?: boolean }) {
   const [identifying, setIdentifying] = useState(false);
-  const confirm = useConfirm();
   const ignore = useAction();
   const identifiable = IDENTIFIABLE.includes(file.reason);
   return (
@@ -308,32 +395,24 @@ function FileRow({ mediaPathId, file, showMediaPath }: { mediaPathId: string; fi
             {UNMATCHABLE_SHORT[file.reason]}
           </span>
         </span>
-        {!identifying && !confirm.asking && (
+        {!identifying && (
           <span className="disk-file-actions">
             {identifiable && (
               <button type="button" className="primary" onClick={() => setIdentifying(true)}>
                 Say what it is…
               </button>
             )}
-            <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
-              Ignore…
+            {/* Restore under Reason > Ignored takes it back, so no confirm. */}
+            <button
+              type="button"
+              disabled={ignore.pending}
+              onClick={() => ignore.run(() => call("library_ignore", { media_path_id: mediaPathId, path: file.path }))}
+            >
+              Ignore
             </button>
           </span>
         )}
       </div>
-      {confirm.asking && (
-        <Confirm back="Back" busy={ignore.pending} onBack={confirm.back}>
-          Ignore it for good? Nothing on disk changes.{" "}
-          <button
-            type="button"
-            className="danger"
-            disabled={ignore.pending}
-            onClick={() => ignore.run(() => call("library_ignore", { media_path_id: mediaPathId, path: file.path }))}
-          >
-            {ignore.pending ? "Ignoring…" : "Ignore it"}
-          </button>
-        </Confirm>
-      )}
       {ignore.error && <ErrorBox error={ignore.error} />}
       {identifying && <Identify mediaPathId={mediaPathId} file={file} onBack={() => setIdentifying(false)} />}
     </li>

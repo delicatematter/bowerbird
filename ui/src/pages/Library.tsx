@@ -96,10 +96,10 @@ export function Library() {
 
   const unmatched = useUnmatched();
   const onUnmatched = query.has("unmatched");
-  // Adopting or ignoring the last of it empties the tab, which then goes.
+  // Adopting the last of it, with nothing set aside, empties the tab, which then goes.
   useEffect(() => {
-    if (onUnmatched && unmatched.total === 0) redirect("/");
-  }, [onUnmatched, unmatched.total]);
+    if (onUnmatched && unmatched.shown === false) redirect("/");
+  }, [onUnmatched, unmatched.shown]);
   const tabRow = (
     <div className="segmented media-path-tabs" role="group" aria-label="Media path">
       {[
@@ -123,7 +123,7 @@ export function Library() {
           </button>
         );
       })}
-      {!!unmatched.total && (
+      {unmatched.shown && (
         <button
           className={onUnmatched ? "on" : undefined}
           aria-pressed={onUnmatched}
@@ -145,7 +145,7 @@ export function Library() {
           <ScanHead mediaPath="" figures={false} />
         </div>
         <HardErrors />
-        <UnmatchedTab tabs={tabRow} />
+        <UnmatchedTab tabs={tabRow} total={unmatched.total} />
       </section>
     );
   }

@@ -40,11 +40,6 @@
     "reason": "A button: an action, not an explanation."
   },
   {
-    "file": "src/unmatched.tsx",
-    "text": "Ignore it for good? Nothing on disk changes.",
-    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
-  },
-  {
     "file": "src/pages/TitlePage.tsx",
     "text": "No files on disk.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."

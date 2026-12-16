@@ -1,5 +1,5 @@
 // Kept apart from unmatched.tsx so node --test can import it without JSX.
-export type UnmatchedCounts = { files: number; picks: number; notFound: number; total?: number };
+export type UnmatchedCounts = { files: number; picks: number; notFound: number; total?: number; shown?: boolean };
 
 /** The tab's address, `/?unmatched`, with the rest of `query`. */
 export function unmatchedAddress(query: URLSearchParams): string {

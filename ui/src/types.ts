@@ -3882,18 +3882,24 @@ export type LibraryScanOutput = {
 };
 
 export type LibraryUnmatchedOutput = {
-  /** What library_ignore set aside, by Media path; only `media_path_id`'s when given. */
+  /** What library_ignore set aside, by Media path, whatever the filters. */
   ignored: Record<string, LibraryPath[]>;
   items: MediaPathUnmatched[];
-  /** Every Media path's count whatever the filters; one with none is absent. */
+  /**
+   * Each Media path's count of the rows `reasons` (or its default) lists, whatever
+   * `media_path_id`; one with none is absent.
+   */
   media_paths: Record<string, number>;
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
-  /** Every reason's count across Media paths whatever the filters; one with none is absent. */
+  /**
+   * Each reason's count within `media_path_id`, whatever `reasons`; one with none is
+   * absent.
+   */
   reasons: Record<string, number>;
   /** Across every page. */
   total: number;
-  /** Across Media paths, those not `removed`: what waits on a person. */
+  /** Within `media_path_id`, those that wait on a person: what the default `reasons` lists. */
   waiting: number;
 };
 
@@ -4974,7 +4980,7 @@ export type LibraryUnmatchedInput = {
   media_path_id?: MediaPathId | null;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
-  /** Only these reasons. Default: every reason. */
+  /** Only these reasons. Default: every reason that waits on a person, so not `removed`. */
   reasons?: Unmatchable[];
   /** Only this path and those inside it, as library_unmatched lists paths. */
   under?: LibraryPath | null;

@@ -272,7 +272,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Moved (media file) | `media_file::follow` | `moved` | A media file a scan found at another path, by its size and header: its record moves with it. |
 | Adopt | `Adopted`, `media_file::adopt_kept`, `want::AdoptKeptOf` | `adopted`, `library_adopt`, `library_adopted` | Recording a file already in a Media path as a media file. |
 | Adopted by hand | `MediaFile::by_hand`, `media_file::record_by_hand` | `by_hand` | A media file a person said the film or episode of with `library_adopt`. An Import does not move it. |
-| Ignored | `Ignored` | `library_ignore`, `library_ignored`, `library_unignored`, `undo`, `ignored` | A path a person said is not media; no scan lists it again. |
+| Ignored | `Ignored` | `library_ignore`, `library_ignored`, `library_unignored`, `undo`, `ignored` | A path a person said is not media; no scan lists it again. Restore takes it back. |
 | Library scan | `LibraryScan`, `MediaPathScan`, `LibraryScanStarted` | `library_scan`, `library_scanned`, `moved` | Walking the Media paths: follow what moved, adopt what is new, mark what is gone. |
 | Clues | `Clues`, `recognize` | | What a film file says about itself beyond its name: container tags or an `.nfo`. |
 | Season folder | | `season_folder` | A show folder's subfolder holding one season. |
@@ -280,7 +280,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | File numbering | `FileNumbering` | | Which Part of a show a file names: a Part number, an Air date or an Absolute number. |
 | Scan refusal | `ScanRefusal`, `ScanRefusalCause`, `GoneCounts` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path but not-found marks; `too_many_gone` and `empty` carry the gone counts. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |
-| Unmatched tab | `UnmatchedTab`, `useUnmatched` | `/?unmatched` | The Library's last tab: Titles taken in from disk that need a match or were not found, and files no Title holds; shown only when it has something. Not the Unmatchable reason. |
+| Unmatched tab | `UnmatchedTab`, `useUnmatched` | `/?unmatched` | The Library's last tab: Titles taken in from disk that need a match or were not found, and files no Title holds; shown only when it has something, a removed Title's kept file or an ignored path included. Not the Unmatchable reason. |
 | Complete, Incomplete (Title) | `TitleFilter::complete` | `complete` | A Title holding every Part out, or one with a Part out and not held. Skipped and not-yet-out Parts do not count. A Library filter, never stored. Not Incomplete, a too-short file (`file_incomplete`). |
 
 ## Plugin points

@@ -216,11 +216,11 @@
 **Because:** the worker refuses an unmounted Media path at every interval, unseen until a person opens its Library tab (#282). A closed Warning would come back at the next interval, and only a scan, after a person looked, settles it. After a restart the page shows the same refusal, counts included, and a repeat of the same cause raises nothing. The Warning has only a reason and a time, not the cause and counts the Library tab shows, and widening the Warning for one kind would change a type every page reads.
 **Revisit if:** a Warning about something other than a Title or a Media path is needed; then the Warning should name what it is about generically.
 
-### library_unmatched counts everything whatever its filters
-**Chose:** each answer carries counts by Media path and by reason across every row, and `waiting`, whatever `media_path_id`, `reasons` or `under` say.
-**Over:** counts of the filtered rows only.
-**Because:** the Library nav count and the Unmatched tab's filters read their numbers from one row (`limit: 1`) or the page they already load; a filtered count is `total`.
-**Revisit if:** a filter needs counts within another filter, as reasons within one Media path.
+### library_unmatched counts each filter within the other
+**Chose:** counts by reason within `media_path_id`, by Media path within `reasons`, `waiting` within `media_path_id`, and `ignored` whatever the filters. With no `reasons`, only reasons that wait on a person (`Unmatchable::waits`, all but `removed`) are listed.
+**Over:** counts across every row whatever the filters (#1866: the tab, the list and the Reason filter read 4, 5 and 5).
+**Because:** each option's count is what choosing it lists, so one `limit: 1` read serves the tab and both filters and the numbers agree. A removed Title's files were kept on purpose, so they wait on nobody and are listed only under their reason; the tab stays while they or ignored paths are there, so that filter can reach them.
+**Revisit if:** a filter needs counts within `under`.
 
 ### A Media path's missing folder is created only if it never held a file
 **Chose:** at startup and on each probe, the worker creates a Media path's missing folder when its parent exists and no media file was ever recorded in the Media path; otherwise the probe fails and the scan refuses, each logged once until it changes.

@@ -87,6 +87,14 @@ text_enum! {
     }
 }
 
+impl Unmatchable {
+    /// Whether a file left alone for this reason waits on a person: a removed Title's file
+    /// was kept on purpose.
+    pub fn waits(self) -> bool {
+        self != Self::Removed
+    }
+}
+
 /// What a file says about itself beyond its name: the title, year and ids written into
 /// its container, or into an `.nfo` beside it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

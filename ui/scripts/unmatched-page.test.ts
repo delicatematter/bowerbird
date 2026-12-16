@@ -50,16 +50,26 @@ const NOT_FOUND = attempt("title_lost", "Garden Fete", 2019, "Garden Fete 2019/g
 const count = <T,>(items: T[], key: (item: T) => string) =>
   items.reduce<Record<string, number>>((counts, item) => ({ ...counts, [key(item)]: (counts[key(item)] ?? 0) + 1 }), {});
 
-// Unfiltered whatever is asked: the filter tests read the arguments sent, not the rows.
-const unmatched = (files: File[]) => ({
-  ignored: {},
-  items: files,
-  media_paths: count(files, (file) => file.media_path_id),
-  next_offset: null,
-  reasons: count(files, (file) => file.reason),
-  total: files.length,
-  waiting: files.length,
-});
+type Ignored = Record<string, string[]>;
+
+// As the server answers: a removed Title's file only when asked, each count within the other filter.
+const unmatched =
+  (files: File[], ignored: Ignored = {}) =>
+  (args: Record<string, unknown>) => {
+    const asked = (args.reasons as string[] | undefined) ?? [];
+    const listed = (file: File) => (asked.length ? asked.includes(file.reason) : file.reason !== "removed");
+    const inPlace = (file: File) => !args.media_path_id || file.media_path_id === args.media_path_id;
+    const items = files.filter((file) => listed(file) && inPlace(file));
+    return {
+      ignored,
+      items,
+      media_paths: count(files.filter(listed), (file) => file.media_path_id),
+      next_offset: null,
+      reasons: count(files.filter(inPlace), (file) => file.reason),
+      total: items.length,
+      waiting: files.filter((file) => inPlace(file) && file.reason !== "removed").length,
+    };
+  };
 
 const attempts = (picks: unknown[], notFound: unknown[]) => (args: Record<string, unknown>) => {
   const items = args.needs_pick ? picks : args.not_found ? notFound : [];
@@ -137,9 +147,9 @@ test("Not recognized lists each file with its place and reason; only a video can
   const files = section(page, "Not recognized");
   assert.equal(files?.count, "3");
   assert.deepEqual(files?.rows.map(words), [
-    "home video 03.mkvmovies · No yearSay what it is…Ignore…",
-    "DVD_RIP/VIDEO_TSstandup · Disc folderIgnore…",
-    "Quiet Orchard/sample.mkvmovies · Second videoSay what it is…Ignore…",
+    "home video 03.mkvmovies · No yearSay what it is…Ignore",
+    "DVD_RIP/VIDEO_TSstandup · Disc folderIgnore",
+    "Quiet Orchard/sample.mkvmovies · Second videoSay what it is…Ignore",
   ]);
 });
 
@@ -181,13 +191,65 @@ test("a Reason narrows the list and is kept in the address", async () => {
   assert.ok(sent("library_unmatched").some((args) => args.media_path_id === "movies" && String(args.reasons) === "no_year"));
 });
 
-test("Ignore… asks first, then calls library_ignore for that file", async () => {
-  const page = await mount(Library, "/?unmatched", answers());
+const REMOVED: File = { media_path_id: "movies", path: "Lantern Bay (1958)/lantern.mkv", reason: "removed" };
+
+test("with a removed Title's file, the tab, the list's head and each filter read one count", async () => {
+  // #1866: "the tab read 4, the list header 5 and the reason filter (5)"
+  const page = await mount(Library, "/?unmatched", answers([...FILES, REMOVED], [], []));
+  assert.equal(words(page.find(/^Unmatched/, "button")), "Unmatched3");
+  assert.equal(section(page, "Not recognized")?.count, "3");
+  const options = (name: string) => [...page.find<HTMLSelectElement>(name, "select").options].map(words);
+  assert.deepEqual(options("Place"), ["Every place (3)", "movies (2)", "standup (1)"]);
+  assert.deepEqual(options("Reason"), ["Every reason (3)", "No year (1)", "Disc folder (1)", "Second video (1)", "Title removed (1)"]);
+  assert.ok(!page.text().includes("Lantern Bay"), "listed only under its reason");
+
+  await page.choose(page.find<HTMLSelectElement>("Reason", "select"), "removed");
+  assert.equal(section(page, "Not recognized")?.count, "1");
+});
+
+test("Ignore needs no confirm; the path is under Reason's Ignored, and Restore takes it back", async () => {
+  const ignored: Ignored = {};
+  const given = answers();
+  given.library_unmatched = (args: Record<string, unknown>) =>
+    unmatched(
+      FILES.filter((file) => !ignored[file.media_path_id]?.includes(file.path)),
+      ignored,
+    )(args);
+  given.library_ignore = (args: Record<string, unknown>) => {
+    const [id, path] = [String(args.media_path_id), String(args.path)];
+    ignored[id] = args.undo ? (ignored[id] ?? []).filter((p) => p !== path) : [...(ignored[id] ?? []), path];
+    if (ignored[id]!.length === 0) delete ignored[id];
+    return { change: args.undo ? "ignore taken back" : "ignored", ignored: !args.undo, media_path_id: id, path };
+  };
+  // Each step mounts afresh: the page re-reads after an action on a timer.
+  const page = await mount(Library, "/?unmatched", given);
   const [row] = section(page, "Not recognized")!.rows;
-  await page.click(all(row!, (e) => e.textContent === "Ignore…")[0]!);
-  assert.deepEqual(sent("library_ignore"), []);
-  await page.click(page.find("Ignore it", "button"));
+  await page.click(all(row!, (e) => e.textContent === "Ignore")[0]!);
   assert.deepEqual(sent("library_ignore"), [{ media_path_id: "movies", path: "home video 03.mkv" }]);
+
+  const after = await mount(Library, "/?unmatched", given);
+  assert.equal(section(after, "Not recognized")?.count, "2");
+  assert.equal(words(after.find(/^Unmatched/, "button")), "Unmatched4");
+  await after.choose(after.find<HTMLSelectElement>("Reason", "select"), "ignored");
+  assert.equal(after.address(), "/?unmatched&reason=ignored");
+  const aside = section(after, "Ignored");
+  assert.equal(aside?.count, "1");
+  assert.deepEqual(aside?.rows.map(words), ["home video 03.mkvRestore"]);
+
+  await after.click(after.find("Restore home video 03.mkv", "button"));
+  assert.deepEqual(sent("library_ignore"), [{ media_path_id: "movies", path: "home video 03.mkv", undo: true }]);
+  const restored = await mount(Library, "/?unmatched&reason=ignored", given);
+  assert.equal(section(restored, "Ignored")?.count, "0");
+});
+
+test("the tab stays while only ignored paths are left, so an ignore can be taken back", async () => {
+  const given = answers([], [], []);
+  given.library_unmatched = unmatched([], { movies: ["home video 03.mkv"] });
+  const page = await mount(Library, "/?unmatched", given);
+  assert.equal(page.address(), "/?unmatched");
+  assert.equal(words(page.find(/^Unmatched/, "button")), "Unmatched0");
+  assert.ok(page.text().includes("Nothing to match"));
+  assert.deepEqual([...page.find<HTMLSelectElement>("Reason", "select").options].map(words), ["Every reason (0)", "Ignored (1)"]);
 });
 
 test("Say what it is… searches by the file's name, and a pick adopts the file as that Title", async () => {
