@@ -904,11 +904,11 @@ export function Rules(props: {
         <HelpMark field={field} name={field.key} />
       </span>
       <div className="field-value rules">
-        {rules.length === 0 && !adding && <span className="muted">—</span>}
+        {rules.length === 0 && !adding && <span className="muted">None</span>}
         {rules.length > 0 && (
-          <ul className="tags">
+          <ul className="rule-list">
             {rules.map((rule, index) => (
-              <li key={`${index} ${ruleWords(rule)}`} className="tag">
+              <li key={`${index} ${ruleWords(rule)}`}>
                 {ruleWords(rule)}
                 <button
                   type="button"

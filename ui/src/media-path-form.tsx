@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { DEFAULT_TAKES, TAKES, rulesOf, type Takes } from "./media-path-takes";
-import { nameProblem, typedName } from "./words";
+import { kindWord, nameProblem, typedName } from "./words";
 import type { FilesystemPreset, PlacementRule, SaveFieldError } from "./types";
 
 const FILESYSTEMS: FilesystemPreset[] = ["zfs", "btrfs", "xfs", "plain"];
@@ -15,11 +15,8 @@ export const nameOf = (path: string) =>
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-/** A placement rule as a chip reads it: `film · comedy · horror`. */
-export const ruleWords = (rule: PlacementRule) => [rule.kind, ...(rule.tags ?? [])].join(" · ");
-
-/** A placement rule as a sentence reads it: `Films`, `Films + standup`. */
-export const ruleSentence = (rule: PlacementRule) => [rule.kind === "show" ? "Shows" : "Films", ...(rule.tags ?? [])].join(" + ");
+/** A placement rule in words: `Films`, `Films + standup`. */
+export const ruleWords = (rule: PlacementRule) => [`${kindWord(rule.kind)}s`, ...(rule.tags ?? [])].join(" + ");
 
 /** Placement rules in words, in order; drawn as chips they read as the Title's own Tags. */
 export function PlacementRules({ rules }: { rules: PlacementRule[] }) {
@@ -27,7 +24,7 @@ export function PlacementRules({ rules }: { rules: PlacementRule[] }) {
   return (
     <ul className="rule-list">
       {rules.map((rule, index) => (
-        <li key={`${index} ${ruleWords(rule)}`}>{ruleSentence(rule)}</li>
+        <li key={`${index} ${ruleWords(rule)}`}>{ruleWords(rule)}</li>
       ))}
     </ul>
   );
