@@ -125,8 +125,12 @@ pub fn foreign_secrets<'a, F: Into<String>>(
 /// Ids where one is the other's prefix up to a `.` share Secret names: `tracker.one.access.`
 /// is `one`'s and `one.access`'s alike.
 pub fn nests(a: &ConfigItemId, b: &ConfigItemId) -> bool {
-    let under = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('.'));
     under(a.as_str(), b.as_str()) || under(b.as_str(), a.as_str())
+}
+
+/// `inner` sits inside `outer` as a dotted key: `access.api_key` under `access`, not `accessor`.
+fn under(inner: &str, outer: &str) -> bool {
+    (inner.strip_prefix(outer)).is_some_and(|rest| rest.starts_with('.'))
 }
 
 /// A list entry's field: by its `id`, as a Media path is, so a refusal names it however the
@@ -219,9 +223,6 @@ impl ChangedValue {
         to: &serde_json::Value,
         secrets: &[String],
     ) -> Self {
-        let under = |inner: &str, outer: &str| {
-            (inner.strip_prefix(outer)).is_some_and(|rest| rest.starts_with('.'))
-        };
         let secret = (secrets.iter())
             .any(|secret| *secret == key || under(&key, secret) || under(secret, &key));
         let shown = |value: &serde_json::Value| {

@@ -202,7 +202,7 @@ Rust `PartState`, column `state`.
 | `needs_help` | A cause a person fixes: a Processor error, a Download's file Bowerbird cannot read, naming or the Placer failed, or the Guard would not place. Not searched until `refusal_clear`. Refused Releases never send a Part here. |
 | `skipped` | Outside the Want's Scope, or its file is gone. The Library reads one holding a live file as `available` (`want::held_state`). |
 
-**Out** (`part::is_out`, `part::out_day`, `ReleaseDates::out_day`, `out_date`, `WantDetail::released`, `want::with_released`, the `released` sort): a Part is out once Releases can exist: its digital or physical date, the day after its air date (UTC), or 90 days after cinema. An episode with no date is out with the first later episode of its season (6.10). A stored Part in any state but `unreleased` and `skipped` is out whatever its dates. A Want's `released` is the soonest out day of its Parts in Scope, past or future; its `out_date` only of those not out yet.
+**Out** (`part::is_out`, `part::out_day`, `ReleaseDates::out_day`, `out_date`, `out_dates` (`title_lookup`), `WantDetail::released`, `want::with_released`, the `released` sort): a Part is out once Releases can exist: its digital or physical date, the day after its air date (UTC), or 90 days after cinema. An episode with no date is out with the first later episode of its season (6.10). A stored Part in any state but `unreleased` and `skipped` is out whatever its dates. A Want's `released` is the soonest out day of its Parts in Scope, past or future; its `out_date` only of those not out yet.
 
 ## Job states
 
