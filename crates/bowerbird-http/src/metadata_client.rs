@@ -7,6 +7,7 @@ use bowerbird_core::{ErrorKind, Frequency, OperationError};
 use reqwest::{Method, RequestBuilder, StatusCode, Url};
 use serde::de::DeserializeOwned;
 
+use crate::http_client::authority;
 use crate::{HttpClient, HttpError, MAX_BODY_BYTES, RateLimit, RateLimitKey, read_body};
 
 /// How Bowerbird signs its own request to a Metadata source. Never part of the File
@@ -26,8 +27,14 @@ pub struct MetadataClient {
     url: String,
     key: RateLimitKey,
     sent: AtomicU64,
-    /// Calls a relay, which holds the upstream keys.
-    relayed: bool,
+    via: Via,
+}
+
+#[derive(Clone, Copy)]
+enum Via {
+    Direct,
+    /// A relay, which holds the upstream keys, and the upstream behind it.
+    Relay(Option<MetadataSourceName>),
 }
 
 /// The relay's own limit for one client, 2 calls a second (#2108, section 2).
@@ -52,25 +59,31 @@ impl MetadataClient {
             url: url.trim_end_matches('/').to_owned(),
             key,
             sent: AtomicU64::new(0),
-            relayed: false,
+            via: Via::Direct,
         })
     }
 
-    /// Calls to the relay at `address`, under `upstream`'s path there: `/tmdb`, `/tvdb`, or
-    /// `""` for the relay's own. Each address has its own Rate limit, so a pause at one
+    /// Calls to the relay at `address`, under `upstream`'s path there (`/tmdb`), or the
+    /// relay's own paths with none. Each address has its own Rate limit, so a pause at one
     /// leaves the next free. Every relayed client shares the one `cache`.
-    pub fn relayed(http: HttpClient, cache: FileCache, address: &str, upstream: &str) -> Self {
+    pub fn relayed(
+        http: HttpClient,
+        cache: FileCache,
+        address: &str,
+        upstream: Option<MetadataSourceName>,
+    ) -> Self {
         let address = address.trim_end_matches('/');
         let key = RateLimitKey::Relay(address.to_owned());
         http.set_rate_limit(&key, Some(RELAY_RATE_LIMIT));
+        let path = upstream.map(|name| format!("/{name}")).unwrap_or_default();
         Self {
             name: MetadataSourceName::Relay,
             http,
             cache,
-            url: format!("{address}{upstream}"),
+            url: format!("{address}{path}"),
             key,
             sent: AtomicU64::new(0),
-            relayed: true,
+            via: Via::Relay(upstream),
         }
     }
 
@@ -152,7 +165,10 @@ impl MetadataClient {
         }
         // No key of Bowerbird's ever reaches a relay.
         // #2134: the relay token header is attached here.
-        let source_key = if self.relayed { None } else { source_key };
+        let source_key = match self.via {
+            Via::Direct => source_key,
+            Via::Relay(_) => None,
+        };
         let request = match source_key {
             None => self.http.request(Method::GET, url.as_str()),
             Some(SourceKey::Query(name, value)) => {
@@ -187,6 +203,12 @@ impl MetadataClient {
         let status = response.status();
         if !status.is_success() {
             let error = HttpError::answered(&response);
+            if let Via::Relay(upstream) = self.via {
+                let host = authority(response.url());
+                if let Some(refusal) = relay_refusal(response).await {
+                    return Err(relay_refused(upstream, &host, status, &refusal.error, path));
+                }
+            }
             return Err(self.failed(error, path));
         }
         read_body(response, MAX_BODY_BYTES)
@@ -221,6 +243,49 @@ impl MetadataClient {
             _ => error.into(),
         }
     }
+}
+
+/// A refusal the relay makes itself. Upstream answers pass through byte for byte, and
+/// neither TMDB's nor TheTVDB's error body is this one field alone.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RelayRefusal {
+    error: String,
+}
+
+/// Far more than any refusal of the relay's; an upstream's error page is not read whole.
+const RELAY_REFUSAL_BYTES: usize = 1024;
+
+async fn relay_refusal(response: reqwest::Response) -> Option<RelayRefusal> {
+    let body = read_body(response, RELAY_REFUSAL_BYTES).await.ok()?;
+    serde_json::from_slice(&body).ok()
+}
+
+/// The relay turned the call down without asking `upstream`: never a Title's absence, so
+/// the next address or the own key is asked. Its 429 and 5xx usually do not get here: the
+/// Rate limit pauses the address for them.
+fn relay_refused(
+    upstream: Option<MetadataSourceName>,
+    host: &str,
+    status: StatusCode,
+    reason: &str,
+    path: &str,
+) -> OperationError {
+    let status = status.as_str();
+    let at = match upstream {
+        Some(upstream) => format!("{} {path}", upstream.label()),
+        None => path.to_owned(),
+    };
+    let message = match reason {
+        "unknown_path" => format!("{host} does not serve {at}"),
+        "query" => format!("{host} does not take Bowerbird's query for {at}"),
+        _ => format!("{host} refused {at}: {status} {reason}"),
+    };
+    let hint = match upstream {
+        Some(upstream) => format!("check relay.addresses, or set {upstream}.api_key"),
+        None => "check relay.addresses".to_owned(),
+    };
+    OperationError::new(ErrorKind::Forbidden, message).with_hint(hint)
 }
 
 #[cfg(test)]

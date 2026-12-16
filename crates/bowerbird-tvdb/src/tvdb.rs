@@ -70,7 +70,7 @@ impl Tvdb {
     /// TheTVDB through the relay at `address`, with no key and no sign-in.
     pub fn relayed(http: HttpClient, cache: FileCache, address: &str) -> Self {
         Self {
-            client: MetadataClient::relayed(http, cache, address, "/tvdb"),
+            client: MetadataClient::relayed(http, cache, address, Some(MetadataSourceName::Tvdb)),
             own: None,
             token: Mutex::new(None),
         }

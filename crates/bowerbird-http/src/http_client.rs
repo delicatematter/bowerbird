@@ -237,7 +237,7 @@ pub async fn read_body(mut response: Response, limit: usize) -> Result<Vec<u8>, 
 }
 
 /// `host:port`, never the userinfo, path or query.
-fn authority(url: &reqwest::Url) -> String {
+pub(crate) fn authority(url: &reqwest::Url) -> String {
     let host = url.host_str().unwrap_or_default();
     match url.port() {
         Some(port) => format!("{host}:{port}"),

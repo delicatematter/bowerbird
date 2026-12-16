@@ -319,3 +319,9 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Over:** a base-address setting on each source; one Rate limit for all addresses; TMDB as the own fallback for shows; refusing the save of `relay` with no address.
 **Because:** the relay answers in each upstream's own format, so the clients and their parsing are reused whole. One limit would let a 429 from one address refuse the next. TheTVDB keeps the episode numbering the relay gave. Settings are checked per section, and an unusable source already raises its Warning. A refused connection reaches no relay, and the pacer spaces the next lookup.
 **Revisit if:** the relay's 401 needs handling (#2134), or a relay that hangs makes every lookup wait its timeout.
+
+### A relay's own refusal is told by its body ([#2152](https://github.com/delicatematter/bowerbird/issues/2152))
+**Chose:** a relayed 4xx whose whole body is `{"error": "<reason>"}` is the relay refusing, `forbidden`: the next address is asked, never `not_found`. Any other 4xx body is the upstream's, passed through. A refused path is asked again at each call.
+**Over:** asking the relay for a marker header; remembering per address which upstream it does not serve.
+**Because:** the relay already answers every refusal in that shape, and neither TMDB's nor TheTVDB's error body is one field alone. A refusal costs the relay no upstream call, and a relay's config can change under us. `forbidden` keeps the first call after a start from its retries: waiting does not fix a refusal.
+**Revisit if:** an upstream answers a lone `error` field, or the refusals crowd a relay's client limit.

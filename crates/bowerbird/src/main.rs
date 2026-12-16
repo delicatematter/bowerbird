@@ -441,7 +441,7 @@ fn metadata_source(
             relay_http.clone(),
             relay_cache.clone(),
             address,
-            "",
+            None,
         ),
     };
     let relay = Arc::new(Relay::new(
