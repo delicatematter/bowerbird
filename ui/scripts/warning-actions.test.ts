@@ -25,7 +25,7 @@ const base = {
 const TITLE = {
   id: "title_copper",
   ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null },
-  kind: "film",
+  kind: "show",
   name: "Copper Fields",
   needs_pick: false,
   profile_id: "hd",

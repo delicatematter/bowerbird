@@ -10,7 +10,7 @@ import { calls, done, load, mount, words } from "./page.ts";
 after(done);
 
 type Title = { id: string; kind: string; tags: string[] };
-const { TagEditor } = await load<{ TagEditor: ComponentType<{ title: Title }> }>("pages/TitlePage.tsx");
+const { TagEditor } = await load<{ TagEditor: ComponentType<{ title: Title }> }>("title-head.tsx");
 const { TAG_MAX_CHARS, tagOf } = await load<{ TAG_MAX_CHARS: number; tagOf: (raw: string) => string }>("placement-rules.ts");
 
 // The cases Rust `Tag::new` and `Tag::MAX_CHARS` are held to (`tags_are_plain_lowercase_words`).

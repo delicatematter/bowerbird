@@ -1,34 +1,26 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { call } from "../api";
 import {
   Empty,
   Bar,
   Frames,
   ErrorBox,
-  KindTag,
   Loading,
   NotFound,
   PartPill,
-  Poster,
   StatePill,
-  Tags,
   WantLine,
   WantPill,
-  mediaPathPage,
   useAction,
   useLoad,
-  useMediaPaths,
   type Loaded,
   ReleaseName,
 } from "../common";
 import { RunningDownload } from "../cancel-download";
-import { offers } from "../want-actions";
-import { CancelWant, CancelWantConfirm } from "../cancel-want";
-import { Confirm, useConfirm } from "../confirm";
-import { TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong } from "../placement-rules";
+import { CancelWantConfirm } from "../cancel-want";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
-import { Link, navigate } from "../router";
-import { say, titleNamed } from "../notice";
+import { Link } from "../router";
+import { titleNamed } from "../notice";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
 import { episodesOf, offersNewEpisodes } from "../scope";
 import { asked, asks, scopeIsEmpty, seasonInScope, seasonToggled, showClick } from "../scope-adding";
@@ -38,27 +30,20 @@ import type {
   DatedPart,
   DownloadProgress,
   LibraryUnmatchedOutput,
-  MatchAttemptListOutput,
   Part,
   PartState,
-  PlacementExplainOutput,
   Scope,
-  TagListOutput,
   Title,
   TitleFile,
   TitleGetOutput,
-  TitleMetadata,
   TitleSeason,
   TitleSummary,
-  TitleRemoveOutput,
   TitleSetOutput,
   Job,
   Kind,
   Want,
-  WantGetOutput,
   WantState,
   WantRescopeOutput,
-  WantSearchOutput,
   Warning,
 } from "../types";
 import {
@@ -68,7 +53,6 @@ import {
   containerLabel,
   dateLabel,
   headerLabels,
-  minutesLabel,
   revisionWord,
   spanMinutes,
   upgradeWord,
@@ -90,8 +74,6 @@ import {
   GONE_LABEL,
   REMOVED_LABEL,
   UNSURE_LABEL,
-  NUMBERING_TAGS,
-  SHOW_STATUS_LABEL,
   qualityLabel,
   seasonLabel,
   seasonsLabel,
@@ -103,7 +85,6 @@ import {
   NOT_FOUND,
   notFoundLabel,
   nameAndYear,
-  withoutYear,
   RELEASE_CHOICE_LABEL,
   linesOutDate,
 } from "../words";
@@ -111,12 +92,14 @@ import type { PickAt } from "../release-pick";
 import { TitlePick } from "../title-pick";
 import { NeverUpgrade, ProfileSetting } from "../profile-select";
 import { type Frame, framesOf, LABELED_FRAMES } from "../frames";
-import { AttemptPick, TitleSearch, picksChanged } from "../unmatched";
-import { isWantable, offersRematch, rematchInput } from "../rematch";
+import { AttemptPick } from "../unmatched";
+import { isWantable } from "../rematch";
 import { History } from "./TitleHistory";
 import { Help } from "../help";
 import { Switch } from "../switch";
 import { ColumnTable, type Columns } from "../columns";
+import { useConfirm } from "../confirm";
+import { HeadActions, MissedFacts, MediaPathValue, Rematch, TitleHead, useAttempt, useWantDetail, type HeadPanel } from "../title-head";
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, or a Nudge `rereadsTitle` takes. */
 export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
@@ -149,8 +132,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     if (tab) onTab({ titleId, tab });
   }, [titleId, tab, onTab]);
   const [asking, setAsking] = useState<{ scope?: Scope }>();
-  const [rematching, setRematching] = useState(false);
-  const [picking, setPicking] = useState<PickAt>();
+  const [panel, setPanel] = useState<HeadPanel>();
   const adding = useAction();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
@@ -168,7 +150,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const wantable = isWantable(title);
   const wantedSeason = (group: TitleSeason) => !!want && group.season != null && seasonInScope(want.scope, group.season);
   const askable = wantable && asks(want);
-  const onPick = wantable ? setPicking : undefined;
+  const onPick = wantable ? (pick: PickAt) => setPanel({ pick }) : undefined;
   // Its Downloads, which the confirm names, when switching the season off cancels the Want.
   const cancels = (group: TitleSeason) =>
     !asks(want) && group.season != null && showClick(want.scope, seasons, { season: group.season }).operation === "want_cancel"
@@ -268,70 +250,32 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
 
   return (
     <article>
-      <header className="title-head">
-        <div className="gate">
-          <Poster url={title.poster} />
-        </div>
-        <div>
-          <h1>{withoutYear(title.name, title.year)}</h1>
-          <p className="meta">
-            <KindTag kind={title.kind} />
-            {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
-            {show && title.status && <span>{SHOW_STATUS_LABEL[title.status]}</span>}
-            {!show && filmMinutes != null && (
-              <span className="figure">{minutesLabel(filmMinutes)}</span>
-            )}
-            {title.ids.tmdb_id != null && (
-              <a
-                href={`https://www.themoviedb.org/${show ? "tv" : "movie"}/${title.ids.tmdb_id}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                TMDB
-              </a>
-            )}
-            {title.ids.imdb_id && (
-              <a href={`https://www.imdb.com/title/${title.ids.imdb_id}/`} target="_blank" rel="noreferrer">
-                IMDb
-              </a>
-            )}
-            <Link to={`/activity?title=${title.id}`}>Activity</Link>
-          </p>
-          {!want && <Unmatched title={title} />}
-          <SearchBetter title={title} parts={parts} />
-          {!show && onPick && parts[0]?.out && (
-            <div className="actions">
-              <button type="button" onClick={() => onPick({})}>
-                {RELEASE_CHOICE_LABEL.pick}
-              </button>
-            </div>
-          )}
-          {offersRematch(title, want) && !rematching && (
-            <ChangeMatch title={title} onOpen={() => setRematching(true)} />
-          )}
-          {want && offers(want.state, "cancel") && (
-            <div className="actions">
-              <CancelWant want={want} downloads={downloads} />
-            </div>
-          )}
-          <Remove title={title} wanted={!asks(want)} />
-          <TagEditor title={title} />
-        </div>
-        <Facts
-          summary={loaded.value}
-          want={want}
-          parts={parts}
-          files={files}
-          gone={gone}
-          upgrades={upgrades}
-          onWant={askable ? () => setAsking({}) : undefined}
-          onAsk={askable ? (scope) => setAsking({ scope }) : undefined}
-        />
-      </header>
+      <TitleHead
+        title={title}
+        minutes={filmMinutes}
+        lead={!want && <Unmatched title={title} />}
+        actions={
+          <HeadActions title={title} want={want} wantState={loaded.value.want_state} parts={parts} downloads={downloads} panel={panel} onPanel={setPanel} />
+        }
+        facts={
+          <Facts
+            summary={loaded.value}
+            want={want}
+            parts={parts}
+            files={files}
+            gone={gone}
+            upgrades={upgrades}
+            onWant={askable ? () => setAsking({}) : undefined}
+            onAsk={askable ? (scope) => setAsking({ scope }) : undefined}
+          />
+        }
+      />
 
       {!want && <Identify title={title} />}
-      {rematching && <Rematch title={title} onDone={() => setRematching(false)} />}
-      {picking && <TitlePick key={JSON.stringify(picking)} title={title} at={picking} onClose={() => setPicking(undefined)} />}
+      {panel && "rematch" in panel && <Rematch title={title} onDone={() => setPanel(undefined)} />}
+      {panel && "pick" in panel && (
+        <TitlePick key={JSON.stringify(panel.pick)} title={title} parts={parts} at={panel.pick} onClose={() => setPanel(undefined)} />
+      )}
 
       {addDialog}
 
@@ -403,15 +347,6 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   );
 }
 
-/** Why the worker left a Title taken in from disk without details, if it did. */
-function useAttempt(title: Title) {
-  return useLoad(
-    `match_attempt_list:title:${title.id}`,
-    () => call<MatchAttemptListOutput>("match_attempt_list", { title_id: title.id, limit: 1 }),
-    picksChanged,
-  );
-}
-
 function Unmatched({ title }: { title: Title }) {
   const loaded = useAttempt(title);
   const attempt = loaded.status === "ready" ? loaded.value.items[0] : undefined;
@@ -454,39 +389,6 @@ function LookupFailed({ attempt }: { attempt: MatchAttempt }) {
   );
 }
 
-/** Hidden while the Match panel is the picker: the worker has not matched it. */
-function ChangeMatch({ title, onOpen }: { title: Title; onOpen: () => void }) {
-  const loaded = useAttempt(title);
-  if (loaded.status !== "ready" || loaded.value.items.length > 0) return null;
-  return (
-    <div className="actions">
-      <button type="button" onClick={onOpen}>
-        Change match…
-      </button>
-    </div>
-  );
-}
-
-/** Pick another entry for a matched Title; its files and Want stay. */
-function Rematch({ title, onDone }: { title: Title; onDone: () => void }) {
-  const pick = useAction();
-  const choose = (picked: TitleMetadata) =>
-    pick.run(() => call<TitleRefreshOutput>("title_refresh", rematchInput(title, picked)), onDone);
-  return (
-    <section className="panel">
-      <h2>Change match</h2>
-      <TitleSearch
-        kinds={[title.kind]}
-        first={{ kind: title.kind, name: title.name, year: "" }}
-        onPick={choose}
-        onBack={onDone}
-        busy={pick.pending}
-      />
-      {pick.error && <ErrorBox error={pick.error} />}
-    </section>
-  );
-}
-
 /** Search and pick the match of a Title taken in from disk that has none. */
 function Identify({ title }: { title: Title }) {
   const loaded = useAttempt(title);
@@ -496,96 +398,6 @@ function Identify({ title }: { title: Title }) {
     <section className="panel">
       <AttemptPick attempt={attempt} head={<h2>Match</h2>} />
     </section>
-  );
-}
-
-/** The Classifier's Tags first, then those people added apart; `film` or `show` cannot be removed. */
-export function TagEditor({ title }: { title: Title }) {
-  const [typed, setTyped] = useState("");
-  const action = useAction();
-  const [removing, setRemoving] = useState<string[]>([]);
-  useEffect(() => {
-    setRemoving((before) => before.filter((tag) => title.tags.includes(tag)));
-  }, [title.tags.join(",")]);
-  useEffect(() => {
-    if (action.error) setRemoving([]);
-  }, [action.error]);
-  const adder = useAction();
-  // What tag_add will keep, shown before it is sent.
-  const form = tagOf(typed);
-  const tooLong = tagTooLong(form);
-  const mediaPaths = useMediaPaths();
-  const knownTags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
-  const offered = form ? tagSuggestions(form, knownTags).filter((tag) => !title.tags.includes(tag)) : [];
-  const suggestions = useId();
-  const add = (event: FormEvent) => {
-    event.preventDefault();
-    if (!form || tooLong || adder.pending) return;
-    adder.run(() => call<Title>("tag_add", { title_id: title.id, tag: form }), () => setTyped(""));
-  };
-  const origins = useLoad(
-    `tag_list:${title.id}:${title.tags.join(",")}`,
-    () => call<TagListOutput>("tag_list", { title_id: title.id }),
-    false,
-  );
-  const derived = new Set(
-    origins.status === "ready"
-      ? origins.value.tags.filter((tag) => tag.origin === "classifier").map((tag) => tag.tag)
-      : [],
-  );
-  // The kind badge says it already; removed, it would stay gone through every refresh
-  // and the Media path holding it would lose the Title.
-  const known = origins.status === "ready";
-  const fixed = [title.kind].filter((tag) => !known || derived.has(tag));
-  const help = isShow(title.kind) ? NUMBERING_TAGS : undefined;
-  const remove = (tag: string) => {
-    setRemoving((before) => [...before, tag]);
-    action.run(() => call<Title>("tag_remove", { title_id: title.id, tag }));
-  };
-  // Until the origins load, every Tag shows as the Classifier's.
-  const added = known ? title.tags.filter((tag) => !derived.has(tag)) : [];
-  const classified = known ? title.tags.filter((tag) => derived.has(tag)) : title.tags;
-  return (
-    <div className="tag-editor">
-      {(classified.length > 0 || added.length === 0) && (
-        <Tags tags={classified} onRemove={remove} fixed={fixed} pending={removing} help={help} />
-      )}
-      {added.length > 0 && (
-        <div className="tags-added">
-          <span className="muted">Added:</span>
-          <Tags tags={added} onRemove={remove} pending={removing} help={help} />
-        </div>
-      )}
-      <form className="toolbar" onSubmit={add}>
-        <input
-          aria-label="Add tag"
-          placeholder="Add tag"
-          list={suggestions}
-          value={typed}
-          aria-invalid={tooLong || undefined}
-          onChange={(event) => {
-            setTyped(event.target.value);
-            adder.clear();
-          }}
-        />
-        <datalist id={suggestions}>
-          {offered.map((tag) => (
-            <option key={tag} value={tag} />
-          ))}
-        </datalist>
-        {form && form !== typed.trim() && (
-          <span className={tooLong ? "tag tag-form too-long" : "tag tag-form"} aria-label={`Saved as ${form}`}>
-            {form}
-          </span>
-        )}
-        <button type="submit" disabled={!form || tooLong || adder.pending}>
-          Add
-        </button>
-        {tooLong && <span className="field-error">At most {TAG_MAX_CHARS} characters</span>}
-      </form>
-      {adder.error && <ErrorBox error={adder.error} />}
-      {action.error && <ErrorBox error={action.error} />}
-    </div>
   );
 }
 
@@ -609,6 +421,8 @@ function Facts(props: {
   const released = part ? releaseDates(part) : [];
   // A film's pieces share its one Part, so one judgment.
   const held = show ? undefined : files[0];
+  // Keyed as HeadActions keys it, so the page reads the Want once.
+  const detail = useWantDetail(props.want, summary.want_state);
   return (
     <dl className="facts">
       {headWant ? (
@@ -675,6 +489,7 @@ function Facts(props: {
           </dd>
         </>
       )}
+      {headWant && detail && <MissedFacts want={detail} parts={parts} />}
       {show && summary.bytes > 0 && (
         <>
           <dt>Size</dt>
@@ -727,13 +542,7 @@ function Facts(props: {
  * `state` keys the read, so a Download's new word, which re-reads only `title_get`, moves it too.
  */
 function WantWord({ want, state, kind }: { want: Want; state: WantState | null; kind: Kind }) {
-  const loaded = useLoad(
-    `want_get:${want.id}:${state}`,
-    () => call<WantGetOutput>("want_get", { want_id: want.id }),
-    (change) =>
-      change.kind === "event" ? change.event.name !== "feed_gap" : change.kind === "nudge" && change.nudge.name === "job",
-  );
-  const detail = loaded.status === "ready" ? loaded.value.want : undefined;
+  const detail = useWantDetail(want, state);
   return (
     <span className="state-lines">
       <span>
@@ -741,29 +550,6 @@ function WantWord({ want, state, kind }: { want: Want; state: WantState | null; 
       </span>
       {detail && <WantLine want={detail} />}
     </span>
-  );
-}
-
-/** The Media path its files are in, or the one a Want would place them in. */
-export function MediaPathValue({ title }: { title: Title }) {
-  const loaded = useLoad(
-    `placement_explain:${title.id}:${title.tags.join(",")}`,
-    () => call<PlacementExplainOutput>("placement_explain", { title_id: title.id }),
-    (change) => change.kind === "event" && change.event.name === "config_applied",
-  );
-  if (loaded.status === "loading") return null;
-  if (loaded.status === "failed")
-    return loaded.error.kind === "not_found" ? (
-      <Link to="/settings/library">No Library</Link>
-    ) : (
-      <ErrorBox error={loaded.error} />
-    );
-  if (!loaded.value.choice) return <Link to="/settings/library">None</Link>;
-  const { media_path_id, path } = loaded.value.choice;
-  return (
-    <>
-      <Link to={mediaPathPage(media_path_id)}>{media_path_id}</Link> <code className="muted">{path}</code>
-    </>
   );
 }
 
@@ -805,108 +591,16 @@ function NewEpisodes(props: {
       {confirm.asking ? (
         <CancelWantConfirm title={title} downloads={downloads} busy={action.pending} onBack={confirm.back} onCancel={() => toggle(false)} />
       ) : (
-        <label className="check">
-          <Switch
-            ref={confirm.opener}
-            on={wanted ?? future}
-            label="Get new episodes"
-            disabled={action.pending || (asks(want) && !onAsk)}
-            onChange={(on) => (cancels && !on ? confirm.ask(true) : toggle(on))}
-          />
-          <span>Get new episodes</span>
-        </label>
+        <Switch
+          ref={confirm.opener}
+          on={wanted ?? future}
+          label="Get new episodes"
+          disabled={action.pending || (asks(want) && !onAsk)}
+          onChange={(on) => (cancels && !on ? confirm.ask(true) : toggle(on))}
+        />
       )}
       {action.error && <ErrorBox error={action.error} />}
     </>
-  );
-}
-
-/** Search now for a held file the Profile wants better than (#640). */
-function SearchBetter({ title, parts }: { title: Title; parts: Part[] }) {
-  const loaded = useLoad(
-    `want_search:plan:${title.id}`,
-    () => call<WantSearchOutput>("want_search", { title_id: title.id, plan: true }),
-    (change) =>
-      (change.kind === "nudge" && change.nudge.name === "job") ||
-      (change.kind === "event" &&
-        (named(change.event).titles.includes(title.id) || change.event.name === "config_applied")),
-  );
-  const action = useAction();
-  if (loaded.status !== "ready") return null;
-  const partIds = loaded.value.part_ids;
-  const better = parts.some((part) => part.state === "available" && partIds.includes(part.id));
-  if (!better) return null;
-  return (
-    <div className="actions">
-      <button
-        type="button"
-        disabled={action.pending}
-        onClick={() => action.run(() => call<WantSearchOutput>("want_search", { title_id: title.id }))}
-      >
-        Search now
-      </button>
-      {action.error && <ErrorBox error={action.error} />}
-    </div>
-  );
-}
-
-/** Says what removing does to the files and its Want, from `title_remove`'s plan, before it happens. */
-function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
-  const confirm = useConfirm<TitleRemoveOutput>();
-  const plan = confirm.asking;
-  const action = useAction();
-  const busy = action.pending;
-  const error = action.error;
-  const ask = () =>
-    action.run(() => call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: true }), confirm.ask);
-  // A refused apply closes the confirm, so "Remove…" plans again.
-  const apply = (shown: TitleRemoveOutput) =>
-    action.run(
-      () =>
-        call<TitleRemoveOutput>("title_remove", {
-          title_id: title.id,
-          deletes_files: shown.deletes_files,
-        }).catch((e: unknown) => {
-          confirm.done();
-          throw e;
-        }),
-      () => {
-        say({ word: REMOVED_LABEL, ...titleNamed(title) });
-        navigate("/");
-      },
-    );
-  return (
-    <div className="remove">
-      {plan ? (
-        <Confirm as="div" back="Keep it" busy={busy} onBack={confirm.back}>
-          Remove {nameAndYear(title.name, title.year)}?{" "}
-          {plan.files === 0
-            ? "No files on disk."
-            : plan.deletes_files
-              ? `Deletes ${countOf(plan.files, "file")} from disk.`
-              : `${countOf(plan.files, "file")} ${plan.files === 1 ? "stays" : "stay"} on disk; scans skip ${plan.files === 1 ? "it" : "them"}.`}{" "}
-          {wanted && "Its Want is canceled. "}
-          {plan.kept.length > 0 && (
-            <>
-              Kept, shared with others:
-              <ul>
-                {plan.kept.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            </>
-          )}
-          <button type="button" className="danger" disabled={busy} onClick={() => apply(plan)}>
-            {busy ? "Removing…" : plan.deletes_files && plan.files > 0 ? "Remove and delete files" : "Remove"}
-          </button>
-        </Confirm>
-      ) : (
-        <button ref={confirm.opener} type="button" className="danger" disabled={busy} onClick={ask}>
-          Remove…
-        </button>
-      )}
-      {error && <ErrorBox error={error} />}
-    </div>
   );
 }
 

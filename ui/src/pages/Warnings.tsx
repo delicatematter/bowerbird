@@ -372,7 +372,7 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
       {answered ? (
         <p className="muted">{warningAnswerLabel(warning.kind, answered)}…</p>
       ) : picking && pickable ? (
-        <TitlePick title={pickable} at={pickAtParts(warning.parts)} onClose={() => setPicking(false)} />
+        <TitlePick title={pickable} parts={warning.parts} at={pickAtParts(warning.parts)} onClose={() => setPicking(false)} />
       ) : choosing ? (
         <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
       ) : removing ? (

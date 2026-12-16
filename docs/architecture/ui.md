@@ -291,6 +291,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** the Wants list, the Want page, the Title page and search said different words for the same Want; and an agent reading `want_list` gets the word a person sees.
 **Revisit if:** a state needs a word per Part the list cannot give.
 
+### A Title's page and its Want's page share one head
+**Chose:** one head component for both pages, with one row of actions each offered by the same rule on both. A button that opens a panel stays in the row, pressed, while the panel is open.
+**Over:** a head per page; hiding a panel's button while its panel is open.
+**Because:** #2005: the same actions sat in a column on one page and in a row on the other, a wanted film's Title page lacked Search now and Cancel want, and buttons vanished on a click while the row reflowed. One component puts a new action on both pages.
+**Revisit if:** the two pages need actions the other must not offer.
+
 ### A season's switch widens or narrows the Want in one click
 **Chose:** a Switch per season on a show's page, on while the Scope takes the season whole. On calls `want_add` naming only that season; off calls `want_rescope` with every other season. The page reads `want_get` for the Want's word and second line.
 **Over:** the Add dialog per season, as before; serving `WantDetail` from `title_get`.

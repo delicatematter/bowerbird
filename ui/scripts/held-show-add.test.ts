@@ -99,12 +99,11 @@ test("on a show holding no files, the pick is not marked", async () => {
 // Mutation: `offersNewEpisodes` true for every status: both switches show on the ended show.
 test("an ended show offers no new episodes, on its page or in its Add dialog", async () => {
   const running = await titlePage({ status: "continuing" });
-  assert.match(running.text(), /Get new episodes/);
+  assert.match(running.text(), /New episodes/);
   await openAdd(running);
   assert.match(words(dialog()), /New episodes/);
 
   const ended = await titlePage({ status: "ended" });
-  assert.doesNotMatch(ended.text(), /Get new episodes/);
   assert.doesNotMatch(ended.text(), /New episodes/);
   await openAdd(ended);
   assert.doesNotMatch(words(dialog()), /New episodes/);

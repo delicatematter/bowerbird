@@ -364,7 +364,7 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
           kinds={[attempt.kind]}
           first={{ kind: attempt.kind, name: attempt.name, year: attempt.year?.toString() ?? "" }}
           onPick={choose}
-          onBack={() => setSearching(false)}
+          onClose={() => setSearching(false)}
         />
       ) : (
         some && (
@@ -413,7 +413,7 @@ function FileRow({ mediaPathId, file, showMediaPath }: { mediaPathId: string; fi
         )}
       </div>
       {ignore.error && <ErrorBox error={ignore.error} />}
-      {identifying && <Identify mediaPathId={mediaPathId} file={file} onBack={() => setIdentifying(false)} />}
+      {identifying && <Identify mediaPathId={mediaPathId} file={file} onClose={() => setIdentifying(false)} />}
     </li>
   );
 }
@@ -437,13 +437,13 @@ export function TitleSearch(props: {
   kinds: Kind[];
   first: { kind: Kind; name: string; year: string };
   onPick: (title: TitleMetadata) => void;
-  onBack: () => void;
+  onClose: () => void;
   /** Hides the results while a pick is being taken. */
   busy?: boolean;
   /** Kept on screen between the search and its results, given the Kind searched for. */
   extra?: (kind: Kind) => ReactNode;
 }) {
-  const { kinds, first, onPick, onBack, busy, extra } = props;
+  const { kinds, first, onPick, onClose, busy, extra } = props;
   const [kind, setKind] = useState<Kind>(first.kind);
   const [name, setName] = useState(first.name);
   const [year, setYear] = useState(first.year);
@@ -495,8 +495,8 @@ export function TitleSearch(props: {
         <button type="submit" disabled={!name.trim() || searching}>
           Search
         </button>
-        <button type="button" className="link" onClick={onBack}>
-          Back
+        <button type="button" onClick={onClose}>
+          Close
         </button>
       </form>
       {extra?.(kind)}
@@ -514,7 +514,7 @@ export function TitleSearch(props: {
 }
 
 /** Search, pick, and the file is adopted as that film or show. */
-function Identify({ mediaPathId, file, onBack }: { mediaPathId: string; file: MediaPathUnmatched; onBack: () => void }) {
+function Identify({ mediaPathId, file, onClose }: { mediaPathId: string; file: MediaPathUnmatched; onClose: () => void }) {
   const [season, setSeason] = useState("");
   const [episode, setEpisode] = useState("");
   const [error, setError] = useState<OperationError>();
@@ -553,7 +553,7 @@ function Identify({ mediaPathId, file, onBack }: { mediaPathId: string; file: Me
         kinds={KINDS}
         first={guess(file.path)}
         onPick={adopt}
-        onBack={onBack}
+        onClose={onClose}
         busy={adopting}
         extra={(kind) =>
           isShow(kind) && (

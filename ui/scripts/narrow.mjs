@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // Loads every page in headless Chrome at a phone's width (390 px) and fails when one is wider
 // than the window, naming the elements that stick out (#409), when a panel head's title and
-// side overlap (#715), or on a console error or uncaught exception. Pages: the Library and its
-// filters, Wants, every Want and every Title page, Activity with every Job's story open, Compare
-// with every row open, every Warning, every Settings page and Tracker page, the search panel and
-// the add dialog. It also fails when a Title card's poster does not load or the first one starts
-// below the first screen (#2011), and at each wider `--widths` width when two `ColumnTable`s of
-// one kind do not line up (#2006). `--shots <dir>` saves each page at every `--widths` width;
-// `--only <prefix>` checks only the pages whose name starts with it, such as `settings` (the
-// search pages call the metadata services). Needs a running Bowerbird with something in it, such
-// as a Local run (local/README.md).
+// side overlap (#715), when a head label wraps at any width (#2005), or on a console error or
+// uncaught exception. Pages: the Library and its filters, Wants, every Want and every Title page,
+// Activity with every Job's story open, Compare with every row open, every Warning, every Settings
+// page and Tracker page, the search panel and the add dialog. It also fails when a Title card's
+// poster does not load or the first one starts below the first screen (#2011), and at each wider
+// `--widths` width when two `ColumnTable`s of one kind do not line up (#2006). `--shots <dir>`
+// saves each page at every `--widths` width; `--only <prefix>` checks only the pages whose name
+// starts with it, such as `settings` (the search pages call the metadata services). Needs a running
+// Bowerbird with something in it, such as a Local run (local/README.md).
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -174,6 +174,13 @@ const MISALIGNED = `(() => {
   return [...kinds].filter(([, lefts]) => new Set(lefts).size > 1).map(([kind, lefts]) => kind + ': ' + [...new Set(lefts)].join(' | '));
 })()`;
 
+/** A Title or Want head's labels that break onto a second line (#2005): the label column fits the longest whole. */
+const WRAPPED_LABELS = `[...document.querySelectorAll('.title-head .facts dt')].filter((label) => {
+  const range = document.createRange();
+  range.selectNodeContents(label);
+  return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1;
+}).map((label) => label.innerText.trim())`;
+
 /** What is wrong with the add dialog at `width`, or "": past the window, something inside past its edge, or Add out of view. */
 const DIALOG = (width) => `(() => {
   const dialog = document.querySelector('.add-dialog');
@@ -299,6 +306,8 @@ async function main() {
           const misaligned = await tab.evaluate(MISALIGNED);
           if (misaligned.length > 0) failures.push(`${page.name} (${page.path}) at ${width} px: columns apart: ${misaligned.join("; ")}`);
         }
+        const wrapped = await tab.evaluate(WRAPPED_LABELS);
+        if (wrapped.length > 0) failures.push(`${page.name} (${page.path}) wraps a label at ${width} px: ${wrapped.join(", ")}`);
         const posters = page.name === "library" && width === NARROW;
         if (posters) {
           const first = await tab.evaluate("document.querySelector('.grid .card')?.getBoundingClientRect().top ?? null");

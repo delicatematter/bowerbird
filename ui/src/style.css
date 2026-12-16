@@ -273,6 +273,7 @@ button.remove:hover,
 
 td button,
 .save-bar button,
+.head-actions button,
 .tag-editor button,
 .toolbar.add-item button,
 .site-header button {
@@ -1598,15 +1599,27 @@ main {
 }
 
 .title-head .facts {
-  grid-template-columns: 5.5rem minmax(0, 1fr);
+  grid-template-columns: 7.5rem minmax(0, 1fr);
   min-width: 15rem;
   margin: 6px 0 0;
   padding-left: clamp(20px, 2.4vw, 40px);
   border-left: 1px solid var(--rule);
 }
 
-.title-head .remove {
-  margin-top: 16px;
+/* A head label never wraps (#2005): the column fits the longest, "Never upgrade". */
+.title-head .facts dt {
+  white-space: nowrap;
+}
+
+/* A head button stays while its panel is open, pressed into the page. */
+.head-actions button[aria-pressed="true"] {
+  background: var(--well);
+  border-color: var(--ink);
+  box-shadow: inset 0 1px 3px var(--black);
+}
+
+.facts button.link[aria-pressed="true"] {
+  color: var(--ink);
 }
 
 .tag-editor,

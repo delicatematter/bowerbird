@@ -144,5 +144,5 @@ test("a full-size poster is drawn by TitleCard alone, and as a Title's or Want's
   assert.deepEqual(posters("probe.tsx", "<Poster url={title.poster} small />"), []);
   const src = new URL("../src", import.meta.url).pathname;
   const found = sources(src).flatMap((path) => posters(relative(src, path), readFileSync(path, "utf8")));
-  assert.deepEqual(found.map((at) => at.replace(/:\d+$/, "")).sort(), ["pages/TitlePage.tsx", "pages/WantPage.tsx", "title-card.tsx"]);
+  assert.deepEqual(found.map((at) => at.replace(/:\d+$/, "")).sort(), ["title-card.tsx", "title-head.tsx", "title-head.tsx"]);
 });

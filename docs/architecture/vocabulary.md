@@ -590,7 +590,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Restart key | `SettingsSection::RESTART`, `Field::restarts` | `restarts` | A setting that only a restart of `serve` applies, with why. |
 | Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `locked`, `restarts`, `description`, `example`, `x-order` | One key of a settings section or Config kind as an input sees it. |
 | Draft | `DraftProvider`, `useDraft`, `ui/src/draft.ts` (UI) | | A Settings subpage's, or one list item's form's, unsaved edits. |
-| Notice | `say`, `sayDone`, `Notice`, `ui/src/notice.tsx` (UI) | | A sign that an action worked: a word (Saved, Added, Canceled, Removed), and the name of what it touched, a Title as a link, drawn once in the app's frame so it outlives a page change. Not a page's own `.notice` line (Want page, Account), nor TMDB's attribution notice. |
+| Notice | `say`, `sayDone`, `Notice`, `ui/src/notice.tsx` (UI) | | A sign that an action worked: a word (Saved, Added, Canceled, Removed), and the name of what it touched, a Title as a link, drawn once in the app's frame so it outlives a page change. Not a page's own `.notice` line (Account), nor TMDB's attribution notice. |
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/profiles/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections; never a form on the list. |
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |
 | Tables | `Tables`, `TABLES`, `Tables::at_open` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. `at_open` then rewrites what an older build stored, in the same transaction. |
