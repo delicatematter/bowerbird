@@ -1,0 +1,141 @@
+// node --test scripts/
+// #1888: a show's season rows: the switch says Want, a folded row counts its specials, the strip
+// numbers a short season only, and an episode's buttons keep their columns.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { createElement, type ComponentType } from "react";
+import { done, load, mount, words } from "./page.ts";
+
+after(done);
+
+const { TitlePage } = await load<{ TitlePage: ComponentType<{ titleId: string; onTab: () => void }> }>("pages/TitlePage.tsx");
+
+const TITLE_ID = "title_saltmarsh00000000";
+
+const part = (season: number, number: number, state: string, out = true) => ({
+  absolute: null,
+  choosing: false,
+  id: `part_s${season}e${number}`,
+  name: `Chapter ${number}`,
+  number,
+  out,
+  out_date: out ? "2021-03-02" : "2027-03-02",
+  queued: false,
+  release_dates: { cinema: null, digital: null, physical: null, air: out ? "2021-03-01" : "2027-03-01" },
+  season,
+  shadowed: false,
+  state,
+  title_id: TITLE_ID,
+});
+
+const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0 };
+
+const season = (number: number, more: object) => ({
+  ...counts,
+  bytes: 0,
+  first_out_date: "2021-03-02",
+  last_out_date: "2021-03-02",
+  parts_available: 0,
+  parts_out: 0,
+  parts_out_all: 0,
+  parts_total: 0,
+  parts_total_out: 0,
+  season: number,
+  ...more,
+});
+
+// Season 2: 20 episodes. Season 1: 10, the last not out and not wanted. Season 3 and the specials are
+// served without Parts: they fold.
+const seasonTwo = Array.from({ length: 20 }, (_, at) => part(2, at + 1, at < 4 ? "available" : "missing"));
+const seasonOne = Array.from({ length: 10 }, (_, at) => part(1, at + 1, at < 9 ? "available" : "skipped", at < 9));
+
+const title_get = {
+  ...counts,
+  bytes: 0,
+  downloads: [],
+  file_gone: [],
+  held: true,
+  jobs: [],
+  media_files: [],
+  not_found: 0,
+  parts_available: 13,
+  parts_out: 29,
+  parts_out_all: 39,
+  resolution: null,
+  seasons: [
+    season(0, { parts_total: 21, parts_total_out: 21 }),
+    season(1, { parts: seasonOne, parts_available: 9, parts_out: 9, parts_out_all: 9, parts_total: 10, parts_total_out: 9 }),
+    season(2, { parts: seasonTwo, parts_available: 4, parts_out: 20, parts_out_all: 20, parts_total: 20, parts_total_out: 20 }),
+    season(3, { parts_out_all: 10, parts_total: 10, parts_total_out: 10 }),
+  ],
+  title: {
+    id: TITLE_ID,
+    ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null },
+    kind: "show",
+    name: "Saltmarsh Lane",
+    needs_pick: false,
+    never_upgrade: false,
+    profile_id: null,
+    removed: false,
+    tags: [],
+    year: 2019,
+  },
+  unchecked: null,
+  upgrades: [],
+  upgrading: false,
+  want: null,
+};
+
+const page = () =>
+  mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
+    title_get,
+    tracker_list: { scripts: [], trackers: [] },
+    profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
+  });
+
+const head = (shown: Awaited<ReturnType<typeof page>>, name: string) => {
+  const summary = shown.find(name, "h2").parentElement;
+  assert.ok(summary);
+  return summary;
+};
+
+// Mutation: the label's <span>Want</span> dropped: the switch is found by its aria-label only.
+test("a season's switch carries the visible word Want", async () => {
+  const shown = await page();
+  const toggle = shown.find("Want Season 2", "button");
+  const label = toggle.closest("label");
+  assert.ok(label, "the switch sits in a label");
+  assert.equal(words(label), "Want");
+});
+
+// Mutation: Folded without its specials term reads "1 season · 10 episodes".
+test("a folded group counts its specials apart from its episodes", async () => {
+  const shown = await page();
+  assert.equal(words(head(shown, "Season 3, Specials").querySelector(".count") ?? document.body), "1 season · 10 episodes · 21 specials");
+});
+
+// Mutation: seasonWords' aired-of-total form back: Season 1 reads "9 in library · 9 of 10 out".
+test("each season head reads held of out, as the show's head does", async () => {
+  const shown = await page();
+  assert.equal(words(head(shown, "Season 2").querySelector(".count") ?? document.body), "4 of 20 episodes in library");
+  assert.equal(words(head(shown, "Season 1").querySelector(".count") ?? document.body), "9 of 9 episodes in library");
+});
+
+// Mutation: labels given past LABELED_FRAMES: Season 2's frames read 1 to 20.
+test("a short season's strip numbers its episodes, a long one's shows the frames alone", async () => {
+  const shown = await page();
+  const numbers = (name: string) => [...head(shown, name).querySelectorAll(".strip .frames i")].map((frame) => words(frame));
+  assert.deepEqual(numbers("Season 1"), ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+  assert.deepEqual(numbers("Season 2"), Array(20).fill(""));
+});
+
+// Mutation: Want and Pick release back in one cell: the not-out row's Want moves into Pick release's column.
+test("an episode's Want and Pick release keep their own columns", async () => {
+  const shown = await page();
+  const row = (code: string) => shown.find(code, "td").parentElement as HTMLTableRowElement;
+  const at = (tr: HTMLTableRowElement, name: string) =>
+    [...tr.cells].findIndex((cell) => [...cell.querySelectorAll("button")].some((button) => words(button) === name));
+  assert.equal(at(row("S01E10"), "Want"), at(row("S01E09"), "Pick release") - 1);
+  assert.equal(at(row("S01E10"), "Pick release"), -1, "not out: nothing to pick");
+  assert.ok(at(row("S01E09"), "Pick release") < [...row("S01E09").cells].findIndex((cell) => cell.className === "value"));
+});

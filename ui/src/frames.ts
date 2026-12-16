@@ -4,6 +4,9 @@
 /** Past this many episodes the cells would be slivers; a plain bar stands in. */
 export const MAX_FRAMES = 24;
 
+/** Past this many frames a strip's episode numbers no longer fit a readable size; its count says the rest. */
+export const LABELED_FRAMES = 13;
+
 export type Frame = "held" | "fetching" | "wanted" | "upcoming" | "empty" | "off";
 
 /** One frame each, or undefined past MAX_FRAMES. */

@@ -101,7 +101,7 @@ import {
 import type { PickAt } from "../release-pick";
 import { ReleasePicker, nothingWords, useReleaseList } from "../release-picker";
 import { NeverUpgrade, ProfileSetting } from "../profile-select";
-import { type Frame, framesOf } from "../frames";
+import { type Frame, framesOf, LABELED_FRAMES } from "../frames";
 import { AttemptPick, TitleSearch, picksChanged } from "../unmatched";
 import { isWantable, offersRematch, rematchInput } from "../rematch";
 import { History } from "./TitleHistory";
@@ -987,15 +987,21 @@ function ShowState({ summary }: { summary: TitleSummary }) {
 /** Seasons that hold and want nothing, as one row that opens to theirs. */
 function Folded({ seasons, children }: { seasons: TitleSeason[]; children: ReactNode }) {
   const numbers = seasons.flatMap((group) => (group.season == null ? [] : [group.season]));
-  const numbered = numbers.filter((season) => season !== 0).length;
+  const regular = seasons.filter((group) => group.season != null && group.season !== 0);
   // The Episodes line's basis, so the folded row and the open seasons add up to it.
-  const episodes = seasons.reduce((sum, group) => sum + group.parts_out_all, 0);
+  const episodes = regular.reduce((sum, group) => sum + group.parts_out_all, 0);
+  // Specials sit outside that basis until wanted (ui.md), so they are counted apart.
+  const specials = seasons.find((group) => group.season === 0)?.parts_total ?? 0;
   return (
     <details className="season folded">
       <summary>
         <h2>{seasonsLabel(numbers)}</h2>
         <span className="count">
-          {[numbered > 0 && countOf(numbered, "season"), episodes > 0 && countOf(episodes, "episode")]
+          {[
+            regular.length > 0 && countOf(regular.length, "season"),
+            episodes > 0 && countOf(episodes, "episode"),
+            specials > 0 && countOf(specials, "special"),
+          ]
             .filter(Boolean)
             .join(" · ")}
         </span>
@@ -1058,7 +1064,9 @@ function Season(
           <span className="strip">
             <Frames
               frames={frames}
-              labels={parts.map((part) => (part.number == null ? "" : `E${String(part.number).padStart(2, "0")}`))}
+              labels={
+                frames.length <= LABELED_FRAMES ? parts.map((part) => (part.number == null ? "" : String(part.number))) : undefined
+              }
             />
           </span>
         ) : (
@@ -1098,8 +1106,14 @@ function SeasonSwitch(props: { label: string; on: boolean; cancels: boolean; onC
     action.run(() => asking, confirm.done);
   };
   return (
-    // Inside <summary>, a click would also fold the season.
-    <span className="season-want" onClick={(event) => event.preventDefault()}>
+    // Inside <summary>, a click would also fold the season. A label click is let through: the label, not the summary, takes
+    // the activation, and canceling it would not reach the switch.
+    <span
+      className="season-want"
+      onClick={(event) => {
+        if (!(event.target instanceof Element && event.target.closest("label"))) event.preventDefault();
+      }}
+    >
       {confirm.asking ? (
         <Confirm as="span" back="Keep want" busy={action.pending} onBack={confirm.back}>
           <button type="button" className="danger" disabled={action.pending} onClick={() => click(false)}>
@@ -1107,13 +1121,16 @@ function SeasonSwitch(props: { label: string; on: boolean; cancels: boolean; onC
           </button>
         </Confirm>
       ) : (
-        <Switch
-          ref={confirm.opener}
-          on={clicked ?? on}
-          label={label}
-          disabled={action.pending}
-          onChange={(next) => (cancels && !next ? confirm.ask(true) : click(next))}
-        />
+        <label className="check">
+          <Switch
+            ref={confirm.opener}
+            on={clicked ?? on}
+            label={label}
+            disabled={action.pending}
+            onChange={(next) => (cancels && !next ? confirm.ask(true) : click(next))}
+          />
+          <span>Want</span>
+        </label>
       )}
       {action.error && <ErrorBox error={action.error} />}
     </span>
@@ -1172,6 +1189,21 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
                 <td className="state">
                   <PartWord part={part} download={download} gone={gone} upgrade={upgrades.get(part.id)} />
                 </td>
+                {/* A column each, beside the state: a button stays put whether or not the other is there. */}
+                <td className="act">
+                  {want && part.state === "skipped" && part.number != null && (
+                    <button type="button" disabled={action.pending} onClick={() => part.number != null && ask(part.number)}>
+                      Want
+                    </button>
+                  )}
+                </td>
+                <td className="act">
+                  {onPick && part.out && part.season != null && part.number != null && (
+                    <button type="button" onClick={() => onPick({ season: part.season ?? undefined, episode: part.number ?? undefined })}>
+                      {RELEASE_CHOICE_LABEL.pick}
+                    </button>
+                  )}
+                </td>
                 <td className="value">
                   {download ? (
                     <InClient download={download} />
@@ -1189,18 +1221,6 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
                     </>
                   ) : (
                     <ReleaseDate part={part} />
-                  )}
-                </td>
-                <td className="act">
-                  {want && part.state === "skipped" && part.number != null && (
-                    <button type="button" disabled={action.pending} onClick={() => part.number != null && ask(part.number)}>
-                      Want
-                    </button>
-                  )}
-                  {onPick && part.out && part.season != null && part.number != null && (
-                    <button type="button" onClick={() => onPick({ season: part.season ?? undefined, episode: part.number ?? undefined })}>
-                      {RELEASE_CHOICE_LABEL.pick}
-                    </button>
                   )}
                 </td>
               </tr>

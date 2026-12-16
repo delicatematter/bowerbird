@@ -315,27 +315,25 @@ test("a show's Episodes line leaves out the word its State says (#824)", () => {
   assert.equal(countsWords({ parts: 12, available: 3, missing: 9 }), "3 of 12 wanted episodes in library · 9 missing");
 });
 
-test("a season with episodes not out yet counts held and out apart from its size", () => {
-  const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0 };
-  const parts = (aired: number, total: number) => ({ parts_total_out: aired, parts_total: total });
+// #1888: one form on every season head, the show's own: held of out, then the rest.
+test("a season's head reads held of out, as the show's head does", () => {
+  const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0, parts_total: 20 };
+  const season = (more: object) => seasonWords({ ...counts, season: 2, parts_available: 0, parts_out_all: 0, ...more });
+  assert.equal(season({ parts_available: 7, parts_out_all: 8 }), "7 of 8 episodes in library");
   assert.equal(
-    seasonWords({ ...counts, parts_available: 7, parts_out_all: 8, ...parts(8, 20) }),
-    "7 in library · 8 of 20 out",
+    season({ parts_unreleased: 3, parts_missing: 1, parts_available: 7, parts_out_all: 8 }),
+    "7 of 8 episodes in library · 1 missing · 3 not out yet",
   );
-  assert.equal(
-    seasonWords({ ...counts, parts_unreleased: 3, parts_missing: 1, parts_available: 7, parts_out_all: 8, ...parts(8, 20) }),
-    "7 in library · 8 of 20 out · 1 missing",
-  );
-  assert.equal(
-    seasonWords({ ...counts, parts_available: 7, parts_out_all: 20, ...parts(20, 20) }),
-    "7 of 20 episodes in library",
-  );
+  assert.equal(season({ parts_available: 7, parts_out_all: 20 }), "7 of 20 episodes in library");
+  // None out to count against: how many it has, and how many are wanted but not out.
+  assert.equal(season({}), "20 episodes");
+  assert.equal(season({ parts_unreleased: 20 }), "20 episodes · 20 not out yet");
 });
 
-test("a Specials season with skipped specials that have all aired counts only those not skipped", () => {
-  const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0 };
-  const parts = { parts_total: 30, parts_total_out: 30 };
-  assert.equal(seasonWords({ ...counts, parts_available: 2, parts_out_all: 2, ...parts }), "2 of 2 episodes in library");
+test("Specials count as specials, skipped ones only in their number", () => {
+  const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0, parts_total: 30 };
+  assert.equal(seasonWords({ ...counts, season: 0, parts_available: 2, parts_out_all: 2 }), "2 of 2 specials in library");
+  assert.equal(seasonWords({ ...counts, season: 0, parts_available: 0, parts_out_all: 0 }), "30 specials");
 });
 
 test("folded seasons read as runs, Specials last", () => {

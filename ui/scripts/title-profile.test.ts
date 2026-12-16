@@ -35,6 +35,8 @@ async function page(title: object, answers: Answers = { profile_list }) {
 }
 
 const options = (select: HTMLSelectElement) => [...select.options].map((option) => option.textContent);
+// #1951: the page polls job_list, which can land after a title_set.
+const lastSet = () => calls.findLast((call) => call.name === "title_set");
 
 test("a Title that never upgrades names its Profile and its switch is on", async () => {
   const shown = await page({ profile_id: "1080p", never_upgrade: true });
@@ -46,9 +48,9 @@ test("a Title that never upgrades names its Profile and its switch is on", async
   assert.equal(never.getAttribute("aria-checked"), "true");
 
   await shown.choose(select, "4k");
-  assert.deepEqual(calls.at(-1), { name: "title_set", args: { title_id: TITLE_ID, profile_id: "4k" } });
+  assert.deepEqual(lastSet(), { name: "title_set", args: { title_id: TITLE_ID, profile_id: "4k" } });
   await shown.click(never);
-  assert.deepEqual(calls.at(-1), { name: "title_set", args: { title_id: TITLE_ID, never_upgrade: false } });
+  assert.deepEqual(lastSet(), { name: "title_set", args: { title_id: TITLE_ID, never_upgrade: false } });
 });
 
 test("a Title with no Profile reads None and offers every Profile", async () => {

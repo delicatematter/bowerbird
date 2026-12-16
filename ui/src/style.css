@@ -1683,6 +1683,7 @@ main {
 
 /* The season's filmstrip: sprockets above and below, one frame per episode. */
 .strip {
+  container-type: inline-size;
   position: relative;
   padding: 7px 5px;
   border-radius: 4px;
@@ -1716,31 +1717,35 @@ main {
   box-shadow: none;
 }
 
+/* Each number meets 4.5:1 on its frame: black on the light and red ones. */
 .strip .frames i {
-  height: 16px;
+  height: 18px;
   overflow: hidden;
   border-radius: 3px / 5px;
-  color: var(--slate);
-  font: 500 10px/16px var(--mono);
+  color: var(--black);
+  font: 500 12px/18px var(--mono);
   font-style: normal;
   text-align: center;
 }
 
-.strip .frame-held {
+.strip .frames .frame-held {
   background: radial-gradient(130% 130% at 22% 0%, #d4d6db, #8d8f97 75%);
 }
 
-.strip .frame-fetching {
-  color: var(--white);
-}
-
-.strip .frame-wanted {
+.strip .frames .frame-wanted {
   color: var(--redhi);
 }
 
-.strip .frame-upcoming,
-.strip .frame-off {
+.strip .frames .frame-upcoming,
+.strip .frames .frame-off {
   color: var(--mute);
+}
+
+/* The size, not the color: each frame's color rule outranks this one. */
+@container (max-width: 300px) {
+  .strip .frames i {
+    font-size: 0;
+  }
 }
 
 .history .table-scroll {
@@ -1784,10 +1789,6 @@ main {
   color: var(--mute);
 }
 
-.episodes .act {
-  text-align: right;
-}
-
 /* Row height stays the table's. */
 .episodes .act button {
   min-height: 28px;
@@ -1800,12 +1801,8 @@ main {
   align-items: center;
 }
 
-.season-pick,
-.episodes .act button + button {
-  margin-left: 8px;
-}
-
 .season-pick {
+  margin-left: 8px;
   min-height: 28px;
   padding: 0 10px;
   font-size: 13px;
@@ -3297,7 +3294,7 @@ button.help-mark:focus-visible {
     display: block;
   }
 
-  /* Code and name, then state, date or file and Want. The break is a full-width item, not the name's basis, so
+  /* Code and name, then state, date or file, and the buttons. The break is a full-width item, not the name's basis, so
    * a long code (S2016E231) cannot push the name onto a third line. */
   .episodes tr {
     display: flex;
@@ -3329,9 +3326,12 @@ button.help-mark:focus-visible {
   }
 
   .episodes .state,
-  .episodes .value,
-  .episodes .act {
+  .episodes .value {
     order: 2;
+  }
+
+  .episodes .act {
+    order: 3;
   }
 
   .episodes .name {
@@ -3345,13 +3345,10 @@ button.help-mark:focus-visible {
     white-space: normal;
   }
 
+  /* Takes the room, so the buttons sit at the right. */
   .episodes .value {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     white-space: normal;
-  }
-
-  .episodes .act {
-    margin-left: auto;
   }
 
   .job-head {

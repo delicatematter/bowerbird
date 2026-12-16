@@ -279,19 +279,15 @@ export function restOf(counts: RestCounts) {
 
 type RestCounts = Pick<PartGroup, "parts_missing" | "parts_needs_help" | "parts_processing" | "parts_unreleased">;
 
-/** A season's head: held and out counted apart while some episodes have not aired. */
+/** A season's head, worded as the show's: held of out. With none out, how many it has. */
 export function seasonWords(
-  group: RestCounts & Pick<TitleSeason, "parts_available" | "parts_out_all" | "parts_total" | "parts_total_out">,
+  group: RestCounts & Pick<TitleSeason, "season" | "parts_available" | "parts_out_all" | "parts_total">,
 ): string {
-  const out = group.parts_out_all;
-  const total = group.parts_total;
-  // Not `parts_out_all`: that leaves out skipped specials even once they have aired.
-  const aired = group.parts_total_out;
-  if (out === 0) return group.parts_unreleased > 0 ? `${group.parts_unreleased} not out yet` : countOf(total, "episode");
-  if (aired >= total) return countsWords({ ...restOf(group), available: group.parts_available, parts: out }, "episode");
-  // "of 20 out" already says what is not out yet.
-  const rest = restWords({ ...restOf(group), unreleased: 0 });
-  return [`${group.parts_available} in library`, `${aired} of ${total} out`, ...rest].join(" · ");
+  const unit = group.season === 0 ? "special" : "episode";
+  if (group.parts_out_all > 0) {
+    return countsWords({ ...restOf(group), available: group.parts_available, parts: group.parts_out_all }, unit);
+  }
+  return [countOf(group.parts_total, unit), ...restWords(restOf(group))].join(" · ");
 }
 
 /** A Part's word, as its Want counts it; the stream's `download`, when there is one, says whether it is queued. */

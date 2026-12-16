@@ -271,10 +271,16 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** agents add to Scopes often enough that each building the union becomes a bug source.
 
 ### A show counts held episodes against aired ones, specials once wanted
-**Chose:** the Library card, the Title page's head and each season row show held episodes (`parts_available`) of `parts_out_all`, all from the server's `PartCounts`: every episode out (BEHAVIORS.md 6.2: out the day after it airs), wanted or not, and a special once wanted and out, or held.
-**Over:** wanted episodes (a Want's Parts in Scope, unreleased ones included); every Part the show has.
-**Because:** the Library is what is held, so the base is what could be held now: a show held in part reads as part of the show, Want or not. Unaired episodes are not missing yet. Specials sit outside a show by default (BEHAVIORS.md 1.3), so an unwanted, unheld one is not a gap; one the project asked for is, from the day it is out. The Title page's other counts (missing, searching, not out yet) stay the Want's.
+**Chose:** the Library card, the Title page's head and each season row show held episodes (`parts_available`) of `parts_out_all`, all from the server's `PartCounts`: every episode out (BEHAVIORS.md 6.2: out the day after it airs), wanted or not, and a special once wanted and out, or held. A season row words it as the head does ("4 of 14 episodes in library · 10 missing"); with none out, it says how many it has ("21 specials"). A folded row counts its specials apart from its episodes, and in full: unaired ones too, as a season with none out does.
+**Over:** wanted episodes (a Want's Parts in Scope, unreleased ones included); every Part the show has; a season row's own "4 in library · 14 of 20 out".
+**Because:** the Library is what is held, so the base is what could be held now: a show held in part reads as part of the show, Want or not. Unaired episodes are not missing yet. Specials sit outside a show by default (BEHAVIORS.md 1.3), so an unwanted, unheld one is not a gap; one the project asked for is, from the day it is out. The Title page's other counts (missing, searching, not out yet) stay the Want's. #1888: one page read four forms, and a folded "10 episodes" seemed to drop its specials.
 **Revisit if:** the project wants a show's card to read against its Want's Scope.
+
+### A season's strip numbers its frames up to 13
+**Chose:** each frame shows its episode number at 12 px, at 4.5:1 on its frame, up to `LABELED_FRAMES` (13); past that, or in a strip under 300 px, the frames go unlabeled and the row's count carries it.
+**Over:** "E01" on every frame at 10 px; a smaller font for long seasons.
+**Because:** #1888: 20 labels in a 520 px strip were cut to slivers. A typical season of up to 13 still fits at a readable size.
+**Revisit if:** the strip gets wider or its frames wrap onto a second row.
 
 ### A card's count reads one way, its size drops to fit
 **Chose:** every show card reads "7 of 120"; `HeldOf` measures the line and drops the size before the count; with room for neither, the bar alone carries it.
