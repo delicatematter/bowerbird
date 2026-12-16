@@ -8,20 +8,25 @@ import { Link } from "../router";
 import type { SecretUse } from "../types";
 import { type Names, useNames } from "../tracker-names";
 import { configItemWords } from "../words";
+import { SETTINGS } from "./Settings";
 import { homeOf, kindHome, type SettingsPage } from "./SettingsBlocks";
 
-/** What a Secret's use reads as, and the page that edits it. */
-function whereUsed(use: SecretUse, names: Names): { words: string; page?: SettingsPage } {
+/** What a Secret's use reads as, and the page that edits it. A setting keyed as the Secret is named reads as its page. */
+function whereUsed(name: string, use: SecretUse, names: Names): { words: string; page?: SettingsPage } {
   if (use.by === "session") return { words: "Sessions", page: "account" };
-  if (use.by === "settings" && use.field) return { words: use.field, page: homeOf(use.field) };
+  if (use.by === "settings" && use.field) {
+    const page = homeOf(use.field);
+    const label = SETTINGS.find((entry) => entry.page === page)?.label;
+    return { words: use.field === name && label ? label : use.field, page };
+  }
   if (use.id) return { words: configItemWords(use.by, use.id, names.item(use.by, use.id)), page: kindHome(use.by) };
   return { words: use.by };
 }
 
-function UsedBy({ uses }: { uses: SecretUse[] }) {
+function UsedBy({ name, uses }: { name: string; uses: SecretUse[] }) {
   const names = useNames();
   return uses.map((use, index) => {
-    const { words, page } = whereUsed(use, names);
+    const { words, page } = whereUsed(name, use, names);
     return (
       <Fragment key={index}>
         {index > 0 && ", "}
@@ -64,7 +69,7 @@ export function Secrets() {
                     <td>
                       <span className={secret.set ? "pill" : "pill pill-off"}>{secret.set ? "Set" : "Unset"}</span>
                     </td>
-                    <td>{secret.used_by.length === 0 ? <span className="muted">unused</span> : <UsedBy uses={secret.used_by} />}</td>
+                    <td>{secret.used_by.length === 0 ? <span className="muted">unused</span> : <UsedBy name={secret.name} uses={secret.used_by} />}</td>
                     <td>
                       {secret.set && secret.used_by.length === 0 && <Delete name={secret.name} action={action} />}
                     </td>

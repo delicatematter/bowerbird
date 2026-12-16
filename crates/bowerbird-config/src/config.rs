@@ -16,7 +16,7 @@ use bowerbird_core::{
 use bowerbird_secrets::{Plaintext, SecretName, Secrets, SecretsError};
 use bowerbird_settings::{
     Field, Prepared, SaveError, SavedSettings, drop_secret_values, drop_unknown, fields_of,
-    item_errors, message_without_value,
+    item_errors, message_without_value, take_own_secrets,
 };
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::Connection;
@@ -401,7 +401,7 @@ impl Config {
             .map(|(kind, id)| (kind.as_str(), id))
             .collect();
         let mut folders: BTreeMap<String, Vec<ConfigItemId>> = BTreeMap::new();
-        for change in changes {
+        for mut change in changes {
             let refused_before = errors.len();
             let error = |field: &str, message: String| ItemError {
                 kind: change.kind.clone(),
@@ -450,6 +450,9 @@ impl Config {
                     save_items.insert(key, &change.id, InSave::Refused);
                     continue;
                 }
+            }
+            if let Some(item) = &mut change.item {
+                any.take_own_secrets(&change.id, item, setting);
             }
             if let Some(item) = &change.item {
                 let named_before = before
@@ -704,6 +707,9 @@ trait AnyKind: Send + Sync {
     /// than a name: not a Secret's name, or one neither set nor under `<kind>.<id>.`.
     /// Answers their keys.
     fn drop_secret_values(&self, id: &ConfigItemId, item: &mut Value) -> Vec<String>;
+    /// Gives each Secret field of `item` left empty its own name under `<kind>.<id>.`,
+    /// when that Secret is set or among `setting`.
+    fn take_own_secrets(&self, id: &ConfigItemId, item: &mut Value, setting: &BTreeSet<SecretName>);
     /// Some field of the kind names a Secret, so its ids must not nest.
     fn has_secrets(&self) -> bool;
     /// Why no item of the kind may be deleted; `None` allows it.
@@ -878,6 +884,17 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
                 .is_ok_and(|name| raw.starts_with(&own) || self.secrets.is_set(&name))
         };
         drop_secret_values(&self.fields, "", item, &is_name)
+    }
+
+    fn take_own_secrets(
+        &self,
+        id: &ConfigItemId,
+        item: &mut Value,
+        setting: &BTreeSet<SecretName>,
+    ) {
+        let own = format!("{}.{id}.", K::KEY);
+        let is_set = |name: &SecretName| setting.contains(name) || self.secrets.is_set(name);
+        take_own_secrets(&self.fields, "", item, &own, &is_set);
     }
 
     fn drop_unknown(&self, item: &mut Value) -> Vec<String> {

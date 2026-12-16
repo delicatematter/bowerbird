@@ -4,7 +4,7 @@ import { createContext, Fragment, useContext, useEffect, useId, useState, type K
 import { call, type OperationError } from "./api";
 import { ErrorBox, announceChange, toOperationError, useLoad } from "./common";
 import { ProfileSelect } from "./profile-select";
-import { secretTyped, type SecretTyping } from "./secret-typed";
+import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
 import { Switch } from "./switch";
 import { restarted } from "./live";
 import { setLeaveGuard } from "./router";
@@ -714,13 +714,18 @@ function SecretInput(props: {
   const list = useSecretList();
   const [focused, setFocused] = useState(false);
   const [before, setBefore] = useState<SecretTyping["before"]>();
+  // The server's own name is `<prefix><dotted key>`; this matches it only while the label is the key.
+  const own = secretName(prefix, props.label);
+  // `named`: what the field holds, which Remove forgets. `shown`: the Secret read as set, which a
+  // null on a nullable field never is. `name`: where a typed value goes, own when the field holds none.
   const named = typeof props.value === "string" && props.value !== "" ? props.value : null;
-  const name = named ?? secretName(prefix, props.label);
+  const name = named ?? own;
   const pending = draft.secrets[name];
-  const isSet = named !== null && list.status === "ready" && list.value.secrets.some((entry) => entry.name === named && entry.set);
+  const shown = secretNamed(props.value, props.field.nullable, own);
+  const isSet = shown !== null && list.status === "ready" && list.value.secrets.some((entry) => entry.name === shown && entry.set);
   const type = (text: string) => {
     // `before` counts only while this Draft holds the typed value: a save or Reset ends it.
-    const typed = secretTyped({ value: props.value, before: pending === undefined ? undefined : before }, secretName(prefix, props.label), text);
+    const typed = secretTyped({ value: props.value, before: pending === undefined ? undefined : before }, own, text);
     draft.setSecret(typed.name, typed.pending);
     setBefore(typed.field.before);
     if (!same(typed.field.value, props.value)) props.onChange(typed.field.value);

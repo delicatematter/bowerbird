@@ -532,12 +532,13 @@ async fn run() -> anyhow::Result<Exit> {
             .await??;
     let state = folders.state.clone();
     let log_level = args.get_one::<String>(LOG_LEVEL).cloned();
+    let reading = secrets.clone();
     let Loaded {
         observability,
         serve,
         settings,
     } = tokio::task::spawn_blocking(move || {
-        let mut settings = Settings::load(&state)?;
+        let mut settings = Settings::load(&state)?.with_secrets(reading);
         if let Some(level) = log_level {
             let flag = format!("--{LOG_LEVEL}");
             settings.set_by_flag(&flag, "observability.log_level", level);
@@ -624,7 +625,7 @@ pub(crate) fn try_app_in(dir: &std::path::Path, sources: SourceConstants) -> any
     logs::install();
     let folders = Folders::under(dir);
     let secrets = Secrets::open(&folders.key, &folders.secrets)?;
-    let loaded = Loaded::new(Settings::load(&folders.state)?)?;
+    let loaded = Loaded::new(Settings::load(&folders.state)?.with_secrets(secrets.clone()))?;
     let app = app(
         loaded.settings,
         &folders,

@@ -11,7 +11,9 @@ mod settings;
 pub mod testing;
 
 pub use deserialize_error::message_without_value;
-pub use field::{Field, Shape, drop_secret_values, drop_unknown, fields_of, item_errors};
+pub use field::{
+    Field, Shape, drop_secret_values, drop_unknown, fields_of, item_errors, take_own_secrets,
+};
 pub use operations::{SettingsGet, register};
 pub use saved::{
     NO_SUCH_SETTING, Prepared, SaveError, SavedSettings, SettingsView, keys_before_load,

@@ -133,8 +133,10 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
         .unwrap_or_else(|| panic!("no Warning: {warnings}"));
     assert_eq!(unavailable["metadata_source"], "tvdb", "{unavailable}");
 
-    // #1723: shows go back to Skyhook, so TheTVDB never answers to close it.
-    let cleared = ok(&app, "settings_save", json!({"reset": ["tvdb.api_key"]})).await;
+    // #1723: shows go back to Skyhook, so TheTVDB never answers to close it. Remove writes
+    // null: a reset would take the Secret set under the key again (#1852).
+    let removed = json!({"values": {"tvdb.api_key": null}});
+    let cleared = ok(&app, "settings_save", removed).await;
     assert_eq!(cleared["errors"], json!([]), "{cleared}");
     crate::test_router::until("the Warning closes", async || {
         let warnings = ok(&app, "warning_list", json!({})).await;

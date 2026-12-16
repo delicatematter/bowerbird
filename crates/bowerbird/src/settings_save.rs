@@ -1743,3 +1743,91 @@ async fn the_download_client_follows_its_saved_settings() {
     assert_eq!(kinds, [&json!("client_unavailable")], "{warnings}");
     assert!(serve.borrow().is_none());
 }
+
+/// Each `(name, value)` sealed into `dir`'s Secrets folder, as `bowerbird secret set` does.
+fn sealed_before(dir: &Path, values: &[(&str, &str)]) {
+    let folders = crate::folders::Folders::under(dir);
+    let secrets =
+        bowerbird_secrets::Secrets::open(&folders.key, &folders.secrets).expect("secrets");
+    for (name, value) in values {
+        let name = bowerbird_secrets::SecretName::try_new(*name).expect("a name");
+        let value = bowerbird_secrets::Plaintext::new((*value).to_owned());
+        secrets.set_blocking(&name, &value).expect("sealed");
+    }
+}
+
+/// #1852: a new Tracker saved with its access left empty takes the Secrets already set under
+/// its own names, and is ready with them.
+#[tokio::test]
+async fn a_new_tracker_takes_the_secrets_set_under_its_own_names() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    sealed_before(
+        dir.path(),
+        &[
+            ("tracker.x.site.access.username", "u"),
+            ("tracker.x.site.access.password", "p"),
+        ],
+    );
+    let app = start(dir.path());
+    let tracker = json!({"kind": "tracker", "id": "x", "item": {
+        "script": "tracker_three",
+        "site": {"url": "http://127.0.0.1:1/", "access": {"username": "", "password": null}},
+    }});
+    let answer = call(&app, "settings_save", json!({"config": [tracker]})).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
+    assert_eq!(
+        listed["kinds"][0]["items"][0]["item"]["site"]["access"],
+        json!({
+            "username": "tracker.x.site.access.username",
+            "password": "tracker.x.site.access.password",
+        }),
+        "{listed}"
+    );
+    let trackers = call(&app, "tracker_list", json!({})).await;
+    assert_eq!(trackers["trackers"][0]["id"], "x", "{trackers}");
+    assert_eq!(trackers["trackers"][0]["standing"], "none", "{trackers}");
+}
+
+/// #1852: a setting holding no Secret's name takes the one set under its key, so the page,
+/// settings_get and secret_list agree. Remove writes null, which takes none, and the Secret
+/// can then go.
+#[tokio::test]
+async fn a_setting_takes_the_secret_set_under_its_key_until_removed() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    sealed_before(
+        dir.path(),
+        &[("tmdb.api_key", "k"), ("qbittorrent.login.password", "p")],
+    );
+    let app = start(dir.path());
+    let view = call(&app, "settings_get", json!({})).await;
+    assert_eq!(view["values"]["tmdb"]["api_key"], "tmdb.api_key", "{view}");
+    let listed = call(&app, "secret_list", json!({})).await;
+    let tmdb = (listed["secrets"].as_array().expect("secrets").iter())
+        .find(|secret| secret["name"] == "tmdb.api_key")
+        .expect("listed");
+    assert_eq!(
+        tmdb["used_by"],
+        json!([{"by": "settings", "field": "tmdb.api_key"}]),
+        "{listed}"
+    );
+
+    // A required Secret left empty in a group the save sets.
+    let login = json!({"qbittorrent.login": {"username": "u", "password": ""}});
+    let answer = call(&app, "settings_save", json!({ "values": login })).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let view = call(&app, "settings_get", json!({})).await;
+    assert_eq!(
+        view["values"]["qbittorrent"]["login"]["password"], "qbittorrent.login.password",
+        "{view}"
+    );
+
+    let removed = json!({"tmdb.api_key": null});
+    let answer = call(&app, "settings_save", json!({ "values": removed })).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let view = call(&app, "settings_get", json!({})).await;
+    assert_eq!(view["values"]["tmdb"]["api_key"], Value::Null, "{view}");
+    call(&app, "secret_remove", json!({"name": "tmdb.api_key"})).await;
+    let listed = call(&app, "secret_list", json!({})).await;
+    assert!(!listed.to_string().contains("tmdb.api_key"), "{listed}");
+}

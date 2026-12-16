@@ -166,7 +166,7 @@ impl SavedSettings {
     /// writes nothing. Blocks on file I/O.
     pub fn prepare(
         &self,
-        set: BTreeMap<String, Value>,
+        mut set: BTreeMap<String, Value>,
         reset: Vec<String>,
     ) -> Result<Prepared, Vec<ValidationError>> {
         let refused = |error: SaveError| vec![ValidationError::new("", error.to_string())];
@@ -178,8 +178,9 @@ impl SavedSettings {
         let all = fields(&next);
         let keys: Vec<String> = set.keys().chain(&reset).cloned().collect();
         let mut errors = Vec::new();
-        for (key, value) in &set {
+        for (key, value) in &mut set {
             if let Some(field) = find(&all, key) {
+                next.take_own_secrets(field, key, value);
                 errors.extend(field.errors(key, value));
             }
         }

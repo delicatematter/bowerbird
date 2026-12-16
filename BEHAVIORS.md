@@ -760,6 +760,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **9.18** The library as a whole is never removed, by a page or an agent. A library folder is removed only from its own row. No Settings page shows a Config item's file.
   - Tests: `the_library_is_never_deleted`; `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`; `ui/scripts/library-item.test.ts`
   - Mutated: the Library's delete allowed failed `the_library_is_never_deleted`; the Library item's old panel, with its Remove and file name, and a configuration row's file column each failed `ui/scripts/library-item.test.ts`
+- **9.19** A secret field left empty uses the secret stored under its own name, such as `tmdb.api_key`. Its field reads set on every page. A new tracker saves with its secrets left empty when they are already stored. Remove on such a field empties it, and the secret can then be deleted. Advanced lists such a setting as the page it is on, such as Metadata.
+  - Tests: `a_new_tracker_takes_the_secrets_set_under_its_own_names`, `a_setting_takes_the_secret_set_under_its_key_until_removed`; `ui/scripts/secret-own-name.test.ts`
+  - Code: `take_own_secrets` (`bowerbird-settings/src/field.rs`), `secretNamed` (`ui/src/secret-typed.ts`), `whereUsed` (`ui/src/pages/Secrets.tsx`)
+  - Mutated: no fill on a Config save (the tracker test fails); no fill when settings are built, or before a settings save is checked (the setting test fails); null on a nullable field filled too (the setting test fails at Remove); the page reading only a named Secret (the page test fails); Advanced naming the setting by its key (the page test fails)
 
 ## 10. Not yet
 

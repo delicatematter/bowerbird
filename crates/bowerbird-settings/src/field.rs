@@ -343,6 +343,91 @@ pub fn drop_secret_values(
     dropped
 }
 
+/// Gives each Secret field of `group` left empty its own name, `<prefix><dotted key>`,
+/// while `is_set` says that Secret is set (#1852). Left empty is a key left out, `""`,
+/// or null where null is not allowed: null on a nullable field is a choice of none. A
+/// list's items have no name of their own. `group` sits at `key`, as in
+/// [`drop_secret_values`].
+pub fn take_own_secrets(
+    fields: &[Field],
+    key: &str,
+    group: &mut Value,
+    prefix: &str,
+    is_set: &dyn Fn(&SecretName) -> bool,
+) {
+    own_in_group(fields, key, key, group, prefix, is_set);
+}
+
+fn own_in_group(
+    fields: &[Field],
+    own: &str,
+    key: &str,
+    group: &mut Value,
+    prefix: &str,
+    is_set: &dyn Fn(&SecretName) -> bool,
+) {
+    let Value::Object(map) = group else {
+        return;
+    };
+    for field in fields {
+        let name = match own {
+            "" => field.key.as_str(),
+            own => match field
+                .key
+                .strip_prefix(own)
+                .and_then(|k| k.strip_prefix('.'))
+            {
+                Some(name) => name,
+                None => continue,
+            },
+        };
+        let at = join(key, name);
+        match map.get_mut(name) {
+            Some(value) => field.take_own(&at, value, prefix, is_set),
+            None if field.shape == Shape::Secret => {
+                if let Some(secret) = own_secret(prefix, &at, is_set) {
+                    map.insert(name.to_owned(), Value::String(secret));
+                }
+            }
+            None => {}
+        }
+    }
+}
+
+/// `<prefix><key>`, when it is a set Secret's name.
+fn own_secret(prefix: &str, key: &str, is_set: &dyn Fn(&SecretName) -> bool) -> Option<String> {
+    let name = SecretName::try_new(format!("{prefix}{key}")).ok()?;
+    is_set(&name).then(|| name.to_string())
+}
+
+impl Field {
+    pub(crate) fn take_own(
+        &self,
+        key: &str,
+        value: &mut Value,
+        prefix: &str,
+        is_set: &dyn Fn(&SecretName) -> bool,
+    ) {
+        match (self.shape, &self.item) {
+            (Shape::Secret, _) => {
+                let empty = value == "" || (value.is_null() && !self.nullable);
+                if let Some(secret) = own_secret(prefix, key, is_set).filter(|_| empty) {
+                    *value = Value::String(secret);
+                }
+            }
+            (Shape::Group, _) => {
+                own_in_group(&self.fields, &self.key, key, value, prefix, is_set);
+            }
+            (Shape::Map, Some(item)) => {
+                for (name, entry) in value.as_object_mut().into_iter().flatten() {
+                    item.take_own(&format!("{key}.{name}"), entry, prefix, is_set);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn values_in_group(
     fields: &[Field],
     own: &str,

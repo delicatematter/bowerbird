@@ -551,7 +551,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, the environment, which wins over it, and `--log-level`, which wins over both. Not the UI's Settings. |
 | Settings section | `SettingsSection`, `<Area>Settings` | | Part of the Settings under its own top-level key. |
 | State folder | `Folders::state` | `/state`, `--state-folder` | The database, `config/` and `settings.yaml`. |
-| Secret | `Secrets`, `SecretName`, `Plaintext`, `Event::SecretSaved`, `Event::SecretRemoved` | `secrets`, `secret_list`, `secret_remove`, `secret_saved`, `secret_removed`, `<name>.sealed`, `bowerbird secret` | A value sealed at rest, one `.sealed` file each; a field holds its name. |
+| Secret | `Secrets`, `SecretName`, `Plaintext`, `Event::SecretSaved`, `Event::SecretRemoved` | `secrets`, `secret_list`, `secret_remove`, `secret_saved`, `secret_removed`, `<name>.sealed`, `bowerbird secret` | A value sealed at rest, one `.sealed` file each; a field holds its name or, left empty, uses the one under its own key. |
 | Secrets key | `KEY_FILE` | `/key/key`, `--key-folder` | The AES-256 key that seals and opens every Secret. |
 | Secret input | | `writeOnly` | An Operation input sent, never answered back. |
 | URL field | `url_field::check` | `url`, `qbittorrent.url`, `auth.public_url`, `auth.oidc.issuer` | An address held in Config or settings: http or https, no userinfo, query or fragment. |

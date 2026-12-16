@@ -14,10 +14,10 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
-use bowerbird_secrets::SecretName;
+use bowerbird_secrets::{SecretName, Secrets};
 
 use crate::deserialize_error::message_without_value;
-use crate::field::{drop_secret_values, drop_unknown, fields_of};
+use crate::field::{Field, drop_secret_values, drop_unknown, fields_of, take_own_secrets};
 
 /// In the state folder: the one settings file, read at start and rewritten by `settings_save`.
 pub const SETTINGS_FILE: &str = "settings.yaml";
@@ -188,6 +188,8 @@ struct Sources {
     overrides: Vec<Override>,
     /// Each section claimed, in claim order.
     claims: Vec<Claim>,
+    /// Secrets whose set names fill Secret fields left empty.
+    secrets: Option<Secrets>,
 }
 
 impl Sources {
@@ -271,7 +273,16 @@ impl Settings {
             state: state.to_owned(),
             overrides,
             claims: Vec::new(),
+            secrets: None,
         })
+    }
+
+    /// A Secret field left empty takes its own key as the name while that Secret is
+    /// set ([`take_own_secrets`]). Call before claiming any section.
+    #[must_use]
+    pub fn with_secrets(mut self, secrets: Secrets) -> Self {
+        self.sources.secrets = Some(secrets);
+        self
     }
 
     fn of(sources: Sources) -> Self {
@@ -348,6 +359,10 @@ impl Settings {
                     .unwrap_or_else(|_| Value::String(item.raw.clone()))
             };
             set(&mut tree, path, value);
+        }
+        if let Some(secrets) = &self.sources.secrets {
+            let is_set = |name: &SecretName| secrets.is_set(name);
+            take_own_secrets(&fields, S::KEY, &mut tree, "", &is_set);
         }
         let own = format!("{}.", S::KEY);
         let is_name = |raw: &str| raw.starts_with(&own) && SecretName::try_new(raw).is_ok();
@@ -624,6 +639,15 @@ impl Effective {
             return Err(errors);
         }
         settings.finish().map_err(|error| vec![error])
+    }
+
+    /// [`Settings::with_secrets`]'s rule for one value a save sets at `key`, before it is
+    /// checked: a required Secret it leaves empty is then not missing.
+    pub(crate) fn take_own_secrets(&self, field: &Field, key: &str, value: &mut Value) {
+        if let Some(secrets) = &self.sources.secrets {
+            let is_set = |name: &SecretName| secrets.is_set(name);
+            field.take_own(key, value, "", &is_set);
+        }
     }
 
     /// Sends section `key` as built here to every [`Live`] of it.
