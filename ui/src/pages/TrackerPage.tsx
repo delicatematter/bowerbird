@@ -1,18 +1,29 @@
 // A Tracker's own page, `/settings/trackers/<id>`, and the add page at `/settings/trackers/new` (#1217).
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, Loading, NotFound, useAction, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, Loading, NotFound, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
 import { Confirm, useConfirm } from "../confirm";
-import { type Access, DraftProvider, FieldEditor, HelpMark, SecretNamesUnder, useDraft } from "../fields";
+import { type Access, DraftProvider, FieldEditor, HelpMark, Input, type InputProps, RemoveButton, SecretNamesUnder, useDraft } from "../fields";
 import { same } from "../draft";
 import { DraftPage } from "../form";
+import { Help } from "../help";
 import { redirect } from "../router";
 import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { newTracker, offeredScripts } from "../tracker-add";
 import COLUMNS from "../tracker-sections.json";
 import { at } from "../tree";
-import type { ConfigSchemaOutput, Field, ListedScript, PlacementRule, RateLimit, SignInHold } from "../types";
-import { HOLD_WHY_WORDS, SCRIPT_ORIGIN_WORDS, scriptSavedWords, shortTimeLabel } from "../words";
+import type { ConfigSchemaOutput, Field, IndexerTestOutput, ListedScript, OperationError, PlacementRule, RateLimit, SignInHold } from "../types";
+import {
+  HOLD_WHY_WORDS,
+  SCRIPT_ORIGIN_WORDS,
+  countOf,
+  pillClass,
+  scriptSavedWords,
+  shortTimeLabel,
+  TEST_FAILED,
+  trackerOn,
+  trackerState,
+} from "../words";
 import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
 import { useTrackerList } from "../tracker-names";
 import { NEW_TRACKER, StateWord, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
@@ -55,6 +66,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     kind: "tracker",
     id,
     file,
+    input: accessRows(scripts.find((script) => script.id === at(file?.item, "script"))),
     inForce: (item, field) => {
       if (field.key !== "rate_limit") return undefined;
       const limit = tracker?.rate_limit ?? scripts.find((script) => script.id === at(item, "script"))?.rate_limit;
@@ -89,6 +101,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     <span className="tracker-state">
       {!adding && <StateWord listed={tracker} feed={feed} on={switchedOn(file?.item)} />}
       {tracker?.refused_until && <span>until {shortTimeLabel(tracker.refused_until, Date.now())}</span>}
+      {!adding && <Test id={id} name={title} disabled={draft.changes > 0 || !trackerOn(trackerState(tracker, feed, switchedOn(file?.item)))} />}
     </span>
   );
   return (
@@ -144,7 +157,8 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (script: 
   const configured = useConfigList("tracker");
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const draft = useDraft();
-  const { access } = useItemAccess({ kind: "tracker", id: picked ?? "" });
+  const scripts = listed.status === "ready" ? listed.value.scripts : [];
+  const { access } = useItemAccess({ kind: "tracker", id: picked ?? "", input: accessRows(scripts.find((script) => script.id === picked)) });
   const failed = [listed, configured, schema].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
@@ -158,6 +172,38 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (script: 
       <SitePick scripts={offeredScripts(listed.value.scripts, configured.value.kinds[0]?.items ?? [])} picked={picked} onPick={pick} />
       {picked && sectionFields(schema.value.fields.tracker ?? [], "site").map((field) => <FieldEditor key={field.key} field={field} access={access} />)}
     </>
+  );
+}
+
+/** `site.access` with its script's names fixed, as text: the script reads only those. */
+const accessRows =
+  (script: ListedScript | undefined): Access["input"] =>
+  (props) =>
+    props.field.key === "site.access" && script && props.field.item ? <AccessRows {...props} item={props.field.item} names={script.access} /> : undefined;
+
+/** One line per name: the name, its Secret field, and × for a name the script does not give. */
+function AccessRows({ field, item, names, value, disabled, errors, onChange }: InputProps & { item: Field; names: string[] }) {
+  const map = value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const shown = [...names, ...Object.keys(map).filter((name) => !names.includes(name))];
+  return (
+    <div className="access-rows" role="group" aria-label={field.key}>
+      {shown.map((name) => {
+        const key = `${field.key}.${name}`;
+        const error = errors.errorOf(key);
+        return (
+          <div key={name} className="access-row">
+            <code>{name}</code>
+            <span className="access-value">
+              <Input field={item} value={map[name]} disabled={disabled} label={key} errors={errors} onChange={(v) => onChange({ ...map, [name]: v })} />
+              {!names.includes(name) && (
+                <RemoveButton label={key} disabled={disabled} onRemove={() => onChange(Object.fromEntries(Object.entries(map).filter(([k]) => k !== name)))} />
+              )}
+              {error && <span className="field-error">{error}</span>}
+            </span>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -272,6 +318,42 @@ function rateLimitWords(limit: RateLimit): string {
   const words = [limit.calls, `burst ${limit.burst}`];
   if (limit.quota != null) words.push(limit.quota);
   return words.join(" · ");
+}
+
+/**
+ * Reads the saved Tracker's first Feed page under its Rate limit and quota; it calls the site, so only a click runs
+ * it. The state word beside it gives the answer's word once the re-read after it lands.
+ */
+function Test({ id, name, disabled }: { id: string; name: string; disabled: boolean }) {
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ read: number } | { error: OperationError }>();
+  const test = () => {
+    setTesting(true);
+    call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true })
+      .then((answer) => setResult({ read: answer.releases.length }))
+      .catch((error: unknown) => setResult({ error: toOperationError(error) }))
+      .finally(() => {
+        setTesting(false);
+        announceChange();
+      });
+  };
+  return (
+    <span className="tracker-test">
+      {testing ? (
+        <span className="pill pill-off">Testing</span>
+      ) : result && "error" in result ? (
+        <span>
+          <span className={pillClass("trouble")}>{TEST_FAILED}</span>
+          <Help text={result.error.message} about={TEST_FAILED} />
+        </span>
+      ) : (
+        result && countOf(result.read, "release")
+      )}
+      <button type="button" aria-label={`Test ${name}`} disabled={disabled || testing} onClick={test}>
+        Test
+      </button>
+    </span>
+  );
 }
 
 /** Clearing a Sign-in hold: the next poll or search signs in once. */

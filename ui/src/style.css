@@ -2623,7 +2623,7 @@ td.move {
 
 .settings-form > :not(.field),
 .config-item > :not(.field),
-.field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
+.field:has(.map-input, .access-rows, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
   grid-column: 1 / -1;
 }
 
@@ -2706,11 +2706,11 @@ button.fold:hover {
   background: var(--red);
 }
 
-.field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
+.field:has(.map-input, .access-rows, .list-input.has-rows, .table-scroll, textarea, .item-editor) {
   align-items: start;
 }
 
-.field:has(.map-input, .list-input.has-rows, .table-scroll, textarea, .item-editor) .field-key {
+.field:has(.map-input, .access-rows, .list-input.has-rows, .table-scroll, textarea, .item-editor) .field-key {
   padding-top: 10px;
 }
 
@@ -3987,6 +3987,47 @@ tr.row-link:hover {
 
 .tracker-section > h2 {
   font-size: 15px;
+}
+
+/* Names in one column, each Secret field filling the rest of its line at any width. */
+.access-rows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 12px;
+  width: 100%;
+}
+
+.access-row {
+  display: contents;
+}
+
+.access-row > code {
+  color: var(--dim);
+  font: 500 13px var(--mono);
+}
+
+.access-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.access-value .secret {
+  flex: 1;
+  min-width: 0;
+}
+
+.access-value .secret input {
+  min-width: 0;
+}
+
+.tracker-test {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .tracker-site-pick {

@@ -71,5 +71,5 @@ test("Add Tracker shows each refusal beside its field, a key's under access", as
   await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0] as HTMLElement);
   const errorAt = (key: string, under = "") => page.findAll((element) => element.dataset.key === key)[0]?.querySelector(`${under} .field-error`)?.textContent;
   assert.equal(errorAt("site.url"), "required");
-  assert.equal(errorAt("site.access", ".map-row"), "required");
+  assert.equal(errorAt("site.access", ".access-row"), "required");
 });

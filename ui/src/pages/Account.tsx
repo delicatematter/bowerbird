@@ -30,7 +30,8 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
         <dd>
           <span className={user.password ? "pill" : "pill pill-off"}>{user.password ? "Set" : "Unset"}</span>
           <button type="button" onClick={() => setEditing("password")}>
-            {user.password ? "Change" : "Set"}
+            {/* Not "Set": that is the state word beside it. */}
+            {user.password ? "Change" : "Add"}
           </button>
         </dd>
       </dl>

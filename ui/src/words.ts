@@ -996,6 +996,9 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
   return "ready";
 }
 
+/** A Tracker's Test that read no page. */
+export const TEST_FAILED = "Failed";
+
 /** Bowerbird calls it: unset, off, sign_in_held and paused it does not. */
 export const trackerOn = (state: TrackerState) => !["unset", "off", "sign_in_held", "paused"].includes(state);
 

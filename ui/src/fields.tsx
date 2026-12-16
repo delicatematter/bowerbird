@@ -98,7 +98,7 @@ const LEAVE = "Leave without saving?";
 /** Scrolls to the first refused field and focuses its input: in the open dialog, as the page behind is inert. */
 function stopAt() {
   const where = document.querySelector("[role=dialog]") ?? document;
-  const field = where.querySelector(".field-error")?.closest(".field, .field-group, .map-row, tr, .list-row");
+  const field = where.querySelector(".field-error")?.closest(".field, .field-group, .map-row, .access-value, tr, .list-row");
   if (!field) return;
   field.scrollIntoView?.({ block: "center" });
   field.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
@@ -514,9 +514,10 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           {/* Locked here shows only its pill; under a locked group, the plain word. */}
           {access.inForce?.(field) ??
             (field.locked ? !lock && <span className="locked-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
+          {/* Not "Set": that is a Secret's state word. */}
           {field.nullable && !field.locked && (
-            <button type="button" aria-label={`Set ${name}`} disabled={disabled} onClick={() => access.write(field.key, defaults(field))}>
-              Set
+            <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => access.write(field.key, defaults(field))}>
+              Edit
             </button>
           )}
           {lock}

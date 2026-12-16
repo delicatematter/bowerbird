@@ -2,7 +2,7 @@
 // `ui/scripts/tracker-list.test.ts` fails on an input drawn here.
 import type { ReactNode } from "react";
 import { call } from "../api";
-import { ErrorBox, Loading, useAction, useLoad } from "../common";
+import { Ago, ErrorBox, Loading, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { AddButton } from "../form";
 import { Help } from "../help";
@@ -134,7 +134,10 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; sc
         {script && script.origin !== "builtin" && <span className="pill">{SCRIPT_ORIGIN_WORDS[script.origin]}</span>}
       </td>
       <td data-label="Seeding">{listed && seedingWords(listed.seeding)}</td>
-      <td data-label="Feed">{feedOn ? "on" : "off"}</td>
+      {/* Its last poll, not on or off: beside the On Switch, a plain "on" read as a second one. */}
+      <td data-label="Feed">
+        {!feedOn ? <span className={pillClass("off")}>Off</span> : feed?.polled_at ? <Ago at={feed.polled_at} /> : <span className="muted">Never</span>}
+      </td>
       <td data-label="On">
         <OnSwitch file={file} name={names.tracker(file.id)} />
       </td>

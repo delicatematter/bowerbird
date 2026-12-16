@@ -123,10 +123,16 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** a product decision. One Draft keeps one Save on a page that also holds `trackers.backlog_search`.
 
 ### A Tracker opens on its own page
-**Chose:** Settings > Trackers is rows (name, state, script, seeding, Feed, and a `site.on` Switch that saves at once, #1523) and the scripts saved in Config, each with Remove; a row opens the Tracker's page at `/settings/trackers/<id>`, and Add Tracker the same page at `/settings/trackers/new`, whose first field picks a script no Tracker uses yet and gives the Tracker that script's id. The page is one Draft in sections, two columns on a wide window. Each top-level Field is a section; `ui/src/tracker-sections.json` places them in columns, and `every_tracker_field_has_one_section_on_its_page` fails on a Field it leaves out. `trackers.backlog_search` is on Settings > Schedules.
+**Chose:** Settings > Trackers is rows (name, state, script, seeding, the Feed's last poll or Off, and a `site.on` Switch that saves at once, #1523) and the scripts saved in Config, each with Remove; a row opens the Tracker's page at `/settings/trackers/<id>`, and Add Tracker the same page at `/settings/trackers/new`, whose first field picks a script no Tracker uses yet and gives the Tracker that script's id. The page is one Draft in sections, two columns on a wide window. Each top-level Field is a section; `ui/src/tracker-sections.json` places them in columns, and `every_tracker_field_has_one_section_on_its_page` fails on a Field it leaves out. `trackers.backlog_search` is on Settings > Schedules.
 **Over:** a `FormPage` drawn from the Field list in order, like a Profile's; a dialog; a settings section on the Trackers page for the backlog search.
 **Because:** a product decision. Named sections keep the sign-in, the script, the Rate limit and seeding apart as more settings arrive. The backlog search paces every search, not one Tracker, and the list holds no input but the `site.on` Switch.
 **Revisit if:** one section grows taller than the rest of the page together; then it gets a page of its own.
+
+### A Tracker is tested only on a click
+**Chose:** Test in a Tracker page's head reads the saved Tracker's first Feed page (`indexer_test`, `feed: true`) and shows how many Releases it found, or Failed. The state word beside it gives the answer's word, from the re-read after the call. When Bowerbird does not call the Tracker (Off, Not set up, Paused, Sign-in held), or with unsaved edits, Test is disabled.
+**Over:** testing when the page opens, as Compare connections do; a result word of its own beside the state word.
+**Because:** a Test is a real call at a private site: it spends the quota and can sign in. A result word repeated the state word ("Working Working").
+**Revisit if:** `tracker_list` stops reflecting a key's or session's last answer, so the state word no longer carries the result.
 
 ### A seeding condition is turned on with a Switch
 **Chose:** in a Tracker's Seeding section, `seeding.ratio` and `seeding.seed_time` each have a Switch before their value, and their own question mark.

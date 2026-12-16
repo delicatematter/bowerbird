@@ -247,6 +247,18 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_failed_poll_shows_no_counts_from_the_poll_before` (`crates/bowerbird-engine/tests/feeds.rs`)
   - Code: `Engine::poll_feed` (`bowerbird-engine/src/follow.rs`), `Feeds` (`ui/src/pages/Activity.tsx`)
   - Mutated: the failed poll keeping the stored counts: the test read 2 seen and 1 matched
+- **3.25** A tracker's page has Test. Test reads the tracker's first feed page once, under its rate limit and daily quota. It runs only when you click it. Opening the page calls no tracker. Test shows how many releases it found, or Failed with the reason behind a question mark. A tracker that is off, not set up, paused, held at sign-in, or has unsaved changes cannot be tested.
+  - Tests: `ui/scripts/tracker-page.test.ts`
+  - Code: `Test` (`ui/src/pages/TrackerPage.tsx`), `indexer_test`
+  - Mutated: `indexer_test` called when the page opens; the count left out; Test allowed with unsaved changes: each failed `tracker-page.test.ts`
+- **3.26** A tracker's state reads the same word on Settings > Trackers and on its page. A feed poll that signs in, or has its key answered, changes the word on a list already open.
+  - Tests: `ui/scripts/tracker-page.test.ts`
+  - Code: `useTrackerList` (`ui/src/tracker-names.tsx`), `StateWord` (`ui/src/pages/Trackers.tsx`)
+  - Mutated: `tracker_list` not re-read on the `feed` Nudge: the open list kept Ready
+- **3.27** A tracker's access names are its script's. Each shows as text on one line with its secret field. Only a name the script does not use has a remove button.
+  - Tests: `ui/scripts/tracker-page.test.ts`
+  - Code: `accessRows`, `AccessRows` (`ui/src/pages/TrackerPage.tsx`)
+  - Mutated: the map editor kept for `site.access`; a remove button on every name: each failed `tracker-page.test.ts`
 
 ## 4. Choosing a release
 
