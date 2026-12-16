@@ -3,7 +3,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { ErrorBox, ErrorWords, Loading, useAction, useChoices } from "./common";
 import { Link } from "./router";
 import { Switch } from "./switch";
-import { DEFAULT_PROFILE_LABEL, profileWords } from "./words";
+import { ProfileLevels } from "./level-bar";
+import { DEFAULT_PROFILE_LABEL } from "./words";
 
 export function ProfileSelect(props: {
   value: string;
@@ -56,7 +57,7 @@ export function ProfileSelect(props: {
         )}
         <Link to="/settings/profiles">Profiles</Link>
       </span>
-      {chosen && <span className="profile-levels muted">{profileWords(chosen, minutes)}</span>}
+      {chosen && <ProfileLevels levels={chosen.levels} minutes={minutes} />}
     </span>
   );
 }

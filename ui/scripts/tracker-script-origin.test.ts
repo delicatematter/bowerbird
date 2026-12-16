@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import { done, load, mount, type Page, words } from "./page.ts";
-import type { ConfigListOutput, ConfigSchemaOutput, FeedListOutput, ListedScript, TrackerListOutput } from "../src/types.ts";
+import type { ConfigListOutput, ConfigSchemaOutput, FeedListOutput, Field, ListedScript, TrackerListOutput } from "../src/types.ts";
 
 after(done);
 
@@ -32,12 +32,16 @@ const trackerList: TrackerListOutput = {
 const configList = (kind: string, ids: string[]): ConfigListOutput => ({
   kinds: [{ kind, folder: `${kind}s`, items: ids.map((id) => ({ id, errors: [], item: kind === "tracker" ? { script: id } : { source: "" } })) }],
 });
+const SCRIPT_FIELD: Field = {
+  key: "script", shape: "text", nullable: false, required: true, default: null, choices: [], fields: [], item: null, locked: null, restarts: null,
+  expects: "text", description: null, example: null, maximum: null, minimum: null, pattern: null,
+};
 const answers = {
   tracker_list: trackerList,
   config_list: ({ kind }: Record<string, unknown>) =>
     configList(String(kind), { tracker: ["lanternhall", "quietarchive", "paperdocks"], tracker_script: ["quietarchive", "paperdocks"] }[String(kind)] ?? []),
   feed_list: { feeds: [] } satisfies FeedListOutput,
-  config_schema: { fields: { tracker: [] }, kinds: {} } satisfies ConfigSchemaOutput,
+  config_schema: { fields: { tracker: [SCRIPT_FIELD] }, kinds: {} } satisfies ConfigSchemaOutput,
 };
 
 /** The row marked `data-item="<kind>/<id>"`. */
@@ -75,4 +79,12 @@ test("a Tracker's page says its script's word, and for a Config script who saved
   assert.deepEqual(await origin("lanternhall"), ["Built in"]);
   assert.deepEqual(await origin("quietarchive"), ["Added", saver("agent-one")]);
   assert.deepEqual(await origin("paperdocks"), ["Replaces built-in", saver("Ada")]);
+});
+
+// #1810. Mutation: the origin dropped from the script row: this fails.
+test("a Tracker's script origin sits on the script key's own row", async () => {
+  const page = await mount(() => createElement(TrackerPage, { id: "quietarchive" }), "/settings/trackers/quietarchive", answers);
+  const [row] = page.findAll((e) => e.dataset.key === "script");
+  assert.ok(row, "the script key is drawn");
+  assert.match(words(row), /^script.*Added/);
 });

@@ -366,7 +366,15 @@ export type InForce = { words: ReactNode; value: unknown };
 export type ErrorLookup = Pick<Access, "errorOf" | "errorsUnder">;
 
 /** What a page's own input for a Field is given. */
-export type InputProps = { field: Field; value: unknown; disabled: boolean; errors: ErrorLookup; onChange: (value: unknown) => void };
+export type InputProps = {
+  field: Field;
+  value: unknown;
+  disabled: boolean;
+  /** The id of the field's description, for a screen reader. */
+  describedBy?: string;
+  errors: ErrorLookup;
+  onChange: (value: unknown) => void;
+};
 
 /** A save's errors, looked up by the key each names in an Access's keys. */
 export function errorLookup(errors: SaveFieldError[]): ErrorLookup {
@@ -417,7 +425,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         {off ? null : field.locked && lockedText(field, value) !== undefined ? (
           <span className="locked-value">{lockedText(field, value)}</span>
         ) : (
-          (access.input?.({ field, value, disabled, errors: access, onChange: (v) => access.write(field.key, v) }) ?? (
+          (access.input?.({ field, value, disabled, describedBy: described, errors: access, onChange: (v) => access.write(field.key, v) }) ?? (
             <Input
               field={field}
               value={value}

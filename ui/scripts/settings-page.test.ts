@@ -41,7 +41,7 @@ const confirmed = (page: Page) => {
   return found[0] as HTMLElement;
 };
 
-// Jellyfin sinks, labeled Jellyfin server: edited in a dialog over the Connections page.
+// Jellyfin servers: edited in a dialog over the Connections page.
 
 const SINK = { url: "http://jellyfin.example:8096/" };
 const connections = (): Answers => ({
@@ -82,6 +82,17 @@ test("a Jellyfin server's Remove asks first, Keep sends nothing, and a confirmed
   await page.click(page.find("Remove den", "button"));
   await page.click(confirmed(page));
   assert.deepEqual(saves(), [[{ kind: "jellyfin_sink", id: "den", item: null }]]);
+});
+
+// #1824. Mutation: `jellyfin_sink`'s plural written apart as "Jellyfin sinks" again: this fails.
+test("the Jellyfin list's heading, its empty line and its Add name it one way", async () => {
+  const empty = { ...connections(), config_list: { kinds: [{ kind: "jellyfin_sink", folder: "jellyfin_sinks", items: [] }] } };
+  const page = await mount(subpage("connections"), "/settings/connections", empty);
+  assert.ok(page.find("Add Jellyfin server", "button"));
+  const heads = page.findAll((element) => element.matches(".list-head h2, .list-head h3")).map(words);
+  assert.ok(heads.includes("Jellyfin servers"), heads.join(" | "));
+  assert.match(page.text(), /No Jellyfin servers/);
+  assert.doesNotMatch(page.text(), /[Ss]ink/);
 });
 
 // A Profile and a Tracker: each on its own page.

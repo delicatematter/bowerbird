@@ -43,7 +43,6 @@ import type {
   Placed,
   ShowStatus,
   PlacementMethod,
-  ProfileSummary,
   Quality,
   Revision,
   ItemOrigin,
@@ -926,18 +925,24 @@ export function choiceWords(value: string, field?: Pick<Field, "choices" | "choi
 /** A settings group's key as a heading: `tmdb.rate_limit` reads "Rate limit". */
 export const groupWords = (key: string) => choiceWords(key.slice(key.lastIndexOf(".") + 1));
 
-/** `many`: the vocabulary's name, plural. `one`: one item, as in "the Jellyfin server jellyfin". */
-const CONFIG_KIND_WORDS: Record<string, { many: string; one: string }> = {
-  tracker: { many: "Trackers", one: "Tracker" },
-  tracker_script: { many: "Tracker scripts", one: "Tracker script" },
-  profile: { many: "Profiles", one: "Profile" },
-  library: { many: "Library", one: "Library" },
-  jellyfin_sink: { many: "Jellyfin sinks", one: "Jellyfin server" },
+/**
+ * A Config kind's one name on a page. Its plural is the name and "s", so a list's heading and its Add never name
+ * the thing two ways (#1824); the Library is one item.
+ */
+const CONFIG_KIND_WORDS: Record<string, string> = {
+  tracker: "Tracker",
+  tracker_script: "Tracker script",
+  profile: "Profile",
+  library: "Library",
+  jellyfin_sink: "Jellyfin server",
 };
 
-export const configKindMany = (kind: string) => CONFIG_KIND_WORDS[kind]?.many;
+export const configKindOne = (kind: string) => CONFIG_KIND_WORDS[kind];
 
-export const configKindOne = (kind: string) => CONFIG_KIND_WORDS[kind]?.one;
+export const configKindMany = (kind: string) => {
+  const one = configKindOne(kind);
+  return one === undefined || kind === "library" ? one : `${one}s`;
+};
 
 /** An id equal to its kind (`library`) reads as the kind alone: "Library". `name` stands for the id (a Tracker's). */
 export const configItemWords = (kind: string, id: string, name = id) => {
@@ -1028,17 +1033,12 @@ export function rateLabel(bytesPerHour: number): string {
 }
 
 /**
- * A two-hour Size's bytes, scaled to `minutes`; null for none. The server sends exactly twice a
- * Rate, so the hour is whole bytes; a rounded `Size::measured` here would not be.
+ * A two-hour Size as bytes per hour; null for none. The server sends exactly twice a Rate, so the hour is whole
+ * bytes; a rounded `Size::measured` here would not be.
  */
-function scaled(twoHours: Size | null | undefined, minutes: number): number | null {
+export function perHour(twoHours: Size | null | undefined): number | null {
   const bytes = twoHours == null ? null : sizeBytes(twoHours);
-  return bytes == null ? null : (bytes * minutes) / 120;
-}
-
-/** A two-hour Size as bytes per hour. */
-function perHour(twoHours: Size | null | undefined): number | null {
-  return scaled(twoHours, 60);
+  return bytes == null ? null : bytes / 2;
 }
 
 /** A Level's ends in bytes per hour, defaults filled in. */
@@ -1046,23 +1046,13 @@ function levelEnds(level?: LevelSummary): [number | null, number | null] {
   return [perHour(level?.two_hours.min), perHour(level?.two_hours.max)];
 }
 
-/**
- * "2160p 4GB/h to 45GB/h, target 9GB/h", or without a target "2160p 4GB/h to 45GB/h"; for a
- * running time, sizes: "2160p 10.1GB to 113GB, target 22.7GB".
- */
-export function levelWords(level: LevelSummary, minutes?: number | null): string {
+/** "2160p 4GB/h to 45GB/h, target 9GB/h", or without a target "2160p 4GB/h to 45GB/h". */
+export function levelWords(level: LevelSummary): string {
   const resolution = level.resolution === "any" ? "" : `${level.resolution} `;
-  if (!minutes) {
-    const [min, max] = levelEnds(level);
-    const target = perHour(level.two_hours.target);
-    const targetWords = target == null ? "" : `, target ${rateLabel(target)}`;
-    return `${resolution}${range(min, max, rateLabel)}${targetWords}`;
-  }
-  const { min, max, target } = level.two_hours;
-  const sizes = range(scaled(min, minutes), scaled(max, minutes), sizeLabel);
-  const film = scaled(target, minutes);
-  const targetWords = film == null ? "" : `, target ${sizeLabel(film)}`;
-  return `${resolution}${sizes}${targetWords}`;
+  const [min, max] = levelEnds(level);
+  const target = perHour(level.two_hours.target);
+  const targetWords = target == null ? "" : `, target ${rateLabel(target)}`;
+  return `${resolution}${range(min, max)}${targetWords}`;
 }
 
 /**
@@ -1088,16 +1078,11 @@ export function perHourWithin(bytesPerHour: number, level?: LevelSummary): strin
   return rateLabel(shown);
 }
 
-/** A Profile's Levels, best first, on one line; in GB for a film's `minutes` when known. */
-export function profileWords(profile: ProfileSummary, minutes?: number | null): string {
-  return profile.levels.map((level) => levelWords(level, minutes)).join(" · ");
-}
-
-/** "10GB to 30GB", "from 10GB", "up to 30GB", or "any size". */
-function range(min: number | null, max: number | null, write: (n: number) => string): string {
-  if (min != null && max != null && min > 0) return `${write(min)} to ${write(max)}`;
-  if (min != null && min > 0) return `from ${write(min)}`;
-  if (max != null) return `up to ${write(max)}`;
+/** "10GB/h to 30GB/h", "from 10GB/h", "up to 30GB/h", or "any size". */
+function range(min: number | null, max: number | null): string {
+  if (min != null && max != null && min > 0) return `${rateLabel(min)} to ${rateLabel(max)}`;
+  if (min != null && min > 0) return `from ${rateLabel(min)}`;
+  if (max != null) return `up to ${rateLabel(max)}`;
   return "any size";
 }
 

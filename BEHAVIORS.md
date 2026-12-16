@@ -203,6 +203,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_save_over_a_built_in_logs_a_change_and_its_delete_a_reset` (`crates/bowerbird/src/settings_save.rs`); `ui/scripts/profiles-page.test.ts`
   - Code: `Config::builtins` (`bowerbird-config/src/config.rs`); `RemoveItem` (`ui/src/pages/SettingsBlocks.tsx`); `seed` (`ui/src/pages/Profiles.tsx`)
   - Mutated: a first save over a built-in logged as `create`: the settings_save test fails; `RemoveItem` always reading Remove, its confirm without the count, and the seed keeping the description: each page test fails
+- **2.15** A profile's levels look the same on every page. Each level is a bar with its min, max and target. The Profiles page shows them, and so does every Profile select under the chosen profile. Beside a film with a known running time, the numbers are the film's sizes.
+  - Tests: `ui/scripts/profile-select-levels.test.ts`; `ui/scripts/profiles-page.test.ts`
+  - Code: `LevelLine`, `ProfileLevels` (`ui/src/level-bar.tsx`); `ProfileSelect` (`ui/src/profile-select.tsx`)
+  - Mutated (#1851): `ProfileSelect` without `ProfileLevels`: both Profile select tests fail
 
 ## 3. Finding releases
 

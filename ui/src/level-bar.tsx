@@ -5,7 +5,7 @@ import { AddEntryButton, FieldError, HelpMark, Input, RemoveButton, type InputPr
 import { rowAdded, rowRemoved, rowSet } from "./draft";
 import { at, withAt } from "./tree";
 import type { LevelSummary } from "./types";
-import { choiceWords, rateBytes, rateLabel, sizeBytes } from "./words";
+import { choiceWords, perHour, rateBytes, rateLabel, sizeLabel } from "./words";
 
 /** Bytes per hour; null for none. */
 export type Marks = { min: number | null; target: number | null; max: number | null };
@@ -51,12 +51,11 @@ export function nextValue(bytes: number, up: boolean): number {
 
 /** A Level's sizes in force, per hour: `two_hours` has the defaults filled in. */
 export function marksOf(level: LevelSummary): Marks {
-  const perHour = (size: string | null) => {
-    const bytes = size == null ? null : sizeBytes(size);
-    return bytes == null ? null : bytes / 2;
-  };
   return { min: perHour(level.two_hours.min), target: perHour(level.two_hours.target), max: perHour(level.two_hours.max) };
 }
+
+/** A mark's number: a Rate, or for a film's running time the size it comes to (ui.md). */
+const markLabel = (minutes?: number | null) => (minutes ? (bytesPerHour: number) => sizeLabel((bytesPerHour * minutes) / 60) : rateLabel);
 
 const pct = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
 
@@ -83,10 +82,12 @@ export function LevelAxis({ scale }: { scale: Scale }) {
 /**
  * One Level's bar. An end that is null runs open to the edge; a null target draws no mark. `labels`: the three
  * numbers at their marks, the target's above, the ends' below and pointing away from each other, so they never meet.
- * `children` lie over the track, as the editor's handles do.
+ * `children` lie over the track, as the editor's handles do. `minutes`: a film's running time, which the numbers
+ * read in.
  */
-export function LevelBar(props: { marks: Marks; scale: Scale; labels?: boolean; children?: ReactNode }) {
+export function LevelBar(props: { marks: Marks; scale: Scale; labels?: boolean; minutes?: number | null; children?: ReactNode }) {
   const { marks, scale, labels = true } = props;
+  const label = markLabel(props.minutes);
   const from = marks.min == null ? 0 : place(marks.min, scale);
   const to = marks.max == null ? 1 : place(marks.max, scale);
   const open = `${marks.min == null ? " open-start" : ""}${marks.max == null ? " open-end" : ""}`;
@@ -99,7 +100,7 @@ export function LevelBar(props: { marks: Marks; scale: Scale; labels?: boolean; 
       {labels && target != null && marks.target != null && (
         <span className="level-label level-label-target" style={{ left: pct(target), transform: `translateX(-${pct(target)})` }}>
           <span className="visually-hidden">target </span>
-          {rateLabel(marks.target)}
+          {label(marks.target)}
         </span>
       )}
       <div className="level-track" data-mark="track">
@@ -113,25 +114,37 @@ export function LevelBar(props: { marks: Marks; scale: Scale; labels?: boolean; 
       {labels && marks.min != null && (
         <span className="level-label level-label-min" style={minStyle}>
           <span className="visually-hidden">min </span>
-          {rateLabel(marks.min)}
+          {label(marks.min)}
         </span>
       )}
       {labels && marks.max != null && (
         <span className="level-label level-label-max" style={maxStyle}>
           <span className="visually-hidden">max </span>
-          {rateLabel(marks.max)}
+          {label(marks.max)}
         </span>
       )}
     </div>
   );
 }
 
-/** A Level's resolution and its bar, one line of a Profile. */
-export function LevelLine({ level, scale }: { level: LevelSummary; scale: Scale }) {
+/** A Level's resolution and its bar, one line of a Profile: the one way a page shows a Level's range (#1851). */
+export function LevelLine({ level, scale, minutes }: { level: LevelSummary; scale: Scale; minutes?: number | null }) {
   return (
     <div className="level-line">
       <span className="level-name">{choiceWords(level.resolution)}</span>
-      <LevelBar marks={marksOf(level)} scale={scale} />
+      <LevelBar marks={marksOf(level)} scale={scale} minutes={minutes} />
+    </div>
+  );
+}
+
+/** A Profile's Levels, best first, each a `LevelLine`, on the page's one scale (ui.md). */
+export function ProfileLevels({ levels, minutes }: { levels: LevelSummary[]; minutes?: number | null }) {
+  const scale = scaleOf(levels.flatMap((level) => Object.values(marksOf(level))));
+  return (
+    <div className="profile-levels">
+      {levels.map((level, index) => (
+        <LevelLine key={index} level={level} scale={scale} minutes={minutes} />
+      ))}
     </div>
   );
 }

@@ -458,7 +458,8 @@ button.switch[aria-checked="true"]:hover:not(:disabled)::before {
   position: relative;
   z-index: 2;
   isolation: isolate;
-  overflow: hidden;
+  /* Sideways only: the search results hang below it (#1873). */
+  overflow-x: clip;
   display: flex;
   align-items: center;
   gap: clamp(16px, 2.2vw, 36px);
@@ -786,12 +787,13 @@ main {
   display: none;
 }
 
+/* Hung from the field, so it scrolls with it (#1873). */
 .search-panel {
-  position: fixed;
+  position: absolute;
   z-index: 40;
-  top: 84px;
-  right: max(var(--gutter), calc((100% - var(--max)) / 2 + var(--gutter)));
-  width: min(40rem, calc(100vw - 2rem));
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(40rem, calc(100vw - 2 * var(--gutter)));
   max-height: calc(100vh - 7rem);
   overflow-y: auto;
   padding: 4px 12px 12px;
@@ -2484,8 +2486,10 @@ tr.arrived {
   max-width: 100%;
 }
 
+/* Room for a Level's three numbers to sit apart, as on the Profiles page. */
 .profile-levels {
-  font-size: var(--type-s);
+  width: 28rem;
+  max-width: 100%;
 }
 
 .profile-pick {
@@ -3531,8 +3535,7 @@ button.help-mark:focus-visible {
 /* Radarr and Sonarr side by side. */
 .onboarding .import-step {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(26rem, 100%), 1fr));
-  max-width: 56rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
 }
 
 .import-step > :not(fieldset) {
@@ -3610,11 +3613,6 @@ button.help-mark:focus-visible {
 
   .search {
     flex: 1 1 10rem;
-  }
-
-  .search-panel {
-    top: 64px;
-    right: 1rem;
   }
 
   .settings-layout {
@@ -3795,9 +3793,7 @@ button.help-mark:focus-visible {
     display: none;
   }
 
-  /* Under the search's own row. */
   .search-panel {
-    top: 104px;
     max-height: calc(100dvh - 8rem);
   }
 
@@ -4351,10 +4347,6 @@ td.row-actions {
   margin-top: 4px;
 }
 
-.form-page {
-  max-width: 72rem;
-}
-
 .form-page-back {
   margin: 0 0 4px;
 }
@@ -4436,10 +4428,9 @@ tr.row-link:hover {
 }
 
 .tracker-script-origin {
-  display: flex;
+  display: inline-flex;
   gap: 8px;
   align-items: center;
-  margin: 8px 0 0;
 }
 
 .tracker-remove {

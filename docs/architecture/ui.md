@@ -229,6 +229,11 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** a product decision.
 **Revisit if:** the operator starts using Bowerbird mostly from a phone.
 
+### Only `main` caps a page's width
+**Chose:** `main` stops at `--max` (120rem); a page's content fills it. A cap no wider than a dialog (40rem) is a form's own, as on sign-in. `ui/scripts/page-width.test.ts` fails on a wider cap anywhere else.
+**Over:** a cap per page (a Tracker's or Profile's form stopped at 72rem).
+**Because:** #1873: at 1920 px a form's own cap left an empty band beside it while the header ran the full width.
+
 ### At a phone's width the account and placeholder are whole; long controls collapse
 **Chose:** below 40rem the header holds the brand, the account link and Sign out on one row, and the search on a row of its own. The Library's filters collapse behind one Filters button (`FilterBar`, `ui/src/pages/Library.tsx`); the page head's tabs and the active filters' chips stay. Figures joined by " · " in a cell go through `Joined` (`ui/src/common.tsx`): one span, with a no-break space before each dot. `ui/scripts/phone-width.test.ts` checks it in Chrome.
 **Over:** hiding the account name; a shorter placeholder; a drawer for the filters.
@@ -264,7 +269,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** the same answer took one click on some rows and two on others (#611).
 
 ### The search bar answers from what Bowerbird knows at every key, and from the Metadata source after 500 ms
-**Chose:** `title_search` with `local: true` at every key, never waiting on the network (about 3.5 ms from key to rows against 563 Titles); the metadata source half a second after the last key, a newer key canceling it. One list: local rows in their order, the metadata answer filling a row it shares in place (same TMDB id, else Kind, name and year) and adding the rest below, so nothing moves under the pointer; the highlighted row is kept by key, not position. The bar never lists the Library: a result Bowerbird has carries `known` (with `held`) and opens its Title, or its Want while nothing is held; a `removed` one reads Removed and opens Add.
+**Chose:** `title_search` with `local: true` at every key, never waiting on the network (about 3.5 ms from key to rows against 563 Titles); the metadata source half a second after the last key, a newer key canceling it. One list: local rows in their order, the metadata answer filling a row it shares in place (same TMDB id, else Kind, name and year) and adding the rest below, so nothing moves under the pointer; the highlighted row is kept by key, not position. The bar never lists the Library: a result Bowerbird has carries `known` (with `held`) and opens its Title, or its Want while nothing is held; a `removed` one reads Removed and opens Add. The results hang from the field and scroll away with it (#1873).
 **Over:** `title_list` by name in an "In Bowerbird" group above the source's; a new operation for the local answer; merging in the browser by name alone.
 **Because:** the project's call (#346): filters belong on the Library, the header finds titles. A mode on `title_search` keeps one operation and one result shape (`Found`) for both answers, so an agent asks the same way. Ranking (whole name, start, start of a word, by `title::comparable`) lives on the server with the names; the browser only matches rows.
 **Revisit if:** the local answer needs more than 8 rows.
@@ -294,7 +299,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** the Media path choice reads something only a stored Title has.
 
 ### A film's Profile reads in GB for its running time
-**Chose:** where a film's running time is known (the add dialog, Want and Title pages), its Profile's Levels read in GB for that time ("2160p 10.1GB to 113GB, target 22.7GB" for 151 minutes): the page scales `profile_list`'s `two_hours` sizes, defaults filled in, to its minutes. GB/h stays in Settings > Profiles; a show, whose episodes differ in length, keeps GB/h too.
+**Chose:** where a film's running time is known (the add dialog, Want and Title pages), the numbers on its Profile's Level bars read in GB for that time (10.1GB, 22.7GB and 113GB for 151 minutes): the page scales `profile_list`'s `two_hours` sizes, defaults filled in, to its minutes. GB/h stays in Settings > Profiles; a show, whose episodes differ in length, keeps GB/h too.
 **Over:** `profile_list` or `title_lookup` serving sizes for a running time.
 **Because:** a collector thinks in file sizes (#785). The server already serves the sizes for one running time; scaling them is a multiplication, not a rule, and a second call per dialog, or sizes for every Profile in `title_lookup`, buys nothing.
 **Revisit if:** a Level's size stops being linear in the running time.
@@ -471,8 +476,8 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #1885: the panel opened far from the row, sometimes below the fold, and a pick took two clicks under two names. A Take starts a Download a person can cancel, so it asks nothing.
 
 ### A Level is a bar on one fixed log scale
-**Chose:** a log scale from 250MB/h to 250GB/h, widened only by a value outside it, shared by every bar on a page. The target's number sits above the bar and the ends' below, pointing apart.
-**Over:** a linear scale; a scale fitted to the page's values; all three numbers under the bar.
+**Chose:** a log scale from 250MB/h to 250GB/h, widened only by a value outside it, shared by every bar on a page (a page shows at most one Profile select, so `ProfileLevels` scaling its own bars keeps this). The target's number sits above the bar and the ends' below, pointing apart. `LevelLine` is the one way a page shows a Level's range: on the Profiles page and under every Profile select (`ProfileLevels`); `levelWords` is only for a reason line.
+**Over:** a linear scale; a scale fitted to the page's values; all three numbers under the bar; the Profile select's Levels as a line of text (#1851).
 **Because:** linear squeezes a 700MB/h Level into a few pixels beside 200GB/h. A fitted scale moves under a dragged handle and differs page to page. Under the bar, a narrow Level's numbers (11, 16, 28GB/h) overlap on a phone. An arrow key moves a handle one two-digit value, since one step of the 1000 rounds back to where it was.
 **Revisit if:** Levels past 1TB/h become common.
 

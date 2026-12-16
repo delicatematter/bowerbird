@@ -474,14 +474,12 @@ test("a held file's upgrade word: none without a Profile, then Upgrade or Top", 
   assert.equal(unmet("no Level for 720p"), "No Level for 720p");
 });
 
-test("a Level reads in Rates, or in GB for a film's running time", () => {
+test("a Level reads in Rates", () => {
   const level = {
     resolution: "2160p",
     two_hours: { min: "8GB", max: "90GB", target: "18GB" },
   } as unknown as LevelSummary;
   assert.equal(levelWords(level), "2160p 4GB/h to 45GB/h, target 9GB/h");
-  assert.equal(levelWords(level, 151), "2160p 10.1GB to 113GB, target 22.7GB");
-  assert.equal(levelWords(level, 60), "2160p 4GB to 45GB, target 9GB");
 });
 
 test("a Level without a target reads its range, the same way (#1009)", () => {
@@ -490,7 +488,6 @@ test("a Level without a target reads its range, the same way (#1009)", () => {
     two_hours: { min: "1.8GB", max: "20GB", target: null },
   } as unknown as LevelSummary;
   assert.equal(levelWords(level), "1080p 900MB/h to 10GB/h");
-  assert.equal(levelWords(level, 120), "1080p 1.8GB to 20GB");
   assert.equal(perHourWithin(10.04e9, level), "10.1GB/h");
   const any = {
     resolution: "any",

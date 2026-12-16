@@ -66,7 +66,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     kind: "tracker",
     id,
     file,
-    input: accessRows(scripts.find((script) => script.id === at(file?.item, "script"))),
+    input: trackerInputs(scripts, scripts.find((script) => script.id === at(file?.item, "script"))),
     inForce: (item, field) => {
       if (field.key !== "rate_limit") return undefined;
       const limit = tracker?.rate_limit ?? scripts.find((script) => script.id === at(item, "script"))?.rate_limit;
@@ -85,7 +85,6 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined;
   const extra: Partial<Record<Section, ReactNode>> = {
     site: tracker?.sign_in_hold && <Held id={id} name={tracker.name} hold={tracker.sign_in_hold} />,
-    script: script && <ScriptOrigin script={script} />,
     rate_limit: tracker?.quota && (
       <div className="field" data-key="today">
         <span className="field-key">today</span>
@@ -164,7 +163,7 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (script: 
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
   const draft = useDraft();
   const scripts = listed.status === "ready" ? listed.value.scripts : [];
-  const { access } = useItemAccess({ kind: "tracker", id: picked ?? "", input: accessRows(scripts.find((script) => script.id === picked)) });
+  const { access } = useItemAccess({ kind: "tracker", id: picked ?? "", input: trackerInputs(scripts, scripts.find((script) => script.id === picked)) });
   const failed = [listed, configured, schema].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
@@ -181,11 +180,24 @@ export function NewSite({ picked, onPick }: { picked?: string; onPick: (script: 
   );
 }
 
-/** `site.access` with its script's names fixed, as text: the script reads only those. */
-const accessRows =
-  (script: ListedScript | undefined): Access["input"] =>
-  (props) =>
-    props.field.key === "site.access" && script && props.field.item ? <AccessRows {...props} item={props.field.item} names={script.access} /> : undefined;
+/**
+ * `site.access` with its script's names fixed, as text: the script reads only those. `script` with its origin on
+ * its own row, as every other fact on the page sits on its key's row (#1810).
+ */
+const trackerInputs =
+  (scripts: ListedScript[], saved: ListedScript | undefined): Access["input"] =>
+  (props) => {
+    const { field } = props;
+    if (field.key === "site.access") return saved && field.item ? <AccessRows {...props} item={field.item} names={saved.access} /> : undefined;
+    if (field.key !== "script") return undefined;
+    const named = scripts.find((script) => script.id === props.value);
+    return (
+      <>
+        <Input {...props} label={field.key} />
+        {named && <ScriptOrigin script={named} />}
+      </>
+    );
+  };
 
 /** One line per name: the name, its Secret field, and × for a name the script does not give. */
 function AccessRows({ field, item, names, value, disabled, errors, onChange }: InputProps & { item: Field; names: string[] }) {
@@ -313,10 +325,10 @@ function SitePick({ scripts, picked, onPick }: { scripts: ListedScript[]; picked
 function ScriptOrigin({ script }: { script: ListedScript }) {
   const saved = scriptSavedWords(script, Date.now());
   return (
-    <p className="tracker-script-origin">
+    <span className="tracker-script-origin">
       <span className="pill">{ITEM_ORIGIN_WORDS[script.origin]}</span>
       {saved && <span className="muted">{saved}</span>}
-    </p>
+    </span>
   );
 }
 
