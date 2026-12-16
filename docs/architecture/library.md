@@ -48,6 +48,12 @@
 **Because:** a Media path may hold films and shows alike, and Sonarr and Radarr layouts differ in exactly this. A wrong Numbering Tag costs little: a person removes it, and a match keeps it.
 **Revisit if:** films ship with `S01E01`-like names, or show folders without season folders hold films' extras.
 
+### A folder of Title folders reads Titles below
+**Chose:** a folder with no video whose own folders hold a video, a disc or a season reads `titles_below`, not `no_video`. It is listed, not walked.
+**Over:** walking it as a nested Media path; refusing a Media path whose children are such folders.
+**Because:** a Media path set one level too high is a setup mistake, and walking it would adopt every Title under a path the person did not mean. The one extra read happens only for folders already without a video. A film folder that lost its film but kept a video in a subfolder (extras) reads Titles below too; either way nothing there is taken in.
+**Revisit if:** people need nested Media paths (see file-safety.md, Which overlaps are refused).
+
 ### Episodes adopt before any match, seasonless when the name lacks a season
 **Chose:** a scanned episode becomes a Part by season and number when its name has them; an air date or an anime's Absolute number makes a seasonless Part, holding the air date, or the Absolute number in `number`. The match gives such a Part the metadata's season and number (air date equal, or `AbsoluteNumbers` equal) instead of adding another. A later scan finds a show's Title through the files already adopted from its folder, since the match renames it.
 **Over:** guessing season 1; leaving such files unadopted until a match.

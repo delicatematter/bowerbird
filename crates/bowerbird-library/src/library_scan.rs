@@ -1165,7 +1165,8 @@ fn record_scan(
     let live = media_file::live_paths(&transaction, media_path_id)?;
     adoption.unmatched.retain(|u| {
         let folder = format!("{}/", u.path);
-        u.reason != Unmatchable::NoVideo || !live.iter().any(|p| p.as_str().starts_with(&folder))
+        !matches!(u.reason, Unmatchable::NoVideo | Unmatchable::TitlesBelow)
+            || !live.iter().any(|p| p.as_str().starts_with(&folder))
     });
     adoption.unmatched.sort_by(|a, b| a.path.cmp(&b.path));
     // After adopting: a file moved within the Media path keeps its Part available.
@@ -1798,7 +1799,7 @@ fn walk(media_path: &Path, top: Vec<Entry>) -> Walked {
             if looks_like_show(&inside) {
                 show_folder(media_path, name, inside, &mut walked);
             } else {
-                film_folder(name, inside, &mut walked);
+                film_folder(media_path, name, inside, &mut walked);
             }
         } else if is_main_video(Path::new(name)) {
             if EPISODE_MARK.is_match(name) {
@@ -1824,8 +1825,22 @@ fn looks_like_show(inside: &[Entry]) -> bool {
     })
 }
 
-fn film_folder(name: &str, entries: Vec<Entry>, walked: &mut Walked) {
-    let disc = entries.iter().any(|entry| {
+/// Whether a folder inside holds a video, a disc or a season (`Unmatchable::TitlesBelow`).
+fn holds_title_folders(folder: &Path, inside: &[Entry]) -> bool {
+    inside.iter().filter(|entry| entry.is_dir).any(|entry| {
+        let Ok(below) = entries(&folder.join(&entry.name)) else {
+            return false;
+        };
+        looks_like_show(&below)
+            || holds_disc(&below)
+            || below
+                .iter()
+                .any(|file| !file.is_dir && is_main_video(Path::new(&file.name)))
+    })
+}
+
+fn holds_disc(entries: &[Entry]) -> bool {
+    entries.iter().any(|entry| {
         let Some(entry_name) = entry.name.to_str() else {
             return false;
         };
@@ -1834,20 +1849,23 @@ fn film_folder(name: &str, entries: Vec<Entry>, walked: &mut Walked) {
         } else {
             is_disc_file(entry_name)
         }
+    })
+}
+
+fn film_folder(media_path: &Path, name: &str, entries: Vec<Entry>, walked: &mut Walked) {
+    let disc = holds_disc(&entries);
+    let (mut videos, rest): (Vec<Entry>, Vec<Entry>) = entries.into_iter().partition(|entry| {
+        let path = Path::new(&entry.name);
+        !entry.is_dir && is_main_video(path) && !entry.name.to_str().is_some_and(is_disc_file)
     });
-    let mut videos: Vec<Entry> = entries
-        .into_iter()
-        .filter(|entry| {
-            let path = Path::new(&entry.name);
-            !entry.is_dir && is_main_video(path) && !entry.name.to_str().is_some_and(is_disc_file)
-        })
-        .collect();
     // Largest first: that one is the film, or the set it is a piece of; any other is a
     // second cut or a stray.
     videos.sort_by_key(|entry| std::cmp::Reverse(entry.bytes));
     if videos.is_empty() {
         let reason = if disc {
             Unmatchable::DiscFolder
+        } else if holds_title_folders(&media_path.join(name), &rest) {
+            Unmatchable::TitlesBelow
         } else {
             Unmatchable::NoVideo
         };
@@ -2569,6 +2587,55 @@ mod tests {
             .into_iter()
             .map(|u| u.path.as_str().to_owned())
             .collect()
+    }
+
+    #[tokio::test]
+    async fn a_folder_of_title_folders_is_listed_as_titles_below() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("library");
+        touch(
+            &media_path,
+            "films/Paper Kite (2001)/Paper Kite (2001).mkv",
+            900,
+        );
+        touch(
+            &media_path,
+            "shows/Night Ferry/Season 01/Night Ferry S01E01.mkv",
+            300,
+        );
+        touch(&media_path, "standup/An Evening (2010)/An Evening.mkv", 400);
+        touch(
+            &media_path,
+            "discs/Old Reel (1950)/VIDEO_TS/VTS_01_1.VOB",
+            500,
+        );
+        touch(
+            &media_path,
+            "downloads/Lamp.Light.2019.1080p.WEB-x264/lamp.light.mkv",
+            800,
+        );
+        touch(&media_path, "Empty (2020)/Empty (2020).nfo", 1);
+        touch(&media_path, "Bare (2004)/Sample/bare-sample.mkv", 10);
+
+        let store = bowerbird_wants::testing::store(&dir);
+        let (adoption, unmatched) = scan(&store, &EventBus::default(), &media_path).await;
+        assert_eq!(adoption.adopted, Vec::new());
+        let unmatched: Vec<(&str, Unmatchable)> = unmatched
+            .iter()
+            .map(|u| (u.path.as_str(), u.reason))
+            .collect();
+        assert_eq!(
+            unmatched,
+            vec![
+                ("Bare (2004)", Unmatchable::NoVideo),
+                ("Empty (2020)", Unmatchable::NoVideo),
+                ("discs", Unmatchable::TitlesBelow),
+                ("downloads", Unmatchable::TitlesBelow),
+                ("films", Unmatchable::TitlesBelow),
+                ("shows", Unmatchable::TitlesBelow),
+                ("standup", Unmatchable::TitlesBelow),
+            ]
+        );
     }
 
     #[tokio::test]

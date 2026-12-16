@@ -801,6 +801,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_refusal_lists_past_its_dismissed_warning_and_counts_only_files_found` (`crates/bowerbird-library/src/library_scan.rs`); `ui/scripts/library-scan.test.ts`
   - Code: `live_files_by_media_path` (`crates/bowerbird-library/src/media_file.rs`); `ScanHead` (`ui/src/scan.tsx`)
   - Mutated (#1900): not-found files counted (the Rust test reads 2 files and 2700 bytes); the newest scan read on Everything (two page tests fail); a refusal shown only on its own tab (main's `ScanHead`: all four Everything tests fail, one reading scanned just now)
+- **8.30** A folder with no video of its own whose folders hold a video, a disc or a season reads Titles below. It is not listed as No video. This happens when a library folder is set one level too high.
+  - Tests: `a_folder_of_title_folders_is_listed_as_titles_below`
+  - Code: `holds_title_folders` (`crates/bowerbird-library/src/library_scan.rs`)
+  - Mutated: a show folder below not counted (`shows` reads No video)
+- **8.31** A download saved inside a library folder is not placed. Its file is not deleted either. The request reads Needs help and says to set the download client's save path outside every library folder. Saving the settings does not check the save path.
+  - Tests: `a_download_saved_inside_the_library_is_neither_placed_nor_deleted` (`crates/bowerbird-engine/tests/file_safety.rs`)
+  - Code: `Engine::inside_library` (`crates/bowerbird-engine/src/engine.rs`)
+  - Mutated: the inside-the-library check skipped at Process (the Job is not Failed)
 
 ## 9. Safety and access
 

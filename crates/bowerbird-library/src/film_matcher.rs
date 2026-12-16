@@ -64,6 +64,8 @@ text_enum! {
         NoYear = "no_year",
         /// A film or show folder with no video file in it.
         NoVideo = "no_video",
+        /// A folder with no video of its own whose folders hold a video, a disc or a season.
+        TitlesBelow = "titles_below",
         /// A film folder holding a Blu-ray (`BDMV`) or DVD (`VIDEO_TS`, or its loose
         /// `VTS_*.VOB` files) instead of a video file.
         DiscFolder = "disc_folder",

@@ -690,6 +690,7 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
   no_title: "No title",
   no_year: "No year",
   no_video: "No video",
+  titles_below: "Titles below",
   disc_folder: "Disc folder",
   extra_video: "Second video",
   no_episode: "No episode number",
