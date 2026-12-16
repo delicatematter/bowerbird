@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
-import { done, load, mount, words } from "./page.ts";
+import { calls, done, load, mount, words } from "./page.ts";
 
 after(done);
 
@@ -138,4 +138,31 @@ test("an episode's Want and Pick release keep their own columns", async () => {
   assert.equal(at(row("S01E10"), "Want"), at(row("S01E09"), "Pick release") - 1);
   assert.equal(at(row("S01E10"), "Pick release"), -1, "not out: nothing to pick");
   assert.ok(at(row("S01E09"), "Pick release") < [...row("S01E09").cells].findIndex((cell) => cell.className === "value"));
+});
+
+// #1921. Mutations: `onWant` asking for the season whole (want_add names season 2); `onWantOf`
+// always giving the switch (Want Season 1 is found).
+test("on a held show with no Want, a season's switch asks for its unheld episodes only", async () => {
+  const held = { ...title_get, seasons: title_get.seasons.map((s) => (s.season === 1 ? { ...s, parts: seasonOne.slice(0, 9) } : s)) };
+  const shown = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
+    title_get: held,
+    tracker_list: { scripts: [], trackers: [] },
+    profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
+    title_lookup: { known: null, media_path_choice: null, media_paths: [], out: [], suggested_tags: [], tags: ["show"], title: { ...held.title, parts: [] } },
+    release_list: { out: true, unsearched: [], releases: [] },
+    want_add: { id: "want_1", matched: true, state: "wanted" },
+  });
+  assert.equal(shown.findAll((element) => element.getAttribute("aria-label") === "Want Season 1").length, 0, "all held: no switch");
+  await shown.click(shown.find("Want Season 2", "button"));
+  // The dialog draws outside the page's root.
+  const dialog = document.querySelector("[role=dialog]");
+  const add = [...(dialog?.querySelectorAll("button") ?? [])].find((button) => words(button) === "Add");
+  assert.ok(add, "the Add dialog opens");
+  await shown.click(add);
+  const asked = calls.find((call) => call.name === "want_add");
+  assert.ok(asked, words(dialog ?? document.body));
+  assert.deepEqual(asked.args.scope, {
+    future: false,
+    selection: { seasons: [], parts: seasonTwo.slice(4).map(({ season, number }) => ({ season, number })) },
+  });
 });

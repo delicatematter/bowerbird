@@ -413,7 +413,6 @@ pub fn ask_in(
     match held_by(transaction, &title_id, None)? {
         Some(id) => {
             let widened = read_want(transaction, &id)?.scope().widened(&scope);
-            // #1921: Unskip counts every held episode again.
             set_scope(transaction, &id, &widened, &date::today(), Moves::Unskip)?;
             Ok(Asked {
                 want_id: id,
@@ -2335,7 +2334,7 @@ pub fn rescope(
 }
 
 /// [`rescope`] to the union of the Want's Scope and `asked`, which reopens it when done or
-/// canceled. Parts only leave `skipped`: a held Part a cancel left `available` stays so.
+/// canceled. Parts only leave `skipped`, except on a canceled Want ([`set_scope`]).
 pub fn widen(
     connection: &mut Connection,
     bus: &EventBus,
@@ -2357,7 +2356,8 @@ pub fn widen(
     )
 }
 
-/// Which way [`apply_scope`] may move a Part.
+/// Which way [`apply_scope`] may move a Part. [`set_scope`] takes `Both` on a canceled Want,
+/// whatever the caller passes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Moves {
     Both,
@@ -2423,7 +2423,8 @@ pub fn ask_pick(
     let now = date::timestamp(date::now_seconds());
     let mut record = WantRecord::new(title_id.clone(), &scope, Some(now.clone()));
     write_want(transaction, &record)?;
-    set_scope(transaction, &record.id, &scope, &today, Moves::Unskip)?;
+    // The other held Parts stay out (#1921).
+    set_scope(transaction, &record.id, &scope, &today, Moves::Both)?;
     let mut want = get(transaction, &record.id)?;
     if reads_done(transaction, &want)? {
         record.done_at = Some(now);
@@ -2498,6 +2499,13 @@ fn set_scope(
     moves: Moves,
 ) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
     let mut want = read_want(connection, id)?;
+    // A canceled Want holds no Part, though its cancel left the held ones `available`: they
+    // join only when this Scope names them (#1921).
+    let moves = if want.scope().is_empty() {
+        Moves::Both
+    } else {
+        moves
+    };
     want.selection = scope.selection.clone();
     want.specials = scope.specials;
     want.future = Some(scope.future);
@@ -6943,12 +6951,12 @@ mod tests {
             assert_eq!(
                 states(connection, &title_id),
                 [
-                    (1, 1, PartState::Available),
+                    (1, 1, PartState::Skipped),
                     (1, 2, PartState::Skipped),
                     (2, 1, PartState::Missing),
                     (3, 1, PartState::Skipped)
                 ],
-                "asking again widens; a held Part stays"
+                "asking again takes what it names; a held Part joins only when named (#1921)"
             );
             Ok(())
         })

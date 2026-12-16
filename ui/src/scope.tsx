@@ -1,10 +1,10 @@
 // The Scope picker, shared by adding a Want and changing one on the show page.
-import { chosenAs, chosenStart, cleared, episodeToggled, inScope, numbered, seasonOn } from "./scope-adding";
+import { chosenStart, cleared, episodeToggled, inScope, seasonOn, seasonToggled } from "./scope-adding";
 import { Switch } from "./switch";
 import type { Part, PartNumber, Scope } from "./types";
 import { PART_STATE_LABEL, countOf, episodeCode, episodeCount, pad, seasonLabel, specialsLast } from "./words";
 
-/** `held`: in the Library; kept in the Scope, else its Part goes `skipped`. */
+/** `held`: in the Library; it joins the Scope only when ticked. */
 export type Episode = PartNumber & { name?: string | null; held?: boolean };
 
 /** The Parts the picker lists: those with a season and number. */
@@ -39,16 +39,7 @@ export function ScopePicker(props: {
   const seasons = bySeason(episodes);
   const chosen = scope.selection === "all" ? undefined : scope.selection;
 
-  const choose = (seasonNumbers: number[], parts: PartNumber[]) => onChange(chosenAs(scope, seasonNumbers, parts));
-
-  const toggleSeason = (season: Season, on: boolean) => {
-    if (!chosen) return;
-    const rest = chosen.seasons.filter((s) => s !== season.season);
-    // A whole season replaces its single episodes; unticking it leaves only the held ones.
-    const parts = chosen.parts.filter((p) => p.season !== season.season);
-    if (on) choose([...rest, season.season].sort((a, b) => a - b), parts);
-    else choose(rest, [...parts, ...season.episodes.filter((e) => e.held).map(numbered)]);
-  };
+  const toggleSeason = (season: Season, on: boolean) => onChange(seasonToggled(scope, season.season, on, season.episodes));
 
   const toggleEpisode = (season: Season, episode: Episode, on: boolean) => {
     if (chosen) onChange(episodeToggled(scope, episode, on, season.episodes));
@@ -77,7 +68,7 @@ export function ScopePicker(props: {
       )}
       {chosen && (
         <>
-          <button type="button" className="link" disabled={empty} onClick={() => onChange(cleared(scope, episodes))}>
+          <button type="button" className="link" disabled={empty} onClick={() => onChange(cleared(scope))}>
             Clear
           </button>
           <ul className="scope-seasons">

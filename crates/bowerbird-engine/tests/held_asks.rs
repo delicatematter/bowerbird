@@ -199,6 +199,59 @@ async fn asking_one_episode_of_a_held_show_takes_that_episode_alone() {
     }
 }
 
+/// #1921: a cancel leaves the held episodes `available`; asking again for one episode still
+/// takes that episode alone. Mutation: `set_scope` keeping `Moves::Unskip` on a canceled
+/// Want (the Want counts four Parts).
+#[tokio::test(start_paused = true)]
+async fn asking_one_episode_after_a_cancel_takes_that_episode_alone() {
+    let (h, _) = Harness::new().await;
+    let added = h.ask_episode_4("two").await;
+    let want_id = added["id"].as_str().unwrap();
+    h.run_a_day(now()).await;
+    h.call("want_cancel", json!({ "want_id": want_id })).await;
+
+    let again = h.ask_episode_4("two").await;
+    assert_eq!(again["id"], want_id, "{again:#}");
+    h.run_a_day(now() + DAY).await;
+
+    let got = h.call("want_get", json!({ "want_id": want_id })).await;
+    let want = &got["want"];
+    assert_eq!(want["state"], "missing", "{want:#}");
+    assert_eq!(want["progress"]["parts"], 1, "{want:#}");
+    assert_eq!(want["progress"]["wants_better"], 0, "{want:#}");
+    assert_eq!(h.job_episodes().await, [4], "no Job covers a held episode");
+    for query in h.tracker.queries() {
+        assert_eq!(
+            (query.season, query.number),
+            (Some(1), Some(4)),
+            "{query:?}"
+        );
+    }
+}
+
+/// A pick is an ask: on a show with no Want, picking a Release for one held episode makes a
+/// Want of that episode alone. Mutation: `ask_pick` fitting a new Want with
+/// `Moves::Unskip` (the Want counts three Parts).
+#[tokio::test(start_paused = true)]
+async fn picking_one_held_episode_asks_for_that_episode_alone() {
+    let (h, title_id) = Harness::new().await;
+    let name = "Ember.Cove.S01E02.2160p.WEB-DL-GRP";
+    h.tracker.find(vec![common::release_from("tracker", name)]);
+    let input = json!({ "title_id": title_id, "season": 1, "episode": 2 });
+    let listed = h.call("release_list", input).await;
+    let row = (listed["releases"].as_array().unwrap().iter())
+        .find(|row| row["name"] == name)
+        .unwrap();
+    assert_eq!(row["pickable"], true, "{listed:#}");
+    let pick = json!({ "title_id": title_id, "release_name": name });
+    h.call("want_search", pick).await;
+
+    let title = h.title(&title_id).await;
+    let want = &title["want"];
+    assert_eq!(want["progress"]["parts"], 1, "{want:#}");
+    assert_eq!(h.job_episodes().await, [2], "{title:#}");
+}
+
 /// Mutation: `ask_in` clearing `never_upgrade` again.
 #[tokio::test(start_paused = true)]
 async fn asking_one_episode_keeps_never_upgrade() {

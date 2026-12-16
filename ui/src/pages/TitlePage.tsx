@@ -27,7 +27,8 @@ import { Dialog } from "../form";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link, navigate } from "../router";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
-import { asked, asks, seasonInScope, showClick } from "../scope-adding";
+import { episodesOf } from "../scope";
+import { asked, asks, seasonInScope, seasonToggled, showClick } from "../scope-adding";
 import type {
   MatchAttempt,
   TitleRefreshOutput,
@@ -151,6 +152,9 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const show = isShow(title.kind);
   const gone = goneParts(fileGone);
   const parts = seasons.flatMap((group) => group.parts ?? []);
+  const held = parts.flatMap(({ season, number, state }) =>
+    season != null && number != null && state === "available" ? [{ season, number }] : [],
+  );
   const pick: Pick = { kind: title.kind, name: title.name, year: title.year ?? undefined, ids: title.ids, poster: title.poster };
   const wantable = isWantable(title);
   const wantedSeason = (group: TitleSeason) => !!want && group.season != null && seasonInScope(want.scope, group.season);
@@ -165,8 +169,10 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const onWant = wantable
     ? (target: { season: number; number?: number }) => {
         if (asks(want)) {
-          // Only what was clicked: held episodes join a Want only when named (#1898).
-          setAsking({ scope: asked(target) });
+          // Only what was clicked, as the picker switches a season (#1898, #1921).
+          const { season, number } = target;
+          const scope = number === undefined ? seasonToggled(asked(target), season, true, episodesOf(parts, held)) : asked(target);
+          setAsking({ scope });
           return undefined;
         }
         const click = showClick(want.scope, seasons, target);
@@ -180,6 +186,9 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
         }
       }
     : undefined;
+  // A season all held would ask for nothing: as in the picker, it has no switch (#1921).
+  const onWantOf = (group: TitleSeason) =>
+    asks(want) && !!group.parts?.length && group.parts.every((part) => part.state === "available") ? undefined : onWant;
   const ordered = newestFirst(seasons);
   // Served without Parts, a season holds and wants nothing: past one, they fold into a row.
   const quiet = ordered.filter((group) => !group.parts);
@@ -283,9 +292,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           pick={pick}
           scope={asking.scope}
           profileId={title.profile_id ?? undefined}
-          held={parts.flatMap(({ season, number, state }) =>
-            season != null && number != null && state === "available" ? [{ season, number }] : [],
-          )}
+          held={held}
           adding={adding.pending}
           error={adding.error}
           onAdd={(chosen, profileId, scope, mediaPathId, tags, releaseName) =>
@@ -334,7 +341,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                   open={group === opened}
                   wanted={wantedSeason(group)}
                   cancels={cancels(group)}
-                  onWant={onWant}
+                  onWant={onWantOf(group)}
                   onPick={onPick}
                 />
               ))}
@@ -352,7 +359,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                     open={false}
                     wanted={wantedSeason(group)}
                     cancels={cancels(group)}
-                    onWant={onWant}
+                    onWant={onWantOf(group)}
                     onPick={onPick}
                   />
                 ))}

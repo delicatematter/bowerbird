@@ -42,12 +42,13 @@ const release_list = {
   ],
 };
 
-async function open() {
+async function open(held: { season: number; number: number }[] = []) {
   const added: unknown[] = [];
   await mount(
     () =>
       createElement(AddDialog, {
         pick: { kind: "show", name: "Larkspur Lane", year: 2011, ids },
+        held,
         onAdd: (...args: unknown[]) => added.push(args),
         onClose: () => {},
         adding: false,
@@ -111,6 +112,34 @@ test("Clear switches every season off at once, and Add refuses Nothing", async (
   await dialog.click("New episodes");
   assert.match(dialog.footer(), /New episodes only/);
   assert.equal(dialog.add().disabled, false);
+});
+
+// #1921. Mutations: `seasonToggled` taking a season with held episodes whole (the first Add
+// names season 1); switching it off leaving its held episodes in (the second names them).
+test("on a held show the Add dialog sends only the episodes ticked", async () => {
+  const held = [
+    { season: 1, number: 1 },
+    { season: 1, number: 2 },
+  ];
+  const dialog = await open(held);
+  await dialog.click("Choose seasons or episodes");
+  await dialog.click("Season 1");
+  await dialog.click("Season 1");
+  await dialog.click("Add");
+  assert.deepEqual((dialog.added[0] as unknown[])[2], {
+    selection: { seasons: [2], parts: [{ season: 1, number: 3 }] },
+    future: true,
+  });
+
+  const again = await open(held);
+  await again.click("Choose seasons or episodes");
+  await again.click("S02E01");
+  await again.click("Season 1");
+  await again.click("Add");
+  assert.deepEqual((again.added[0] as unknown[])[2], {
+    selection: { seasons: [], parts: [{ season: 2, number: 2 }] },
+    future: true,
+  });
 });
 
 // Mutation: `episodeToggled` ignores a whole season: S01E02 stays on and 5 episodes are wanted.
