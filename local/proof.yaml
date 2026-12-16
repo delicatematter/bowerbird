@@ -1,0 +1,5 @@
+# proof.sh's settings.yaml. With no relay address, every Metadata source call is refused
+# before it leaves.
+metadata:
+  films: relay
+  shows: relay

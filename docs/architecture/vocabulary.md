@@ -385,6 +385,7 @@ Rust `Stage`, column `stage`. Search to Place are fixed, in this order; Move sta
 | Fake | `Fake<Trait>`, e.g. `FakePlacer`; `FakeFeed` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
 | Wait | | | How a test waits: for a condition up to a deadline, never for a length of time. |
 | Local run | | `local/` | Bowerbird built from this checkout beside a real qBittorrent, to check what CI does not (#456). |
+| Proof instance | | `local/proof.sh`, `local/proof.yaml` | Bowerbird built from this checkout with no Docker, whose Metadata sources refuse every call (relay with no address), so it calls no outside service (#2178). Not a Local run. |
 
 ## Crossing the plugin points
 
