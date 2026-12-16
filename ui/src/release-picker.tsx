@@ -35,7 +35,7 @@ export function nothingWords(list: ReleaseList): string | null {
 
 export function ReleasePicker(props: { list: ReleaseListOutput; picked?: string; onPick: (name: string) => void }) {
   const { list, picked, onPick } = props;
-  const { releases, unsearched } = list;
+  const { releases, unsearched, terms } = list;
   return (
     <div className="release-pick">
       {releases.length > 0 && (
@@ -56,6 +56,17 @@ export function ReleasePicker(props: { list: ReleaseListOutput; picked?: string;
             ))}
           </tbody>
         </table>
+      )}
+      {releases.length === 0 && terms.length > 0 && (
+        <p className="muted">
+          Asked{" "}
+          {terms.map((one, index) => (
+            <span key={index}>
+              {index > 0 && ", "}
+              <TrackerName id={one.indexer_id} /> <code>{one.terms}</code>
+            </span>
+          ))}
+        </p>
       )}
       {unsearched.length > 0 && <p className="field-error">Search failed: <TrackerNames ids={unsearched} /></p>}
     </div>

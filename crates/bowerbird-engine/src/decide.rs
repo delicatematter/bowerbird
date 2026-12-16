@@ -10,7 +10,7 @@ use bowerbird_core::plugin::{Candidate, Parser, Verdict};
 use bowerbird_core::reading::{Evidence, Named, Orders, PackReading, Reading};
 use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
-    PartState, Quality, Release, Spoken, Title, language_words,
+    PartState, Quality, Release, SearchTerms, Spoken, Title, language_words,
 };
 use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Preferred, Rank, Running,
@@ -386,6 +386,7 @@ pub(crate) fn missed(
     profile: &CompiledProfile,
     asked: usize,
     unsearched: Vec<IndexerId>,
+    terms: Vec<SearchTerms>,
 ) -> Missed {
     let mut distinct: Vec<&Judged> = Vec::new();
     for candidate in judged {
@@ -457,6 +458,7 @@ pub(crate) fn missed(
         unsure,
         lead: String::new(),
         words: String::new(),
+        terms,
     };
     missed.write_words();
     missed
@@ -1718,7 +1720,15 @@ mod tests {
         ];
         let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
         assert_eq!(best, None, "{judged:?}");
-        let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, 1, Vec::new());
+        let miss = missed(
+            &judged,
+            &job_id(1),
+            &[part_id(1)],
+            &profile,
+            1,
+            Vec::new(),
+            Vec::new(),
+        );
         let words = miss.words;
         assert!(
             words.ends_with("closest Blu-ray 2160p remux 33GB/h, max 28GB/h"),
@@ -1730,7 +1740,15 @@ mod tests {
             &HashMap::new(),
             vec![sized("Dune.2021.1080p.WEB-DL-B", 30)],
         );
-        let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, 1, Vec::new());
+        let miss = missed(
+            &judged,
+            &job_id(1),
+            &[part_id(1)],
+            &profile,
+            1,
+            Vec::new(),
+            Vec::new(),
+        );
         assert_eq!(
             miss.best.and_then(|best| best.lacked).as_deref(),
             Some("no level for 1080p")
@@ -1761,8 +1779,41 @@ mod tests {
     fn a_miss_with_no_indexer_answering_names_them() {
         let profile = builtin("4k-bluray");
         let unsearched = vec![IndexerId::new("x")];
-        let miss = missed(&[], &job_id(1), &[part_id(1)], &profile, 0, unsearched);
+        let miss = missed(
+            &[],
+            &job_id(1),
+            &[part_id(1)],
+            &profile,
+            0,
+            unsearched,
+            Vec::new(),
+        );
         assert_eq!(miss.words, "Not searched: x");
+    }
+
+    /// #1856: a search that found nothing says what each Tracker was asked.
+    #[test]
+    fn nothing_on_offer_says_what_each_tracker_was_asked() {
+        let profile = builtin("4k-bluray");
+        let terms = |indexer: &str| SearchTerms {
+            indexer_id: IndexerId::new(indexer),
+            terms: "Made Up Show S01E07".to_owned(),
+        };
+        let both = vec![terms("tracker_three"), terms("tracker_two")];
+        let miss = missed(
+            &[],
+            &job_id(1),
+            &[part_id(1)],
+            &profile,
+            2,
+            Vec::new(),
+            both,
+        );
+        assert_eq!(miss.lead, "Nothing on offer");
+        assert_eq!(
+            miss.words,
+            "Nothing on offer · asked tracker_three \"Made Up Show S01E07\", tracker_two \"Made Up Show S01E07\""
+        );
     }
 
     /// A file stands for its running time's share of the Release, so it measures per hour

@@ -68,6 +68,12 @@
             "type": "object"
           },
           "state": {},
+          "terms": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "url": {
             "type": "string"
           }
@@ -172,6 +178,12 @@
                 "type": "object"
               },
               "state": {},
+              "terms": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "url": {
                 "type": "string"
               }
@@ -574,6 +586,12 @@
             "type": "object"
           },
           "state": {},
+          "terms": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "url": {
             "type": "string"
           }

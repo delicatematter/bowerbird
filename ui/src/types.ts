@@ -1706,12 +1706,18 @@ export type Missed = {
   profile_id: ProfileId;
   /** Distinct Releases judged: one two Indexers offered counts once. */
   releases: number;
+  /**
+   * What each search that found nothing was asked, so an empty site reads apart from a
+   * query it does not understand.
+   */
+  terms: SearchTerms[];
   /** Indexers that could not be searched, so `releases` may be short. */
   unsearched: IndexerId[];
   /** The Parts every Release that held them held only as Unsure: their page says Unsure. */
   unsure: PartId[];
   /**
-   * `lead`, then the closest Release and the Indexers not searched: `No release fits
+   * `lead`, then the Search terms when nothing was found, the closest Release and the
+   * Indexers not searched: `No release fits
    * 4k-bluray · closest Blu-ray 2160p remux 32.9GB/h, max 28GB/h`.
    */
   words: string;
@@ -2536,6 +2542,13 @@ export type SearchQuery = {
   year?: number | null;
 };
 
+/** The Search terms one Tracker was sent. */
+export type SearchTerms = {
+  indexer_id: IndexerId;
+  /** The words or filter the search sent: `Made Up Show S01E07`. */
+  terms: string;
+};
+
 export type SecretEntry = {
   name: SecretName;
   /** Unset: a setting names it and it has no value. */
@@ -2640,6 +2653,11 @@ export type SiteRequest = {
   query: Record<string, string>;
   /** Handed back on the Site response, e.g. the offset `parse` pages from. */
   state: unknown;
+  /**
+   * `search_request`'s Search terms, the words or filter the search sends. Never
+   * sent: a search that finds nothing shows them.
+   */
+  terms: string | null;
   url: string;
 };
 
@@ -2720,6 +2738,8 @@ export type StepDetail = {
   indexer_ids: IndexerId[];
   name: "searched";
   releases: number;
+  /** The Search terms a search that found nothing sent. */
+  terms?: string | null;
 } | {
   indexer_id: IndexerId;
   /** The Level it meets, 1 being best; absent when it meets none. */
@@ -3921,6 +3941,8 @@ export type ReleaseListOutput = {
    * accepts, then those ruled out.
    */
   releases: ListedRelease[];
+  /** What each search that found nothing was asked. */
+  terms: SearchTerms[];
   /** Trackers whose search failed: what they have is not listed. */
   unsearched: IndexerId[];
 };

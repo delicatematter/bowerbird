@@ -96,6 +96,8 @@ pub struct FakeFeed {
     pub preferred_for: Vec<PlacementRule>,
     pub torrents: Mutex<HashMap<String, TorrentFile>>,
     pub fetched: Mutex<Vec<String>>,
+    /// What `search_terms` answers for any query.
+    pub terms: Option<String>,
 }
 
 impl FakeFeed {
@@ -171,6 +173,10 @@ impl IndexerProtocol for FakeFeed {
             Ok(lock(&self.found).clone())
         };
         future::ready(answer).boxed()
+    }
+
+    fn search_terms<'a>(&'a self, _query: &'a SearchQuery) -> BoxFuture<'a, Option<String>> {
+        future::ready(self.terms.clone()).boxed()
     }
 
     fn has_feed(&self) -> bool {

@@ -66,7 +66,11 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let world = World::new();
-        let tracker = FakeFeed::new(true);
+        let tracker = Arc::new(FakeFeed {
+            has_feed: true,
+            terms: Some("Fernhollow S02E01".into()),
+            ..FakeFeed::default()
+        });
         let plugins = Plugins {
             metadata_source: Arc::new(FakeMetadataSource {
                 titles: vec![fernhollow()],
@@ -172,4 +176,44 @@ async fn listing_an_episode_a_running_job_holds_is_refused() {
     let input = json!({"title_id": title_id, "season": 2, "episode": 1});
     let refused = h.call("release_list", input).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+}
+
+/// #1856: a list that finds nothing says what each Tracker was asked; one that finds
+/// something does not.
+#[tokio::test(start_paused = true)]
+async fn an_empty_list_says_what_each_tracker_was_asked() {
+    let h = Harness::new();
+    let title_id = h.wanted().await;
+    let input = json!({"title_id": title_id, "season": 2, "episode": 1});
+    let listed = h.call("release_list", input).await.unwrap();
+    assert_eq!(
+        listed["terms"],
+        json!([{"indexer_id": "tracker", "terms": "Fernhollow S02E01"}])
+    );
+    let name = "Fernhollow.S02E02.1080p.WEB-DL-GRP";
+    h.tracker.find(vec![common::release_from("tracker", name)]);
+    let input = json!({"title_id": title_id, "season": 2, "episode": 2});
+    let listed = h.call("release_list", input).await.unwrap();
+    assert_eq!(listed["terms"], json!([]));
+}
+
+/// #1856: a Want whose search found nothing says what each Tracker was asked.
+#[tokio::test(start_paused = true)]
+async fn a_want_that_found_nothing_says_what_each_tracker_was_asked() {
+    let h = Harness::new();
+    h.wanted().await;
+    let wants = h.call("want_list", json!({})).await.unwrap();
+    let want_id = wants["items"][0]["id"].clone();
+    let got = h
+        .call("want_get", json!({"want_id": want_id}))
+        .await
+        .unwrap();
+    let missed = got["want"]["missed"].as_array().unwrap();
+    assert!(!missed.is_empty(), "{got}");
+    for one in missed {
+        assert_eq!(
+            one["words"], "Nothing on offer · asked tracker \"Fernhollow S02E01\"",
+            "{one}"
+        );
+    }
 }

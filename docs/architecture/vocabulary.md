@@ -76,7 +76,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step. |
 | Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest` | The typed facts of a Search or Decide step result. |
-| Missed | `Missed`, `MissCause`, `BestMissed`, `WantDetail::missed` | `missed`, `asked`, `causes`, `best`, `lacked`, `unsearched`, `unsure`, `lead`, `words` | What a Decide that took nothing saw, and why. |
+| Missed | `Missed`, `MissCause`, `BestMissed`, `WantDetail::missed` | `missed`, `asked`, `causes`, `best`, `lacked`, `unsearched`, `unsure`, `lead`, `words`, `terms` | What a Decide that took nothing saw, and why. |
 
 ## Kinds
 
@@ -296,7 +296,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Radarr's metadata service | `RadarrMetadata`, `RadarrMetadataSettings` | `radarr_metadata` | Radarr's keyless public service, for films; not a person's own Radarr. Crate `bowerbird-radarr-metadata`. `RadarrMetadataSettings` holds constants, not a Settings section. |
 | Tracker state | `TrackerState`, `trackerState` (ui) | `unset`, `off`, `sign_in_held`, `refused`, `paused`, `failing`, `down`, `signed_in`, `working`, `ready` | One word for a Tracker on Settings > Trackers, the first that holds. `unset` is not in `tracker_list` (Client state's `off`); `off` is its item's `on: false`. |
 | Standing | `Standing`, `StandingDetail` | `standing`: `none`, `signed_in`, `working`, `refused`, `sign_in_held` | What Bowerbird holds of a Tracker's Access as it is now: a form Sign-in's Site session or Sign-in hold, else the site's last answer to its key (a page, or `signed_out`); `none` when no Site session, hold or key answer is held. The key's answer is kept in memory only. |
-| Indexer protocol | `IndexerProtocol` | | What the engine asks of an Indexer: a query into Releases, a Feed page, a Release's link. |
+| Indexer protocol | `IndexerProtocol` | | What the engine asks of an Indexer: a query into Releases, a Feed page, a Release's link, a search's terms. |
 | Tracker script | `TrackerScript`, `TrackerScriptId`, `ScriptIndexer` | `tracker_script`, `script`, `tracker_script_contract` | A header and the Rhai source that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config, where an agent adds one ([tracker-scripts.md](../tracker-scripts.md)). Bowerbird sends every request. |
 | Indexer test | `IndexerTest`, `IndexerTestInput` | `indexer_test` | Running a Tracker script without saving it: on Recorded responses, or live (one page for an unsaved Tracker). `script` and `tracker` are unsaved items; `feed` reads the Feed's first page instead of searching. |
 | Script origin | `ScriptOrigin` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether a Tracker script is shipped, a Config item with a new id, or a Config item run in place of the built-in of its id. Not a setting's Origin. |
@@ -307,6 +307,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | HTML node | `HtmlNode` | `html()` | A parsed HTML page in a Tracker script, read with a selector subset. |
 | Hosts | `Hosts` | `hosts` | The only hosts a Tracker script's requests and links may reach. |
 | Site request, Site response | `SiteRequest`, `SiteResponse` | `request`, `response` | What a script asks Bowerbird to send, and what came back, secrets as markers. |
+| Search terms | `SearchTerms`, `IndexerProtocol::search_terms`, `SiteRequest::terms`, `engine::asked_terms` | `terms` | The words or filter a search sends a Tracker; a script's `search_request` names them. Shown when the search finds nothing. |
 | Page token | `PageToken`, `FeedPage` | `next` | Where the next Feed page starts, as the site said. |
 | Typed failure | `FAILURES`, `Failure` | `signed_out`, `site_said`, `changed`, `challenge` | What a script throws to say why a page or sign-in failed. |
 | Challenge | `bowerbird_http::is_challenge`, `HttpError::Challenge` | `challenge` | A second factor, CAPTCHA or browser check a site puts in front; Bowerbird never answers one. A challenge page (`cf-mitigated: challenge`) is one, read by the host. |

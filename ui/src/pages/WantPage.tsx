@@ -519,8 +519,8 @@ function PickPanel(props: { want: Want; parts: Part[]; onDone: (notice?: string)
       )}
       {list.loaded.status === "loading" && <Loading />}
       {list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
-      {list.loaded.status === "ready" && list.loaded.value && <ReleasePicker list={list.loaded.value} picked={picked} onPick={setPicked} />}
       {nothing && <p className="muted">{nothing}</p>}
+      {list.loaded.status === "ready" && list.loaded.value && <ReleasePicker list={list.loaded.value} picked={picked} onPick={setPicked} />}
       {error && <ErrorBox error={error} />}
       <div className="actions">
         {list.listed === "some" && (

@@ -302,6 +302,9 @@ pub enum StepDetail {
         indexer_ids: Vec<IndexerId>,
         releases: usize,
         feed: bool,
+        /// The Search terms a search that found nothing sent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terms: Option<String>,
     },
     /// One Release Decide judged.
     Judged {
@@ -2785,6 +2788,7 @@ mod tests {
                     indexer_ids: vec![IndexerId::new("tracker")],
                     releases: 1,
                     feed: false,
+                    terms: None,
                 }));
                 let mut choose =
                     NewStepResult::new(Stage::Decide, "choose", StepOutcome::Accepted, "best");

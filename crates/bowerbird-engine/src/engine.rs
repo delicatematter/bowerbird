@@ -21,8 +21,8 @@ use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Language, Languages, Library,
     LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
-    Quality, RefusalCause, Release, SeedingRule, Size, Spoken, Title, TorrentHashes, Want,
-    WarningKind, date, torrent_files,
+    Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken, Title, TorrentHashes,
+    Want, WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -2834,6 +2834,7 @@ impl Engine {
         let parser = bowerbird_parser::for_kind(title.kind);
         let (decide_title, job_parts) = (title.clone(), job.part_ids.clone());
         let missed_job = job.id.clone();
+        let terms = asked_terms(&steps);
         let all_parts = parts.clone();
         // Decide parses and judges every Release: CPU work.
         let decided = tokio::task::spawn_blocking(move || {
@@ -2866,6 +2867,7 @@ impl Engine {
                     &profile,
                     asked,
                     unsearched,
+                    terms,
                 )),
                 Some((best, fit)) => {
                     let (decided_by, acceptable) = decide::decided_by(&judged, best, &order);
@@ -3135,11 +3137,17 @@ impl Engine {
         match indexer.search(query).await {
             Ok(releases) => {
                 let reason = format!("{} Releases", releases.len());
+                let terms = if releases.is_empty() {
+                    indexer.search_terms(query).await
+                } else {
+                    None
+                };
                 let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
                 step.detail = Some(Box::new(StepDetail::Searched {
                     indexer_ids: vec![id.clone()],
                     releases: releases.len(),
                     feed: false,
+                    terms,
                 }));
                 steps.push(step);
                 self.indexer_worked(id, Worked::Read).await;
@@ -3158,6 +3166,7 @@ impl Engine {
                     indexer_ids: vec![id.clone()],
                     releases: 0,
                     feed: false,
+                    terms: None,
                 }));
                 steps.push(step);
                 None
@@ -6743,6 +6752,23 @@ fn let_go_starts(job_parts: &[PartId], chosen: &Judged, judged: &[Judged]) -> Op
     })
 }
 
+/// Each Tracker that found nothing, with the Search terms it was sent.
+pub(crate) fn asked_terms(steps: &[NewStepResult]) -> Vec<SearchTerms> {
+    (steps.iter())
+        .filter_map(|step| match step.detail.as_deref() {
+            Some(StepDetail::Searched {
+                indexer_ids,
+                terms: Some(terms),
+                ..
+            }) => Some(SearchTerms {
+                indexer_id: indexer_ids.first()?.clone(),
+                terms: terms.clone(),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The Search step for Releases a Job judges without asking for them: a Feed's, or those
 /// the Job `found_by` names found.
 fn offered_step(offered: &[Release], found_by: Option<&JobId>) -> NewStepResult {
@@ -6766,6 +6792,7 @@ fn offered_step(offered: &[Release], found_by: Option<&JobId>) -> NewStepResult 
         indexer_ids: from.iter().map(|id| IndexerId::new(id.as_str())).collect(),
         releases: offered.len(),
         feed: found_by.is_none(),
+        terms: None,
     }));
     step
 }

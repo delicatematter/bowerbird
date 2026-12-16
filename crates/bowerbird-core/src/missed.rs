@@ -55,11 +55,24 @@ pub struct Missed {
     // Rewritten on every read, so older steps get it.
     #[serde(default, skip_deserializing)]
     pub lead: String,
-    /// `lead`, then the closest Release and the Indexers not searched: `No release fits
+    /// `lead`, then the Search terms when nothing was found, the closest Release and the
+    /// Indexers not searched: `No release fits
     /// 4k-bluray · closest Blu-ray 2160p remux 32.9GB/h, max 28GB/h`.
     // Rewritten on every read, like `lead`.
     #[serde(default, skip_deserializing)]
     pub words: String,
+    /// What each search that found nothing was asked, so an empty site reads apart from a
+    /// query it does not understand.
+    #[serde(default)]
+    pub terms: Vec<SearchTerms>,
+}
+
+/// The Search terms one Tracker was sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SearchTerms {
+    pub indexer_id: IndexerId,
+    /// The words or filter the search sent: `Made Up Show S01E07`.
+    pub terms: String,
 }
 
 impl Missed {
@@ -92,6 +105,13 @@ impl Missed {
             }
         };
         let mut words = lead.clone();
+        if self.releases == 0 && !self.terms.is_empty() {
+            let asked: Vec<String> = (self.terms.iter())
+                .map(|one| format!("{} \"{}\"", one.indexer_id, one.terms))
+                .collect();
+            words.push_str(" · asked ");
+            words.push_str(&asked.join(", "));
+        }
         if let Some(best) = &self.best {
             words.push_str(" · closest ");
             words.push_str(&crate::words::quality_lead(&best.quality));

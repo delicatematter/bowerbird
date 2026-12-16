@@ -11,8 +11,8 @@ use bowerbird_core::part;
 use bowerbird_core::plugin::{EpisodeOrder, PartMetadata};
 use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::{
-    Caller, ErrorKind, ExternalIds, Kind, OperationError, Part, PartState, Quality, Release, Size,
-    Tag, Title, date, language_words,
+    Caller, ErrorKind, ExternalIds, Kind, OperationError, Part, PartState, Quality, Release,
+    SearchTerms, Size, Tag, Title, date, language_words,
 };
 use bowerbird_library::media_file;
 use bowerbird_rules::{CompiledProfile, Unmet};
@@ -24,7 +24,7 @@ use tokio::time::Instant;
 
 use crate::decide::Holder;
 use crate::decide::{self, Judged, Wanted};
-use crate::engine::{DecideInputs, Engine, decide_inputs_at, judged_step};
+use crate::engine::{DecideInputs, Engine, asked_terms, decide_inputs_at, judged_step};
 use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
 
 /// How long a list's answers stay good. A pick in that time takes them with no second
@@ -46,9 +46,16 @@ struct Kept {
     asked: Vec<PartId>,
     /// The season and episode asked; none for a film or a pick's own search.
     at_part: Option<(Option<u32>, Option<u32>)>,
+    answers: Answers,
+}
+
+/// What every Tracker asked answered.
+#[derive(Clone)]
+struct Answers {
     releases: Vec<Release>,
     /// Trackers whose search failed.
     unsearched: Vec<IndexerId>,
+    terms: Vec<SearchTerms>,
 }
 
 /// Whose list: a stored Title, else a film or show by its ids.
@@ -96,11 +103,7 @@ impl PickLists {
     }
 
     /// The newest list still good for the Title and the season and episode asked.
-    fn answers(
-        &self,
-        of: &ListOf,
-        at_part: (Option<u32>, Option<u32>),
-    ) -> Option<(Vec<Release>, Vec<IndexerId>)> {
+    fn answers(&self, of: &ListOf, at_part: (Option<u32>, Option<u32>)) -> Option<Answers> {
         let now = Instant::now();
         (self.0.iter().rev())
             .find(|kept| {
@@ -108,7 +111,7 @@ impl PickLists {
                     && kept.of.is(of)
                     && kept.at_part == Some(at_part)
             })
-            .map(|kept| (kept.releases.clone(), kept.unsearched.clone()))
+            .map(|kept| kept.answers.clone())
     }
 
     /// Every copy named `name` in the newest list still good for the Title, and the Parts
@@ -119,7 +122,7 @@ impl PickLists {
             if now.duration_since(kept.at) >= KEPT_FOR || !kept.of.is(of) {
                 return None;
             }
-            let copies: Vec<Release> = (kept.releases.iter())
+            let copies: Vec<Release> = (kept.answers.releases.iter())
                 .filter(|release| release.name.eq_ignore_ascii_case(name))
                 .cloned()
                 .collect();
@@ -168,6 +171,8 @@ pub struct ReleaseListOutput {
     pub releases: Vec<ListedRelease>,
     /// Trackers whose search failed: what they have is not listed.
     pub unsearched: Vec<IndexerId>,
+    /// What each search that found nothing was asked.
+    pub terms: Vec<SearchTerms>,
     /// False when nothing asked for is out yet: no Tracker was asked, and there is nothing
     /// to pick.
     pub out: bool,
@@ -655,6 +660,7 @@ impl Engine {
             return Ok(ReleaseListOutput {
                 releases: Vec::new(),
                 unsearched: Vec::new(),
+                terms: Vec::new(),
                 out: false,
             });
         }
@@ -669,19 +675,22 @@ impl Engine {
         let of = ListOf::of(&subject);
         // Judged again, under another Profile say, the list asks no Tracker twice.
         let answers = self.inner.pick_lists.lock().await.answers(&of, at_part);
-        let (releases, unsearched) = match answers {
+        let Answers {
+            releases,
+            unsearched,
+            terms,
+        } = match answers {
             Some(answers) => answers,
             None => {
-                let (releases, unsearched) = self.ask_trackers(&subject, &asked).await?;
+                let answers = self.ask_trackers(&subject, &asked).await?;
                 self.inner.pick_lists.lock().await.keep(Kept {
                     at: Instant::now(),
                     of,
                     asked: if stored { asked.clone() } else { Vec::new() },
                     at_part: Some(at_part),
-                    releases: releases.clone(),
-                    unsearched: unsearched.clone(),
+                    answers: answers.clone(),
                 });
-                (releases, unsearched)
+                answers
             }
         };
         let held_from = self.held_from(&subject, &asked).await?;
@@ -738,6 +747,7 @@ impl Engine {
         Ok(ReleaseListOutput {
             releases: rows,
             unsearched,
+            terms,
             out: true,
         })
     }
@@ -907,7 +917,8 @@ impl Engine {
         asked: &[PartId],
         name: &str,
     ) -> Result<(Vec<Release>, Vec<Release>), OperationError> {
-        let (releases, unsearched) = self.ask_trackers(subject, search).await?;
+        let answers = self.ask_trackers(subject, search).await?;
+        let releases = answers.releases.clone();
         let copies = (releases.iter())
             .filter(|release| release.name.eq_ignore_ascii_case(name))
             .cloned()
@@ -921,8 +932,7 @@ impl Engine {
                 Vec::new()
             },
             at_part: None,
-            releases: releases.clone(),
-            unsearched,
+            answers,
         });
         Ok((copies, releases))
     }
@@ -1160,7 +1170,7 @@ impl Engine {
         &self,
         subject: &Subject,
         asked: &[PartId],
-    ) -> Result<(Vec<Release>, Vec<IndexerId>), OperationError> {
+    ) -> Result<Answers, OperationError> {
         let indexers = (self.inner.plugins.indexers)();
         if indexers.is_empty() {
             return Err(OperationError::new(
@@ -1198,6 +1208,10 @@ impl Engine {
                 Err(indexer_id) => unsearched.push(indexer_id),
             }
         }
-        Ok((releases, unsearched))
+        Ok(Answers {
+            releases,
+            unsearched,
+            terms: asked_terms(&steps),
+        })
     }
 }

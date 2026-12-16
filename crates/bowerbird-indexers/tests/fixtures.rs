@@ -145,6 +145,49 @@ fn tracker_three_searches_the_categories_handed_or_every_one() {
     assert_eq!(tracker_three_search(&[]), (vec![], "every".to_owned()));
 }
 
+/// #1856: one episode is asked by the show's name and its tag, and the site's answer to
+/// those words parses to that episode's Releases.
+#[test]
+fn tracker_three_finds_one_episode_by_its_name_and_tag() {
+    let host = host();
+    let script = &built_in()[&TrackerScriptId::new("tracker_three")];
+    let compiled = host.compile(&script.source).unwrap();
+    let query = json!({
+        "kind": "show", "name": "Made Up Show", "ids": { "tvdb_id": 1 },
+        "season": 1, "number": 7, "url": "https://tracker-three.example/", "next": null,
+        "categories": ["dvdser", "dvdser_dub", "hdser", "hdser_dub", "xvidser", "xvidser_dub"],
+    });
+    let request: Value = host.call(&compiled, "search_request", &query).unwrap();
+    assert_eq!(request["terms"], "Made Up Show S01E07");
+    let url = Url::parse(request["url"].as_str().unwrap()).unwrap();
+    let asked: Vec<(String, String)> = (url.query_pairs().into_owned())
+        .filter(|(k, _)| k == "words" || k == "field")
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            ("field".to_owned(), "name".to_owned()),
+            ("words".to_owned(), "Made Up Show S01E07".to_owned())
+        ]
+    );
+    let path = folder("tracker_three").join("search-episode.json");
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(fixture["response"]["url"], request["url"]);
+    let names: Vec<String> = (yields(&host, script, &fixture)["listings"].as_array())
+        .unwrap()
+        .iter()
+        .map(|listing| listing["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Made.Up.Show.S01E07.720p.WEB.h264-NOONE",
+            "Made.Up.Show.S01E07.2160p.WEB.h265-NOONE",
+            "Made.Up.Show.S01E07.1080p.WEB.H264.HUN-NOONE",
+        ]
+    );
+}
+
 /// The filter tracker_one's `search_request` sends for Ludwig, and the request's state.
 fn ludwig_filter(
     host: &ScriptHost,
@@ -177,6 +220,15 @@ fn tracker_one_finds_an_episode_by_its_own_torrents() {
     assert_eq!(
         filter,
         json!({ "tvdb": "435298", "category": "Episode", "name": "S01E%01%" })
+    );
+    let query = json!({
+        "kind": "show", "name": "Ludwig", "ids": { "tvdb_id": 435298 },
+        "season": 1, "number": 1, "url": "https://tracker-one.example/", "next": null,
+    });
+    let request: Value = host.call(&script, "search_request", &query).unwrap();
+    assert_eq!(
+        request["terms"],
+        "category=Episode name=S01E%01% tvdb=435298"
     );
 }
 

@@ -330,3 +330,9 @@
 **Over:** a script header stating its site's rule for a Tracker to follow when it sets none, as `rate_limit` does; Managed with nothing checked meaning remove at once.
 **Because:** one place to look, and the project asked for a setting per Tracker. An empty Managed was the one switch that could empty a Tracker's downloads by accident.
 **Revisit if:** sites ship scripts whose hit-and-run rule people keep copying by hand.
+
+### A script names its Search terms ([#1856](https://github.com/delicatematter/bowerbird/issues/1856))
+**Chose:** `search_request` may set `terms`, the words it asks the site, which is never sent. When a Tracker's search finds nothing, the Engine asks the script again for the same first page and keeps its `terms` on the Search step. A search that finds something asks nothing more.
+**Over:** `IndexerProtocol::search` answering its terms beside its Releases; showing the request URL.
+**Because:** `search_request` is pure, so the second call returns what was sent (the Engine asks with `every_category` off, which holds while no script puts categories into its terms), and only the scripts and the Engine learn a new method. A URL hides the words among categories and markers; only the script knows which parameter holds them (`words` on Tracker Three, a JSON filter on Tracker One).
+**Revisit if:** a script's `search_request` depends on something besides its input.

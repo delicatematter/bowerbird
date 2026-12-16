@@ -202,6 +202,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_restart_keeps_the_days_sign_ins` (`crates/bowerbird-indexers/tests/site_session.rs`); `sign_ins_are_counted_per_day`, `a_sign_in_that_never_reached_the_site_is_given_back` (`crates/bowerbird-indexers/src/sign_in.rs`)
   - Code: `SiteSessions::count_sign_in`, `SiteSessions::settle` (`bowerbird-indexers/src/sign_in.rs`), `KeptSession.sign_ins` (`bowerbird-indexers/src/kept_session.rs`)
   - Mutated: `settle` not taking the kept count, and the row deleted when the site ended the session, each failed `a_restart_keeps_the_days_sign_ins` (9 sign-ins over three starts, not 3)
+- **3.23** A search that finds nothing says what each tracker was asked, in the words sent. The request's Missing line says it, and so does Pick release. So a site with nothing reads apart from a query it does not understand. Tracker Three asks for one episode as the show's name and `SxxEyy`.
+  - Tests: `an_empty_list_says_what_each_tracker_was_asked`; `a_want_that_found_nothing_says_what_each_tracker_was_asked`; `nothing_on_offer_says_what_each_tracker_was_asked`; `the_search_terms_are_the_words_sent`; `tracker_three_finds_one_episode_by_its_name_and_tag`; `tracker_one_finds_an_episode_by_its_own_torrents`; `ui/scripts/pick-nothing-found.test.ts`
+  - Code: `IndexerProtocol::search_terms`, `SiteRequest::terms`, `Missed::write_words`, `engine::asked_terms`
+  - Mutated: `search_on` keeping no terms (both `pick_scope.rs` tests fail); Tracker Three's episode words without the tag (`tracker_three_finds_one_episode_by_its_name_and_tag` fails); `ReleasePicker` drawing no terms line (the UI test fails)
 
 ## 4. Choosing a release
 

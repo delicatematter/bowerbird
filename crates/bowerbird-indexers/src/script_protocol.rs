@@ -168,17 +168,7 @@ impl ScriptIndexer {
         if !self.script.search.contains(&query.kind) {
             return Ok(searched);
         }
-        let mut input = SearchInput {
-            query: query.clone(),
-            url: self.indexer.url.clone(),
-            categories: if every_category {
-                Vec::new()
-            } else {
-                self.kind_categories(query.kind)
-            },
-            site_categories: self.site_categories(),
-            next: None,
-        };
+        let mut input = self.search_input(query, every_category);
         let mut seen = HashSet::new();
         for _ in 0..self.indexer.max_pages {
             let (checked, page_next) = self
@@ -197,6 +187,20 @@ impl ScriptIndexer {
             }
         }
         Ok(searched)
+    }
+
+    fn search_input(&self, query: &SearchQuery, every_category: bool) -> SearchInput {
+        SearchInput {
+            query: query.clone(),
+            url: self.indexer.url.clone(),
+            categories: if every_category {
+                Vec::new()
+            } else {
+                self.kind_categories(query.kind)
+            },
+            site_categories: self.site_categories(),
+            next: None,
+        }
     }
 
     /// Every category in the header: what the Feed names.
@@ -1021,6 +1025,20 @@ impl IndexerProtocol for ScriptIndexer {
             self.search_releases(query, false)
                 .await
                 .map(|searched| searched.releases)
+        }
+        .boxed()
+    }
+
+    /// `search_request` asked again for its first page: it is pure, so the terms are the
+    /// ones `search` sent.
+    fn search_terms<'a>(&'a self, query: &'a SearchQuery) -> BoxFuture<'a, Option<String>> {
+        async move {
+            if !self.script.search.contains(&query.kind) {
+                return None;
+            }
+            let input = to_input(&self.search_input(query, false)).ok()?;
+            let request: SiteRequest = self.call("search_request", input).await.ok()?;
+            request.terms
         }
         .boxed()
     }

@@ -35,6 +35,10 @@ pub struct SiteRequest {
     /// Handed back on the Site response, e.g. the offset `parse` pages from.
     #[serde(default)]
     pub state: Option<serde_json::Value>,
+    /// `search_request`'s Search terms, the words or filter the search sends. Never
+    /// sent: a search that finds nothing shows them.
+    #[serde(default)]
+    pub terms: Option<String>,
 }
 
 /// What came back, with every Secret value the Indexer holds swapped back to its marker
