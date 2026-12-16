@@ -135,23 +135,41 @@ pub(crate) struct Query<'a> {
     pub limit: usize,
 }
 
+/// Where a search result stands; lower first. The one ranking of every search answer, films
+/// and shows alike (BEHAVIORS 1.9): the name's fit, the asked year, a Title Bowerbird has,
+/// then the more Votes. A source that counts no Votes for a title counts as zero.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct SearchOrder {
+    fit: Rank,
+    other_year: bool,
+    not_ours: bool,
+    votes: Reverse<u64>,
+}
+
+impl SearchOrder {
+    fn new(fit: Rank, year: Option<u16>, found: &Found) -> Self {
+        Self {
+            fit,
+            other_year: year.is_some_and(|asked| found.title.year != Some(asked)),
+            not_ours: found.known.is_none(),
+            votes: Reverse(found.title.facts.votes.unwrap_or(0)),
+        }
+    }
+}
+
 struct Ranked {
-    rank: Rank,
-    /// Title rows before the Searched cache's, at one rank.
-    ours: bool,
+    order: SearchOrder,
     sort_name: String,
     found: Found,
 }
 
 impl Ranked {
-    /// Name fit, Title rows, the better known, name, newest year, then each id. Total:
-    /// equal keys would keep the Searched cache's hash order, which changes between calls.
+    /// Search order, name, newest year, then each id. Total: equal keys would keep the Searched
+    /// cache's hash order, which changes between calls.
     fn order(&self, other: &Self) -> Ordering {
         let (a, b) = (&self.found, &other.found);
-        self.rank
-            .cmp(&other.rank)
-            .then(other.ours.cmp(&self.ours))
-            .then_with(|| b.title.facts.votes.cmp(&a.title.facts.votes))
+        self.order
+            .cmp(&other.order)
             .then_with(|| self.sort_name.cmp(&other.sort_name))
             .then_with(|| b.title.year.cmp(&a.title.year))
             .then_with(|| identity(a).cmp(&identity(b)))
@@ -212,11 +230,11 @@ pub(crate) fn local(
         let Some(rank) = best(&names, &typed) else {
             continue;
         };
+        let found = found_of(known);
         ranked.push(Ranked {
-            rank,
-            ours: true,
+            order: SearchOrder::new(rank, query.year, &found),
             sort_name: names.swap_remove(0).whole,
-            found: found_of(known),
+            found,
         });
     }
     let answers = searched.filter_map(|key, searched| {
@@ -233,14 +251,14 @@ pub(crate) fn local(
             return None;
         }
         let rank = best(&searched.names, &typed)?;
+        let found = Found {
+            title: TitleMetadata::clone(title),
+            known: None,
+        };
         Some(Ranked {
-            rank,
-            ours: false,
+            order: SearchOrder::new(rank, query.year, &found),
             sort_name: whole.clone(),
-            found: Found {
-                title: TitleMetadata::clone(title),
-                known: None,
-            },
+            found,
         })
     });
     ranked.extend(answers);
@@ -249,25 +267,33 @@ pub(crate) fn local(
     ranked.into_iter().map(|ranked| ranked.found).collect()
 }
 
-/// The Metadata source's answer to `name` and `year`, in search order: the name's fit, then
-/// the asked year, then the better known. A result sharing no word with `name` ranks last.
-/// The source's own order breaks the remaining ties.
-pub(crate) fn rank_answer(found: &mut [TitleMetadata], name: &str, year: Option<u16>) {
+/// The Metadata sources' answers to `name` and `year`, films and shows together, by
+/// `SearchOrder`. When any result fits the name, those that do not are left out; when none
+/// does, the source matched on something we cannot see, so all stay. The sources' order
+/// breaks the remaining ties.
+pub(crate) fn rank_answer(found: Vec<Found>, name: &str, year: Option<u16>) -> Vec<Found> {
     let typed = comparable(name);
-    found.sort_by_cached_key(|title| {
-        let names: Vec<Names> = std::iter::once(&title.name)
-            .chain(&title.original_name)
-            .chain(&title.aliases)
-            .map(|name| Names::new(name))
-            .collect();
-        let rank = (!typed.is_empty()).then(|| best(&names, &typed)).flatten();
-        (
-            rank.is_none(),
-            rank,
-            year.is_some() && title.year != year,
-            Reverse(title.facts.votes),
-        )
+    let mut fitted: Vec<(Option<Rank>, Found)> = found
+        .into_iter()
+        .map(|found| {
+            let title = &found.title;
+            let names: Vec<Names> = std::iter::once(&title.name)
+                .chain(&title.original_name)
+                .chain(&title.aliases)
+                .map(|name| Names::new(name))
+                .collect();
+            let rank = (!typed.is_empty()).then(|| best(&names, &typed)).flatten();
+            (rank, found)
+        })
+        .collect();
+    if fitted.iter().any(|(rank, _)| rank.is_some()) {
+        fitted.retain(|(rank, _)| rank.is_some());
+    }
+    // After the retain every rank is set or none is, so a missing one ties.
+    fitted.sort_by_cached_key(|(rank, found)| {
+        SearchOrder::new(rank.unwrap_or(Rank::Word), year, found)
     });
+    fitted.into_iter().map(|(_, found)| found).collect()
 }
 
 fn found_of(known: KnownTitle) -> Found {

@@ -28,7 +28,7 @@ import { ReleasePicker, nothingWords, useReleaseList } from "./release-picker";
 import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf } from "./scope";
 import { scopeSplit } from "./scope-adding";
-import { PAUSE_MS, alternate, apart, knownPath, merge, parse, type Row } from "./search-results";
+import { FOUND, PAUSE_MS, apart, knownPath, merge, parse, type Row } from "./search-results";
 import { Switch } from "./switch";
 import type {
   ExternalIds,
@@ -341,18 +341,11 @@ function useFound(name: string, year?: number): FoundState {
     setState({ status: "loading" });
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      const search = (kind: Kind) =>
-        call<TitleSearchOutput>("title_search", { kind, name, year }, abort.signal).then((found) => found.titles);
-      Promise.allSettled([search("film"), search("show")]).then(([films, shows]) => {
-        if (abort.signal.aborted) return;
-        const lists = [films, shows].flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-        const failed = [films, shows].find((r) => r.status === "rejected");
-        if (lists.length === 0 && failed?.status === "rejected") {
-          setState({ status: "failed", error: toOperationError(failed.reason) });
-          return;
-        }
-        setState({ status: "ready", value: alternate(lists, name, year), name, year });
-      });
+      call<TitleSearchOutput>("title_search", { name, year }, abort.signal).then(
+        (found) =>
+          !abort.signal.aborted && setState({ status: "ready", value: found.titles.slice(0, FOUND), name, year }),
+        (e: unknown) => !abort.signal.aborted && setState({ status: "failed", error: toOperationError(e) }),
+      );
     }, PAUSE_MS);
     return () => {
       clearTimeout(timer);

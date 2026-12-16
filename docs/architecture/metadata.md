@@ -167,6 +167,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** #1897: a 22-minute short ranked above the well-known feature of its name and year, and Enter took it. Ties kept the Searched cache's hash order, which changed between calls. `popularity` is a trending score that moves daily, and only TMDB gives it; a vote count is in every film and show source but TheTVDB, already in its answer.
 **Revisit if:** a famous Title with few votes at one source ranks below an obscure namesake.
 
+### Films and shows rank together by Votes
+**Chose:** `title_search` without a Kind asks the film and the show source and ranks one list by `SearchOrder` (`local.rs`), the key local search uses too. Votes are compared across Kinds as counted; a result with no count counts as zero. When any result holds the typed name, results that do not are left out (#2026).
+**Over:** taking turns between the film and show lists; a show's popularity from its detail page; keeping every answer the source gave.
+**Because:** turns put a same-named obscure film above the famous show whenever films went first. A detail page per result is one more call each. Sonarr shows Skyhook's `rating.count` on its own search results, so the default show source carries Votes. TheTVDB's answers have none: under a `tvdb.api_key` its shows lose ties to rated films (#2031).
+**Revisit if:** one source's counts run so far below another's that a known show ranks under a film few have heard of.
+
 ## Sources
 
 Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `metadata.shows` (`tmdb` or `skyhook`); they default to the keyless `radarr_metadata` and `skyhook`. Under `skyhook`, shows are read from TheTVDB itself once `tvdb.api_key` names a Secret, else from Skyhook; a subscriber key also needs `tvdb.pin`. Bowerbird needs a TMDB key only while either choice is `tmdb`, and `onboarding_get`'s `metadata` says so while it is missing; the same goes for a `tvdb.api_key` whose Secret is not set.

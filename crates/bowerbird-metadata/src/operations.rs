@@ -15,6 +15,7 @@ use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_p
 use bowerbird_store::{Store, StoreError, event_log};
 use bowerbird_wants::want;
 use bowerbird_wants::want::Served;
+use futures::future;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -77,7 +78,7 @@ pub fn register(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleSearchInput {
-    /// `film` or `show`. Needed unless `local`, where leaving it out finds both.
+    /// `film` or `show`; left out, both, ranked together.
     #[serde(default)]
     pub kind: Option<Kind>,
     /// The Title's name, or part of it.
@@ -95,8 +96,10 @@ pub struct TitleSearchInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleSearchOutput {
-    /// Best match first: the name's fit, then the asked year, then the better known (the
-    /// source's vote count). The same question gets the same order.
+    /// Best match first: the name's fit, then the asked year, then a Title Bowerbird has,
+    /// then the better known (the source's vote count; none counts as zero). Results that
+    /// do not fit the name are left out when any does. The same question gets the same
+    /// order.
     pub titles: Vec<Found>,
 }
 
@@ -193,31 +196,49 @@ impl Operation for TitleSearch {
                 .await?;
             return Ok(TitleSearchOutput { titles });
         }
-        let Some(kind) = input.kind else {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                "kind: needed to search the metadata source",
-            )
-            .with_hint("pass film or show, or local: true to search what Bowerbird knows"));
+        let kinds = match input.kind {
+            Some(kind) => vec![kind],
+            None => vec![Kind::Film, Kind::Show],
         };
-        let query = TitleQuery {
-            kind,
-            name: input.name,
-            year: input.year,
-        };
-        let mut found = self.source.search(&query).await?;
-        rank_answer(&mut found, &query.name, query.year);
+        let answers = future::join_all(kinds.into_iter().map(|kind| {
+            let query = TitleQuery {
+                kind,
+                name: input.name.clone(),
+                year: input.year,
+            };
+            let source = &self.source;
+            async move { source.search(&query).await }
+        }))
+        .await;
+        // One Kind's failure still shows the other's answer.
+        let mut found = Vec::new();
+        let mut failed = None;
+        let mut answered = false;
+        for answer in answers {
+            match answer {
+                Ok(titles) => {
+                    answered = true;
+                    found.extend(titles);
+                }
+                Err(error) => failed = failed.or(Some(error)),
+            }
+        }
+        if let (false, Some(error)) = (answered, failed) {
+            return Err(error);
+        }
         let served = self.served.clone();
+        let (name, year) = (input.name, input.year);
         let titles = self
             .store
             .call(move |connection| {
-                let mut found = found
+                let found = found
                     .into_iter()
                     .map(|title| {
                         let known = known(connection, &title)?;
                         Ok(Found { title, known })
                     })
                     .collect::<Result<Vec<_>, StoreError>>()?;
+                let mut found = rank_answer(found, &name, year);
                 with_states(connection, &served, &mut found)?;
                 Ok(found)
             })

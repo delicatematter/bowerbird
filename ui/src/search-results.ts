@@ -62,21 +62,6 @@ export function merge(local: Found[], found: Found[]): Row[] {
 }
 
 /**
- * Each list is best first: they take turns, so the best film and the best show lead. A
- * result whose whole name is the one typed, and its year the one typed, leads either way.
- */
-export function alternate(lists: Found[][], name: string, year?: number): Found[] {
-  const exact = ({ title }: Found) => comparable(title.name) === comparable(name) && (year === undefined || title.year === year);
-  const merged: Found[] = [];
-  for (const turns of [lists.map((list) => list.filter(exact)), lists.map((list) => list.filter((found) => !exact(found)))]) {
-    for (let i = 0; merged.length < FOUND && turns.some((list) => i < list.length); i++) {
-      for (const list of turns) if (list[i] && merged.length < FOUND) merged.push(list[i] as Found);
-    }
-  }
-  return merged;
-}
-
-/**
  * One more fact for each row whose Kind, name and year another row shares, by row key: a
  * film's running time, a show's network.
  */

@@ -1,7 +1,7 @@
 // node --test scripts/
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alternate, apart, knownPath, merge, parse } from "../src/search-results.ts";
+import { apart, knownPath, merge, parse } from "../src/search-results.ts";
 import type { Found, Kind, Known, PartMetadata } from "../src/types.ts";
 
 const found = (name: string, kind: Kind = "film", tmdb_id: number | null = null, known: Partial<Known> | null = null): Found => ({
@@ -41,24 +41,6 @@ test("a Title not matched yet is the source's result of the same Kind, name and 
   assert.equal(rows.length, 1);
   assert.equal(rows[0]?.result.known?.want_id, "want_1");
   assert.equal(merge([found("Alpha", "film")], [found("Alpha", "show", 7)]).length, 2, "another Kind is another title");
-});
-
-test("the best film and the best show lead, up to eight", () => {
-  const films = ["F1", "F2", "F3", "F4", "F5"].map((name) => found(name, "film"));
-  const shows = ["S1", "S2", "S3", "S4", "S5"].map((name) => found(name, "show"));
-  assert.deepEqual(
-    alternate([films, shows], "F").map((found) => found.title.name),
-    ["F1", "S1", "F2", "S2", "F3", "S3", "F4", "S4"],
-  );
-});
-
-test("the name and year typed lead, whichever Kind", () => {
-  const films = [found("Alpha Bravo"), found("Alpha")];
-  const shows = [found("Alpha Charlie", "show"), found("Alpha", "show")];
-  const names = (name: string, year?: number) =>
-    alternate([films, shows], name, year).map((found) => `${found.title.name} ${found.title.kind}`);
-  assert.deepEqual(names("alpha"), ["Alpha film", "Alpha show", "Alpha Bravo film", "Alpha Charlie show"]);
-  assert.deepEqual(names("alpha", 1999), ["Alpha Bravo film", "Alpha Charlie show", "Alpha film", "Alpha show"], "another year");
 });
 
 test("rows of one Kind, name and year tell themselves apart by a fact", () => {

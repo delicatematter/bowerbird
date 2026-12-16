@@ -1,9 +1,10 @@
-//! `title_search` puts the better-known of one name and year first, the same every time
-//! (#1897).
+//! `title_search` ranks one answer, films and shows together, by one rule (BEHAVIORS 1.9):
+//! the better-known of one name first, the same every time (#1897, #2026).
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bowerbird_cache::Caches;
 use bowerbird_core::plugin::{MetadataSource, PartMetadata, TitleFacts, TitleMetadata, TitleQuery};
@@ -14,30 +15,36 @@ use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 use serde_json::{Value, json};
 
-fn film(tmdb_id: u64, name: &str, year: u16, minutes: u32, votes: u64) -> TitleMetadata {
+fn title(kind: Kind, tmdb_id: u64, name: &str, year: u16, votes: Option<u64>) -> TitleMetadata {
     TitleMetadata {
-        kind: Kind::Film,
+        kind,
         name: name.into(),
         year: Some(year),
         ids: ExternalIds {
             tmdb_id: Some(tmdb_id),
             ..ExternalIds::default()
         },
-        parts: vec![PartMetadata {
-            running_minutes: Some(minutes),
-            ..PartMetadata::default()
-        }],
+        parts: Vec::new(),
         poster: None,
         aliases: Vec::new(),
         original_name: None,
         overview: None,
         status: None,
         facts: TitleFacts {
-            votes: Some(votes),
+            votes,
             ..TitleFacts::default()
         },
         orders: Vec::new(),
     }
+}
+
+fn film(tmdb_id: u64, name: &str, year: u16, minutes: u32, votes: u64) -> TitleMetadata {
+    let mut film = title(Kind::Film, tmdb_id, name, year, Some(votes));
+    film.parts = vec![PartMetadata {
+        running_minutes: Some(minutes),
+        ..PartMetadata::default()
+    }];
+    film
 }
 
 const SHORT: u64 = 900001;
@@ -45,22 +52,26 @@ const FEATURE: u64 = 900002;
 const REMAKE: u64 = 900003;
 const UNRELATED: u64 = 900004;
 
-/// Answers every search as a source might: an obscure short before the famous feature
-/// of the same name and year, a well-known namesake of another year, and a near miss.
-struct Namesakes;
+/// Answers each Kind's search from its list, in the list's order, whatever the name; counts
+/// the searches.
+#[derive(Default)]
+struct Answers {
+    films: Vec<TitleMetadata>,
+    shows: Vec<TitleMetadata>,
+    searches: AtomicUsize,
+}
 
-impl MetadataSource for Namesakes {
+impl MetadataSource for Answers {
     fn search<'a>(
         &'a self,
-        _: &'a TitleQuery,
+        query: &'a TitleQuery,
     ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
-        future::ready(Ok(vec![
-            film(UNRELATED, "Lights Out at the Harbor", 2016, 95, 90000),
-            film(SHORT, "Harbor Lights", 2016, 22, 3),
-            film(REMAKE, "Harbor Lights", 2009, 101, 30000),
-            film(FEATURE, "Harbor Lights", 2016, 128, 12000),
-        ]))
-        .boxed()
+        self.searches.fetch_add(1, Ordering::Relaxed);
+        let answer = match query.kind {
+            Kind::Film => &self.films,
+            Kind::Show => &self.shows,
+        };
+        future::ready(Ok(answer.clone())).boxed()
     }
 
     fn lookup<'a>(
@@ -90,13 +101,10 @@ fn ids(found: &Value) -> Vec<u64> {
         .collect()
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_name_and_year_reads_the_better_known_first_every_time() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = bowerbird_wants::testing::store(&dir);
+fn registry(dir: &tempfile::TempDir, source: Arc<dyn MetadataSource>) -> Registry {
+    let store = bowerbird_wants::testing::store(dir);
     let libraries = tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1;
     let mut registry = Registry::default();
-    let source: Arc<dyn MetadataSource> = Arc::new(Namesakes);
     bowerbird_metadata::register(
         &mut registry,
         &source,
@@ -108,13 +116,31 @@ async fn a_name_and_year_reads_the_better_known_first_every_time() {
         Mode::Active,
     )
     .unwrap();
+    registry
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_name_and_year_reads_the_better_known_first_every_time() {
+    let dir = tempfile::tempdir().unwrap();
+    // An obscure short before the famous feature of its name and year, a well-known
+    // namesake of another year, and a better-known film holding both words apart.
+    let source = Answers {
+        films: vec![
+            film(UNRELATED, "Lights Out at the Harbor", 2016, 95, 90000),
+            film(SHORT, "Harbor Lights", 2016, 22, 3),
+            film(REMAKE, "Harbor Lights", 2009, 101, 30000),
+            film(FEATURE, "Harbor Lights", 2016, 128, 12000),
+        ],
+        ..Answers::default()
+    };
+    let registry = registry(&dir, Arc::new(source));
 
     let asked = json!({"kind": "film", "name": "harbor lights", "year": 2016});
     let found = call(&registry, "title_search", asked).await;
     assert_eq!(
         ids(&found),
-        [FEATURE, SHORT, REMAKE, UNRELATED],
-        "name and year, then votes; no shared word last"
+        [FEATURE, SHORT, REMAKE],
+        "name and year, then votes; one not holding the name is left out"
     );
 
     // What the search bar shows first, and Enter takes.
@@ -123,4 +149,103 @@ async fn a_name_and_year_reads_the_better_known_first_every_time() {
         let found = call(&registry, "title_search", typed.clone()).await;
         assert_eq!(ids(&found), [FEATURE, SHORT]);
     }
+}
+
+const CARTOON: u64 = 910001;
+const ART_FILM: u64 = 910002;
+const DRAMA: u64 = 910003;
+const OLD_DRAMA: u64 = 910004;
+const UNVOTED: u64 = 910005;
+
+/// #2026: a well-known show and an obscure film of one name. Without a Kind both are
+/// searched, once each, and the better known leads whichever Kind it is.
+#[tokio::test(start_paused = true)]
+async fn films_and_shows_of_one_name_rank_by_votes_not_by_turns() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = Arc::new(Answers {
+        films: vec![
+            title(Kind::Film, ART_FILM, "Paper Moons", 2016, Some(14)),
+            title(Kind::Film, UNVOTED, "Paper Moons", 2003, None),
+        ],
+        shows: vec![
+            title(Kind::Show, CARTOON, "Paper Moons", 1999, Some(4800)),
+            title(Kind::Show, OLD_DRAMA, "Paper Moons", 1971, Some(2)),
+        ],
+        ..Answers::default()
+    });
+    let registry = registry(&dir, Arc::clone(&source) as Arc<dyn MetadataSource>);
+
+    let found = call(&registry, "title_search", json!({"name": "paper moons"})).await;
+    assert_eq!(
+        ids(&found),
+        [CARTOON, ART_FILM, OLD_DRAMA, UNVOTED],
+        "votes across Kinds; no votes counts as none"
+    );
+    assert_eq!(source.searches.load(Ordering::Relaxed), 2, "one per Kind");
+
+    let film_only = json!({"kind": "film", "name": "paper moons"});
+    let found = call(&registry, "title_search", film_only).await;
+    assert_eq!(
+        ids(&found),
+        [ART_FILM, UNVOTED],
+        "a Kind asked is that Kind alone"
+    );
+    assert_eq!(source.searches.load(Ordering::Relaxed), 3);
+}
+
+/// #2026: two shows of one name and different years, the better known listed second.
+#[tokio::test(start_paused = true)]
+async fn two_shows_of_one_name_rank_the_better_known_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = Answers {
+        films: vec![title(
+            Kind::Film,
+            OLD_DRAMA,
+            "Glass Harbor",
+            1988,
+            Some(900),
+        )],
+        shows: vec![
+            title(Kind::Show, ART_FILM, "Glass Harbor", 2009, Some(40)),
+            title(Kind::Show, DRAMA, "Glass Harbor", 2022, Some(2600)),
+        ],
+        ..Answers::default()
+    };
+    let registry = registry(&dir, Arc::new(source));
+    let found = call(&registry, "title_search", json!({"name": "glass harbor"})).await;
+    assert_eq!(ids(&found), [DRAMA, OLD_DRAMA, ART_FILM]);
+}
+
+/// #2026: a two-word query with an exact answer; the rest share one word with it, or none.
+/// Those not holding the name are left out; when no answer holds it, all stay.
+#[tokio::test(start_paused = true)]
+async fn a_two_word_query_lists_only_results_holding_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = Answers {
+        films: vec![
+            title(Kind::Film, ART_FILM, "Copper Kettle", 2011, Some(50)),
+            title(
+                Kind::Film,
+                OLD_DRAMA,
+                "The Copper Kettle Returns",
+                2014,
+                Some(10),
+            ),
+        ],
+        shows: vec![
+            title(Kind::Show, DRAMA, "Kettle Street", 2020, Some(9000)),
+            title(Kind::Show, CARTOON, "Night Ward", 2018, Some(7000)),
+        ],
+        ..Answers::default()
+    };
+    let registry = registry(&dir, Arc::new(source));
+    let found = call(&registry, "title_search", json!({"name": "copper kettle"})).await;
+    assert_eq!(ids(&found), [ART_FILM, OLD_DRAMA]);
+
+    let found = call(&registry, "title_search", json!({"name": "brass pan"})).await;
+    assert_eq!(
+        ids(&found),
+        [DRAMA, CARTOON, ART_FILM, OLD_DRAMA],
+        "nothing holds the name: the source matched on what we cannot see"
+    );
 }

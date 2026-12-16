@@ -1,8 +1,8 @@
 // node --test scripts/
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { act, type ComponentType } from "react";
-import { calls, done, load, mount, words } from "./page.ts";
+import { calls, done, load, mount, settle, words } from "./page.ts";
 
 after(done);
 
@@ -39,4 +39,30 @@ test("two films of one name and year show their running times, and Enter takes t
   await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   const lookup = calls.find((call) => call.name === "title_lookup");
   assert.equal(lookup?.args.tmdb_id, 2, "the first row's film");
+});
+
+test("films and shows come in one answer and keep its order", async () => {
+  const show = { ...film(3, 0), title: { ...film(3, 0).title, kind: "show", year: 1999, parts: [] } };
+  const page = await mount(SearchBar, "/", {
+    title_search: (args: Record<string, unknown>) => ({ titles: args.local ? [] : [show, film(2, 128)] }),
+    profile_list: { profiles: [], new_want_profile_id: "hd", titles: {} },
+  });
+  // The source is asked after a pause in typing: move the clock past it.
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const typed = page.type(page.find<HTMLInputElement>("Search films and shows", "input"), "harbor lights");
+  for (let round = 0; round < 10; round++) {
+    mock.timers.tick(100);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await typed;
+  mock.timers.reset();
+  await settle();
+  const asked = calls.filter((call) => call.name === "title_search" && !call.args.local).map((call) => call.args);
+  assert.deepEqual(asked, [{ name: "harbor lights" }], "one search, no Kind");
+  const rows = page.findAll((element) => element.getAttribute("role") === "option").map(words);
+  assert.deepEqual(
+    rows.map((row) => /\((\d{4})\) (Film|Show)/.exec(row)?.slice(1).join(" ")),
+    ["1999 Show", "2016 Film"],
+    rows.join(" | "),
+  );
 });

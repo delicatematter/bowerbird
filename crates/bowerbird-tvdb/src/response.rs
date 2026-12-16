@@ -292,6 +292,7 @@ fn facts(
             .into_iter()
             .collect(),
         // TheTVDB gives no users' score: its `score` counts popularity.
+        // #2031: a popularity measure for search ranking goes here.
         rating: None,
         votes: None,
     }

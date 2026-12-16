@@ -4467,8 +4467,10 @@ export type TitleRemoveOutput = {
 
 export type TitleSearchOutput = {
   /**
-   * Best match first: the name's fit, then the asked year, then the better known (the
-   * source's vote count). The same question gets the same order.
+   * Best match first: the name's fit, then the asked year, then a Title Bowerbird has,
+   * then the better known (the source's vote count; none counts as zero). Results that
+   * do not fit the name are left out when any does. The same question gets the same
+   * order.
    */
   titles: Found[];
 };
@@ -5326,7 +5328,7 @@ export type TitleRemoveInput = {
 };
 
 export type TitleSearchInput = {
-  /** `film` or `show`. Needed unless `local`, where leaving it out finds both. */
+  /** `film` or `show`; left out, both, ranked together. */
   kind?: Kind | null;
   /**
    * Only what Bowerbird already knows, without asking the metadata source: its Titles,
