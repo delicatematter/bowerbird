@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::adopted::find_for_adopted;
 use crate::attempt::leave_adopted_unmatched;
+use crate::by_name;
 use crate::local::{Query, SearchedCache, local, rank_answer, remember, searched_cache};
 use crate::pick::{Matched, find_for_want, with_namesakes};
 
@@ -207,7 +208,7 @@ impl Operation for TitleSearch {
                 year: input.year,
             };
             let source = &self.source;
-            async move { source.search(&query).await }
+            async move { by_name::search(source.as_ref(), &query).await }
         }))
         .await;
         // One Kind's failure still shows the other's answer.

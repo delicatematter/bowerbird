@@ -86,3 +86,11 @@ test("a matched show listing no episode reads Not out yet, an unmatched one Not 
   const pills = page.findAll((element) => element.classList.contains("pill")).map(words);
   assert.deepEqual(pills, ["Not out yet", "Not matched"]);
 });
+
+test("#2023: a card with no poster draws an empty one, not its name", async () => {
+  const unmatched = summary("title_unmatched", "show", "Night Kitchen with Ada Vale", { poster: null, year: null });
+  const page = await mount(Library, "/", answers([unmatched]));
+  const [card] = page.findAll((element) => element.classList.contains("card"));
+  assert.equal(card.querySelector(".poster")!.textContent, "");
+  assert.equal(words(card.querySelector(".card-name")!), "Night Kitchen with Ada Vale");
+});

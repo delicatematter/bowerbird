@@ -11,7 +11,7 @@ export function Candidates(props: { found: Found[]; onPick: (title: TitleMetadat
       {found.map(({ title, known }) => (
         <li key={`${title.kind}:${title.ids.tmdb_id ?? title.name}`} className="candidate">
           <button type="button" className="result" onClick={() => onPick(title)}>
-            <Poster name={title.name} url={title.poster} small />
+            <Poster url={title.poster} small />
             <span className="result-words">
               <span>
                 <span className="card-name">{withoutYear(title.name, title.year)}</span>{" "}

@@ -261,7 +261,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     <article>
       <header className="title-head">
         <div className="gate">
-          <Poster name={title.name} url={title.poster} />
+          <Poster url={title.poster} />
         </div>
         <div>
           <h1>{withoutYear(title.name, title.year)}</h1>

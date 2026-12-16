@@ -120,7 +120,7 @@ export function WantPage({ wantId }: { wantId: string }) {
     <article>
       <header className="title-head">
         <Link to={titlePath} className="gate">
-          <Poster name={title.name} url={title.poster} />
+          <Poster url={title.poster} />
         </Link>
         <div>
           <h1>

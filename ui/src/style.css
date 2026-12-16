@@ -1326,36 +1326,15 @@ main {
   background: var(--graphite);
 }
 
-/* No artwork: the name set on graphite, a designed cover. */
+/* No artwork: an empty cover on graphite. */
 .poster.drawn {
-  display: flex;
-  align-items: flex-end;
-  padding: 10cqi 9cqi;
   background: radial-gradient(120% 70% at 20% -5%, #3a3c44 0%, #17181c 50%, #060607 100%);
-  color: #ececee;
-}
-
-.poster.drawn span {
-  font: 700 13cqi/0.94 var(--display);
-  letter-spacing: -0.05em;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
 }
 
 .poster-small {
   width: 3rem;
   flex: none;
   border-radius: 4px;
-}
-
-/* Padding is in gate units (cqi); with no gate it resolves against the window. The span's cqi
-   font would too, so it stays hidden below. */
-.poster-small.drawn {
-  padding: 0;
-}
-
-.poster-small.drawn span {
-  display: none;
 }
 
 .card-body {

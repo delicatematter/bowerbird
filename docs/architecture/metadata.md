@@ -24,6 +24,12 @@
 **Because:** a scan would leave many folders waiting on exact ties. This assumes that the source lists the best-known first. A near match (another year, another name) is still a person's call. The original name counts because TMDB searches it too (#116).
 **Revisit if:** a library shows the first of an exact tie wrong often.
 
+### A long name that finds nothing is asked once more by its start ([#2023](https://github.com/delicatematter/bowerbird/issues/2023))
+**Chose:** every search by name (`by_name::search`: the match, `title_search`, the search that places namesakes) that the source answers with nothing asks once more with the name cut before its first " with ", ": " or " - ". The answers are ranked against the whole name, so one named exactly that is an exact fit.
+**Over:** cutting at "and" or "&" too; trying shorter and shorter names; a retry per source.
+**Because:** Skyhook found nothing for a show's whole "<Name> with <Host>" name and found it, listed under that whole name, by "<Name>". "and" and "&" join names ("Salt & Pepper"), so a cut there finds another show. One retry is at most one more call per lookup, and the File cache keeps it like the first. Ranking against the whole name means a wider answer makes nothing a better fit than before.
+**Revisit if:** names the source misses whole keep reaching Unmatched for another joining word.
+
 ### A Want matched by id costs one more search
 **Chose:** `find_for_want`: after a lookup by id, one search for the found name and year places it among its namesakes. An adopted Title skips it, except one a folder id created (`named_by_folder`), and no file joins that one by name until it is placed first.
 **Over:** guessing "not shared"; searching again when the folder is made; searching for every adopted Title.

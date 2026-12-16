@@ -38,7 +38,7 @@
 ### Posters load from the Metadata source's image host
 **Chose:** store the poster's full URL on the Title as the source gives it (TheTVDB's or TMDB's image host); the browser fetches it from there.
 **Over:** proxying or caching images through Bowerbird.
-**Because:** no image storage, no bandwidth through the binary; the image hosts serve them from a CDN. The browser falls back to a drawn cover, the name on graphite, when there is none or it fails.
+**Because:** no image storage, no bandwidth through the binary; the image hosts serve them from a CDN. The browser falls back to an empty graphite cover when there is none or it fails; the name drawn on it read as a genre beside the Title's own name (#2023).
 **Revisit if:** the UI must work offline, or the browser should not reach a third party.
 
 `ui/scripts/narrow.mjs` fails when a Library card's poster does not load. The app's Content-Security-Policy lets scripts, styles and fonts come only from Bowerbird, since the Session sits in local storage, but images from any https host, since the image hosts are the metadata sources'; `Referrer-Policy: no-referrer` keeps a poster's request from naming the instance.

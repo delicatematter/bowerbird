@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
-use bowerbird_core::fake::FakeMetadataSource;
+use bowerbird_core::fake::{FakeMetadataSource, LongNameMissingSource};
 use bowerbird_core::id::{ProfileId, TitleId};
 use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, Rating, ReleaseDates, TitleFacts, TitleMetadata, TitleQuery,
@@ -339,6 +339,62 @@ async fn a_folder_name_that_finds_nothing_tries_the_files() {
     let title = h.title(&id).await;
     assert_eq!(title.name, "Night Raid Second Strike");
     assert_eq!(title.ids.tmdb_id, Some(900_002), "{title:?}");
+}
+
+/// #2023: the source finds nothing for the folder's whole name, and finds it by its start.
+#[tokio::test]
+async fn a_long_show_name_is_matched_by_its_start_at_one_more_call() {
+    let long = "Night Kitchen with Ada Vale";
+    let source = Arc::new(LongNameMissingSource {
+        titles: FakeMetadataSource {
+            titles: vec![
+                show("Night Kitchen", 2019, 8_001, &[(1, 1)]),
+                show(long, 2019, 8_002, &[(1, 1), (1, 2)]),
+            ],
+        },
+        ..LongNameMissingSource::default()
+    });
+    let h = Harness {
+        catalog: source.clone(),
+        ..Harness::new(1)
+    };
+    let engine = h.engine();
+    let id = h
+        .store
+        .call(move |c| {
+            let (id, _) =
+                want::title_for(c, Kind::Show, long, None, &ExternalIds::default())?.unwrap();
+            let at = FileNumbering::Numbered(PartNumber {
+                season: 1,
+                number: 1,
+            });
+            let part_id = want::show_part(c, &id, &at)?;
+            common::hold(
+                c,
+                &part_id,
+                "tv",
+                &format!("{long}/Season 1/S01E01.mkv"),
+                4,
+                r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
+            )?;
+            Ok(id)
+        })
+        .await
+        .unwrap();
+
+    engine.match_adopted_at(now()).await.unwrap();
+
+    let title = h.title(&id).await;
+    assert_eq!(
+        (title.ids.tmdb_id, title.needs_pick),
+        (Some(8_002), false),
+        "{title:?}"
+    );
+    assert_eq!(
+        source.requests_sent(),
+        3,
+        "the whole name, its start, the lookup"
+    );
 }
 
 #[tokio::test]

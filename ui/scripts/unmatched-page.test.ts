@@ -129,7 +129,7 @@ test("Needs a match lists each Title with what it was read as, its candidates an
   assert.match(words(row!), /^Lantern Bay \(1931\)movies · read as Lantern Bay \(1931\) · FilmSearch for another…/);
   assert.deepEqual(
     all(row!, (e) => e.className === "result").map(words),
-    ["Lantern BayLantern Bay (1931) Film", "Lantern BayLantern Bay (1958) Film"],
+    ["Lantern Bay (1931) Film", "Lantern Bay (1958) Film"],
   );
 });
 
@@ -272,7 +272,7 @@ test("Say what it is… searches by the file's name, and a pick adopts the file 
 
 test("a candidate picked under Needs a match fills in that Title from it", async () => {
   const page = await mount(Library, "/?unmatched", answers());
-  await page.click(page.find("Lantern BayLantern Bay (1958) Film", "button"));
+  await page.click(page.find("Lantern Bay (1958) Film", "button"));
   assert.deepEqual(sent("title_refresh"), [{ title_id: "title_pick", imdb_id: null, tmdb_id: 102, tvdb_id: null }]);
 });
 

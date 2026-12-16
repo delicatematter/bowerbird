@@ -6,6 +6,8 @@ use bowerbird_core::title::{comparable, name_and_year, split_qualifier};
 use bowerbird_core::{ErrorKind, Namesakes, OperationError, Title};
 use bowerbird_library::FilesName;
 
+use crate::by_name;
+
 /// What a search for a Want's Title by name comes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pick<'a> {
@@ -290,8 +292,7 @@ async fn find_ranked(
         name: title.name.clone(),
         year: title.year,
     };
-    let found = source
-        .search(&query)
+    let found = by_name::search(source, &query)
         .await
         .map_err(|e| failed(e, Vec::new()))?;
     let (agree, mut reason, tie) = match pick(title, &found) {
@@ -374,7 +375,7 @@ pub async fn with_namesakes(
         name: metadata.name.clone(),
         year: metadata.year,
     };
-    let found = match source.search(&query).await {
+    let found = match by_name::search(source, &query).await {
         Ok(found) => found,
         Err(error) if error.kind == ErrorKind::NotFound => Vec::new(),
         Err(error) => return Err(error),

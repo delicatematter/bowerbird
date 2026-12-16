@@ -3,6 +3,7 @@
 //! `[dev-dependencies]`. They touch no disk and no network.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures::FutureExt as _;
@@ -72,6 +73,47 @@ impl MetadataSource for FakeMetadataSource {
 
     fn requests_sent(&self) -> u64 {
         0
+    }
+}
+
+/// A source that misses a long name whole (#2023): a search of more than three words
+/// finds nothing; a shorter one finds each Title of its Kind whose name starts with it,
+/// ignoring ASCII case. Looks up as `titles` does. Counts every call.
+#[derive(Debug, Default)]
+pub struct LongNameMissingSource {
+    pub titles: FakeMetadataSource,
+    pub sent: AtomicU64,
+}
+
+impl MetadataSource for LongNameMissingSource {
+    fn search<'a>(
+        &'a self,
+        query: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        self.sent.fetch_add(1, Ordering::Relaxed);
+        let term = query.name.to_ascii_lowercase();
+        let found = if term.split_whitespace().count() > 3 {
+            Vec::new()
+        } else {
+            (self.titles.titles.iter())
+                .filter(|t| t.kind == query.kind && t.name.to_ascii_lowercase().starts_with(&term))
+                .cloned()
+                .collect()
+        };
+        future::ready(Ok(found)).boxed()
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        kind: Kind,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        self.sent.fetch_add(1, Ordering::Relaxed);
+        self.titles.lookup(kind, ids)
+    }
+
+    fn requests_sent(&self) -> u64 {
+        self.sent.load(Ordering::Relaxed)
     }
 }
 

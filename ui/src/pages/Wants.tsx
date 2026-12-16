@@ -211,7 +211,7 @@ function WantCard({ want, downloads }: { want: WantDetail; downloads: DownloadPr
   return (
     <li className="want-card">
       <Link to={to} className="gate" pointerOnly>
-        <Poster name={title.name} url={title.poster} />
+        <Poster url={title.poster} />
       </Link>
       <div className="card-body">
         <Link to={to} className="card-name">

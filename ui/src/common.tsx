@@ -445,8 +445,8 @@ export function Tags(props: {
   );
 }
 
-/** The metadata source's poster; the name drawn on graphite when there is none or it fails. */
-export function Poster({ name, url, small }: { name: string; url?: string | null; small?: boolean }) {
+/** The metadata source's poster; an empty graphite cover when there is none or it fails (#2023). */
+export function Poster({ url, small }: { url?: string | null; small?: boolean }) {
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [url]);
   const className = small ? "poster poster-small" : "poster";
@@ -455,11 +455,7 @@ export function Poster({ name, url, small }: { name: string; url?: string | null
       <img className={className} src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
     );
   }
-  return (
-    <div className={`${className} drawn`} aria-hidden="true">
-      <span>{name}</span>
-    </div>
-  );
+  return <div className={`${className} drawn`} aria-hidden="true" />;
 }
 
 /** Past MAX_FRAMES: `held` and `fetching` are shares of the whole. */

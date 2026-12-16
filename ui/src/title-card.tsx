@@ -56,7 +56,7 @@ function Card({ summary }: { summary: TitleSummary }) {
     <li>
       <Link to={`/titles/${title.id}`} className={`card card-${title.kind}`}>
         <div className="gate">
-          <Poster name={title.name} url={title.poster} />
+          <Poster url={title.poster} />
         </div>
         <div className="card-body">
           <span className="card-name">{withoutYear(title.name, title.year)}</span>

@@ -381,7 +381,7 @@ function ResultRow(props: { id: string; row: Row; fact?: string; active: boolean
     >
       <div className="search-line">
         <button type="button" className="search-main" disabled={added?.status === "adding"} onClick={props.onChoose}>
-          <Poster name={title.name} url={title.poster} small />
+          <Poster url={title.poster} small />
           <span className="result-words">
             <span>
               <span className="card-name">{withoutYear(title.name, title.year)}</span>{" "}
@@ -510,7 +510,7 @@ export function AddDialog(props: {
       className="add-dialog"
       head={
         <div className="dialog-head">
-          <Poster name={pick.name} url={pick.poster} small />
+          <Poster url={pick.poster} small />
           <div>
             <h2>{withoutYear(pick.name, pick.year)}</h2>
             <p className="meta">
