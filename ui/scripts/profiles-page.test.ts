@@ -184,6 +184,34 @@ test("a saved built-in reads Reset, one of a new id Remove, and each confirm nam
   );
 });
 
+// #2092: a refused file is not in force, so only the built-in of its id is listed. Its row still offers Reset, as
+// deleting the file logs a reset.
+// Mutation: `hasBuiltin` reading `origin === "replaces_builtin"`: the refused built-in row reads Remove.
+test("a refused file at a built-in's id reads Reset, one at a new id Remove", async () => {
+  const refused = (id: string) => ({ id, errors: [{ field: "levels.0.min", message: "not a rate" }], item: { levels: [] } });
+  const page = await mount(Profiles, "/settings/profiles", {
+    profile_list: { profiles: [profile("made-up-hd", [])], new_want_profile_id: "made-up-hd", titles: {} },
+    config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [refused("made-up-hd"), refused("made-up-gone")] }] },
+  });
+  assert.ok(page.find("Reset made-up-hd", "button"));
+  assert.equal(row(page, "made-up-hd").querySelector("[aria-label='Remove made-up-hd']"), null);
+  assert.ok(page.find("Remove made-up-gone", "button"));
+  assert.equal(row(page, "made-up-gone").querySelector("[aria-label='Reset made-up-gone']"), null);
+});
+
+// Mutation: `ItemErrors` drawing a file's refusals as its own list: none is a `.field-error`.
+test("a refused file's reason on its page looks like any other refusal", async () => {
+  const page = await mount(() => createElement(ProfilePage, { id: "made-up-hd" }), "/settings/profiles/made-up-hd", {
+    profile_list: { profiles: [profile("made-up-hd", [])], new_want_profile_id: "made-up-hd", titles: {} },
+    config_schema: { fields: { profile: [LEVELS] } },
+    config_list: {
+      kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up-hd", errors: [{ field: "levels.0.min", message: "a size per hour, like 1.8GB/h" }], item: { levels: [{ resolution: "1080p" }] } }] }],
+    },
+  });
+  const refusals = page.findAll((element) => element.className === "field-error");
+  assert.deepEqual(refusals.map(words), ["levels.0.min a size per hour, like 1.8GB/h"]);
+});
+
 test("a save over a built-in leaves its description out, so it names no Level it lost", async () => {
   const builtin = {
     ...profile("made-up-hd", [level("1080p", null, "5GB", null), level("720p", null, "2GB", null)]),

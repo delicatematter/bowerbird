@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 use bowerbird_core::id::{EventId, TitleId};
 use bowerbird_core::page::{Offset, Page};
-use bowerbird_core::{Event, LoggedEvent};
+use bowerbird_core::{ConfigAction, Event, LoggedEvent};
+use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 
 use crate::store::StoreError;
@@ -171,7 +172,11 @@ pub fn config_saved(
     let rows = statement.query_map([kind], |row| {
         Ok((
             row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
+            row.get::<_, String>(1)?
+                .parse::<ConfigAction>()
+                .map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(1, Type::Text, Box::new(error))
+                })?,
             ConfigSaved {
                 by: row.get(2)?,
                 at: row.get(3)?,
@@ -181,8 +186,11 @@ pub fn config_saved(
     let mut saved = BTreeMap::new();
     for row in rows {
         let (id, action, by) = row?;
-        if action != "delete" && action != "reset" {
-            saved.insert(id, by);
+        match action {
+            ConfigAction::Create | ConfigAction::Update => {
+                saved.insert(id, by);
+            }
+            ConfigAction::Delete | ConfigAction::Reset => {}
         }
     }
     Ok(saved)
@@ -465,5 +473,39 @@ mod tests {
             recent(&connection, &gone),
             Err(StoreError::NotFound(_))
         ));
+    }
+
+    /// #2092: a reset or delete newer than a save drops the item.
+    #[test]
+    fn config_saved_leaves_out_an_item_last_deleted_or_reset() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(include_str!("../tables.sql"))
+            .unwrap();
+        let applied = |id: &str, action: ConfigAction| Event::ConfigApplied {
+            by: "user_a".into(),
+            changes: vec![bowerbird_core::ConfigChange {
+                kind: "profile".into(),
+                id: bowerbird_core::id::ConfigItemId::try_new(id).unwrap(),
+                action,
+                item: None,
+                changed: None,
+            }],
+        };
+        for (id, action) in [
+            ("created", ConfigAction::Create),
+            ("updated", ConfigAction::Update),
+            ("reset", ConfigAction::Update),
+            ("reset", ConfigAction::Reset),
+            ("deleted", ConfigAction::Create),
+            ("deleted", ConfigAction::Delete),
+        ] {
+            append(&connection, &applied(id, action)).unwrap();
+        }
+        let saved = config_saved(&connection, "profile").unwrap();
+        assert_eq!(
+            saved.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["created", "updated"]
+        );
     }
 }

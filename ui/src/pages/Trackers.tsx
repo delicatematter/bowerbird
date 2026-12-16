@@ -22,7 +22,7 @@ import {
   type Tone,
 } from "../words";
 import { Switch } from "../switch";
-import { RemoveItem, saveItems } from "./SettingsBlocks";
+import { hasBuiltin, RemoveItem, saveItems } from "./SettingsBlocks";
 
 const TRACKERS = "/settings/trackers";
 /** The add page's address. */
@@ -186,7 +186,7 @@ function Scripts({ scripts, names }: { scripts: ListedScript[]; names: Names }) 
               file={file}
               name={names.script(file.id)}
               script={scripts.find((s) => s.id === file.id && s.origin !== "builtin")}
-              reset={scripts.some((s) => s.id === file.id && s.origin !== "added")}
+              reset={hasBuiltin(scripts, file.id)}
             />
           ))}
         </tbody>
@@ -195,7 +195,6 @@ function Scripts({ scripts, names }: { scripts: ListedScript[]; names: Names }) 
   );
 }
 
-/** `reset`: a built-in script has its id, so a refused file replaces one too. */
 function ScriptRow({ file, name, script, reset }: { file: Item; name: string; script?: ListedScript; reset: boolean }) {
   const saved = script && scriptSavedWords(script, Date.now());
   return (

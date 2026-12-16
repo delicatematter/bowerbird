@@ -20,6 +20,7 @@ import type {
   ConfigSchemaOutput,
   Field,
   Item,
+  ItemOrigin,
   MediaPathStatus,
   PlacementRule,
   SaveFieldError,
@@ -276,24 +277,14 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
 
 /** What refused a Config item, on disk or in the last save, that no field of `fields` shows beside it. */
 export function ItemErrors({ file, errors, fields }: { file?: Item; errors: SaveFieldError[]; fields: Field[] }) {
+  const unplaced = errors.filter((error) => !fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`)));
   return (
     <>
-      {file && file.errors.length > 0 && (
-        <ul className="config-errors">
-          {file.errors.map((error, index) => (
-            <li key={index}>
-              {error.field && <code>{error.field}</code>} {error.message}
-            </li>
-          ))}
-        </ul>
-      )}
-      {errors
-        .filter((error) => !fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`)))
-        .map((error, index) => (
-          <FieldError key={index}>
-            {error.field && <code>{error.field}</code>} {error.message}
-          </FieldError>
-        ))}
+      {[...(file?.errors ?? []), ...unplaced].map((error, index) => (
+        <FieldError key={index}>
+          {error.field && <code>{error.field}</code>} {error.message}
+        </FieldError>
+      ))}
     </>
   );
 }
@@ -370,6 +361,10 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void }) {
     </tr>
   );
 }
+
+/** A built-in has `id`, so its file shows Reset, not Remove, whether Config took the file or refused it. */
+export const hasBuiltin = (listed: { id: string; origin: ItemOrigin }[], id: string) =>
+  listed.some((item) => item.id === id && item.origin !== "added");
 
 /**
  * Remove, confirmed, for a Config item on disk. `reset`: it replaces a built-in item, which a delete brings back.

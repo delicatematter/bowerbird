@@ -982,14 +982,10 @@ main {
   margin: 0;
 }
 
-.field-error,
-.config-errors {
-  color: var(--redhi);
-  font-size: var(--type-s);
-}
-
 /* #1886: one place on every form, under its input, which keeps its width. */
 .field-error {
+  color: var(--redhi);
+  font-size: var(--type-s);
   display: block;
   flex-basis: 100%;
   overflow-wrap: anywhere;
@@ -999,11 +995,6 @@ main {
 /* A refusal in a table cell adds no width, so no column moves when it shows. */
 td .field-error {
   contain: inline-size;
-}
-
-.config-errors {
-  margin: 0 0 8px;
-  padding-left: 18px;
 }
 
 .notice {

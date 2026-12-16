@@ -1168,6 +1168,42 @@ async fn a_save_over_a_built_in_logs_a_change_and_its_delete_a_reset() {
     );
 }
 
+/// #2092: a file at a built-in Profile's id that is refused at load leaves the built-in in
+/// force as the binary holds it; deleting the file is a reset.
+#[tokio::test]
+async fn a_refused_file_over_a_built_in_leaves_it_in_force_and_its_delete_is_a_reset() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    hand_written(
+        dir.path(),
+        "profiles",
+        "1080p",
+        "levels: [{resolution: 1080p, min: lots}]\n",
+    );
+    let app = start(dir.path());
+    let files = call(&app, "config_list", json!({"kind": "profile"})).await;
+    let file = &files["kinds"][0]["items"][0];
+    assert_eq!(file["id"], "1080p", "{files}");
+    assert_ne!(file["errors"], json!([]), "{file}");
+
+    let listed = call(&app, "profile_list", json!({})).await;
+    let profile = (listed["profiles"].as_array().expect("profiles").iter())
+        .find(|profile| profile["id"] == "1080p")
+        .expect("1080p listed");
+    assert_eq!(profile["origin"], "builtin", "{profile}");
+    let id = bowerbird_core::id::ProfileId::new("1080p");
+    let binary = json!(bowerbird_rules::builtin_profiles()[&id]);
+    assert_eq!(profile["item"], binary);
+
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"config": [{"kind": "profile", "id": "1080p", "item": null}]}),
+    )
+    .await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    assert_eq!(answer["config"][0]["action"], "reset", "{answer}");
+}
+
 /// Invariant 6, #933: no URL field, of a Config kind or of settings, keeps a credential in
 /// its userinfo or query, whether it comes by a save or is found in a file at start, and no
 /// refusal answers any part of it back.

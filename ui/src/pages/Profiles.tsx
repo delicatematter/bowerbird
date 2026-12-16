@@ -10,7 +10,7 @@ import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
 import type { ConfigListOutput, Item, NewWantProfileSetOutput, ProfileCheckOutput, ProfileSummary } from "../types";
 import { countOf, DEFAULT_PROFILE_LABEL, qualityLabel, spanLabel } from "../words";
-import { ConfigItemForm, RemoveItem, type Seed } from "./SettingsBlocks";
+import { ConfigItemForm, hasBuiltin, RemoveItem, type Seed } from "./SettingsBlocks";
 
 const PROFILES = "/settings/profiles";
 /** The add page's address; a Profile of that name would hide behind it, so the add form refuses it. */
@@ -78,6 +78,7 @@ export function Profiles() {
             <ProfileRow
               key={id}
               id={id}
+              reset={hasBuiltin(profiles, id)}
               profile={profiles.find((profile) => profile.id === id)}
               file={onDisk.get(id)}
               titles={titles[id]}
@@ -91,7 +92,7 @@ export function Profiles() {
   );
 }
 
-function ProfileRow(props: { id: string; profile?: ProfileSummary; file?: Item; titles?: number; isDefault: boolean; scale: Scale }) {
+function ProfileRow(props: { id: string; profile?: ProfileSummary; reset: boolean; file?: Item; titles?: number; isDefault: boolean; scale: Scale }) {
   const { id, profile, file } = props;
   const action = useAction();
   return (
@@ -127,7 +128,7 @@ function ProfileRow(props: { id: string; profile?: ProfileSummary; file?: Item; 
           <RemoveItem
             kind="profile"
             id={id}
-            reset={!!profile && profile.origin !== "added"}
+            reset={props.reset}
             usedBy={props.titles ? countOf(props.titles, "Title") : undefined}
           />
         )}
