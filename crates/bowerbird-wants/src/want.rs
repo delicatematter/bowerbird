@@ -2119,7 +2119,7 @@ pub fn ask_held_in(
     title.profile_id = Some(profile_id.clone());
     write_title(transaction, &title)?;
     let mut record = WantRecord {
-        held_scope: Some(true),
+        held_scope: true,
         ..WantRecord::new(id.clone(), &scope, Some(now.clone()))
     };
     write_want(transaction, &record)?;
@@ -2785,7 +2785,7 @@ fn set_scope(
     };
     // Set whole, it is a person's Scope: what it leaves out, they left out.
     if moves == Moves::Both {
-        want.held_scope = Some(false);
+        want.held_scope = false;
     }
     want.keep_canceled(scope);
     want.selection = scope.selection.clone();
@@ -4596,7 +4596,7 @@ pub fn is_done(connection: &Connection, title_id: &TitleId) -> Result<bool, Stor
 /// Parts.
 pub fn is_held_scope(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
     match held_by(connection, title_id, None)? {
-        Some(id) => Ok(read_want(connection, &id)?.held_scope == Some(true)),
+        Some(id) => Ok(read_want(connection, &id)?.held_scope),
         None => Ok(false),
     }
 }
@@ -5952,11 +5952,11 @@ pub(crate) struct WantRecord {
     /// Left in place on reopen: read only while canceled, and the next cancel overwrites it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canceled_scope: Option<Scope>,
-    /// `Some(true)`: its Scope was made from the Parts its Title held ([`held_scope`]) and no
-    /// person has set it whole since, so nobody left out the Parts outside it (4.4). A widen
-    /// keeps it, as it only adds. `None`: written before #2184, read as a person's Scope.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub held_scope: Option<bool>,
+    /// Its Scope was made from the Parts its Title held ([`held_scope`]) and no person has set
+    /// it whole since, so nobody left out the Parts outside it (4.4). A widen keeps it, as it
+    /// only adds. A record from before #2184 reads false: a person's Scope.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held_scope: bool,
 }
 
 impl WantRecord {
@@ -5980,7 +5980,7 @@ impl WantRecord {
             added_at: date::timestamp(date::now_seconds()),
             done_at: None,
             canceled_scope: None,
-            held_scope: Some(false),
+            held_scope: false,
         }
     }
 

@@ -87,7 +87,7 @@ pub fn first_start(connection: &Connection) -> Result<FirstStart, StoreError> {
         };
         let canceled = scope == Scope::nothing();
         let mut want = WantRecord {
-            held_scope: Some(!canceled),
+            held_scope: !canceled,
             ..WantRecord::new(title_id.clone(), &scope, title.metadata_at.clone())
         };
         write_want(connection, &want)?;
