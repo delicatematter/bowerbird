@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
-import { ErrorBox, Loading, useAction, useLoad } from "../common";
+import { ErrorBox, Joined, Loading, useAction, useLoad } from "../common";
 import { useDraft } from "../fields";
 import { type LiveMessage, useNow } from "../live";
 import type { Schedule, ScheduleListOutput } from "../types";
@@ -93,10 +93,7 @@ function Row({ schedule }: { schedule: Schedule }) {
         {running ? (
           RUNNING_LABEL
         ) : last ? (
-          <>
-            <At at={last.started_at} /> · {last.failed ? "failed: " : ""}
-            {last.outcome}
-          </>
+          <Joined parts={[<At at={last.started_at} />, `${last.failed ? "failed: " : ""}${last.outcome ?? ""}`]} />
         ) : (
           "never"
         )}

@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, type OperationError, call } from "../api";
-import { Ago, DownloadBar, Empty, ErrorBox, Loading, toOperationError, useLoad, ReleaseName } from "../common";
+import { Ago, DownloadBar, Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, ReleaseName } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
 import type {
@@ -941,13 +941,19 @@ function Feeds() {
               <td className="muted">
                 {feed.error && <span className="pill pill-trouble">Failing</span>}{" "}
                 {feed.polled_at && feed.error ? (
-                  <>
+                  <span>
                     Tried <Ago at={feed.polled_at} />
-                  </>
+                  </span>
                 ) : feed.polled_at ? (
-                  <>
-                    Read <Ago at={feed.polled_at} /> · {countOf(feed.seen, "new release")} · {feed.matched} wanted
-                  </>
+                  <Joined
+                    parts={[
+                      <>
+                        Read <Ago at={feed.polled_at} />
+                      </>,
+                      countOf(feed.seen, "new release"),
+                      `${feed.matched} wanted`,
+                    ]}
+                  />
                 ) : (
                   "Not read yet"
                 )}

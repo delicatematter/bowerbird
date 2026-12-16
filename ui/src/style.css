@@ -560,18 +560,12 @@ button.switch[aria-checked="true"]:hover:not(:disabled)::before {
   gap: 14px;
 }
 
+/* Underlined as every other link: gray text read as a label (#1931). */
 .site-header .account a {
   max-width: 16rem;
   overflow: hidden;
-  color: var(--dim);
-  text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.site-header .account a:hover,
-.site-header .account a.on {
-  color: var(--ink);
 }
 
 .restart-line {
@@ -693,10 +687,34 @@ main {
 .search input {
   width: 100%;
   padding-left: 38px;
+  padding-right: 36px;
   border-color: #232429;
   background: rgb(12 12 14 / 0.92)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%23868891' stroke-width='1.6'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E")
     12px center no-repeat;
+}
+
+/* The shortcut as a key cap, gone once the field is in use (#1931). */
+.search-key {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  transform: translateY(-50%);
+  border: 1px solid var(--bezel);
+  border-radius: 4px;
+  color: var(--mute);
+  font: 500 12px/1 var(--mono);
+  pointer-events: none;
+}
+
+.search input:focus ~ .search-key,
+.search input:not(:placeholder-shown) ~ .search-key {
+  display: none;
 }
 
 .search-panel {
@@ -1150,7 +1168,9 @@ main {
   font-size: 12.5px;
 }
 
-.download-words > * {
+/* A line breaks between two figures, never inside one ("9 min left"). */
+.download-words > :not(.joined),
+.download-words .joined > * {
   white-space: nowrap;
 }
 
@@ -1238,6 +1258,15 @@ main {
 
 .toolbar input.tag-filter {
   flex-basis: 200px;
+}
+
+/* `FilterBar`: on a desktop its filters sit in the toolbar's own row. */
+.filter-fields {
+  display: contents;
+}
+
+.filters-fold {
+  display: none;
 }
 
 .grid {
@@ -3450,18 +3479,43 @@ button.help-mark:focus-visible {
     align-content: start;
   }
 
-  .account a {
-    display: none;
-  }
-
-  /* The search narrows so Sign out stays beside it. */
+  /* The brand, the account and Sign out, then the search on a row of its own, so neither the
+   * account nor the placeholder is cut (#1931). */
   .site-header {
     column-gap: 12px;
   }
 
-  .search {
-    flex: 1 1 0;
+  .site-header .account {
     min-width: 0;
+    margin-left: auto;
+  }
+
+  .site-header .account a {
+    max-width: 9rem;
+  }
+
+  .search {
+    flex: 1 1 100%;
+    order: 2;
+    margin-left: 0;
+  }
+
+  .search-key {
+    display: none;
+  }
+
+  .filters-fold {
+    display: inline-flex;
+  }
+
+  .filter-fields:not(.open) {
+    display: none;
+  }
+
+  /* Under the search's own row. */
+  .search-panel {
+    top: 104px;
+    max-height: calc(100dvh - 8rem);
   }
 
   .move button.link {
@@ -3554,6 +3608,11 @@ button.help-mark:focus-visible {
 
   .stack td > code.release {
     flex: 1 1 12rem;
+  }
+
+  /* Beside its label, wrapping in place rather than dropping below it whole. */
+  .stack td > .joined {
+    flex: 1 1 0;
   }
 
   .stack td[data-label]::before {

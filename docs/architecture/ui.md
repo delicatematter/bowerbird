@@ -192,6 +192,11 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** a product decision.
 **Revisit if:** the operator starts using Bowerbird mostly from a phone.
 
+### At a phone's width the account and placeholder are whole; long controls collapse
+**Chose:** below 40rem the header holds the brand, the account link and Sign out on one row, and the search on a row of its own. The Library's filters collapse behind one Filters button (`FilterBar`, `ui/src/pages/Library.tsx`); its tabs and the active filters' chips stay. Figures joined by " · " in a cell go through `Joined` (`ui/src/common.tsx`): one span, with a no-break space before each dot. `ui/scripts/phone-width.test.ts` checks it in Chrome.
+**Over:** hiding the account name; a shorter placeholder; a drawer for the filters.
+**Because:** #1931: a phone had no way to the account page, and the placeholder read "Search filr". #2011: eight rows of filters put the first poster at the bottom of the first screen. Loose text in a stacked cell is a flex item, so the cell's gap doubled the space around each dot and a wrapped line could start with one.
+
 ### Settings subpages home each key by prefix, in a JSON file both sides read
 **Chose:** `ui/src/settings-homes.json` lists each subpage's setting-key prefixes and Config kinds; a key lives on the page with its longest matching prefix. A Rust test (`settings_homes`) walks every key `settings_get` gives with default settings and every Config kind, and fails on one with no home or a prefix used twice.
 **Over:** a list of every key in TypeScript; homing keys by section alone; a test in the UI's toolchain.

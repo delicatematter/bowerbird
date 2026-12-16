@@ -263,7 +263,8 @@ export function SearchBar() {
         aria-expanded={shown}
         aria-controls="search-panel"
         aria-activedescendant={activeRow ? optionId(activeRow) : undefined}
-        placeholder="Search films and shows  /"
+        aria-keyshortcuts="/"
+        placeholder="Search films and shows"
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -272,6 +273,9 @@ export function SearchBar() {
         onFocus={() => setOpen(true)}
         onKeyDown={onKeyDown}
       />
+      <kbd className="search-key" aria-hidden="true">
+        /
+      </kbd>
       {shown && (
         <div className="search-panel" id="search-panel" role="listbox" aria-label="Search results">
           {local.error && <ErrorBox error={local.error} />}

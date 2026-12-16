@@ -111,7 +111,7 @@ export function UnmatchedTab({ tabs, total }: { tabs: ReactNode; total?: number 
   const filtered = useFiltered();
   return (
     <>
-      <div className="toolbar library-filters">
+      <div className="toolbar">
         {tabs}
         <Filters />
       </div>

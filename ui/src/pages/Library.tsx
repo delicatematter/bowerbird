@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { call } from "../api";
 import { Empty, ErrorBox, Loading, remember, remembered, useChoices, useMediaPaths } from "../common";
 import { rereadsLibrary } from "../live";
@@ -153,8 +153,7 @@ export function Library() {
         <ScanHead key={filters.mediaPath} mediaPath={filters.mediaPath} />
       </div>
       <HardErrors />
-      <div className="toolbar library-filters">
-        {tabRow}
+      <FilterBar tabs={tabRow}>
         <TextFilter label="Filter by name" value={filters.name} onChange={(name) => setFilters({ name })} />
         <Choice label="Kind" value={filters.kind} options={KINDS} onChange={(kind) => setFilters({ kind })} />
         <Choice label="State" value={filters.state} options={STATES} onChange={(state) => setFilters({ state })} />
@@ -203,7 +202,7 @@ export function Library() {
           options={SORTS}
           onChange={(sort: TitleSort) => setFilters({ sort })}
         />
-      </div>
+      </FilterBar>
       <FilterChips chips={chips} clear={clear} />
       {list.error && <ErrorBox error={list.error} />}
       {!list.error && total === 0 && !list.loading && (
@@ -265,4 +264,24 @@ const YEAR_TYPING = /^(\d{0,4}|\d{3}0s)$/;
 function knownTagsOf(text: string, known: string[]): string | undefined {
   const tags = tagsOf(text);
   return tags.every((tag) => known.includes(tag)) ? tags.join(" ") : undefined;
+}
+
+/**
+ * A list's tabs, then its filters. Below 40rem the filters fold behind one Filters button, so
+ * the list starts on the first screen (#2011); `FilterChips` still shows what is on.
+ */
+function FilterBar({ tabs, children }: { tabs: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="toolbar">
+      {tabs}
+      <button type="button" className="filters-fold" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        Filters
+      </button>
+      <div id={id} className={open ? "filter-fields open" : "filter-fields"}>
+        {children}
+      </div>
+    </div>
+  );
 }

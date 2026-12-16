@@ -220,14 +220,25 @@ export function Ago({ at }: { at: string }) {
   );
 }
 
-/** Figures joined by " · ": a narrow window breaks the line between two, never inside one ("9 min left"). */
-function Figures({ words }: { words: string[] }) {
-  return words.map((word, i) => (
-    <Fragment key={i}>
-      {i > 0 && " · "}
-      <span>{word}</span>
-    </Fragment>
-  ));
+/** No break before the dot: a wrapped line never starts with a separator (#2011). */
+const SEPARATOR = "\u00a0· ";
+
+/**
+ * Figures joined by " · " in one span: as loose text in a stacked cell, each piece would be a
+ * flex item and the cell's gap would double the space around each separator (#2011).
+ */
+export function Joined({ parts }: { parts: ReactNode[] }) {
+  if (parts.length === 0) return null;
+  return (
+    <span className="joined">
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && SEPARATOR}
+          <span>{part}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
 }
 
 /** A running Download as the client last reported it, and its age once stale; or that it is queued. */
@@ -255,11 +266,11 @@ export function DownloadBar(props: { download: DownloadProgress }) {
         />
       </div>
       <span className="download-words">
-        <Figures words={lead} />
+        <Joined parts={lead} />
         <ClientWord download={download} />
         {age && (
           <>
-            {" · "}
+            {SEPARATOR}
             <time dateTime={download.reported_at} title={timeLabel(download.reported_at)}>
               {age}
             </time>
@@ -268,7 +279,7 @@ export function DownloadBar(props: { download: DownloadProgress }) {
       </span>
       {rest.length > 0 && (
         <span className="download-words download-rest">
-          <Figures words={rest} />
+          <Joined parts={rest} />
         </span>
       )}
     </div>

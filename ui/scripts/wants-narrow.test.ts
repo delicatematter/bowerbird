@@ -1,21 +1,15 @@
 // node --test scripts/
 // #1476: a downloading Want's card fits a 390 px window. happy-dom draws the page; headless Chrome
-// lays it out with style.css and measures it as narrow.mjs does. Skipped where Chrome is missing:
-// the self-hosted runner has none.
+// lays it out with style.css and measures it as narrow.mjs does.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
-import { CHROME as MAC_CHROME, OVERFLOW } from "./overflow.mjs";
+import { measure, noChrome } from "./chrome-frame.ts";
+import { OVERFLOW } from "./overflow.mjs";
 import { done, load, mount, type Answers } from "./page.ts";
 
 after(done);
 
-const CHROME = process.env.CHROME ?? MAC_CHROME;
 const NARROW = 390;
 
 const { Wants } = await load<{ Wants: ComponentType }>("pages/Wants.tsx");
@@ -99,49 +93,12 @@ const answers: Answers = {
   want_list: { items: [{ ...want, summary }], total: 1, next_offset: null, by_state: [{ state: "downloading", wants: 1 }] },
 };
 
-/** `body` laid out `width` px wide in headless Chrome: the page's width and what sticks out. */
-function measure(body: string, width: number): { width: number; culprits: string[] } {
-  const dir = mkdtempSync(join(tmpdir(), "bowerbird-1476-"));
-  try {
-    const style = new URL("../src/style.css", import.meta.url).href;
-    writeFileSync(
-      join(dir, "frame.html"),
-      `<!doctype html><html><head><link rel="stylesheet" href="${style}"></head><body><main>${body}</main></body></html>`,
-    );
-    // A frame, since Chrome's window is never narrower than 500 px. The answer rides in the title.
-    const measuring = JSON.stringify(OVERFLOW(width)).replaceAll('"', "&quot;");
-    writeFileSync(
-      join(dir, "page.html"),
-      `<!doctype html><html><head><title></title></head><body><iframe src="frame.html" style="width:${width}px;height:900px;border:0"
-onload="document.title = encodeURIComponent(JSON.stringify(this.contentWindow.eval(${measuring})))"></iframe></body></html>`,
-    );
-    const chrome = spawnSync(
-      CHROME,
-      [
-        "--headless=new",
-        "--hide-scrollbars",
-        "--no-first-run",
-        "--allow-file-access-from-files",
-        `--user-data-dir=${join(dir, "profile")}`,
-        "--dump-dom",
-        pathToFileURL(join(dir, "page.html")).href,
-      ],
-      { encoding: "utf8", timeout: 30_000 },
-    );
-    const said = /<title>([^<]*)<\/title>/.exec(chrome.stdout)?.[1];
-    if (!said) throw new Error(`Chrome measured nothing: ${chrome.stderr}`);
-    return JSON.parse(decodeURIComponent(said));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 // Mutation: `.card-meta .genre` without `overflow: hidden`: the genre spills out of its line.
-test("a downloading Want's card fits 390 px", { skip: !existsSync(CHROME) && `no Chrome at ${CHROME}` }, async () => {
+test("a downloading Want's card fits 390 px", { skip: noChrome }, async () => {
   const page = await mount(Wants, "/wants", answers);
   assert.match(page.text(), /Downloading 3%/);
   const section = page.findAll((element) => element.tagName === "SECTION")[0];
-  const seen = measure(section.outerHTML, NARROW);
+  const seen = measure<{ width: number; culprits: string[] }>(section.outerHTML, NARROW, OVERFLOW(NARROW));
   assert.ok(seen.width <= NARROW, `${seen.width} px wide: ${seen.culprits.join("; ")}`);
   assert.deepEqual(seen.culprits, []);
 });

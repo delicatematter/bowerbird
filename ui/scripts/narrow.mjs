@@ -4,11 +4,12 @@
 // side overlap (#715), or on a console error or uncaught exception. Pages: the Library and its
 // filters, Wants, every Want and every Title page, Activity with every Job's story open, Compare
 // with every row open, every Warning, every Settings page and Tracker page, the search panel and
-// the add dialog. It also fails when a Title card's poster does not load, and at each wider
-// `--widths` width when two `ColumnTable`s of one kind do not line up (#2006). `--shots <dir>` saves
-// each page at every `--widths` width; `--only <prefix>` checks only the pages whose name starts
-// with it, such as `settings` (the search pages call the metadata services). Needs a running
-// Bowerbird with something in it, such as a Local run (local/README.md).
+// the add dialog. It also fails when a Title card's poster does not load or the first one starts
+// below the first screen (#2011), and at each wider `--widths` width when two `ColumnTable`s of
+// one kind do not line up (#2006). `--shots <dir>` saves each page at every `--widths` width;
+// `--only <prefix>` checks only the pages whose name starts with it, such as `settings` (the
+// search pages call the metadata services). Needs a running Bowerbird with something in it, such
+// as a Local run (local/README.md).
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -299,6 +300,12 @@ async function main() {
           if (misaligned.length > 0) failures.push(`${page.name} (${page.path}) at ${width} px: columns apart: ${misaligned.join("; ")}`);
         }
         const posters = page.name === "library" && width === NARROW;
+        if (posters) {
+          const first = await tab.evaluate("document.querySelector('.grid .card')?.getBoundingClientRect().top ?? null");
+          if (first === null || first >= (await tab.evaluate("innerHeight"))) {
+            failures.push(`the first Library card is not on the first screen at ${width} px (top: ${first})`);
+          }
+        }
         if (posters || opts.shots) await tab.tall(page.path, width);
         if (posters) {
           const held = titles.items.filter(({ title }) => title.poster).map(({ title }) => title.name);
