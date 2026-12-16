@@ -14,7 +14,8 @@ use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata, TitleQue
 use std::time::Duration;
 
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, ExternalIds, Kind, OperationError, Registry,
+    CallContext, Caller, ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Registry,
+    Scope, WantState,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_wants::want;
@@ -256,4 +257,78 @@ async fn refreshing_every_show_answers_at_once_and_its_event_says_how_it_went() 
             (1, 2, "2099-05-01".to_owned()),
         ]
     );
+}
+
+/// BEHAVIORS.md 6.12: a whole-show Want with `future` off, matched while the source listed no
+/// episode, takes the episodes it lists later.
+#[tokio::test(start_paused = true)]
+async fn a_whole_show_matched_before_any_episode_takes_the_first_ones_listed() {
+    let world = World::new();
+    let source = Arc::new(ChangingSource::default());
+    let empty = show("Tin Harbor", 900_131, ShowStatus::Continuing, &[]);
+    source.set(empty.clone());
+    let whole_only = Scope {
+        future: false,
+        ..Scope::default()
+    };
+    let title_id = world.wanted_show_scoped(&empty, "any", whole_only).await;
+    let plugins = Plugins {
+        metadata_source: source.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+
+    source.set(show(
+        "Tin Harbor",
+        900_131,
+        ShowStatus::Continuing,
+        &[
+            (0, 1, "2025-02-01"),
+            (1, 1, "2025-03-01"),
+            (1, 2, "2099-05-01"),
+        ],
+    ));
+    run(&engine, now()).await;
+
+    let id = title_id.clone();
+    let (want, parts) = (world.store)
+        .call(move |c| Ok((want::of_title(c, &id)?, want::parts(c, &id)?)))
+        .await
+        .unwrap();
+    let mut states: Vec<_> = (parts.iter())
+        .map(|p| (p.season.unwrap(), p.number.unwrap(), p.state))
+        .collect();
+    states.sort_by_key(|&(season, number, _)| (season, number));
+    assert_eq!(
+        states,
+        [
+            (0, 1, PartState::Skipped),
+            (1, 1, PartState::Missing),
+            (1, 2, PartState::Unreleased),
+        ],
+        "the first episodes join; a special stays out"
+    );
+    assert_ne!(want.unwrap().state, WantState::Available, "not done");
+
+    // Once it lists episodes, `future` decides again.
+    source.set(show(
+        "Tin Harbor",
+        900_131,
+        ShowStatus::Continuing,
+        &[
+            (0, 1, "2025-02-01"),
+            (1, 1, "2025-03-01"),
+            (1, 2, "2099-05-01"),
+            (1, 3, "2099-05-08"),
+        ],
+    ));
+    run(&engine, now() + DAY).await;
+    let id = title_id.clone();
+    let parts = world
+        .store
+        .call(move |c| want::parts(c, &id))
+        .await
+        .unwrap();
+    let third = parts.iter().find(|p| p.number == Some(3)).unwrap();
+    assert_eq!(third.state, PartState::Skipped, "announced later");
 }

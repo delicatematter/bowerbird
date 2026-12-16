@@ -1358,6 +1358,7 @@ fn why_missed(
     let title_ids = serde_json::to_string(&title_ids)?;
     let wants = wants(connection, &title_ids)?;
     let parts = parts(connection, &title_ids)?;
+    let listing: HashSet<&TitleId> = parts.keys().map(|(id, _)| id).collect();
     let mut why = HashMap::new();
     let mut known = |key: &Key, cause| why.insert(key.clone(), (Missed::Known(cause), None));
     let mut looked_up: Vec<LookedUp> = Vec::new();
@@ -1382,9 +1383,13 @@ fn why_missed(
                     Some(CompareMissCause::NotWanted)
                 }
                 (Some(_), _) => None,
-                // A refresh adds an episode as announced later.
+                // As a refresh would add it.
                 (None, Key::Episode { season, number, .. })
-                    if scope.includes_at(Some(*season), Some(*number), Announced::Later) =>
+                    if scope.includes_at(
+                        Some(*season),
+                        Some(*number),
+                        Announced::Later.given(Kind::Show, !listing.contains(&title.id)),
+                    ) =>
                 {
                     Some(CompareMissCause::NotListed)
                 }

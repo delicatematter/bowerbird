@@ -35,7 +35,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Selection | `Selection` | `selection` | The Parts known now that a Scope takes: `"all"`, or chosen seasons, Part numbers and `seasonless` (every seasonless Part). |
 | Future | `Scope::future` | `future` | Whether Parts announced later join a Want's Scope: the show page's "Get new episodes". |
 | Specials | `Scope::specials` | `specials` | Whether season 0 joins `"all"` and `future`. |
-| Announced | `Announced` | | When a Part became known: `Before` (the Selection decides) or `Later` (future decides). |
+| Announced | `Announced` | | When a Part became known: `Before` (the Selection decides), `Later` (future decides) or `First` (a show's first listing, when it listed no episode before: either decides; `Announced::given` picks it). |
 | Re-scope | `Rescoped`, `PartChange` | `want_rescope`, `want_rescoped`, `unskipped`, `skipped` | Setting a Want's Scope: Parts move between `skipped` and their real state. |
 | Profile | `Profile`, `ProfileId` | `profile`, `profile_id`, `warnings` | Named quality preferences on a Title: Levels best first, `choose_after`, `tolerance`. [choosing.md](choosing.md). |
 | Level | `Level`, `LevelResolution`, `Fit`, `Level::takes_largest` | `levels[]`, `level`, `largest` | One rung of a Profile: a resolution and a range of Rates, `min` and `max`, with an optional `target`. Shown 1-based, counted from 0 in code. |

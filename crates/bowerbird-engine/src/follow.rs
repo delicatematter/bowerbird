@@ -796,7 +796,8 @@ impl Engine {
 /// Whether `parsed` names a season or episode `parts` lack that `scope` would take once the
 /// source lists it. A name with only an air date or an Absolute number names neither.
 fn names_not_listed(parsed: &ParsedRelease, scope: &Scope, parts: &[Part]) -> bool {
-    let takes = |season, number| scope.includes_at(Some(season), number, Announced::Later);
+    let announced = Announced::Later.given(Kind::Show, parts.is_empty());
+    let takes = |season, number| scope.includes_at(Some(season), number, announced);
     if parsed.numbers.is_empty() {
         return (parsed.seasons.iter()).any(|&season| {
             takes(season, None) && !parts.iter().any(|part| part.season == Some(season))
@@ -859,6 +860,7 @@ mod tests {
             ("Show.S01E03.1080p-G", &follows, &s1[..], true),
             ("Show.S02.1080p-G", &follows, &s1[..], true),
             ("Show.S02.1080p-G", &whole_only, &s1[..], false),
+            ("Show.S01E01.1080p-G", &whole_only, &[][..], true),
             ("Show.S02E01.1080p-G", &season_2, &s1[..], true),
             ("Show.S03E01.1080p-G", &season_2, &s1[..], false),
             ("Show.2025.03.01.1080p-G", &follows, &[][..], false),

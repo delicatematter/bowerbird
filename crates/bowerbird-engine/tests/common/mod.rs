@@ -709,6 +709,17 @@ pub fn show(
 impl World {
     /// A Want for `metadata`'s show and its new episodes under `profile`, matched to it.
     pub async fn wanted_show(&self, metadata: &TitleMetadata, profile: &str) -> TitleId {
+        self.wanted_show_scoped(metadata, profile, Scope::default())
+            .await
+    }
+
+    /// [`Self::wanted_show`] with `scope`.
+    pub async fn wanted_show_scoped(
+        &self,
+        metadata: &TitleMetadata,
+        profile: &str,
+        scope: Scope,
+    ) -> TitleId {
         let (bus, metadata) = (self.bus.clone(), metadata.clone());
         let profile_id = ProfileId::new(profile);
         self.store
@@ -718,7 +729,7 @@ impl World {
                     name: metadata.name.clone(),
                     year: metadata.year,
                     ids: metadata.ids.clone(),
-                    scope: Scope::default(),
+                    scope,
                     profile_id,
                 };
                 let want = want::add(c, &bus, new, "local")?;

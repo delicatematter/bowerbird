@@ -11,6 +11,7 @@ use crate::plugin::ShowStatus;
 use crate::release::InfoHash;
 use crate::size::Rate;
 use crate::text_enum;
+use crate::title::Kind;
 use crate::title::Title;
 
 /// Its Profile is its Title's `profile_id`, which stays with the Title if the Want is canceled.
@@ -287,6 +288,20 @@ pub enum Announced {
     Before,
     /// Since then: `future` decides, unless a chosen season names it.
     Later,
+    /// In the first listing of a show that listed nothing by then: either decides. Its first
+    /// episodes are what "all" asked for, not a back catalog `future` guards (#1775).
+    First,
+}
+
+impl Announced {
+    /// `self` for a Part new to a Title of `kind`: [`Self::First`] in place of
+    /// [`Self::Later`] while a show `lists_none`. A film has no episodes to come.
+    pub fn given(self, kind: Kind, lists_none: bool) -> Self {
+        match self {
+            Self::Later if kind.is_show() && lists_none => Self::First,
+            other => other,
+        }
+    }
 }
 
 impl Scope {
@@ -303,7 +318,7 @@ impl Scope {
     ) -> bool {
         let in_whole = self.specials || season != Some(0);
         let selected = match &self.selection {
-            Selection::All => in_whole && announced == Announced::Before,
+            Selection::All => in_whole && announced != Announced::Later,
             Selection::Chosen {
                 seasons,
                 parts,
@@ -317,7 +332,7 @@ impl Scope {
                 }
             },
         };
-        selected || (in_whole && self.future && announced == Announced::Later)
+        selected || (in_whole && self.future && announced != Announced::Before)
     }
 
     /// The state `part` takes under this Scope: `skipped` outside it. Inside, it keeps its
@@ -1330,7 +1345,7 @@ mod tests {
     }
 
     use crate::id::PartId;
-    use Announced::{Before, Later};
+    use Announced::{Before, First, Later};
 
     fn episode(season: u32, number: u32, state: PartState) -> Part {
         Part {
@@ -1501,6 +1516,23 @@ mod tests {
             assert!(all.includes(&part, Before), "future {future}");
             assert_eq!(all.includes(&part, Later), future, "future {future}");
         }
+    }
+
+    #[test]
+    fn a_title_listing_nothing_takes_its_first_parts_as_before_or_later() {
+        assert_eq!(Later.given(Kind::Show, true), First);
+        assert_eq!(Later.given(Kind::Film, true), Later);
+        assert_eq!(Later.given(Kind::Show, false), Later);
+        assert_eq!(Before.given(Kind::Show, true), Before);
+        let part = episode(1, 1, Missing);
+        let whole_only = Scope {
+            future: false,
+            ..Scope::default()
+        };
+        assert!(whole_only.includes(&part, First));
+        let new_only = chosen(&[], &[], true);
+        assert!(new_only.includes(&part, First));
+        assert!(!chosen(&[2], &[], false).includes(&part, First));
     }
 
     #[test]

@@ -1195,7 +1195,8 @@ pub struct Refreshed {
 
 /// Brings a matched Title's name and Parts up to date with its metadata. A renamed Title
 /// keeps its old name as an alias and publishes `title_changed`. A Part the metadata has
-/// and the Title lacks (by season and number) is added as [`Announced::Later`]: its Want's
+/// and the Title lacks (by season and number) is added as [`Announced::Later`], or
+/// [`Announced::First`] while the Title lists none: its Want's
 /// Scope decides, and without a Want it is `skipped`. A Part merged in from another Title,
 /// or given its file, gets its state as [`settle_moved`] says. An existing Part only
 /// gets its new release dates, never a new state, since it may be mid-Job or in the
@@ -1831,6 +1832,7 @@ fn merge_parts(
     today: &str,
 ) -> Result<Refreshed, StoreError> {
     let existing = parts(connection, title_id)?;
+    let announced = announced.given(metadata.kind, existing.is_empty());
     let absolutes = AbsoluteNumbers::from_metadata(&metadata.parts);
     let mut taken = HashSet::new();
     let mut refreshed = Refreshed::default();
@@ -2041,8 +2043,8 @@ pub fn unreleased_films(connection: &Connection) -> Result<Vec<Title>, StoreErro
 }
 
 /// Adds one Part to the Title, `skipped` outside `scope`. Under [`Announced::Later`] the
-/// Scope's `future` decides. `listed` is every Part the source lists, for
-/// [`part::out_day`].
+/// Scope's `future` decides; under [`Announced::First`] its Selection or `future`.
+/// `listed` is every Part the source lists, for [`part::out_day`].
 pub fn add_part(
     connection: &Connection,
     title_id: &TitleId,

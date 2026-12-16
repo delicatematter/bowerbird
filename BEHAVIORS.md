@@ -510,6 +510,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `an_unreleased_film_learns_its_date_at_each_refresh` (`crates/bowerbird-engine/tests/want_life.rs`)
   - Code: `want::unreleased_films`, `refreshed_titles` (`bowerbird-engine/src/engine.rs`)
   - Mutated: films left out of `refreshed_titles` (the bug): the test fails at the first refresh; the Unreleased check dropped from `want::unreleased_films`: it fails once the film is out
+- **6.12** A request for a whole show made while its source lists no episode takes the first episodes the source lists. It takes them even with Get new episodes off.
+  - Tests: `a_whole_show_matched_before_any_episode_takes_the_first_ones_listed` (`crates/bowerbird-engine/tests/refresh.rs`); `a_title_listing_nothing_takes_its_first_parts_as_before_or_later`; `a_name_is_not_listed_when_the_scope_would_take_what_the_title_lacks`
+  - Code: `Announced::given`, `Scope::includes_at` (`bowerbird-core/src/want.rs`)
+  - Mutated: `merge_parts` not calling `Announced::given`: every episode is skipped and `a_whole_show_matched_before_any_episode_takes_the_first_ones_listed` fails; `Selection::All` taking only `Before`: `a_title_listing_nothing_takes_its_first_parts_as_before_or_later` fails
 
 ## 7. When things go wrong
 

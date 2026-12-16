@@ -1429,8 +1429,8 @@ async fn a_grab_of_an_episode_not_yet_listed_under_a_want_taking_later_ones_read
 }
 
 /// An episode not listed yet reads not listed only where the Scope takes it once a refresh
-/// lists it: a chosen season names it, but `all` without `future`, another season, or a
-/// special outside `specials` leave it out.
+/// lists it: a chosen season names it, but `all` without `future` on a show that lists
+/// episodes, another season, or a special outside `specials` leave it out.
 #[tokio::test]
 async fn not_listed_is_only_where_the_scope_takes_the_episode_once_listed() {
     let world = World::new(true);
@@ -1477,12 +1477,28 @@ async fn not_listed_is_only_where_the_scope_takes_the_episode_once_listed() {
     world
         .grab(1.0, special, "Glass.Orchard.S00E01.1080p-GRP")
         .await;
+    // Nothing later, but nothing listed yet: the first listing joins "all" (#1775).
+    let (show, _) = world.show("Copper Bay", 75, 0).await;
+    let scope = Scope {
+        future: false,
+        ..Scope::default()
+    };
+    world.with(move |c| rescope(c, &show, scope)).await;
+    world
+        .grab(0.5, episode(75, 1), "Copper.Bay.S02E01.1080p-GRP")
+        .await;
 
     let list = world.list(json!({"outcome": "missed"})).await;
 
     assert_eq!(
         causes(&list),
-        ["not_wanted", "not_wanted", "not_wanted", "not_listed"],
+        [
+            "not_listed",
+            "not_wanted",
+            "not_wanted",
+            "not_wanted",
+            "not_listed"
+        ],
         "{list}"
     );
 }
