@@ -537,8 +537,8 @@ async fn a_canceled_want_asked_again_is_searched_at_once() {
     );
 }
 
-/// #1863: a canceled Want offers the Scope it had, whether Cancel or a Scope narrowed to
-/// nothing canceled it, and setting it asks for that again.
+/// #1863: a canceled Want offers the Scope it had, and setting it asks for that again.
+/// Only Cancel empties a Scope (#1950).
 #[tokio::test(start_paused = true)]
 async fn ask_again_offers_the_scope_a_canceled_want_had() {
     let s = Searching::new().await;
