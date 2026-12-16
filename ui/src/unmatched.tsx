@@ -472,7 +472,7 @@ export function TitleSearch(props: {
         {kinds.length > 1 && (
           <div className="segmented" role="group" aria-label="Kind">
             {kinds.map((k) => (
-              <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => setKind(k)}>
+              <button key={k} type="button" className={kind === k ? "on" : undefined} aria-pressed={kind === k} onClick={() => setKind(k)}>
                 {kindWord(k)}
               </button>
             ))}

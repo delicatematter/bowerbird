@@ -54,11 +54,12 @@ export function ScopePicker(props: {
           <button
             type="button"
             className={chosen ? undefined : "on"}
+            aria-pressed={chosen === undefined}
             onClick={() => onChange({ ...scope, selection: "all" })}
           >
             Every episode
           </button>
-          <button type="button" className={chosen ? "on" : undefined} onClick={() => chosen || onChange(chosenStart(scope, episodes))}>
+          <button type="button" className={chosen ? "on" : undefined} aria-pressed={chosen !== undefined} onClick={() => chosen || onChange(chosenStart(scope, episodes))}>
             Choose seasons or episodes
           </button>
         </div>

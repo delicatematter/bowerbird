@@ -1219,10 +1219,19 @@ main {
   color: var(--ink);
 }
 
-.segmented button.on {
-  background: var(--raised);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--edge-strong);
+/* Filled, not a shade: on must read apart from off in grayscale too (#2003). */
+.segmented button.on,
+.segmented button.on:hover {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.segmented button.on .tab-count {
+  color: inherit;
+}
+
+.segmented button.on .trouble {
+  color: var(--red);
 }
 
 .media-path-tabs {
@@ -2633,8 +2642,9 @@ td.move {
   margin-top: 16px;
 }
 
+/* Changed and on are ink: red means only a refusal or danger (#2003). */
 .changed-count {
-  color: var(--redhi);
+  color: var(--ink);
 }
 
 .toolbar.add-item {
@@ -2669,7 +2679,7 @@ td.move {
 }
 
 .config-item.changed {
-  box-shadow: 0 0 0 1px var(--redhi);
+  box-shadow: 0 0 0 1px var(--ink);
 }
 
 .settings-form > .panel-head,
@@ -2735,7 +2745,12 @@ button.fold:hover {
   position: absolute;
   inset: 0 auto 0 -10px;
   width: 2px;
-  background: var(--redhi);
+  background: var(--ink);
+}
+
+/* #2003: a table row cannot anchor the Field's positioned ::before bar. */
+tr.changed {
+  box-shadow: inset 2px 0 0 var(--ink);
 }
 
 .field.invalid::before {
@@ -2765,7 +2780,6 @@ button.fold:hover {
   color: var(--ink);
 }
 
-/* Ink, not red: red already says changed. */
 .required-mark {
   margin-left: 2px;
   color: var(--ink);

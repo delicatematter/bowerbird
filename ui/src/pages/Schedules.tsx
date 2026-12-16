@@ -73,6 +73,7 @@ function Row({ schedule }: { schedule: Schedule }) {
       <td className="nowrap row-name">
         <code>{name}</code>
         <Help text={schedule.description} about={name} />
+        {changed && <span className="visually-hidden"> changed</span>}
       </td>
       <td data-label="On">
         <Switch on={edit.on} label={`${name} on`} onChange={(on) => draft.setSchedule(schedule.id, { ...edit, on }, original)} />
