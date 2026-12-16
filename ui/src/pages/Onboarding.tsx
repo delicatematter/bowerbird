@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, ErrorWords, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, ErrorWords, Loading, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { restarted, type LiveMessage } from "../live";
-import { ADDRESS_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
-import { MediaPathForm, PlacementRules, type NewMediaPath } from "../media-path-form";
-import { put } from "../placement-rules";
+import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
+import { DraftProvider, HelpMark, SecretNamesUnder, useDraft } from "../fields";
+import { Refusals } from "../form";
 import { ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
-import { navigate, useLocation } from "../router";
+import { Link, navigate, useLocation } from "../router";
+import { SaveCancel } from "../save-cancel";
 import { Switch } from "../switch";
+import { Named, namesOf, useTrackerList } from "../tracker-names";
 import type {
   ImportCheckOutput,
   ImportCounts,
@@ -20,29 +22,41 @@ import type {
   SourceFound,
 } from "../types";
 import { Help } from "../help";
-import { everyError } from "../words";
+import { DOWNLOAD_CLIENT_NAME, everyError } from "../words";
+import { ConnectionField, fieldAt } from "./CompareConnections";
+import { ClientPill, useClientState } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
+import { MediaPaths, useSettings } from "./SettingsBlocks";
+import { NewSite } from "./TrackerPage";
+import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
 export const onboardingChanged = (change: LiveMessage) =>
   change.kind === "event" && ["config_applied", "onboarding_skipped"].includes(change.event.name);
 
 export const loadOnboarding = () => call<OnboardingGetOutput>("onboarding_get");
 
+const stepPath = (step: Step) => `${ONBOARDING_PATH}?step=${step}`;
+
 export function Onboarding() {
   const { query } = useLocation();
   const at = stepAt(query);
   const step: Step = STEPS[at]?.step ?? "paths";
-  const go = (next: Step) => navigate(`${ONBOARDING_PATH}?step=${next}`);
+  const go = (next: Step) => navigate(stepPath(next));
   const skip = useAction();
   return (
     <section className="onboarding">
       <div className="page-head">
         <h1>{STEPS[at]?.title}</h1>
-        <span className="count">
-          {at + 1} of {STEPS.length}
-        </span>
       </div>
-      {step === "paths" && <Paths onNext={() => go("import")} />}
+      <ol className="onboarding-steps" aria-label="Steps">
+        {STEPS.map((each, index) => (
+          <li key={each.step} aria-current={index === at ? "step" : undefined}>
+            <Link to={stepPath(each.step)}>{each.title}</Link>
+          </li>
+        ))}
+      </ol>
+      {step === "paths" && <Paths onNext={() => go("tracker")} />}
+      {step === "tracker" && <TrackerStep onNext={() => go("import")} />}
       {step === "import" && <ImportStep onNext={() => go("scan")} />}
       {step === "scan" && <FirstScan />}
       {step !== "import" && (
@@ -63,84 +77,17 @@ function fieldOf(error: OperationError | undefined): [string, string] | undefine
   return match?.[1] && match[2] ? [match[1], match[2]] : undefined;
 }
 
-const LIBRARY = { kind: "library", id: "library" };
-
+/** Settings > Library's Media paths, the same list and form. */
 function Paths({ onNext }: { onNext: () => void }) {
   const media_paths = useMediaPaths();
-  const library = useLibraryConfig();
-  const [refused, setRefused] = useState<SaveFieldError[]>([]);
-  // A fresh, empty form after each Media path added.
-  const [round, setRound] = useState(0);
-  const { pending: busy, error, run } = useAction();
-  const failed = [media_paths, library].find((load) => load.status === "failed");
-  if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
-  if (media_paths.status !== "ready" || library.status !== "ready") return <Loading />;
-  const added = media_paths.value.media_paths;
-  const found = library.value.kinds[0];
-  const file = found?.items.find((entry) => entry.id === LIBRARY.id);
-  const item = (file?.item ?? {}) as Record<string, unknown>;
-  const paths = Array.isArray(item.media_paths) ? (item.media_paths as { id?: string }[]) : [];
-  const add = (mediaPath: NewMediaPath) => {
-    // `put` replaces a same-id entry; MediaPathForm's `taken` check refuses a taken id before `onAdd`.
-    const saved = { ...item, media_paths: put(paths, mediaPath) };
-    setRefused([]);
-    run(
-      () => call<SettingsSaveOutput>("settings_save", { config: [{ ...LIBRARY, item: saved }] }),
-      (answer) => {
-        setRefused(answer.errors);
-        if (answer.errors.length === 0) setRound(round + 1);
-      },
-    );
-  };
+  const none = media_paths.status !== "ready" || media_paths.value.media_paths.length === 0;
   return (
     <>
-      {added.length > 0 && (
-        <table className="list">
-          <tbody>
-            {added.map((media_path) => (
-              <tr key={media_path.media_path_id}>
-                <td className="row-name">{media_path.media_path_id}</td>
-                <td>
-                  <code className="media-path-path">{media_path.path}</code>
-                </td>
-                <td>
-                  <PlacementRules rules={media_path.placement} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {file && file.item === null ? (
-        // Saving would replace the file and lose what it holds.
-        <div className="error-box" role="alert">
-          <p className="error-message">
-            <code>
-              {found?.folder}/{file.id}.yaml
-            </code>{" "}
-            does not load
-          </p>
-          {file.errors.map((e) => (
-            <p key={e.field + e.message} className="error-message">
-              {e.field && <code>{e.field}</code>} {e.message}
-            </p>
-          ))}
-        </div>
-      ) : (
-        <MediaPathForm
-          key={round}
-          className="sign-in-form"
-          taken={paths.flatMap((p) => (p.id ? [p.id] : []))}
-          refused={refused}
-          disabled={busy}
-          autoFocus
-          onAdd={add}
-        >
-          {error && <ErrorBox error={error} />}
-        </MediaPathForm>
-      )}
+      <DraftProvider>
+        <MediaPaths titled={false} />
+      </DraftProvider>
       <p>
-        <button type="button" className="primary" disabled={added.length === 0} onClick={onNext}>
+        <button type="button" className="primary" disabled={none} onClick={onNext}>
           Next
         </button>
       </p>
@@ -148,8 +95,75 @@ function Paths({ onNext }: { onNext: () => void }) {
   );
 }
 
+/** Each Tracker saved, with its state, then Settings > Trackers' Site form to add one more. */
+function TrackerStep({ onNext }: { onNext: () => void }) {
+  const listed = useTrackerList();
+  const configured = useConfigList("tracker");
+  const feeds = useFeeds();
+  // A fresh, empty form after each Tracker added, and on Cancel.
+  const [round, setRound] = useState(0);
+  const saved = configured.status === "ready" ? (configured.value.kinds[0]?.items ?? []) : [];
+  const names = namesOf(listed.status === "ready" ? listed.value : undefined);
+  return (
+    <>
+      {saved.length > 0 && (
+        <table className="list tracker-rows">
+          <tbody>
+            {saved.map((file) => (
+              <tr key={file.id}>
+                <td className="row-name">
+                  <Named id={file.id} name={names.tracker(file.id)} />
+                </td>
+                <td>
+                  <StateWord
+                    listed={listed.status === "ready" ? listed.value.trackers.find((t) => t.id === file.id) : undefined}
+                    feed={feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === file.id) : undefined}
+                    on={switchedOn(file.item)}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <DraftProvider key={round} onSaved={() => setRound(round + 1)}>
+        <TrackerAdd onCancel={() => setRound(round + 1)} />
+      </DraftProvider>
+      <p>
+        <button type="button" className="primary" onClick={onNext}>
+          Next
+        </button>
+      </p>
+    </>
+  );
+}
+
+function TrackerAdd({ onCancel }: { onCancel: () => void }) {
+  const draft = useDraft();
+  const [picked, setPicked] = useState<string>();
+  const ready = picked !== undefined && draft.changes > 0 && !draft.saving;
+  return (
+    <form
+      className="sign-in-form tracker-step"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready) draft.save();
+      }}
+    >
+      <SecretNamesUnder value={`tracker.${picked ?? ""}.`}>
+        <NewSite picked={picked} onPick={setPicked} />
+      </SecretNamesUnder>
+      <SaveCancel submit="Add" disabled={!ready} onCancel={onCancel}>
+        <Refusals />
+      </SaveCancel>
+    </form>
+  );
+}
+
 function FirstScan() {
   const loaded = useLoad("schedule_list", loadSchedules, false);
+  const client = useClientState();
   const [now, setNow] = useState(true);
   const [typed, setTyped] = useState<string | null>(null);
   const [wrong, setWrong] = useState<string>();
@@ -175,6 +189,10 @@ function FirstScan() {
   };
   return (
     <form className="sign-in-form" onSubmit={submit}>
+      <p className="onboarding-client">
+        <ClientPill client={client} linked />
+        {client === undefined && <Link to="/settings/downloads">{DOWNLOAD_CLIENT_NAME}</Link>}
+      </p>
       <label className="check">
         <Switch on={now} label="Now" onChange={setNow} /> Now
       </label>
@@ -276,6 +294,9 @@ function ImportStep({ onNext }: { onNext: () => void }) {
   const [shadow, setShadow] = useState(false);
   const [refused, setRefused] = useState<SaveFieldError[]>([]);
   const save = useAction();
+  const settings = useSettings();
+  const fields = settings.status === "ready" ? settings.value.fields : [];
+  const mode = fieldAt(fields, "serve.mode");
   if (choices.status === "loading" || run.status === "loading" || media_paths.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;
@@ -302,12 +323,11 @@ function ImportStep({ onNext }: { onNext: () => void }) {
   };
   const shown = error ?? state.error ?? undefined;
   const field = fieldOf(shown);
-  const beside = (key: string) =>
-    shown && field?.[0] === key ? (
-      <span className="field-error">
-        <ErrorWords error={{ ...shown, message: field[1] }} />
-      </span>
-    ) : null;
+  const errorAt = (key: string) => (shown && field?.[0] === key ? <ErrorWords error={{ ...shown, message: field[1] }} /> : undefined);
+  const beside = (key: string) => {
+    const error = errorAt(key);
+    return error && <span className="field-error">{error}</span>;
+  };
   const besideAny = field !== undefined && SOURCES.some(({ source }) => field[0].startsWith(`${source}_`));
   const act = (what: "check" | "import") => {
     setBusy(what);
@@ -347,26 +367,28 @@ function ImportStep({ onNext }: { onNext: () => void }) {
       {SOURCES.map(({ source, name, titles, placeholder }) => (
         <fieldset key={source}>
           <legend>{name}</legend>
-          <label>
-            Address
+          <ConnectionField fields={fields} setting={`compare.${source}.url`} leaf="url" error={errorAt(`${source}_url`)}>
             <input
-              type="url"
+              type="text"
+              inputMode="url"
+              aria-label={`${name} url`}
+              spellCheck={false}
               placeholder={placeholder}
               value={given[source].url}
               onChange={(e) => edit(source, "url", e.target.value)}
             />
-            {beside(`${source}_url`)}
-          </label>
-          <label>
-            API key
+          </ConnectionField>
+          <ConnectionField fields={fields} setting={`compare.${source}.api_key`} leaf="api_key" error={errorAt(`${source}_api_key`)}>
             <input
               type="password"
-              autoComplete="off"
+              autoComplete="new-password"
+              aria-label={`${name} api_key`}
+              spellCheck={false}
+              placeholder={KEY_PLACEHOLDER}
               value={given[source].api_key}
               onChange={(e) => edit(source, "api_key", e.target.value)}
             />
-            {beside(`${source}_api_key`)}
-          </label>
+          </ConnectionField>
           {found?.[source] && <Facts rows={foundRows(titles, found[source])} />}
           {found?.[source] && found[source].root_folders.length > 0 && (
             <table className="list" aria-label="Root folders">
@@ -421,7 +443,8 @@ function ImportStep({ onNext }: { onNext: () => void }) {
       </label>
       {shown && !besideAny && field?.[0] !== "profile_id" && <ErrorBox error={shown} />}
       <label className="check">
-        <Switch on={shadow} label="Start in Shadow" disabled={save.pending} onChange={setShadow} /> Start in Shadow
+        <Switch on={shadow} label="Start in Shadow" disabled={save.pending} onChange={setShadow} /> Start in Shadow{" "}
+        {mode && <HelpMark field={mode} name="Start in Shadow" />}
       </label>
       {refused.length > 0 && (
         <div className="error-box" role="alert">

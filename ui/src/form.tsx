@@ -134,7 +134,7 @@ export function FormPage(props: FormProps & { title: ReactNode; side?: ReactNode
 }
 
 /** What refused a Draft's save as a whole, and how many fields it refused. */
-function Refusals() {
+export function Refusals() {
   const draft = useDraft();
   return (
     <>

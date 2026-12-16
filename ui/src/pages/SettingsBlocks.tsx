@@ -451,7 +451,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
 }
 
 /** Each Media path as a row, in Config's order, and the one form that adds and edits one. */
-export function MediaPaths() {
+export function MediaPaths(props: { titled?: boolean }) {
   const loaded = useMediaPaths();
   const list = useLibraryConfig();
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
@@ -576,16 +576,21 @@ export function MediaPaths() {
       </>
     );
   };
+  const order = <Help text="The first with a matching rule takes a new Title" about="Media path order" />;
   // An unreadable Library file is fixed on disk, not here.
   const addable = list.status === "ready" && schema.status === "ready" && savedItem?.item !== null;
   return (
     <>
       <div className="list-head">
-        <h2 className="section-title">
-          Media paths <Help text="The first with a matching rule takes a new Title" about="Media path order" />
-        </h2>
+        {props.titled === false ? (
+          // The page's own heading names them.
+          <span className="section-title">{order}</span>
+        ) : (
+          <h2 className="section-title">Media paths {order}</h2>
+        )}
         {addable && <AddButton thing="Media path" onClick={() => setOpen({})} />}
       </div>
+      {props.titled === false && savedItem?.item === null && <ItemErrors file={savedItem} errors={[]} fields={[]} />}
       {body()}
     </>
   );

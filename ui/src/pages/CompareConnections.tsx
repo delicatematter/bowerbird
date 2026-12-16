@@ -15,7 +15,7 @@ import { useSettings } from "./SettingsBlocks";
 /** A stored connection as `settings_get` and `secret_list` give it. */
 type Stored = { source: Source; name: string; url: string; keyName: string | null; keySet: boolean; locked: string | null };
 
-function fieldAt(fields: Field[], key: string): Field | undefined {
+export function fieldAt(fields: Field[], key: string): Field | undefined {
   for (const field of fields) {
     if (field.key === key) return field;
     const below = fieldAt(field.fields, key);
@@ -198,6 +198,23 @@ function ConnectionRow(props: {
   );
 }
 
+/** One key of a Sonarr or Radarr connection, by its raw name with its help mark. */
+export function ConnectionField(props: { fields: Field[]; setting: string; leaf: string; error?: ReactNode; children: ReactNode }) {
+  const field = fieldAt(props.fields, props.setting);
+  return (
+    <div className={`field${props.error ? " invalid" : ""}`} data-key={props.setting}>
+      <span className="field-key">
+        <code>{props.leaf}</code>
+        {field && <HelpMark field={field} name={props.leaf} />}
+      </span>
+      <div className="field-value">
+        {props.children}
+        {props.error && <span className="field-error">{props.error}</span>}
+      </div>
+    </div>
+  );
+}
+
 /** Add (no `stored`) or change one connection. The key is typed, never shown: left empty, the one set stays. */
 function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: Field[]; onDone: (saved: boolean) => void }) {
   const { stored } = props;
@@ -225,22 +242,11 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
       }, (error: unknown) => setFailed(toOperationError(error)))
       .finally(() => setBusy(false));
   };
-  const row = (k: string, leaf: string, input: ReactNode) => {
-    const field = fieldAt(props.fields, k);
-    const error = errorOf(k);
-    return (
-      <div className={`field${error ? " invalid" : ""}`} data-key={k}>
-        <span className="field-key">
-          <code>{leaf}</code>
-          {field && <HelpMark field={field} name={leaf} />}
-        </span>
-        <div className="field-value">
-          {input}
-          {error && <span className="field-error">{error}</span>}
-        </div>
-      </div>
-    );
-  };
+  const row = (k: string, leaf: string, input: ReactNode) => (
+    <ConnectionField fields={props.fields} setting={k} leaf={leaf} error={errorOf(k)}>
+      {input}
+    </ConnectionField>
+  );
   return (
     <Dialog
       label={adding ? "Add Compare connection" : name}

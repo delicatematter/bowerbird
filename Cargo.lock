@@ -611,6 +611,7 @@ version = "0.1.0"
 dependencies = [
  "bowerbird-config",
  "bowerbird-core",
+ "bowerbird-indexers",
  "bowerbird-store",
  "rusqlite",
  "schemars",

@@ -1,5 +1,6 @@
-//! Onboarding, after the first person: the Library's Media paths and the first Library scan. The person
-//! is made by `bowerbird-auth`'s anonymous setup route; everything here needs sign-in.
+//! Onboarding, after the first person: the Library's Media paths, a Tracker, an import and the first
+//! Library scan. The person is made by `bowerbird-auth`'s anonymous setup route; everything here needs
+//! sign-in.
 
 use std::sync::Arc;
 
@@ -51,6 +52,8 @@ struct Onboarding {
 pub struct OnboardingState {
     /// Media paths the Library has in Config.
     pub media_paths: u32,
+    /// Tracker items in Config that load, on or off.
+    pub trackers: u32,
     pub skipped: bool,
     /// No Media path and not skipped: the onboarding page asks for media paths next.
     pub unfinished: bool,
@@ -80,10 +83,27 @@ impl Onboarding {
         let media_paths = u32::try_from(media_paths).unwrap_or(u32::MAX);
         Ok(OnboardingState {
             media_paths,
+            trackers: self.trackers().await?,
             skipped,
             unfinished: media_paths == 0 && !skipped,
             metadata: self.metadata_source.unusable().map(|error| error.message),
         })
+    }
+
+    /// The Tracker items that load: one Config ignores sets nothing up.
+    async fn trackers(&self) -> Result<u32, OperationError> {
+        let config = self.config.clone();
+        let kinds = tokio::task::spawn_blocking(move || {
+            config.list(Some(<bowerbird_indexers::Tracker as ConfigKind>::KEY))
+        })
+        .await
+        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
+        let loaded = kinds
+            .iter()
+            .flat_map(|kind| &kind.items)
+            .filter(|item| item.errors.is_empty())
+            .count();
+        Ok(u32::try_from(loaded).unwrap_or(u32::MAX))
     }
 
     /// The Library's Config item as on disk, if there is one.
@@ -107,9 +127,11 @@ pub struct OnboardingGet(Onboarding);
 impl Operation for OnboardingGet {
     const NAME: &'static str = "onboarding_get";
     const DESCRIPTION: &'static str = "Whether Onboarding is unfinished: the \
-        Library has no Media path and nobody skipped it. Then add Media paths to the library \
-        Config item with settings_save, and time the first Library scan with schedule_set or \
-        schedule_run on library_scan. `metadata` says why no Title can be looked up yet, such \
+        Library has no Media path and nobody skipped it. Its steps: Media paths (the library \
+        Config item's media_paths, with settings_save); Tracker (a tracker Config item and its \
+        access Secrets, with settings_save; `trackers` counts those that load); Import \
+        (import_check, import_run); First scan (schedule_set or schedule_run on library_scan; \
+        download_list's `client` says whether the download client answers). `metadata` says why no Title can be looked up yet, such \
         as no TMDB key while metadata.films or metadata.shows is tmdb: save tmdb.api_key and \
         its Secret with settings_save, or a keyless source.";
     const READ_ONLY: bool = true;

@@ -3940,6 +3940,8 @@ export type OnboardingGetOutput = {
   /** Why no Title can be looked up yet, such as a missing key; none when one can. */
   metadata: string | null;
   skipped: boolean;
+  /** Tracker items in Config that load, on or off. */
+  trackers: number;
   /** No Media path and not skipped: the onboarding page asks for media paths next. */
   unfinished: boolean;
 };
@@ -3952,6 +3954,8 @@ export type OnboardingSkipOutput = {
   /** Why no Title can be looked up yet, such as a missing key; none when one can. */
   metadata: string | null;
   skipped: boolean;
+  /** Tracker items in Config that load, on or off. */
+  trackers: number;
   /** No Media path and not skipped: the onboarding page asks for media paths next. */
   unfinished: boolean;
 };

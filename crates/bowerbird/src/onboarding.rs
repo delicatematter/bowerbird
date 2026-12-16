@@ -137,6 +137,38 @@ async fn a_skipped_onboarding_asks_no_more_and_its_step_still_adds_a_media_path(
     );
 }
 
+/// `onboarding_get` counts the Trackers that load: a saved one counts, a file Config ignores
+/// does not.
+#[tokio::test]
+async fn onboarding_says_whether_a_tracker_is_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = &offline(dir.path()).registry;
+    let state = call(registry, "onboarding_get", json!({})).await;
+    assert_eq!(state["trackers"], 0, "{state}");
+
+    let access =
+        json!({"username": "tracker.ok.access.username", "password": "tracker.ok.access.password"});
+    let saved = call(
+        registry,
+        "settings_save",
+        json!({
+            "config": [{"kind": "tracker", "id": "ok", "item": {
+                "script": "tracker_three", "site": {"url": "http://127.0.0.1:9/", "access": access},
+            }}],
+            "secrets": {"tracker.ok.access.username": "x", "tracker.ok.access.password": "x"},
+        }),
+    )
+    .await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    std::fs::write(
+        dir.path().join("state/config/trackers/broken.yaml"),
+        "script: [",
+    )
+    .unwrap();
+    let state = call(registry, "onboarding_get", json!({})).await;
+    assert_eq!(state["trackers"], 1, "only the one that loads: {state}");
+}
+
 /// A removed Media path's films, shows and files stay on disk and in the Library, and a
 /// scan no longer looks there: a file added is not taken in, one deleted is not gone.
 #[tokio::test]

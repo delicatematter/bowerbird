@@ -3096,6 +3096,43 @@ button.help-mark:focus-visible {
   align-self: flex-start;
 }
 
+.onboarding-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  font-size: 13px;
+}
+
+.onboarding-steps li {
+  counter-increment: step;
+}
+
+.onboarding-steps li::before {
+  content: counter(step) " ";
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.onboarding-steps a {
+  color: var(--dim);
+}
+
+.onboarding-steps [aria-current] a {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.onboarding-client {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+
 /* Radarr and Sonarr side by side. */
 .onboarding .import-step {
   display: grid;
@@ -3128,6 +3165,16 @@ button.help-mark:focus-visible {
 
 .import-step legend + * {
   clear: both;
+}
+
+.import-step .field {
+  grid-template-columns: 6rem minmax(0, 1fr);
+}
+
+.import-step .field-value > input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
 }
 
 /* ---- Narrow windows: usable, nothing more. */

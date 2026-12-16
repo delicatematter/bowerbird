@@ -66,18 +66,10 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
   if (!adding && !file) return id === picked ? <Loading /> : <NotFound />;
   const fields = schema.value.fields.tracker ?? [];
-  // `site` and `searching` hold their keys; `script` and `rate_limit` are one each.
-  const fieldsOf = (section: Section) =>
-    fields.filter((field) => field.key === section).flatMap((field) => (section === "site" || section === "searching" ? field.fields : [field]));
   const seedingField = fields.find((field) => field.key === "seeding");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
   const script = scripts.find((s) => s.id === at(item, "script"));
   const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined;
-  const pick = (next: ListedScript) => {
-    if (picked) draft.setItem("tracker", picked, null, null);
-    draft.setItem("tracker", next.id, newTracker(next), undefined);
-    setPicked(next.id);
-  };
   const extra: Partial<Record<Section, ReactNode>> = {
     site: tracker?.sign_in_hold && <Held id={id} name={tracker.name} hold={tracker.sign_in_hold} />,
     script: script && <ScriptOrigin script={script} />,
@@ -109,8 +101,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
               {column.map((section) =>
                 section === "site" && adding ? (
                   <Panel key={section} section={section}>
-                    <SitePick scripts={offeredScripts(scripts, saved)} picked={picked} onPick={pick} />
-                    {picked && fieldsOf(section).map((field) => <FieldEditor key={field.key} field={field} access={access} />)}
+                    <NewSite picked={picked} onPick={setPicked} />
                   </Panel>
                 ) : section === "seeding" ? (
                   id !== "" &&
@@ -122,7 +113,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
                 ) : (
                   id !== "" && (
                     <Panel key={section} section={section}>
-                      {fieldsOf(section).map((field) =>
+                      {sectionFields(fields, section).map((field) =>
                         RULE_KEYS.includes(field.key) ? (
                           <RuleRows key={field.key} field={field} access={access} tags={tags} />
                         ) : (
@@ -140,6 +131,33 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       </SecretNamesUnder>
       {!adding && <Delete id={id} name={title} />}
     </DraftPage>
+  );
+}
+
+// `site` and `searching` hold their keys; `script` and `rate_limit` are one each.
+const sectionFields = (fields: Field[], section: Section) =>
+  fields.filter((field) => field.key === section).flatMap((field) => (section === "site" || section === "searching" ? field.fields : [field]));
+
+/** A new Tracker's Site: a named script no Tracker uses yet, then its address and Access. */
+export function NewSite({ picked, onPick }: { picked?: string; onPick: (script: string) => void }) {
+  const listed = useTrackerList();
+  const configured = useConfigList("tracker");
+  const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
+  const draft = useDraft();
+  const { access } = useItemAccess({ kind: "tracker", id: picked ?? "" });
+  const failed = [listed, configured, schema].find((load) => load.status === "failed");
+  if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
+  if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
+  const pick = (next: ListedScript) => {
+    if (picked) draft.setItem("tracker", picked, null, null);
+    draft.setItem("tracker", next.id, newTracker(next), undefined);
+    onPick(next.id);
+  };
+  return (
+    <>
+      <SitePick scripts={offeredScripts(listed.value.scripts, configured.value.kinds[0]?.items ?? [])} picked={picked} onPick={pick} />
+      {picked && sectionFields(schema.value.fields.tracker ?? [], "site").map((field) => <FieldEditor key={field.key} field={field} access={access} />)}
+    </>
   );
 }
 
