@@ -12,12 +12,15 @@ use std::sync::{Arc, Mutex};
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{
-    MetadataSource, PartMetadata, ReleaseDates, TitleMetadata, TitleQuery,
+    MetadataSource, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata, TitleQuery,
 };
-use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Scope, WarningKind, date};
+use bowerbird_core::{
+    ErrorKind, ExternalIds, FileNumbering, Kind, OperationError, PartNumber, PartState, Scope,
+    WarningKind, date,
+};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_wants::want::{self, NewWant};
-use common::{World, now};
+use common::{ChangingSource, World, now};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 
@@ -307,4 +310,60 @@ async fn a_failing_refresh_keeps_the_stored_data_and_backs_off() {
         "stored data kept"
     );
     assert_eq!(library.expired().await, [vec![ids[0].clone()]]);
+}
+
+/// #2170: a show whose source lists no episodes holds one a scan numbered. Its each-run
+/// refresh takes that answer, so it no longer reads Expired. One lookup a run.
+#[tokio::test(start_paused = true)]
+async fn a_show_whose_source_never_listed_its_episodes_is_refreshed() {
+    let start = now();
+    let world = World::new();
+    let source = Arc::new(ChangingSource::default());
+    let empty = common::show("Quiet Harbor", 7300, ShowStatus::Continuing, &[]);
+    source.set(empty.clone());
+    let id = world.wanted_show(&empty, "any").await;
+    let held = id.clone();
+    world
+        .store
+        .call(move |c| {
+            let at = PartNumber {
+                season: 1,
+                number: 1,
+            };
+            let part = want::show_part(c, &held, &FileNumbering::Numbered(at))?;
+            want::set_part_state(c, &part, PartState::Available)?;
+            common::hold(
+                c,
+                &part,
+                "films",
+                "Quiet Harbor/Quiet.Harbor.S01E01.mkv",
+                4,
+                r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    filled_at(&world, &id, start - 200 * DAY).await;
+    let plugins = Plugins {
+        metadata_source: source.clone(),
+        ..world.plugins()
+    };
+    let library = Library {
+        engine: world.engine(world.settings(), plugins),
+        source: Arc::new(Films::default()),
+        world,
+    };
+
+    library.run(start).await;
+    assert_eq!(
+        library.expired().await,
+        [vec![id.clone()]],
+        "past six months"
+    );
+    assert_eq!(source.lookups(&empty), 1);
+
+    library.run(start + DAY).await;
+    assert!(library.expired().await.is_empty(), "refreshed");
+    assert_eq!(source.lookups(&empty), 2, "one lookup a run");
 }

@@ -1896,7 +1896,8 @@ impl Engine {
                     redated = refreshed.redated.len(), "refreshed a Title");
                 Ok(true)
             }
-            // A Want asked for again and not matched yet, or an answer listing no episodes.
+            // A Want asked for again and not matched yet, or an answer listing no episodes
+            // after one that listed some.
             Err(StoreError::Conflict(reason)) => {
                 tracing::info!(%title_id, %reason, "Title not refreshed");
                 Ok(false)

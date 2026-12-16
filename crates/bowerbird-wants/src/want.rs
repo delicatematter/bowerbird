@@ -1575,8 +1575,9 @@ pub struct Refreshed {
 /// gets its new release dates, never a new state, since it may be mid-Job or in the
 /// Library. Parts the metadata dropped stay: a file may hold one.
 ///
-/// An answer listing no Parts for a Title with numbered ones is a conflict and changes
-/// nothing (docs/architecture/metadata.md).
+/// An answer listing no Parts while the last one listed numbered Parts is a conflict and
+/// changes nothing (docs/architecture/metadata.md). Taken, it marks every never-listed
+/// numbered Part `dropped`.
 pub fn refresh_title(
     connection: &mut Connection,
     bus: &EventBus,
@@ -1586,13 +1587,17 @@ pub fn refresh_title(
 ) -> Result<Refreshed, StoreError> {
     let transaction = connection.transaction()?;
     if metadata.parts.is_empty() {
-        let numbered = part_records(
+        // Only Parts the last answer listed can be lost; refusing when none are would never
+        // stamp the Title (#2170).
+        let listed = part_records(
             &transaction,
             "title_id = ?1 AND json_extract(body, '$.season') IS NOT NULL
-                 AND json_extract(body, '$.number') IS NOT NULL LIMIT 1",
+                 AND json_extract(body, '$.number') IS NOT NULL
+                 AND json_extract(body, '$.listed') = 1
+                 AND coalesce(json_extract(body, '$.dropped'), 0) = 0 LIMIT 1",
             [title_id],
         )?;
-        if !numbered.is_empty() {
+        if !listed.is_empty() {
             return Err(StoreError::Conflict(format!(
                 "the source listed no episodes for title {title_id}"
             )));
