@@ -1455,20 +1455,7 @@ impl Engine {
                 Ok(((wanted, last), job::history(c, &parts)?, asked))
             })
             .await?;
-        let title_ids: BTreeSet<TitleId> = (wanted.iter().chain(&last))
-            .map(|w| w.part.title_id.clone())
-            .collect();
-        let unplaceable = self.unplaceable(title_ids.clone()).await?;
-        let untracked = self.untracked(title_ids).await?;
-        let searchable = |parts: Vec<WantedPart>| -> Vec<WantedPart> {
-            (parts.into_iter())
-                .filter(|w| {
-                    !unplaceable.contains_key(&w.part.title_id)
-                        && !untracked.contains(&w.part.title_id)
-                })
-                .collect()
-        };
-        let (wanted, last) = (searchable(wanted), searchable(last));
+        let (wanted, last) = self.searchable((wanted, last)).await?;
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let group = |part: &Part| (part.title_id.clone(), part.season, part.state);
         // The missing path: each group's soonest due Part, as the search pacer hands them out.
@@ -2021,21 +2008,7 @@ impl Engine {
                 Ok(((wanted, last), job::history(c, &parts)?, titles))
             })
             .await?;
-        // Else a Title no Job may start for, searched longest ago, would head the queue every time.
-        let title_ids: BTreeSet<TitleId> = (wanted.iter().chain(&last))
-            .map(|w| w.part.title_id.clone())
-            .collect();
-        let unplaceable = self.unplaceable(title_ids.clone()).await?;
-        let untracked = self.untracked(title_ids).await?;
-        let searchable = |parts: Vec<WantedPart>| -> Vec<WantedPart> {
-            (parts.into_iter())
-                .filter(|w| {
-                    !unplaceable.contains_key(&w.part.title_id)
-                        && !untracked.contains(&w.part.title_id)
-                })
-                .collect()
-        };
-        let (wanted, last) = (searchable(wanted), searchable(last));
+        let (wanted, last) = self.searchable((wanted, last)).await?;
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let left = backlog.next_alone(now, min_interval, |id| {
             (wanted.iter().chain(&last).any(|w| w.part.id == *id)).then(|| searched(id))
@@ -2197,6 +2170,28 @@ impl Engine {
             .filter(|title| !crate::plugins::used_for(&indexers, title))
             .map(|title| title.id)
             .collect())
+    }
+
+    /// [`backlog_wanted`]'s two lists without the Parts of a Title [`Engine::unplaceable`] or
+    /// [`Engine::untracked`] names: else one searched longest ago heads the queue every time.
+    async fn searchable(
+        &self,
+        (wanted, last): (Vec<WantedPart>, Vec<WantedPart>),
+    ) -> Result<(Vec<WantedPart>, Vec<WantedPart>), StoreError> {
+        let title_ids: BTreeSet<TitleId> = (wanted.iter().chain(&last))
+            .map(|w| w.part.title_id.clone())
+            .collect();
+        let unplaceable = self.unplaceable(title_ids.clone()).await?;
+        let untracked = self.untracked(title_ids).await?;
+        let keep = |parts: Vec<WantedPart>| -> Vec<WantedPart> {
+            (parts.into_iter())
+                .filter(|w| {
+                    !unplaceable.contains_key(&w.part.title_id)
+                        && !untracked.contains(&w.part.title_id)
+                })
+                .collect()
+        };
+        Ok((keep(wanted), keep(last)))
     }
 
     /// [`media_path_storage::unplaceable`]: the Titles no Job may start for.
