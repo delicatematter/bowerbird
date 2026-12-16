@@ -3008,9 +3008,10 @@ button.fold:hover {
   font-size: var(--type-m);
 }
 
+/* A key's last name and its marks never wrap (#2007): a narrower column runs them under the control (#2179). */
 .field {
   display: grid;
-  grid-template-columns: minmax(140px, 210px) minmax(0, 1fr);
+  grid-template-columns: minmax(210px, min-content) minmax(0, 1fr);
   gap: 16px;
   align-items: center;
   min-height: 52px;
@@ -3046,7 +3047,6 @@ tr.changed {
   padding-top: 10px;
 }
 
-/* Two lines, a key and its Origin mark, fit the row's least height, so the mark never moves the input. */
 .field-key {
   min-width: 0;
   line-height: 20px;
@@ -3143,9 +3143,15 @@ button.help-mark:focus-visible {
   white-space: nowrap;
 }
 
-.origin-mark {
-  margin-left: 8px;
+/* After a space it may wrap at: a wider margin would indent it on its own line. */
+.origin-mark,
+.origin-room {
+  margin-left: 2px;
   vertical-align: 1px;
+}
+
+.origin-room {
+  visibility: hidden;
 }
 
 .origin-word {

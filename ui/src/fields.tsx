@@ -410,14 +410,15 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const off = check && !check.on;
   const error = off ? undefined : ((changed ? invalid(field, value) : undefined) ?? access.errorOf(field.key));
   const origin = simple(field) || field.locked ? originMark(field, read.value, changed, access.origin?.(field.key), above) : undefined;
+  // Without a mark, an unseen default still holds its room: the word may wrap to a line of its own (#2179).
+  const room = !origin && simple(field) && field.default != null;
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key}>
-      <FieldKey name={name}>
+      {/* The Origin mark beside the key, so a mark coming or going never moves the input (#2008). */}
+      <FieldKey name={name} origin={(origin || room) && <OriginWord mark={origin ?? { origin: "default" }} name={name} room={room} />}>
         <RequiredMark when={mustGive(field)} />
         <HelpMark field={field} name={name} id={described} />
         {changed && <span className="visually-hidden"> changed</span>}
-        {/* Beside the key, so a mark coming or going never moves the input (#2008). */}
-        {origin && <OriginWord mark={origin} name={name} />}
       </FieldKey>
       <div className="field-value">
         {check && <Switch on={check.on} label={`Use ${name}`} disabled={disabled} onChange={check.onChange} />}
@@ -448,11 +449,11 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   );
 }
 
-/** default, file or locked in one word; the file or the reason behind its question mark. */
-export function OriginWord({ mark, name }: { mark: OriginMark; name: string }) {
+/** default, file or locked in one word; the file or the reason behind its question mark. `room`: unseen, holding its place. */
+export function OriginWord({ mark, name, room }: { mark: OriginMark; name: string; room?: boolean }) {
   const word = mark.origin;
   return (
-    <span className="field-mark origin-mark" data-origin={mark.origin}>
+    <span className={`field-mark ${room ? "origin-room" : "origin-mark"}`} data-origin={mark.origin} aria-hidden={room || undefined}>
       <span className="origin-word">{word}</span>
       <Help text={mark.why ?? DEFAULT_HELP} about={`${name} ${word}`} />
     </span>
@@ -501,8 +502,11 @@ const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "
 /** An empty choice: an unset `filesystem` is the probe's, as the Add Media path form says. */
 const unsetWord = (field: Field) => (field.key === "storage.filesystem" ? "Probe" : "unset");
 
-/** A whole key, breaking only after a `.`, never inside a name (#2007); `children`, its marks, stay on its last line. */
-export function FieldKey(props: { name: string; children?: ReactNode }) {
+/**
+ * A whole key, breaking only after a `.`, never inside a name (#2007); `children`, its marks, stay on its last line.
+ * `origin` may wrap under it, so only the key's last name sets the column width (#2179).
+ */
+export function FieldKey(props: { name: string; children?: ReactNode; origin?: ReactNode }) {
   const pieces = props.name.split(/(?<=\.)/);
   const last = pieces.pop();
   return (
@@ -521,6 +525,7 @@ export function FieldKey(props: { name: string; children?: ReactNode }) {
         <code>{last}</code>
         {props.children}
       </span>
+      {props.origin && <> {props.origin}</>}
     </span>
   );
 }
@@ -571,9 +576,8 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
     const held = access.inForce?.(field);
     return (
       <div className="field" data-key={field.key}>
-        <FieldKey name={name}>
+        <FieldKey name={name} origin={lock}>
           <HelpMark field={field} name={name} id={about} />
-          {lock}
         </FieldKey>
         <div className="field-value">
           {held?.words ?? (field.locked ? <span className="locked-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
