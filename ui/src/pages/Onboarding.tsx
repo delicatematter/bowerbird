@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { ErrorBox, ErrorWords, fieldOf, Loading, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { restarted, type LiveMessage } from "../live";
@@ -27,7 +27,7 @@ import { DOWNLOAD_CLIENT_NAME, everyError } from "../words";
 import { ConnectionField, fieldAt } from "./CompareConnections";
 import { ClientPill, useClientState } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
-import { MediaPaths, useSettings } from "./SettingsBlocks";
+import { MediaPathOrderHelp, MediaPaths, useSettings } from "./SettingsBlocks";
 import { NewSite } from "./TrackerPage";
 import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
@@ -43,11 +43,20 @@ export function Onboarding() {
   const at = stepAt(query);
   const step: Step = STEPS[at]?.step ?? "paths";
   const go = (next: Step) => navigate(stepPath(next));
-  const skip = useAction();
+  const skipping = useAction();
+  // Import has its own Skip, which goes on to the next step.
+  const skip = (
+    <button type="button" disabled={skipping.pending} onClick={() => skipping.run(() => call("onboarding_skip"), () => navigate("/"))}>
+      Skip
+    </button>
+  );
   return (
     <section className="onboarding">
       <div className="page-head">
-        <h1>{STEPS[at]?.title}</h1>
+        <h1>
+          {STEPS[at]?.title}
+          {step === "paths" && <MediaPathOrderHelp />}
+        </h1>
       </div>
       <ol className="onboarding-steps" aria-label="Steps">
         {STEPS.map((each, index) => (
@@ -56,24 +65,17 @@ export function Onboarding() {
           </li>
         ))}
       </ol>
-      {step === "paths" && <Paths onNext={() => go("tracker")} />}
-      {step === "tracker" && <TrackerStep onNext={() => go("import")} />}
+      {step === "paths" && <Paths onNext={() => go("tracker")} skip={skip} />}
+      {step === "tracker" && <TrackerStep onNext={() => go("import")} skip={skip} />}
       {step === "import" && <ImportStep onNext={() => go("scan")} />}
-      {step === "scan" && <FirstScan />}
-      {step !== "import" && (
-        <p>
-          <button type="button" className="link" disabled={skip.pending} onClick={() => skip.run(() => call("onboarding_skip"), () => navigate("/"))}>
-            Skip
-          </button>
-        </p>
-      )}
-      {skip.error && <ErrorBox error={skip.error} />}
+      {step === "scan" && <FirstScan skip={skip} />}
+      {skipping.error && <ErrorBox error={skipping.error} />}
     </section>
   );
 }
 
 /** Settings > Library's Media paths, the same list and form. */
-function Paths({ onNext }: { onNext: () => void }) {
+function Paths({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
   const media_paths = useMediaPaths();
   const none = media_paths.status !== "ready" || media_paths.value.media_paths.length === 0;
   return (
@@ -81,17 +83,18 @@ function Paths({ onNext }: { onNext: () => void }) {
       <DraftProvider>
         <MediaPaths titled={false} />
       </DraftProvider>
-      <p>
+      <p className="actions">
         <button type="button" className="primary" disabled={none} onClick={onNext}>
           Next
         </button>
+        {skip}
       </p>
     </>
   );
 }
 
 /** Each Tracker saved, with its state, then Settings > Trackers' Site form to add one more. */
-function TrackerStep({ onNext }: { onNext: () => void }) {
+function TrackerStep({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
   const listed = useTrackerList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
@@ -124,10 +127,11 @@ function TrackerStep({ onNext }: { onNext: () => void }) {
       <DraftProvider key={round} onSaved={() => setRound(round + 1)}>
         <TrackerAdd nameOf={names.tracker} onCancel={() => setRound(round + 1)} />
       </DraftProvider>
-      <p>
+      <p className="actions">
         <button type="button" className="primary" onClick={onNext}>
           Next
         </button>
+        {skip}
       </p>
     </>
   );
@@ -156,7 +160,7 @@ function TrackerAdd({ nameOf, onCancel }: { nameOf: (id: string) => string; onCa
   );
 }
 
-function FirstScan() {
+function FirstScan({ skip }: { skip: ReactNode }) {
   const loaded = useLoad("schedule_list", loadSchedules, false);
   const client = useClientState();
   const [now, setNow] = useState(true);
@@ -206,9 +210,12 @@ function FirstScan() {
         </span>
       </label>
       {save.error && <ErrorBox error={save.error} />}
-      <button type="submit" className="primary" disabled={save.pending}>
-        Done
-      </button>
+      <p className="actions">
+        <button type="submit" className="primary" disabled={save.pending}>
+          Done
+        </button>
+        {skip}
+      </p>
     </form>
   );
 }

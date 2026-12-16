@@ -2821,6 +2821,8 @@ button.help-mark:focus-visible {
   color: var(--ink);
   font: 400 13px/1.45 var(--text);
   white-space: normal;
+  /* A click on a control under the tip reaches it (#2012). */
+  pointer-events: none;
 }
 
 .tooltip[hidden] {
@@ -3100,8 +3102,13 @@ button.help-mark:focus-visible {
 /* ---- Sign-in, setup and the name prompt: one small card before the app. */
 
 .sign-in {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   max-width: 26rem;
-  padding-top: 14vh;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-block: 24px;
 }
 
 .sign-in-card {
@@ -3109,6 +3116,15 @@ button.help-mark:focus-visible {
   border-radius: var(--radius);
   background: var(--graphite);
   box-shadow: 0 0 0 1px var(--edge);
+}
+
+/* The padding alone sets the card's edges, so top and bottom match. */
+.sign-in-card > :first-child {
+  margin-top: 0;
+}
+
+.sign-in-card > :last-child {
+  margin-bottom: 0;
 }
 
 .sign-in-card .brand {
@@ -3167,10 +3183,6 @@ button.help-mark:focus-visible {
 
 .onboarding .sign-in-form {
   max-width: 36rem;
-}
-
-.onboarding .sign-in-form > button {
-  align-self: flex-start;
 }
 
 .onboarding-steps {

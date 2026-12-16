@@ -113,3 +113,33 @@ test("the last step says the download client does not answer and links to Downlo
   const ready = await mount(Onboarding, "/start?step=scan", answers("ready"));
   assert.equal(words(ready.findAll((element) => element.className === "onboarding-client")[0] as HTMLElement), "qBittorrent Answering");
 });
+
+// #2012: a help mark sits on the line of what it explains, as on every form.
+test("the Media paths step's help mark sits in its heading, and no mark stands alone", async () => {
+  const page = await mount(Onboarding, "/start", answers());
+  const marks = page.findAll((element) => element.classList.contains("help-mark"));
+  assert.deepEqual(
+    marks.map((mark) => mark.getAttribute("aria-label")),
+    ["About Media path order"],
+  );
+  assert.equal(marks[0]?.closest("h1")?.textContent, "Media paths?");
+});
+
+test("Skip is a button beside each step's own Next or Done", async () => {
+  for (const [step, next] of [
+    ["paths", "Next"],
+    ["tracker", "Next"],
+    ["scan", "Done"],
+  ]) {
+    const page = await mount(Onboarding, `/start?step=${step}`, answers());
+    const row = page.find(next, "button").parentElement;
+    assert.deepEqual(
+      [...(row?.children ?? [])].map((button) => [button.tagName, words(button), button.className]),
+      [
+        ["BUTTON", next, "primary"],
+        ["BUTTON", "Skip", ""],
+      ],
+      step,
+    );
+  }
+});

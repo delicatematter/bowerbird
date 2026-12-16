@@ -4,32 +4,32 @@ import { createPortal } from "react-dom";
 
 const GAP = 6;
 const MARGIN = 8;
-/** Long enough to cross the gap from the mark to the tip without it closing. */
-const LINGER_MS = 120;
 /** What a tip must not cover: the row of the thing it explains. */
 const CLEAR = ".field, legend, th, tr, .panel-head";
+
+/** The row a tip keeps clear: a field, header or table row around the mark, else the first box that is not inline. */
+export function rowOf(mark: Element): Element {
+  const known = mark.closest(CLEAR);
+  if (known) return known;
+  let at = mark.parentElement;
+  while (at && at !== document.body && /^(inline|contents)/.test(getComputedStyle(at).display)) at = at.parentElement;
+  return at ?? document.body;
+}
 
 /**
  * A question mark after the thing it explains, named "About `about`"; `text` shows above or below
  * that thing's row. With `id`, a field's input names the tip in `aria-describedby` too. No `text`, no mark.
+ * The tip takes no pointer (style.css), so a control under it stays in reach, and it closes as the pointer leaves the mark.
  */
 export function Help(props: { text?: ReactNode; about: string; id?: string }) {
   const own = useId();
   const tipId = props.id ?? own;
   const mark = useRef<HTMLButtonElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
-  const linger = useRef<number | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const [style, setStyle] = useState<CSSProperties>({ visibility: "hidden" });
 
-  const show = () => {
-    window.clearTimeout(linger.current);
-    setOpen(true);
-  };
-  const hide = () => {
-    window.clearTimeout(linger.current);
-    linger.current = window.setTimeout(() => setOpen(false), LINGER_MS);
-  };
+  const show = () => setOpen(true);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -41,7 +41,7 @@ export function Help(props: { text?: ReactNode; about: string; id?: string }) {
       const box = tip.current;
       if (!at || !box) return;
       const spot = at.getBoundingClientRect();
-      const row = (at.closest(CLEAR) ?? at).getBoundingClientRect();
+      const row = rowOf(at).getBoundingClientRect();
       const { width, height } = box.getBoundingClientRect();
       const above = row.top - GAP - height;
       const below = row.bottom + GAP;
@@ -67,8 +67,7 @@ export function Help(props: { text?: ReactNode; about: string; id?: string }) {
       setOpen(false);
     };
     const away = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!mark.current?.contains(target) && !tip.current?.contains(target)) setOpen(false);
+      if (!mark.current?.contains(event.target as Node)) setOpen(false);
     };
     document.addEventListener("keydown", escape, true);
     document.addEventListener("pointerdown", away);
@@ -77,8 +76,6 @@ export function Help(props: { text?: ReactNode; about: string; id?: string }) {
       document.removeEventListener("pointerdown", away);
     };
   }, [open]);
-
-  useEffect(() => () => window.clearTimeout(linger.current), []);
 
   if (props.text == null || props.text === "") return null;
   return (
@@ -90,7 +87,7 @@ export function Help(props: { text?: ReactNode; about: string; id?: string }) {
         aria-label={`About ${props.about}`}
         aria-describedby={tipId}
         onMouseEnter={show}
-        onMouseLeave={hide}
+        onMouseLeave={() => setOpen(false)}
         onFocus={show}
         onBlur={() => setOpen(false)}
         // Safari does not focus a tapped button, so the tap itself opens it.
@@ -99,7 +96,7 @@ export function Help(props: { text?: ReactNode; about: string; id?: string }) {
         ?
       </button>
       {createPortal(
-        <span ref={tip} id={tipId} role="tooltip" className="tooltip" hidden={!open} style={style} onMouseEnter={show} onMouseLeave={hide}>
+        <span ref={tip} id={tipId} role="tooltip" className="tooltip" hidden={!open} style={style}>
           {props.text}
         </span>,
         document.body,
