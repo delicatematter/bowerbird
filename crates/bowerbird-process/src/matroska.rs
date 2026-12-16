@@ -1,13 +1,15 @@
 //! Matroska and WebM: Info's duration and title, the first video track's picture size and
-//! the Segment's tags. Only Info, Tracks, Tags and SeekHead are read, each by a fixed
-//! number of levels; everything else (Clusters, Chapters, Attachments) is skipped by seeking.
+//! color, and the Segment's tags. Only Info, Tracks, Tags and SeekHead are read, each by a
+//! fixed number of levels; everything else (Clusters, Chapters, Attachments) is skipped by
+//! seeking.
 
 use std::io::{Read, Seek};
 use std::time::Duration;
 
-use bowerbird_core::plugin::{Container, Picture};
+use bowerbird_core::plugin::{Color, Container, Picture};
 
 use crate::bounded_file::BoundedFile;
+use crate::color::{DOLBY_VISION, color};
 use crate::header_reader::{non_empty, year};
 
 const EBML: u32 = 0x1A45_DFA3;
@@ -25,6 +27,11 @@ const TRACK_ENTRY: u32 = 0xAE;
 const VIDEO: u32 = 0xE0;
 const PIXEL_WIDTH: u32 = 0xB0;
 const PIXEL_HEIGHT: u32 = 0xBA;
+const COLOUR: u32 = 0x55B0;
+const TRANSFER_CHARACTERISTICS: u32 = 0x55BA;
+const BLOCK_ADDITION_MAPPING: u32 = 0x41E4;
+const BLOCK_ADD_ID_TYPE: u32 = 0x41E7;
+const BLOCK_ADD_ID_EXTRA_DATA: u32 = 0x41ED;
 const TAGS: u32 = 0x1254_C367;
 const TAG: u32 = 0x7373;
 const SIMPLE_TAG: u32 = 0x67C8;
@@ -104,8 +111,11 @@ pub(crate) fn read<R: Read + Seek>(file: &mut BoundedFile<R>) -> Result<Containe
     let info = bodies.info.ok_or("no Info")?;
     let mut container = Container::default();
     read_info(&info, &mut container)?;
-    if let Some(tracks) = bodies.tracks {
-        container.picture = picture(&tracks)?;
+    if let Some(tracks) = bodies.tracks
+        && let Some((picture, color)) = video(&tracks)?
+    {
+        container.picture = Some(picture);
+        container.color = color;
     }
     if let Some(tags) = bodies.tags {
         read_tags(&tags, &mut container)?;
@@ -292,30 +302,55 @@ fn read_info(info: &[u8], container: &mut Container) -> Result<(), String> {
     Ok(())
 }
 
-/// The picture size of the first track with video settings.
-fn picture(tracks: &[u8]) -> Result<Option<Picture>, String> {
+/// The picture size and color of the first track with video settings.
+fn video(tracks: &[u8]) -> Result<Option<(Picture, Option<Color>)>, String> {
     for (id, entry) in children(tracks)? {
         if id != TRACK_ENTRY {
             continue;
         }
-        for (id, video) in children(entry)? {
-            if id != VIDEO {
+        let entry = children(entry)?;
+        let Some(&(_, video)) = entry.iter().find(|(id, _)| *id == VIDEO) else {
+            continue;
+        };
+        let mut picture = Picture {
+            width: 0,
+            height: 0,
+        };
+        let mut transfer = None;
+        for (id, value) in children(video)? {
+            let pixels = || uint(value).map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX));
+            match id {
+                PIXEL_WIDTH => picture.width = pixels(),
+                PIXEL_HEIGHT => picture.height = pixels(),
+                COLOUR => {
+                    // A malformed Colour is no color, as in MP4: the file still reads.
+                    transfer = children(value)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .find(|(id, _)| *id == TRANSFER_CHARACTERISTICS)
+                        .and_then(|(_, value)| uint(value));
+                }
+                _ => {}
+            }
+        }
+        let mut dolby_vision = None;
+        for &(id, mapping) in &entry {
+            if id != BLOCK_ADDITION_MAPPING {
                 continue;
             }
-            let mut picture = Picture {
-                width: 0,
-                height: 0,
+            let Ok(mapping) = children(mapping) else {
+                continue;
             };
-            for (id, value) in children(video)? {
-                let pixels = || uint(value).map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX));
-                match id {
-                    PIXEL_WIDTH => picture.width = pixels(),
-                    PIXEL_HEIGHT => picture.height = pixels(),
-                    _ => {}
-                }
+            let field = |wanted| mapping.iter().find(|(id, _)| *id == wanted).map(|f| f.1);
+            let named = field(BLOCK_ADD_ID_TYPE).and_then(uint);
+            if DOLBY_VISION
+                .iter()
+                .any(|name| named == Some(u64::from(u32::from_be_bytes(**name))))
+            {
+                dolby_vision = Some(field(BLOCK_ADD_ID_EXTRA_DATA).unwrap_or_default());
             }
-            return Ok(Some(picture));
         }
+        return Ok(Some((picture, color(transfer, dolby_vision))));
     }
     Ok(None)
 }

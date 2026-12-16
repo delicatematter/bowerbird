@@ -4,7 +4,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use crate::ExternalIds;
-use crate::parsed_release::Resolution;
+use crate::parsed_release::{Hdr, Resolution};
 use crate::size::Size;
 use crate::text_enum;
 
@@ -117,6 +117,35 @@ pub struct Container {
     pub year: Option<u16>,
     /// IMDb and TMDB ids the file carries in its tags.
     pub ids: ExternalIds,
+    /// The first video track's dynamic range; `None` when its headers do not say.
+    pub color: Option<Color>,
+}
+
+/// What a video track's headers say of its dynamic range: Matroska's `Colour` and MP4's
+/// `colr` give the transfer, a Dolby Vision configuration record gives Dolby Vision and
+/// its base layer. HDR10+ rides in the frames, so headers never say it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Color {
+    pub dolby_vision: bool,
+    /// HDR10 (PQ) or HLG; `None` for an SDR picture or a Dolby Vision layer with no HDR
+    /// base.
+    pub hdr: Option<Hdr>,
+}
+
+impl Color {
+    /// A file's HDR where its headers say, over `named`, what its name says. One HDR value
+    /// is kept, so Dolby Vision wins as the parser's does. A name's HDR10+ stays on a PQ
+    /// picture: only the frames tell it from HDR10. A name's Dolby Vision stays on an HDR
+    /// picture with no Dolby Vision record: Matroska muxed before BlockAdditionMapping
+    /// carries it only in the frames.
+    pub fn over(self, named: Option<Hdr>) -> Option<Hdr> {
+        match (self.dolby_vision, self.hdr, named) {
+            (true, _, _) => Some(Hdr::DolbyVision),
+            (false, Some(Hdr::Hdr10), Some(Hdr::Hdr10Plus)) => Some(Hdr::Hdr10Plus),
+            (false, Some(Hdr::Hdr10 | Hdr::Hlg), Some(Hdr::DolbyVision)) => Some(Hdr::DolbyVision),
+            (false, hdr, _) => hdr,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -2,7 +2,7 @@
 //! disk expect.
 
 use bowerbird_core::{
-    LibraryPath, Modifier, ParsedRelease, Part, Quality, Resolution, Source, Title,
+    Hdr, LibraryPath, Modifier, ParsedRelease, Part, Quality, Resolution, Source, Title,
 };
 
 use bowerbird_core::title::without_year;
@@ -25,8 +25,8 @@ pub enum ExistingFolder {
     Show(LibraryPath),
 }
 
-/// `Title (Year)/Title (Year) [Quality].<extension>`, or for a Part with a season
-/// `Title (Year)/Season 01/Title - S01E05 [Quality].<extension>`; relative to its Media
+/// `Title (Year)/Title (Year) [Quality][HDR].<extension>`, or for a Part with a season
+/// `Title (Year)/Season 01/Title - S01E05 [Quality][HDR].<extension>`; relative to its Media
 /// path. `parts` are the Parts the file holds, the first giving its season: two episodes
 /// are `S01E05-E06`. `parsed` is the placed file's Release, for its quality. Inside
 /// `existing` when the Title has a folder already; a folder made anew needs the Title's
@@ -46,17 +46,18 @@ pub fn placed_path(
     let bare = clip(&safe(without_year(&title.name, title.year)), TITLE_BYTES).to_owned();
     let year = title.year.map(|year| year.to_string()).unwrap_or_default();
     let quality = quality_name(parsed.quality).unwrap_or_default();
+    let hdr = parsed.quality.hdr.map(hdr_name).unwrap_or_default();
     let padded = |n: Option<u32>| n.map(|n| format!("{n:02}")).unwrap_or_default();
     let tidy = |text: &str| {
         tidy(text).ok_or_else(|| NamingError(format!("{} gives an empty name", title.name)))
     };
     let file = match part.season {
         Some(_) => format!(
-            "{name} - S{}E{} [{quality}]",
+            "{name} - S{}E{} [{quality}][{hdr}]",
             padded(part.season),
             episode_numbers(parts).unwrap_or_default()
         ),
-        None => format!("{bare} ({year}) [{quality}]"),
+        None => format!("{bare} ({year}) [{quality}][{hdr}]"),
     };
     let file = format!("{}.{extension}", tidy(&file)?);
     let folder = match existing {
@@ -151,6 +152,17 @@ pub fn quality_name(quality: Quality) -> Option<String> {
         (None, _) => quality.resolution?.to_string(),
     };
     Some(name)
+}
+
+/// Sonarr's and Radarr's dynamic range words, which the Parser reads back: a scan that
+/// finds no HDR in the headers takes it from the name.
+fn hdr_name(hdr: Hdr) -> &'static str {
+    match hdr {
+        Hdr::DolbyVision => "DV",
+        Hdr::Hdr10 => "HDR10",
+        Hdr::Hdr10Plus => "HDR10Plus",
+        Hdr::Hlg => "HLG",
+    }
 }
 
 /// Names come from outside; a `/` would add a directory, and the rest break SMB shares.
@@ -256,6 +268,50 @@ mod tests {
         );
     }
 
+    /// #2250: a 4K streaming episode in Dolby Vision keeps the word in its placed name, so a
+    /// scan reading the name finds the HDR its Release had; so does every other HDR.
+    #[test]
+    fn a_placed_hdr_file_keeps_its_hdr_word_and_reads_back() {
+        let show = Title {
+            kind: Kind::Show,
+            ..title("Quiet Harbor", Some(2018))
+        };
+        let cases = [
+            ("DV", "[WEBDL-2160p][DV]", Some(Hdr::DolbyVision)),
+            ("HDR10", "[WEBDL-2160p][HDR10]", Some(Hdr::Hdr10)),
+            ("HDR10+", "[WEBDL-2160p][HDR10Plus]", Some(Hdr::Hdr10Plus)),
+            ("HLG", "[WEBDL-2160p][HLG]", Some(Hdr::Hlg)),
+            ("", "[WEBDL-2160p]", None),
+        ];
+        for (word, written, hdr) in cases {
+            let release = format!("Quiet.Harbor.S01E05.2160p.WEB-DL.{word}.H.265-GROUP");
+            let parsed = ShowParser.parse(&release);
+            assert_eq!(parsed.quality.hdr, hdr, "{release}");
+            let path = placed_path(&show, &[&part(Some(1), Some(5))], &parsed, "mkv", None);
+            let path = path.unwrap();
+            assert_eq!(
+                path.as_str(),
+                format!("Quiet Harbor (2018)/Season 01/Quiet Harbor - S01E05 {written}.mkv"),
+            );
+            let file = path.as_str().rsplit('/').next().unwrap();
+            let read = ShowParser.parse(file).quality;
+            assert_eq!(
+                (read.hdr, read.resolution, read.source),
+                (hdr, Some(Resolution::P2160), Some(Source::WebDl)),
+                "{file}"
+            );
+        }
+        let film = title("Quiet Harbor", Some(2018));
+        let parsed = FilmParser.parse("Quiet.Harbor.2018.2160p.UHD.BluRay.REMUX.DV.HEVC-GROUP");
+        let path = placed_path(&film, &[&part(None, None)], &parsed, "mkv", None).unwrap();
+        assert_eq!(
+            path.as_str(),
+            "Quiet Harbor (2018)/Quiet Harbor (2018) [Remux-2160p][DV].mkv"
+        );
+        let file = path.as_str().rsplit('/').next().unwrap();
+        assert_eq!(FilmParser.parse(file).quality.hdr, Some(Hdr::DolbyVision));
+    }
+
     /// A source may put the year in the name to tell namesakes apart (#572).
     #[test]
     fn a_name_that_carries_its_year_gets_it_once() {
@@ -340,7 +396,7 @@ mod tests {
                 Some(1996),
                 "Mission.Impossible.1996.2160p.UHD.BluRay.REMUX.HDR.HEVC-GROUP",
                 "mkv",
-                "Mission - Impossible (1996)/Mission - Impossible (1996) [Remux-2160p].mkv",
+                "Mission - Impossible (1996)/Mission - Impossible (1996) [Remux-2160p][HDR10].mkv",
             ),
             (
                 "AC/DC: Let There Be Rock",

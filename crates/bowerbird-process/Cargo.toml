@@ -14,6 +14,10 @@ tokio.workspace = true
 tracing.workspace = true
 zip.workspace = true
 
+[features]
+# `testing::matroska` and `testing::mp4`, for other crates' tests.
+testing = []
+
 [dev-dependencies]
 crc32fast.workspace = true
 tempfile.workspace = true

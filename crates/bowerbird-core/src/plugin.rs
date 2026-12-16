@@ -14,7 +14,7 @@ mod rule;
 
 pub use blame::{Blame, cannot_read};
 pub use container_reader::{
-    Container, ContainerReader, Picture, ReadFailure, Unchecked, unchecked,
+    Color, Container, ContainerReader, Picture, ReadFailure, Unchecked, unchecked,
 };
 pub use download_client::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFigures, DownloadFile,

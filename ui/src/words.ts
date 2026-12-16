@@ -520,7 +520,7 @@ const AUDIO_WORDS: Record<string, string> = {
 
 /** "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB": the one way a quality is written. */
 export function qualityLabel(quality: Quality): string {
-  // A scanned file's Quality comes from its name; only its resolution may come from its headers.
+  // A scanned file's Quality comes from its name; its resolution and HDR may come from its headers.
   const words = [
     leadWords(quality) ?? "Quality unknown",
     quality.three_d && "3D",

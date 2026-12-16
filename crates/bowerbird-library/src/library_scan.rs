@@ -31,7 +31,7 @@ use crate::gauges::{self, Scanned};
 use crate::in_flight;
 use crate::library_config::LibraryConfig;
 use crate::media_file::{
-    self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Header, Piece, ToReadAgain,
+    self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Piece, ToReadAgain,
 };
 use crate::moved;
 use crate::re_added;
@@ -783,7 +783,7 @@ impl LibraryScan {
 #[derive(Default)]
 struct Looked {
     resolutions: Vec<FoundResolution>,
-    reads: Vec<(LibraryPath, Result<Header, ReadFailure>)>,
+    reads: Vec<(LibraryPath, Result<Container, ReadFailure>)>,
 }
 
 impl Looked {
@@ -795,8 +795,7 @@ impl Looked {
     ) -> Option<Container> {
         match read {
             Ok(Some(container)) => {
-                self.reads
-                    .push((path.clone(), Ok(Header::from(&container))));
+                self.reads.push((path.clone(), Ok(container.clone())));
                 Some(container)
             }
             Ok(None) => None,
@@ -1605,7 +1604,7 @@ struct Walked {
     resolutions_found: Vec<FoundResolution>,
     /// What reading the files found, new ones and those `to_read_again` holds: their
     /// Header, or why they could not be read.
-    reads: Vec<(LibraryPath, Result<Header, ReadFailure>)>,
+    reads: Vec<(LibraryPath, Result<Container, ReadFailure>)>,
     /// Recorded paths whose file is now another size, and that size: each is a new file.
     resized: HashMap<LibraryPath, u64>,
 }

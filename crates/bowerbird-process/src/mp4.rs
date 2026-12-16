@@ -1,13 +1,15 @@
 //! MP4 and QuickTime (ISO BMFF): `mvhd`'s duration, the first video track's `tkhd` picture
-//! size, and the `©nam` and `©day` items of `moov/meta` and `moov/udta/meta`. Boxes are
-//! walked by seeking, a fixed number of levels deep; `mdat` and sample tables are never read.
+//! size and its sample entry's color, and the `©nam` and `©day` items of `moov/meta` and
+//! `moov/udta/meta`. Boxes are walked by seeking, a fixed number of levels deep; `mdat` and
+//! sample tables are never read.
 
 use std::io::{Read, Seek};
 use std::time::Duration;
 
-use bowerbird_core::plugin::{Container, Picture};
+use bowerbird_core::plugin::{Color, Container, Picture};
 
 use crate::bounded_file::BoundedFile;
+use crate::color::{DOLBY_VISION, color};
 use crate::header_reader::{non_empty, year};
 
 /// The longest text item read; a title is short, cover art is not text.
@@ -24,12 +26,12 @@ pub(crate) fn read<R: Read + Seek>(file: &mut BoundedFile<R>) -> Result<Containe
         at = found.end;
     };
     let mut duration = None;
-    let mut picture = None;
+    let mut video = None;
     let mut tags = [Tags::default(), Tags::default()];
     for child in boxes(file, &moov)? {
         match &child.kind {
             b"mvhd" => duration = Some(movie_duration(file, &child)?),
-            b"trak" if picture.is_none() => picture = video_picture(file, &child)?,
+            b"trak" if video.is_none() => video = video_track(file, &child)?,
             b"meta" => tags[0] = meta_tags(file, &child)?,
             b"udta" => {
                 for meta in boxes(file, &child)? {
@@ -43,9 +45,11 @@ pub(crate) fn read<R: Read + Seek>(file: &mut BoundedFile<R>) -> Result<Containe
     }
     let duration = duration.ok_or("no mvhd box")?;
     let [moov_tags, udta_tags] = tags;
+    let (picture, color) = video.unzip();
     Ok(Container {
         duration,
         picture,
+        color: color.flatten(),
         title: moov_tags.title.or(udta_tags.title),
         year: moov_tags.year.or(udta_tags.year),
         ..Container::default()
@@ -173,12 +177,14 @@ fn movie_duration<R: Read + Seek>(
         .flatten())
 }
 
-/// `tkhd`'s picture size when `mdia/hdlr` names the track video.
-fn video_picture<R: Read + Seek>(
+/// `tkhd`'s picture size and the sample entry's color when `mdia/hdlr` names the track
+/// video.
+fn video_track<R: Read + Seek>(
     file: &mut BoundedFile<R>,
     trak: &BoxHeader,
-) -> Result<Option<Picture>, String> {
+) -> Result<Option<(Picture, Option<Color>)>, String> {
     let mut picture = None;
+    let mut color = None;
     let mut video = false;
     for child in boxes(file, trak)? {
         match &child.kind {
@@ -194,16 +200,56 @@ fn video_picture<R: Read + Seek>(
                 });
             }
             b"mdia" => {
-                for hdlr in boxes(file, &child)? {
-                    if &hdlr.kind == b"hdlr" {
-                        video = body(file, &hdlr, 12)?.get(8..12) == Some(b"vide");
+                for inner in boxes(file, &child)? {
+                    match &inner.kind {
+                        b"hdlr" => video = body(file, &inner, 12)?.get(8..12) == Some(b"vide"),
+                        // `hdlr` usually comes first; a `minf` before it leaves the color
+                        // unknown. A sound entry is laid out otherwise, and a color box that
+                        // does not parse leaves the color unknown.
+                        b"minf" if video => color = sample_color(file, &inner).ok().flatten(),
+                        _ => {}
                     }
                 }
             }
             _ => {}
         }
     }
-    Ok(picture.filter(|_| video))
+    Ok(picture.filter(|_| video).map(|picture| (picture, color)))
+}
+
+/// The longest Dolby Vision configuration record read; it is 24 bytes.
+const RECORD: u64 = 64;
+
+/// What `minf/stbl/stsd`'s first sample entry says in its `colr` and Dolby Vision boxes.
+fn sample_color<R: Read + Seek>(
+    file: &mut BoundedFile<R>,
+    minf: &BoxHeader,
+) -> Result<Option<Color>, String> {
+    let Some(stbl) = boxes(file, minf)?.into_iter().find(|b| &b.kind == b"stbl") else {
+        return Ok(None);
+    };
+    let Some(stsd) = boxes(file, &stbl)?.into_iter().find(|b| &b.kind == b"stsd") else {
+        return Ok(None);
+    };
+    // A full box, then the entry count.
+    let Some(entry) = next_box(file, stsd.body + 8, stsd.end)? else {
+        return Ok(None);
+    };
+    // A visual sample entry's own fields take 78 bytes before its boxes.
+    let mut transfer = None;
+    let mut dolby_vision = None;
+    for child in children(file, entry.body + 78, entry.end)? {
+        if &child.kind == b"colr" {
+            let bytes = body(file, &child, 10)?;
+            // `nclx` (ISO) or `nclc` (QuickTime): primaries, then transfer.
+            if matches!(bytes.get(..4), Some(b"nclx" | b"nclc")) {
+                transfer = be16(&bytes, 6).map(u64::from);
+            }
+        } else if DOLBY_VISION.contains(&&child.kind) {
+            dolby_vision = Some(body(file, &child, RECORD)?);
+        }
+    }
+    Ok(color(transfer, dolby_vision.as_deref()))
 }
 
 #[derive(Default)]
@@ -246,6 +292,10 @@ fn meta_tags<R: Read + Seek>(file: &mut BoundedFile<R>, meta: &BoxHeader) -> Res
         }
     }
     Ok(tags)
+}
+
+fn be16(bytes: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_be_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
 }
 
 fn be32(bytes: &[u8], at: usize) -> Option<u32> {

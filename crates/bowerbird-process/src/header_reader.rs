@@ -339,6 +339,79 @@ mod tests {
         assert_eq!(container.duration.map(|d| d.as_secs()), Some(620));
     }
 
+    /// #2250: the color a 4K file's headers give, in both containers, from a file on disk.
+    #[tokio::test]
+    async fn hdr10_hlg_dolby_vision_and_sdr_files_read_as_such_from_their_headers() {
+        use bowerbird_core::Hdr;
+        use bowerbird_core::plugin::Color;
+
+        use crate::testing::{self, Video};
+
+        let color = |dolby_vision, hdr| Some(Color { dolby_vision, hdr });
+        let cases = [
+            (
+                "a Blu-ray remux in HDR10",
+                Some(16),
+                None,
+                color(false, Some(Hdr::Hdr10)),
+            ),
+            (
+                "a broadcast capture in HLG",
+                Some(18),
+                None,
+                color(false, Some(Hdr::Hlg)),
+            ),
+            (
+                "a web episode in plain SDR",
+                Some(1),
+                None,
+                color(false, None),
+            ),
+            (
+                "a web episode in Dolby Vision over HDR10",
+                Some(16),
+                Some(1),
+                color(true, Some(Hdr::Hdr10)),
+            ),
+            // Profile 5's picture says no transfer; only its record names it.
+            (
+                "a web episode in Dolby Vision alone",
+                Some(2),
+                Some(0),
+                color(true, None),
+            ),
+            ("an older encode that writes no color", None, None, None),
+            (
+                "a muxer that leaves the transfer unspecified",
+                Some(2),
+                None,
+                None,
+            ),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        for (scenario, transfer, dolby_vision, want) in cases {
+            let video = Video {
+                transfer,
+                dolby_vision,
+                ..Video::uhd()
+            };
+            for (extension, bytes) in [
+                ("mkv", testing::matroska(video)),
+                ("mp4", testing::mp4(video)),
+            ] {
+                let path = dir.path().join(format!("film.{extension}"));
+                std::fs::write(&path, bytes).unwrap();
+                let container = HeaderReader.read(&path).await.unwrap().unwrap();
+                assert_eq!(container.color, want, "{scenario}, {extension}");
+                assert_eq!(
+                    container.picture.map(Picture::resolution),
+                    Some(Resolution::P2160),
+                    "{scenario}, {extension}"
+                );
+            }
+        }
+    }
+
     /// An EBML element header with an 8-byte size.
     fn ebml(id: &[u8], size: u64) -> Vec<u8> {
         let mut header = id.to_vec();

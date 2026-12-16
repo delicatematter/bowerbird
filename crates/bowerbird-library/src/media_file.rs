@@ -1133,13 +1133,14 @@ pub fn fill_resolution(
 }
 
 /// Gives the live files at `path` what reading them found: a [`Header`] to those that have
-/// none, clearing a reason [`read_again`] retries; or why they could not be read, to those
-/// with no Header and no other reason.
+/// none, the HDR the headers say over the name's (BEHAVIORS 8.1), clearing a reason
+/// [`read_again`] retries; or why they could not be read, to those with no Header and no
+/// other reason.
 pub fn fill_read(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
-    found: &Result<Header, ReadFailure>,
+    found: &Result<Container, ReadFailure>,
 ) -> Result<(), StoreError> {
     for mut file in read(
         connection,
@@ -1151,9 +1152,12 @@ pub fn fill_read(
         let before = file.clone();
         let retried = read_again(file.unchecked, path);
         match found {
-            Ok(header) => {
+            Ok(container) => {
                 if file.header == Header::default() {
-                    file.header = *header;
+                    file.header = Header::from(container);
+                }
+                if let Some(color) = container.color {
+                    file.quality.hdr = color.over(file.quality.hdr);
                 }
                 if retried {
                     file.unchecked = None;

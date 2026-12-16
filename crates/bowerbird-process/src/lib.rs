@@ -3,11 +3,14 @@
 
 mod avi;
 mod bounded_file;
+mod color;
 mod header_reader;
 mod matroska;
 mod mp4;
 mod mpeg_ts;
 mod sequence_header;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 mod unpack;
 
 pub use header_reader::HeaderReader;

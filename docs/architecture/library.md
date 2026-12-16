@@ -316,3 +316,9 @@
 **Over:** one lock over every scan.
 **Because:** the moved-files scan runs inside a Job's round, which would then wait minutes behind a full scan. Two scans already ran side by side before.
 **Revisit if:** two scans at once are seen to adopt or mark gone the same file twice.
+
+### A held file's HDR: headers over name, read only when a scan reads anyway
+**Chose:** when a scan reads a file's headers, the HDR they state replaces the name's; HDR10+ on a PQ picture stays, since only frames carry it. A placed file keeps its Release's HDR and its name carries it (`[WEBDL-2160p][DV]`). Files already held with a stored Header are not read again for it (#2250).
+**Over:** the name alone; or one pass reading every held file's headers again.
+**Because:** a name written by another tool often drops the HDR word, while the headers are what a player reads. A full pass costs one open and a few small reads per file, every file of every Library at once, for a fact no rule ranks yet (#2252).
+**Revisit if:** a rule ranks HDR and held files named without it must be read again (#2267).

@@ -32,7 +32,7 @@ bowerbird-http.workspace = true
 bowerbird-import.workspace = true
 bowerbird-indexers.workspace = true
 bowerbird-placer.workspace = true
-bowerbird-process.workspace = true
+bowerbird-process = { workspace = true, features = ["testing"] }
 bowerbird-script.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
