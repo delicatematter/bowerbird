@@ -104,9 +104,9 @@ test("the Library's top names each Hard error and links to where it is fixed", a
   const { given } = answers(
     ["warning_a"],
     [
-      { kind: "download_client", warning_ids: ["warning_a"] },
-      { kind: "media_paths", warning_ids: ["warning_b"] },
-      { kind: "trackers", warning_ids: [] },
+      { kind: "download_client", warning_ids: ["warning_a"], missing: [] },
+      { kind: "media_paths", warning_ids: ["warning_b"], missing: [] },
+      { kind: "trackers", warning_ids: [], missing: [] },
     ],
   );
   const page = await mount(Library, "/", given);
@@ -118,4 +118,12 @@ test("the Library's top names each Hard error and links to where it is fixed", a
   assert.equal(page.find("Downloads", "A").getAttribute("href"), "/settings/downloads");
   assert.equal(page.find("Media paths", "A").getAttribute("href"), "/settings/library");
   assert.equal(page.find("Trackers", "A").getAttribute("href"), "/settings/trackers");
+});
+
+// #2127
+test("a missing default Media path is a Hard error naming its Kind", async () => {
+  const { given } = answers([], [{ kind: "media_path_defaults", warning_ids: [], missing: ["film", "show"] }]);
+  const page = await mount(Library, "/", given);
+  assert.deepEqual(strip(page), [["No default for films or shows", "Media paths"]]);
+  assert.equal(page.find("Media paths", "A").getAttribute("href"), "/settings/library");
 });

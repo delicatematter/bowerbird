@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
 use bowerbird_core::{
-    CallContext, ErrorKind, Library, LoggedEvent, Mode, NoInput, Operation, OperationError,
+    CallContext, ErrorKind, Kind, Library, LoggedEvent, Mode, NoInput, Operation, OperationError,
     PlacementRule, Size, Storage, Tag, Title, WarningKind, date,
 };
 use bowerbird_store::record::{decode, encode};
@@ -340,6 +340,9 @@ pub struct MediaPathStatus {
     /// The earlier Media paths that take every Title its rules match, so none goes here by
     /// rule; it still takes a pick and keeps its files. Empty when its rules take some Title.
     pub covered_by: Vec<MediaPathId>,
+    /// The Kinds it is the default for: where a Title no rule takes goes. Empty while either
+    /// default is missing.
+    pub default_for: Vec<Kind>,
     /// As Config gives it; unset fields mean the probe decides.
     pub storage: Storage,
     /// Absent until the worker of a running `serve` has probed this path.
@@ -388,7 +391,8 @@ impl Operation for MediaPathList {
         how long that took (`seconds`) and what that scan found, even a scan that changed \
         nothing, and why scans refuse it: the latest scan's refusal, or an overlap with another \
         Media path or one of Bowerbird's own folders, which no scan or placement touches. \
-        `covered_by` names the earlier Media paths that take every Title its rules match. `held` \
+        `covered_by` names the earlier Media paths that take every Title its rules match. \
+        `default_for`: the Kinds it is the default for. `held` \
         counts the Held Titles with a live file in the Media path, and its live files and their \
         bytes less those a refused scan did not find; the top-level `held` is all Media paths \
         together, a Title in two counted once. `free` and `total` are its filesystem's room left \
@@ -468,6 +472,7 @@ impl Operation for MediaPathList {
                 path: media_path.path.clone(),
                 placement: media_path.placement.clone(),
                 covered_by,
+                default_for: library.defaults_of(&media_path.id),
                 storage: media_path.storage.clone(),
                 effective_methods: if read_only {
                     Vec::new()

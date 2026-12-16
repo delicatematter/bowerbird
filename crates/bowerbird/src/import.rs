@@ -170,7 +170,7 @@ async fn an_import_brings_in_what_they_hold_and_changes_nothing_else() {
         json!({"config": [{"kind": "library", "id": "library", "item": {"media_paths": [
             {"id": "movies", "path": media.join("movies")},
             {"id": "tv", "path": media.join("tv")},
-        ]}}]}),
+        ], "default_for_films": "movies", "default_for_shows": "tv"}}]}),
     )
     .await;
     assert_eq!(saved["errors"], json!([]), "{saved}");

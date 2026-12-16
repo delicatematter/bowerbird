@@ -966,10 +966,10 @@ pub(crate) mod tests {
             (
                 "library",
                 KindCase {
-                    item: json!({"media_paths": [{"id": "films", "path": films}]}),
+                    item: json!({"media_paths": [{"id": "films", "path": films}], "default_for_films": "films", "default_for_shows": "films"}),
                     secrets: json!({}),
-                    edit: json!({"media_paths": [{"id": "films", "path": films, "placement": [{"kind": "film"}]}]}),
-                    mistake: json!({"media_paths": [{"id": "films", "path": missing}]}),
+                    edit: json!({"media_paths": [{"id": "films", "path": films, "placement": [{"kind": "film"}]}], "default_for_films": "films", "default_for_shows": "films"}),
+                    mistake: json!({"media_paths": [{"id": "films", "path": missing}], "default_for_films": "films", "default_for_shows": "films"}),
                     field: "media_paths.films.path",
                     typed: missing,
                 },

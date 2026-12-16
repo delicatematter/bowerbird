@@ -472,6 +472,8 @@ pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Libra
         auto_adopt: true,
         adopted_profile: None,
         adopted_follow: false,
+        default_for_films: None,
+        default_for_shows: None,
     };
     Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]))
 }

@@ -162,6 +162,9 @@ export function ConfigItems({ page }: { page: SettingsPage }) {
 /** The one Library's kind and id (invariant 1), as Rust `Library::ID` and `refuse_id` hold it. */
 const LIBRARY = "library";
 
+/** The Library's default Media path for each Kind (#2127). */
+const DEFAULT_KEYS = ["default_for_films", "default_for_shows"];
+
 const mapping = (value: unknown) =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
@@ -565,11 +568,13 @@ export function MediaPaths(props: { titled?: boolean }) {
         media_paths.map((entry) => shape(idOf(entry), rulesIn(entry))),
         statuses.map((status) => shape(status.media_path_id, status.placement)),
       );
-    const catchAll = catchAlls(
+    const ruled = catchAlls(
       media_paths
         ? media_paths.map((entry) => ({ id: idOf(entry), placement: rulesIn(entry) }))
         : statuses.map((status) => ({ id: status.media_path_id, placement: status.placement })),
     );
+    // What no rule takes goes to the Default (#2127).
+    const goesTo = (kind: RuleKind) => ruled[kind] ?? statuses.find((status) => status.default_for.includes(kind))?.media_path_id;
     return (
       <>
         {refused && <ErrorBox error={refused} />}
@@ -578,7 +583,7 @@ export function MediaPaths(props: { titled?: boolean }) {
             {RULE_KINDS.map((kind) => (
               <span key={kind} data-kind={kind}>
                 {kindWord(kind)}s →{" "}
-                {catchAll[kind] ? <code>{catchAll[kind]}</code> : <span className="pill pill-trouble">none</span>}
+                {goesTo(kind) ? <code>{goesTo(kind)}</code> : <span className="pill pill-trouble">none</span>}
               </span>
             ))}
           </p>
@@ -618,6 +623,7 @@ export function MediaPaths(props: { titled?: boolean }) {
           <MediaPathDialog
             id={open.id}
             field={mediaPathField}
+            defaults={(schema.value.fields.library ?? []).filter((child) => DEFAULT_KEYS.includes(child.key))}
             file={savedItem}
             tags={loaded.value.tags}
             onDone={(next) => {
@@ -787,7 +793,15 @@ function MediaPathRow(props: {
  * Add (no `id`) or edit one Media path: it saves the Library item with it in place, or last when new. `onDone` has
  * the Media paths saved, or nothing on Cancel.
  */
-function MediaPathDialog(props: { id?: string; field: Field; file?: Item; tags: string[]; onDone: (saved?: Record<string, unknown>[]) => void }) {
+function MediaPathDialog(props: {
+  id?: string;
+  field: Field;
+  /** The Library's `default_for_films` and `default_for_shows`. */
+  defaults: Field[];
+  file?: Item;
+  tags: string[];
+  onDone: (saved?: Record<string, unknown>[]) => void;
+}) {
   const latest = useRef<Record<string, unknown>[] | undefined>(undefined);
   return (
     <DraftProvider onSaved={() => props.onDone(latest.current)}>
@@ -803,6 +817,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   // None saved yet: the first Media path makes the Library item.
   const base = mapping(file?.item) ?? { media_paths: [] };
   const was = mediaPathList(at(base, "media_paths")) ?? [];
+  const current = mapping(draft.items[`${LIBRARY}/${LIBRARY}`]?.item) ?? base;
   const drafted = mediaPathList(at(draft.items[`${LIBRARY}/${LIBRARY}`]?.item, "media_paths"));
   const [added, setAdded] = useState<Record<string, unknown>>({ id: "", path: "", placement: rulesOf(DEFAULT_TAKES) });
   const id = adding ? idOf(added) : (props.id ?? "");
@@ -813,7 +828,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
     if (adding) setAdded(next);
     const media_paths = put(was, next);
     props.latest.current = media_paths;
-    draft.setItem(LIBRARY, LIBRARY, { ...base, media_paths }, file ? base : undefined);
+    draft.setItem(LIBRARY, LIBRARY, { ...current, media_paths }, file ? base : undefined);
   };
   const errors = draft.errors.filter((error) => error.kind === LIBRARY && error.id === LIBRARY);
   const own = `media_paths.${id}`;
@@ -826,12 +841,20 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
     pinned: (key) => at(value, key) !== undefined,
     ...lookup,
   };
+  // A save without both defaults is refused (#2127): one the Library lacks is picked here, or the first Media path could never be added.
+  const unset = adding ? props.defaults.filter((child) => !was.some((entry) => idOf(entry) === at(base, child.key))) : [];
+  const library: Access = {
+    read: (key) => ({ value: at(current, key), original: at(base, key) }),
+    write: (key, next) => draft.setItem(LIBRARY, LIBRARY, withAt(current, key, next) as Record<string, unknown>, file ? base : undefined),
+    ...errorLookup(errors),
+    media_paths: [...was.map(idOf), ...(id === "" || taken ? [] : [id])],
+  };
   const storage = field.fields.find((child) => child.key === "storage");
   const placementField = field.fields.find((child) => child.key === "placement");
   const filesystem = storage?.fields.find((child) => child.key === "storage.filesystem");
   const rules = (Array.isArray(at(value, "placement")) ? at(value, "placement") : []) as PlacementRule[];
   // Every refusal no field here draws, such as the other half of an overlap, named by its key.
-  const elsewhere = errors.filter((error) => !error.field.startsWith(`${own}.`));
+  const elsewhere = errors.filter((error) => !error.field.startsWith(`${own}.`) && !unset.some((child) => child.key === error.field));
   const nameError = taken ? "taken" : lookup.errorOf("id");
   return (
     <DraftDialog
@@ -871,6 +894,9 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
         />
       )}
       {filesystem && <FieldEditor field={filesystem} access={access} />}
+      {unset.map((child) => (
+        <FieldEditor key={child.key} field={child} access={library} />
+      ))}
     </DraftDialog>
   );
 }

@@ -68,6 +68,18 @@ pub struct Library {
     /// Only with `adopted_profile`. When off, a show found on disk gets only the episodes it has.
     #[serde(default)]
     pub adopted_follow: bool,
+    /// Where a film goes when no rule takes it.
+    ///
+    /// Needed once there is a Media path; it may also be the default for shows. Until both
+    /// defaults are set, a film no rule takes is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_for_films: Option<MediaPathId>,
+    /// Where a show goes when no rule takes it.
+    ///
+    /// Needed once there is a Media path; it may also be the default for films. Until both
+    /// defaults are set, a show no rule takes is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_for_shows: Option<MediaPathId>,
 }
 
 /// A place on disk the Library spans.
@@ -84,10 +96,11 @@ pub struct MediaPath {
     /// How files are put here.
     #[serde(default)]
     pub storage: Storage,
-    /// No rules: it takes only Titles already here or picked here.
+    /// If empty, it takes only picks, defaults and what is here.
     ///
     /// The first Media path with a matching rule gets the Title. Media paths are tried top to
-    /// bottom. A rule matches when the Title is that Kind and has all of the rule's Tags.
+    /// bottom. A rule matches when the Title is that Kind and has all of the rule's Tags. A
+    /// Title no rule takes goes to its Kind's default.
     #[serde(default)]
     pub placement: Vec<PlacementRule>,
 }
@@ -117,15 +130,6 @@ impl MediaPath {
     /// The first of its rules `title` matches.
     pub fn rule_for(&self, title: &Title) -> Option<&PlacementRule> {
         self.placement.iter().find(|rule| rule.matches(title))
-    }
-
-    /// Whether every rule takes shows (`show`), or every rule takes films. False with no rules.
-    pub fn takes_only(&self, show: bool) -> bool {
-        !self.placement.is_empty()
-            && self
-                .placement
-                .iter()
-                .all(|rule| rule.kind.is_show() == show)
     }
 }
 
@@ -174,6 +178,50 @@ impl Library {
     /// The Media paths' ids, in order.
     pub fn media_path_ids(&self) -> impl Iterator<Item = &MediaPathId> {
         self.media_paths.iter().map(|media_path| &media_path.id)
+    }
+
+    /// Where a Title of `kind` no rule takes goes. `None` until both defaults name a listed
+    /// Media path (#2127): a Library written before them places as it did.
+    pub fn default_for(&self, kind: Kind) -> Option<&MediaPathId> {
+        if !self.missing_defaults().is_empty() {
+            return None;
+        }
+        match kind {
+            Kind::Film => self.default_for_films.as_ref(),
+            Kind::Show => self.default_for_shows.as_ref(),
+        }
+    }
+
+    /// The Kinds whose default `id` is.
+    pub fn defaults_of(&self, id: &MediaPathId) -> Vec<Kind> {
+        [Kind::Film, Kind::Show]
+            .into_iter()
+            .filter(|kind| self.default_for(*kind) == Some(id))
+            .collect()
+    }
+
+    /// The Kinds whose default is unset or names no listed Media path.
+    pub fn missing_defaults(&self) -> Vec<Kind> {
+        [
+            (Kind::Film, &self.default_for_films),
+            (Kind::Show, &self.default_for_shows),
+        ]
+        .into_iter()
+        .filter(|(_, id)| id.as_ref().is_none_or(|id| self.media_path(id).is_none()))
+        .map(|(kind, _)| kind)
+        .collect()
+    }
+
+    /// Whether `media_path` takes only shows (`show`), or only films: by its rules, a default
+    /// counting as a rule naming its Kind. False when it takes neither.
+    pub fn takes_only(&self, media_path: &MediaPath, show: bool) -> bool {
+        let mut kinds = media_path
+            .placement
+            .iter()
+            .map(|rule| rule.kind)
+            .chain(self.defaults_of(&media_path.id))
+            .peekable();
+        kinds.peek().is_some() && kinds.all(|kind| kind.is_show() == show)
     }
 
     /// The earlier Media paths that take every Title `id`'s rules match, in order. Empty when a
@@ -279,6 +327,8 @@ mod tests {
             auto_adopt: true,
             adopted_profile: None,
             adopted_follow: false,
+            default_for_films: None,
+            default_for_shows: None,
         }
     }
 

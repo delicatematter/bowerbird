@@ -80,6 +80,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     // machine.
     let library = json!({"kind": "library", "id": "library", "item": {
         "media_paths": [{"id": "films", "path": media, "placement": [{"kind": "film"}]}],
+        "default_for_films": "films", "default_for_shows": "films",
     }});
     let indexer = json!({"kind": "tracker", "id": "one", "item": {
         "script": "tracker_one",

@@ -54,6 +54,7 @@ async fn save_media_paths(registry: &Registry, media_paths: &[(&str, &Path)]) {
         "settings_save",
         json!({"config": [{"kind": "library", "id": "library", "item": {
             "media_paths": media_paths,
+            "default_for_films": media_paths[0]["id"], "default_for_shows": media_paths[0]["id"],
         }}]}),
     )
     .await;

@@ -3,16 +3,19 @@ import { useLoad } from "./common";
 import type { LiveMessage } from "./live";
 import { Link } from "./router";
 import type { HardError, HardErrorKind, SystemInfoOutput } from "./types";
+import { kindWord } from "./words";
 
 /** `unset`: the words when nothing is set, so no Warning stands behind it. */
 const HARD_ERROR: Record<HardErrorKind, { broken: string; unset?: string; to: string; fix: string }> = {
   download_client: { broken: "Download client unavailable", to: "/settings/downloads", fix: "Downloads" },
   media_paths: { broken: "No Media path usable", unset: "No Media path", to: "/settings/library", fix: "Media paths" },
   trackers: { broken: "No Tracker working", unset: "No Tracker on", to: "/settings/trackers", fix: "Trackers" },
+  media_path_defaults: { broken: "No default", to: "/settings/library", fix: "Media paths" },
 };
 
-function hardErrorWords({ kind, warning_ids }: HardError): string {
+function hardErrorWords({ kind, warning_ids, missing }: HardError): string {
   const { broken, unset } = HARD_ERROR[kind];
+  if (missing.length > 0) return `${broken} for ${missing.map((k) => `${kindWord(k).toLowerCase()}s`).join(" or ")}`;
   return warning_ids.length === 0 && unset ? unset : broken;
 }
 

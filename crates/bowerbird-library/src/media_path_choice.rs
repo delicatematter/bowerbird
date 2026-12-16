@@ -1,11 +1,11 @@
-//! Which Media path a Title's files go to: the one already holding them, the one picked, else
-//! the first in order with a placement rule the Title matches.
+//! Which Media path a Title's files go to: the one already holding them, the one picked, the
+//! first in order with a placement rule the Title matches, else its Kind's default.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{Library, PlacementRule, SaveItems, Title, ValidationError};
+use bowerbird_core::{Kind, Library, PlacementRule, SaveItems, Title, ValidationError};
 pub use bowerbird_wants::want::TitleMediaPaths;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -34,6 +34,9 @@ bowerbird_core::text_enum! {
         Picked = "picked",
         /// The first Media path with a placement rule the Title matches.
         Rule = "rule",
+        /// No rule takes the Title: its Kind's default, `default_for_films` or
+        /// `default_for_shows`.
+        Default = "default",
     }
 }
 
@@ -55,7 +58,18 @@ pub fn validate_library(
 /// (#818), but only one new or moved since `before`, so an unmounted drive neither keeps the
 /// Library from loading nor blocks an edit to the rest. A read-only folder saves: that is a
 /// Warning. Blocks on file I/O.
+///
+/// It also refuses Media paths without both defaults. Only a save checks that, so a
+/// `library.yaml` written before them still loads (#2127).
 pub fn library_on_save(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {
+    let mut errors = unreadable_folders(library, before);
+    if !library.media_paths.is_empty() {
+        errors.extend(missing_defaults(library, before));
+    }
+    errors
+}
+
+fn unreadable_folders(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {
     library
         .media_paths
         .iter()
@@ -74,6 +88,28 @@ pub fn library_on_save(library: &Library, before: Option<&Library>) -> Vec<Valid
         .collect()
 }
 
+/// A default a save drops with its Media path is named, so a person sees which one it was.
+fn missing_defaults(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {
+    let kept_before = |id: &&MediaPathId| before.is_some_and(|b| b.media_path(id).is_some());
+    library
+        .missing_defaults()
+        .into_iter()
+        .map(|kind| {
+            let (field, set) = match kind {
+                Kind::Film => ("default_for_films", &library.default_for_films),
+                Kind::Show => ("default_for_shows", &library.default_for_shows),
+            };
+            let name = format!("the default for {kind}s");
+            let message = match set.as_ref() {
+                None => format!("pick {name}"),
+                Some(id) if kept_before(&id) => format!("cannot remove `{id}`: it is {name}"),
+                Some(_) => format!("{name} is not a Media path"),
+            };
+            ValidationError::new(field, message)
+        })
+        .collect()
+}
+
 fn unreadable(path: &Path) -> Option<&'static str> {
     match std::fs::metadata(path) {
         Ok(found) if !found.is_dir() => return Some("not a folder"),
@@ -86,7 +122,7 @@ fn unreadable(path: &Path) -> Option<&'static str> {
 
 /// A Title with files in a Media path stays there, so a show never splits across Media paths
 /// when its Tags, the rules or their order change. A Media path no longer in Config is passed
-/// over. `None`: no Media path takes the Title.
+/// over. `None` only while a default is missing: no Media path takes the Title.
 pub fn choose(
     library: &Library,
     title: &Title,
@@ -107,9 +143,11 @@ pub fn choose(
         (current, MediaPathReason::AlreadyThere, None)
     } else if let Some(picked) = known(&placed.picked) {
         (picked, MediaPathReason::Picked, None)
-    } else {
-        let (id, rule) = first?;
+    } else if let Some((id, rule)) = first {
         (id.clone(), MediaPathReason::Rule, Some(rule.clone()))
+    } else {
+        let id = library.default_for(title.kind)?;
+        (id.clone(), MediaPathReason::Default, None)
     };
     Some(MediaPathChoice {
         path: library
@@ -146,7 +184,7 @@ pub fn offered(
         let Some(media_path) = library.media_path(id) else {
             continue;
         };
-        let other_kind = media_path.takes_only(!title.kind.is_show());
+        let other_kind = library.takes_only(media_path, !title.kind.is_show());
         if offered.contains(id) || (other_kind && Some(id) != chosen) {
             continue;
         }

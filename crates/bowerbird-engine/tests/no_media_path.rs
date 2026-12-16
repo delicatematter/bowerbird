@@ -1,5 +1,6 @@
 //! A Title no Media path's placement rules take: refused when added, never searched or placed,
 //! and one `no_media_path` Warning for films and one for shows until a rule takes them (#955).
+//! With both defaults set, it goes to its Kind's default instead (#2127).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 mod common;
@@ -8,17 +9,17 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::LibraryId;
+use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
+use bowerbird_core::id::{LibraryId, MediaPathId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, Kind, Library, PartState, PlacementRule, Release,
-    WarningKind,
+    CallContext, Caller, ErrorKind, Event, Kind, Library, PartState, PlacementRule, Registry,
+    Release, Tag, WarningKind,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::LibraryConfig;
 use common::World;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::watch;
 
 type LibrarySender = watch::Sender<Arc<BTreeMap<LibraryId, Library>>>;
@@ -245,4 +246,178 @@ async fn a_download_finished_after_its_rule_went_waits_before_place() {
     config.send_replace(taking(&world, &[Kind::Film]));
     engine.tick().await.unwrap();
     assert_eq!(world.placer.destinations().len(), 1, "placed once taken");
+}
+
+/// #2127: Media paths with their rules, and the two defaults. Each folder is made under the
+/// World's temp folder.
+fn defaulting(
+    world: &World,
+    media_paths: &[(&str, &[PlacementRule])],
+    films: &str,
+    shows: &str,
+) -> Arc<BTreeMap<LibraryId, Library>> {
+    let paths: Vec<(&str, PathBuf)> = media_paths
+        .iter()
+        .map(|(id, _)| {
+            let path = world.path(id);
+            std::fs::create_dir_all(&path).unwrap();
+            (*id, path)
+        })
+        .collect();
+    let mut items = (*common::library(&paths)).clone();
+    for library in items.values_mut() {
+        for (media_path, (_, rules)) in library.media_paths.iter_mut().zip(media_paths) {
+            media_path.placement = rules.to_vec();
+        }
+        library.default_for_films = Some(MediaPathId::new(films));
+        library.default_for_shows = Some(MediaPathId::new(shows));
+    }
+    Arc::new(items)
+}
+
+fn every(kind: Kind) -> PlacementRule {
+    PlacementRule {
+        kind,
+        tags: Vec::new(),
+    }
+}
+
+/// The store's and the Library's operations over `world`.
+fn library_registry(world: &World) -> Registry {
+    let mut registry = world.registry(&hd());
+    bowerbird_library::register(
+        &mut registry,
+        &world.store,
+        &world.bus,
+        &world.library_config,
+        Arc::new(FakeContainerReader),
+        &Default::default(),
+    )
+    .unwrap();
+    registry
+}
+
+async fn call(registry: &Registry, name: &str, input: Value) -> Value {
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    registry.call(context, name, input).await.unwrap()
+}
+
+/// `(media_path_id, reason, rule)` of placement_explain's choice for the Title of a Want.
+async fn explained(registry: &Registry, added: &Value) -> (Value, Value, Value) {
+    let title_id = &added["title"]["id"];
+    let explained = call(registry, "placement_explain", json!({"title_id": title_id})).await;
+    let choice = &explained["choice"];
+    (
+        choice["media_path_id"].clone(),
+        choice["reason"].clone(),
+        choice["rule"].clone(),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_film_no_rule_takes_goes_to_the_films_default() {
+    let mut world = World::new();
+    let library = defaulting(
+        &world,
+        &[("shows", &[every(Kind::Show)]), ("films", &[])],
+        "films",
+        "shows",
+    );
+    world.library_config = LibraryConfig::new(watch::channel(library).1);
+    let registry = library_registry(&world);
+
+    let added = call(
+        &registry,
+        "want_add",
+        json!({"kind": "film", "name": "Paper Lanterns"}),
+    )
+    .await;
+    let title_id = &added["title"]["id"];
+    call(
+        &registry,
+        "tag_add",
+        json!({"title_id": title_id, "tag": "stand-up"}),
+    )
+    .await;
+    assert_eq!(
+        explained(&registry, &added).await,
+        (json!("films"), json!("default"), Value::Null)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_media_path_as_both_defaults_takes_a_film_and_a_show_no_rule_takes() {
+    let mut world = World::new();
+    let anime = PlacementRule {
+        kind: Kind::Show,
+        tags: vec![Tag::new("anime").unwrap()],
+    };
+    let library = defaulting(
+        &world,
+        &[("anime", &[anime]), ("media", &[])],
+        "media",
+        "media",
+    );
+    world.library_config = LibraryConfig::new(watch::channel(library).1);
+    let registry = library_registry(&world);
+
+    for kind in ["film", "show"] {
+        let added = call(
+            &registry,
+            "want_add",
+            json!({"kind": kind, "name": "Copper Fields"}),
+        )
+        .await;
+        assert_eq!(
+            explained(&registry, &added).await,
+            (json!("media"), json!("default"), Value::Null),
+            "{kind}"
+        );
+    }
+}
+
+/// A Library written before the defaults places as before and warns. Once both are set, the
+/// next pass closes the Warning and searches.
+#[tokio::test(start_paused = true)]
+async fn once_both_defaults_are_set_a_film_no_rule_takes_is_searched_and_its_warning_closes() {
+    let (world, config) = world_taking(&[Kind::Show]);
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed);
+    world
+        .matched_film("Paper Lanterns", 2019, "hd", PartState::Missing, None)
+        .await;
+    engine.pace_at(common::now()).await;
+    engine.tick().await.unwrap();
+    assert_eq!(feed.searches(), 0);
+    assert_eq!(world.open_warnings(WarningKind::NoMediaPath).await.len(), 1);
+
+    // One default alone changes nothing.
+    let mut one =
+        (*defaulting(&world, &[("films", &[every(Kind::Show)])], "films", "films")).clone();
+    for library in one.values_mut() {
+        library.default_for_shows = None;
+    }
+    config.send_replace(Arc::new(one));
+    engine.pace_at(common::now()).await;
+    engine.tick().await.unwrap();
+    assert_eq!(feed.searches(), 0);
+    assert_eq!(world.open_warnings(WarningKind::NoMediaPath).await.len(), 1);
+
+    config.send_replace(defaulting(
+        &world,
+        &[("films", &[every(Kind::Show)])],
+        "films",
+        "films",
+    ));
+    engine.pace_at(common::now()).await;
+    assert!(
+        world
+            .open_warnings(WarningKind::NoMediaPath)
+            .await
+            .is_empty()
+    );
+    engine.tick().await.unwrap();
+    assert!(feed.searches() > 0, "searched once the default takes it");
 }

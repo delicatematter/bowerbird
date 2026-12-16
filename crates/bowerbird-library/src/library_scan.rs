@@ -335,7 +335,7 @@ impl LibraryScan {
         for media_path in media_paths {
             let (media_path_id, path) = (media_path.id.clone(), media_path.path.clone());
             let options = ScanOptions {
-                shows_only: media_path.takes_only(true),
+                shows_only: library.takes_only(media_path, true),
                 max_gone: library.max_gone_whole(),
                 confirm_gone,
                 auto_adopt,
@@ -3284,7 +3284,17 @@ mod tests {
             auto_adopt: true,
             adopted_profile: None,
             adopted_follow: false,
+            default_for_films: None,
+            default_for_shows: None,
         };
+        scanner_of(store, library, reader)
+    }
+
+    fn scanner_of(
+        store: &Store,
+        library: Library,
+        reader: impl ContainerReader + 'static,
+    ) -> LibraryScan {
         let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
         let library_config = LibraryConfig::new(receiver);
@@ -3411,6 +3421,58 @@ mod tests {
         for (path, _) in unmatched {
             assert!(films.contains(&path), "{path} is adopted where films go");
         }
+    }
+
+    /// #2127: the default for films takes films, so a film there is adopted though its rules
+    /// take only shows.
+    #[tokio::test]
+    async fn a_film_in_the_films_default_whose_rules_take_only_shows_is_adopted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("media");
+        touch(&path, "Made Up Film (2011)/Made Up Film (2011).mkv", 2000);
+        touch(
+            &path,
+            "Made Up Show/Season 01/Made Up Show S01E01.mkv",
+            2000,
+        );
+        let id = MediaPathId::new("media");
+        let library = Library {
+            media_paths: vec![MediaPath {
+                id: id.clone(),
+                path,
+                storage: Default::default(),
+                placement: vec![PlacementRule {
+                    kind: Kind::Show,
+                    tags: Vec::new(),
+                }],
+            }],
+            max_gone: bowerbird_core::Percent::whole(10),
+            auto_adopt: true,
+            adopted_profile: None,
+            adopted_follow: false,
+            default_for_films: Some(id.clone()),
+            default_for_shows: Some(id.clone()),
+        };
+        let store = store_in(dir.path());
+        let scanned = scanner_of(&store, library, Tagged(BTreeMap::new()))
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        let media = &scanned.media_paths[&id];
+        let mut adopted: Vec<&str> = media.adopted_list.iter().map(|a| a.path.as_str()).collect();
+        adopted.sort();
+        assert_eq!(
+            adopted,
+            [
+                "Made Up Film (2011)/Made Up Film (2011).mkv",
+                "Made Up Show/Season 01/Made Up Show S01E01.mkv",
+            ]
+        );
+        assert!(
+            media.unmatched_list.is_empty(),
+            "{:?}",
+            media.unmatched_list
+        );
     }
 
     /// What the name cannot place is looked at inside: the container's title, year and ids,

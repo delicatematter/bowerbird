@@ -646,6 +646,8 @@ mod tests {
             auto_adopt: true,
             adopted_profile: None,
             adopted_follow: false,
+            default_for_films: None,
+            default_for_shows: None,
         }
     }
 

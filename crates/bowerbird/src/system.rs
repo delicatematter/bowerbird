@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, MediaPathId, WarningId};
 use bowerbird_core::{
-    CallContext, Mode, NoInput, Operation, OperationError, Registry, RegistryError, Warning,
-    WarningKind,
+    CallContext, Kind, Library, Mode, NoInput, Operation, OperationError, Registry, RegistryError,
+    Warning, WarningKind,
 };
 use bowerbird_engine::Indexers;
 use bowerbird_library::LibraryConfig;
@@ -64,6 +64,9 @@ bowerbird_core::text_enum! {
         /// No Tracker is on, or every one on has an open `indexer_failing` or
         /// `tracker_unavailable` Warning.
         Trackers = "trackers",
+        /// There are Media paths, and `default_for_films` or `default_for_shows` is missing:
+        /// `missing` names which.
+        MediaPathDefaults = "media_path_defaults",
     }
 }
 
@@ -73,6 +76,8 @@ pub struct HardError {
     pub kind: HardErrorKind,
     /// The open Warnings that say why, dismissed ones too; empty when nothing is set.
     pub warning_ids: Vec<WarningId>,
+    /// The Kinds with no default Media path; empty unless `kind` is `media_path_defaults`.
+    pub missing: Vec<Kind>,
 }
 
 pub struct SystemInfo {
@@ -85,7 +90,7 @@ pub struct SystemInfo {
 
 impl Operation for SystemInfo {
     const NAME: &'static str = "system_info";
-    const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and `started_at`, which changes at every start: after a save that restarts `serve`, retry until it differs. `hard_errors` says what keeps it from its work until a person fixes it: the download client, the Media paths or the Trackers, each with the open Warnings behind it. Everything else is a Warning: warning_list.";
+    const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and `started_at`, which changes at every start: after a save that restarts `serve`, retry until it differs. `hard_errors` says what keeps it from its work until a person fixes it: the download client, the Media paths, their defaults or the Trackers, each with the open Warnings behind it. Everything else is a Warning: warning_list.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SystemInfoOutput;
@@ -104,7 +109,9 @@ impl Operation for SystemInfo {
                     ),
                     None => (Vec::new(), BTreeSet::new()),
                 };
-                Ok(hard_errors(&open, &media_paths, &absent, &trackers))
+                let mut errors = hard_errors(&open, &media_paths, &absent, &trackers);
+                errors.extend(library.as_ref().and_then(defaults_missing));
+                Ok(errors)
             })
             .await?;
         Ok(SystemInfoOutput {
@@ -115,6 +122,17 @@ impl Operation for SystemInfo {
             hard_errors,
         })
     }
+}
+
+/// Read off Config alone: placement goes on as before the defaults (#2127), so no Warning
+/// stands behind it.
+fn defaults_missing(library: &Library) -> Option<HardError> {
+    let missing = library.missing_defaults();
+    (!library.media_paths.is_empty() && !missing.is_empty()).then(|| HardError {
+        kind: HardErrorKind::MediaPathDefaults,
+        warning_ids: Vec::new(),
+        missing,
+    })
 }
 
 /// Read off the open Warnings and what is set: a Hard error is never stored.
@@ -136,6 +154,7 @@ fn hard_errors(
         errors.push(HardError {
             kind: HardErrorKind::DownloadClient,
             warning_ids: client,
+            missing: Vec::new(),
         });
     }
     let read_only = |id: &MediaPathId| {
@@ -156,6 +175,7 @@ fn hard_errors(
                     _ => false,
                 })
             }),
+            missing: Vec::new(),
         });
     }
     let failing = |w: &Warning| {
@@ -176,6 +196,7 @@ fn hard_errors(
                         .as_ref()
                         .is_some_and(|id| trackers.contains(id))
             }),
+            missing: Vec::new(),
         });
     }
     errors
@@ -282,6 +303,7 @@ mod tests {
             [HardError {
                 kind: HardErrorKind::DownloadClient,
                 warning_ids: vec![wid("a")],
+                missing: Vec::new(),
             }]
         );
     }
@@ -344,6 +366,7 @@ mod tests {
             [HardError {
                 kind: HardErrorKind::Trackers,
                 warning_ids: vec![wid("a"), wid("b")],
+                missing: Vec::new(),
             }]
         );
     }

@@ -786,12 +786,14 @@ export type GrabbedFrom = "feed" | "search" | "pick" | "push";
 /** A state in which Bowerbird cannot do its work until a person fixes something. */
 export type HardError = {
   kind: HardErrorKind;
+  /** The Kinds with no default Media path; empty unless `kind` is `media_path_defaults`. */
+  missing: Kind[];
   /** The open Warnings that say why, dismissed ones too; empty when nothing is set. */
   warning_ids: WarningId[];
 };
 
 /** What a Hard error says is broken. */
-export type HardErrorKind = "download_client" | "media_paths" | "trackers";
+export type HardErrorKind = "download_client" | "media_paths" | "trackers" | "media_path_defaults";
 
 /** Subtitles burned into the picture. */
 export type HardcodedSubs = "generic" | {
@@ -1824,7 +1826,7 @@ export type MediaPathProbe = {
   probed_at: string;
 };
 
-export type MediaPathReason = "already_there" | "picked" | "rule";
+export type MediaPathReason = "already_there" | "picked" | "rule" | "default";
 
 export type MediaPathStatus = {
   /**
@@ -1832,6 +1834,11 @@ export type MediaPathStatus = {
    * rule; it still takes a pick and keeps its files. Empty when its rules take some Title.
    */
   covered_by: MediaPathId[];
+  /**
+   * The Kinds it is the default for: where a Title no rule takes goes. Empty while either
+   * default is missing.
+   */
+  default_for: Kind[];
   /**
    * What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
    * Empty while the probe found the Media path read-only: nothing can be placed there.

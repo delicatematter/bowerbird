@@ -137,6 +137,7 @@ const status = (id: string) => ({
   media_path_id: id,
   path: `/srv/${id}`,
   placement: [],
+  default_for: [],
   effective_methods: ["hardlink"],
   storage: { filesystem: null },
   probe: null,
@@ -240,6 +241,40 @@ test("adding a Media path puts it last, so each Kind's catch-all stays", async (
   const added = (saved() as { media_paths: { id: string; placement: unknown }[] }).media_paths.at(-1);
   assert.deepEqual(added?.placement, [{ kind: "film" }, { kind: "show" }]);
   assert.deepEqual(summary(), ["Films → films", "Shows → shows"]);
+});
+
+// #2127: what no rule takes goes to the default `media_path_list` serves. Mutation: the default left out.
+test("a Kind no rule takes reads its default Media path", async () => {
+  const answers = library();
+  answers.media_path_list = {
+    held: { bytes: 0, files: 0, titles: 0 },
+    media_paths: ["films", "shows", "extra"].map((id) => ({ ...status(id), default_for: id === "extra" ? ["film", "show"] : [] })),
+    tags: [],
+  };
+  const page = await mount(subpage("library"), "/settings/library", answers);
+  const summary = page.findAll((element) => element.parentElement?.classList.contains("placement-catch-alls") ?? false).map(words);
+  assert.deepEqual(summary, ["Films → extra", "Shows → extra"]);
+});
+
+// #2127: a save without both defaults is refused, so Add asks for those the Library lacks. Mutation: `unset` always empty.
+test("adding a Media path to a Library without defaults picks them in the same dialog", async () => {
+  const answers = library();
+  const defaults = [field("default_for_films", "media_path", { nullable: true }), field("default_for_shows", "media_path", { nullable: true })];
+  answers.config_schema = {
+    fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) }), ...defaults] },
+    kinds: {},
+  };
+  const page = await mount(subpage("library"), "/settings/library", answers);
+  await page.click(page.find("Add Media path", "button"));
+  await page.type(inDialog("id") as HTMLInputElement, "media");
+  await page.type(inDialog("path") as HTMLInputElement, "/srv/media");
+  const select = (key: string) => dialog()?.querySelector<HTMLSelectElement>(`select[aria-label="${key}"]`) as HTMLSelectElement;
+  await page.choose(select("default_for_films"), "media");
+  await page.choose(select("default_for_shows"), "films");
+  await page.click(inDialog("Add"));
+  const item = (saves().at(-1) as { item: Record<string, unknown> }[])[0]?.item;
+  assert.deepEqual([item?.default_for_films, item?.default_for_shows], ["media", "films"]);
+  assert.deepEqual(orders(), [["films", "shows", "extra", "media"]]);
 });
 
 test("a Media path's Remove asks first, Keep sends nothing, and a confirmed Remove saves at once", async () => {

@@ -25,6 +25,7 @@ const status = (id: string) => ({
   media_path_id: id,
   path: `/srv/${id}`,
   placement: [],
+  default_for: [],
   effective_methods: ["hardlink"],
   storage: { filesystem: null },
   probe: null,

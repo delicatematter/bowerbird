@@ -138,6 +138,36 @@ async fn a_want_for_a_read_only_media_path_is_refused_with_its_name() {
     .unwrap();
 }
 
+/// #2127: a default takes a Title no rule takes, and is refused read-only like any other.
+#[tokio::test]
+async fn a_want_for_a_read_only_default_is_refused_with_its_name() {
+    let mut world = World::with_media_paths(|dir| {
+        vec![("films", dir.join("films")), ("more", dir.join("more"))]
+    });
+    let mut items =
+        (*common::library(&[("films", world.path("films")), ("more", world.path("more"))])).clone();
+    for library in items.values_mut() {
+        library.media_paths[0].placement = Vec::new();
+        library.default_for_films = Some(MediaPathId::new("more"));
+        library.default_for_shows = Some(MediaPathId::new("more"));
+    }
+    world.library_config =
+        bowerbird_library::LibraryConfig::new(tokio::sync::watch::channel(Arc::new(items)).1);
+    let registry = world.registry(&hd());
+    probed(&world, "more", true).await;
+
+    let refused = want_add(&registry, json!({"kind": "film", "name": "Paper Lanterns"}))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict);
+    assert!(refused.message.contains("media path more"), "{refused:?}");
+
+    probed(&world, "more", false).await;
+    want_add(&registry, json!({"kind": "film", "name": "Paper Lanterns"}))
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn a_read_only_media_path_holds_back_jobs_until_a_probe_can_write() {
     let world = World::new();

@@ -1,7 +1,7 @@
 # Placement
 
 ### Ordered Media paths with placement rules
-**Chose:** `media_paths` is a list, top first, and each Media path has `placement` rules: a Kind (`film` or `show`) and Tags that must all be present. A new Title goes to the first Media path with a rule it matches; none matches, no Media path takes it. The person adding a Want may pick any Media path (`title.picked_media_path_id`), as may an Import's root folder. An old `library.yaml` with `holds` or `default_media_path` is rewritten once at start (#952).
+**Chose:** `media_paths` is a list, top first, and each Media path has `placement` rules: a Kind (`film` or `show`) and Tags that must all be present. A new Title goes to the first Media path with a rule it matches; none matches, its Kind's default takes it. The person adding a Want may pick any Media path (`title.picked_media_path_id`), as may an Import's root folder. An old `library.yaml` with `holds` or `default_media_path` is rewritten once at start (#952).
 **Over:** one `holds` Tag per Media path, narrowest first, then a default; a Rhai Placement script; a `media_path_order` key beside a map of Media paths.
 **Because:** `holds` was hard to read. A rule with no "not", no "any of" and no priority reads at a glance; a second rule is "or", and order is the only priority. The list's own order is what a person sees in the file; a second key repeating the ids could disagree with it.
 **Revisit if:** a placement needs a condition a Kind and Tags cannot say, such as a year.
@@ -12,11 +12,17 @@
 **Because:** a Tag edited later would otherwise split a show across Media paths, and Bowerbird never moves what exists (BEHAVIORS.md 8.11).
 **Revisit if:** people want a re-placement operation that moves a Title.
 
-### Nothing is placed where no rule says
-**Chose:** a Title no Media path takes (no rule it matches, no files in one, no pick) is unplaceable, as a read-only Media path's Title is: `want_add`, a `file_gone`'s `want` and a person's search refuse it, naming its Kind and Tags; the worker starts no Job for it, and a Job already downloaded waits before Place. Each pass keeps one `no_media_path` Warning for films and one for shows, listing the Titles of matched Wants, and closes it when none is left (#955).
-**Over:** sending it to the last Media path; a Warning per Title, or per Kind and Tags.
-**Because:** a guess puts files where nobody asked, and Bowerbird never moves them after. Removing a film rule would raise one Warning per film Want, and the Classifier's decade Tag splits nearly every Title into its own cause; rules match the Kind first, so the Kind is the cause a person fixes.
-**Revisit if:** Libraries grow rules narrow enough that one Warning for all films hides which rule is missing.
+### A Title no rule takes goes to its Kind's default
+**Chose:** the Library names a default Media path for films (`default_for_films`) and one for shows (`default_for_shows`); one may be both. A Title with no files in a Media path, no pick and no rule it matches goes to its Kind's default (reason `default`). A save with Media paths and without both is refused, so a default cannot be removed while it is one (#2127).
+**Over:** refusing the Title and warning, as before (#955); sending it to the last Media path; filling the defaults at load from the first `{kind: film}` and `{kind: show}` rules.
+**Because:** every Title is a film or a show, so two defaults leave none without a place, and the person picked each one, so nothing lands where nobody asked. Filling them at load would be a guess.
+**Revisit if:** a Kind is added beyond film and show.
+
+### A Library without both defaults places as before
+**Chose:** a `library.yaml` written before the defaults still loads, with no rewrite. Until both name a listed Media path, a Title no rule takes is unplaceable as before the defaults (#955), and a `media_path_defaults` Hard error names the missing ones. Only a save requires them (`library_on_save`).
+**Over:** refusing to load such a Library; filling the defaults at start.
+**Because:** a Library that fails to load drops every Media path at once, and a rewrite at start would guess (#2127).
+**Revisit if:** no instance written before #2127 is left.
 
 ### Probe each Media path; Config wins
 **Chose:** `serve` places a 64 KiB file in each Media path once by every method, at startup, after a Media path's path changes, and every ten minutes while it fails or the Media path is read-only (a read-only mount found by `statvfs` without writing, else the one write that fails; logged once); what worked is recorded (`media_path_storage`, shown by `media_path_list`) and used unless the Media path's `storage` names a preset or methods.

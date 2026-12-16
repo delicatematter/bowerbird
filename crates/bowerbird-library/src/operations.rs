@@ -239,8 +239,8 @@ impl Operation for PlacementExplain {
     const DESCRIPTION: &'static str = "Say which Media path a Title's files go to and why: the Media path \
         its files are already in, else the one picked at want_add, else the first Media path, \
         in media_path_list's order, with a placement rule the Title matches (its Kind and every \
-        Tag the rule names); `rule` is the rule that chose it. `choice` is null when no Media \
-        path takes the Title. Changes nothing.";
+        Tag the rule names); `rule` is the rule that chose it. Else its Kind's default (reason \
+        `default`). `choice` is null only while a default is missing. Changes nothing.";
     const READ_ONLY: bool = true;
     type Input = PlacementExplainInput;
     type Output = PlacementExplainOutput;

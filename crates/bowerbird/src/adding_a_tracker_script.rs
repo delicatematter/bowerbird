@@ -320,8 +320,7 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     // A Want for a film, placeable, and matched by its TMDB id.
     let films = dir.path().join("films");
     std::fs::create_dir_all(&films).expect("films folder");
-    let library =
-        json!({"media_paths": [{"id": "films", "path": films, "placement": [{"kind": "film"}]}]});
+    let library = json!({"media_paths": [{"id": "films", "path": films, "placement": [{"kind": "film"}]}], "default_for_films": "films", "default_for_shows": "films"});
     let saved = mcp(
         "settings_save",
         json!({"config": [{"kind": "library", "id": "library", "item": library}]}),

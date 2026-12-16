@@ -42,7 +42,7 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
     std::fs::create_dir_all(&shows).expect("folder");
     let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
         {"id": "shows", "path": shows, "placement": [{"kind": "show"}]},
-    ]}});
+    ], "default_for_films": "shows", "default_for_shows": "shows"}});
     let saved = ok(&app, "settings_save", json!({"config": [library]})).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
 
