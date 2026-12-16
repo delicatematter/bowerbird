@@ -106,7 +106,7 @@ impl SiteSessions {
         let id = indexer_id.clone();
         let (stored, kept) = (self.store)
             .call(move |c| {
-                // One that cannot be read costs a sign-in, not every call failing.
+                // One that cannot be read is dropped, not every call failing; its day's count restarts at zero.
                 let kept = kept_session::read(c, &id).unwrap_or_else(|error| {
                     tracing::warn!(indexer_id = %id, %error, "a kept Site session cannot be read");
                     None
@@ -125,60 +125,87 @@ impl SiteSessions {
             }
             None => None,
         };
-        let cookies = match kept.map(|kept| kept.open(&self.secrets, access)) {
-            Some(Some(cookies)) => cookies,
-            Some(None) => {
-                let id = indexer_id.clone();
-                (self.store)
-                    .call(move |c| kept_session::delete(c, &id))
-                    .await?;
-                Jar::default()
-            }
-            None => Jar::default(),
+        // A count made with another Access goes with its cookies: a person acted.
+        let (cookies, sign_ins) = match kept {
+            Some(kept) => match kept.open(&self.secrets, access) {
+                Some(cookies) => (cookies, kept.sign_ins()),
+                None => {
+                    let id = indexer_id.clone();
+                    (self.store)
+                        .call(move |c| kept_session::delete(c, &id))
+                        .await?;
+                    (Jar::default(), SignIns::default())
+                }
+            },
+            None => (Jar::default(), SignIns::default()),
         };
         *session = SiteSession {
             access: Some(access.clone()),
             cookies,
+            sign_ins,
             held,
-            ..SiteSession::default()
         };
         Ok(())
     }
 
-    /// Makes `cookies` the session's, sealed in the Store too so a restart keeps it; none
-    /// deletes the kept one. Call only on a settled session.
+    /// Makes `cookies` the session's, sealed in the Store too so a restart keeps it. Call
+    /// only on a settled session.
     pub(crate) async fn keep(
         &self,
         indexer_id: &IndexerId,
         session: &mut SiteSession,
         cookies: Jar,
     ) {
-        let Some(access) = &session.access else {
-            session.cookies = cookies;
-            return;
-        };
-        let id = indexer_id.clone();
-        let written = if cookies.is_empty() {
-            (self.store)
-                .call(move |c| kept_session::delete(c, &id))
-                .await
-        } else {
-            match KeptSession::seal(&self.secrets, indexer_id, access, &cookies) {
-                Some(kept) => {
-                    (self.store)
-                        .call(move |c| kept_session::write(c, &kept))
-                        .await
-                }
-                None => {
-                    tracing::warn!(indexer_id = %indexer_id, "sealing a Site session failed");
-                    Ok(())
-                }
-            }
-        };
-        if let Err(error) = written {
+        session.cookies = cookies;
+        if let Err(error) = self.write(indexer_id, session).await {
             tracing::warn!(indexer_id = %indexer_id, %error, "keeping a Site session failed");
         }
-        session.cookies = cookies;
+    }
+
+    /// Counts a sign-in against `day` (days since the epoch, UTC), or `false` when the
+    /// day's are spent. Stored before the site is asked, so a restart cannot grant more:
+    /// one that cannot be stored fails, and stays spent in memory.
+    pub(crate) async fn count_sign_in(
+        &self,
+        indexer_id: &IndexerId,
+        session: &mut SiteSession,
+        day: i64,
+    ) -> Result<bool, OperationError> {
+        if !session.sign_ins.count(day) {
+            return Ok(false);
+        }
+        self.write(indexer_id, session).await?;
+        Ok(true)
+    }
+
+    /// Gives back a sign-in that never reached the site's answer.
+    pub(crate) async fn uncount_sign_in(&self, indexer_id: &IndexerId, session: &mut SiteSession) {
+        session.sign_ins.uncount();
+        if let Err(error) = self.write(indexer_id, session).await {
+            tracing::warn!(indexer_id = %indexer_id, %error, "keeping a Site session failed");
+        }
+    }
+
+    async fn write(
+        &self,
+        indexer_id: &IndexerId,
+        session: &SiteSession,
+    ) -> Result<(), OperationError> {
+        let Some(access) = &session.access else {
+            return Ok(());
+        };
+        let kept = KeptSession::seal(
+            &self.secrets,
+            indexer_id,
+            access,
+            &session.cookies,
+            session.sign_ins,
+        )
+        .ok_or_else(|| OperationError::new(ErrorKind::Internal, "sealing a Site session failed"))?;
+        (self.store)
+            .call(move |c| kept_session::write(c, &kept))
+            .await?;
+        Ok(())
     }
 
     /// Drops the Site session of every Indexer but `ids`, the kept one included: a Tracker
@@ -320,30 +347,34 @@ pub(crate) struct SiteSession {
     /// The Access it was made with: once that changes, a person acted.
     access: Option<Access>,
     pub(crate) cookies: Jar,
-    day: i64,
-    sign_ins: u32,
+    sign_ins: SignIns,
     /// Trying again would only count against the account.
     pub(crate) held: Option<Hold>,
 }
 
-impl SiteSession {
-    /// Counts a sign-in against `day` (days since the epoch, UTC), or `false` when the
-    /// day's are spent.
-    pub(crate) fn count_sign_in(&mut self, day: i64) -> bool {
+/// A UTC day's form sign-ins, at most [`SIGN_INS_PER_DAY`].
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+pub(crate) struct SignIns {
+    /// Days since the epoch.
+    #[serde(with = "bowerbird_core::date::stored_day")]
+    day: i64,
+    count: u32,
+}
+
+impl SignIns {
+    fn count(&mut self, day: i64) -> bool {
         if self.day != day {
-            self.day = day;
-            self.sign_ins = 0;
+            *self = Self { day, count: 0 };
         }
-        if self.sign_ins >= SIGN_INS_PER_DAY {
+        if self.count >= SIGN_INS_PER_DAY {
             return false;
         }
-        self.sign_ins += 1;
+        self.count += 1;
         true
     }
 
-    /// Gives back a sign-in that never reached the site's answer.
-    pub(crate) fn uncount_sign_in(&mut self) {
-        self.sign_ins = self.sign_ins.saturating_sub(1);
+    fn uncount(&mut self) {
+        self.count = self.count.saturating_sub(1);
     }
 }
 
@@ -459,12 +490,12 @@ mod tests {
 
     #[test]
     fn sign_ins_are_counted_per_day() {
-        let mut session = SiteSession::default();
+        let mut sign_ins = SignIns::default();
         for _ in 0..SIGN_INS_PER_DAY {
-            assert!(session.count_sign_in(10));
+            assert!(sign_ins.count(10));
         }
-        assert!(!session.count_sign_in(10), "spent");
-        assert!(session.count_sign_in(11), "a new day");
+        assert!(!sign_ins.count(10), "spent");
+        assert!(sign_ins.count(11), "a new day");
     }
 
     #[tokio::test]
@@ -490,11 +521,11 @@ mod tests {
 
     #[test]
     fn a_sign_in_that_never_reached_the_site_is_given_back() {
-        let mut session = SiteSession::default();
+        let mut sign_ins = SignIns::default();
         for _ in 0..SIGN_INS_PER_DAY {
-            assert!(session.count_sign_in(10));
-            session.uncount_sign_in();
+            assert!(sign_ins.count(10));
+            sign_ins.uncount();
         }
-        assert!(session.count_sign_in(10), "the site is back");
+        assert!(sign_ins.count(10), "the site is back");
     }
 }

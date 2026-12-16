@@ -182,6 +182,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_tracker_left_out_of_config_loses_its_kept_session`
   - Code: `SiteSessions::forget_all_but`, `follow_config` (`bowerbird-indexers/src/indexers.rs`)
   - Mutated: `forget_all_but` deleting nothing failed it
+- **3.22** Bowerbird signs in to a tracker at most three times a UTC day. A restart does not reset that count.
+  - Tests: `a_restart_keeps_the_days_sign_ins` (`crates/bowerbird-indexers/tests/site_session.rs`); `sign_ins_are_counted_per_day`, `a_sign_in_that_never_reached_the_site_is_given_back` (`crates/bowerbird-indexers/src/sign_in.rs`)
+  - Code: `SiteSessions::count_sign_in`, `SiteSessions::settle` (`bowerbird-indexers/src/sign_in.rs`), `KeptSession.sign_ins` (`bowerbird-indexers/src/kept_session.rs`)
+  - Mutated: `settle` not taking the kept count, and the row deleted when the site ended the session, each failed `a_restart_keeps_the_days_sign_ins` (9 sign-ins over three starts, not 3)
 
 ## 4. Choosing a release
 

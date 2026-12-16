@@ -13,9 +13,12 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{AppendHeaders, IntoResponse};
 use axum::routing::{get, post};
 use bowerbird_core::id::{IndexerId, TrackerScriptId, UserId};
-use bowerbird_core::{CallContext, Caller, EventBus, Registry};
+use bowerbird_core::plugin::FeedPage;
+use bowerbird_core::{CallContext, Caller, EventBus, OperationError, Registry};
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::{IndexerScripts, Indexers, TABLES, Tracker, TrackerScript};
+use bowerbird_indexers::{
+    IndexerScripts, Indexers, SIGN_INS_PER_DAY, TABLES, Tracker, TrackerScript,
+};
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_store::Store;
@@ -45,6 +48,8 @@ source: |
 struct Site {
     live: BTreeSet<String>,
     sign_ins: usize,
+    /// Accepts no session it issues.
+    ends_every_session: bool,
 }
 
 type Shared = Arc<Mutex<Site>>;
@@ -60,7 +65,9 @@ async fn stand_in() -> (String, Shared) {
                 let mut site = signs_in.lock().unwrap();
                 site.sign_ins += 1;
                 let sid = format!("made-up-session-{:04}", site.sign_ins);
-                site.live.insert(sid.clone());
+                if !site.ends_every_session {
+                    site.live.insert(sid.clone());
+                }
                 AppendHeaders([("set-cookie", format!("sid={sid}; Path=/"))]).into_response()
             }),
         )
@@ -170,11 +177,14 @@ impl Instance {
     }
 
     async fn poll(&self) {
+        self.feed().await.unwrap();
+    }
+
+    async fn feed(&self) -> Result<FeedPage, OperationError> {
         let id = IndexerId::new("two");
         let tracker = self.indexers.get(&id).unwrap();
         let indexer = self.indexers.script_indexer(&id, &tracker).unwrap();
-        let page = bowerbird_core::plugin::IndexerProtocol::feed_page(&indexer, None).await;
-        page.unwrap();
+        bowerbird_core::plugin::IndexerProtocol::feed_page(&indexer, None).await
     }
 
     async fn standing(&self) -> String {
@@ -293,4 +303,22 @@ async fn a_kept_session_is_unreadable_without_the_key() {
     assert_eq!(restarted.standing().await, "none");
     restarted.poll().await;
     assert_eq!(sign_ins(&site), 2);
+}
+
+/// A site that ends every session gets its day's sign-ins once, however often Bowerbird
+/// restarts. Not on the paused clock: idle on the stand-in's socket, it fires the HTTP
+/// timeouts.
+#[tokio::test]
+async fn a_restart_keeps_the_days_sign_ins() {
+    let (url, site) = stand_in().await;
+    site.lock().unwrap().ends_every_session = true;
+    let folders = Folders::new();
+    for _ in 0..3 {
+        let instance = Instance::start(&folders, &url, true);
+        for _ in 0..3 {
+            let refused = instance.feed().await.unwrap_err();
+            assert!(refused.message.starts_with("signed out"), "{refused}");
+        }
+    }
+    assert_eq!(sign_ins(&site), usize::try_from(SIGN_INS_PER_DAY).unwrap());
 }

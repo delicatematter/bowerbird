@@ -1,5 +1,5 @@
 //! Site sessions in the Store, sealed with the Secrets' key, so a restart costs no sign-in
-//! (#1799).
+//! (#1799) and keeps the day's sign-ins (#1801).
 
 use std::collections::BTreeSet;
 
@@ -13,14 +13,19 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::sign_in::Jar;
+use crate::sign_in::{Jar, SignIns};
 
 /// An `indexer_site_session` body.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct KeptSession {
     indexer_id: IndexerId,
-    /// The Jar's cookies as JSON, sealed under [`associated`]: base64.
+    /// The Jar's cookies as JSON, sealed under [`associated`]: base64. An empty Jar too,
+    /// so a row that only counts still opens only with its Access.
     sealed: String,
+    /// Zero in a row kept before #1801: its build counted in memory alone, so the row
+    /// grants no more than that build did.
+    #[serde(default)]
+    sign_ins: SignIns,
 }
 
 impl KeptSession {
@@ -29,6 +34,7 @@ impl KeptSession {
         indexer_id: &IndexerId,
         access: &Access,
         jar: &Jar,
+        sign_ins: SignIns,
     ) -> Option<Self> {
         let cookies = Plaintext::new(serde_json::to_string(jar).ok()?);
         let sealed = secrets
@@ -37,6 +43,7 @@ impl KeptSession {
         Some(Self {
             indexer_id: indexer_id.clone(),
             sealed: STANDARD.encode(sealed),
+            sign_ins,
         })
     }
 
@@ -46,6 +53,10 @@ impl KeptSession {
         let sealed = STANDARD.decode(&self.sealed).ok()?;
         let cookies = secrets.open_value(&associated(&self.indexer_id, access), &sealed)?;
         serde_json::from_str(cookies.expose()).ok()
+    }
+
+    pub(crate) fn sign_ins(&self) -> SignIns {
+        self.sign_ins
     }
 }
 

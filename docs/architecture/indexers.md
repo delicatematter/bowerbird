@@ -72,6 +72,12 @@
 **Because:** an instance may restart often, and a site that sees a new sign-in at each start may answer with a CAPTCHA or a hold; the first poll after a start took 98 seconds. A file in the Secrets folder would show in `secret_list` as a Secret nothing names. Binding the Access into the seal needs no stored hash and no CPU, and a stale session simply fails to open.
 **Revisit if:** sites tie a session to the client's address, so a kept one rarely survives a restart.
 
+### The day's sign-ins ride in the kept session's row, stored before the sign-in ([#1801](https://github.com/delicatematter/bowerbird/issues/1801))
+**Chose:** `KeptSession.sign_ins`, plain beside the sealed cookies, in the same row; the row stays when the site ends the session, sealing an empty Jar. A count is stored before its sign-in is sent, and one that cannot be stored fails the call.
+**Over:** a table of its own; the count inside the seal; warning and signing in anyway.
+**Because:** the row already opens only with its Access, so a count made with another password goes with it, as an Access change resets the count in memory. Plain needs no new seal shape. The cap is a promise to the site: a sign-in Bowerbird could forget at a restart is one it must not make.
+**Revisit if:** a site counts sign-ins per account across Access changes, so a password change must not reset the count.
+
 ### A Tracker's state is read from what Bowerbird holds, never from the site ([#552](https://github.com/delicatematter/bowerbird/issues/552))
 **Chose:** `tracker_list` serves `standing`, `sign_in_hold` and `refused_until` from the Site session, its stored hold, the site's last answer to a key Tracker ([#1522](https://github.com/delicatematter/bowerbird/issues/1522)) and the Rate limit; Settings adds the Feed's `failing` and `unanswered_since` and picks one word (vocabulary: Tracker state). A session made with an older Access, or locked by a sign-in under way, counts as none.
 **Over:** a test call per Tracker; one state computed in `bowerbird-indexers`; waiting on the session's lock.

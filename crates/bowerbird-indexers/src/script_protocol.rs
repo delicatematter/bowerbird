@@ -564,7 +564,10 @@ impl ScriptIndexer {
             return Err(hold.error.clone());
         }
         let day = bowerbird_core::date::now_seconds().div_euclid(86_400);
-        if !session.count_sign_in(day) {
+        let counted = (self.sessions)
+            .count_sign_in(&self.indexer_id, &mut session, day)
+            .await?;
+        if !counted {
             return Err(OperationError::new(
                 ErrorKind::Forbidden,
                 format!("signed out: {SIGN_INS_PER_DAY} sign-ins today, each ended by the site"),
@@ -601,7 +604,9 @@ impl ScriptIndexer {
                     error
                 };
                 if !access_sent {
-                    session.uncount_sign_in();
+                    (self.sessions)
+                        .uncount_sign_in(&self.indexer_id, &mut session)
+                        .await;
                 }
                 if refused || access_sent {
                     let hold = Hold {
