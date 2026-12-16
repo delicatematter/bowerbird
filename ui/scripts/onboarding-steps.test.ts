@@ -2,7 +2,7 @@
 // #1853: onboarding names its steps, adds a Media path with the Settings form, adds a Tracker, and shows the download client's state.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { createElement, type ComponentType } from "react";
+import { createElement, Fragment, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
 import { calls, done, load, mount, words, type Answers, type Page } from "./page.ts";
 
@@ -11,6 +11,7 @@ after(done);
 type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
 const { Onboarding } = await load<{ Onboarding: ComponentType }>("pages/Onboarding.tsx");
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
+const { Notice } = await load<{ Notice: ComponentType }>("notice.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", description: null, ...more }) as Field;
@@ -123,10 +124,22 @@ test("the Tracker step picks a site, takes its Secret and saves the Tracker", as
   assert.deepEqual(Object.values(saved[0]?.secrets as Record<string, string>), ["made-up-key"]);
 });
 
+// #2208: nothing has read from it yet, so it is not Ready.
 test("a saved Tracker is listed by name with its state", async () => {
   const page = await mount(Onboarding, "/start?step=tracker", answers("down", [{ id: "lanternhall", item: { script: "lanternhall", site: { url: SCRIPT.url } } }]));
   const row = page.findAll((element) => element.tagName === "TR")[0];
-  assert.deepEqual([...(row?.querySelectorAll("td") ?? [])].map(words), ["Lantern Hall", "Ready"]);
+  assert.deepEqual([...(row?.querySelectorAll("td") ?? [])].map(words), ["Lantern Hall", "Not read yet"]);
+});
+
+// #2208, mutation: `namesOf`'s `tracker` falling back to the id: the notice reads "Added lanternhall".
+test("adding a Tracker says Added and its site's name, though it is not listed yet", async () => {
+  const given = { ...answers(), tracker_list: { scripts: [SCRIPT], trackers: [] } };
+  const page = await mount(() => createElement(Fragment, null, createElement(Onboarding), createElement(Notice)), "/start?step=tracker", given);
+  await page.choose(page.find<HTMLSelectElement>("Site", "select"), "lanternhall");
+  const secret = page.findAll((element) => element.tagName === "INPUT" && (element as HTMLInputElement).type === "password")[0] as HTMLInputElement;
+  await page.type(secret, "made-up-key");
+  await page.click(page.find("Add", "button"));
+  assert.equal(words(page.findAll((element) => element.classList.contains("action-notice"))[0] as HTMLElement), "Added Lantern Hall");
 });
 
 const head = (page: Page) => words(page.findAll((element) => element.classList.contains("head-summary"))[0] as HTMLElement);

@@ -2,7 +2,7 @@
 // #1862: a Tracker's page tests it on a click only, reads the list's state word, and draws its access rows as fixed names.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { act, createElement, type ComponentType } from "react";
+import { act, createElement, Fragment, type ComponentType } from "react";
 import type { ConfigSchemaOutput, Field, ListedTracker, TrackerListOutput } from "../src/types.ts";
 import { calls, done, load, mount, refusal, settle, until, words, type Answers, type Page } from "./page.ts";
 
@@ -11,6 +11,7 @@ after(done);
 const { Trackers } = await load<{ Trackers: ComponentType }>("pages/Trackers.tsx");
 const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
 const { emit } = await load<{ emit: (change: unknown) => void }>("live.ts");
+const { Notice } = await load<{ Notice: ComponentType }>("notice.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
@@ -25,6 +26,7 @@ const SCHEMA: ConfigSchemaOutput = {
           field("site.access", "map", { expects: "keys and values", item: field("", "secret", { expects: "a Secret's name" }) }),
         ],
       }),
+      field("searching", "group", { fields: [field("searching.used_for", "list"), field("searching.preferred_for", "list")] }),
     ],
   },
   kinds: {},
@@ -38,6 +40,7 @@ const SCRIPT = {
   sign_in: [],
   url: "https://quietarchive.example/",
   rate_limit: { calls: "10/m", burst: 5 },
+  used_for: ["show"],
 } as const;
 const ACCESS = { username: "tracker.quietarchive.site.access.username", password: "tracker.quietarchive.site.access.password" };
 const tracker = (standing: ListedTracker["standing"]): ListedTracker => ({
@@ -48,8 +51,10 @@ const tracker = (standing: ListedTracker["standing"]): ListedTracker => ({
   standing,
 });
 
+const FEED = { dropped: {}, error: null, failing: null, gap_open: false, gap_opened_at: null, has_feed: true, matched: 0, polled_at: "2026-12-13T04:00:00Z", seen: 3, unanswered_since: null };
+
 /** One saved Tracker; `standing` is read at each `tracker_list` call, so a test can move it. */
-function answers(state: { standing: ListedTracker["standing"]; on?: boolean; access?: Record<string, string> }): Answers {
+function answers(state: { standing: ListedTracker["standing"]; on?: boolean; access?: Record<string, string>; polled?: boolean }): Answers {
   return {
     tracker_list: (): TrackerListOutput => ({ scripts: [SCRIPT], trackers: [tracker(state.standing)] }),
     config_list: ({ kind }: Record<string, unknown>) => ({
@@ -65,7 +70,7 @@ function answers(state: { standing: ListedTracker["standing"]; on?: boolean; acc
       ],
     }),
     config_schema: SCHEMA,
-    feed_list: { feeds: [] },
+    feed_list: { feeds: state.polled ? [{ ...FEED, indexer_id: "quietarchive" }] : [] },
     media_path_list: { media_paths: [], tags: [] },
     secret_list: { secrets: [] },
     // Four Listings, one dropped by the Contract check: Test counts the three Releases.
@@ -116,7 +121,7 @@ test("an off Tracker and one with unsaved edits are not tested", async () => {
 });
 
 test("the list and the page read one state word, and a poll's Nudge moves the open list's word", async () => {
-  const state = { standing: "none" as ListedTracker["standing"] };
+  const state = { standing: "none" as ListedTracker["standing"], polled: true };
   const given = answers(state);
   const list = await mount(Trackers, "/settings/trackers", given);
   const word = () => words(list.findAll((element) => element.dataset.label === "State")[0] as HTMLElement);
@@ -139,4 +144,46 @@ test("access names are the script's, as text, each on one row with its one Secre
   // Only a name the script does not give can go.
   const removes = rows.map((row) => row.querySelectorAll('button[aria-label^="Remove site.access."]').length);
   assert.deepEqual(removes, [0, 0, 1]);
+});
+
+// #2208, mutation: `trackerState` without its `unread` step: both read Ready.
+test("a Tracker nothing has read from yet reads Not read yet, never Ready, on the list and its page", async () => {
+  const given = answers({ standing: "none" });
+  const list = await mount(Trackers, "/settings/trackers", given);
+  assert.equal(words(list.findAll((element) => element.dataset.label === "State")[0] as HTMLElement), "Not read yet");
+  assert.match(head(await page(given)), /^Not read yet/);
+});
+
+const ruleField = (shown: Page, key: string) => words(shown.findAll((element) => element.dataset.key === key)[0] as HTMLElement);
+
+// #2208, mutation: `RuleRows` dropping `empty`: used_for reads None.
+test("an empty used_for reads what the Tracker is searched for; an empty preferred_for reads None", async () => {
+  const shown = await page(answers({ standing: "none" }));
+  assert.match(ruleField(shown, "searching.used_for"), /Shows/);
+  assert.doesNotMatch(ruleField(shown, "searching.used_for"), /None/);
+  assert.match(ruleField(shown, "searching.preferred_for"), /None/);
+});
+
+const noTracker = (given: Answers): Answers => ({
+  ...given,
+  tracker_list: { scripts: [SCRIPT], trackers: [] },
+  config_list: ({ kind }: Record<string, unknown>) => ({ kinds: [{ kind, folder: `${kind}s`, items: [] }] }),
+});
+
+// #2208, mutation: Trackers drawing nothing with no Tracker saved.
+test("Settings > Trackers with no Tracker reads No Trackers", async () => {
+  const list = await mount(Trackers, "/settings/trackers", noTracker(answers({ standing: "none" })));
+  assert.match(list.text(), /No Trackers/);
+});
+
+// #2208, mutation: the add page's submit back to "Save": the notice reads "Saved Quiet Archive".
+test("the add page says Added and the site's name", async () => {
+  const given = { ...noTracker(answers({ standing: "none" })), settings_save: { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] } };
+  const shown = await mount(() => createElement(Fragment, null, createElement(TrackerPage, { id: "new" }), createElement(Notice)), "/settings/trackers/new", given);
+  await shown.choose(shown.find<HTMLSelectElement>("Site", "select"), "quietarchive");
+  for (const secret of shown.findAll((element) => element.tagName === "INPUT" && (element as HTMLInputElement).type === "password")) {
+    await shown.type(secret as HTMLInputElement, "made-up");
+  }
+  await shown.click(shown.findAll((element) => element.tagName === "BUTTON" && words(element) === "Add")[0] as HTMLElement);
+  assert.equal(words(shown.findAll((element) => element.classList.contains("action-notice"))[0] as HTMLElement), "Added Quiet Archive");
 });

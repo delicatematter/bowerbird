@@ -125,16 +125,27 @@ impl Tracker {
     }
 
     /// Whether it is searched for `title`, and its Feed counts for it. The script's `search`
-    /// Kinds bound it (Tracker One's lists only `show`) and `searching.used_for` narrows them. A
-    /// script that lists none has a Feed alone, which counts for every Title.
+    /// Kinds bound it (Tracker One's lists only `show`, see [`kinds_used_for`]) and
+    /// `searching.used_for` narrows them.
     pub fn used_for(&self, title: &Title, searches: &[Kind]) -> bool {
-        let searched = searches.is_empty() || searches.contains(&title.kind);
         let rules = &self.searching.used_for;
-        searched && (rules.is_empty() || rules.iter().any(|r| r.matches(title)))
+        kinds_used_for(searches).contains(&title.kind)
+            && (rules.is_empty() || rules.iter().any(|r| r.matches(title)))
     }
 
     pub fn preferred_for(&self, title: &Title) -> bool {
         (self.searching.preferred_for.iter()).any(|rule| rule.matches(title))
+    }
+}
+
+/// The Kinds a Tracker on a script searching `searches` is used for while its
+/// `searching.used_for` is empty: a script that lists none has a Feed alone, which counts
+/// for every Kind.
+pub fn kinds_used_for(searches: &[Kind]) -> &[Kind] {
+    if searches.is_empty() {
+        Kind::ALL
+    } else {
+        searches
     }
 }
 

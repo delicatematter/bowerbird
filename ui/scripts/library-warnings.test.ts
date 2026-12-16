@@ -10,6 +10,7 @@ after(done);
 
 const { App } = await load<{ App: ComponentType }>("App.tsx");
 const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
+const { Downloads } = await load<{ Downloads: ComponentType }>("pages/Downloads.tsx");
 const { emit } = await load<{ emit: (change: unknown) => void }>("live.ts");
 
 const warning = (id: string, name: string) => ({
@@ -118,6 +119,17 @@ test("the Library's top names each Hard error and links to where it is fixed", a
   assert.equal(page.find("Downloads", "A").getAttribute("href"), "/settings/downloads");
   assert.equal(page.find("Media paths", "A").getAttribute("href"), "/settings/library");
   assert.equal(page.find("Trackers", "A").getAttribute("href"), "/settings/trackers");
+});
+
+// #2208, mutation: `hardErrorWords` ignoring `client`: the banner reads "Download client unavailable".
+test("the download client's Hard error reads the state word Downloads reads", async () => {
+  for (const client of ["off", "down", "refused"]) {
+    const { given } = answers(["warning_a"], [{ kind: "download_client", warning_ids: ["warning_a"], missing: [], client }]);
+    const banner = strip(await mount(Library, "/", given));
+    const downloads = await mount(Downloads, "/downloads", { ...given, download_list: { client, error: null, items: [], total: 0, next_offset: null } });
+    const pill = words(downloads.findAll((element) => element.matches(".client-state .pill"))[0] as HTMLElement);
+    assert.deepEqual(banner, [[`Download client ${pill.toLowerCase()}`, "Downloads"]]);
+  }
 });
 
 // #2127

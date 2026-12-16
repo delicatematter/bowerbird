@@ -64,7 +64,7 @@ test("a refusal naming one of a Tracker's rules reads on its rules", async () =>
   const item = { script: "lanternhall", site: { url: "https://lanternhall.example/" }, searching: { used_for: [{ kind: "film" }] } };
   const page = await mount(() => createElement(TrackerPage, { id: "lanternhall" }), "/settings/trackers/lanternhall", {
     tracker_list: {
-      scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
+      scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 }, used_for: ["film", "show"] }],
       trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" }],
     },
     config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item }] }] },

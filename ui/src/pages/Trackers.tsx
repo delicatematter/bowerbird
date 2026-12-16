@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { When, ErrorBox, ItemTrouble, Loading, SeedingWords, useAction, useLoad } from "../common";
+import { When, Empty, ErrorBox, ItemTrouble, Loading, SeedingWords, useAction, useLoad } from "../common";
 import { AddButton } from "../form";
 import { Help } from "../help";
 import type { LiveMessage } from "../live";
@@ -73,7 +73,9 @@ export function Trackers() {
       {head(
         saved.length > 0 && `${on} of ${saved.length} on`,
       )}
-      {saved.length > 0 && (
+      {saved.length === 0 ? (
+        <Empty title="No Trackers" />
+      ) : (
         <table className="list stack tracker-rows">
           <thead>
             <tr>

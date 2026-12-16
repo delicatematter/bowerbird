@@ -9,6 +9,7 @@ import { DraftPage } from "../form";
 import { Help } from "../help";
 import { redirect } from "../router";
 import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
+import { ruleWords } from "../placement-rule-list";
 import { newTracker, offeredScripts } from "../tracker-add";
 import COLUMNS from "../tracker-sections.json";
 import { at } from "../tree";
@@ -110,7 +111,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   );
   const side = !adding && <Test id={id} name={title} disabled={draft.changes > 0 || !trackerOn(trackerState(tracker, feed, switchedOn(file?.item)))} />;
   return (
-    <DraftPage title={title} summary={summary} side={side} back={{ to: "/settings/trackers", label: "Trackers" }} name={title} submit="Save" ready={ready} top>
+    <DraftPage title={title} summary={summary} side={side} back={{ to: "/settings/trackers", label: "Trackers" }} name={title} submit={adding ? "Add" : "Save"} ready={ready} top>
       <ItemErrors file={file} errors={errors} fields={fields} />
       <SecretNamesUnder value={`tracker.${id}.`}>
         <div className="tracker-sections">
@@ -133,7 +134,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
                     <Panel key={section} section={section}>
                       {sectionFields(fields, section).map((field) =>
                         RULE_KEYS.includes(field.key) ? (
-                          <RuleRows key={field.key} field={field} access={access} tags={tags} />
+                          <RuleRows key={field.key} field={field} access={access} tags={tags} empty={field.key === USED_FOR ? script && usedForWords(script) : undefined} />
                         ) : (
                           <FieldEditor key={field.key} field={field} access={access} />
                         ),
@@ -225,11 +226,16 @@ function AccessRows({ field, item, names, value, disabled, errors, onChange }: I
   );
 }
 
+const USED_FOR = "searching.used_for";
+
 /** Keys whose value is a list of placement rules: a Kind and the Tags a Title needs. */
-const RULE_KEYS = ["searching.used_for", "searching.preferred_for"];
+const RULE_KEYS = [USED_FOR, "searching.preferred_for"];
+
+/** An empty `used_for` is not None: it is every Kind the script's `used_for` serves (#2208). */
+const usedForWords = (script: Pick<ListedScript, "used_for">) => script.used_for.map((kind) => ruleWords({ kind })).join(", ");
 
 /** A list of placement rules, edited as a Media path's are. */
-function RuleRows({ field, access, tags }: { field: Field; access: Access; tags: string[] }) {
+function RuleRows({ field, access, tags, empty }: { field: Field; access: Access; tags: string[]; empty?: string }) {
   const read = access.read(field.key);
   const rulesOf = (value: unknown) => (Array.isArray(value) ? (value as PlacementRule[]) : []);
   const rules = rulesOf(read.value);
@@ -237,7 +243,7 @@ function RuleRows({ field, access, tags }: { field: Field; access: Access; tags:
   const errors = [...(error ? [error] : []), ...access.errorsUnder(field.key).map((under) => under.message)];
   const write = (next: PlacementRule[]) => access.write(field.key, next.length > 0 ? next : undefined);
   return (
-    <Rules id={field.key} field={field} rules={rules} tags={tags} errors={errors} changed={!same(rules, rulesOf(read.original))} onChange={write} />
+    <Rules id={field.key} field={field} rules={rules} tags={tags} errors={errors} changed={!same(rules, rulesOf(read.original))} empty={empty} onChange={write} />
   );
 }
 

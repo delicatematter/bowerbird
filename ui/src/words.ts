@@ -1137,7 +1137,10 @@ export function warningWord(warning: Pick<Warning, "kind" | "client">): string {
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
 
-export type TrackerState = "unset" | "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "signed_in" | "working" | "ready";
+export type TrackerState = "unset" | "off" | "sign_in_held" | "refused" | "paused" | "failing" | "down" | "signed_in" | "working" | "not_read" | "ready";
+
+/** A Feed or a Tracker nothing was read from yet. */
+export const NOT_READ_LABEL = "Not read yet";
 
 /** `unset` says what `CLIENT_STATE_WORDS`' `off` says; `down` and `refused` say what its own say. */
 export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
@@ -1150,13 +1153,15 @@ export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
   down: "Not answering",
   signed_in: "Signed in",
   working: "Working",
+  not_read: NOT_READ_LABEL,
   ready: "Ready",
 };
 
 /**
  * Not set up when `tracker_list` lacks it (not saved, or Config ignores it); else the first that holds: switched
  * off (its item's `on`), a Sign-in hold, a key the site refused, the Rate limit refusing calls, the Feed's failing
- * cause, its polls and searches unanswered, a Site session, a key the site answered.
+ * cause, its polls and searches unanswered, a Site session, a key the site answered, no Feed poll yet. Ready says a
+ * call worked, so a Tracker never called is not Ready (#2208).
  */
 export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined, on: boolean): TrackerState {
   if (!listed) return "unset";
@@ -1167,6 +1172,8 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
   if (feed?.failing) return "failing";
   if (feed?.unanswered_since) return "down";
   if (listed.standing === "signed_in" || listed.standing === "working") return listed.standing;
+  // #2237: a search that answered a Tracker with no Access and its Feed off goes here unseen.
+  if (!feed?.polled_at) return "not_read";
   return "ready";
 }
 

@@ -909,6 +909,8 @@ export function Rules(props: {
   tags: string[];
   errors: string[];
   changed?: boolean;
+  /** What no rule means, where it is not None. */
+  empty?: string;
   onChange: (rules: PlacementRule[]) => void;
 }) {
   const { id, field, rules, onChange } = props;
@@ -919,7 +921,7 @@ export function Rules(props: {
         <HelpMark field={field} name={field.key} />
       </FieldKey>
       <div className="field-value rules">
-        {rules.length === 0 && !adding && <span className="muted">None</span>}
+        {rules.length === 0 && !adding && <span className="muted">{props.empty ?? "None"}</span>}
         {rules.length > 0 && (
           <ul className="rule-list rule-chips">
             {rules.map((rule, index) => (

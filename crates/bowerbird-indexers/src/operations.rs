@@ -5,8 +5,8 @@ use bowerbird_core::config::ItemOrigin;
 use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, NoInput, Operation, OperationError, Registry, RegistryError,
-    Release, ValidationError, date,
+    CallContext, ErrorKind, EventBus, Kind, NoInput, Operation, OperationError, Registry,
+    RegistryError, Release, ValidationError, date,
 };
 use bowerbird_core::{ConfigKind, SeedingRule};
 use bowerbird_http::{RateLimit, RateLimitKey};
@@ -21,7 +21,7 @@ use crate::recent_responses::RecentResponse;
 use crate::recorded::{RecordedResponse, TestedResponse, run_recorded};
 use crate::sign_in::{Standing, StandingDetail};
 use crate::sign_in_hold::SignInHold;
-use crate::tracker::Tracker;
+use crate::tracker::{Tracker, kinds_used_for};
 use crate::tracker_script_contract::TrackerScriptContract;
 
 /// `feed_pages`: the most Feed pages one poll reads, which the engine holds.
@@ -69,6 +69,8 @@ pub struct ListedScript {
     pub sign_in: Vec<SignIn>,
     /// The Access names a Tracker using it gives.
     pub access: Vec<String>,
+    /// What a Tracker using it is searched for while its `searching.used_for` is empty.
+    pub used_for: Vec<Kind>,
     pub origin: ItemOrigin,
     /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
     /// Absent for a built-in script, and once Retention pruned that Event.
@@ -180,6 +182,7 @@ impl Operation for TrackerList {
                     access: (script.access_names().into_iter())
                         .map(str::to_owned)
                         .collect(),
+                    used_for: kinds_used_for(&script.search).to_vec(),
                     name: script.name,
                     url: script.url,
                     rate_limit: script.rate_limit.unwrap_or(RateLimit::INDEXER),

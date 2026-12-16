@@ -30,6 +30,7 @@ import { WarningPill, WarningSubject } from "./Warnings";
 import {
   BOWERBIRD,
   CONFIG_ACTION_LABEL,
+  NOT_READ_LABEL,
   WANT_STATE_LABEL,
   WARNING_CLOSED_LABEL,
   canceledByLabel,
@@ -982,7 +983,7 @@ function Feeds() {
                     ]}
                   />
                 ) : (
-                  "Not read yet"
+                  NOT_READ_LABEL
                 )}
               </td>
               <td>

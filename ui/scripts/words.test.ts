@@ -283,7 +283,7 @@ test("what a person sets up reads Tracker, never Indexer (#1225)", () => {
   assert.equal(WARNING_KIND_LABEL.tracker_unavailable, "Not answering");
 });
 
-test("a Tracker's state: not set up unlisted, then off, sign-in held, refused, paused, failing, down, signed in, working, ready", () => {
+test("a Tracker's state: not set up unlisted, then off, sign-in held, refused, paused, failing, down, signed in, working, not read yet, ready", () => {
   const listed = (more: Partial<ListedTracker> = {}) =>
     ({ id: "td", rate_limit: { calls: "10/m", burst: 5 }, standing: "none", ...more }) as ListedTracker;
   const feed = (more: Partial<Feed>) => ({ polled_at: "2026-12-13T04:00:00Z", error: null, failing: null, ...more }) as Feed;
@@ -302,7 +302,10 @@ test("a Tracker's state: not set up unlisted, then off, sign-in held, refused, p
   assert.equal(trackerState(listed({ standing: "working" }), feed({ error: "y" }), true), "working", "a search answered since the poll failed");
   assert.equal(trackerState(listed({ standing: "signed_in" }), feed({}), true), "signed_in");
   assert.equal(trackerState(listed({ standing: "working" }), feed({}), true), "working");
-  assert.equal(trackerState(listed(), undefined, true), "ready");
+  assert.equal(trackerState(listed(), feed({}), true), "ready");
+  // #2208, mutation: no `unread` step: both read ready.
+  assert.equal(trackerState(listed(), undefined, true), "not_read", "never called");
+  assert.equal(trackerState(listed(), feed({ polled_at: null }), true), "not_read", "its Feed never polled");
   assert.equal(TRACKER_STATE_WORDS.off, "Off");
   assert.equal(trackerOn("off"), false);
 });

@@ -18,10 +18,10 @@ export type Names = {
   item: (kind: string, id: string) => string;
 };
 
-/** Names by id from `tracker_list`; an id it lacks (removed, or not read yet) reads as itself. */
+/** Names by id from `tracker_list`. A Tracker it lacks takes the name of the script with its id, as one just added; any other missing id reads as itself. */
 export function namesOf(list: TrackerListOutput | undefined): Names {
-  const tracker = (id: string) => list?.trackers.find((t) => t.id === id)?.name ?? id;
   const script = (id: string) => list?.scripts.find((s) => s.id === id)?.name ?? id;
+  const tracker = (id: string) => list?.trackers.find((t) => t.id === id)?.name ?? script(id);
   const item = (kind: string, id: string) => (kind === "tracker" ? tracker(id) : kind === "tracker_script" ? script(id) : id);
   return { tracker, script, item };
 }

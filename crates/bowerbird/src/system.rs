@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, MediaPathId, WarningId};
+use bowerbird_core::plugin::ClientState;
 use bowerbird_core::{
     CallContext, Kind, Library, Mode, NoInput, Operation, OperationError, Registry, RegistryError,
     Warning, WarningKind,
@@ -78,6 +79,9 @@ pub struct HardError {
     pub warning_ids: Vec<WarningId>,
     /// The Kinds with no default Media path; empty unless `kind` is `media_path_defaults`.
     pub missing: Vec<Kind>,
+    /// The download client's state, as `download_list` reads it; only for `download_client`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client: Option<ClientState>,
 }
 
 pub struct SystemInfo {
@@ -132,6 +136,7 @@ fn defaults_missing(library: &Library) -> Option<HardError> {
         kind: HardErrorKind::MediaPathDefaults,
         warning_ids: Vec::new(),
         missing,
+        client: None,
     })
 }
 
@@ -149,12 +154,12 @@ fn hard_errors(
             .collect()
     };
     let mut errors = Vec::new();
-    let client = ids(&Warning::client_down);
-    if !client.is_empty() {
+    if let Some(down) = open.iter().find(|w| w.client_down()) {
         errors.push(HardError {
             kind: HardErrorKind::DownloadClient,
-            warning_ids: client,
+            warning_ids: ids(&Warning::client_down),
             missing: Vec::new(),
+            client: down.client,
         });
     }
     let read_only = |id: &MediaPathId| {
@@ -176,6 +181,7 @@ fn hard_errors(
                 })
             }),
             missing: Vec::new(),
+            client: None,
         });
     }
     let failing = |w: &Warning| {
@@ -197,6 +203,7 @@ fn hard_errors(
                         .is_some_and(|id| trackers.contains(id))
             }),
             missing: Vec::new(),
+            client: None,
         });
     }
     errors
@@ -205,7 +212,6 @@ fn hard_errors(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bowerbird_core::plugin::ClientState;
 
     /// `wid("a")` is `warning_aaaaaaaaaaaaaaaaa`.
     fn wid(letter: &str) -> WarningId {
@@ -304,7 +310,27 @@ mod tests {
                 kind: HardErrorKind::DownloadClient,
                 warning_ids: vec![wid("a")],
                 missing: Vec::new(),
+                client: None,
             }]
+        );
+    }
+
+    /// #2208: the Library's banner reads the client's state as Downloads does.
+    #[test]
+    fn the_client_hard_error_carries_its_warnings_client_state() {
+        let open = [Warning {
+            client: Some(ClientState::Off),
+            ..warning("a", WarningKind::ClientUnavailable)
+        }];
+        let errors = hard_errors(
+            &open,
+            &paths(&["films"]),
+            &BTreeSet::new(),
+            &trackers(&["harbor"]),
+        );
+        assert_eq!(
+            errors.iter().map(|e| e.client).collect::<Vec<_>>(),
+            [Some(ClientState::Off)]
         );
     }
 
@@ -367,6 +393,7 @@ mod tests {
                 kind: HardErrorKind::Trackers,
                 warning_ids: vec![wid("a"), wid("b")],
                 missing: Vec::new(),
+                client: None,
             }]
         );
     }

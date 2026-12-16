@@ -46,7 +46,7 @@ const set = (name: string) => ({ name, set: true, used_by: [] });
 test("Add Tracker shows Secrets set under its own names as stored and saves with them left empty", async () => {
   const page = await mount(() => createElement(TrackerPage, { id: "new" }), "/settings/trackers/new", {
     tracker_list: {
-      scripts: [{ id: "quietarchive", name: "Quiet Archive", origin: "added", access: ["username", "password"], sign_in: [], url: "https://quietarchive.example/", rate_limit: { calls: "10/m", burst: 5 } }],
+      scripts: [{ id: "quietarchive", name: "Quiet Archive", origin: "added", access: ["username", "password"], sign_in: [], url: "https://quietarchive.example/", rate_limit: { calls: "10/m", burst: 5 }, used_for: ["film", "show"] }],
       trackers: [],
     },
     config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [] }] },
@@ -73,7 +73,7 @@ test("Add Tracker shows Secrets set under its own names as stored and saves with
   for (const name of ["site.access.username", "site.access.password"]) {
     assert.equal(page.find<HTMLInputElement>(name, "input").placeholder, SECRET_MASK, name);
   }
-  await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0] as HTMLElement);
+  await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Add")[0] as HTMLElement);
   const save = calls.find((call) => call.name === "settings_save");
   const sent = (save?.args.config as { item: { site: { access: unknown } } }[] | undefined)?.[0]?.item.site.access;
   assert.deepEqual(sent, { username: "", password: "" });

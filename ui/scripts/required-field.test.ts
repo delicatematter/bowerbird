@@ -28,7 +28,7 @@ const ITEM = { script: "lanternhall", site: { url: "https://lanternhall.example/
 
 const answers = {
   tracker_list: {
-    scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
+    scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 }, used_for: ["film", "show"] }],
     trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" }],
   },
   config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item: ITEM }] }] },
@@ -49,7 +49,7 @@ test("Add Tracker shows each refusal beside its field, a key's under access", as
   const page = await mount(() => createElement(TrackerPage, { id: "new" }), "/settings/trackers/new", {
     ...answers,
     tracker_list: {
-      scripts: [{ id: "quietarchive", name: "Quiet Archive", origin: "added", access: ["api_key"], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
+      scripts: [{ id: "quietarchive", name: "Quiet Archive", origin: "added", access: ["api_key"], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 }, used_for: ["film", "show"] }],
       trackers: [],
     },
     config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [] }] },
@@ -68,7 +68,7 @@ test("Add Tracker shows each refusal beside its field, a key's under access", as
     settings_save: { errors: [refused("site.url"), refused("site.access.api_key")], config: [], secrets: [], settings: [], restarting: false, change: null },
   });
   await page.choose(page.find<HTMLSelectElement>("Site", "select"), "quietarchive");
-  await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0] as HTMLElement);
+  await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Add")[0] as HTMLElement);
   const errorAt = (key: string, under = "") => page.findAll((element) => element.dataset.key === key)[0]?.querySelector(`${under} .field-error`)?.textContent;
   assert.equal(errorAt("site.url"), "Required");
   assert.equal(errorAt("site.access", ".access-row"), "Required");

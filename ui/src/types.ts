@@ -859,6 +859,8 @@ export type GrabbedFrom = "feed" | "search" | "pick" | "push";
 
 /** A state in which Bowerbird cannot do its work until a person fixes something. */
 export type HardError = {
+  /** The download client's state, as `download_list` reads it; only for `download_client`. */
+  client?: ClientState | null;
   kind: HardErrorKind;
   /** The Kinds with no default Media path; empty unless `kind` is `media_path_defaults`. */
   missing: Kind[];
@@ -1285,6 +1287,8 @@ export type ListedScript = {
   saved_at?: string | null;
   sign_in: SignIn[];
   url: string | null;
+  /** What a Tracker using it is searched for while its `searching.used_for` is empty. */
+  used_for: Kind[];
 };
 
 export type ListedTracker = {
