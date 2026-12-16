@@ -108,6 +108,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_name_filter_reads_past_punctuation_and_case` (`crates/bowerbird-engine/tests/library_tabs.rs`); `every_state_is_counted_whatever_the_filter_keeps`; `ui/scripts/text-filters.test.ts`
   - Code: `comparable` (`bowerbird-core/src/title.rs`), registered in SQL by `add_comparable` (`bowerbird-store/src/store.rs`); `name_has` (`bowerbird-wants/src/want.rs`); `TextFilter` (`ui/src/paged-list.tsx`); `countOfWhole` (`ui/src/words.ts`)
   - Mutated: the typed name bound without `comparable`: `a_name_filter_reads_past_punctuation_and_case` fails; `knownTagsOf` taking any Tag: the unknown Tag test fails; an emptied box waiting for the pause: the emptied box test fails
+- **1.27** A request's page offers only what its state allows. A canceled request offers Ask again alone. Ask again asks for the seasons and episodes it had before the cancel. One that never had seasons or episodes asks for the whole film or show. A done request offers no Cancel want and no Forget. Asking for more reopens it. The title's page offers Cancel want too. Both pages name a running download's release and offer its Cancel.
+  - Tests: `ask_again_offers_the_scope_a_canceled_want_had` (`crates/bowerbird-engine/tests/asked_again.rs`); `ui/scripts/want-state-actions.test.ts`; `ui/scripts/title-downloads.test.ts`
+  - Code: `offers` (`ui/src/want-actions.ts`); `WantRecord::keep_canceled`, `with_ask_again` (`bowerbird-wants/src/want.rs`); `AskAgain`, `CancelWant` (`ui/src/cancel-want.tsx`); `RunningDownload` (`ui/src/cancel-download.tsx`)
+  - Mutated: `keep_canceled` keeping nothing: the engine test reads the whole show; `offers` giving every state the open Want's actions: the canceled and done page tests fail; `RunningDownload` without the release: the release test fails
 
 ## 2. Quality and profiles
 

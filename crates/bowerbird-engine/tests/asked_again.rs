@@ -537,6 +537,40 @@ async fn a_canceled_want_asked_again_is_searched_at_once() {
     );
 }
 
+/// #1863: a canceled Want offers the Scope it had, whether Cancel or a Scope narrowed to
+/// nothing canceled it, and setting it asks for that again.
+#[tokio::test(start_paused = true)]
+async fn ask_again_offers_the_scope_a_canceled_want_had() {
+    let s = Searching::new().await;
+    let get = || s.call("want_get", json!({"want_id": s.want_id}));
+    let season_one = seasons(&[1]);
+    s.call(
+        "want_rescope",
+        json!({"want_id": s.want_id, "scope": season_one}),
+    )
+    .await;
+    assert_eq!(get().await["want"].get("ask_again"), None, "open");
+
+    s.call("want_cancel", json!({"want_id": s.want_id})).await;
+    let canceled = get().await;
+    assert_eq!(canceled["want"]["state"], "canceled");
+    let asked = canceled["want"]["ask_again"].clone();
+    assert_eq!(asked["selection"], season_one["selection"], "{canceled}");
+
+    s.call(
+        "want_rescope",
+        json!({"want_id": s.want_id, "scope": asked}),
+    )
+    .await;
+    let back = get().await;
+    assert_eq!(back["want"]["state"], "missing", "{back}");
+    assert_eq!(back["want"]["progress"]["parts"], 2, "season 1 alone");
+
+    s.call("want_cancel", json!({"want_id": s.want_id})).await;
+    let again = get().await;
+    assert_eq!(again["want"]["ask_again"], asked, "{again}");
+}
+
 /// #1232: the same for a removed Title asked for again.
 #[tokio::test(start_paused = true)]
 async fn a_removed_title_asked_again_is_searched_at_once() {

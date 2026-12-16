@@ -74,6 +74,10 @@ pub struct WantDetail {
     /// While nothing is held, the best Release its last search saw and did not take: one for
     /// a film, and for a show one per season of which nothing is held.
     pub best_seen: Vec<BestSeen>,
+    /// While canceled, the Scope Ask again sets: the one it had before its cancel, or the
+    /// whole Title when no record of that is kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask_again: Option<Scope>,
 }
 
 /// A Want's last search or match try.
@@ -137,6 +141,7 @@ impl From<Want> for WantDetail {
             search_at: None,
             released: None,
             best_seen: Vec::new(),
+            ask_again: None,
         }
     }
 }

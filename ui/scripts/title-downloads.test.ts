@@ -109,3 +109,29 @@ test("the Downloads panel lists the newest season first and Specials last", asyn
   const rows = all(panel, (element) => element.tagName === "B").map(words);
   assert.deepEqual(rows, ["S03E01–E02", "S02E01–E02", "S01E01–E02", "S00E01–E02"]);
 });
+
+const want = {
+  added_at: "2026-12-14T09:00:00Z",
+  id: "want_wrenfield000000000",
+  matched: true,
+  progress: { available: 0, choosing: 0, downloading: 8, missing: 0, needs_help: 0, parts: 8, processing: 0 },
+  scope: { selection: "all", specials: true, future: true },
+  state: "downloading",
+  title: title_get.title,
+};
+
+// #1863. Mutation: the Title page leaving out `CancelWant`, or counting with a bare unit: a check fails.
+test("a Title's open Want can be canceled there, and its count says episodes", async () => {
+  const page = await mount(Page, `/titles/${TITLE_ID}`, { title_get: { ...title_get, want } });
+  page.find("Cancel want…", "button");
+  const count = page.find("Episodes", "dt").nextElementSibling;
+  assert.ok(count);
+  assert.match(words(count), /^0 of 2 episodes in library/);
+});
+
+// Mutation: `offers` giving a canceled Want "cancel": Cancel want shows.
+test("a canceled Want offers no Cancel want on its Title's page", async () => {
+  const canceled = { ...want, state: "canceled", scope: { selection: { seasons: [], parts: [] }, future: false } };
+  const page = await mount(Page, `/titles/${TITLE_ID}`, { title_get: { ...title_get, downloads: [], want: canceled } });
+  assert.equal(page.findAll((element) => words(element) === "Cancel want…").length, 0);
+});

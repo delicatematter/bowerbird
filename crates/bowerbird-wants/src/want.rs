@@ -858,6 +858,19 @@ pub fn with_picked(connection: &Connection, wants: &mut [WantDetail]) -> Result<
     Ok(())
 }
 
+/// Fills a canceled Want's `ask_again`. One with no Scope kept asks for the whole Title,
+/// as a want_add naming no Scope does.
+fn with_ask_again(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
+    for want in wants
+        .iter_mut()
+        .filter(|want| want.want.state == WantState::Canceled)
+    {
+        let kept = read_want(connection, &want.want.id)?.canceled_scope;
+        want.ask_again = Some(fitted(want.want.title.kind, &kept.unwrap_or_default())?);
+    }
+    Ok(())
+}
+
 /// Fills `refusals`: a Release is refused by name, as Decide matches it, so one per name.
 pub fn with_refusals(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
     let mut statement = connection.prepare(
@@ -1091,6 +1104,7 @@ pub fn with_detail(
     with_released(connection, wants)?;
     with_refusals(connection, wants)?;
     with_picked(connection, wants)?;
+    with_ask_again(connection, wants)?;
     with_choosing(connection, order_of, languages, wants)
 }
 
@@ -2530,6 +2544,7 @@ fn set_scope(
     } else {
         moves
     };
+    want.keep_canceled(scope);
     want.selection = scope.selection.clone();
     want.specials = scope.specials;
     want.future = Some(scope.future);
@@ -2847,6 +2862,7 @@ pub(crate) fn let_go(
     let logged = warning::close_of_want(connection, id)?;
     let mut want = read_want(connection, id)?;
     let nothing = Scope::nothing();
+    want.keep_canceled(&nothing);
     want.selection = nothing.selection;
     want.specials = nothing.specials;
     want.future = Some(nothing.future);
@@ -5621,9 +5637,21 @@ pub(crate) struct WantRecord {
     /// time this is set.
     #[serde(default)]
     pub done_at: Option<String>,
+    /// The Scope it had when last canceled, which Ask again asks for ([`with_ask_again`]).
+    /// Left in place on reopen: read only while canceled, and the next cancel overwrites it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canceled_scope: Option<Scope>,
 }
 
 impl WantRecord {
+    /// Keeps the Scope it has before it is set to `next`, when `next` cancels it.
+    fn keep_canceled(&mut self, next: &Scope) {
+        let before = self.scope();
+        if next.is_empty() && !before.is_empty() {
+            self.canceled_scope = Some(before);
+        }
+    }
+
     pub(crate) fn new(title_id: TitleId, scope: &Scope, matched_at: Option<String>) -> Self {
         Self {
             id: WantId::generate(),
@@ -5635,6 +5663,7 @@ impl WantRecord {
             kept_at: None,
             added_at: date::timestamp(date::now_seconds()),
             done_at: None,
+            canceled_scope: None,
         }
     }
 

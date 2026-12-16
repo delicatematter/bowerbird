@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { call } from "../api";
 import {
-  DownloadBar,
   Empty,
   Bar,
   Frames,
@@ -20,8 +19,9 @@ import {
   useLoad,
   type Loaded,
 } from "../common";
-import { CancelDownload } from "../cancel-download";
-import { CancelWantConfirm } from "../cancel-want";
+import { RunningDownload } from "../cancel-download";
+import { offers } from "../want-actions";
+import { CancelWant, CancelWantConfirm } from "../cancel-want";
 import { Confirm, useConfirm } from "../confirm";
 import { Dialog } from "../form";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
@@ -302,6 +302,11 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           {offersRematch(title, want) && !rematching && (
             <ChangeMatch title={title} onOpen={() => setRematching(true)} />
           )}
+          {want && offers(want.state, "cancel") && (
+            <div className="actions">
+              <CancelWant want={want} downloads={downloads} />
+            </div>
+          )}
           <Remove title={title} wanted={!asks(want)} />
           <TagEditor title={title} />
         </div>
@@ -335,8 +340,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                   {shownDownloads.map((download) => (
                     <li key={download.client_download_id}>
                       <b>{episodesLabel(partNumbers(download.part_ids.flatMap((id) => partById.get(id) ?? [])))}</b>
-                      <DownloadBar download={download} />
-                      <Cancel titleId={title.id} jobs={jobs} download={download} />
+                      <RunningDownload titleId={title.id} jobs={jobs} download={download} />
                     </li>
                   ))}
                 </ul>
@@ -489,7 +493,7 @@ function Identify({ title }: { title: Title }) {
 }
 
 /** The Classifier's Tags first, then those people added apart; `film` or `show` cannot be removed. */
-function TagEditor({ title }: { title: Title }) {
+export function TagEditor({ title }: { title: Title }) {
   const [typed, setTyped] = useState("");
   const action = useAction();
   // A new Tag shows once the server has it: it normalizes what was typed ("Stand Up" is stand-up).
@@ -644,14 +648,14 @@ function Facts(props: {
         <>
           <dt>Episodes</dt>
           <dd>
-            {/* Held of out as on the Library card; what is on its way stays the Want's. */}
+            {/* "episodes", as on a season's head (#1863). */}
             {countsWords(
               {
                 ...(want?.matched ? want.progress : restOf(summary)),
                 available: summary.parts_available,
                 parts: summary.parts_out_all,
               },
-              "",
+              "episode",
               want ? WANT_STATE_LABEL[want.state] : titleState(summary).word,
             )}
           </dd>
@@ -889,12 +893,6 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
   );
 }
 
-/** Cancel on a Download, for the running Job that holds it. */
-function Cancel({ titleId, jobs, download }: { titleId: string; jobs: Job[]; download: DownloadProgress }) {
-  const job = !download.stopping && jobs.find((one) => one.client_download_id === download.client_download_id);
-  return job ? <CancelDownload jobId={job.id} titleId={titleId} download={liveDownload(download)} /> : null;
-}
-
 /** The film's file paths and its Download. */
 function Film(props: { titleId: string; parts: Part[]; files: TitleFile[]; downloads: DownloadProgress[]; jobs: Job[] }) {
   const { titleId, parts, files, downloads, jobs } = props;
@@ -904,8 +902,7 @@ function Film(props: { titleId: string; parts: Part[]; files: TitleFile[]; downl
   return (
     <section className="panel">
       <h2>{files.length === 0 ? "Download" : files.length > 1 ? "Files" : "File"}</h2>
-      {download && <DownloadBar download={download} />}
-      {download && <Cancel titleId={titleId} jobs={jobs} download={download} />}
+      {download && <RunningDownload titleId={titleId} jobs={jobs} download={download} />}
       {files.length > 0 && <Files files={files} />}
       {files.length > 0 && <ExtraVideos files={files} />}
     </section>

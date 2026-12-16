@@ -3488,6 +3488,11 @@ export type WantDetail = {
   /** RFC 3339, UTC. */
   added_at: string;
   /**
+   * While canceled, the Scope Ask again sets: the one it had before its cancel, or the
+   * whole Title when no record of that is kept.
+   */
+  ask_again?: Scope | null;
+  /**
    * While nothing is held, the best Release its last search saw and did not take: one for
    * a film, and for a show one per season of which nothing is held.
    */

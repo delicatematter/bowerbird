@@ -1,10 +1,25 @@
-// Cancel on a Download Bowerbird added: removed with its files, and its Release blocked (#1517).
+// A running Download Bowerbird added: its Release and bar, and Cancel, which removes it with its files and blocks its Release (#1517).
 import { call } from "./api";
-import { ErrorBox, useAction } from "./common";
+import { DownloadBar, ErrorBox, useAction } from "./common";
 import { Confirm, useConfirm } from "./confirm";
+import { liveDownload } from "./live";
 import { TrackerName } from "./tracker-names";
-import type { DownloadCancelOutput, JobListOutput } from "./types";
+import type { DownloadCancelOutput, DownloadProgress, Job, JobListOutput } from "./types";
 import { sizeLabel } from "./words";
+
+/** A Title's running Download on its Title and Want pages: its Release by name, its bar and Cancel. */
+export function RunningDownload(props: { titleId: string; jobs: Job[]; download: DownloadProgress }) {
+  const { titleId, jobs, download } = props;
+  const job = jobs.find((one) => one.client_download_id === download.client_download_id);
+  return (
+    <>
+      {job?.release_name && <code className="release">{job.release_name}</code>}
+      <DownloadBar download={download} />
+      {/* A Stopping Download leaves the client by itself. */}
+      {job && !download.stopping && <CancelDownload jobId={job.id} titleId={titleId} download={liveDownload(download)} />}
+    </>
+  );
+}
 
 /** What came down so far: the confirm names it, since a Tracker counts it. */
 type Figures = { bytes_done: number | null; bytes: number | null };

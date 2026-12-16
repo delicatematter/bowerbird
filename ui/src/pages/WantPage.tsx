@@ -1,17 +1,16 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { call, type OperationError } from "../api";
-import { CancelWantConfirm } from "../cancel-want";
+import { RunningDownload } from "../cancel-download";
+import { AskAgain, CancelWant } from "../cancel-want";
 import { ChoosingTable } from "../choosing";
 import { Confirm, useConfirm } from "../confirm";
 import {
   Ago,
-  DownloadBar,
   ErrorBox,
   KindTag,
   Loading,
   NotFound,
   Poster,
-  Tags,
   WantLine,
   WantPill,
   announceChange,
@@ -31,7 +30,6 @@ import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
 import { scopeIsEmpty } from "../scope-adding";
 import type {
   Choosing,
-  DownloadProgress,
   Part,
   Refusal,
   RefusalClearInput,
@@ -69,7 +67,8 @@ import {
   untilLabel,
   withoutYear,
 } from "../words";
-import { MediaPathValue, touchesTitle } from "./TitlePage";
+import { offers } from "../want-actions";
+import { MediaPathValue, TagEditor, touchesTitle } from "./TitlePage";
 import { WarningItem } from "./Warnings";
 
 /**
@@ -133,15 +132,16 @@ export function WantPage({ wantId }: { wantId: string }) {
           </p>
           {notice && <p className="notice">{notice}</p>}
           <div className="actions">
-            {want.matched && missing.length > 0 && want.state !== "read_only" && <SearchNow want={want} disabled={noTracker} onChanged={refresh} />}
-            {want.matched && want.state !== "read_only" && !picking && (
+            {want.ask_again && offers(want.state, "ask_again") && <AskAgain want={want} scope={want.ask_again} />}
+            {want.matched && missing.length > 0 && offers(want.state, "search") && <SearchNow want={want} disabled={noTracker} onChanged={refresh} />}
+            {want.matched && offers(want.state, "pick") && !picking && (
               <button type="button" disabled={noTracker} onClick={() => setPicking(true)}>
                 {RELEASE_CHOICE_LABEL.pick}
               </button>
             )}
-            <WantActions want={want} downloads={got.downloads} onChanged={() => navigate("/wants")} />
+            {offers(want.state, "cancel") && <CancelWant want={want} downloads={got.downloads} onChanged={() => navigate("/wants")} />}
           </div>
-          {title.tags.length > 0 && <Tags tags={title.tags} />}
+          <TagEditor title={title} />
         </div>
         <Facts want={want} files={got.media_files.length} minutes={show ? undefined : spanMinutes(parts[0]?.running)}>
           {show && want.matched && (
@@ -150,7 +150,7 @@ export function WantPage({ wantId }: { wantId: string }) {
               <dd className="lines">
                 <span>
                   {scopeLabel(want.scope, title.kind)}
-                  {episodes.length > 0 && !scoping && (
+                  {episodes.length > 0 && !scoping && offers(want.state, "episodes") && (
                     <button type="button" className="link" onClick={() => setScoping(true)}>
                       Change episodes
                     </button>
@@ -231,7 +231,7 @@ export function WantPage({ wantId }: { wantId: string }) {
             {got.downloads.map((download) => (
               <li key={download.client_download_id}>
                 {which(download.part_ids) && <b>{which(download.part_ids)}</b>}
-                <DownloadBar download={download} />
+                <RunningDownload titleId={title.id} jobs={got.jobs} download={download} />
               </li>
             ))}
           </ul>
@@ -256,40 +256,6 @@ export function WantPage({ wantId }: { wantId: string }) {
         </section>
       )}
     </article>
-  );
-}
-
-/** Cancel, which asks once, in the page. */
-function WantActions(props: { want: Want; downloads: DownloadProgress[]; onChanged: (want: Want) => void }) {
-  const { want, downloads, onChanged } = props;
-  const confirm = useConfirm();
-  const { pending: busy, error, run } = useAction();
-
-  return (
-    <span className="want-actions">
-      {confirm.asking ? (
-        <CancelWantConfirm
-          title={want.title}
-          downloads={downloads}
-          busy={busy}
-          onBack={confirm.back}
-          onCancel={() =>
-            run(
-              () => call<Want>("want_cancel", { want_id: want.id }),
-              (changed) => {
-                confirm.done();
-                onChanged(changed);
-              },
-            )
-          }
-        />
-      ) : (
-        <button ref={confirm.opener} type="button" disabled={busy} onClick={() => confirm.ask(true)}>
-          Cancel want…
-        </button>
-      )}
-      {error && <ErrorBox error={error} />}
-    </span>
   );
 }
 
@@ -623,6 +589,7 @@ export function Refused(props: { titleId: string; parts: Part[]; want: Want; onC
   const mine = refusals.filter((refusal) => parts.some((part) => part.id === refusal.part_id));
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   if (mine.length === 0) return null;
+  const forgets = offers(want.state, "forget");
   const episodes = parts.some((part) => part.season != null);
   const label = (partId: Part["id"]) => {
     const part = parts.find((p) => p.id === partId);
@@ -656,7 +623,7 @@ export function Refused(props: { titleId: string; parts: Part[]; want: Want; onC
             <th>Release</th>
             <th>What happened</th>
             <th>When</th>
-            <th aria-label="Forget" />
+            {forgets && <th aria-label="Forget" />}
           </tr>
         </thead>
         <tbody>
@@ -673,16 +640,18 @@ export function Refused(props: { titleId: string; parts: Part[]; want: Want; onC
               <td data-label="When" className="when">
                 {timeLabel(refusal.refused_at)}
               </td>
-              <td>
-                <button type="button" disabled={busy} onClick={() => void forget(refusal)}>
-                  Forget
-                </button>
-              </td>
+              {forgets && (
+                <td>
+                  <button type="button" disabled={busy} onClick={() => void forget(refusal)}>
+                    Forget
+                  </button>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
       </table>
-      {confirm.asking ? (
+      {!forgets ? null : confirm.asking ? (
         <Confirm as="span" back="Back" busy={busy} onBack={confirm.back}>
           <button type="button" className="danger" disabled={busy} onClick={() => void forget()}>
             Forget {mine.length} and search

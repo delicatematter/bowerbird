@@ -211,7 +211,7 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   missing: "Out but not in the Library",
   unreleased: "All out so far here, more to come",
   may_return: "All here, the show may get more episodes",
-  available: "All here, and nothing more can come",
+  available: "All asked for here, and nothing more can come for it",
   canceled: "Nothing wanted, files kept",
 };
 
@@ -245,15 +245,14 @@ const COUNTED: [keyof WantProgress, string][] = [
 /**
  * "23 of 27 wanted episodes in library · 4 not out yet", the same on every page. `parts` is
  * the base `unit` names: a Want's Parts out or not, a season's episodes, a show's aired ones.
- * An empty `unit` leaves the count bare, beside a label that names it. `said`, the word of a
- * State beside it, is left out: each state is said once.
+ * `said`, the word of a State beside it, is left out: each state is said once.
  */
 export function countsWords(
   progress: Partial<WantProgress> & { parts: number; available: number },
   unit = "wanted episode",
   said?: string,
 ): string {
-  const total = unit ? countOf(progress.parts, unit) : progress.parts;
+  const total = countOf(progress.parts, unit);
   const held = said === PART_STATE_LABEL.available ? "" : " in library";
   return [`${progress.available} of ${total}${held}`, ...restWords(progress, said)].join(" · ");
 }
@@ -530,7 +529,8 @@ export function scopeLabel(scope: Scope, kind: Kind): string {
   const { seasons, parts, seasonless } = scope.selection;
   const pieces = [
     ...seasons.map((s) => seasonLabel(s)),
-    ...parts.map((p) => episodeCode(p.season, p.number)),
+    // A pick widens a Scope by its episodes, which a chosen season already names (#1863).
+    ...parts.filter((p) => !seasons.includes(p.season)).map((p) => episodeCode(p.season, p.number)),
     ...(seasonless ? ["Episodes with no season"] : []),
   ];
   if (pieces.length === 0) return scope.future ? "New episodes only" : "Nothing";

@@ -147,3 +147,9 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Over:** storing it `available` and checking the Scope wherever a Want reads its Parts.
 **Because:** every Want reader (progress, done, judging, upgrade search, Feeds, stopping) already ignores `skipped` (model.md); a Scope check would have to be remembered in each. The Library reads Part state in three places: `title_get` and `want::part_counts` through `held_state`, and the episodes gauge, which repeats it in SQL. Cancel (`let_go`) stores a held Part `available` (#1930); that split is intended.
 **Revisit if:** another Library read of Part state appears.
+
+### A canceled Want keeps the Scope it had on its record
+**Chose:** a cancel writes the Scope before it to `WantRecord::canceled_scope`, which `want_get` serves as `ask_again` (#1863).
+**Over:** reading the newest `want_added` or `want_rescoped` Event with a Scope.
+**Because:** Retention prunes the Event log, so the way back would depend on the Want's age; one optional field read only for canceled Wants costs nothing.
+**Revisit if:** a Want needs more of its past Scopes than the last one.

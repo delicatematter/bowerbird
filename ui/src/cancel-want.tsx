@@ -1,8 +1,11 @@
-// The one confirm before a Want's cancel, on the Want page and a show's season switch (#1905). A cancel that
-// worked says Canceled through the Notice (#1881), since both pages may leave or redraw what was canceled.
-import { Confirm } from "./confirm";
+// The one confirm before a Want's cancel, on the Want page, the Title page and a show's season switch (#1905),
+// and the canceled Want's way back (#1863). A cancel that worked says Canceled through the Notice (#1881),
+// since the pages may leave or redraw what was canceled.
+import { call } from "./api";
+import { ErrorBox, useAction } from "./common";
+import { Confirm, useConfirm } from "./confirm";
 import { say, titleNamed } from "./notice";
-import type { DownloadProgress, Title } from "./types";
+import type { DownloadProgress, Scope, Title, Want, WantRescopeOutput } from "./types";
 import { WANT_STATE_LABEL, cancelWantQuestion } from "./words";
 
 export function CancelWantConfirm(props: {
@@ -25,5 +28,56 @@ export function CancelWantConfirm(props: {
         Cancel want
       </button>
     </Confirm>
+  );
+}
+
+/** Cancel want…, which asks once, in the page. */
+export function CancelWant(props: { want: Pick<Want, "id" | "title">; downloads: DownloadProgress[]; onChanged?: (want: Want) => void }) {
+  const { want, downloads, onChanged } = props;
+  const confirm = useConfirm();
+  const { pending: busy, error, run } = useAction();
+  return (
+    <span className="want-actions">
+      {confirm.asking ? (
+        <CancelWantConfirm
+          title={want.title}
+          downloads={downloads}
+          busy={busy}
+          onBack={confirm.back}
+          onCancel={() =>
+            run(
+              () => call<Want>("want_cancel", { want_id: want.id }),
+              (changed) => {
+                confirm.done();
+                onChanged?.(changed);
+              },
+            )
+          }
+        />
+      ) : (
+        <button ref={confirm.opener} type="button" disabled={busy} onClick={() => confirm.ask(true)}>
+          Cancel want…
+        </button>
+      )}
+      {error && <ErrorBox error={error} />}
+    </span>
+  );
+}
+
+/** Asks for the Scope the Want had before its cancel, as the server serves it. Reversible, so no confirm. */
+export function AskAgain({ want, scope }: { want: Pick<Want, "id">; scope: Scope }) {
+  const { pending: busy, error, run } = useAction();
+  return (
+    <>
+      <button
+        type="button"
+        className="primary"
+        disabled={busy}
+        onClick={() => run(() => call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope }))}
+      >
+        Ask again
+      </button>
+      {error && <ErrorBox error={error} />}
+    </>
   );
 }

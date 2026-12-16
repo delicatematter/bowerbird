@@ -237,6 +237,13 @@ test("a Scope's line names the seasonless Parts it takes", () => {
   assert.equal(scopeLabel(two, "show"), "Season 2, Episodes with no season");
 });
 
+// #1863. Mutation: the season filter dropped: S01E01 and S01E02 follow Season 1.
+test("a Scope names a chosen season once, not again by its episodes", () => {
+  const parts = [1, 2].map((number) => ({ season: 1, number })).concat({ season: 2, number: 3 });
+  const picked = { selection: { seasons: [1], parts, seasonless: false }, future: true };
+  assert.equal(scopeLabel(picked, "show"), "Season 1, S02E03, and new episodes");
+});
+
 test("seasons newest first, an unnumbered group after them, Specials last", () => {
   const seasons = [0, 1, null, 3, 2].map((season) => ({ season }));
   assert.deepEqual(
@@ -365,10 +372,10 @@ test("a stuck Download's Part reads Not started or Stalled (#1055)", () => {
 
 test("a show's Episodes line leaves out the word its State says (#824)", () => {
   const show = { parts: 337, available: 0, downloading: 1 };
-  assert.equal(countsWords(show, "", "Downloading"), "0 of 337 in library");
-  assert.equal(countsWords({ ...show, missing: 2 }, "", "Downloading"), "0 of 337 in library · 2 missing");
-  assert.equal(countsWords({ parts: 337, available: 1 }, "", "In library"), "1 of 337");
-  assert.equal(countsWords({ parts: 337, available: 0, queued: 1 }, "", "Queued"), "0 of 337 in library");
+  assert.equal(countsWords(show, "episode", "Downloading"), "0 of 337 episodes in library");
+  assert.equal(countsWords({ ...show, missing: 2 }, "episode", "Downloading"), "0 of 337 episodes in library · 2 missing");
+  assert.equal(countsWords({ parts: 337, available: 1 }, "episode", "In library"), "1 of 337 episodes");
+  assert.equal(countsWords({ parts: 337, available: 0, queued: 1 }, "episode", "Queued"), "0 of 337 episodes in library");
   assert.equal(countsWords({ parts: 12, available: 3, missing: 9 }), "3 of 12 wanted episodes in library · 9 missing");
 });
 
