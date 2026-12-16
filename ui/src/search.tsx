@@ -28,7 +28,7 @@ import { ReleasePicker, nothingWords, useReleaseList } from "./release-picker";
 import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf } from "./scope";
 import { scopeSplit } from "./scope-adding";
-import { PAUSE_MS, alternate, knownPath, merge, parse, type Row } from "./search-results";
+import { PAUSE_MS, alternate, apart, knownPath, merge, parse, type Row } from "./search-results";
 import { Switch } from "./switch";
 import type {
   ExternalIds,
@@ -213,6 +213,7 @@ export function SearchBar() {
 
   const fresh = found.status === "ready" && found.name === name && found.year === year ? found.value : [];
   const rows = merge(local.value, fresh);
+  const facts = apart(rows);
   const index = rows.findIndex((row) => row.key === activeKey);
   const current = index < 0 ? 0 : index;
 
@@ -271,6 +272,7 @@ export function SearchBar() {
                   key={row.key}
                   id={optionId(row.key)}
                   row={row}
+                  fact={facts.get(row.key)}
                   active={at === current}
                   added={added[key]}
                   onChoose={() => choose(row)}
@@ -348,7 +350,7 @@ function useFound(name: string, year?: number): FoundState {
           setState({ status: "failed", error: toOperationError(failed.reason) });
           return;
         }
-        setState({ status: "ready", value: alternate(lists), name, year });
+        setState({ status: "ready", value: alternate(lists, name, year), name, year });
       });
     }, PAUSE_MS);
     return () => {
@@ -359,7 +361,7 @@ function useFound(name: string, year?: number): FoundState {
   return state;
 }
 
-function ResultRow(props: { id: string; row: Row; active: boolean; added?: Added; onChoose: () => void }) {
+function ResultRow(props: { id: string; row: Row; fact?: string; active: boolean; added?: Added; onChoose: () => void }) {
   const { row, active, added } = props;
   const { title, known } = row.result;
   let state: ReactNode;
@@ -389,6 +391,7 @@ function ResultRow(props: { id: string; row: Row; active: boolean; added?: Added
             <span>
               <span className="card-name">{withoutYear(title.name, title.year)}</span>{" "}
               <span className="muted">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
+              {props.fact && <span className="muted figure"> {props.fact}</span>}
             </span>
             {!known && title.original_name && title.original_name !== title.name && (
               <span className="muted">Originally “{title.original_name}”</span>

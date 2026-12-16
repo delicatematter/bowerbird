@@ -42,7 +42,7 @@ pub struct Show {
     #[serde(default)]
     pub genres: Option<Vec<String>>,
     /// TheTVDB's users' score: `{"count": 1200, "value": 8.6}`, in Sonarr's shape; #1838
-    /// checks it against a recorded answer.
+    /// checks it against a recorded answer; #1941 types it.
     #[serde(default)]
     pub rating: Option<serde_json::Value>,
     #[serde(default)]
@@ -158,6 +158,7 @@ impl Show {
                 countries,
                 show_type,
                 rating: self.rating.as_ref().and_then(Rating::from_votes),
+                votes: (self.rating.as_ref()).and_then(|rating| rating.get("count")?.as_u64()),
             },
             orders: Vec::new(),
         }
@@ -233,6 +234,7 @@ mod tests {
         let rated = show(serde_json::json!({"count": 1200, "value": "8.6"}));
         assert_eq!(rated.facts.genre().as_deref(), Some("Drama"));
         assert_eq!(rated.facts.rating.map(Rating::score), Some(8.6));
+        assert_eq!(rated.facts.votes, Some(1200));
         let number = show(serde_json::json!({"count": 3, "value": 7.25}));
         assert_eq!(number.facts.rating.map(Rating::score), Some(7.3));
         let unrated = show(serde_json::json!({"count": 0, "value": 0}));

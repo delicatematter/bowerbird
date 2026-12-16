@@ -1,5 +1,6 @@
-// Type-only imports: node --test has no bundler.
+// node --test has no bundler: imports name the file.
 import type { Found, Known, TitleMetadata } from "./types";
+import { isShow, minutesLabel } from "./words.ts";
 
 /** #346: the local answer at every key, the metadata source after this pause. */
 export const PAUSE_MS = 500;
@@ -60,13 +61,38 @@ export function merge(local: Found[], found: Found[]): Row[] {
   return rows;
 }
 
-/** Each list is best first: they take turns, so the best film and the best show lead. */
-export function alternate(lists: Found[][]): Found[] {
+/**
+ * Each list is best first: they take turns, so the best film and the best show lead. A
+ * result whose whole name is the one typed, and its year the one typed, leads either way.
+ */
+export function alternate(lists: Found[][], name: string, year?: number): Found[] {
+  const exact = ({ title }: Found) => comparable(title.name) === comparable(name) && (year === undefined || title.year === year);
   const merged: Found[] = [];
-  for (let i = 0; merged.length < FOUND && lists.some((list) => i < list.length); i++) {
-    for (const list of lists) if (list[i] && merged.length < FOUND) merged.push(list[i] as Found);
+  for (const turns of [lists.map((list) => list.filter(exact)), lists.map((list) => list.filter((found) => !exact(found)))]) {
+    for (let i = 0; merged.length < FOUND && turns.some((list) => i < list.length); i++) {
+      for (const list of turns) if (list[i] && merged.length < FOUND) merged.push(list[i] as Found);
+    }
   }
   return merged;
+}
+
+/**
+ * One more fact for each row whose Kind, name and year another row shares, by row key: a
+ * film's running time, a show's network.
+ */
+export function apart(rows: Row[]): Map<string, string> {
+  const shared = new Map<string, number>();
+  for (const { result } of rows) shared.set(nameKey(result.title), (shared.get(nameKey(result.title)) ?? 0) + 1);
+  const facts = new Map<string, string>();
+  for (const { key, result } of rows) {
+    const { title } = result;
+    if ((shared.get(nameKey(title)) ?? 0) < 2) continue;
+    const minutes = isShow(title.kind) ? undefined : title.parts[0]?.running_minutes;
+    const network = isShow(title.kind) ? title.facts.studios[0] : undefined;
+    const fact = minutes ? minutesLabel(minutes) : network;
+    if (fact) facts.set(key, fact);
+  }
+  return facts;
 }
 
 /** Where a result Bowerbird holds or wants opens: the Library's page while held, else its Want. */

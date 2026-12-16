@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::adopted::find_for_adopted;
 use crate::attempt::leave_adopted_unmatched;
-use crate::local::{Query, SearchedCache, local, remember, searched_cache};
+use crate::local::{Query, SearchedCache, local, rank_answer, remember, searched_cache};
 use crate::pick::{Matched, find_for_want, with_namesakes};
 
 #[derive(Debug, thiserror::Error)]
@@ -87,14 +87,16 @@ pub struct TitleSearchInput {
     pub year: Option<u16>,
     /// Only what Bowerbird already knows, without asking the metadata source: its Titles,
     /// held, wanted or neither, and the source's answers to recent searches. Ranked by
-    /// the whole name, then its start, then the start of a later word.
+    /// the whole name, then its start, then the start of a later word; at one fit, its
+    /// Titles first, then the better known.
     #[serde(default)]
     pub local: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleSearchOutput {
-    /// Best match first.
+    /// Best match first: the name's fit, then the asked year, then the better known (the
+    /// source's vote count). The same question gets the same order.
     pub titles: Vec<Found>,
 }
 
@@ -201,7 +203,8 @@ impl Operation for TitleSearch {
             name: input.name,
             year: input.year,
         };
-        let found = self.source.search(&query).await?;
+        let mut found = self.source.search(&query).await?;
+        rank_answer(&mut found, &query.name, query.year);
         let served = self.served.clone();
         let titles = self
             .store

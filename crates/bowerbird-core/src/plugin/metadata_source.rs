@@ -153,7 +153,8 @@ pub struct OrderedEpisode {
     pub number: u32,
 }
 
-/// What the source says a Title is, as it words it. The Classifier reads all but `rating`.
+/// What the source says a Title is, as it words it. The Classifier reads all but `rating`
+/// and `votes`; search ranks by `votes`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct TitleFacts {
@@ -170,6 +171,8 @@ pub struct TitleFacts {
     /// A show's; see ShowType.
     pub show_type: Option<ShowType>,
     pub rating: Option<Rating>,
+    /// How many people rated it at the source: how well known it is. Search ranks by it.
+    pub votes: Option<u64>,
 }
 
 impl TitleFacts {

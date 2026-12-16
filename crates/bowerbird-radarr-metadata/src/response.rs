@@ -48,7 +48,7 @@ pub struct Movie {
     #[serde(default)]
     pub alternative_titles: Option<Vec<AlternativeTitle>>,
     /// Each site's score by its name: `{"Tmdb": {"Count": 1200, "Value": 7.8}, "Imdb": ...}`,
-    /// in Radarr's shape; #1838 checks it against a recorded answer.
+    /// in Radarr's shape; #1838 checks it against a recorded answer; #1941 types it.
     #[serde(default)]
     pub movie_ratings: Option<serde_json::Value>,
 }
@@ -123,6 +123,8 @@ impl Movie {
                 rating: (self.movie_ratings.as_ref())
                     .and_then(|ratings| ratings.get("Tmdb"))
                     .and_then(Rating::from_votes),
+                votes: (self.movie_ratings.as_ref())
+                    .and_then(|ratings| ratings.get("Tmdb")?.get("Count")?.as_u64()),
             },
             orders: Vec::new(),
         }
@@ -180,8 +182,10 @@ mod tests {
         }));
         assert_eq!(rated.facts.genre().as_deref(), Some("Comedy"));
         assert_eq!(rated.facts.rating.map(Rating::score), Some(7.8));
+        assert_eq!(rated.facts.votes, Some(1200));
         let imdb_only = film(serde_json::json!({"Imdb": {"Count": 90000, "Value": 8.1}}));
         assert_eq!(imdb_only.facts.rating, None, "only TMDB's counts");
+        assert_eq!(imdb_only.facts.votes, None);
         let unrated = film(serde_json::json!({"Tmdb": {"Count": 0, "Value": 0}}));
         assert_eq!(unrated.facts.rating, None, "no votes is no score");
     }

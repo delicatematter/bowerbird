@@ -196,6 +196,7 @@ mod tests {
                     keywords: vec!["mafia".into()],
                     show_type: None,
                     rating: None,
+                    votes: None,
                 },
                 &[
                     "1970s",

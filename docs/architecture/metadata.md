@@ -155,6 +155,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** a ranking by comparable names needs every name in Rust anyway, and 563 Titles rank in about 1.5 ms of server time. SQLite holds state, never cache (`bowerbird-cache`); the answers are the source's, gone at a restart and kept no longer than their File cache.
 **Revisit if:** the Library grows past tens of thousands of Titles (precompute the comparable forms).
 
+### Search ranks the better known by its vote count
+**Chose:** after the name's fit and the asked year, search ranks by Votes, the source's vote count, not by popularity. The local answer's order is total (`Ranked::order` in `bowerbird-metadata/src/local.rs`).
+**Over:** TMDB's `popularity`; keeping the source's order.
+**Because:** #1897: a 22-minute short ranked above the well-known feature of its name and year, and Enter took it. Ties kept the Searched cache's hash order, which changed between calls. `popularity` is a trending score that moves daily, and only TMDB gives it; a vote count is in every film and show source but TheTVDB, already in its answer.
+**Revisit if:** a famous Title with few votes at one source ranks below an obscure namesake.
+
 ## Sources
 
 Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `metadata.shows` (`tmdb` or `skyhook`); they default to the keyless `radarr_metadata` and `skyhook`. Under `skyhook`, shows are read from TheTVDB itself once `tvdb.api_key` names a Secret, else from Skyhook; a subscriber key also needs `tvdb.pin`. Bowerbird needs a TMDB key only while either choice is `tmdb`, and `onboarding_get`'s `metadata` says so while it is missing; the same goes for a `tvdb.api_key` whose Secret is not set.

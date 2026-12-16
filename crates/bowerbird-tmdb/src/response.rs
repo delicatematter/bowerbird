@@ -26,6 +26,8 @@ pub struct SearchResult {
     pub poster_path: Option<String>,
     #[serde(default)]
     pub overview: Option<String>,
+    #[serde(default)]
+    pub vote_count: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,6 +42,8 @@ pub struct ShowResult {
     pub poster_path: Option<String>,
     #[serde(default)]
     pub overview: Option<String>,
+    #[serde(default)]
+    pub vote_count: Option<u64>,
 }
 
 /// `GET /find/{id}?external_source=imdb_id` (or `tvdb_id`).
@@ -131,6 +135,7 @@ impl About {
             rating: self
                 .vote_average
                 .and_then(|score| Rating::out_of_ten(score, self.vote_count.unwrap_or(0))),
+            votes: self.vote_count,
         }
     }
 }
@@ -258,6 +263,10 @@ impl SearchResult {
         TitleMetadata {
             original_name,
             overview: non_empty(self.overview),
+            facts: TitleFacts {
+                votes: self.vote_count,
+                ..TitleFacts::default()
+            },
             ..film(
                 self.title,
                 aliases,
@@ -348,7 +357,10 @@ impl ShowResult {
             parts: Vec::new(),
             poster: non_empty(self.poster_path),
             status: None,
-            facts: Default::default(),
+            facts: TitleFacts {
+                votes: self.vote_count,
+                ..TitleFacts::default()
+            },
             orders: Vec::new(),
         }
     }
@@ -566,6 +578,8 @@ mod tests {
             "{titles:?}"
         );
         assert_eq!(titles[0].ids.tmdb_id, Some(438631));
+        let votes: Vec<_> = titles.iter().map(|t| t.facts.votes).collect();
+        assert_eq!(votes, [Some(12000), Some(0)]);
     }
 
     /// The recorded answers were trimmed of `vote_average`; the hand-written film keeps it.

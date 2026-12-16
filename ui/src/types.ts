@@ -2967,7 +2967,10 @@ export type Title = {
   year: number | null;
 };
 
-/** What the source says a Title is, as it words it. The Classifier reads all but `rating`. */
+/**
+ * What the source says a Title is, as it words it. The Classifier reads all but `rating`
+ * and `votes`; search ranks by `votes`.
+ */
 export type TitleFacts = {
   /** ISO 3166-1, e.g. `US`. */
   countries: string[];
@@ -2983,6 +2986,8 @@ export type TitleFacts = {
   show_type: ShowType | null;
   /** A film's production companies, a show's networks. */
   studios: string[];
+  /** How many people rated it at the source: how well known it is. Search ranks by it. */
+  votes: number | null;
 };
 
 /** A live media file, judged under its Title's Profile as the backlog search judges it. */
@@ -4327,7 +4332,10 @@ export type TitleRemoveOutput = {
 };
 
 export type TitleSearchOutput = {
-  /** Best match first. */
+  /**
+   * Best match first: the name's fit, then the asked year, then the better known (the
+   * source's vote count). The same question gets the same order.
+   */
   titles: Found[];
 };
 
@@ -5184,7 +5192,8 @@ export type TitleSearchInput = {
   /**
    * Only what Bowerbird already knows, without asking the metadata source: its Titles,
    * held, wanted or neither, and the source's answers to recent searches. Ranked by
-   * the whole name, then its start, then the start of a later word.
+   * the whole name, then its start, then the start of a later word; at one fit, its
+   * Titles first, then the better known.
    */
   local?: boolean;
   /** The Title's name, or part of it. */

@@ -293,6 +293,7 @@ fn facts(
             .collect(),
         // TheTVDB gives no users' score: its `score` counts popularity.
         rating: None,
+        votes: None,
     }
 }
 

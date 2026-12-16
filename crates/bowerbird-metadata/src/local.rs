@@ -3,7 +3,7 @@
 //! It knows every Title row and the Metadata source's recent search answers (the Searched
 //! cache).
 
-use std::cmp::Ordering;
+use std::cmp::{Ordering, Reverse};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -143,6 +143,32 @@ struct Ranked {
     found: Found,
 }
 
+impl Ranked {
+    /// Name fit, Title rows, the better known, name, newest year, then each id. Total:
+    /// equal keys would keep the Searched cache's hash order, which changes between calls.
+    fn order(&self, other: &Self) -> Ordering {
+        let (a, b) = (&self.found, &other.found);
+        self.rank
+            .cmp(&other.rank)
+            .then(other.ours.cmp(&self.ours))
+            .then_with(|| b.title.facts.votes.cmp(&a.title.facts.votes))
+            .then_with(|| self.sort_name.cmp(&other.sort_name))
+            .then_with(|| b.title.year.cmp(&a.title.year))
+            .then_with(|| identity(a).cmp(&identity(b)))
+    }
+}
+
+fn identity(found: &Found) -> impl Ord + '_ {
+    let ids = &found.title.ids;
+    (
+        found.title.kind.is_show(),
+        ids.tmdb_id,
+        ids.tvdb_id,
+        ids.imdb_id.as_deref(),
+        found.known.as_ref().map(|known| &known.title_id),
+    )
+}
+
 /// Title rows and the Searched cache's answers, ranked; each title once. A Title row wins
 /// over a search answer with its TMDB id, or, while it has none, its Kind, name and year.
 pub(crate) fn local(
@@ -218,20 +244,30 @@ pub(crate) fn local(
         })
     });
     ranked.extend(answers);
-    ranked.sort_by(|a, b| {
-        a.rank
-            .cmp(&b.rank)
-            .then(b.ours.cmp(&a.ours))
-            .then_with(|| a.sort_name.cmp(&b.sort_name))
-            .then_with(|| compare_years(a, b))
-    });
+    ranked.sort_by(Ranked::order);
     ranked.truncate(query.limit);
     ranked.into_iter().map(|ranked| ranked.found).collect()
 }
 
-/// Newest first: the remake before the original of the same name.
-fn compare_years(a: &Ranked, b: &Ranked) -> Ordering {
-    b.found.title.year.cmp(&a.found.title.year)
+/// The Metadata source's answer to `name` and `year`, in search order: the name's fit, then
+/// the asked year, then the better known. A result sharing no word with `name` ranks last.
+/// The source's own order breaks the remaining ties.
+pub(crate) fn rank_answer(found: &mut [TitleMetadata], name: &str, year: Option<u16>) {
+    let typed = comparable(name);
+    found.sort_by_cached_key(|title| {
+        let names: Vec<Names> = std::iter::once(&title.name)
+            .chain(&title.original_name)
+            .chain(&title.aliases)
+            .map(|name| Names::new(name))
+            .collect();
+        let rank = (!typed.is_empty()).then(|| best(&names, &typed)).flatten();
+        (
+            rank.is_none(),
+            rank,
+            year.is_some() && title.year != year,
+            Reverse(title.facts.votes),
+        )
+    });
 }
 
 fn found_of(known: KnownTitle) -> Found {
@@ -281,6 +317,65 @@ mod tests {
         assert_eq!(names.rank(&comparable("way home")), Some(Rank::Word));
         assert_eq!(names.rank("man"), Some(Rank::Word), "after the hyphen");
         assert_eq!(names.rank("ayhome"), None, "not mid-word");
+    }
+
+    fn answer(tmdb_id: u64, votes: Option<u64>) -> Found {
+        Found {
+            title: TitleMetadata {
+                kind: Kind::Film,
+                name: "Harbor Lights".into(),
+                year: Some(2016),
+                ids: bowerbird_core::ExternalIds {
+                    tmdb_id: Some(tmdb_id),
+                    ..Default::default()
+                },
+                parts: Vec::new(),
+                poster: None,
+                aliases: Vec::new(),
+                original_name: None,
+                overview: None,
+                status: None,
+                facts: TitleFacts {
+                    votes,
+                    ..TitleFacts::default()
+                },
+                orders: Vec::new(),
+            },
+            known: None,
+        }
+    }
+
+    /// #1897: one name and year tied on every key, so the hash map's walk ordered them.
+    #[test]
+    fn one_name_and_year_reads_the_better_known_first_every_time() {
+        let query = Query {
+            kind: None,
+            name: "harbor lights",
+            year: Some(2016),
+            limit: 8,
+        };
+        let short = answer(900001, Some(3));
+        let feature = answer(900002, Some(12000));
+        let unrated = answer(900003, None);
+        let twin = answer(900004, Some(3));
+        let mut orders = HashSet::new();
+        for remembered in [
+            [&short, &feature, &unrated, &twin],
+            [&unrated, &twin, &feature, &short],
+            [&twin, &feature, &unrated, &short],
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let cache = searched_cache(&Caches::new(dir.path().to_owned())).unwrap();
+            remember(&cache, &remembered.map(Found::clone));
+            for _ in 0..3 {
+                let found = local(Vec::new(), &cache, &query);
+                let ids: Vec<_> = found.iter().map(|f| f.title.ids.tmdb_id).collect();
+                orders.insert(ids);
+            }
+        }
+        let orders: Vec<_> = orders.into_iter().collect();
+        let best_known = [900002, 900001, 900004, 900003].map(Some).to_vec();
+        assert_eq!(orders, [best_known]);
     }
 
     #[test]
