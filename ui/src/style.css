@@ -2196,6 +2196,13 @@ tr.arrived {
   margin: 12px 0 4px;
 }
 
+.needs-help .causes {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
 .jobs {
   margin: 0;
   padding: 0;

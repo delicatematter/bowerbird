@@ -172,6 +172,13 @@ test("every Want state has a short word and a line behind its question mark", ()
   assert.equal(WANT_STATE_LABEL.available, "Done");
 });
 
+// #2017. Mutation: put "Processor" back in `needs_help`'s line: the stage-name check fails.
+test("a Want state's help is plain words a person can act on, no stage name", () => {
+  for (const [state, help] of Object.entries(WANT_STATE_HELP)) {
+    assert.doesNotMatch(help, /\b(Processor|Placer|Guard)s?\b/, state);
+  }
+});
+
 const progress = (more: Partial<WantProgress>): WantProgress => ({
   available: 0,
   choosing: 0,

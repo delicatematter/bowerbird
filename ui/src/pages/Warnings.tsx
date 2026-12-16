@@ -32,6 +32,7 @@ import {
   METADATA_SOURCE_LABEL,
   RELEASE_CHOICE_LABEL,
   WARNING_ANSWER_LABEL,
+  capitalized,
   episodesLabel,
   nameAndYear,
   partNumbers,
@@ -215,8 +216,7 @@ function historySource(warning: Warning): string {
 
 /** A `no_media_path`'s cause, "films" or "shows", as a subject: "Films". */
 function unplacedWords(warning: Warning): string {
-  const cause = warning.reason ?? "";
-  return cause.charAt(0).toUpperCase() + cause.slice(1);
+  return capitalized(warning.reason ?? "");
 }
 
 /** A Media path's path as Config gives it now. */

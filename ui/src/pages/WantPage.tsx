@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { call, type OperationError } from "../api";
+import { MAX_PAGE, call, type OperationError } from "../api";
 import { RunningDownload } from "../cancel-download";
 import { AskAgain, CancelWant } from "../cancel-want";
 import { ChoosingTable } from "../choosing";
@@ -30,6 +30,8 @@ import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
 import { scopeIsEmpty } from "../scope-adding";
 import type {
   Choosing,
+  JobListOutput,
+  JobSummary,
   Part,
   Refusal,
   RefusalClearInput,
@@ -54,6 +56,7 @@ import {
   countOf,
   countsWords,
   dateLabel,
+  endedReason,
   episodeCode,
   episodesLabel,
   isShow,
@@ -537,6 +540,47 @@ async function clearAndSearch(clears: RefusalClearInput[], want: Want): Promise<
   return jobs.length === 0 && !not_searched ? "Already running" : undefined;
 }
 
+/**
+ * Why each Part needs help: the last step of the newest Job that left it so. Parts with one cause share a line.
+ * #2061: a stale cause after a recovery, and none for a Warning-only Part.
+ */
+function needsHelpCauses(parts: Part[], jobs: JobSummary[]): { partIds: Part["id"][]; cause: string }[] {
+  const lines: { partIds: Part["id"][]; cause: string }[] = [];
+  for (const part of parts) {
+    const job = jobs.find((job) => job.needs_help && job.last_step && job.part_ids.includes(part.id));
+    if (!job?.last_step) continue;
+    const cause = endedReason(job.last_step);
+    const line = lines.find((line) => line.cause === cause);
+    if (line) line.partIds.push(part.id);
+    else lines.push({ partIds: [part.id], cause });
+  }
+  return lines;
+}
+
+/** Each needing Part's cause, one line per cause. */
+function NeedsHelpCauses({ parts, want }: { parts: Part[]; want: Want }) {
+  // Newest first: the first Job naming a Part is the one that left it needing help.
+  const jobs = useLoad(
+    `job_list:${want.id}:${parts.map((part) => part.id).join(",")}`,
+    () => call<JobListOutput>("job_list", { want_id: want.id, limit: MAX_PAGE }),
+    (change) => change.kind === "nudge" && change.nudge.name === "job",
+  );
+  if (jobs.status === "failed") return <ErrorBox error={jobs.error} />;
+  const causes = jobs.status === "ready" ? needsHelpCauses(parts, jobs.value.items) : [];
+  if (causes.length === 0) return null;
+  const show = isShow(want.title.kind);
+  return (
+    <ul className="causes">
+      {causes.map(({ partIds, cause }) => (
+        <li key={cause}>
+          {show && `${episodesLabel(partNumbers(parts.filter((part) => partIds.includes(part.id))))} · `}
+          {cause}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** A Part needs help only for a cause a person fixes. Try again searches once it is, still skipping refused Releases. */
 function NeedsHelp(props: { parts: Part[]; want: Want; picked: Part["id"][]; onChanged: (notice?: string) => void }) {
   const { parts, want, picked, onChanged } = props;
@@ -562,6 +606,7 @@ function NeedsHelp(props: { parts: Part[]; want: Want; picked: Part["id"][]; onC
   return (
     <section className="panel needs-help">
       <h2>Needs help</h2>
+      <NeedsHelpCauses parts={parts} want={want} />
       <button type="button" className="primary" disabled={busy} onClick={() => void tryAgain()}>
         {pickFailed ? RELEASE_CHOICE_LABEL.best : "Try again"}
       </button>

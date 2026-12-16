@@ -1379,14 +1379,14 @@ function fileHover(file: TitleFile): string {
   return [file.path, runtime, picture, dateLabel(file.added_at), upgrade].filter(Boolean).join(" · ");
 }
 
-/** How the Title's Profile judges a held film; its Level behind a question mark. */
+/** How the Title's Profile judges a held film; its Level, or why it meets none, behind a question mark. */
 function UpgradePill({ file, profiled }: { file: TitleFile; profiled: boolean }) {
   const judged = upgradeWord(file, profiled);
   if (!judged) return null;
   return (
     <>
       <span className="pill">{judged.word}</span>
-      <Help text={file.level != null ? `Level ${file.level}` : "No level"} about={judged.word} />
+      <Help text={judged.help} about={judged.word} />
     </>
   );
 }

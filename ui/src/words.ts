@@ -193,11 +193,11 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   canceled: "Canceled",
 };
 
-/** Each Want state's one line behind its question mark. */
+/** Each Want state's one line behind its question mark: plain words, no stage names. */
 export const WANT_STATE_HELP: Record<WantState, string> = {
-  needs_pick: "Several matches for its name",
+  needs_pick: "Several titles fit its name: choose one",
   not_matched: "Not found in the metadata source yet",
-  needs_help: "File gone, or a Processor, Placer or Guard stopped it",
+  needs_help: "A download or file failed and needs your choice",
   error: "The download client stopped a download on an error",
   client_down: "No answer from the download client",
   no_tracker: "No Tracker set up to search",
@@ -212,7 +212,7 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   processing: "Unpacking, checking or moving into the Library",
   choosing: "Collecting releases to choose the best",
   searching: "Asking the Trackers now",
-  missing: "Out but not in the Library",
+  missing: "Out, not in the Library, nothing on the way",
   unreleased: "All out so far here, more to come",
   may_return: "All here, the show may get more episodes",
   available: "All asked for here, and nothing more can come for it",
@@ -489,14 +489,17 @@ export function containerLabel(path: string): string | undefined {
 /**
  * A held file as its Title's Profile judges it (`title_get`): Upgrade while a better one is looked
  * for, Top at the Profile's best. None without a Profile, set never to upgrade,
- * or with nothing looked for (a canceled Want).
+ * or with nothing looked for (a canceled Want). `help` names its Level, or why it meets none.
  */
-export function upgradeWord(file: TitleFile, profiled: boolean): { word: string } | undefined {
+export function upgradeWord(file: TitleFile, profiled: boolean): { word: string; help: string } | undefined {
   if (!profiled) return undefined;
-  if (file.wants_better) return { word: "Upgrade" };
-  if (file.level === 1) return { word: "Top" };
+  const help = file.level != null ? `Level ${file.level}` : capitalized(file.unmet ?? "no level");
+  if (file.wants_better) return { word: "Upgrade", help };
+  if (file.level === 1) return { word: "Top", help };
   return undefined;
 }
+
+export const capitalized = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 export const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -761,8 +764,7 @@ const CHOICE_NAMES: Record<string, string> = {
 export function choiceWords(value: string): string {
   if (Object.hasOwn(CHOICE_NAMES, value)) return CHOICE_NAMES[value];
   if (Object.hasOwn(METADATA_SOURCE_LABEL, value)) return METADATA_SOURCE_LABEL[value as keyof typeof METADATA_SOURCE_LABEL];
-  const words = value.replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return capitalized(value.replaceAll("_", " "));
 }
 
 /** A settings group's key as a heading: `tmdb.rate_limit` reads "Rate limit". */
@@ -1241,7 +1243,7 @@ const ERROR_KIND_LABEL: Partial<Record<ErrorKind, string>> = {
 
 /** An operation's refusal as a page says it: its kind for an outage or a fault, else its message, capitalized. */
 export function errorWords(error: OperationError): string {
-  return ERROR_KIND_LABEL[error.kind] ?? error.message.charAt(0).toUpperCase() + error.message.slice(1);
+  return ERROR_KIND_LABEL[error.kind] ?? capitalized(error.message);
 }
 
 export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(0, fraction)) * 100)}%`;
