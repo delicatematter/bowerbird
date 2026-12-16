@@ -1333,12 +1333,18 @@ fn fold(connection: &Connection, job: &Job) -> Result<Option<JobId>, StoreError>
     };
     let earlier: JobRecord = record::decode("job", previous.as_str(), &body)?;
     let previous_parts: Vec<String> = serde_json::from_str(&previous_parts)?;
+    // A Job from before a change of match searched for the old entry.
+    let matched_at = match &job.want_id {
+        Some(want_id) => want::matched_at(connection, want_id)?,
+        None => None,
+    };
     let same = earlier.state == JobState::Failed
         && earlier.release.is_none()
         && earlier.client_download_id.is_none()
         && earlier.want_id == job.want_id
         && previous_parts == parts
-        && !refused;
+        && !refused
+        && matched_at.is_none_or(|at| earlier.updated_at >= at);
     if !same {
         return Ok(None);
     }

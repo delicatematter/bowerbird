@@ -68,11 +68,14 @@ impl ListOf {
         }
     }
 
-    /// The same Title: a stored one by its id, as a matched Want may carry no ids.
+    /// The same Title: a stored one by its id, as a matched Want may carry no ids. A change
+    /// of match shares no id with the old entry, so its list is not the old one's (#1901).
     fn is(&self, other: &ListOf) -> bool {
         self.kind == other.kind
             && match (&self.title_id, &other.title_id) {
-                (Some(a), Some(b)) => a == b,
+                (Some(a), Some(b)) => {
+                    a == b && (self.ids == other.ids || same_title(&self.ids, &other.ids))
+                }
                 _ => same_title(&self.ids, &other.ids),
             }
     }

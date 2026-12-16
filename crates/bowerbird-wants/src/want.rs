@@ -866,7 +866,8 @@ pub fn with_refusals(connection: &Connection, wants: &mut [WantDetail]) -> Resul
 
 /// Fills `missed` from the engine's step results: for each missing Part whose latest Job
 /// failed at Decide, that Job's last `choose` detail. Read, not stored again: a folded Job
-/// keeps only its latest search's steps, so this is always the last look.
+/// keeps only its latest search's steps, so this is always the last look. None from before
+/// the Want's match changed.
 pub fn with_missed(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
     for want in wants {
         want.missed = missed(connection, &want.want.title.id)?;
@@ -884,6 +885,9 @@ pub fn missed(connection: &Connection, title_id: &TitleId) -> Result<Vec<Missed>
          WHERE json_extract(job.body, '$.state') = 'failed' AND job.id IN (
              SELECT (SELECT max(job_id) FROM job_part WHERE part_id = part.id)
              FROM part WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') = ?2)
+             AND json_extract(job.body, '$.updated_at') >= coalesce((
+                 SELECT json_extract(want.body, '$.matched_at') FROM want
+                 WHERE want.title_id = ?1), '')
          ORDER BY job.id DESC",
     )?;
     let rows = statement.query_map((title_id, PartState::Missing.as_str()), |row| {
@@ -1421,7 +1425,8 @@ fn join(
 /// name, year, ids, poster, aliases and Tags follow the new entry, and its Parts are read
 /// against the new entry's by season and number, so each file stays on its Part. A Part
 /// with a file the entry does not list is named by a `parts_unlisted` Warning; one with
-/// none is skipped. Its Want, Profile, Media path and folder stay. Refused while a Part is
+/// none is skipped. Its Want, Profile, Media path and folder stay; its Want's `matched_at`
+/// moves to now, and its Parts are searched again at once. Refused while a Part is
 /// searching, downloading or processing, since that Job was judged against the old entry;
 /// `needs_help` does not block, as a wrong match is a usual reason a Part needs help.
 /// Publishes `title_changed`.
@@ -1492,6 +1497,20 @@ pub fn rematch(
         if stale {
             set_part_state(&transaction, &part.id, PartState::Skipped)?;
         }
+    }
+    // The old entry's searches found the old entry's Releases: the new one is searched
+    // at once, as a new Want is (#1901).
+    for part in parts(&transaction, title_id)? {
+        let mut record = read_part(&transaction, &part.id)?;
+        record.searched_at = None;
+        record.asked |= part.state == PartState::Missing;
+        write_part(&transaction, &record)?;
+    }
+    // So the old entry's last Job keeps its place in History: no later one folds into it.
+    if let Some(want) = of_title(&transaction, title_id)? {
+        let mut want = read_want(&transaction, &want.id)?;
+        want.matched_at = Some(date::timestamp(date::now_seconds()));
+        write_want(&transaction, &want)?;
     }
     logged.extend(fulfill(&transaction, title_id)?);
     let (_, changed) = log_matched(
@@ -2937,6 +2956,18 @@ fn like_pattern(part: &str) -> String {
         .replace('%', "\\%")
         .replace('_', "\\_");
     format!("%{escaped}%")
+}
+
+/// When the Want took its current match ([`WantRecord::matched_at`]).
+pub fn matched_at(connection: &Connection, id: &WantId) -> Result<Option<String>, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT json_extract(body, '$.matched_at') FROM want WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten())
 }
 
 /// The Title's Want, if it has one.
@@ -4990,9 +5021,10 @@ pub(crate) struct PartRecord {
     /// counts toward done only with a file ([`counts_toward_done`]) and is not searched.
     #[serde(default)]
     pub dropped: bool,
-    /// An ask moved it into its Want's Scope, `missing`, and no search Job has started for
-    /// it since: searched at once, whatever its earlier Jobs ([`asked`]). A Part the worker
-    /// cannot place yet keeps the mark, spending no search meanwhile.
+    /// An ask moved it into its Want's Scope, `missing`, or its Title's match changed, and
+    /// no search Job has started for it since: searched at once, whatever its earlier Jobs
+    /// ([`asked`]). A Part the worker cannot place yet keeps the mark, spending no search
+    /// meanwhile.
     #[serde(default)]
     pub asked: bool,
     /// A person picked the Release for it (Pick release): its file is their choice, so no
@@ -5088,7 +5120,8 @@ pub(crate) struct WantRecord {
     /// `follow`, until the first start ([`crate::first_start`]) fills it in.
     #[serde(default)]
     pub future: Option<bool>,
-    /// `None` until a metadata source matches the Title.
+    /// `None` until a metadata source matches the Title; set again when a person changes the
+    /// match, which also restarts the still_wanted wait.
     pub matched_at: Option<String>,
     /// When a person last said it is still wanted; the next ask waits from here.
     pub kept_at: Option<String>,

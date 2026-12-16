@@ -261,6 +261,8 @@ fn wakes_worker(event: &Event) -> bool {
         event,
         Event::WantAdded { .. }
             | Event::WantMatched { by: Some(_), .. }
+            // Any person's edit, so a change of match (#1901) is searched at once.
+            | Event::TitleChanged { by: Some(_), .. }
             | Event::WantRescoped { .. }
             | Event::WarningAnswered { .. }
     )

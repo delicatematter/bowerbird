@@ -152,7 +152,7 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 
 **Closed** (`Scope::closed`, `want::season_closed`): nothing more can come into a Scope. A season is Closed once the show has ended, or, for a season not 0, once a later season is listed.
 
-**Asked** (`PartRecord::asked`, `want::asked`): a Part an ask moved to `missing` that no search Job has started for since. The worker searches it at once. Not `Missed::asked`, a count of Trackers.
+**Asked** (`PartRecord::asked`, `want::asked`, `want::rematch`): a Part an ask moved to `missing`, or a missing Part whose Title's match changed, that no search Job has started for since. The worker searches it at once. Not `Missed::asked`, a count of Trackers.
 
 **Dropped** (`PartRecord::dropped`): a numbered Part the source no longer lists. It counts toward done only with a file, and no search takes it (the backlog search, the Feed, a manual search).
 

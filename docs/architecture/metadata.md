@@ -126,8 +126,8 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** a source lists a show's episodes on another call, so an empty list is normal for it.
 
 ### A wrong match is changed by picking again
-**Chose:** `title_refresh` with an id on a matched Title matches it to that entry in place (`want::rematch`), from the Title page's picker. Its Parts are read against the new entry by season and number, so files stay on their Parts; a held Part the entry does not list gets `parts_unlisted`, an empty one is skipped. The Want, Profile, Media path and folder stay. Refused while a Part is searching, downloading or processing.
-**Over:** a new operation; removing the Title and adopting its files again; renaming the folder when Bowerbird placed it.
+**Chose:** `title_refresh` with an id on a matched Title matches it to that entry in place (`want::rematch`), from the Title page's picker. Its Parts are read against the new entry by season and number, so files stay on their Parts; a held Part the entry does not list gets `parts_unlisted`, an empty one is skipped. The Want, Profile, Media path and folder stay. Refused while a Part is searching, downloading or processing. The old entry's searches stop counting (#1901): the Want's `matched_at` moves to the change.
+**Over:** a new operation; removing the Title and adopting its files again; renaming the folder when Bowerbird placed it; a new field marking the change, as `matched_at` already says when the Want took its match.
 **Because:** a scan can put a show's episodes on its older namesake, and removing loses the Want and Profile. `title_refresh` already picks for an unmatched Title, so the page and agents use one call. The folder keeps its name as after a rename (below): moving 160 files is a risk for a cosmetic gain, and #1042 never renames a folder that exists. A Job mid-flight was judged against the old entry.
 **Revisit if:** a wrong match's folder name misleads a media server, or people re-match often enough to want the folder to follow.
 
