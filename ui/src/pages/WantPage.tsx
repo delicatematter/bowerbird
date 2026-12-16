@@ -459,8 +459,14 @@ function PickPanel(props: { want: Want; parts: Part[]; onDone: (notice?: string)
   const show = isShow(want.title.kind);
   const wanted = parts.filter((part) => part.state !== "skipped" && part.season != null);
   const seasons = [...new Set(wanted.map((part) => part.season as number))].sort((a, b) => a - b);
+  // Two or more episodes open on Whole season: the list marks the rest Not wanted.
+  const ownEpisode = (at?: number) => {
+    const own = wanted.filter((part) => part.season === at);
+    const whole = parts.filter((part) => part.season === at);
+    return own.length === 1 && whole.length > 1 ? (own[0].number ?? undefined) : undefined;
+  };
   const [season, setSeason] = useState<number | undefined>(seasons[0]);
-  const [episode, setEpisode] = useState<number>();
+  const [episode, setEpisode] = useState<number | undefined>(ownEpisode(seasons[0]));
   const [picked, setPicked] = useState<string>();
   const { pending: busy, error, run } = useAction();
   const at: PickAt = show ? { season, episode } : {};
@@ -483,7 +489,7 @@ function PickPanel(props: { want: Want; parts: Part[]; onDone: (notice?: string)
             value={season}
             onChange={(e) => {
               setSeason(Number(e.target.value));
-              setEpisode(undefined);
+              setEpisode(ownEpisode(Number(e.target.value)));
               setPicked(undefined);
             }}
           >

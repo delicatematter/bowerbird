@@ -227,6 +227,14 @@ impl Subject {
         !parts.is_empty() && parts.iter().all(|part| self.elsewhere.contains(part))
     }
 
+    /// The Parts of `asked` the Want covers. Read before [`Self::unskip_asked`].
+    fn covered(&self, asked: &[PartId]) -> Vec<PartId> {
+        (self.parts.iter())
+            .filter(|part| part.state != PartState::Skipped && asked.contains(&part.id))
+            .map(|part| part.id.clone())
+            .collect()
+    }
+
     /// Parts asked for that the Want leaves out read missing: a pick asks for them.
     fn unskip_asked(&mut self, asked: &[PartId]) {
         for part in &mut self.parts {
@@ -498,6 +506,35 @@ fn pickable(one: &Judged, subject: &Subject, asked: &[PartId], job_parts: &[Part
         .is_ok_and(|parts| not_pickable(one, subject, &parts).is_none())
 }
 
+/// The `job_parts` Best is judged for: a better release of an episode the Want leaves out
+/// must not read Best. None when a running Job holds every covered Part asked: no Best.
+fn own_parts(job_parts: &[PartId], asked: &[PartId], covered: &[PartId]) -> Option<Vec<PartId>> {
+    if covered.is_empty() {
+        return Some(job_parts.to_vec());
+    }
+    let own: Vec<PartId> = (job_parts.iter())
+        .filter(|part| covered.contains(part) || !asked.contains(part))
+        .cloned()
+        .collect();
+    own.iter().any(|part| asked.contains(part)).then_some(own)
+}
+
+/// Its name gives a Part a running Job holds.
+fn holds_running(subject: &Subject, judged: &Judged, asked: &[PartId]) -> bool {
+    if subject.elsewhere.is_empty() {
+        return false;
+    }
+    let parsed = bowerbird_parser::for_kind(subject.title.kind).parse_release(&judged.release);
+    let orders = Orders::new(&subject.inputs.orders, &subject.parts);
+    let published_at = judged.release.published_at.as_deref();
+    let running = |part: &Part| subject.elsewhere.contains(&part.id);
+    match decide::named(&parsed, published_at, &subject.parts, &orders, asked) {
+        Named::Parts(parts) => parts.into_iter().any(running),
+        Named::Unsure(readings) => readings.iter().filter_map(Reading::part).any(running),
+        Named::Pack { .. } | Named::NoPart => false,
+    }
+}
+
 /// The copy of `name` a pick takes for `asked`, best ranked first, and the Parts it brings.
 fn chosen(
     engine: &Engine,
@@ -574,15 +611,16 @@ impl Engine {
         held_at: Option<String>,
     ) -> Result<ReleaseListOutput, OperationError> {
         let stored = input.title_id.is_some();
-        let (subject, asked, out, profile_id) = match (input.title_id, input.kind) {
+        let (subject, asked, covered, out, profile_id) = match (input.title_id, input.kind) {
             (Some(title_id), None) => {
                 let mut subject = self.stored_at(title_id, held_at).await?;
                 let asked = asked(&subject.title, &subject.parts, input.season, input.episode)?;
                 // Before unskipping: a Part read missing for the pick is not out by that.
                 let out = any_out(&subject, &asked);
+                let covered = subject.covered(&asked);
                 subject.unskip_asked(&asked);
                 let profile_id = self.profile_of(&subject.title, caller).await?;
-                (subject, asked, out, profile_id)
+                (subject, asked, covered, out, profile_id)
             }
             (None, Some(kind)) => {
                 let profile_id = input.profile_id.clone().ok_or_else(|| {
@@ -598,8 +636,9 @@ impl Engine {
                 let asked = asked(&subject.title, &subject.parts, season, episode)?;
                 let out = any_out(&subject, &asked);
                 // `unsaved` reads a Title Bowerbird has from the store, skipped Parts too.
+                let covered = subject.covered(&asked);
                 subject.unskip_asked(&asked);
-                (subject, asked, out, profile_id)
+                (subject, asked, covered, out, profile_id)
             }
             _ => {
                 return Err(OperationError::new(
@@ -643,7 +682,14 @@ impl Engine {
             }
         };
         let held_from = self.held_from(&subject, &asked).await?;
-        let (judged, best) = judge(&subject, &profile, self, &asked, &job_parts, releases);
+        // Best is judged for the Want's own Parts: a season list for a one-episode Want
+        // marks no other episode Best. Pickable is judged for every Part asked (4.8).
+        let own = own_parts(&job_parts, &asked, &covered);
+        let best_for = own.as_deref().unwrap_or(&job_parts);
+        let (judged, best) = judge(&subject, &profile, self, &asked, best_for, releases.clone());
+        let best = best.filter(|_| own.is_some());
+        let whole = (own.as_ref().is_some_and(|own| *own != job_parts))
+            .then(|| judge(&subject, &profile, self, &asked, &job_parts, releases).0);
         let mut rows: Vec<ListedRelease> = Vec::new();
         for (index, one) in judged.iter().enumerate() {
             if rows
@@ -652,6 +698,28 @@ impl Engine {
             {
                 continue;
             }
+            let verdict = (whole.iter().flatten())
+                .find(|other| {
+                    other.release.name == one.release.name
+                        && other.release.indexer_id == one.release.indexer_id
+                })
+                .unwrap_or(one);
+            let parts = pick_parts(&subject, verdict, &asked, &job_parts);
+            let pickable = parts
+                .as_ref()
+                .is_ok_and(|parts| not_pickable(verdict, &subject, parts).is_none());
+            let parts_out = parts.is_err() || verdict.ruled_out == Some(RuledOut::Parts);
+            let wanted = covered.is_empty()
+                || parts.is_ok_and(|parts| {
+                    (parts.iter()).any(|part| covered.contains(part) || !asked.contains(part))
+                });
+            let ruled_out = if !pickable && parts_out && holds_running(&subject, one, &asked) {
+                Some("Running".to_owned())
+            } else if pickable && !wanted {
+                Some("Not wanted".to_owned())
+            } else {
+                ruled_out_words(verdict, &subject)
+            };
             rows.push(ListedRelease {
                 name: one.release.name.clone(),
                 indexer_id: one.release.indexer_id.clone(),
@@ -659,8 +727,8 @@ impl Engine {
                 size: one.release.bytes.map(Size::measured),
                 seeders: one.release.seeders,
                 best: best == Some(index),
-                ruled_out: ruled_out_words(one, &subject),
-                pickable: pickable(one, &subject, &asked, &job_parts),
+                ruled_out,
+                pickable,
                 held: (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&one.release.name)),
             });
         }
