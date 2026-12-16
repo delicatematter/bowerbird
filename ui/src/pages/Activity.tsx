@@ -281,11 +281,11 @@ const GROUP_LABEL = {
   settings: "Settings",
 } as const;
 
-type Group = keyof typeof GROUP_LABEL;
+type EventGroup = keyof typeof GROUP_LABEL;
 
-const GROUPS = Object.entries(GROUP_LABEL) as [Group, string][];
+const GROUPS = Object.entries(GROUP_LABEL) as [EventGroup, string][];
 
-type Described = { label: string; group: Group };
+type Described = { label: string; group: EventGroup };
 
 /** Each Event name as the page words it, and its group: a new Event fails the typecheck until it has both. */
 const EVENTS: Record<EventName, Described> = {
@@ -338,13 +338,13 @@ const EVENTS: Record<EventName, Described> = {
 };
 
 /** A group's Event names, by their words. */
-function inGroup(group: Group): [EventName, Described][] {
+function inGroup(group: EventGroup): [EventName, Described][] {
   return (Object.entries(EVENTS) as [EventName, Described][])
     .filter(([, event]) => event.group === group)
     .sort(([, a], [, b]) => a.label.localeCompare(b.label));
 }
 
-type Filter = EventName | Group | "";
+type Filter = EventName | EventGroup | "";
 
 /** The address's `event`: an Event name, a group, or "" for every Event. */
 function filterOf(query: URLSearchParams): Filter {
@@ -355,7 +355,7 @@ function filterOf(query: URLSearchParams): Filter {
 /** The names `event_list` reads; none for every Event. */
 function namesOf(filter: Filter): EventName[] {
   if (filter === "") return [];
-  return Object.hasOwn(GROUP_LABEL, filter) ? inGroup(filter as Group).map(([name]) => name) : [filter as EventName];
+  return Object.hasOwn(GROUP_LABEL, filter) ? inGroup(filter as EventGroup).map(([name]) => name) : [filter as EventName];
 }
 
 /** Activity filtered to a Title and an Event name or group, either left out. */
@@ -743,7 +743,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "library_scanned":
       return (
         <>
-          {lead(null, "Scanned", who)} <b>{event.media_path_id}</b>: {scanWords(event)}
+          {lead(event.by, "Scanned", who)} <b>{event.media_path_id}</b>: {scanWords(event)}
         </>
       );
     case "library_adopted":

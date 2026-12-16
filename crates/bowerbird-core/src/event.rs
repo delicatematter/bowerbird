@@ -211,8 +211,7 @@ pub enum Event {
     },
     /// Decide chose the Release a Job grabs, or a person picked it.
     ReleaseChosen {
-        /// The Caller who picked it, as `Caller` displays; none when Decide chose it, and on
-        /// a pick logged before #1869.
+        /// The Caller who picked it, as `Caller` displays; none when Decide chose it.
         by: Option<String>,
         job_id: JobId,
         title: Title,
@@ -274,7 +273,7 @@ pub enum Event {
     /// or held no video for them. Decide skips it for them from now on.
     ReleaseRefused {
         /// The Caller who canceled its Download, as `Caller` displays; none when Bowerbird
-        /// refused it, and on a cancel logged before #1869.
+        /// refused it.
         by: Option<String>,
         job_id: JobId,
         title: Title,
@@ -328,6 +327,9 @@ pub enum Event {
     /// A scan of one Media path finished. One per Media path, never one per file: a first scan
     /// adopts hundreds of films at once.
     LibraryScanned {
+        /// The Caller of `library_scan`; `None` when Bowerbird scanned on its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
         media_path_id: MediaPathId,
         /// Titles that got a newly adopted media file.
         titles: u32,
@@ -553,7 +555,8 @@ impl Event {
             | Self::ImportFinished { by, .. }
             | Self::ReleaseChosen { by, .. }
             | Self::ReleaseRefused { by, .. }
-            | Self::TitleChanged { by, .. } => by.as_deref(),
+            | Self::TitleChanged { by, .. }
+            | Self::LibraryScanned { by, .. } => by.as_deref(),
             Self::WantFulfilled { .. }
             | Self::WarningRaised { .. }
             | Self::WarningClosed { .. }
@@ -563,7 +566,6 @@ impl Event {
             | Self::DownloadReplaced { .. }
             | Self::PartNeedsHelp { .. }
             | Self::PartAvailable { .. }
-            | Self::LibraryScanned { .. }
             | Self::FeedGap { .. }
             | Self::SinkFailing { .. }
             | Self::HistoryPruned { .. } => None,

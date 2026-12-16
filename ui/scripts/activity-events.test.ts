@@ -139,3 +139,28 @@ test("a folded run of matches opens to lines that each read matched", async () =
   assert.match(lines.join("\n"), /Bowerbird matched Harbor 3 \(2019\)/);
   assert.doesNotMatch(lines.join("\n"), /Updated/);
 });
+
+const scanned = (id: string, by: string | null) => ({
+  id,
+  happened_at: AT,
+  name: "library_scanned",
+  by,
+  media_path_id: "films",
+  titles: 1,
+  adopted: 1,
+  known: 0,
+  unmatched: 0,
+  gone: 0,
+  profiled: 0,
+});
+
+/** Mutation: `library_scanned` leads with `null`: the person's scan reads "Bowerbird scanned films". */
+test("a scan says who started it", async () => {
+  const shown = await mount(
+    Activity,
+    "/activity",
+    page([scanned("e2", "user_ada"), scanned("e1", null)], { user_ada: { name: "Ada", removed: false } }),
+  );
+  assert.match(shown.text(), /Ada scanned films/);
+  assert.match(shown.text(), /Bowerbird scanned films/);
+});

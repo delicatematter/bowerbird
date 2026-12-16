@@ -61,6 +61,7 @@ async fn a_media_path_added_is_scanned_at_once() {
 #[allow(clippy::unwrap_used, reason = "test helper")]
 async fn scanned_before(world: &World) {
     let scanned = Event::LibraryScanned {
+        by: None,
         media_path_id: MediaPathId::new("films"),
         titles: 0,
         adopted: 0,

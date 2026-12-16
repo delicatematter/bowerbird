@@ -509,7 +509,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Filter chip | `FilterChips`, `chipsOf` (UI) | | One active filter shown above a list, removable alone; Clear removes them all. |
 | Text filter | `TextFilter` (UI) | | A filter typed into a box (name, Tag, year): it applies once the text reads as a value, after a pause or on Enter, and an emptied box takes it off. |
 | UI | | `ui` | The web app, served at `/`; a client of REST, not a Surface. |
-| Event group | `Group`, `GROUP_LABEL` (UI) | `?event=<group>` | Activity's Event filter groups: Wants, Downloads, Library, Warnings, Trackers, Settings. |
+| Event group | `EventGroup`, `GROUP_LABEL` (UI) | `?event=<group or name>` | Activity's Event filter groups: Wants, Downloads, Library, Warnings, Trackers, Settings. |
 | Search bar | `SearchBar` (UI) | | The UI's one field for finding a film or show by name. Not the Search stage. |
 | Column table | `ColumnTable`, `Columns` (UI) | | A list's table whose columns keep set widths whatever a row holds, so every table of one kind lines up. Its `Columns.name` is the kind, in `data-columns`, which `narrow.mjs` checks. |
 | Frame | `Frame`, `Frames`, `Bar`, `MAX_FRAMES` (UI) | | One cell per Part on a Library card and a season's strip. Not a video frame. |

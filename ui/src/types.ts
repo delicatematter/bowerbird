@@ -411,8 +411,8 @@ export type ConfigChange = {
   action: ConfigAction;
   /**
    * `Some` lists an update's changed fields, dotted (`access.api_key`), never their values;
-   * empty for a create, delete or reset. `None` when unknown: a change logged before #1869,
-   * or a first save over a built-in item.
+   * empty for a create, delete or reset. `None` on a first save over a built-in item, whose
+   * old content is not at hand.
    */
   changed: string[] | null;
   id: ConfigItemId;
@@ -1416,10 +1416,7 @@ export type LoggedEvent = {
   user: string;
   user_id: UserId;
 } | {
-  /**
-   * The Caller who picked it, as `Caller` displays; none when Decide chose it, and on
-   * a pick logged before #1869.
-   */
+  /** The Caller who picked it, as `Caller` displays; none when Decide chose it. */
   by: string | null;
   job_id: JobId;
   name: "release_chosen";
@@ -1477,7 +1474,7 @@ export type LoggedEvent = {
 } | {
   /**
    * The Caller who canceled its Download, as `Caller` displays; none when Bowerbird
-   * refused it, and on a cancel logged before #1869.
+   * refused it.
    */
   by: string | null;
   cause: RefusalCause;
@@ -1525,6 +1522,8 @@ export type LoggedEvent = {
   title: Title;
 } | {
   adopted: number;
+  /** The Caller of `library_scan`; `None` when Bowerbird scanned on its own. */
+  by?: string | null;
   /** Media files found missing from disk and marked gone. */
   gone: number;
   /** Files already recorded by an earlier scan or placement. */

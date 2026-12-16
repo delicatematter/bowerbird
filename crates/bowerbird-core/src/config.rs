@@ -187,8 +187,8 @@ pub struct ConfigChange {
     pub action: ConfigAction,
     pub item: Option<serde_json::Value>,
     /// `Some` lists an update's changed fields, dotted (`access.api_key`), never their values;
-    /// empty for a create, delete or reset. `None` when unknown: a change logged before #1869,
-    /// or a first save over a built-in item.
+    /// empty for a create, delete or reset. `None` on a first save over a built-in item, whose
+    /// old content is not at hand.
     pub changed: Option<Vec<String>>,
 }
 

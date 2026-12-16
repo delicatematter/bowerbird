@@ -163,7 +163,7 @@ impl Operation for LibraryScan {
     /// (#1537).
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: LibraryScanInput,
     ) -> Result<LibraryScanStarted, OperationError> {
         let library = self.library_config.library().ok_or_else(no_library)?;
@@ -179,8 +179,9 @@ impl Operation for LibraryScan {
         };
         let started_at = bowerbird_core::date::timestamp(bowerbird_core::date::now_seconds());
         let scan = self.clone();
+        let by = context.caller.to_string();
         tokio::spawn(async move {
-            if let Err(error) = scan.scan(input).await {
+            if let Err(error) = scan.scan_by(input, Some(by)).await {
                 tracing::error!(%error, "library scan");
             }
             drop(held);
@@ -241,6 +242,15 @@ impl LibraryScan {
     /// Scans `media_path_id`, or every Media path one at a time. A Media path that refuses is reported in
     /// its `refused` and the rest go on; only when every Media path refused is it an error.
     pub async fn scan(&self, input: LibraryScanInput) -> Result<LibraryScanOutput, OperationError> {
+        self.scan_by(input, None).await
+    }
+
+    /// [`Self::scan`] for `by`, the Caller its `library_scanned` names.
+    async fn scan_by(
+        &self,
+        input: LibraryScanInput,
+        by: Option<String>,
+    ) -> Result<LibraryScanOutput, OperationError> {
         let Some(library) = self.library_config.library() else {
             return Err(no_library());
         };
@@ -331,6 +341,7 @@ impl LibraryScan {
                 auto_adopt,
                 adopted_profile: library.adopted_profile.clone(),
                 adopted_follow: library.adopted_follow,
+                by: by.clone(),
             };
             self.bus.nudge(Nudge::Scan {
                 media_path_id: media_path_id.clone(),
@@ -506,6 +517,7 @@ struct ScanOptions {
     /// Every placement rule takes shows, so a video outside a show folder is unmatched, never
     /// a film.
     shows_only: bool,
+    by: Option<String>,
 }
 
 impl LibraryScan {
@@ -1216,6 +1228,7 @@ fn record_scan(
     };
     gauges::store(&transaction, media_path_id, &scanned)?;
     let event = Event::LibraryScanned {
+        by: options.by.clone(),
         media_path_id: media_path_id.clone(),
         titles: count(titles.len()),
         adopted: scanned.adopted,
@@ -2740,6 +2753,7 @@ mod tests {
         assert_eq!(parts[0].state, PartState::Available);
 
         let summary = |adopted, known| Event::LibraryScanned {
+            by: None,
             media_path_id: MediaPathId::new("films"),
             titles: adopted,
             adopted,
@@ -4298,6 +4312,50 @@ mod tests {
         scan.scan(LibraryScanInput::default()).await.unwrap();
         let quiet = last().await;
         assert_eq!(quiet.1, [0, 2, 1, 0], "the second scan only knows");
+    }
+
+    /// A scan a person starts names them in `library_scanned`; Bowerbird's own names no one.
+    #[tokio::test]
+    async fn a_scan_names_its_caller() {
+        use bowerbird_core::{CallContext, Caller};
+
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        touch(&films, "Heat (1995).mkv", 2000);
+        let store = store_in(dir.path());
+        let scan = scanner(&store, &[("films", films.clone())], Tagged(BTreeMap::new()));
+        let mut events = scan.bus.subscribe();
+        let user = bowerbird_core::id::UserId::generate();
+        scan.call(
+            CallContext {
+                caller: Caller::User(user.clone()),
+            },
+            LibraryScanInput::default(),
+        )
+        .await
+        .unwrap();
+        let scanned = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let logged = events.recv().await.unwrap();
+                if logged.event.name() == "library_scanned" {
+                    break logged.event;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(scanned.by(), Some(user.to_string().as_str()));
+
+        let _ended = scan.called.lock().await;
+        touch(&films, "Dune (2021).mkv", 2000);
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        let own = loop {
+            let logged = events.try_recv().unwrap();
+            if logged.event.name() == "library_scanned" {
+                break logged.event;
+            }
+        };
+        assert_eq!(own.by(), None);
     }
 
     /// Each Media path says what the store holds in it: Held Titles and live files, a
