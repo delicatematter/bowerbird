@@ -208,7 +208,7 @@ const answers = (kind: Kind): Answers => ({
     want: want(kind),
     want_state: kind,
   },
-  want_get: { seasons: [season], want: want(kind) },
+  want_get: { needs_help: [], seasons: [season], want: want(kind) },
   want_list: { items: [listed(kind)], total: 1, next_offset: null, by_state: [{ state: kind, wants: 1 }] },
   job_list: { items: [job(kind)], total: 1, next_offset: null },
   warning_list: { items: [], total: 0, next_offset: null },

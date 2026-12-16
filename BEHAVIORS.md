@@ -712,10 +712,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_refusal_forgotten_and_its_release_placed_reads_forgotten` (`crates/bowerbird-engine/tests/download_faults.rs`); `ui/scripts/job-tries.test.ts`
   - Code: `job::refusals`, `JobRefusal::forgotten`; `triesLabel` (`ui/src/words.ts`), `Refusals` (`ui/src/pages/Activity.tsx`), `History` (`ui/src/pages/TitleHistory.tsx`)
   - Mutated: every refusal read as kept (the engine test failed); Activity's Refused table not leaving out forgotten ones, and History without `triesLabel` (each page test failed)
-- **7.12** Each release on a request's Refused list can be forgotten alone. Forget on its row clears that one, and the request searches. Forget N and search clears all N.
+- **7.12** Each release on a request's Refused list can be forgotten alone. Forget on its row clears that one, and the request searches. Forget N and search clears all N. A release refused for several episodes is one row. The row names its episodes as a range, like S01E01–E09. Its Forget clears the release for each of them.
   - Tests: `ui/scripts/refused-forget.test.ts`
-  - Code: `Refused`, `clearAndSearch` (`ui/src/pages/WantPage.tsx`); `refusal_clear`'s `refusal_id`
-  - Mutated: a row's Forget clearing every Refusal of its Part: `ui/scripts/refused-forget.test.ts` fails
+  - Code: `Refused`, `byRelease`, `clearAndSearch` (`ui/src/pages/WantPage.tsx`); `refusal_clear`'s `refusal_id`
+  - Mutated: a row's Forget clearing every Refusal of its Part, and one row per Refusal (four rows for a pack and a single): each fails `ui/scripts/refused-forget.test.ts`
+- **7.13** A request's Needs help panel says why each film or episode needs help now. The reason comes from the job that left it so. When a later job holds it, an older job's reason never shows. An episode whose file is gone reads File gone, from its open warning. Try again shows only for those a job left needing help.
+  - Tests: `want_get_names_why_a_film_needs_help_and_nothing_once_placed` (`crates/bowerbird-engine/tests/flow.rs`); `want_get_names_the_file_gone_a_deleted_episode_needs_help_for` (`crates/bowerbird-engine/tests/gone_files.rs`); `ui/scripts/state-help.test.ts`
+  - Code: `want::needs_help` (`bowerbird-wants/src/want.rs`), `want_get`'s `needs_help`; `NeedsHelp`, `NeedsHelpCauses` (`ui/src/pages/WantPage.tsx`)
+  - Mutated: the reason read from the bare `needs help` step (the flow test failed); a gone Part read as no cause (the gone_files test failed); the panel hidden when no Part is `needs_help` (the File gone page test failed)
 
 ## 8. Your existing library
 

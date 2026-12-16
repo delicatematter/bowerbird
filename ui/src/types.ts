@@ -798,6 +798,15 @@ export type HardcodedSubs = "generic" | {
 
 export type Hdr = "hdr10" | "hdr10_plus" | "dolby_vision" | "hlg";
 
+/** Why a Part reads Needs help now, never from an older Job than the one that left it so. */
+export type HelpCause = {
+  from: "job";
+  reason: string;
+} | {
+  from: "file_gone";
+  warning_id: WarningId;
+};
+
 /** Why a form sign-in is held. */
 export type HoldWhy = "refused" | "unanswered";
 
@@ -1909,6 +1918,12 @@ export type Namesakes = {
   of: number;
   /** 1 for the source's first. */
   place: number;
+};
+
+/** Parts that read Needs help for one cause. */
+export type NeedsHelp = {
+  cause: HelpCause;
+  part_ids: PartId[];
 };
 
 /** Why no Job searches for a Title, named as the [`WantState`] it shows as. */
@@ -4770,6 +4785,8 @@ export type WantCancelOutput = {
 };
 
 export type WantGetOutput = {
+  /** Why its Parts that read Needs help do, one entry per cause. */
+  needs_help: NeedsHelp[];
   /**
    * The Parts in its Scope by season, or with input `skipped` every Part of the Title.
    * A film's one group has no season.

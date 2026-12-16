@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { MAX_PAGE, call, type OperationError } from "../api";
+import { call, type OperationError } from "../api";
 import { RunningDownload } from "../cancel-download";
 import { AskAgain, CancelWant } from "../cancel-want";
 import { ChoosingTable } from "../choosing";
@@ -31,8 +31,7 @@ import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
 import { scopeIsEmpty } from "../scope-adding";
 import type {
   Choosing,
-  JobListOutput,
-  JobSummary,
+  NeedsHelp as NeedsHelpLine,
   Part,
   Refusal,
   RefusalClearInput,
@@ -58,7 +57,6 @@ import {
   countOf,
   countsWords,
   dateLabel,
-  endedReason,
   episodeCode,
   episodesLabel,
   isShow,
@@ -70,6 +68,7 @@ import {
   spanMinutes,
   timeLabel,
   untilLabel,
+  WARNING_KIND_LABEL,
   withoutYear,
 } from "../words";
 import { offers } from "../want-actions";
@@ -85,12 +84,12 @@ export function WantPage({ wantId }: { wantId: string }) {
     `want:${wantId}`,
     async () => {
       // Every Part: changing the Scope offers the skipped ones too.
-      const { want, seasons } = await call<WantGetOutput>("want_get", { want_id: wantId, skipped: true });
+      const { want, seasons, needs_help: needsHelp } = await call<WantGetOutput>("want_get", { want_id: wantId, skipped: true });
       const [title, { items: warnings }] = await Promise.all([
         call<TitleGetOutput>("title_get", { title_id: want.title.id, held_or_wanted: true }),
         call<WarningListOutput>("warning_list", { want_id: wantId }),
       ]);
-      return { want, seasons, title, warnings };
+      return { want, seasons, needsHelp, title, warnings };
     },
     (change, { title }) =>
       touchesTitle(change, title) ||
@@ -106,7 +105,7 @@ export function WantPage({ wantId }: { wantId: string }) {
     if (loaded.error.kind === "not_found") return <NotFound />;
     return <ErrorBox error={loaded.error} />;
   }
-  const { want, seasons, title: got, warnings } = loaded.value;
+  const { want, seasons, needsHelp, title: got, warnings } = loaded.value;
   const noTracker = want.not_searched === "no_tracker";
   const { title } = want;
   const parts = seasons.flatMap((group) => group.parts);
@@ -243,7 +242,7 @@ export function WantPage({ wantId }: { wantId: string }) {
         </section>
       )}
 
-      <NeedsHelp parts={parts.filter((part) => part.state === "needs_help")} want={want} picked={want.picked} onChanged={refresh} />
+      <NeedsHelp parts={parts} needsHelp={needsHelp} want={want} picked={want.picked} onChanged={refresh} />
       <Refused titleId={title.id} parts={parts} want={want} onChanged={refresh} />
 
       {scoping && (
@@ -546,41 +545,15 @@ async function clearAndSearch(clears: RefusalClearInput[], want: Want): Promise<
   return searchedNotice(await call<WantSearchOutput>("want_search", { want_id: want.id }));
 }
 
-/**
- * Why each Part needs help: the last step of the newest Job that left it so. Parts with one cause share a line.
- * #2061: a stale cause after a recovery, and none for a Warning-only Part.
- */
-function needsHelpCauses(parts: Part[], jobs: JobSummary[]): { partIds: Part["id"][]; cause: string }[] {
-  const lines: { partIds: Part["id"][]; cause: string }[] = [];
-  for (const part of parts) {
-    const job = jobs.find((job) => job.needs_help && job.last_step && job.part_ids.includes(part.id));
-    if (!job?.last_step) continue;
-    const cause = endedReason(job.last_step);
-    const line = lines.find((line) => line.cause === cause);
-    if (line) line.partIds.push(part.id);
-    else lines.push({ partIds: [part.id], cause });
-  }
-  return lines;
-}
-
-/** Each needing Part's cause, one line per cause. */
-function NeedsHelpCauses({ parts, want }: { parts: Part[]; want: Want }) {
-  // Last changed first: the first Job naming a Part is the one that left it needing help.
-  const jobs = useLoad(
-    `job_list:${want.id}:${parts.map((part) => part.id).join(",")}`,
-    () => call<JobListOutput>("job_list", { want_id: want.id, limit: MAX_PAGE }),
-    (change) => change.kind === "nudge" && change.nudge.name === "job",
-  );
-  if (jobs.status === "failed") return <ErrorBox error={jobs.error} />;
-  const causes = jobs.status === "ready" ? needsHelpCauses(parts, jobs.value.items) : [];
-  if (causes.length === 0) return null;
-  const show = isShow(want.title.kind);
+/** Each cause `want_get` names, one line each. */
+function NeedsHelpCauses({ needsHelp, parts, show }: { needsHelp: NeedsHelpLine[]; parts: Part[]; show: boolean }) {
+  if (needsHelp.length === 0) return null;
   return (
     <ul className="causes">
-      {causes.map(({ partIds, cause }) => (
-        <li key={partIds.join()}>
-          {show && `${episodesLabel(partNumbers(parts.filter((part) => partIds.includes(part.id))))} · `}
-          {cause}
+      {needsHelp.map(({ part_ids, cause }) => (
+        <li key={part_ids.join(",")}>
+          {show && `${episodesLabel(partNumbers(parts.filter((part) => part_ids.includes(part.id))))} · `}
+          {cause.from === "job" ? cause.reason : WARNING_KIND_LABEL.file_gone}
         </li>
       ))}
     </ul>
@@ -588,13 +561,21 @@ function NeedsHelpCauses({ parts, want }: { parts: Part[]; want: Want }) {
 }
 
 /** A Part needs help only for a cause a person fixes. Try again searches once it is, still skipping refused Releases. */
-function NeedsHelp(props: { parts: Part[]; want: Want; picked: Part["id"][]; onChanged: (notice?: string) => void }) {
-  const { parts, want, picked, onChanged } = props;
+function NeedsHelp(props: {
+  parts: Part[];
+  needsHelp: NeedsHelpLine[];
+  want: Want;
+  picked: Part["id"][];
+  onChanged: (notice?: string) => void;
+}) {
+  const { needsHelp, want, picked, onChanged } = props;
+  // A gone Part's answers are its Warning's: Try again is for the `needs_help` ones.
+  const parts = props.parts.filter((part) => part.state === "needs_help");
   // A failed pick waits for the person: trying again means Bowerbird chooses this time.
   const pickFailed = parts.length > 0 && parts.every((part) => picked.includes(part.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<OperationError>();
-  if (parts.length === 0) return null;
+  if (parts.length === 0 && needsHelp.length === 0) return null;
 
   const tryAgain = async () => {
     setBusy(true);
@@ -612,13 +593,27 @@ function NeedsHelp(props: { parts: Part[]; want: Want; picked: Part["id"][]; onC
   return (
     <section className="panel needs-help">
       <h2>Needs help</h2>
-      <NeedsHelpCauses parts={parts} want={want} />
-      <button type="button" className="primary" disabled={busy} onClick={() => void tryAgain()}>
-        {pickFailed ? RELEASE_CHOICE_LABEL.best : "Try again"}
-      </button>
+      <NeedsHelpCauses needsHelp={needsHelp} parts={props.parts} show={isShow(want.title.kind)} />
+      {parts.length > 0 && (
+        <button type="button" className="primary" disabled={busy} onClick={() => void tryAgain()}>
+          {pickFailed ? RELEASE_CHOICE_LABEL.best : "Try again"}
+        </button>
+      )}
       {error && <ErrorBox error={error} />}
     </section>
   );
+}
+
+/** Refusals by Release name, as Decide matches them, newest first. */
+function byRelease(refusals: Refusal[]): [Refusal, ...Refusal[]][] {
+  const rows = new Map<string, [Refusal, ...Refusal[]]>();
+  for (const refusal of refusals) {
+    const name = refusal.release_name.toLowerCase();
+    const row = rows.get(name);
+    if (row) row.push(refusal);
+    else rows.set(name, [refusal]);
+  }
+  return [...rows.values()];
 }
 
 /** The Releases refused for the Want's Parts, whatever state the Parts are in. Forget lets them be taken again. */
@@ -640,18 +635,17 @@ export function Refused(props: { titleId: string; parts: Part[]; want: Want; onC
   const mine = refusals.filter((refusal) => parts.some((part) => part.id === refusal.part_id));
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   if (mine.length === 0) return null;
+  const rows = byRelease(mine);
   const forgets = offers(want.state, "forget");
   const episodes = parts.some((part) => part.season != null);
-  const label = (partId: Part["id"]) => {
-    const part = parts.find((p) => p.id === partId);
-    return part?.season != null ? episodeCode(part.season, part.number) : "";
-  };
+  const label = (row: Refusal[]) =>
+    episodesLabel(partNumbers(parts.filter((part) => row.some((refusal) => refusal.part_id === part.id))));
 
-  const forget = async (one?: Refusal) => {
+  const forget = async (row?: Refusal[]) => {
     setBusy(true);
     setError(undefined);
-    const clears = one
-      ? [{ part_id: one.part_id, refusal_id: one.id }]
+    const clears = row
+      ? row.map((refusal) => ({ part_id: refusal.part_id, refusal_id: refusal.id }))
       : [...new Set(mine.map((refusal) => refusal.part_id))].map((part_id) => ({ part_id }));
     try {
       onChanged(await clearAndSearch(clears, want));
@@ -678,22 +672,22 @@ export function Refused(props: { titleId: string; parts: Part[]; want: Want; onC
           </tr>
         </thead>
         <tbody>
-          {mine.map((refusal) => (
-            <tr key={refusal.id}>
-              {episodes && <td data-label="Episode">{label(refusal.part_id)}</td>}
+          {rows.map((row) => (
+            <tr key={row[0].release_name.toLowerCase()}>
+              {episodes && <td data-label="Episode">{label(row)}</td>}
               <td data-label="Release">
-                <ReleaseName name={refusal.release_name} />
-                {refusal.client_download_id && seeding.includes(refusal.client_download_id) && (
+                <ReleaseName name={row[0].release_name} />
+                {row.some(({ client_download_id: id }) => id && seeding.includes(id)) && (
                   <span className="pill">{DOWNLOAD_WORDS.seeding}</span>
                 )}
               </td>
-              <td data-label="What happened">{refusal.reason}</td>
+              <td data-label="What happened">{row[0].reason}</td>
               <td data-label="When" className="when">
-                {timeLabel(refusal.refused_at)}
+                {timeLabel(row[0].refused_at)}
               </td>
               {forgets && (
                 <td>
-                  <button type="button" disabled={busy} onClick={() => void forget(refusal)}>
+                  <button type="button" disabled={busy} onClick={() => void forget(row)}>
                     Forget
                   </button>
                 </td>
@@ -705,7 +699,7 @@ export function Refused(props: { titleId: string; parts: Part[]; want: Want; onC
       {!forgets ? null : confirm.asking ? (
         <Confirm as="span" back="Back" busy={busy} onBack={confirm.back}>
           <button type="button" className="danger" disabled={busy} onClick={() => void forget()}>
-            Forget {mine.length} and search
+            Forget {rows.length} and search
           </button>
         </Confirm>
       ) : (

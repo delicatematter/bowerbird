@@ -30,19 +30,13 @@ const titleGet = (title: object, more: object = {}) => ({
   ...counts, bytes: 0, downloads: [], file_gone: [], held: false, jobs: [], media_files: [], not_found: 0, resolution: null,
   seasons: [], title, unchecked: null, upgrades: [], upgrading: false, want: null, ...more,
 });
-const step = (reason: string, release_name: string | null = null) => ({
-  happened_at: "2026-12-14T10:12:00Z", outcome: "failed", reason, release_name, stage: "fetch", step: "refuse",
-});
-const job = (id: string, part_ids: string[], needs_help: boolean, last_step: object) => ({
-  choose_at: null, client_download_id: null, download: null, id, indexer_id: "lantern", last_step, needs_help, part_ids,
-  part_numbers: [], picked: true, placed: null, refusals: [], release_name: "Wrenfield.2021.2160p.WEB-DL-GROUP", stage: "fetch",
-  state: "failed", title: film, updated_at: "2026-12-14T10:12:00Z",
-});
+const fromJob = (part_ids: string[], reason: string) => ({ part_ids, cause: { from: "job", reason } });
 
-function wantPage(title: object, parts: object[], jobs: object[]) {
+function wantPage(title: object, parts: object[], needs_help: object[]) {
   const needing = parts.filter((p) => (p as { state: string }).state === "needs_help").map((p) => (p as { id: string }).id);
   return mount(() => createElement(WantPage, { wantId: WANT_ID }), `/wants/${WANT_ID}`, {
     want_get: {
+      needs_help,
       seasons: [{ ...counts, parts, season: null }],
       want: {
         added_at: "2026-12-14T09:00:00Z", choosing: [], id: WANT_ID, matched: true, missed: [], not_searched: null, picked: needing,
@@ -53,7 +47,6 @@ function wantPage(title: object, parts: object[], jobs: object[]) {
     title_get: titleGet(title),
     warning_list: { items: [], total: 0, next_offset: null },
     refusal_list: { refusals: [], seeding: [] },
-    job_list: { items: jobs, total: jobs.length, next_offset: null },
   });
 }
 
@@ -67,26 +60,30 @@ function tip(page: Page, about: string): string {
 
 // Mutation: drop the cause list from `NeedsHelp`: the panel reads only its button.
 test("a picked download that never started reads its cause in the Needs help panel", async () => {
-  const page = await wantPage(film, [part("part_film", "needs_help")], [
-    job("job_new", ["part_film"], true, step("did not start in 12 min", "Wrenfield.2021.2160p.WEB-DL-GROUP")),
-    job("job_old", ["part_film"], true, step("stalled for 7 days")),
-  ]);
+  const page = await wantPage(film, [part("part_film", "needs_help")], [fromJob(["part_film"], "did not start in 12 min")]);
   assert.match(panel(page), /^Needs help\s*did not start in 12 min\s*Best release$/);
   assert.equal(tip(page, "Needs help"), "A download or file failed and needs your choice");
 });
 
-// Mutation: drop the `needs_help` check in `needsHelpCauses`: E02 reads the newer failed Job's cause.
-test("each episode reads the cause of the Job that left it needing help, one line per cause", async () => {
+// Mutation: read the episodes of the first cause on every line: E02 reads S01E01, S01E03.
+test("each episode reads the cause want_get names, one line per cause", async () => {
   const parts = [part("part_e1", "needs_help", 1, 1), part("part_e2", "needs_help", 1, 2), part("part_e3", "needs_help", 1, 3)];
   const page = await wantPage(show, parts, [
-    job("job_3", ["part_e2"], false, step("no release fits")),
-    job("job_2", ["part_e1", "part_e3"], true, step("did not start in 12 min")),
-    job("job_1", ["part_e2"], true, step("the download client refused it")),
+    fromJob(["part_e1", "part_e3"], "did not start in 12 min"),
+    fromJob(["part_e2"], "the download client refused it"),
   ]);
   const text = panel(page);
   assert.match(text, /S01E01, S01E03 · did not start in 12 min/);
   assert.match(text, /S01E02 · the download client refused it/);
-  assert.doesNotMatch(text, /no release fits/);
+});
+
+// #2061. Mutation: return null from `NeedsHelp` when no Part is `needs_help`: a Want whose one
+// gone episode is all that needs help shows no panel.
+test("an episode whose file is gone reads File gone, with no Try again", async () => {
+  const parts = [part("part_e1", "available", 1, 1), part("part_e2", "skipped", 1, 2)];
+  const gone = { part_ids: ["part_e2"], cause: { from: "file_gone", warning_id: "warning_1" } };
+  const page = await wantPage(show, parts, [gone]);
+  assert.match(panel(page), /^Needs help\s*S01E02 · File gone$/);
 });
 
 // Mutation: put back the fixed "No level" behind the Upgrade mark: the tip reads it.

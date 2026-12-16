@@ -56,3 +56,39 @@ test("Forget and search says why it searched nothing, and Already running only w
   }
   assert.deepEqual(said, ["Canceled", "Already running"]);
 });
+
+// #2067. The pack comes from three Indexers, so three release_ids. Mutation: key `byRelease` by
+// `release_id`: four rows, the pack's name three times.
+test("a season pack refused for three episodes is one row, and its Forget clears all three", async () => {
+  const parts = [1, 2, 3].map((n) => ({ id: `part_e${n}`, season: 1, number: n, state: "missing" }));
+  const of = (id: string, part_id: string, release_id: string, release_name: string) => ({
+    ...refusal(id, release_name), part_id, release_id,
+  });
+  const pack = "Quillmere.S01.1080p.WEB-DL-X";
+  const page = await mount(
+    () => createElement(Refused, { titleId: TITLE_ID, parts, want: { id: "want_1" }, onChanged: () => {} }),
+    `/wants/want_1`,
+    {
+      refusal_list: {
+        refusals: [
+          of("refusal_4", "part_e2", "release_single", "Quillmere.S01E02.2160p.WEB-DL-X"),
+          ...parts.map((p, i) => of(`refusal_${i + 1}`, p.id, `release_pack_${i}`, pack)),
+        ],
+        seeding: [],
+      },
+      refusal_clear: { cleared: 1, part: parts[0], change: "1 refusal forgotten" },
+      want_search: { jobs: [], not_searched: null, part_ids: [] },
+    },
+  );
+  const rows = page.findAll((element) => element.tagName === "TR" && element.querySelector("td") !== null);
+  assert.deepEqual(
+    rows.map((row) => row.querySelector("td")?.textContent),
+    ["S01E02", "S01E01–E03"],
+  );
+  const forget = rows[1].querySelector("button");
+  assert.ok(forget);
+  calls.length = 0;
+  await page.click(forget);
+  const clears = calls.filter((call) => call.name === "refusal_clear").map((call) => call.args);
+  assert.deepEqual(clears, [1, 2, 3].map((n) => ({ part_id: `part_e${n}`, refusal_id: `refusal_${n}` })));
+});

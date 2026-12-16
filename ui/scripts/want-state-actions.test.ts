@@ -117,6 +117,7 @@ const SHAPES: Record<string, Shape> = {
 
 const answers = ({ state, part: partState, scope, running, ask_again, searched_at }: Shape): Answers => ({
   want_get: {
+    needs_help: [],
     seasons: [{ ...counts, parts: [part(partState)], season: null }],
     want: {
       added_at: "2026-12-14T09:00:00Z",

@@ -112,7 +112,7 @@ const sent = (name: string) => calls.filter((call) => call.name === name).map((c
 // Mutation: `none` false in ScopeEditor: the preview reads nothing and Save waits on a plan the server refuses.
 test("Change episodes cleared to nothing reads Nothing and keeps Save off", async () => {
   const page = await mount(() => createElement(WantPage, { wantId: WANT_ID }), `/wants/${WANT_ID}`, {
-    want_get: { seasons: title_get(seasonOne).seasons, want: want({ selection: seasonOne, specials: false, future: true }) },
+    want_get: { needs_help: [], seasons: title_get(seasonOne).seasons, want: want({ selection: seasonOne, specials: false, future: true }) },
     title_get: title_get(seasonOne),
     warning_list: { items: [], total: 0, next_offset: null },
     want_rescope: { applied: false, change: null, fulfilled: false, skipped: [], unskipped: [], want: want({}) },

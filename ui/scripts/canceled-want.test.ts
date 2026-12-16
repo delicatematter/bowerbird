@@ -83,6 +83,7 @@ const part = (state: string) => ({
 /** The Want page's reads, `stopping` once canceled. */
 const wantPage = (stopping: boolean): Answers => ({
   want_get: {
+    needs_help: [],
     seasons: [{ ...counts, parts: [part(stopping ? "skipped" : "downloading")], season: null }],
     want: {
       added_at: "2026-12-14T09:00:00Z",

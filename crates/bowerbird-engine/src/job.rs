@@ -736,8 +736,8 @@ pub(crate) const REPLACE_STEP: &str = "replace";
 /// The Step that records a Shadow choice, or drops one in Active.
 pub(crate) const SHADOW_STEP: &str = "shadow";
 
-/// The Step that records a Part gone `needs_help`.
-pub(crate) const NEEDS_HELP_STEP: &str = "needs help";
+/// Lives in bowerbird-wants because `want_get` reads it too.
+pub(crate) use bowerbird_wants::want::NEEDS_HELP_STEP;
 
 /// The Step that records a Part another Job took for its Release.
 pub(crate) const STEP_ASIDE_STEP: &str = "step aside";

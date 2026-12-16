@@ -677,6 +677,41 @@ async fn a_done_shows_deleted_episode_reads_needs_help_until_removed() {
     assert_eq!(h.indexer.searches(), 0);
 }
 
+/// #2061: a held episode whose file a person deleted reads Needs help for its open
+/// `file_gone`, which `want_get`'s `needs_help` names; the held one is not named.
+#[tokio::test(start_paused = true)]
+async fn want_get_names_the_file_gone_a_deleted_episode_needs_help_for() {
+    let h = Harness::new();
+    h.engine.follow(now()).await;
+    let want = h
+        .world
+        .matched_show("Copper Street", 2019, "two", &[(1, 1), (1, 2)], Some(60))
+        .await;
+    let title_id = want.title.id.clone();
+    let parts = h.world.store.call(move |c| want::parts(c, &title_id));
+    let parts = parts.await.unwrap();
+    let first = "Copper Street (2019)/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv";
+    let second = "Copper Street (2019)/Season 01/Copper Street - S01E02 2160p WEB-DL.mkv";
+    h.hold(parts[0].id.clone(), first, "1080p").await;
+    h.hold(parts[1].id.clone(), second, "2160p").await;
+    let get = json!({ "want_id": want.id, "skipped": true });
+    let got = h.call("want_get", get.clone()).await;
+    assert_eq!(got["needs_help"], json!([]), "{got:#}");
+
+    h.delete(first);
+    h.scan().await;
+    let gone = h.world.open_warnings(WarningKind::FileGone).await;
+    let got = h.call("want_get", get).await;
+    assert_eq!(
+        got["needs_help"],
+        json!([{
+            "part_ids": [parts[0].id],
+            "cause": { "from": "file_gone", "warning_id": gone[0].id },
+        }]),
+        "{got:#}"
+    );
+}
+
 /// The deleted file of a done film put back: the next scan closes its `file_gone` and the
 /// Want reads Done again, `want_fulfilled` logged once more.
 #[tokio::test(start_paused = true)]

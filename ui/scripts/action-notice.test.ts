@@ -148,6 +148,7 @@ test("Add on a Title's page says Added with its link", async () => {
 const WANT_ID = "want_quillmere000000000";
 const wantPage = (cancel: Answers[string]): Answers => ({
   want_get: {
+    needs_help: [],
     seasons: [{ ...counts, parts: [part], season: null }],
     want: {
       added_at: "2026-12-14T09:00:00Z", choosing: [], id: WANT_ID, matched: true, missed: [], not_searched: null, picked: [],

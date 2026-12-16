@@ -626,6 +626,60 @@ async fn a_film_it_could_not_place_is_searched_again_once_told_to_try_again() {
     assert_eq!(h.part_state(want.id).await, PartState::Available);
 }
 
+/// #2061: `want_get`'s `needs_help` names why the Job that left the film needing help ended.
+/// Tried again and placed, it names nothing: the old Job's cause is not kept.
+#[tokio::test]
+async fn want_get_names_why_a_film_needs_help_and_nothing_once_placed() {
+    let h = harness(false);
+    let (want, part_id) = (h.world)
+        .matched_film("Dune", 2021, "hd", PartState::Missing, None)
+        .await;
+    let media_path = h.path("not-mounted");
+    let engine = h.world.engine_in(
+        h.settings.clone(),
+        Plugins {
+            indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
+            ..h.plugins.clone()
+        },
+        common::library_config(&[("films", media_path.clone())]),
+    );
+    engine.search(want.id.clone()).await.unwrap();
+    engine.tick().await.unwrap();
+    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
+    engine.tick().await.unwrap();
+    assert_eq!(h.part_state(want.id.clone()).await, PartState::NeedsHelp);
+
+    let registry = h.world.registry_with(&profiles(), &engine);
+    let call = |operation: &'static str, input: serde_json::Value| {
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        registry.call(context, operation, input)
+    };
+    let get = serde_json::json!({ "want_id": want.id });
+    let got = call("want_get", get.clone()).await.unwrap();
+    let reason = format!("Media path films: {} does not exist", media_path.display());
+    assert_eq!(
+        got["needs_help"],
+        serde_json::json!([{
+            "part_ids": [part_id],
+            "cause": { "from": "job", "reason": reason },
+        }]),
+        "{got:#}"
+    );
+
+    std::fs::create_dir_all(&media_path).unwrap();
+    let input = serde_json::json!({ "part_id": part_id, "keep": true });
+    call("refusal_clear", input).await.unwrap();
+    call("want_search", get.clone()).await.unwrap();
+    engine.tick().await.unwrap();
+    h.client.complete(&ClientDownloadId::new("fake-2"), movie());
+    engine.tick().await.unwrap();
+    assert_eq!(h.part_state(want.id).await, PartState::Available);
+    let got = call("want_get", get).await.unwrap();
+    assert_eq!(got["needs_help"], serde_json::json!([]), "{got:#}");
+}
+
 #[tokio::test]
 async fn nothing_acceptable_sends_the_part_back_to_missing() {
     let h = harness(false);

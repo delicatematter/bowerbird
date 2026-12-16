@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bowerbird_core::id::{IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{
+    IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId,
+};
 use bowerbird_core::part;
 use bowerbird_core::plugin::{
     DownloadProgress, DownloadState, EpisodeOrder, PartMetadata, Rating, ReleaseDates, ShowStatus,
@@ -976,6 +978,80 @@ pub fn unsure(missed: &[Missed]) -> HashSet<PartId> {
         .flat_map(|missed| missed.unsure.iter().cloned())
         .collect()
 }
+
+/// Parts that read Needs help for one cause.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct NeedsHelp {
+    pub part_ids: Vec<PartId>,
+    pub cause: HelpCause,
+}
+
+/// Why a Part reads Needs help now, never from an older Job than the one that left it so.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(tag = "from", rename_all = "snake_case")]
+pub enum HelpCause {
+    /// The last step's reason of a `needs_help` Part's newest Job, which left it so.
+    Job { reason: String },
+    /// The open `file_gone` a skipped Part is held by ([`PartActivity::gone`]).
+    FileGone { warning_id: WarningId },
+}
+
+/// Why each Part of the Title that reads Needs help does, Parts with one cause together, in
+/// `parts`' order. A `needs_help` Part whose newest Job did not leave it so has none.
+pub fn needs_help(
+    connection: &Connection,
+    title_id: &TitleId,
+    parts: &[Part],
+    activity: &HashMap<PartId, PartActivity>,
+) -> Result<Vec<NeedsHelp>, StoreError> {
+    // The engine's `job::left_needs_help` and `job::last_step`, which this crate cannot call.
+    // The raw `$.reason` is enough: the one step that needs `write_words` (a `missed`
+    // `choose`) ends the Part Missing, never Needs help.
+    let mut by_job = connection.prepare(
+        "SELECT (SELECT json_extract(body, '$.reason') FROM step_result
+                 WHERE job_id = job.id AND json_extract(body, '$.step') != ?2
+                 ORDER BY id DESC LIMIT 1)
+         FROM job WHERE job.id = (SELECT max(job_id) FROM job_part WHERE part_id = ?1)
+             AND EXISTS (SELECT 1 FROM step_result
+                 WHERE job_id = job.id AND json_extract(body, '$.step') = ?2)",
+    )?;
+    let gone = warning::open_about(
+        connection,
+        &warning::Subject::Title(title_id.clone()),
+        WarningKind::FileGone,
+    )?;
+    let mut lines: Vec<NeedsHelp> = Vec::new();
+    for part in parts {
+        let cause = if activity.get(&part.id).is_some_and(|a| a.gone) {
+            (gone.iter())
+                .find(|open| open.parts.iter().any(|named| named.id == part.id))
+                .map(|open| HelpCause::FileGone {
+                    warning_id: open.id.clone(),
+                })
+        } else if part.state == PartState::NeedsHelp {
+            let found = by_job.query_row((&part.id, NEEDS_HELP_STEP), |row| {
+                row.get::<_, Option<String>>(0)
+            });
+            (found.optional()?)
+                .flatten()
+                .map(|reason| HelpCause::Job { reason })
+        } else {
+            None
+        };
+        let Some(cause) = cause else { continue };
+        match lines.iter_mut().find(|line| line.cause == cause) {
+            Some(line) => line.part_ids.push(part.id.clone()),
+            None => lines.push(NeedsHelp {
+                part_ids: vec![part.id.clone()],
+                cause,
+            }),
+        }
+    }
+    Ok(lines)
+}
+
+/// The step the engine records on a Job that left a Part `needs_help`.
+pub const NEEDS_HELP_STEP: &str = "needs help";
 
 /// Fills `best_seen` from `missed`, which must be filled: per season, or for a film, the
 /// newest search's best when no Part of it in Scope is held. The Trackers come from that

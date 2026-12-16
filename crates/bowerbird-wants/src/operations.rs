@@ -723,6 +723,8 @@ pub struct WantGetOutput {
     /// The Parts in its Scope by season, or with input `skipped` every Part of the Title.
     /// A film's one group has no season.
     pub seasons: Vec<PartGroup>,
+    /// Why its Parts that read Needs help do, one entry per cause.
+    pub needs_help: Vec<want::NeedsHelp>,
 }
 
 /// One season's Parts, counted as `title_list` counts a Title.
@@ -825,7 +827,8 @@ impl Operation for WantGet {
         `state`, `progress`, `refusals`, `best_seen`, `last_attempt`, `match_at` and `search_at` as want_list serves them. \
         `missed` says why the last search of a missing film or episode took nothing: \
         how many distinct releases, why each group was ruled out, and the best that missed. \
-        A Want deleted when \
+        `needs_help` says why each Part that reads Needs help does: the reason of the Job that \
+        left it so, or the open file_gone holding it. A Want deleted when \
         fulfilled or canceled, before Wants stayed, answers as its last want_fulfilled or \
         want_canceled left it, with no `seasons`.";
     const READ_ONLY: bool = true;
@@ -848,6 +851,7 @@ impl Operation for WantGet {
                         return Ok(WantGetOutput {
                             want: WantDetail::from(want::last_logged(connection, &input.want_id)?),
                             seasons: Vec::new(),
+                            needs_help: Vec::new(),
                         });
                     }
                     got => WantDetail::from(got?),
@@ -865,8 +869,10 @@ impl Operation for WantGet {
                 let running = want::running_minutes(connection, title_id)?;
                 let activity = want::activity(connection, title_id)?;
                 let unsure = want::unsure(&want.missed);
+                let needs_help = want::needs_help(connection, title_id, &parts, &activity)?;
                 Ok(WantGetOutput {
                     want,
+                    needs_help,
                     seasons: by_season(
                         parts,
                         input.skipped,
