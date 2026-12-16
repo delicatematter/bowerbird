@@ -796,6 +796,59 @@ async fn a_paused_or_failed_downloads_want_reads_its_word() {
     }
 }
 
+/// #2047: one Download in error opens the client's Warning, yet only its own Want reads
+/// Error. The client answers, so another Want downloading reads Downloading, not Client down.
+/// Mutation: `want::client_down` true for any open `client_unavailable`: Client down.
+#[tokio::test]
+async fn one_download_in_error_leaves_every_other_want_its_own_word() {
+    let other = "Brasswick.2020.1080p.WEB-DL-GROUP";
+    let mut found: Vec<Release> = names(Of::Film).iter().map(|n| release(n, None)).collect();
+    found.push(release(other, None));
+    let offered = offered_with(Of::Film, World::new(), found).await;
+    offered.tick().await;
+    offered.status(DownloadState::Error, GB);
+    offered.tick().await;
+    let (want, _) = offered
+        .world
+        .matched_film("Brasswick", 2020, "up", PartState::Missing, None)
+        .await;
+    offered.engine.search_title(want.title.id).await.unwrap();
+    offered.tick().await;
+    assert_eq!(offered.added(), [offered.names[0], other]);
+    let figures = DownloadFigures {
+        bytes: Some(4 * GB),
+        bytes_done: Some(GB),
+        ..DownloadFigures::default()
+    };
+    (offered.world.client).set_status(&id(2), DownloadState::Downloading, 0.25, figures);
+    offered.tick().await;
+    let (_, state, _) = offered.client_warning().await.unwrap();
+    assert_eq!(state, Some(ClientState::Error));
+
+    let registry = (offered.world).registry_with(&offered.plugins.profiles, &offered.engine);
+    let context = CallContext {
+        caller: Caller::User(UserId::generate()),
+    };
+    let listed = registry
+        .call(context, "want_list", serde_json::json!({}))
+        .await
+        .unwrap();
+    let mut states: Vec<_> = (listed["items"].as_array().unwrap().iter())
+        .map(|item| {
+            let name = item["title"]["name"].as_str().unwrap().to_owned();
+            (name, item["state"].as_str().unwrap().to_owned())
+        })
+        .collect();
+    states.sort();
+    assert_eq!(
+        states,
+        [
+            ("Brasswick".to_owned(), "downloading".to_owned()),
+            ("Quillon".to_owned(), "error".to_owned()),
+        ]
+    );
+}
+
 /// A restart keeps the time a Download has been stuck: it is read back from the store.
 #[tokio::test]
 async fn a_restart_keeps_how_long_a_download_has_been_stuck() {

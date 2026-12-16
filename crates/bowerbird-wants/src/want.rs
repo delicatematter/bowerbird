@@ -10,8 +10,8 @@ use std::sync::Arc;
 use bowerbird_core::id::{IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::part;
 use bowerbird_core::plugin::{
-    DownloadProgress, EpisodeOrder, PartMetadata, Rating, ReleaseDates, ShowStatus, ShowType,
-    TitleFacts, TitleMetadata, Unchecked,
+    DownloadProgress, DownloadState, EpisodeOrder, PartMetadata, Rating, ReleaseDates, ShowStatus,
+    ShowType, TitleFacts, TitleMetadata, Unchecked,
 };
 use bowerbird_core::tag::classify;
 use bowerbird_core::title::{comparable, comparable_without_year, name_and_year};
@@ -20,7 +20,7 @@ use bowerbird_core::{
     CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, Judged, Kind, Language,
     Languages, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity, PartChange,
     PartNumber, PartState, Rate, Resolution, RunningJob, Scope, Selection, Size, Tag, TagOrigin,
-    Title, Upgrades, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind,
+    Title, Want, WantDetail, WantFacts, WantProgress, WantState, Warning, WarningKind,
     counts_toward_done, date,
 };
 use bowerbird_rules::{Fit, Profiles, Rank, TrackerOrder};
@@ -5737,14 +5737,13 @@ pub(crate) fn reads_done(connection: &Connection, want: &Want) -> Result<bool, S
     Ok(WantState::done(&facts, &want.progress))
 }
 
-/// Whether the download client is down.
 fn client_down(connection: &Connection) -> Result<bool, StoreError> {
-    Ok(!warning::open_about(
+    let open = warning::open_about(
         connection,
         &warning::Subject::DownloadClient,
         WarningKind::ClientUnavailable,
-    )?
-    .is_empty())
+    )?;
+    Ok(open.iter().any(Warning::client_down))
 }
 
 /// What [`WantState::of`] reads from the store alone; [`with_state`] adds the rest.
@@ -5768,27 +5767,52 @@ fn stored_facts(
     })
 }
 
-/// The Title's held files whose upgrade a running Job has taken: queued until the client
-/// starts it, then downloading, then processing.
-fn running_upgrades(connection: &Connection, title_id: &TitleId) -> Result<Upgrades, StoreError> {
+/// The Title's held files whose upgrade a running Job has taken past Decide, counted as
+/// their Parts would be: queued until the client starts it, then its Download's own word,
+/// then processing.
+fn running_upgrades(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<WantProgress, StoreError> {
     let mut statement = connection.prepare(&format!(
-        "SELECT json_extract(job.body, '$.stage'),
+        "SELECT part.id, part.body, json_extract(job.body, '$.stage'),
              json_extract(job.body, '$.client_download_id') IS NULL
-                 OR coalesce(json_extract(part.body, '$.download.state') = 'queued', 0)
          FROM part {UPGRADE} {WORKING_UPGRADE} AND part.title_id = ?1"
     ))?;
     let rows = statement.query_map([title_id], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+        Ok((
+            row.get::<_, PartId>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, bool>(3)?,
+        ))
     })?;
-    let mut upgrades = Upgrades::default();
+    let mut upgrades = Vec::new();
     for row in rows {
-        match row? {
-            (stage, true) if stage == "fetch" => upgrades.queued = true,
-            (stage, false) if stage == "fetch" => upgrades.downloading = true,
-            _ => upgrades.processing = true,
+        let (id, body, stage, unsent) = row?;
+        if stage != "fetch" {
+            upgrades.push(PartActivity::new(
+                PartState::Processing,
+                RunningJob::default(),
+            ));
+            continue;
         }
+        let record: PartRecord = record::decode("part", id.as_str(), &body)?;
+        let download = record.download.as_ref().filter(|_| !unsent);
+        // An unsent add reads Queued: `PartActivity::new` reads `taken` only for Searching.
+        let job = RunningJob {
+            client: download
+                .map(|download| download.state)
+                .or(unsent.then_some(DownloadState::Queued)),
+            stuck: download
+                .and_then(|download| download.stuck.as_ref())
+                .map(|stuck| stuck.kind),
+            ..RunningJob::default()
+        };
+        // The Part stays `available`; Downloading only makes it count by its Download's word.
+        upgrades.push(PartActivity::new(PartState::Downloading, job));
     }
-    Ok(upgrades)
+    Ok(WantProgress::of(upgrades))
 }
 
 /// An upgrade, joined from `part`: a running Job on an available Part.

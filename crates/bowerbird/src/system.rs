@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, MediaPathId, WarningId};
-use bowerbird_core::plugin::ClientState;
 use bowerbird_core::{
     CallContext, Mode, NoInput, Operation, OperationError, Registry, RegistryError, Warning,
     WarningKind,
@@ -132,9 +131,7 @@ fn hard_errors(
             .collect()
     };
     let mut errors = Vec::new();
-    // `error`: the client answers but stopped one Download or turned down one add.
-    let client =
-        ids(&|w| w.kind == WarningKind::ClientUnavailable && w.client != Some(ClientState::Error));
+    let client = ids(&Warning::client_down);
     if !client.is_empty() {
         errors.push(HardError {
             kind: HardErrorKind::DownloadClient,
@@ -187,6 +184,7 @@ fn hard_errors(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bowerbird_core::plugin::ClientState;
 
     /// `wid("a")` is `warning_aaaaaaaaaaaaaaaaa`.
     fn wid(letter: &str) -> WarningId {

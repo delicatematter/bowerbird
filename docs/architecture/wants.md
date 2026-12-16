@@ -163,5 +163,5 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 ### A Download in error reads Error before Client down
 **Chose:** a Part whose Download the client stopped on its own error counts as `error`, and `WantState::of` reads Error before Client down (#1989).
 **Over:** Client down first, as for every other running Part.
-**Because:** that error itself opens `client_unavailable` with Client state `error`, so Client down first would hide Error on every Want it holds. The cost: while the client is truly down, a Download stored in error keeps reading Error, its last known word.
-**Revisit if:** the client's Warning stops opening for a single Download's error.
+**Because:** a client coming back leaves that Download in error, so Error is the word that still holds after. Client down reads only a `client_unavailable` not in Client state `error`: that one answers, and every other Want keeps its Download's word (#2047). The cost: while the client is truly down, a Download stored in error keeps reading Error, its last known word.
+**Revisit if:** the client coming back clears a Download stored in error.

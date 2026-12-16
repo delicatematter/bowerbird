@@ -22,7 +22,7 @@ use bowerbird_core::{
     ErrorKind, Event, EventBus, Frequency, Incomplete, Kind, Language, Languages, Library,
     LibraryPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
     Quality, RefusalCause, Release, SearchTerms, SeedingRule, Size, Spoken, Title, TorrentHashes,
-    Want, WarningKind, date, torrent_files,
+    Want, Warning, WarningKind, date, torrent_files,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, Overwrite};
 use bowerbird_library::media_file::Header;
@@ -5202,9 +5202,7 @@ impl Engine {
             })
             .await;
         match open {
-            Ok(open) => open
-                .iter()
-                .any(|warning| warning.client != Some(ClientState::Error)),
+            Ok(open) => open.iter().any(Warning::client_down),
             Err(error) => {
                 tracing::error!(%error, "reading the download client's Warning");
                 false

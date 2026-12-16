@@ -778,7 +778,7 @@ pub fn client_available(connection: &Connection) -> Result<Vec<LoggedEvent>, Sto
     let kind = WarningKind::ClientUnavailable;
     let mut closed = Vec::new();
     for id in open_ids(connection, &Subject::DownloadClient, kind)? {
-        if read(connection, &id)?.client != Some(ClientState::Error) {
+        if get(connection, &id)?.client_down() {
             closed.push(close(connection, &id)?);
         }
     }

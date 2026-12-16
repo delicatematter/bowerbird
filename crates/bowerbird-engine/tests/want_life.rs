@@ -207,9 +207,14 @@ impl Life {
 
     /// Each added Download not completed yet starts downloading.
     async fn downloading(&self) {
+        self.client_reads(DownloadState::Downloading).await;
+    }
+
+    /// Every open Download half done and in `state`.
+    async fn client_reads(&self, state: DownloadState) {
         for (id, _) in self.open_downloads() {
             let figures = DownloadFigures::default();
-            (self.world.client).set_status(&id, DownloadState::Downloading, 0.5, figures);
+            (self.world.client).set_status(&id, state, 0.5, figures);
         }
         self.tick().await;
     }
@@ -576,6 +581,37 @@ async fn a_films_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
             "want_fulfilled",
         ],
     );
+}
+
+/// #2048: a done Want's running upgrade reads its Download's own word, as a Part's does,
+/// and the Want stays done. Mutation: `running_upgrades` reading every sent upgrade as
+/// downloading: the queued one reads Downloading.
+#[tokio::test(start_paused = true)]
+async fn a_done_wants_upgrade_reads_its_downloads_own_word() {
+    let mut life =
+        Life::new(json!({"profile_id": "hd", "kind": "film", "name": HERON, "year": 2019})).await;
+    life.source.lists(heron());
+    life.run().await;
+    life.feed(&[&heron_at("1080p")]).await;
+    life.complete().await;
+    assert_eq!(life.word().await, "available");
+
+    let uhd = json!({"kind": "film", "name": HERON, "year": 2019, "profile_id": "uhd"});
+    life.call("want_add", uhd).await;
+    life.feed(&[&heron_at("2160p")]).await;
+    assert_eq!(life.word().await, "queued");
+    for (state, word) in [
+        (DownloadState::Paused, "paused"),
+        (DownloadState::Error, "error"),
+        (DownloadState::Downloading, "downloading"),
+    ] {
+        life.client_reads(state).await;
+        assert_eq!(life.word().await, word);
+        assert_eq!(life.count("want_fulfilled").await, 1, "{word}: still done");
+    }
+    life.complete().await;
+    assert_eq!(life.media(), [film("2160p")]);
+    assert_eq!(life.word().await, "available");
 }
 
 /// A film with only a cinema date, as Radarr's service gives one with only a premiere (#1782).

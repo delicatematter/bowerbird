@@ -62,6 +62,14 @@ pub struct Warning {
     pub titles: Vec<Title>,
 }
 
+impl Warning {
+    /// A `client_unavailable` saying the client does not answer. One in Client state `error`
+    /// answers: it stopped one Download, which only that Download's Want reads (#2047).
+    pub fn client_down(&self) -> bool {
+        self.kind == WarningKind::ClientUnavailable && self.client != Some(ClientState::Error)
+    }
+}
+
 /// A Warning as `warning_list` and `warning_get` answer it; Events carry the Warning alone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct WarningDetail {

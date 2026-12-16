@@ -713,24 +713,16 @@ pub struct WantFacts {
     pub closed: bool,
     /// Its Title lists no Part: a show whose source lists no episode yet.
     pub lists_none: bool,
-    /// The `client_unavailable` Warning is open.
+    /// [`Warning::client_down`](crate::Warning::client_down) is open.
     pub client_down: bool,
     pub no_tracker: bool,
     /// Its Title's Media path is read-only.
     pub read_only: bool,
     /// No Media path takes its Title.
     pub no_place: bool,
-    /// What its held files' running upgrades show.
-    pub upgrades: Upgrades,
-}
-
-/// A running upgrade of a held file. Its Part stays available, so the Want stays done, and
-/// the headline still shows the working word (#1057).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Upgrades {
-    pub queued: bool,
-    pub downloading: bool,
-    pub processing: bool,
+    /// Its held files' running upgrades past Decide, counted as Parts. Their Parts stay
+    /// available, so the Want stays done, and the headline still shows their word (#1057).
+    pub upgrades: WantProgress,
 }
 
 text_enum! {
@@ -779,6 +771,7 @@ impl WantState {
     /// that only waits shows its waiting word. A done Want searches nothing for better.
     pub fn of(facts: &WantFacts, progress: &WantProgress) -> Self {
         let (f, p) = (facts, progress);
+        let either = |count: fn(&WantProgress) -> u32| count(p) + count(&f.upgrades) > 0;
         let to_upgrade = p.wants_better > 0 && !p.done(f.closed);
         let to_search = p.choosing + p.searching + p.missing > 0 || to_upgrade;
         let first = [
@@ -787,28 +780,23 @@ impl WantState {
             (f.needs_pick, Self::NeedsPick),
             (!f.matched, Self::NotMatched),
             (p.needs_help > 0, Self::NeedsHelp),
-            // Before Client down: the error opens the client's Warning itself.
-            (p.error > 0, Self::Error),
+            // Before Client down: the client coming back leaves that Download in error.
+            (either(|n| n.error), Self::Error),
             (
                 f.client_down
-                    && (p.downloading + p.paused + p.not_started + p.stalled + p.queued > 0
-                        || f.upgrades.queued
-                        || f.upgrades.downloading),
+                    && either(|n| n.downloading + n.paused + n.not_started + n.stalled + n.queued),
                 Self::ClientDown,
             ),
             (to_search && f.no_tracker, Self::NoTracker),
             (to_search && f.read_only, Self::ReadOnly),
             (to_search && f.no_place, Self::NoPlace),
-            (p.stalled > 0, Self::Stalled),
-            (p.not_started > 0, Self::NotStarted),
-            (p.paused > 0, Self::Paused),
-            (
-                p.downloading > 0 || f.upgrades.downloading,
-                Self::Downloading,
-            ),
+            (either(|n| n.stalled), Self::Stalled),
+            (either(|n| n.not_started), Self::NotStarted),
+            (either(|n| n.paused), Self::Paused),
+            (either(|n| n.downloading), Self::Downloading),
             (p.shadowed > 0, Self::Shadowed),
-            (p.queued > 0 || f.upgrades.queued, Self::Queued),
-            (p.processing > 0 || f.upgrades.processing, Self::Processing),
+            (either(|n| n.queued), Self::Queued),
+            (either(|n| n.processing), Self::Processing),
             (p.choosing > 0, Self::Choosing),
             (p.searching > 0, Self::Searching),
             (p.missing > 0, Self::Missing),
@@ -825,7 +813,7 @@ impl WantState {
     /// Whether the Want is done: Done once a running upgrade's working word is set aside.
     pub fn done(facts: &WantFacts, progress: &WantProgress) -> bool {
         let without = WantFacts {
-            upgrades: Upgrades::default(),
+            upgrades: WantProgress::default(),
             ..*facts
         };
         Self::of(&without, progress) == Self::Available
@@ -1071,28 +1059,20 @@ mod tests {
             ..WantFacts::default()
         };
         let held = of(&[Available]);
-        for (upgrades, word) in [
-            (
-                Upgrades {
-                    queued: true,
-                    ..Upgrades::default()
-                },
-                WantState::Queued,
-            ),
-            (
-                Upgrades {
-                    downloading: true,
-                    ..Upgrades::default()
-                },
-                WantState::Downloading,
-            ),
-            (
-                Upgrades {
-                    processing: true,
-                    ..Upgrades::default()
-                },
-                WantState::Processing,
-            ),
+        let counted = |set: fn(&mut WantProgress)| {
+            let mut upgrades = WantProgress::default();
+            set(&mut upgrades);
+            upgrades
+        };
+        // #2048: an upgrade reads its Download's own word, as a Part does.
+        for (upgrades, word, waits_on_client) in [
+            (counted(|u| u.queued = 1), WantState::Queued, true),
+            (counted(|u| u.downloading = 1), WantState::Downloading, true),
+            (counted(|u| u.stalled = 1), WantState::Stalled, true),
+            (counted(|u| u.not_started = 1), WantState::NotStarted, true),
+            (counted(|u| u.paused = 1), WantState::Paused, true),
+            (counted(|u| u.error = 1), WantState::Error, false),
+            (counted(|u| u.processing = 1), WantState::Processing, false),
         ] {
             let facts = WantFacts { upgrades, ..done };
             assert_eq!(WantState::of(&facts, &held), word);
@@ -1102,11 +1082,7 @@ mod tests {
                 ..facts
             };
             let read = WantState::of(&down, &held);
-            assert_eq!(
-                read == WantState::ClientDown,
-                !upgrades.processing,
-                "{word}"
-            );
+            assert_eq!(read == WantState::ClientDown, waits_on_client, "{word}");
         }
         assert!(
             !WantState::done(&WantFacts::default(), &held),

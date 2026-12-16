@@ -135,15 +135,15 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Needs a match | `needs_pick` | See Needs a match under Domain. |
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
 | Needs help | `needs_help` | A Part is `needs_help`, or is `skipped` in the Scope with its file gone and named by an open `file_gone` (`PartActivity::gone`). |
-| Error | `error` | A downloading Part's Download is stopped by the client on its own error. Read before Client down ([why](wants.md#a-download-in-error-reads-error-before-client-down)). |
-| Client down | `client_down` | A Part, or a held file's upgrade, is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. |
+| Error | `error` | A downloading Part's Download, or a held file's upgrade's, is stopped by the client on its own error. Only its own Want reads it. Read before Client down ([why](wants.md#a-download-in-error-reads-error-before-client-down)). |
+| Client down | `client_down` | A Part, or a held file's upgrade, is queued or downloading while the `client_unavailable` Warning is open in any Client state but `error`. |
 | No Tracker | `no_tracker` | It has something to search and no Tracker is used for it: none is set, every one is off, or no Used for takes it. |
 | Read-only | `read_only` | It has something to search and its Media path is read-only. |
 | No place | `no_place` | It has something to search and no Media path takes it. |
-| Stalled | `stalled` | A downloading Part's Download is Stuck, stalled. |
-| Not started | `not_started` | A downloading Part's Download is Stuck, not started. |
-| Paused | `paused` | A downloading Part's Download is paused in the client. |
-| Downloading | `downloading` | A Part, or a held file's upgrade (`Upgrades`), is downloading. |
+| Stalled | `stalled` | A downloading Part's Download, or a held file's upgrade's, is Stuck, stalled. |
+| Not started | `not_started` | A downloading Part's Download, or a held file's upgrade's, is Stuck, not started. |
+| Paused | `paused` | A downloading Part's Download, or a held file's upgrade's, is paused in the client. |
+| Downloading | `downloading` | A Part, or a held file's upgrade, is downloading. |
 | Shadowed | `shadowed` | A Part's running Job holds a Shadow choice. |
 | Queued | `queued` | No Part downloading, and one whose Release, or upgrade, is taken but not yet downloading. |
 | Processing | `processing` | A Part, or a held file's upgrade, is processing. |
@@ -387,7 +387,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Whether a Profile is built in, a Config item with a new id, or a Config item in place of the built-in of its id: the words of Script origin. Not a setting's Origin. |
 | Profiles | `Profiles`, `CompiledProfile` | | Every Profile by id, compiled. |
 | Profile check | `ProfileCheck`, `LevelCheck` | `profile_check`, `release_name`, `part_count`, `lacked`, `why`, `rule_reason`, `language_judged` | Judging a release name or Quality against a Profile, Level by Level, and a name by the Rules that read it alone. |
-| Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_when_done`, `Upgrade`, `Upgrades`, `WantFacts::upgrades`, `WantState::done` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `looks_for_better`, `unmet` | A Release that replaces a media file of a Want: while it is open, a higher Level, an earlier language, on target where the file is not, or any Level for a file meeting none; once done, only a higher Level, an earlier language, or any Level for a file meeting none, from a Feed. A Title with no Want, or a canceled one, is never upgraded. A Title is `upgrading` from Search on; a done Want takes a working word only past Decide and never for a Shadow choice, since until then nothing may come. |
+| Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_when_done`, `Upgrade`, `WantFacts::upgrades`, `WantState::done` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `looks_for_better`, `unmet` | A Release that replaces a media file of a Want: while it is open, a higher Level, an earlier language, on target where the file is not, or any Level for a file meeting none; once done, only a higher Level, an earlier language, or any Level for a file meeting none, from a Feed. A Title with no Want, or a canceled one, is never upgraded. A Title is `upgrading` from Search on; a done Want takes a working word only past Decide and never for a Shadow choice, since until then nothing may come. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A download client's own id for a Download. |
 | Info hash | `InfoHash`, `Release::info_hash`, `TorrentHashes` | `info_hash`, `info_hashes` | A torrent's v1 id, lowercase hex; for v2 or hybrid, the SHA-256 one cut to 20 bytes (#457). A hybrid has both; `TorrentHashes` is the hashes a torrent file carries. |
 | Download figures | `DownloadFigures` | `reported_state`, `bytes`, `bytes_done`, `bytes_per_second`, `upload_bytes_per_second`, `seconds_left`, `seeders`, `leechers`, `bytes_downloaded`, `bytes_uploaded`, `ratio` | What a client reports of a Download beyond state and progress. |
