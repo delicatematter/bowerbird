@@ -22,7 +22,7 @@ use tokio::time::Instant;
 
 use crate::client_download_id;
 use crate::qbittorrent_settings::{QbittorrentLogin, QbittorrentSettings, map_path};
-use crate::torrent::{TorrentContentEntry, TorrentInfo};
+use crate::torrent::{TorrentContentEntry, TorrentInfo, TrackerEntry, why_stuck};
 
 #[derive(Debug, thiserror::Error)]
 pub enum QbittorrentError {
@@ -597,6 +597,27 @@ impl DownloadClient for Qbittorrent {
 
     fn list(&self) -> BoxFuture<'_, Result<Vec<ClientDownload>, OperationError>> {
         self.listed().boxed()
+    }
+
+    fn why_stuck<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<Option<String>, OperationError>> {
+        async move {
+            let response = self
+                .send_unchecked(|c| {
+                    c.request(Method::GET, "torrents/trackers")
+                        .query(&[("hash", id.as_str())])
+                })
+                .await?;
+            // Removed since the poll: the next poll says it is gone.
+            if response.status() == StatusCode::NOT_FOUND {
+                return Ok(None);
+            }
+            let trackers: Vec<TrackerEntry> = parse(self.check(response)?).await?;
+            Ok(why_stuck(&trackers))
+        }
+        .boxed()
     }
 }
 

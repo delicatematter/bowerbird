@@ -301,6 +301,10 @@ struct FakeDownloads {
     downloads_calls: usize,
     list_calls: usize,
     files_calls: usize,
+    /// What `why_stuck` answers, by Download.
+    stuck_reasons: HashMap<ClientDownloadId, String>,
+    /// The ids `why_stuck` was asked about, in order.
+    why_stuck_asked: Vec<ClientDownloadId>,
 }
 
 #[derive(Debug, Clone)]
@@ -422,6 +426,18 @@ impl FakeDownloadClient {
     /// How many `files` calls were made.
     pub fn files_calls(&self) -> usize {
         lock(&self.downloads).files_calls
+    }
+
+    /// What `why_stuck` answers for the Download from now on.
+    pub fn set_stuck_reason(&self, id: &ClientDownloadId, reason: &str) {
+        lock(&self.downloads)
+            .stuck_reasons
+            .insert(id.clone(), reason.to_owned());
+    }
+
+    /// Every Download `why_stuck` was asked about, in order.
+    pub fn why_stuck_asked(&self) -> Vec<ClientDownloadId> {
+        lock(&self.downloads).why_stuck_asked.clone()
     }
 }
 
@@ -555,6 +571,18 @@ impl DownloadClient for FakeDownloadClient {
             .filter_map(|index| downloads.listed(&ClientDownloadId::new(format!("fake-{index}"))))
             .collect();
         future::ready(Ok(listed)).boxed()
+    }
+
+    fn why_stuck<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<Option<String>, OperationError>> {
+        let mut downloads = lock(&self.downloads);
+        downloads.why_stuck_asked.push(id.clone());
+        if let Some(down) = &downloads.down {
+            return future::ready(Err(down.clone())).boxed();
+        }
+        future::ready(Ok(downloads.stuck_reasons.get(id).cloned())).boxed()
     }
 }
 

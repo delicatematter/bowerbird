@@ -11,6 +11,7 @@ import type {
   PartState,
   ProfileListOutput,
   MediaPathId,
+  SeedingRule,
   MediaPathListOutput,
   WantDetail,
   WantState,
@@ -28,7 +29,9 @@ import {
   type DownloadWordOf,
   errorWords,
   reportAgeLabel,
+  seedingWords,
   timeLabel,
+  UNMANAGED_HELP,
   pillClass,
   tone,
 } from "./words";
@@ -272,10 +275,21 @@ export function DownloadBar(props: { download: DownloadProgress }) {
   );
 }
 
-/** The client's own word for a Download, behind a question mark: never shown as its state. */
+/** What the client says of a Download, behind a question mark: never shown as its state. */
 export function ClientWord({ download }: { download: DownloadWordOf & Pick<DownloadProgress, "message"> }) {
-  if (!download.message || download.stopping) return null;
-  return <Help text={clientSays(download.message)} about={downloadWord(download)} />;
+  if (download.stopping) return null;
+  return <Help text={clientSays(download) ?? undefined} about={downloadWord(download)} />;
+}
+
+/** A Tracker's seeding rule in words, Unmanaged with its mark; with `trackerId`, a link to where the rule is set. */
+export function SeedingWords({ rule, trackerId }: { rule: SeedingRule; trackerId?: string | null }) {
+  const words = seedingWords(rule);
+  return (
+    <>
+      {trackerId ? <Link to={`/settings/trackers/${encodeURIComponent(trackerId)}`}>{words}</Link> : words}
+      {!rule.managed && <Help text={UNMANAGED_HELP} about={words} />}
+    </>
+  );
 }
 
 export function PartPill({ part, download }: { part: DatedPart; download?: DownloadProgress }) {

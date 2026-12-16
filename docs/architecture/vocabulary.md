@@ -208,7 +208,7 @@ Rust `JobState`, column `state`.
 
 A Release a Job gave up on reads Refused on every page, never "given up" or "failed".
 
-**Download words** (`downloadWord`, `DOWNLOAD_WORDS`): the one word every page shows for a running Download, the first that holds. A Want's Parts count as Queued, Error, Not started, Stalled, Paused or Downloading (`WantProgress`), and the Want reads the same word, so a count never says another word than the state beside it. The client's own word (`message`) is never one; it sits behind the Download's question mark.
+**Download words** (`downloadWord`, `DOWNLOAD_WORDS`): the one word every page shows for a running Download, the first that holds. A Want's Parts count as Queued, Error, Not started, Stalled, Paused or Downloading (`WantProgress`), and the Want reads the same word, so a count never says another word than the state beside it. The client's own word (`message`) is never one; it sits behind the Download's question mark unless a Stuck Download's `stuck.reason` takes its place.
 
 | Download | Word |
 |---|---|
@@ -243,7 +243,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Plugins | `Plugins` | | The plugins Jobs run over, chosen once in `main.rs`. |
 | Mode: Active, Shadow | `bowerbird_core::Mode`, `Mode::is_shadow`, `ServeSettings::mode` | `serve.mode`, `active`, `shadow`, `mode` (`system_info`) | The run mode, which is not `CollectMode`. Active downloads what it chooses. Shadow chooses and records, and fetches and adds nothing. Read once at start (invariant 7). |
 | Indexers | `Indexers` | | One Indexer per Tracker in Config, asked at every Search. |
-| Stuck: not started, stalled | `Stuck`, `StuckKind`, `stall::Limits` | `stuck`, `not_started`, `stalled`, `since` | A running Download with no byte yet, or no new one since some. Only time the client says `downloading` counts. Pages show it with how long. |
+| Stuck: not started, stalled | `Stuck`, `StuckKind`, `stall::Limits`, `DownloadClient::why_stuck` | `stuck`, `not_started`, `stalled`, `since`, `reason` | A running Download with no byte yet, or no new one since some. Only time the client says `downloading` counts. Pages show it with how long. `reason` is the client's why, such as its Tracker's error. |
 | Replace a stuck Download | `DownloadSettings::replace_not_started_after`, `replace_stalled_after` | `downloads.replace_not_started_after`, `downloads.replace_stalled_after` | Past its limit, a stuck Download is removed and its Release refused only once another fitting Release is found, which starts at once. |
 | Alternatives | `JobRecord::alternatives`, `Alternatives`, `JudgedAlternatives` | `alternatives` | Other fitting Releases a Job knows once it has chosen (`JobRow::chosen`: Fetch, Process or Place), from its Decide, later Feeds, and Jobs it took Parts from, ranked and cut to `job::ALTERNATIVES_KEPT` by Decide and by `job::offer`, while a take appends unranked; looked at first when its Download is stuck, and judged every round while it waits on a Shadow choice. `Alternatives::Drop` removes the judged ones. A Job that places keeps them until they are judged as a Feed's Releases against its file (`job::left_alternatives`). |
 | Seeding | `job::Seeding` (`job::Hold::Own`) | `job.seeding_since`, `job.placed` | A Download whose files are placed, kept to seed until its Tracker's Seeding rule removes it. |

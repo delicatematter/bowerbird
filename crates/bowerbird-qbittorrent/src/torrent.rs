@@ -104,6 +104,58 @@ pub(crate) struct TorrentContentEntry {
     pub size: u64,
 }
 
+/// One entry of `/api/v2/torrents/trackers`. `url` carries a private Tracker's passkey, so it
+/// is never served.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct TrackerEntry {
+    pub url: String,
+    pub status: i64,
+    #[serde(default)]
+    pub msg: String,
+    /// Seeders the Tracker last reported; -1 when it has not said.
+    #[serde(default = "unknown")]
+    pub num_seeds: i64,
+}
+
+fn unknown() -> i64 {
+    -1
+}
+
+/// Why a torrent gets no bytes, from its Trackers: the first one failing with its own
+/// message, or, when every one answering reports no seeder, that. qBittorrent's DHT, PeX and
+/// LSD rows (`** [DHT] **`) are not Trackers.
+pub(crate) fn why_stuck(trackers: &[TrackerEntry]) -> Option<String> {
+    let trackers: Vec<&TrackerEntry> = trackers
+        .iter()
+        .filter(|tracker| !tracker.url.starts_with("** ["))
+        .collect();
+    // 2 working, 3 announcing now.
+    let answering: Vec<&&TrackerEntry> = (trackers.iter())
+        .filter(|tracker| matches!(tracker.status, 2 | 3))
+        .collect();
+    if !answering.is_empty() {
+        let no_seeder = answering.iter().all(|tracker| tracker.num_seeds <= 0)
+            && answering.iter().any(|tracker| tracker.num_seeds == 0);
+        return no_seeder.then(|| "Tracker: no seeders".to_owned());
+    }
+    // 4 not working; 5.1 split out 5, the Tracker's own error, and 6, unreachable.
+    let failing = trackers
+        .iter()
+        .find(|tracker| matches!(tracker.status, 4..=6))?;
+    let said = failing.msg.trim();
+    // A message quoting a URL could carry the passkey.
+    let said = if said.is_empty() || said.contains("://") {
+        match failing.status {
+            5 => "error",
+            6 => "unreachable",
+            _ => "not working",
+        }
+    } else {
+        said
+    };
+    Some(format!("Tracker: {said}"))
+}
+
 /// The state, and a short word when qBittorrent's own says more than ours; the bar shows it as is.
 pub(crate) fn download_state(state: &str) -> (DownloadState, Option<String>) {
     let (mapped, word) = match state {
@@ -274,6 +326,52 @@ mod tests {
         assert_eq!(folder, expected);
         let partial = read("torrents_files_partial.json");
         assert_eq!(partial, [("kappa.bin".to_owned(), 65_536)], "half there");
+    }
+
+    /// Unseen: written in the shape of qBittorrent 5's `torrents/trackers`, with its DHT, PeX
+    /// and LSD rows first.
+    fn trackers(entries: &[(&str, i64, &str, i64)]) -> Vec<TrackerEntry> {
+        let mut json = vec![
+            serde_json::json!({"url": "** [DHT] **", "status": 0, "msg": "This torrent is private", "num_seeds": 0}),
+            serde_json::json!({"url": "** [PeX] **", "status": 0, "msg": "This torrent is private", "num_seeds": 0}),
+            serde_json::json!({"url": "** [LSD] **", "status": 0, "msg": "This torrent is private", "num_seeds": 0}),
+        ];
+        for (url, status, msg, num_seeds) in entries {
+            json.push(serde_json::json!({
+                "url": url, "status": status, "msg": msg, "num_seeds": num_seeds,
+                "tier": 0, "num_peers": 0, "num_leeches": 0, "num_downloaded": -1,
+            }));
+        }
+        serde_json::from_value(serde_json::Value::Array(json)).unwrap()
+    }
+
+    // Mutation: `why_stuck` skipping the failing Tracker's message reads "Tracker: not working".
+    #[test]
+    fn a_failing_tracker_says_why() {
+        let one = "https://tracker.example.invalid/a1b2c3/announce";
+        let failing = trackers(&[(one, 4, "Host is unreachable", -1)]);
+        assert_eq!(
+            why_stuck(&failing).as_deref(),
+            Some("Tracker: Host is unreachable")
+        );
+        let silent = trackers(&[(one, 6, "", -1)]);
+        assert_eq!(why_stuck(&silent).as_deref(), Some("Tracker: unreachable"));
+        let quoting = trackers(&[(one, 5, &format!("redirected to {one}"), -1)]);
+        assert_eq!(why_stuck(&quoting).as_deref(), Some("Tracker: error"));
+    }
+
+    // Mutation: answering Trackers ignored, so a backup's failure is served.
+    #[test]
+    fn a_working_tracker_says_only_that_no_one_seeds() {
+        let one = "https://one.example.invalid/announce";
+        let two = "https://two.example.invalid/announce";
+        let seeded = trackers(&[(one, 2, "", 4), (two, 4, "Connection refused", -1)]);
+        assert_eq!(why_stuck(&seeded), None);
+        let unseeded = trackers(&[(one, 2, "", 0), (two, 4, "Connection refused", -1)]);
+        assert_eq!(why_stuck(&unseeded).as_deref(), Some("Tracker: no seeders"));
+        let not_contacted = trackers(&[(one, 1, "", -1)]);
+        assert_eq!(why_stuck(&not_contacted), None);
+        assert_eq!(why_stuck(&trackers(&[])), None, "DHT alone");
     }
 
     /// Unseen from 5.3.1: -1 needs a peer to upload to.

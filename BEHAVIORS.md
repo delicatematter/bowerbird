@@ -621,6 +621,18 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_media_path_earlier_rules_take_everything_from_is_covered`; `media_path_list_names_the_media_paths_that_cover_one`; `ui/scripts/media-path-covered.test.ts`
   - Code: `Library::covered_by` (`crates/bowerbird-core/src/library.rs`)
   - Mutated: an earlier rule covering when it shares any one Tag, not all of them (the unit test fails); `media_path_list` serving no verdict (the interface test fails); the row's Covered word dropped (both page tests fail); the page judging the rules itself (the no-verdict test fails)
+- **5.36** A download that reads Stalled or Not started says why behind its question mark, when qBittorrent knows. That is its tracker's error, like Host is unreachable. Or it is that the tracker reports no seeders. Bowerbird asks qBittorrent each time it checks its downloads, and only while that download reads Stalled or Not started. A page that shows it asks nothing. While qBittorrent does not answer, the last reason stays. The tracker's address never leaves qBittorrent.
+  - Tests: `a_stuck_download_serves_the_clients_why_asked_once_a_poll` (`crates/bowerbird-engine/tests/download_faults.rs`); `a_stuck_download_says_its_trackers_error` (`crates/bowerbird-qbittorrent/tests/flow.rs`); `a_failing_tracker_says_why`, `a_working_tracker_says_only_that_no_one_seeds` (`crates/bowerbird-qbittorrent/src/torrent.rs`); `ui/scripts/downloads-page.test.ts`
+  - Code: `DownloadClient::why_stuck`; `Engine::why_stuck`, `keep_progress` (`crates/bowerbird-engine/src/engine.rs`); `why_stuck` (`crates/bowerbird-qbittorrent/src/torrent.rs`); `clientSays` (`ui/src/words.ts`)
+  - Mutated: every polled download asked (the count fails); `keep_progress` dropping the answer (no reason served); the failing tracker's message skipped (the adapter tests fail); `clientSays` reading only qBittorrent's word (the page test fails)
+- **5.37** When qBittorrent does not answer or refuses its login, its state reads in red. Its reason sits behind a question mark beside the state. A saved qBittorrent setting or Secret is checked at once, so its Warning follows within seconds.
+  - Tests: `a_saved_client_setting_wakes_the_worker` (`crates/bowerbird-engine/src/engine.rs`); `ui/scripts/downloads-page.test.ts`
+  - Code: `ClientPill` (`ui/src/pages/Downloads.tsx`); `clientTone` (`ui/src/words.ts`); `wakes_worker`
+  - Mutated: `down` left plain (the page test fails); the mark dropped (the page test fails); `wakes_worker` without `SettingsSaved` or `SecretSaved` (the unit test fails)
+- **5.38** Unmanaged has a question mark: Bowerbird removes nothing, and qBittorrent's own limits apply (5.8). On Downloads, a seeding rule links to its tracker's page, where the rule is set.
+  - Tests: `ui/scripts/downloads-page.test.ts`
+  - Code: `SeedingWords` (`ui/src/common.tsx`); `DownloadSummary::indexer_id`
+  - Mutated: the mark dropped, or the link dropped (the page test fails)
 
 ## 6. When things come out
 

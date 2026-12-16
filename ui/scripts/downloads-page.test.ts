@@ -95,3 +95,44 @@ test("Settings > Downloads heads its settings with the client's state, and lists
   );
   assert.doesNotMatch(page.text(), /Larkspur/);
 });
+
+/** The tip a help mark named `About <about>` opens. */
+function tipOf(page: Awaited<ReturnType<typeof mount>>, about: string): string {
+  const tip = page.find(`About ${about}`, "button").getAttribute("aria-describedby") ?? "";
+  return words(document.getElementById(tip) as Element);
+}
+
+// #2025. Mutation: `clientSays` reading only `message`: the tip says "qBittorrent: stalled".
+test("a stalled download shows its Tracker's error behind its mark", async () => {
+  const stalled = {
+    ...running,
+    message: "stalled",
+    stuck: { kind: "stalled", since: "2026-01-01T00:00:00Z", reason: "Tracker: Host is unreachable" },
+  };
+  const page = await mount(App, "/downloads", { ...shell, download_list: listed("ready", [stalled]) });
+  assert.equal(tipOf(page, "Stalled"), "qBittorrent: Tracker: Host is unreachable");
+});
+
+// #2025. Mutation: `clientTone` leaving `down` plain: no trouble pill; `ClientPill` dropping the mark: no tip.
+test("a client that does not answer reads in the trouble tone, its reason behind the mark", async () => {
+  const down = { ...listed("down"), error: "127.0.0.1:8080: Connection refused" };
+  const page = await mount(App, "/downloads", { ...shell, download_list: down });
+  const word = page.find("Not answering", "SPAN");
+  assert.equal(word.className, "pill pill-trouble");
+  assert.equal(tipOf(page, "Not answering"), "127.0.0.1:8080: Connection refused");
+});
+
+// #2025. Mutation: `SeedingWords` without its mark, or without the link to the Tracker.
+test("Unmanaged carries a mark and opens its Tracker's page", async () => {
+  const seeding = {
+    ...running,
+    state: "completed",
+    progress: 1,
+    seeding_since: "2026-01-01T00:00:00Z",
+    seeding: { managed: false },
+    indexer_id: "nimbus",
+  };
+  const page = await mount(App, "/downloads", { ...shell, download_list: listed("ready", [seeding]) });
+  assert.equal(tipOf(page, "Unmanaged"), "Bowerbird removes nothing: qBittorrent's own limits apply");
+  assert.equal(page.find("Unmanaged", "A").getAttribute("href"), "/settings/trackers/nimbus");
+});

@@ -849,6 +849,69 @@ async fn one_download_in_error_leaves_every_other_want_its_own_word() {
     );
 }
 
+/// #2025: the client's why of a Stuck Download, such as its Tracker's error, is served with
+/// its `stuck`. The client is asked once a poll, only while it is shown Stuck; a page read
+/// asks nothing.
+// Mutation: `why_stuck` asking every Download in the poll fails the first count; `keep_progress`
+// dropping `why` fails the served reason.
+#[tokio::test]
+async fn a_stuck_download_serves_the_clients_why_asked_once_a_poll() {
+    let offered = offered(Of::Film, World::new(), None).await;
+    let registry = (offered.world).registry_with(&offered.plugins.profiles, &offered.engine);
+    let client = &offered.world.client;
+    let listed = async || {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        let got = (registry
+            .call(context, "download_list", serde_json::json!({}))
+            .await)
+            .unwrap();
+        got["items"][0]["stuck"]["reason"]
+            .as_str()
+            .map(str::to_owned)
+    };
+    client.set_stuck_reason(&id(1), "Tracker: Host is unreachable");
+    tokio::time::pause();
+    offered.tick().await;
+    offered.status(DownloadState::Downloading, 0);
+    offered.tick().await;
+    offered.tick().await;
+    assert_eq!(client.why_stuck_asked(), [], "not stuck yet");
+
+    tokio::time::advance(HOUR + HOUR / 2).await;
+    offered.tick().await;
+    assert_eq!(
+        listed().await,
+        None,
+        "shown Stuck this poll: asked at the next"
+    );
+    offered.tick().await;
+    offered.tick().await;
+    assert_eq!(client.why_stuck_asked(), [id(1), id(1)], "once a poll");
+    let why = Some("Tracker: Host is unreachable".to_owned());
+    assert_eq!(listed().await, why);
+    assert_eq!(
+        client.why_stuck_asked().len(),
+        2,
+        "a page read asks nothing"
+    );
+
+    client.set_down(Some(OperationError::new(ErrorKind::Unavailable, "down")));
+    offered.tick().await;
+    client.set_down(None);
+    assert_eq!(listed().await, why, "kept while the client does not answer");
+
+    offered.status(DownloadState::Downloading, GB);
+    offered.tick().await;
+    offered.tick().await;
+    assert_eq!(listed().await, None, "bytes came");
+    let asked = client.why_stuck_asked().len();
+    offered.tick().await;
+    assert_eq!(client.why_stuck_asked().len(), asked, "no longer asked");
+    tokio::time::resume();
+}
+
 /// A restart keeps the time a Download has been stuck: it is read back from the store.
 #[tokio::test]
 async fn a_restart_keeps_how_long_a_download_has_been_stuck() {

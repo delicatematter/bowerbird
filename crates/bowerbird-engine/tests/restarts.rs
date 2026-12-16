@@ -121,6 +121,13 @@ impl DownloadClient for Client {
     fn list(&self) -> BoxFuture<'_, Result<Vec<ClientDownload>, OperationError>> {
         self.0.list()
     }
+
+    fn why_stuck<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<Option<String>, OperationError>> {
+        self.0.why_stuck(id)
+    }
 }
 
 struct Unpacking(Arc<Crash>);

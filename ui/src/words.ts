@@ -1060,6 +1060,9 @@ export function scriptSavedWords(script: Pick<ListedScript, "by" | "saved_at">, 
   return `${script.by.name} · ${shortTimeLabel(script.saved_at, now)}`;
 }
 
+/** Behind Unmanaged's mark: BEHAVIORS.md 5.8. */
+export const UNMANAGED_HELP = `Bowerbird removes nothing: ${DOWNLOAD_CLIENT_NAME}'s own limits apply`;
+
 /**
  * A Tracker's seeding rule: Unmanaged, At once, or its conditions joined by `·` under any and `+` under all
  * (`ratio 2 · 5d`). A `0s` seed time is met at once: under any it is the whole rule, under all it adds nothing.
@@ -1220,7 +1223,12 @@ export function downloadWord(d: DownloadWordOf): string {
   return DOWNLOAD_WORDS[d.state];
 }
 
-export const clientSays = (message: string) => `${DOWNLOAD_CLIENT_NAME}: ${message}`;
+/** What the client says of a Download, for its question mark: a Stuck one's why, such as its Tracker's error, in
+ * place of the client's bare word. Null when it says nothing. */
+export function clientSays(d: DownloadWordOf & Pick<DownloadProgress, "message">): string | null {
+  const said = d.stuck?.reason ?? d.message;
+  return said ? `${DOWNLOAD_CLIENT_NAME}: ${said}` : null;
+}
 
 export function downloadTone(d: DownloadWordOf): Tone {
   if (d.stopping) return undefined;
@@ -1233,6 +1241,9 @@ export function cancelWantQuestion(downloads: DownloadProgress[]): string {
   const deleted = running === 0 ? "" : running === 1 ? " Its download is deleted." : ` Its ${running} downloads are deleted.`;
   return `Cancel the want?${deleted} Library files stay.`;
 }
+
+/** The download client's state's tone: anything but answering or not set up is trouble. */
+export const clientTone = (state: ClientState): Tone => (state === "ready" ? undefined : state === "off" ? "off" : "trouble");
 
 /** The download client's state, the same on both Downloads pages and its Warning. */
 export const CLIENT_STATE_WORDS: Record<ClientState, string> = {

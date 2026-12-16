@@ -216,6 +216,9 @@ enum FileWorkFor {
 struct Polled {
     asked: HashSet<ClientDownloadId>,
     answer: Option<Result<HashMap<ClientDownloadId, ClientDownload>, OperationError>>,
+    /// [`DownloadClient::why_stuck`]'s answer for each Download shown Stuck at the last poll
+    /// and still downloading; none for one whose call failed.
+    why_stuck: HashMap<ClientDownloadId, Option<String>>,
 }
 
 /// The worker's last probe of each Media path, and the Library Config it probed under.
@@ -271,7 +274,11 @@ fn wakes_worker(event: &Event) -> bool {
             | Event::WantCanceled { .. }
             | Event::TitleRemoved { .. }
             | Event::WarningAnswered { .. }
-    )
+            // A Secret's name says nothing of its user: the client's password may be it.
+            | Event::SecretSaved { .. }
+    ) || matches!(event, Event::SettingsSaved { keys, .. }
+        // The round's list says at once whether the client saved answers (#2025).
+        if keys.iter().any(|key| key.starts_with("qbittorrent.")))
 }
 
 /// What one advance did: the worker keeps going while a Job moves.
@@ -1015,10 +1022,43 @@ impl Engine {
             "polled the download client"
         );
         self.client_said(&answer).await;
+        let why_stuck = match &answer {
+            Ok(listed) => self.why_stuck(client.as_ref(), listed).await,
+            Err(_) => HashMap::new(),
+        };
         Polled {
             asked: ids.into_iter().collect(),
             answer: Some(answer),
+            why_stuck,
         }
+    }
+
+    /// Asks the client why, once for each Download shown Stuck that still downloads: only
+    /// the client knows a Tracker's error. A failed call keeps the last reason and raises
+    /// nothing, as the poll's own call speaks for the client.
+    async fn why_stuck(
+        &self,
+        client: &dyn DownloadClient,
+        listed: &HashMap<ClientDownloadId, ClientDownload>,
+    ) -> HashMap<ClientDownloadId, Option<String>> {
+        let shown: Vec<ClientDownloadId> = (self.inner.stuck.lock().await.keys())
+            .filter(|id| {
+                listed
+                    .get(*id)
+                    .is_some_and(|download| download.state == DownloadState::Downloading)
+            })
+            .cloned()
+            .collect();
+        let mut reasons = HashMap::new();
+        for id in shown {
+            match client.why_stuck(&id).await {
+                Ok(reason) => {
+                    reasons.insert(id, reason);
+                }
+                Err(error) => tracing::debug!(%error, "asking the client why a Download is stuck"),
+            }
+        }
+        reasons
     }
 
     /// The client's category, read once a round after the Jobs moved, so a Download added
@@ -4140,7 +4180,8 @@ impl Engine {
             None
         };
         if running_now {
-            self.keep_progress(job, id, &status, stuck, now).await;
+            let why = polled.why_stuck.get(id).cloned();
+            self.keep_progress(job, id, &status, stuck, why, now).await;
         }
         let reason = match status.state {
             DownloadState::Completed => {
@@ -4227,13 +4268,15 @@ impl Engine {
     }
 
     /// Writes the progress to the Download's Parts when it changed, and keeps its stuck
-    /// state for the Live read.
+    /// state for the Live read. `why` is this poll's [`DownloadClient::why_stuck`], if asked
+    /// and answered; else the kept reason stands.
     async fn keep_progress(
         &self,
         job: &Job,
         id: &ClientDownloadId,
         status: &ClientDownload,
         stuck: Option<StuckFor>,
+        why: Option<Option<String>>,
         now: i64,
     ) {
         let mut progress =
@@ -4243,10 +4286,19 @@ impl Engine {
             // The same kind keeps its first `since`: two clocks truncated apart would move it
             // a second either way, and rewrite the Parts every poll.
             progress.stuck = (stuck.filter(|stuck| stall::shown(stuck.waited))).map(|stuck| {
-                match shown.get(id) {
+                let kept = shown.get(id);
+                let mut served = match kept {
                     Some(kept) if kept.kind == stuck.kind => kept.clone(),
-                    _ => stall::served(stuck.kind, stuck.waited, now),
+                    // A failed ask keeps the last reason across a change of kind too.
+                    _ => Stuck {
+                        reason: kept.and_then(|kept| kept.reason.clone()),
+                        ..stall::served(stuck.kind, stuck.waited, now)
+                    },
+                };
+                if let Some(why) = why {
+                    served.reason = why;
                 }
+                served
             });
             match &progress.stuck {
                 Some(stuck) => shown.insert(id.clone(), stuck.clone()),
@@ -8247,6 +8299,21 @@ mod tests {
     use bowerbird_core::{ExternalIds, PartState};
 
     use super::*;
+
+    // Mutation: `wakes_worker` without `SettingsSaved` fails the first assert.
+    #[test]
+    fn a_saved_client_setting_wakes_the_worker() {
+        let saved = |key: &str| Event::SettingsSaved {
+            by: "wren".into(),
+            keys: vec![key.into()],
+        };
+        assert!(wakes_worker(&saved("qbittorrent.url")));
+        assert!(!wakes_worker(&saved("engine.poll_interval_seconds")));
+        assert!(wakes_worker(&Event::SecretSaved {
+            by: "wren".into(),
+            secret: "qbittorrent_password".into(),
+        }));
+    }
 
     #[test]
     fn an_unpack_folder_is_known_by_its_name() {

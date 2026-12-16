@@ -2,7 +2,7 @@
 // `ui/scripts/tracker-list.test.ts` fails on an input drawn here.
 import type { ReactNode } from "react";
 import { call } from "../api";
-import { Ago, ErrorBox, Loading, useAction, useLoad } from "../common";
+import { Ago, ErrorBox, Loading, SeedingWords, useAction, useLoad } from "../common";
 import { AddButton } from "../form";
 import { Help } from "../help";
 import type { LiveMessage } from "../live";
@@ -15,7 +15,6 @@ import {
   TRACKER_STATE_WORDS,
   pillClass,
   scriptSavedWords,
-  seedingWords,
   trackerOn,
   trackerState,
   type TrackerState,
@@ -132,7 +131,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; sc
         {typeof scriptId === "string" && <Named id={scriptId} name={names.script(scriptId)} />}{" "}
         {script && script.origin !== "builtin" && <span className="pill">{ITEM_ORIGIN_WORDS[script.origin]}</span>}
       </td>
-      <td data-label="Seeding">{listed && seedingWords(listed.seeding)}</td>
+      <td data-label="Seeding">{listed && <SeedingWords rule={listed.seeding} />}</td>
       {/* Its last poll, not on or off: beside the On Switch, a plain "on" read as a second one. */}
       <td data-label="Feed">
         {!feedOn ? <span className={pillClass("off")}>Off</span> : feed?.polled_at ? <Ago at={feed.polled_at} /> : <span className="muted">Never</span>}

@@ -63,6 +63,8 @@ struct Fake {
     /// Every `torrents/info` and `torrents/files` call.
     infos: usize,
     files: usize,
+    /// Every `torrents/trackers` call.
+    trackers: usize,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -193,6 +195,22 @@ async fn files(State(fake): State<Shared>, headers: HeaderMap) -> Response {
     fixture("hand-written/torrents_files.json").into_response()
 }
 
+/// [`HASH`]'s one Tracker cannot be reached; any other hash is unknown.
+async fn trackers(
+    State(fake): State<Shared>,
+    headers: HeaderMap,
+    Query(query): Query<Vec<(String, String)>>,
+) -> Response {
+    if !signed_in(&fake, &headers) {
+        return forbidden();
+    }
+    fake.lock().unwrap().trackers += 1;
+    if !query.iter().any(|(k, v)| k == "hash" && v == HASH) {
+        return (StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
+    fixture("hand-written/torrents_trackers_unreachable.json").into_response()
+}
+
 async fn delete(State(fake): State<Shared>, headers: HeaderMap, body: String) -> Response {
     if !signed_in(&fake, &headers) {
         return forbidden();
@@ -215,6 +233,7 @@ async fn start_with(
         .route("/api/v2/torrents/add", post(add))
         .route("/api/v2/torrents/info", get(info))
         .route("/api/v2/torrents/files", get(files))
+        .route("/api/v2/torrents/trackers", get(trackers))
         .route("/api/v2/torrents/delete", post(delete))
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -566,4 +585,24 @@ async fn the_list_reads_the_category() {
     assert_eq!(download.name, "Bowerbird.Fixture.2026.1080p.WEB.mkv");
     assert_eq!(download.state, DownloadState::Downloading);
     assert_eq!(download.figures.bytes, Some(100_663_296));
+}
+
+/// The Tracker's own message, in one `torrents/trackers` call; the passkey in its URL stays
+/// in the client.
+// Mutation: `why_stuck` answering `None` for a Tracker not working fails the first assert.
+#[tokio::test]
+async fn a_stuck_download_says_its_trackers_error() {
+    let (fake, client, _secrets) = start(Answers::Text).await;
+    let why = client
+        .why_stuck(&ClientDownloadId::new(HASH))
+        .await
+        .unwrap();
+    assert_eq!(why.as_deref(), Some("Tracker: Host is unreachable"));
+    assert_eq!(fake.lock().unwrap().trackers, 1);
+    let gone = ClientDownloadId::new("ffffffffffffffffffffffffffffffffffffffff");
+    assert_eq!(
+        client.why_stuck(&gone).await.unwrap(),
+        None,
+        "removed since the poll"
+    );
 }

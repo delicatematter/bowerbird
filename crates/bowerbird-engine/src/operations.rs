@@ -132,6 +132,8 @@ pub struct DownloadSummary {
     pub seeding_since: Option<String>,
     /// While it seeds for its Job: its Tracker's rule, which removes it.
     pub seeding: Option<SeedingRule>,
+    /// While it seeds for its Job: the Tracker it came from, whose rule `seeding` is.
+    pub indexer_id: Option<IndexerId>,
     /// Kept while its Job's question is open.
     pub needs_help: bool,
     /// Every running Job holding it has no wanted Part left: they let go of it at the worker's
@@ -266,6 +268,7 @@ fn held_by(
         title_id: TitleId,
         seeding_since: Option<String>,
         seeding: Option<SeedingRule>,
+        indexer_id: Option<IndexerId>,
         needs_help: bool,
         /// Every running Job holding it stops.
         stopping: bool,
@@ -288,6 +291,7 @@ fn held_by(
                 title_id: row.job.title_id,
                 seeding_since: None,
                 seeding: None,
+                indexer_id: None,
                 needs_help: false,
                 stopping: stored.as_ref().is_some_and(|progress| progress.stopping),
                 stuck: stored.and_then(|progress| progress.stuck),
@@ -305,6 +309,7 @@ fn held_by(
                 title_id: seeding.title_id,
                 seeding_since: Some(date::timestamp(seeding.since)),
                 seeding: Some((seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
+                indexer_id: seeding.indexer_id,
                 needs_help: seeding.needs_help,
                 stopping: false,
                 stuck: None,
@@ -321,6 +326,7 @@ fn held_by(
                 title: None,
                 seeding_since: None,
                 seeding: None,
+                indexer_id: None,
                 needs_help: false,
                 stopping: false,
                 stuck: None,
@@ -332,6 +338,7 @@ fn held_by(
             job_id: Some(holder.job_id),
             seeding_since: holder.seeding_since,
             seeding: holder.seeding,
+            indexer_id: holder.indexer_id,
             needs_help: holder.needs_help,
             stopping: holder.stopping,
             stuck: holder.stuck,

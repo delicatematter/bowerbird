@@ -4,6 +4,8 @@ Every fixture under `recorded-5.3.1/` was recorded from the real qBittorrent v5.
 
 Written by hand, not recorded: `hand-written/torrents_info_seeding.json` and `torrents_files.json`. They hold a finished single-file private torrent while it seeds (`stalledUP`, `eta` 8640000, `ratio` 0), in the shape 5.3.1 sends with `tracker` and `comment` empty. Name, hash and sizes are invented; the rest is #527's values.
 
+`hand-written/torrents_trackers_unreachable.json` is a private torrent's `torrents/trackers` while its one Tracker cannot be reached (#2025): the DHT, PeX and LSD rows qBittorrent lists first, then the Tracker `not working` (4) with libtorrent's message. URL and passkey are invented.
+
 Every file in `recorded-5.3.1/` is as the Fixture scrubber leaves it; a new answer goes through it: `cargo run -p bowerbird-http --features testing --example scrub -- crates/bowerbird-qbittorrent/tests/fixtures/recorded-5.3.1 <answer.json>...`.
 
 For #457, from a qBittorrent of its own with DHT, PeX and LSD off and tiny trackerless torrents of random bytes, so it talked to nobody. Nothing is edited: they hold no tracker, password or cookie.

@@ -60,8 +60,8 @@ The client waits up to 2.5 s for an added torrent to be listed: qBittorrent answ
 ### `client_unavailable` comes from the worker's own calls
 **Chose:** each call the worker makes to the client (add, the tick's `downloads`, `files`, `list`, remove) raises the Warning when it fails as unavailable, rewords it when its Client state or reason changes, and closes it on any answer (one marked `error` only by the round's `list`, below); with none configured it is raised at start (#776). Start never closes it: a restart is no change of state, and closing it would say the client answered before anything was asked. `download_list` reads the client and writes nothing.
 **Over:** a poll of the client just for the Warning; raising it from the Downloads page's read.
-**Because:** a Warning is raised by the state it describes, never by a read, and the worker only needs the client while a Job fetches or a Download is watched. A client that goes down while nothing is downloading raises nothing until a Job needs it; the Downloads page still says `down`.
-**Revisit if:** people miss a down client before a Want waits on it.
+**Because:** a Warning is raised by the state it describes, never by a read. The round lists the category whether or not anything downloads, so a down client raises it within a poll interval, and a saved `qbittorrent.*` setting wakes the worker to list at once (#2025). At start the first list waits out the Start tries below.
+**Revisit if:** people miss a down client in the 75 seconds after a start.
 
 ### The worker waits for the client at start
 **Chose:** before its first round, the worker lists the client until it answers, with the Start tries between (#1738). It records nothing; the round's own calls decide `client_unavailable`. An answer qBittorrent sent that Bowerbird cannot read is marked `down`, so it does not wait.
@@ -80,3 +80,9 @@ The client waits up to 2.5 s for an added torrent to be listed: qBittorrent answ
 **Over:** a `failed` state, which refuses the Release.
 **Because:** these are libtorrent's file errors: a full disk, a save path it cannot write, files deleted under it. Another Release meets the same disk. qBittorrent does not resume such a torrent itself, so a person fixes the cause and starts it there.
 **Revisit if:** qBittorrent reports `error` for a fault of the torrent itself.
+
+### A Stuck Download's why is asked in the poll, only while it is Stuck
+**Chose:** each worker poll asks `torrents/trackers` once for every Download shown Stuck at the last poll that still downloads (`DownloadClient::why_stuck`). The answer is the first failing Tracker's message, or "no seeders" when every answering one reports none; it rides on the Download's `stuck` to every page, and a failed ask keeps the last one (#2025).
+**Over:** reading Trackers for every listed torrent, or from `download_list` and the Live read.
+**Because:** only `torrents/trackers` holds a Tracker's error, and a healthy Download needs no why. Asking in the poll keeps the count to one call per Stuck Download per poll interval, however many pages are open. The cost: the why shows one poll after the Download reads Stuck. Each Tracker's URL carries the passkey, so only its message leaves the crate, and one quoting a URL is replaced by its status.
+**Revisit if:** a peer-side cause, not a Tracker's, is what people need to see.

@@ -131,6 +131,7 @@ pub(crate) fn served(kind: StuckKind, waited: Duration, wall_now: i64) -> Stuck 
     Stuck {
         kind,
         since: date::timestamp(wall_now.saturating_sub(waited)),
+        reason: None,
     }
 }
 

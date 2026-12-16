@@ -48,6 +48,13 @@ pub trait DownloadClient: Send + Sync {
 
     /// Every Download in the client's own category, in one call.
     fn list(&self) -> BoxFuture<'_, Result<Vec<ClientDownload>, OperationError>>;
+
+    /// Why the Download gets no bytes, in the client's words, such as its Tracker's error;
+    /// `None` when the client says nothing is wrong. Asked only of a Stuck Download.
+    fn why_stuck<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<Option<String>, OperationError>>;
 }
 
 /// One Download as the client reports it. Only these fields: the client's own record can
@@ -154,6 +161,9 @@ pub struct Stuck {
     pub kind: StuckKind,
     /// RFC 3339, UTC.
     pub since: String,
+    /// Why, in the download client's words, such as its Tracker's error.
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 impl DownloadProgress {

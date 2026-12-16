@@ -545,6 +545,8 @@ export type DownloadSummary = {
   /** Since the client added it, across its restarts. */
   bytes_uploaded: number | null;
   client_download_id: ClientDownloadId;
+  /** While it seeds for its Job: the Tracker it came from, whose rule `seeding` is. */
+  indexer_id: IndexerId | null;
   /** The running or seeding Job that added it; none when no Job holds it any more. */
   job_id: JobId | null;
   /** Connected peers that lack some piece. */
@@ -3117,6 +3119,8 @@ export type StorageProbe = {
  */
 export type Stuck = {
   kind: StuckKind;
+  /** Why, in the download client's words, such as its Tracker's error. */
+  reason: string | null;
   /** RFC 3339, UTC. */
   since: string;
 };

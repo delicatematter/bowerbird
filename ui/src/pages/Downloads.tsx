@@ -1,14 +1,13 @@
 // The header's Downloads: what Bowerbird holds in the download client, under the client's name and state.
 import { call } from "../api";
 import { CancelDownload } from "../cancel-download";
-import { ClientWord, Empty, ErrorBox, Loading, ReleaseName } from "../common";
+import { ClientWord, Empty, ErrorBox, Loading, ReleaseName, SeedingWords } from "../common";
+import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
-import type { ClientState, DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, type Tone, downloadTone, downloadWord, nameAndYear, percent, pillClass, seedingWords, sizeLabel, timeLabel } from "../words";
-
-const CLIENT_TONE: Partial<Record<ClientState, Tone>> = { off: "off", refused: "trouble" };
+import type { DownloadListOutput, DownloadSummary } from "../types";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, clientTone, downloadTone, downloadWord, nameAndYear, percent, pillClass, sizeLabel, timeLabel } from "../words";
 
 const PAGE = 100;
 
@@ -25,20 +24,22 @@ function useDownloads() {
 export const DOWNLOADS_PATH = "/downloads";
 const CLIENT_SETTINGS = "/settings/downloads";
 
-/** The client's name beside its state; `linked` makes the name a link to the client's settings. */
-export function ClientPill({ client, linked }: { client?: ClientState; linked?: boolean }) {
+/** The client's name beside its state, its reason behind a mark; `linked` makes the name a link to the client's settings. */
+export function ClientPill({ client, linked }: { client?: Pick<DownloadListOutput, "client" | "error">; linked?: boolean }) {
   if (!client) return null;
+  const word = CLIENT_STATE_WORDS[client.client];
   return (
     <span className="client-state">
       {linked ? <Link to={CLIENT_SETTINGS}>{DOWNLOAD_CLIENT_NAME}</Link> : DOWNLOAD_CLIENT_NAME}{" "}
-      <span className={pillClass(CLIENT_TONE[client])}>{CLIENT_STATE_WORDS[client]}</span>
+      <span className={pillClass(clientTone(client.client))}>{word}</span>
+      <Help text={client.error ?? undefined} about={word} />
     </span>
   );
 }
 
 /** The client's state comes with the list: one call asks the client both. */
-export function useClientState(): ClientState | undefined {
-  return useDownloads().last?.client;
+export function useClientState(): Pick<DownloadListOutput, "client" | "error"> | undefined {
+  return useDownloads().last;
 }
 
 export function Downloads() {
@@ -47,7 +48,7 @@ export function Downloads() {
     <section>
       <div className="page-head">
         <h1>Downloads</h1>
-        <ClientPill client={list.last?.client} linked />
+        <ClientPill client={list.last} linked />
       </div>
       <DownloadList list={list} />
     </section>
@@ -122,7 +123,9 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
         <td data-label="Seeding since">
           {download.seeding_since && timeLabel(download.seeding_since)}
           {download.seeding && (
-            <span className="cell-note">{download.needs_help ? PART_STATE_LABEL.needs_help : seedingWords(download.seeding)}</span>
+            <span className="cell-note">
+              {download.needs_help ? PART_STATE_LABEL.needs_help : <SeedingWords rule={download.seeding} trackerId={download.indexer_id} />}
+            </span>
           )}
         </td>
       )}
