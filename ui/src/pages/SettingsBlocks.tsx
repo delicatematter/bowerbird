@@ -35,7 +35,6 @@ import {
   countOf,
   groupWords,
   kindWord,
-  nameProblem,
   typedName,
 } from "../words";
 import { Help } from "../help";
@@ -400,7 +399,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const file = adding ? undefined : found?.items.find((item) => item.id === id);
   const seed = adding ? undefined : props.seeds?.find((s) => s.id === id);
   const taken = adding && ((found?.items ?? []).some((item) => item.id === id) || (props.seeds ?? []).some((s) => s.id === id) || !!props.reserved?.includes(id));
-  const problem = adding ? (taken ? "taken" : nameProblem(id)) : undefined;
+  const problem = taken ? "taken" : undefined;
   // Typing its name drafts a new item, each field at its default, so Save can send it with nothing else changed.
   const rename = (typed: string) => {
     const to = typedName(typed);
@@ -767,14 +766,13 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const filesystem = storage?.fields.find((child) => child.key === "storage.filesystem");
   const rules = (Array.isArray(at(value, "placement")) ? at(value, "placement") : []) as PlacementRule[];
   const elsewhere = errors.filter((error) => error.field === "" || error.field === "media_paths" || error.field === own);
-  const problem = nameProblem(id);
-  const nameError = taken ? "taken" : (problem ?? lookup.errorOf("id"));
+  const nameError = taken ? "taken" : lookup.errorOf("id");
   return (
     <DraftDialog
       label={adding ? "Add Media path" : `Media path ${id}`}
       dirty={adding ? !same(added, { id: "", path: "", placement: rulesOf(DEFAULT_TAKES) }) : draft.changes > 0}
       submit={adding ? "Add" : "Save"}
-      ready={id !== "" && !taken && problem === undefined}
+      ready={id !== "" && !taken}
       onClose={() => props.onDone()}
     >
       {elsewhere.map((error, index) => (

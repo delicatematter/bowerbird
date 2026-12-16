@@ -132,6 +132,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **2.11** A film or show in the library that was never asked for can be given a profile on its page. That asks for what it holds, under that profile. A film is done at once.
   - Tests: `a_profile_for_a_held_film_with_no_want_asks_for_it` (`crates/bowerbird-engine/tests/held_picks.rs`); `title_set_refuses_a_profile_for_a_title_with_no_want_and_no_file` (`crates/bowerbird-engine/tests/asked_again.rs`)
   - Code: `Engine::set_title`; `want::ask_held_in`
+- **2.12** A profile's page has a Check. It judges a release name, and optionally a size and a running time, against the profile. Each of its fields has a visible label. A running time it refuses shows its refusal at that field, in the words the field takes.
+  - Tests: `ui/scripts/profile-check.test.ts`
+  - Code: `Check` (`ui/src/pages/Profiles.tsx`); `fieldOf` (`ui/src/common.tsx`)
+  - Mutated (#1911): `runningRefused` matching no field: the running time test fails, its refusal back in the box below
 
 ## 3. Finding releases
 
@@ -772,6 +776,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_new_tracker_takes_the_secrets_set_under_its_own_names`, `a_setting_takes_the_secret_set_under_its_key_until_removed`; `ui/scripts/secret-own-name.test.ts`
   - Code: `take_own_secrets` (`bowerbird-settings/src/field.rs`), `secretNamed` (`ui/src/secret-typed.ts`), `whereUsed` (`ui/src/pages/Secrets.tsx`)
   - Mutated: no fill on a Config save (the tracker test fails); no fill when settings are built, or before a settings save is checked (the setting test fails); null on a nullable field filled too (the setting test fails at Remove); the page reading only a named Secret (the page test fails); Advanced naming the setting by its key (the page test fails)
+- **9.20** A name typed for a new profile, media path or other item on the settings pages becomes a valid name as you type. Letters turn lowercase and lose their accents. A space turns into `-`. Brackets and other signs are dropped. A name never starts with `.`, `_` or `-`, and stops at 100 characters. A name already taken says taken beside it, and Add waits.
+  - Tests: `ui/scripts/config-item-name.test.ts`; `ui/scripts/media-path-name.test.ts`
+  - Code: `typedName` (`ui/src/words.ts`); `is_file_stem` (`crates/bowerbird-core/src/id.rs`)
+  - Mutated (#1911): `typedName` keeping signs outside `a-z 0-9 . _ -`: both bracket tests fail
 
 ## 10. Not yet
 

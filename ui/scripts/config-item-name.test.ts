@@ -1,5 +1,5 @@
 // node --test scripts/
-// #1610: a Config item's add form takes a Name as the Media path forms do (#1475): lowercase as typed, refused beside it.
+// #1610: a Config item's add form takes a Name as the Media path forms do (#1475). #1911: whatever is typed becomes a valid Name.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
@@ -35,11 +35,25 @@ test("a Name typed with capitals and a space is taken lowercase, a space as -", 
   assert.deepEqual(sent, ["my-profile"]);
 });
 
-test("a Name the server would refuse is refused beside it, with Add off", async () => {
+// #1911: a Name was turned lowercase and joined, then refused for its brackets.
+test("a Name typed with brackets and other signs is made whole, and Add sends it", async () => {
   const page = await open();
-  for (const [typed, problem] of [["best!", "only a-z 0-9 . _ -"], ["_best", "starts with a-z or 0-9"], ["taken-one", "taken"]]) {
+  await page.type(nameInput(page), "My 1080p (Small)!");
+  assert.equal(nameInput(page).value, "my-1080p-small");
+  assert.equal(beside(page), undefined);
+  await page.click(add(page));
+  const sent = calls.filter((call) => call.name === "settings_save").map((call) => (call.args as { config: { id: string }[] }).config[0]?.id);
+  assert.deepEqual(sent, ["my-1080p-small"]);
+});
+
+test("a Name is made one the server takes as typed, and a taken one is refused beside it, with Add off", async () => {
+  const page = await open();
+  for (const [typed, made] of [["_Best", "best"], ["Café  Crème", "cafe-creme"], ["a".repeat(120), "a".repeat(100)]]) {
     await page.type(nameInput(page), typed);
-    assert.equal(beside(page), problem, typed);
-    assert.equal(add(page).disabled, true, typed);
+    assert.equal(nameInput(page).value, made, typed);
+    assert.equal(beside(page), undefined, typed);
   }
+  await page.type(nameInput(page), "taken-one");
+  assert.equal(beside(page), "taken");
+  assert.equal(add(page).disabled, true);
 });

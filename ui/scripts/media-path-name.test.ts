@@ -53,11 +53,12 @@ test("a name typed with capitals and a space is taken lowercase, a space as -", 
   assert.deepEqual(sentIds(), ["my-films"]);
 });
 
-test("a name the server would refuse is refused beside it and not sent", async () => {
+// #1911: the Name follows the one rule a Profile's does, so nothing typed is half made and then refused.
+test("a name typed with brackets and other signs is made whole and sent", async () => {
   const page = await mount(Onboarding, "/start", answers);
-  await fill(page, "films!");
-  assert.equal(beside(), "only a-z 0-9 . _ -");
-  assert.equal(addButton().hasAttribute("disabled"), true);
-  await fill(page, "_films");
-  assert.equal(beside(), "starts with a-z or 0-9");
+  const name = await fill(page, "_Films (HD)!");
+  assert.equal(name.value, "films-hd");
+  assert.equal(beside(), undefined);
+  await page.click(addButton());
+  assert.deepEqual(sentIds(), ["films-hd"]);
 });

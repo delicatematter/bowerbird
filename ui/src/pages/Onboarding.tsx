@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, ErrorWords, Loading, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, ErrorWords, fieldOf, Loading, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { restarted, type LiveMessage } from "../live";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
 import { DraftProvider, HelpMark, SecretNamesUnder, useDraft } from "../fields";
@@ -69,12 +69,6 @@ export function Onboarding() {
       {skip.error && <ErrorBox error={skip.error} />}
     </section>
   );
-}
-
-/** The import's errors lead with their field: `sonarr_api_key: …`. */
-function fieldOf(error: OperationError | undefined): [string, string] | undefined {
-  const match = error && /^([a-z_.]+): (.*)$/s.exec(error.message);
-  return match?.[1] && match[2] ? [match[1], match[2]] : undefined;
 }
 
 /** Settings > Library's Media paths, the same list and form. */

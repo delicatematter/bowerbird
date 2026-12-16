@@ -72,6 +72,12 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** the project (#389): everything a field, keys as in YAML, one Save; group names (#842) and choice values (#872) in words, keys whole as in the schema. Folding keeps a page with many sections within a few screens. Built-in Profiles show as rows too: saving one makes a Config Profile of its id. #1302: a restart is the named exception, so the page names it; the reason comes from `settings_get`, so a person and an agent read the same words. A list row's error sits on its row because `settings_save` names the row or its key (`levels.0`), never the list.
 **Revisit if:** a key needs an input its shape does not give (a duration typed as `1h`); then a shape, not a page.
 
+### A typed name is made valid as it is typed
+**Chose:** every new-name field makes the typed text valid with `typedName`, so only taken is refused.
+**Over:** lowercasing and joining only, then refusing what is left beside the field.
+**Because:** #1911: the field changed half of `My 1080p (small)` and refused the rest, so the person saw their name edited and still refused. Dropping a bracket loses nothing a file name could keep.
+**Revisit if:** names may hold signs the server refuses today; then the server's rule changes first.
+
 ### Save and Cancel are one control
 **Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save, with Cancel beside it; `ui/scripts/save-cancel.test.ts` fails on a Save button drawn anywhere else. A page's Cancel empties its Draft without asking; a dialog's still asks once when something is unsaved, since Escape and a click beside it close it too.
 **Over:** a Cancel added page by page.

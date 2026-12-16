@@ -318,6 +318,12 @@ export function ErrorBox({ error }: { error: OperationError }) {
   );
 }
 
+/** A refusal that leads with its input's key, as `[key, words]`: `running: a length of time…`. */
+export function fieldOf(error: OperationError | undefined): [string, string] | undefined {
+  const match = error && /^([a-z_.]+): (.*)$/s.exec(error.message);
+  return match?.[1] && match[2] ? [match[1], match[2]] : undefined;
+}
+
 /** A refusal's words, and its message behind Help when the words are not it. */
 export function ErrorWords({ error }: { error: OperationError }) {
   const words = errorWords(error);

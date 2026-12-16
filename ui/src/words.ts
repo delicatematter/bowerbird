@@ -765,15 +765,17 @@ export const configItemWords = (kind: string, id: string, name = id) => {
   return id === kind ? one : `${one} ${name}`;
 };
 
-/** A Name as typed, lowercase and a space as `-`: `My Profile` is `my-profile`. */
-export const typedName = (typed: string) => typed.toLowerCase().replace(/\s/g, "-");
-
-/** Why the server would refuse `name` as a `ConfigItemId` (Rust `is_file_stem`), in words for a page. */
-export function nameProblem(name: string): string | undefined {
-  if (name.length > 100) return "Too long";
-  if (name === "" || /^[a-z0-9][a-z0-9._-]*$/.test(name)) return undefined;
-  return /^[a-z0-9]/.test(name) ? "only a-z 0-9 . _ -" : "starts with a-z or 0-9";
-}
+/** A Name as typed, made one `is_file_stem` takes: `My 1080p (Small)` is `my-1080p-small`. */
+export const typedName = (typed: string) =>
+  typed
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9._-]/g, "")
+    .replace(/-{2,}/g, "-")
+    .replace(/^[._-]+/, "")
+    .slice(0, 100);
 
 /** `DISPLAY_NAME_MAX` in bowerbird-auth's user.rs, counted in characters as Rust does. */
 export const DISPLAY_NAME_MAX = 64;

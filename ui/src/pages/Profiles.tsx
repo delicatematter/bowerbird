@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, type ChangeEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
+import { ErrorBox, fieldOf, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
 import type { InputProps } from "../fields";
 import { AddButton } from "../form";
 import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from "../level-bar";
@@ -174,45 +174,51 @@ function Check({ profile }: { profile: string }) {
         setError(toOperationError(e));
       });
   };
+  // Only `running` (a Span) can be refused at a field: the name is any text and the size is computed here.
+  const at = error?.kind === "invalid_input" ? fieldOf(error) : undefined;
+  const runningRefused = at?.[0] === "running" ? at[1] : undefined;
+  const field = (id: string, label: string, input: ReactNode, refused?: string) => (
+    <div className={`field${refused ? " invalid" : ""}`}>
+      <label className="field-key" htmlFor={id}>
+        {label}
+      </label>
+      <div className="field-value">
+        {input}
+        {refused && <span className="field-error">{refused}</span>}
+      </div>
+    </div>
+  );
+  // A new value drops the refusal it answers.
+  const edit = (set: (value: string) => void) => (event: ChangeEvent<HTMLInputElement>) => {
+    set(event.target.value);
+    if (runningRefused) setError(undefined);
+  };
   return (
     <>
       <h2 className="section-title">Check</h2>
       {/* Inside the Profile's form: Enter here checks, it does not save. */}
       <div
-        className="toolbar"
         onKeyDown={(event) => {
           if (event.key !== "Enter") return;
           event.preventDefault();
           check();
         }}
       >
-        <input
-          type="search"
-          placeholder="Release name"
-          aria-label="Release name to check"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <input
-          type="number"
-          min="0"
-          step="any"
-          placeholder="GB"
-          aria-label="Size in GB"
-          value={gb}
-          onChange={(event) => setGb(event.target.value)}
-        />
-        <input
-          placeholder="2h10m"
-          aria-label="Running time"
-          value={running}
-          onChange={(event) => setRunning(event.target.value)}
-        />
-        <button type="button" disabled={!name.trim()} onClick={check}>
-          Check
-        </button>
+        {field("check-name", "Release name", <input id="check-name" type="text" placeholder="Film.2020.1080p.WEB-DL-GRP" value={name} onChange={edit(setName)} />)}
+        {field("check-size", "Size", <input id="check-size" type="number" min="0" step="any" placeholder="GB" value={gb} onChange={edit(setGb)} />)}
+        {field(
+          "check-running",
+          "Running time",
+          <input id="check-running" type="text" placeholder="2h10m" value={running} onChange={edit(setRunning)} />,
+          runningRefused,
+        )}
+        <div className="toolbar">
+          <button type="button" disabled={!name.trim()} onClick={check}>
+            Check
+          </button>
+        </div>
       </div>
-      {error && <ErrorBox error={error} />}
+      {error && !runningRefused && <ErrorBox error={error} />}
       {result && (
         <div className="check-result">
           <p>
