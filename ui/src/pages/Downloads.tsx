@@ -1,14 +1,15 @@
 // The header's Downloads: what Bowerbird holds in the download client, under the client's name and state.
-import { call } from "../api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { CancelDownload } from "../cancel-download";
-import { ClientWord, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, When } from "../common";
+import { ClientWord, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, When, toOperationError } from "../common";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, clientTone, downloadTone, downloadWord, nameAndYear, percent, pillClass, sizeLabel } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, TESTING_WORD, clientTone, downloadTone, downloadWord, nameAndYear, percent, pillClass, sizeLabel } from "../words";
 
 const PAGE = 100;
 
@@ -41,6 +42,46 @@ export function ClientPill({ client, linked }: { client?: Pick<DownloadListOutpu
 /** The client's state comes with the list: one call asks the client both. */
 export function useClientState(): Pick<DownloadListOutput, "client" | "error"> | undefined {
   return useDownloads().last;
+}
+
+/** The client's state and a Test that asks it again: Settings > Downloads and onboarding's client step. */
+export function ClientHead({ title }: { title: ReactNode }) {
+  const shown = useClientState();
+  const [tested, setTested] = useState<Pick<DownloadListOutput, "client" | "error">>();
+  const [testing, setTesting] = useState(false);
+  const [failed, setFailed] = useState<OperationError>();
+  // Only the newest answer shows: a test started before a save would show the old state.
+  const latest = useRef(0);
+  // A re-read after a save is newer than any test.
+  useEffect(() => {
+    setTested(undefined);
+    setFailed(undefined);
+  }, [shown]);
+  const test = () => {
+    const run = ++latest.current;
+    setTesting(true);
+    setFailed(undefined);
+    call<DownloadListOutput>("download_list", { limit: 1 })
+      .then(
+        (answer) => run === latest.current && setTested(answer),
+        (error: unknown) => run === latest.current && setFailed(toOperationError(error)),
+      )
+      .finally(() => run === latest.current && setTesting(false));
+  };
+  return (
+    <>
+      <PageHead
+        title={title}
+        summary={testing ? <span className="pill pill-off">{TESTING_WORD}</span> : <ClientPill client={tested ?? shown} />}
+        actions={
+          <button type="button" disabled={testing} onClick={test}>
+            Test
+          </button>
+        }
+      />
+      {failed && <ErrorBox error={failed} />}
+    </>
+  );
 }
 
 export function Downloads() {

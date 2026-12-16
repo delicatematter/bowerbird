@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
-import { calls, done, load, mount, words, type Answers } from "./page.ts";
+import { calls, done, load, mount, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -31,6 +31,30 @@ const mediaPathField = field("media_paths", "list", {
   }),
 });
 
+// The qbittorrent section as settings_get serves it (#2024).
+const qbittorrent = field("qbittorrent", "group", {
+  fields: [
+    field("qbittorrent.category", "text"),
+    field("qbittorrent.login", "group", {
+      nullable: true,
+      fields: [
+        field("qbittorrent.login.password", "secret", { required: true, expects: "a Secret's name" }),
+        field("qbittorrent.login.username", "text", { required: true }),
+      ],
+    }),
+    field("qbittorrent.url", "text", { nullable: true }),
+  ],
+});
+
+/** Each download_list answers the next of `states`, then the last again. */
+const clientStates = (...states: { client: string; error?: string }[]) => {
+  let asked = 0;
+  return () => {
+    const { client, error = null } = states[Math.min(asked++, states.length - 1)] ?? { client: "off" };
+    return { client, error, items: [], total: 0, next_offset: null };
+  };
+};
+
 const answers = (client = "down", trackers: { id: string; item: unknown }[] = []): Answers => ({
   media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
   config_list: ({ kind }) =>
@@ -53,7 +77,7 @@ const answers = (client = "down", trackers: { id: string; item: unknown }[] = []
     },
     kinds: {},
   },
-  settings_get: { fields: [], values: {}, origins: {} },
+  settings_get: { fields: [qbittorrent], values: { qbittorrent: { category: "bowerbird", login: null, url: null } }, origins: {} },
   secret_list: { secrets: [] },
   tracker_list: { scripts: [SCRIPT], trackers: [{ id: "lanternhall", name: "Lantern Hall", rate_limit: SCRIPT.rate_limit, seeding: { managed: false }, standing: "none" }] },
   feed_list: { feeds: [] },
@@ -69,10 +93,10 @@ const dialogKeys = () => [...document.body.querySelectorAll<HTMLElement>("[role=
 test("the step line names every step and marks the one open", async () => {
   const page = await mount(Onboarding, "/start?step=tracker", answers());
   const steps = page.findAll((element) => element.tagName === "LI" && element.closest(".onboarding-steps") !== null);
-  assert.deepEqual(steps.map(words), ["Media paths", "Tracker", "Import", "First scan"]);
+  assert.deepEqual(steps.map(words), ["Media paths", "Tracker", "Import", "Download client", "First scan"]);
   assert.deepEqual(
     steps.map((step) => step.getAttribute("aria-current")),
-    [null, "step", null, null],
+    [null, "step", null, null, null],
   );
 });
 
@@ -105,13 +129,55 @@ test("a saved Tracker is listed by name with its state", async () => {
   assert.deepEqual([...(row?.querySelectorAll("td") ?? [])].map(words), ["Lantern Hall", "Ready"]);
 });
 
-test("the last step says the download client does not answer and links to Downloads", async () => {
-  const down = await mount(Onboarding, "/start?step=scan", answers("down"));
-  const line = down.findAll((element) => element.className === "onboarding-client")[0] as HTMLElement;
-  assert.equal(words(line), "qBittorrent Not answering");
-  assert.equal(down.find("qBittorrent", "A").getAttribute("href"), "/settings/downloads");
-  const ready = await mount(Onboarding, "/start?step=scan", answers("ready"));
-  assert.equal(words(ready.findAll((element) => element.className === "onboarding-client")[0] as HTMLElement), "qBittorrent Answering");
+const head = (page: Page) => words(page.findAll((element) => element.classList.contains("head-summary"))[0] as HTMLElement);
+const keys = (page: Page) => page.findAll((element) => element.dataset.key !== undefined).map((element) => element.dataset.key);
+
+// #2024: the download client step.
+test("the client step shows the client's state, and Test asks the client again", async () => {
+  const given = { ...answers(), download_list: clientStates({ client: "off" }, { client: "refused", error: "qBittorrent refused the login" }) };
+  const page = await mount(Onboarding, "/start?step=client", given);
+  assert.equal(head(page), "qBittorrent Not set up");
+  await page.click(page.find("Test", "button"));
+  assert.equal(head(page), "qBittorrent Refused?");
+  assert.ok(page.find("About Refused", "button"), "the cause sits behind a help mark");
+  assert.equal(calls.filter((call) => call.name === "download_list").length, 2);
+});
+
+test("the client step saves the address, and the password as a Secret the setting only names", async () => {
+  const page = await mount(Onboarding, "/start?step=client", answers("off"));
+  await page.type(page.find<HTMLInputElement>("qbittorrent.url", "input"), "http://client.example:8080/");
+  await page.click(page.find("Edit", "button"));
+  await page.type(page.find<HTMLInputElement>("qbittorrent.login.username", "input"), "admin");
+  await page.type(page.find<HTMLInputElement>("qbittorrent.login.password", "input"), "made-up-pass");
+  await page.click(page.find("Save", "button"));
+  const saved = calls.filter((call) => call.name === "settings_save").map((call) => call.args);
+  assert.equal(saved.length, 1);
+  assert.deepEqual(saved[0]?.values, {
+    "qbittorrent.url": "http://client.example:8080/",
+    "qbittorrent.login": { password: "qbittorrent.login.password", username: "admin" },
+  });
+  assert.deepEqual(saved[0]?.secrets, { "qbittorrent.login.password": "made-up-pass" });
+});
+
+test("the client step and Settings > Downloads draw the same fields and the same Test", async () => {
+  const step = await mount(Onboarding, "/start?step=client", answers("ready"));
+  const stepKeys = keys(step);
+  assert.deepEqual(stepKeys, ["qbittorrent.url", "qbittorrent.login"]);
+  assert.equal(head(step), "qBittorrent Answering");
+  assert.ok(step.find("Test", "button"));
+  const settings = await mount(() => createElement(SettingsSubpage, { page: "downloads", user: USER, onChanged: () => {} }), "/settings/downloads", answers("ready"));
+  for (const key of stepKeys) assert.ok(keys(settings).includes(key), key);
+  assert.equal(head(settings), "qBittorrent Answering");
+  assert.ok(settings.find("Test", "button"));
+});
+
+test("Skip on the client step sets no client", async () => {
+  const page = await mount(Onboarding, "/start?step=client", answers("off"));
+  await page.click(page.find("Skip", "button"));
+  assert.deepEqual(
+    calls.filter((call) => call.name === "onboarding_skip" || call.name === "settings_save").map((call) => call.name),
+    ["onboarding_skip"],
+  );
 });
 
 // #2012: a help mark sits on the line of what it explains, as on every form.
@@ -129,6 +195,7 @@ test("Skip is a button beside each step's own Next or Done", async () => {
   for (const [step, next] of [
     ["paths", "Next"],
     ["tracker", "Next"],
+    ["client", "Next"],
     ["scan", "Done"],
   ]) {
     const page = await mount(Onboarding, `/start?step=${step}`, answers());

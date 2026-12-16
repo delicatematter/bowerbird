@@ -10,20 +10,11 @@ import { ListHead } from "../page-head";
 import { Help } from "../help";
 import { at } from "../tree";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "../types";
-import { CLIENT_STATE_WORDS, REACHED_WORDS, pillClass } from "../words";
-import { useSettings } from "./SettingsBlocks";
+import { CLIENT_STATE_WORDS, REACHED_WORDS, TESTING_WORD, pillClass } from "../words";
+import { fieldAt, useSettings } from "./SettingsBlocks";
 
 /** A stored connection as `settings_get` and `secret_list` give it. */
 type Stored = { source: Source; name: string; url: string; keyName: string | null; keySet: boolean; locked: string | null };
-
-export function fieldAt(fields: Field[], key: string): Field | undefined {
-  for (const field of fields) {
-    if (field.key === key) return field;
-    const below = fieldAt(field.fields, key);
-    if (below) return below;
-  }
-  return undefined;
-}
 
 function storedOf(settings: SettingsGetOutput, secrets: SecretListOutput): Stored[] {
   return SOURCES.flatMap(({ source, name }) => {
@@ -145,7 +136,7 @@ function ConnectionRow(props: {
   };
   const state =
     props.testing ? (
-      <span className="pill pill-off">Testing</span>
+      <span className="pill pill-off">{TESTING_WORD}</span>
     ) : reached === undefined ? null : reached === null ? (
       <span className="pill pill-off">{CLIENT_STATE_WORDS.off}</span>
     ) : (

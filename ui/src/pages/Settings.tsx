@@ -7,7 +7,7 @@ import { DraftProvider } from "../fields";
 import { Link } from "../router";
 import type { SystemInfoOutput, User } from "../types";
 import { Account } from "./Account";
-import { ClientPill, useClientState } from "./Downloads";
+import { ClientHead } from "./Downloads";
 import { Trackers } from "./Trackers";
 import { Profiles } from "./Profiles";
 import { ConfigItems, MediaPaths, SettingValues, type SettingsPage } from "./SettingsBlocks";
@@ -85,20 +85,15 @@ function Build() {
   );
 }
 
-function Subpage(props: { page: SettingsPage; title: string; summary?: ReactNode; children?: ReactNode }) {
+function Subpage(props: { page: SettingsPage; head: ReactNode; children?: ReactNode }) {
   return (
     <section>
-      <PageHead title={props.title} summary={props.summary} />
+      {props.head}
       {props.children}
       <ConfigItems page={props.page} />
       <SettingValues page={props.page} />
     </section>
   );
-}
-
-function DownloadSettings() {
-  const client = useClientState();
-  return <Subpage page="downloads" title="Downloads" summary={client && <ClientPill client={client} />} />;
 }
 
 /** One subpage: its own blocks, its Config items, then its settings, all saved by one Save. */
@@ -114,7 +109,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
   switch (page) {
     case "library":
       return (
-        <Subpage page={page} title="Library">
+        <Subpage page={page} head={<PageHead title="Library" />}>
           <MediaPaths />
           <p>
             <Link to={ONBOARDING_PATH}>Onboarding</Link> · <Link to={IMPORT_STEP_PATH}>Import</Link>
@@ -131,10 +126,10 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
     case "trackers":
       return <Trackers />;
     case "downloads":
-      return <DownloadSettings />;
+      return <Subpage page={page} head={<ClientHead title="Downloads" />} />;
     case "metadata":
       return (
-        <Subpage page={page} title="Metadata">
+        <Subpage page={page} head={<PageHead title="Metadata" />}>
           <MetadataNotice />
         </Subpage>
       );
@@ -169,7 +164,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       );
     case "advanced":
       return (
-        <Subpage page={page} title="Advanced">
+        <Subpage page={page} head={<PageHead title="Advanced" />}>
           <Build />
           <Secrets />
         </Subpage>

@@ -213,3 +213,55 @@ async fn a_removed_media_path_keeps_its_titles_and_files_and_is_not_scanned() {
         "only the films are counted: {listed}"
     );
 }
+
+/// The download client step saves through `settings_save`, its password a Secret that
+/// settings.yaml only names. `download_list` is its Test: refused with a wrong password,
+/// answering with the right one.
+#[tokio::test]
+async fn the_download_client_step_saves_a_secret_and_its_test_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = &offline(dir.path()).registry;
+    let (_client, url) = crate::settings_save::stand_in().await;
+    let test = || call(registry, "download_list", json!({"limit": 1}));
+    assert_eq!(test().await["client"], "off");
+
+    let save = |password: &str| {
+        call(
+            registry,
+            "settings_save",
+            json!({
+                "values": {"qbittorrent.url": url, "qbittorrent.login":
+                    {"username": "admin", "password": "qbittorrent.login.password"}},
+                "secrets": {"qbittorrent.login.password": password},
+            }),
+        )
+    };
+    let saved = save("not-the-password").await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let refused = test().await;
+    assert_eq!(refused["client"], "refused", "{refused}");
+    assert!(refused["error"].is_string(), "the cause is said: {refused}");
+
+    save(crate::settings_save::STAND_IN_PASSWORD).await;
+    assert_eq!(test().await["client"], "ready");
+    let file = dir
+        .path()
+        .join("state")
+        .join(bowerbird_settings::SETTINGS_FILE);
+    let written = std::fs::read_to_string(file).unwrap();
+    assert!(
+        written.contains("qbittorrent.login.password")
+            && !written.contains(crate::settings_save::STAND_IN_PASSWORD),
+        "{written}"
+    );
+}
+
+/// Skipped, onboarding sets no download client.
+#[tokio::test]
+async fn a_skipped_onboarding_leaves_no_download_client() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = &offline(dir.path()).registry;
+    call(registry, "onboarding_skip", json!({})).await;
+    let listed = call(registry, "download_list", json!({"limit": 1})).await;
+    assert_eq!(listed["client"], "off", "{listed}");
+}

@@ -3295,13 +3295,6 @@ button.help-mark:focus-visible {
   font-weight: 600;
 }
 
-.onboarding-client {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-}
-
 /* Radarr and Sonarr side by side. */
 .onboarding .import-step {
   display: grid;

@@ -20,6 +20,7 @@ import {
   pillClass,
   scriptSavedWords,
   TEST_FAILED,
+  TESTING_WORD,
   trackerOn,
   trackerState,
 } from "../words";
@@ -345,7 +346,7 @@ function Test({ id, name, disabled }: { id: string; name: string; disabled: bool
   return (
     <span className="tracker-test">
       {testing ? (
-        <span className="pill pill-off">Testing</span>
+        <span className="pill pill-off">{TESTING_WORD}</span>
       ) : result && "error" in result ? (
         <span>
           <span className={pillClass("trouble")}>{TEST_FAILED}</span>

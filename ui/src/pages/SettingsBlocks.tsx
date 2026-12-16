@@ -74,12 +74,21 @@ function homedOn(field: Field, page: SettingsPage): boolean {
 
 export const useSettings = () => useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), saved);
 
-/** Every setting homed on `page`, by section, as fields. */
-export function SettingValues({ page }: { page: SettingsPage }) {
-  return HOMES[page].settings.length === 0 ? null : <Values page={page} />;
+export function fieldAt(fields: Field[], key: string): Field | undefined {
+  for (const field of fields) {
+    if (field.key === key) return field;
+    const below = fieldAt(field.fields, key);
+    if (below) return below;
+  }
+  return undefined;
 }
 
-function Values({ page }: { page: SettingsPage }) {
+/** Every setting homed on `page`, by section, as fields; with `only`, just those keys in that order, in one panel. */
+export function SettingValues({ page, only }: { page: SettingsPage; only?: string[] }) {
+  return HOMES[page].settings.length === 0 ? null : <Values page={page} only={only} />;
+}
+
+function Values({ page, only }: { page: SettingsPage; only?: string[] }) {
   const loaded = useSettings();
   const draft = useDraft();
   // `?key=serve.mode` lands on that field, as Compare's Go Active does.
@@ -109,6 +118,16 @@ function Values({ page }: { page: SettingsPage }) {
     shows: (field) => homedOn(field, page),
     note: (field) => <Origin origin={origins[field.key]} />,
   };
+  if (only) {
+    return (
+      <div className="panel settings-form">
+        {only.flatMap((key) => {
+          const field = fieldAt(fields, key);
+          return field ? [<FieldEditor key={key} field={field} access={access} />] : [];
+        })}
+      </div>
+    );
+  }
   const sections = fields.filter((section) => homedOn(section, page));
   return (
     <>

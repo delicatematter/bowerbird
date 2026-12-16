@@ -24,11 +24,11 @@ import type {
   SourceFound,
 } from "../types";
 import { Help } from "../help";
-import { DOWNLOAD_CLIENT_NAME, everyError } from "../words";
-import { ConnectionField, fieldAt } from "./CompareConnections";
-import { ClientPill, useClientState } from "./Downloads";
+import { everyError } from "../words";
+import { ConnectionField } from "./CompareConnections";
+import { ClientHead } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
-import { MediaPathOrderHelp, MediaPaths, useSettings } from "./SettingsBlocks";
+import { MediaPathOrderHelp, MediaPaths, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
 import { NewSite } from "./TrackerPage";
 import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
@@ -53,14 +53,18 @@ export function Onboarding() {
   );
   return (
     <section className="onboarding">
-      <PageHead
-        title={
-          <>
-            {STEPS[at]?.title}
-            {step === "paths" && <MediaPathOrderHelp />}
-          </>
-        }
-      />
+      {step === "client" ? (
+        <ClientHead title={STEPS[at]?.title} />
+      ) : (
+        <PageHead
+          title={
+            <>
+              {STEPS[at]?.title}
+              {step === "paths" && <MediaPathOrderHelp />}
+            </>
+          }
+        />
+      )}
       <ol className="onboarding-steps" aria-label="Steps">
         {STEPS.map((each, index) => (
           <li key={each.step} aria-current={index === at ? "step" : undefined}>
@@ -70,7 +74,8 @@ export function Onboarding() {
       </ol>
       {step === "paths" && <Paths onNext={() => go("tracker")} skip={skip} />}
       {step === "tracker" && <TrackerStep onNext={() => go("import")} skip={skip} />}
-      {step === "import" && <ImportStep onNext={() => go("scan")} />}
+      {step === "import" && <ImportStep onNext={() => go("client")} />}
+      {step === "client" && <ClientStep onNext={() => go("scan")} skip={skip} />}
       {step === "scan" && <FirstScan skip={skip} />}
       {skipping.error && <ErrorBox error={skipping.error} />}
     </section>
@@ -163,9 +168,25 @@ function TrackerAdd({ nameOf, onCancel }: { nameOf: (id: string) => string; onCa
   );
 }
 
+/** Settings > Downloads' address and sign-in fields; the head's Test is that page's too. */
+function ClientStep({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
+  return (
+    <>
+      <DraftProvider>
+        <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.login"]} />
+      </DraftProvider>
+      <p className="actions">
+        <button type="button" className="primary" onClick={onNext}>
+          Next
+        </button>
+        {skip}
+      </p>
+    </>
+  );
+}
+
 function FirstScan({ skip }: { skip: ReactNode }) {
   const loaded = useLoad("schedule_list", loadSchedules, false);
-  const client = useClientState();
   const [now, setNow] = useState(true);
   const [typed, setTyped] = useState<string | null>(null);
   const [wrong, setWrong] = useState<string>();
@@ -191,10 +212,6 @@ function FirstScan({ skip }: { skip: ReactNode }) {
   };
   return (
     <form className="sign-in-form" onSubmit={submit}>
-      <p className="onboarding-client">
-        <ClientPill client={client} linked />
-        {client === undefined && <Link to="/settings/downloads">{DOWNLOAD_CLIENT_NAME}</Link>}
-      </p>
       <label className="check">
         <Switch on={now} label="Now" onChange={setNow} /> Now
       </label>

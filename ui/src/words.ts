@@ -1297,6 +1297,9 @@ export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
   ready: "Answering",
 };
 
+/** While a Test of a Tracker, a Compare connection or the download client waits for its answer. */
+export const TESTING_WORD = "Testing";
+
 /** A Compare test of a stored Sonarr or Radarr. */
 export const REACHED_WORDS: Record<Reached, string> = {
   ready: CLIENT_STATE_WORDS.ready,

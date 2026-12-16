@@ -5,7 +5,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Query, State};
+use axum::extract::{Form, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::IntoResponse as _;
 use axum::routing::{get, post};
 use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
@@ -1745,10 +1747,11 @@ async fn one_key_of_a_group_without_a_default_saves_on_a_fresh_instance() {
     }
 }
 
-/// A stand-in qBittorrent: counts logins, records each list's category, and holds a list
-/// open while `held` is set until `release` fires.
+/// A stand-in qBittorrent 5.2: signs in only with [`STAND_IN_PASSWORD`] (else 401), counts
+/// logins, records each list's category, and holds a list open while `held` is set until
+/// `release` fires.
 #[derive(Default)]
-struct StandIn {
+pub(crate) struct StandIn {
     logins: AtomicUsize,
     categories: Mutex<Vec<String>>,
     held: AtomicBool,
@@ -1756,16 +1759,24 @@ struct StandIn {
     release: Notify,
 }
 
-async fn stand_in() -> (Arc<StandIn>, String) {
+pub(crate) const STAND_IN_PASSWORD: &str = "hunter2";
+
+pub(crate) async fn stand_in() -> (Arc<StandIn>, String) {
     let state = Arc::new(StandIn::default());
     let router =
         axum::Router::new()
             .route(
                 "/api/v2/auth/login",
-                post(|State(s): State<Arc<StandIn>>| async move {
-                    s.logins.fetch_add(1, Ordering::SeqCst);
-                    ([(axum::http::header::SET_COOKIE, "SID=1; path=/")], "Ok.")
-                }),
+                post(
+                    |State(s): State<Arc<StandIn>>,
+                     Form(form): Form<HashMap<String, String>>| async move {
+                        if form.get("password").map(String::as_str) != Some(STAND_IN_PASSWORD) {
+                            return StatusCode::UNAUTHORIZED.into_response();
+                        }
+                        s.logins.fetch_add(1, Ordering::SeqCst);
+                        ([(header::SET_COOKIE, "SID=1; path=/")], "Ok.").into_response()
+                    },
+                ),
             )
             .route(
                 "/api/v2/torrents/info",
@@ -1817,7 +1828,7 @@ async fn the_download_client_follows_its_saved_settings() {
     assert_eq!(list().await["client"], "off");
     save(json!({
         "values": {"qbittorrent.url": a_url, "qbittorrent.login": {"username": "admin", "password": "qbittorrent.password"}},
-        "secrets": {"qbittorrent.password": "hunter2"},
+        "secrets": {"qbittorrent.password": STAND_IN_PASSWORD},
     }))
     .await;
     assert_eq!(list().await["client"], "ready");

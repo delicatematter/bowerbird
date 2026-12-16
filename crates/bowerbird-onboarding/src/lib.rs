@@ -1,6 +1,6 @@
-//! Onboarding, after the first person: the Library's Media paths, a Tracker, an import and the first
-//! Library scan. The person is made by `bowerbird-auth`'s anonymous setup route; everything here needs
-//! sign-in.
+//! Onboarding, after the first person: the Library's Media paths, a Tracker, an import, the
+//! download client and the first Library scan. The person is made by `bowerbird-auth`'s anonymous
+//! setup route; everything here needs sign-in.
 
 use std::sync::Arc;
 
@@ -130,10 +130,11 @@ impl Operation for OnboardingGet {
         Library has no Media path and nobody skipped it. Its steps: Media paths (the library \
         Config item's media_paths, with settings_save); Tracker (a tracker Config item and its \
         access Secrets, with settings_save; `trackers` counts those that load); Import \
-        (import_check, import_run); First scan (schedule_set or schedule_run on library_scan; \
-        download_list's `client` says whether the download client answers). `metadata` says why no Title can be looked up yet, such \
-        as no TMDB key while metadata.films or metadata.shows is tmdb: save tmdb.api_key and \
-        its Secret with settings_save, or a keyless source.";
+        (import_check, import_run); Download client (qbittorrent.url, qbittorrent.login and \
+        its Secret, with settings_save; download_list's `client` tests it); First scan \
+        (schedule_set or schedule_run on library_scan). `metadata` says why no Title can be \
+        looked up yet, such as no TMDB key while metadata.films or metadata.shows is tmdb: \
+        save tmdb.api_key and its Secret with settings_save, or a keyless source.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = OnboardingState;
