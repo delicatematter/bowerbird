@@ -297,6 +297,45 @@ async fn a_season_clicked_on_a_done_shows_page_reopens_it_and_off_closes_it() {
     assert_eq!(listed(Value::Null).await, Vec::<Value>::new());
 }
 
+/// #1950.
+#[tokio::test]
+async fn a_scope_that_asks_for_nothing_is_refused() {
+    let world = World::new();
+    let (_engine, registry) = shows(&world);
+    let done = done_season_1(&world, &registry).await;
+    let logged = events(&world).await;
+
+    let added = try_call(&registry, "want_add", harbour_lights(seasons(&[]), "hd")).await;
+    let fresh = json!({"kind": "show", "name": "Quiet Harbor", "scope": seasons(&[])});
+    let fresh = try_call(&registry, "want_add", fresh).await;
+    for plan in [false, true] {
+        let nothing = json!({"want_id": done["id"], "scope": seasons(&[]), "plan": plan});
+        let rescoped = try_call(&registry, "want_rescope", nothing).await;
+        assert_eq!(
+            rescoped.unwrap_err().kind,
+            bowerbird_core::ErrorKind::InvalidInput,
+            "plan {plan}"
+        );
+    }
+    for refused in [added, fresh] {
+        assert_eq!(
+            refused.unwrap_err().kind,
+            bowerbird_core::ErrorKind::InvalidInput
+        );
+    }
+    assert_eq!(events(&world).await, logged, "nothing written");
+    let got = call(&registry, "want_get", json!({"want_id": done["id"]})).await;
+    assert_eq!(got["want"]["scope"], seasons(&[1]));
+
+    let future = json!({"selection": {"seasons": [], "parts": []}, "future": true});
+    let only_new = json!({"want_id": done["id"], "scope": future});
+    let only_new = call(&registry, "want_rescope", only_new).await;
+    assert_eq!(
+        only_new["want"]["scope"]["future"], true,
+        "new episodes ask"
+    );
+}
+
 /// Done does not read the files' quality (#1057); below the new Profile's top, a Feed may
 /// still move its files up a Level.
 #[tokio::test]

@@ -27,6 +27,7 @@ import { ReleasePicker, TakeButton, nothingWords, useReleaseList } from "../rele
 import { Link, navigate } from "../router";
 import { SaveCancel } from "../save-cancel";
 import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
+import { scopeIsEmpty } from "../scope-adding";
 import type {
   Choosing,
   DownloadProgress,
@@ -404,10 +405,14 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
   const [plan, setPlan] = useState<WantRescopeOutput>();
   const [error, setError] = useState<OperationError>();
   const [saving, setSaving] = useState(false);
+  // want_rescope refuses an empty Scope (#1950).
+  const none = scopeIsEmpty(scope);
 
   useEffect(() => {
     let current = true;
     setPlan(undefined);
+    setError(undefined);
+    if (none) return;
     const timer = setTimeout(() => {
       call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope, plan: true }).then(
         (planned) => {
@@ -422,7 +427,7 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
       current = false;
       clearTimeout(timer);
     };
-  }, [want.id, scope]);
+  }, [want.id, scope, none]);
 
   const save = () => {
     setSaving(true);
@@ -437,9 +442,13 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
   return (
     <div className="scope-editor">
       <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />
-      {plan && <ScopePreview wanted={plan.unskipped.map((change) => change.part)} skipped={plan.skipped.map((change) => change.part)} existing />}
+      {none ? (
+        <ScopePreview wanted={[]} skipped={[]} />
+      ) : (
+        plan && <ScopePreview wanted={plan.unskipped.map((change) => change.part)} skipped={plan.skipped.map((change) => change.part)} existing />
+      )}
       {error && <ErrorBox error={error} />}
-      <SaveCancel className="actions" disabled={saving || !plan} onSave={save} onCancel={onClose} />
+      <SaveCancel className="actions" disabled={saving || none || !plan} onSave={save} onCancel={onClose} />
     </div>
   );
 }

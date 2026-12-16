@@ -5427,7 +5427,8 @@ export type WantAddInput = {
   release_name?: string | null;
   /**
    * Which Parts to get. Default: all, and Parts announced later too. A Title's Want widens
-   * to it; with none named it keeps its own unless canceled. A film takes only "all".
+   * to it; with none named it keeps its own unless canceled. A film takes only "all". One
+   * that asks for nothing is refused.
    */
   scope?: ScopeInput | null;
   /**

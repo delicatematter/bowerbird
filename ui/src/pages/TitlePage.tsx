@@ -29,7 +29,7 @@ import { Link, navigate } from "../router";
 import { say } from "../notice";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
 import { episodesOf } from "../scope";
-import { asked, asks, seasonInScope, seasonToggled, showClick } from "../scope-adding";
+import { asked, asks, scopeIsEmpty, seasonInScope, seasonToggled, showClick } from "../scope-adding";
 import type {
   MatchAttempt,
   TitleRefreshOutput,
@@ -690,7 +690,7 @@ function Facts(props: {
         <>
           <dt>New episodes</dt>
           <dd>
-            <NewEpisodes want={want} onAsk={onAsk} />
+            <NewEpisodes want={want} downloads={downloads} onAsk={onAsk} />
           </dd>
         </>
       )}
@@ -743,33 +743,50 @@ export function MediaPathValue({ title }: { title: Title }) {
   );
 }
 
-/** The Want's `future`. Without a Want, or with a canceled one, turning it on asks. */
-function NewEpisodes({ want, onAsk }: { want: TitleGetOutput["want"]; onAsk?: (scope: Scope) => void }) {
+/**
+ * The Want's `future`. Without a Want, or with a canceled one, turning it on asks. Off when it
+ * is all the Want asks cancels the Want, after the confirm a season's switch shows.
+ */
+function NewEpisodes(props: { want: TitleGetOutput["want"]; downloads: DownloadProgress[]; onAsk?: (scope: Scope) => void }) {
+  const { want, downloads, onAsk } = props;
   const action = useAction();
+  const confirm = useConfirm();
   const [wanted, setWanted] = useState<boolean>();
   const future = want?.scope.future ?? false;
   // The box shows the click at once, and the server's value once it answers or refuses.
   useEffect(() => setWanted(undefined), [future, action.error]);
   const toggle = (on: boolean) => {
     if (asks(want)) {
-      onAsk?.({ selection: { seasons: [], parts: [] }, future: on });
+      if (on) onAsk?.({ selection: { seasons: [], parts: [] }, future: true });
       return;
     }
     setWanted(on);
     const scope = { ...want.scope, future: on };
-    action.run(() => call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope }));
+    action.run(
+      (): Promise<unknown> =>
+        scopeIsEmpty(scope)
+          ? call<Want>("want_cancel", { want_id: want.id })
+          : call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope }),
+      confirm.done,
+    );
   };
+  const cancels = !asks(want) && scopeIsEmpty({ ...want.scope, future: false });
   return (
     <>
-      <label className="check">
-        <Switch
-          on={wanted ?? future}
-          label="Get new episodes"
-          disabled={action.pending || (asks(want) && !onAsk)}
-          onChange={toggle}
-        />
-        <span>Get new episodes</span>
-      </label>
+      {confirm.asking ? (
+        <CancelWantConfirm downloads={downloads} busy={action.pending} onBack={confirm.back} onCancel={() => toggle(false)} />
+      ) : (
+        <label className="check">
+          <Switch
+            ref={confirm.opener}
+            on={wanted ?? future}
+            label="Get new episodes"
+            disabled={action.pending || (asks(want) && !onAsk)}
+            onChange={(on) => (cancels && !on ? confirm.ask(true) : toggle(on))}
+          />
+          <span>Get new episodes</span>
+        </label>
+      )}
       {action.error && <ErrorBox error={action.error} />}
     </>
   );

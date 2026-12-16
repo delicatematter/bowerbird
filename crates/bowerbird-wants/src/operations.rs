@@ -110,7 +110,8 @@ pub struct WantAddInput {
     #[serde(default)]
     pub ids: ExternalIds,
     /// Which Parts to get. Default: all, and Parts announced later too. A Title's Want widens
-    /// to it; with none named it keeps its own unless canceled. A film takes only "all".
+    /// to it; with none named it keeps its own unless canceled. A film takes only "all". One
+    /// that asks for nothing is refused.
     #[serde(default)]
     pub scope: Option<Scope>,
     /// Default: the caller's New Want Profile, which profile_list names; a Want keeps
@@ -202,6 +203,9 @@ impl Operation for WantAdd {
                 ErrorKind::InvalidInput,
                 "name is empty",
             ));
+        }
+        if let Some(scope) = &input.scope {
+            check_asks_something(scope)?;
         }
         if let Some(profile_id) = &input.profile_id {
             check_profile(&self.profiles, profile_id)?;
@@ -899,7 +903,7 @@ impl Operation for WantRescope {
         skipped, Parts back inside take their real state; media files, Jobs and history stay. \
         A Scope with nothing missing that cannot grow fulfills the Want. Use plan to see which \
         Parts would move. The Scope it has already, moving no Part, changes nothing: `change` \
-        null.";
+        null. A Scope that asks for nothing is refused: want_cancel withdraws a Want.";
     type Input = WantRescopeInput;
     type Output = WantRescopeOutput;
 
@@ -908,6 +912,7 @@ impl Operation for WantRescope {
         context: CallContext,
         input: WantRescopeInput,
     ) -> Result<WantRescopeOutput, OperationError> {
+        check_asks_something(&input.scope)?;
         let bus = self.bus.clone();
         let by = context.caller.to_string();
         let today = date::today();
@@ -1183,6 +1188,17 @@ pub fn check_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), 
         }),
         Err(error) => Err(error),
     }
+}
+
+/// An empty Scope is a cancel, and only want_cancel withdraws a Want.
+fn check_asks_something(scope: &Scope) -> Result<(), OperationError> {
+    if scope.is_empty() {
+        return Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            "scope asks for nothing; want_cancel withdraws a Want",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

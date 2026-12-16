@@ -108,7 +108,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 | State | `WantState`: the one word a Want reads as; see Want states. |
 | New Want Profile | `UserRecord.new_want_profile_id`, `bowerbird_auth::new_want_profile`: a user's Profile for a new Want, the one their last `want_add` or `new_want_profile_set` named, else `4k-preferred`. The web UI calls it Default. |
 | Fulfilled | Done (`WantProgress::done`, state `available`; `done_want!`, `want::is_done`, `want::available_done`, `want::refreshed_shows`, `Wanted.done`): a state, not a deletion. `fulfill` sets `WantRecord.done_at` and logs Event `want_fulfilled` once each time, and `want_changed` `reopened` when it stops being done. A scan's adopted Want, or one the first start makes, done at once gets `done_at` without `want_fulfilled`: nothing was fetched. |
-| Cancel | `want_cancel`, Event `want_canceled`: the Scope becomes empty (`Scope::nothing`) and the Want reads Canceled. Asking again widens it back; held Parts rejoin only when named. |
+| Cancel | `want_cancel`, Event `want_canceled`: the Scope becomes empty (`Scope::nothing`) and the Want reads Canceled. Only `want_cancel` empties a Scope: `want_add` and `want_rescope` refuse one that asks for nothing. Asking again widens it back; held Parts rejoin only when named. |
 | Open | `open_want!`, `want::is_open`: neither done (`done_at`) nor canceled (Scope empty); what want_list, the bowerbird_wants gauges, retention, still_wanted, the match loop and the backlog search read. Only an open Want's files are searched for better. |
 
 ## Matching
