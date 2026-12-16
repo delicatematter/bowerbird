@@ -1261,6 +1261,28 @@ pub(crate) fn follow(
     Ok(true)
 }
 
+/// Moves every row of Media path `from` to `to`, at the same path, keeping each row's id. A
+/// row `to` already has for that path and Part stays. Returns how many moved.
+pub(crate) fn move_media_path(
+    connection: &Connection,
+    from: &MediaPathId,
+    to: &MediaPathId,
+) -> Result<usize, StoreError> {
+    let mut moved = 0;
+    for mut row in read(
+        connection,
+        "SELECT id, body FROM media_file AS old WHERE media_path_id = ?1
+             AND NOT EXISTS (SELECT 1 FROM media_file WHERE media_path_id = ?2
+                 AND path = old.path AND part_id = old.part_id)",
+        (from.as_str(), to.as_str()),
+    )? {
+        row.media_path_id = to.clone();
+        write(connection, &row)?;
+        moved += 1;
+    }
+    Ok(moved)
+}
+
 /// Marks the Media path's live files at `missing` not found, and clears the mark from every
 /// other file there.
 pub(crate) fn set_not_found(

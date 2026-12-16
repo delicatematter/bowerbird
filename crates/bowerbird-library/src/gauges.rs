@@ -30,28 +30,34 @@ pub(crate) struct Scanned {
     pub path: PathBuf,
 }
 
+/// Every Media path's last scan, configured or not.
+pub(crate) fn all(connection: &Connection) -> Result<Vec<(MediaPathId, Scanned)>, StoreError> {
+    let mut statement = connection.prepare("SELECT media_path_id, body FROM library_last_scan")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut scans = Vec::new();
+    for row in rows {
+        let (media_path_id, body) = row?;
+        let scanned: Scanned = record::decode("library_last_scan", &media_path_id, &body)?;
+        scans.push((MediaPathId::new(media_path_id), scanned));
+    }
+    Ok(scans)
+}
+
 /// Each of `library`'s Media paths' last scan of the path it has now.
 pub(crate) fn last_scanned(
     connection: &Connection,
     library: &Library,
 ) -> Result<BTreeMap<MediaPathId, Scanned>, StoreError> {
-    let mut statement = connection.prepare("SELECT media_path_id, body FROM library_last_scan")?;
-    let rows = statement.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
-    let mut scans = BTreeMap::new();
-    for row in rows {
-        let (media_path_id, body) = row?;
-        let scanned: Scanned = record::decode("library_last_scan", &media_path_id, &body)?;
-        let media_path_id = MediaPathId::new(media_path_id);
-        if library
-            .media_path(&media_path_id)
-            .is_some_and(|media_path| scanned.path == media_path.path)
-        {
-            scans.insert(media_path_id, scanned);
-        }
-    }
-    Ok(scans)
+    Ok(all(connection)?
+        .into_iter()
+        .filter(|(id, scanned)| {
+            library
+                .media_path(id)
+                .is_some_and(|media_path| scanned.path == media_path.path)
+        })
+        .collect())
 }
 
 /// `now` is Unix seconds. Only Media paths in `library` get a series.

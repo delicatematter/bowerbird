@@ -644,6 +644,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `each_quality_profile_maps_to_a_profile`
   - Code: `Listed::profiles`, `ProfileMapped::upgrades`
   - Mutated: `upgrades` read as always on (the two profiles with upgrades off read on)
+- **8.24** A library folder removed and added again under another name keeps what it held. Its films and episodes stay their own files. None is listed as a second video. A path you ignored stays ignored.
+  - Tests: `a_folder_added_again_under_a_new_id_keeps_its_files_and_ignores`
+  - Code: `re_added::take_over`
+  - Mutated: the take-over not run (both films listed as second videos, the ignored file listed again); ignores not moved (the ignored file listed again)
 
 ## 9. Safety and access
 

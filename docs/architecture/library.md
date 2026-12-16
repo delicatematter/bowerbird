@@ -132,6 +132,12 @@
 **Because:** a tidy script renames and moves (#1219). Re-adopting lost the download's quality words and judged size, and a film moved into a subfolder read as deleted. Size and header are already known or cheap: listing is a stat, and only same-size candidates are opened. A hash reads whole files. Gone rows as candidates catch a script that runs after the scan, so no grace period is needed. An empty Media path stays refused because an unmounted disk with copies elsewhere looks the same; adopting the moved files meanwhile gave each Title its file twice, and `confirm_gone` then found nothing to pair.
 **Revisit if:** two distinct files of one size and one header turn up often enough that names keep refusing to decide.
 
+### A folder added again under a new id takes over the old id's rows
+**Chose:** at each scan's start, a Media path no longer configured whose `library_last_scan` path is a configured Media path's path gives that Media path all its media file and ignore rows, under the store's lock (#1855). A row the new id already has at that path stays behind. Its unmatched rows are dropped: the new id's scan lists them again.
+**Over:** following each file by relative path and size, as moved files do; moving the rows when Config saves.
+**Because:** the old id is gone from Config, so following never looks at its records, and its films read as second videos of their own Titles. The last scan's path says the folder is the same, so nothing per file is guessed. Config's save hooks only check and hold no store, and the worker scans a Media path as soon as it is added.
+**Revisit if:** a Media path is removed before any scan of it, or added again at another mount point of the same disk.
+
 ### A file of another size at a recorded path is a new file
 **Chose:** a walked video whose size differs from its path's record (live or gone, Title not removed) is read like a new file and recorded under a new id, for the same Parts, with its name's quality, its own Header and resolution, and no judged size. The rows as they were go in `library_scanned`'s `replaced`. The size is checked again under the store's lock; a file that changed since the walk waits for the next scan (#1313).
 **Over:** comparing mtime; reading every known file's header each scan; a second row beside the old one.

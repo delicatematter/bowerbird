@@ -34,6 +34,7 @@ use crate::media_file::{
     self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Header, Piece, ToReadAgain,
 };
 use crate::moved;
+use crate::re_added;
 use crate::recognize;
 use crate::scan_refusal::{self, GoneCounts, ScanRefusal, ScanRefusalCause};
 use crate::unmatched;
@@ -265,6 +266,22 @@ impl LibraryScan {
             if let Err(error) = closed {
                 tracing::error!(%error, "closing the Warnings of Media paths no longer configured");
             }
+        }
+        // Before following: a record still under the removed id would be off every Media path.
+        // A failure stops the scan, since scanning without it lists the films as second videos.
+        let config = library.clone();
+        let taken = self
+            .store
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                let taken = re_added::take_over(&transaction, &config)?;
+                transaction.commit()?;
+                Ok(taken)
+            })
+            .await
+            .map_err(OperationError::from)?;
+        for re_added::TakenOver { from, to, rows } in taken {
+            tracing::info!(%from, %to, rows, "a Media path added again took over its folder's records");
         }
         // Config refused this at load; a symlink changed since is caught here.
         let overlaps = {
@@ -5700,5 +5717,83 @@ mod tests {
 
         let next = scanning.call(context(), LibraryScanInput::default());
         next.await.expect("the scan ended, so a new one starts");
+    }
+
+    /// #1855: a folder removed as a Media path and added again under a new id keeps its films
+    /// and its ignores, and lists none of its films' own files as a second video.
+    #[tokio::test]
+    async fn a_folder_added_again_under_a_new_id_keeps_its_files_and_ignores() {
+        use crate::unmatched::{LibraryIgnore, LibraryIgnoreInput};
+        use bowerbird_core::{CallContext, Caller};
+
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("movies");
+        let films = [
+            "Amber Ridge (2019)/Amber Ridge (2019) [WEBDL-1080p].mkv",
+            "Copper Lane (2004)/Copper Lane (2004) [Bluray-1080p].mkv",
+        ];
+        for film in films {
+            touch(&folder, film, 2000);
+        }
+        touch(&folder, "Home videos/beach.mkv", 2000);
+        let store = store_in(dir.path());
+        let before = scanner(
+            &store,
+            &[("library", folder.clone())],
+            Tagged(BTreeMap::new()),
+        );
+        let library = MediaPathId::new("library");
+        let first = before.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(first.media_paths[&library].adopted, 2);
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        LibraryIgnore {
+            store: store.clone(),
+            bus: EventBus::default(),
+            library_config: before.library_config.clone(),
+        }
+        .call(
+            context(),
+            LibraryIgnoreInput {
+                media_path_id: library.clone(),
+                path: LibraryPath::new("Home videos"),
+                undo: false,
+            },
+        )
+        .await
+        .unwrap();
+
+        let after = scanner(&store, &[("films", folder)], Tagged(BTreeMap::new()));
+        let films_id = MediaPathId::new("films");
+        let again = after.scan(LibraryScanInput::default()).await.unwrap();
+        let again = &again.media_paths[&films_id];
+        assert_eq!((again.adopted, again.known), (0, 2), "{again:?}");
+        assert_eq!(again.unmatched, 0, "{again:?}");
+
+        let listed = LibraryUnmatched {
+            store: store.clone(),
+        }
+        .call(context(), LibraryUnmatchedInput::default())
+        .await
+        .unwrap();
+        assert_eq!(listed.page.total, 0, "{listed:?}");
+        assert_eq!(
+            listed.ignored,
+            BTreeMap::from([(films_id.clone(), vec![LibraryPath::new("Home videos")])])
+        );
+        let (held, live) = store
+            .call(move |connection| {
+                Ok((
+                    media_file::live_files_by_media_path(connection)?,
+                    media_file::live_paths(connection, &films_id)?,
+                ))
+            })
+            .await
+            .unwrap();
+        assert_eq!(held.len(), 1, "every file under the new id: {held:?}");
+        let mut live: Vec<_> = live.iter().map(LibraryPath::as_str).collect();
+        live.sort_unstable();
+        assert_eq!(live, films);
     }
 }
