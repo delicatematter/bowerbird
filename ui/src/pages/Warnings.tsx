@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { type OperationError, call } from "../api";
+import { PageHead } from "../page-head";
 import {
   Ago,
   Empty,
@@ -123,22 +124,27 @@ export function Warnings() {
   ];
   return (
     <section>
-      <div className="page-head warnings-head">
-        <h1>Warnings</h1>
-        <div className="segmented" role="group" aria-label="Show">
-          {filters.map(({ on, label, count, to }) => (
-            <button key={label} type="button" className={on ? "on" : undefined} aria-pressed={on} onClick={() => navigate(to)}>
-              {label}
-              <span className="figure tab-count">{count}</span>
+      <PageHead
+        title="Warnings"
+        actions={
+          !dismissed &&
+          shown.length > 0 && (
+            <button type="button" onClick={() => send(shown.map((w) => w.id), {})}>
+              Dismiss all
             </button>
-          ))}
-        </div>
-        {!dismissed && shown.length > 0 && (
-          <button type="button" className="dismiss-all" onClick={() => send(shown.map((w) => w.id), {})}>
-            Dismiss all
-          </button>
-        )}
-      </div>
+          )
+        }
+        tabs={
+          <div className="segmented" role="group" aria-label="Show">
+            {filters.map(({ on, label, count, to }) => (
+              <button key={label} type="button" className={on ? "on" : undefined} aria-pressed={on} onClick={() => navigate(to)}>
+                {label}
+                <span className="figure tab-count">{count}</span>
+              </button>
+            ))}
+          </div>
+        }
+      />
       {failed && <ErrorBox error={failed} />}
       {list.error && <ErrorBox error={list.error} />}
       {!list.items && list.loading && <Loading />}
@@ -439,9 +445,7 @@ export function WarningPage({ warningId }: { warningId: string }) {
   if (loaded.status === "failed" && loaded.error.kind === "not_found") return <NotFound />;
   return (
     <section>
-      <div className="page-head">
-        <h1>Warning</h1>
-      </div>
+      <PageHead title="Warning" />
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" && (

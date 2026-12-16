@@ -70,7 +70,8 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     inForce: (item, field) => {
       if (field.key !== "rate_limit") return undefined;
       const limit = tracker?.rate_limit ?? scripts.find((script) => script.id === at(item, "script"))?.rate_limit;
-      return limit && rateLimitWords(limit);
+      // Edit starts from the limit in force, not from zero (#2007).
+      return limit && { words: rateLimitWords(limit), value: limit };
     },
   });
   const failed = [listed, configured, schema].find((load) => load.status === "failed");
@@ -97,15 +98,15 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const ready = id !== "" && draft.changes > 0;
   // An unsaved Tracker is not listed yet: its picked script names it.
   const title = adding ? (script?.name ?? (id || "Add Tracker")) : (tracker?.name ?? id);
-  const side = (
-    <span className="tracker-state">
-      {!adding && <StateWord listed={tracker} feed={feed} on={switchedOn(file?.item)} />}
-      {tracker?.refused_until && <span>until {shortTimeLabel(tracker.refused_until, Date.now())}</span>}
-      {!adding && <Test id={id} name={title} disabled={draft.changes > 0 || !trackerOn(trackerState(tracker, feed, switchedOn(file?.item)))} />}
-    </span>
+  const summary = !adding && (
+    <>
+      <StateWord listed={tracker} feed={feed} on={switchedOn(file?.item)} />
+      {tracker?.refused_until && ` until ${shortTimeLabel(tracker.refused_until, Date.now())}`}
+    </>
   );
+  const side = !adding && <Test id={id} name={title} disabled={draft.changes > 0 || !trackerOn(trackerState(tracker, feed, switchedOn(file?.item)))} />;
   return (
-    <DraftPage title={title} side={side} back={{ to: "/settings/trackers", label: "Trackers" }} name={title} submit="Save" ready={ready} top>
+    <DraftPage title={title} summary={summary} side={side} back={{ to: "/settings/trackers", label: "Trackers" }} name={title} submit="Save" ready={ready} top>
       <ItemErrors file={file} errors={errors} fields={fields} />
       <SecretNamesUnder value={`tracker.${id}.`}>
         <div className="tracker-sections">

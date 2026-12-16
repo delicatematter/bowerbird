@@ -123,6 +123,11 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** a product decision. A form apart from its list keeps a page to rows a person scans. A dialog is enough for a few fields, and leaves the list in view; a Profile's Levels and its Check need a page's width and an address to link to. A save per form means a half-edited second item never rides along with the first. #956: arrows work by keyboard and on a phone with no drag code.
 **Revisit if:** a thing outgrows its dialog; then it moves to a `FormPage`, not a taller dialog.
 
+### Every page's head is one layout
+**Chose:** `PageHead` (`ui/src/page-head.tsx`) draws the head of every list, settings and form page: the heading, one summary beside it (a count, the client's state, a filter), actions at the line's end, tabs on the line below. A Title's and a Want's poster head and Sign-in stay apart. `ListHead` draws a list's heading with its `Add <thing>` ending the line. A form's key breaks only after a `.` (`FieldKey`), its marks kept on its last line. A list of rows shows column labels only once it has a row. `ui/scripts/page-heads.test.ts` fails on a page drawing its own head.
+**Over:** each page placing its count, tabs and Add itself; a key breaking anywhere, or at `_` too.
+**Because:** #2007: the slot beside a heading held a count, a state or nothing; tabs sat on the heading's line on Warnings and under it on Wants; Add floated between headings. A break at `_` still cut a name in two (`delete_removed_` / `files`), and keys stay whole (#1805), so one breaks only between its sections.
+
 ### A list keeps fixed columns
 **Chose:** `ColumnTable` (`ui/src/columns.tsx`) for a list drawn as several tables (a show's seasons) and for one whose cells swing in width row to row (Activity's Feeds): every column a set width but one, which takes the rest, under `table-layout: fixed`. Below 900 px a show's episodes stack instead, since the set columns leave a name no room. `narrow.mjs --widths 1440` measures every `ColumnTable` in Chrome.
 **Over:** content-sized columns, each table sized to its own rows; set widths on every list.
@@ -193,7 +198,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** the operator starts using Bowerbird mostly from a phone.
 
 ### At a phone's width the account and placeholder are whole; long controls collapse
-**Chose:** below 40rem the header holds the brand, the account link and Sign out on one row, and the search on a row of its own. The Library's filters collapse behind one Filters button (`FilterBar`, `ui/src/pages/Library.tsx`); its tabs and the active filters' chips stay. Figures joined by " · " in a cell go through `Joined` (`ui/src/common.tsx`): one span, with a no-break space before each dot. `ui/scripts/phone-width.test.ts` checks it in Chrome.
+**Chose:** below 40rem the header holds the brand, the account link and Sign out on one row, and the search on a row of its own. The Library's filters collapse behind one Filters button (`FilterBar`, `ui/src/pages/Library.tsx`); the page head's tabs and the active filters' chips stay. Figures joined by " · " in a cell go through `Joined` (`ui/src/common.tsx`): one span, with a no-break space before each dot. `ui/scripts/phone-width.test.ts` checks it in Chrome.
 **Over:** hiding the account name; a shorter placeholder; a drawer for the filters.
 **Because:** #1931: a phone had no way to the account page, and the placeholder read "Search filr". #2011: eight rows of filters put the first poster at the bottom of the first screen. Loose text in a stacked cell is a flex item, so the cell's gap doubled the space around each dot and a wrapped line could start with one.
 

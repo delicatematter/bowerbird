@@ -1,6 +1,7 @@
 // Shadow's Compare: a row per film or episode, what Sonarr or Radarr did beside what Bowerbird did, and why.
 import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "../api";
+import { PageHead } from "../page-head";
 import { useNow } from "../live";
 import { Empty, ErrorBox, Loading, useLoad, ReleaseName } from "../common";
 import { type MoreList, MoreOnScroll, usePagedList } from "../paged-list";
@@ -89,20 +90,24 @@ export function Compare() {
   const set = (next: Partial<CompareFilter>) => redirect(addressOf({ ...filter, ...next }));
   return (
     <section className="compare">
-      <div className="page-head">
-        <h1>Compare</h1>
-        <label className="compare-since">
-          Since
-          <input
-            type="date"
-            value={sinceDay(filter, Date.now())}
-            onChange={(event) => set({ since: event.target.value || null })}
-          />
-        </label>
-        <button type="button" className="primary go-active" onClick={() => navigate(GO_ACTIVE)}>
-          Go Active
-        </button>
-      </div>
+      <PageHead
+        title="Compare"
+        actions={
+          <>
+            <label className="compare-since">
+              Since
+              <input
+                type="date"
+                value={sinceDay(filter, Date.now())}
+                onChange={(event) => set({ since: event.target.value || null })}
+              />
+            </label>
+            <button type="button" className="primary" onClick={() => navigate(GO_ACTIVE)}>
+              Go Active
+            </button>
+          </>
+        }
+      />
       {list.error && <ErrorBox error={list.error} />}
       {!list.last && list.loading && <Loading />}
       {list.last && list.items && (

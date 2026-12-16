@@ -195,7 +195,7 @@ test("a save over a built-in leaves its description out, so it names no Level it
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [] }] },
     settings_save: { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] },
   });
-  assert.equal(page.find<HTMLInputElement>("description", "input").value, "");
+  assert.equal(page.find<HTMLTextAreaElement>("description", "textarea").value, "");
   await page.click(page.find("Remove levels 2", "button"));
   await page.click(page.find("Save", "button"));
   assert.deepEqual(

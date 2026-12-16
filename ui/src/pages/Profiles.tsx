@@ -1,5 +1,6 @@
 import { useState, type ChangeEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
+import { PageHead } from "../page-head";
 import { ErrorBox, fieldOf, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
 import type { InputProps } from "../fields";
 import { AddButton } from "../form";
@@ -31,12 +32,7 @@ export function Profiles() {
   const loaded = useChoices();
   const files = useLoad("config_list:profile", () => call<ConfigListOutput>("config_list", { kind: "profile" }), configApplied);
   const failed = loaded.status === "failed" ? loaded.error : files.status === "failed" ? files.error : undefined;
-  const head = (
-    <div className="page-head">
-      <h1>Profiles</h1>
-      <AddButton thing="Profile" onClick={() => navigate(profilePage())} />
-    </div>
-  );
+  const head = <PageHead title="Profiles" actions={<AddButton thing="Profile" onClick={() => navigate(profilePage())} />} />;
   if (failed) {
     return (
       <section>

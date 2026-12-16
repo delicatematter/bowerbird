@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
+import { ListHead, PageHead } from "../page-head";
 import { Empty, ErrorBox, Loading, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
@@ -14,10 +15,7 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
   const [editing, setEditing] = useState<"name" | "password">();
   return (
     <section>
-      <div className="page-head">
-        <h1>Sign-in and Tokens</h1>
-        <span className="muted">{user.email}</span>
-      </div>
+      <PageHead title="Sign-in and Tokens" summary={user.email} />
       <dl className="fields account-rows">
         <dt>Name</dt>
         <dd>
@@ -28,7 +26,8 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
         </dd>
         <dt>Password</dt>
         <dd>
-          <span className={user.password ? "pill" : "pill pill-off"}>{user.password ? "Set" : "Unset"}</span>
+          {/* A value like the name's, not a state pill: it read as a button beside Change (#2007). */}
+          <span className={user.password ? undefined : "muted"}>{user.password ? "Set" : "Unset"}</span>
           <button type="button" onClick={() => setEditing("password")}>
             {/* Not "Set": that is the state word beside it. */}
             {user.password ? "Change" : "Add"}
@@ -199,10 +198,7 @@ function Users({ user }: { user: User }) {
   const [adding, setAdding] = useState(false);
   return (
     <>
-      <div className="list-head">
-        <h2 className="section-head">Sign-in</h2>
-        <AddButton thing="user" label="Add user" onClick={() => setAdding(true)} />
-      </div>
+      <ListHead title="Sign-in" add={<AddButton thing="user" label="Add user" onClick={() => setAdding(true)} />} />
       {methods.status === "ready" && (
         <dl className="fields">
           <dt>Methods</dt>
@@ -315,7 +311,7 @@ function Tokens() {
 
   return (
     <>
-      <h2 className="section-head">Tokens</h2>
+      <h2 className="section-title">Tokens</h2>
       {loaded.status === "ready" && <McpAddress address={loaded.value.mcp_url} />}
       {revoked && <p className="notice">Revoked {revoked.name}</p>}
       {action.error && <ErrorBox error={action.error} />}

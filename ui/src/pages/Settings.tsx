@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { call } from "../api";
+import { PageHead } from "../page-head";
 import { MetadataNotice } from "../attribution";
 import { ErrorBox, Loading, useLoad } from "../common";
 import { DraftProvider } from "../fields";
@@ -84,13 +85,10 @@ function Build() {
   );
 }
 
-function Subpage(props:{ page: SettingsPage; title: string; head?: ReactNode; children?: ReactNode }) {
+function Subpage(props: { page: SettingsPage; title: string; summary?: ReactNode; children?: ReactNode }) {
   return (
     <section>
-      <div className="page-head">
-        <h1>{props.title}</h1>
-        {props.head}
-      </div>
+      <PageHead title={props.title} summary={props.summary} />
       {props.children}
       <ConfigItems page={props.page} />
       <SettingValues page={props.page} />
@@ -99,7 +97,8 @@ function Subpage(props:{ page: SettingsPage; title: string; head?: ReactNode; ch
 }
 
 function DownloadSettings() {
-  return <Subpage page="downloads" title="Downloads" head={<ClientPill client={useClientState()} />} />;
+  const client = useClientState();
+  return <Subpage page="downloads" title="Downloads" summary={client && <ClientPill client={client} />} />;
 }
 
 /** One subpage: its own blocks, its Config items, then its settings, all saved by one Save. */
@@ -149,9 +148,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
     case "connections":
       return (
         <section>
-          <div className="page-head">
-            <h1>Connections</h1>
-          </div>
+          <PageHead title="Connections" />
           <CompareConnections />
           <ConfigItems page={page} />
         </section>

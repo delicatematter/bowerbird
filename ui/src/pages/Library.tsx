@@ -23,6 +23,7 @@ import { HardErrors } from "../hard-errors";
 import { countOfWhole, unmatchedWords } from "../words";
 import { tagSuggestions, tagsOf } from "../placement-rules";
 import { ScanHead } from "../scan";
+import { PageHead } from "../page-head";
 
 const PAGE = 60;
 const TABS = "title_list:media_paths";
@@ -88,7 +89,7 @@ export function Library() {
     if (onUnmatched && unmatched.shown === false) redirect("/");
   }, [onUnmatched, unmatched.shown]);
   const tabRow = (
-    <div className="segmented media-path-tabs" role="group" aria-label="Media path">
+    <div className="segmented" role="group" aria-label="Media path">
       {[
         { id: "", label: "Everything", titles: tabs?.all },
         ...(tabs?.mediaPaths ?? []).map((tab) => ({
@@ -126,13 +127,14 @@ export function Library() {
   if (onUnmatched) {
     return (
       <section>
-        <div className="page-head">
-          <h1>Library</h1>
-          <span className="count">{unmatchedWords(unmatched).join(" · ")}</span>
-          <ScanHead mediaPath="" figures={false} />
-        </div>
+        <PageHead
+          title="Library"
+          summary={unmatchedWords(unmatched).join(" · ")}
+          actions={<ScanHead mediaPath="" figures={false} />}
+          tabs={tabRow}
+        />
         <HardErrors />
-        <UnmatchedTab tabs={tabRow} total={unmatched.total} />
+        <UnmatchedTab total={unmatched.total} />
       </section>
     );
   }
@@ -143,17 +145,14 @@ export function Library() {
   if (filters.profile) profiles.add(filters.profile);
   return (
     <section>
-      <div className="page-head">
-        <h1>Library</h1>
-        {total !== undefined && (
-          <span className="count">
-            {countOfWhole(total, filtered ? all : undefined, "title")}
-          </span>
-        )}
-        <ScanHead key={filters.mediaPath} mediaPath={filters.mediaPath} />
-      </div>
+      <PageHead
+        title="Library"
+        summary={total !== undefined && countOfWhole(total, filtered ? all : undefined, "title")}
+        actions={<ScanHead key={filters.mediaPath} mediaPath={filters.mediaPath} />}
+        tabs={tabRow}
+      />
       <HardErrors />
-      <FilterBar tabs={tabRow}>
+      <FilterBar>
         <TextFilter label="Filter by name" value={filters.name} onChange={(name) => setFilters({ name })} />
         <Choice label="Kind" value={filters.kind} options={KINDS} onChange={(kind) => setFilters({ kind })} />
         <Choice label="State" value={filters.state} options={STATES} onChange={(state) => setFilters({ state })} />
@@ -267,15 +266,14 @@ function knownTagsOf(text: string, known: string[]): string | undefined {
 }
 
 /**
- * A list's tabs, then its filters. Below 40rem the filters fold behind one Filters button, so
- * the list starts on the first screen (#2011); `FilterChips` still shows what is on.
+ * A list's filters. Below 40rem they fold behind one Filters button, so the list starts on the
+ * first screen (#2011); `FilterChips` still shows what is on.
  */
-function FilterBar({ tabs, children }: { tabs: ReactNode; children: ReactNode }) {
+function FilterBar({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
     <div className="toolbar">
-      {tabs}
       <button type="button" className="filters-fold" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
         Filters
       </button>

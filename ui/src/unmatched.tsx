@@ -106,13 +106,12 @@ export function useUnmatched(): UnmatchedCounts {
   return { files, picks: pickCount, notFound: notFoundCount, total, shown: total + onlyByReason(unmatched.value, "") > 0 };
 }
 
-/** The Library's Unmatched tab: its row of tabs and filters, then Needs a match, Not found and Not recognized. */
-export function UnmatchedTab({ tabs, total }: { tabs: ReactNode; total?: number }) {
+/** The Library's Unmatched tab: its filters, then Needs a match, Not found and Not recognized. */
+export function UnmatchedTab({ total }: { total?: number }) {
   const filtered = useFiltered();
   return (
     <>
       <div className="toolbar">
-        {tabs}
         <Filters />
       </div>
       {total === 0 && !filtered.reason && <Empty title="Nothing to match" />}

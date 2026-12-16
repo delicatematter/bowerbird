@@ -75,8 +75,6 @@ type Header = {
   card: number;
   fields: boolean;
   fold: string;
-  /** How far below the tabs' top the name filter starts. */
-  beside: number;
 };
 
 // The placeholder is measured in the input's own font: Chrome does not report a placeholder's overflow.
@@ -96,7 +94,6 @@ const HEADER = `(() => {
     card: document.querySelector(".grid > li").getBoundingClientRect().top,
     fields: document.querySelector(".filter-fields input").getBoundingClientRect().height > 0,
     fold: getComputedStyle(document.querySelector(".filters-fold")).display,
-    beside: document.querySelector(".filter-fields input").getBoundingClientRect().top - document.querySelector(".media-path-tabs").getBoundingClientRect().top,
   };
 })()`;
 
@@ -116,13 +113,12 @@ test("at 390 px the account is a link in reach, the placeholder whole and the fi
   assert.ok(seen.card < PHONE.height, `first card at ${seen.card} px`);
 });
 
-// Mutation: `.filter-fields { display: contents }` dropped: the name filter starts a row of its own.
-test("at 1440 px the filters sit beside the tabs and the shortcut is a key cap", { skip: noChrome }, async () => {
+// Mutation: `.filters-fold { display: none }` dropped: the Filters button shows on a desktop.
+test("at 1440 px the filters show unfolded and the shortcut is a key cap", { skip: noChrome }, async () => {
   await mount(App, "/", library);
   const seen = measure<Header>(document.body.innerHTML, 1440, HEADER, { whole: true });
   assert.equal(seen.fields, true);
   assert.equal(seen.fold, "none", "no Filters button");
-  assert.ok(Math.abs(seen.beside) < 10, `name filter ${seen.beside} px below the tabs`);
   assert.equal(seen.key, "grid");
   assert.ok(seen.placeholder <= seen.room, `placeholder ${seen.placeholder} px in ${seen.room} px`);
 });

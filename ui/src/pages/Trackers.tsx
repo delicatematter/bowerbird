@@ -2,6 +2,7 @@
 // `ui/scripts/tracker-list.test.ts` fails on an input drawn here.
 import type { ReactNode } from "react";
 import { call } from "../api";
+import { PageHead } from "../page-head";
 import { Ago, ErrorBox, Loading, SeedingWords, useAction, useLoad } from "../common";
 import { AddButton } from "../form";
 import { Help } from "../help";
@@ -49,11 +50,7 @@ export function Trackers() {
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
   const head = (count?: ReactNode) => (
-    <div className="page-head">
-      <h1>Trackers</h1>
-      {count}
-      <AddButton thing="Tracker" onClick={() => navigate(trackerPage())} />
-    </div>
+    <PageHead title="Trackers" summary={count} actions={<AddButton thing="Tracker" onClick={() => navigate(trackerPage())} />} />
   );
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
@@ -74,11 +71,7 @@ export function Trackers() {
   return (
     <section>
       {head(
-        saved.length > 0 && (
-          <span className="count">
-            {on} of {saved.length} on
-          </span>
-        ),
+        saved.length > 0 && `${on} of ${saved.length} on`,
       )}
       {saved.length > 0 && (
         <table className="list stack tracker-rows">

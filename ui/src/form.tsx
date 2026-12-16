@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ErrorBox } from "./common";
+import { PageHead } from "./page-head";
 import { useDraft } from "./fields";
 import { Link, navigate } from "./router";
 import { sayDone, type Saved, type Submit } from "./notice";
@@ -109,7 +110,7 @@ export function Dialog(props: FormProps & { label: string; head?: ReactNode; cla
  * A thing with sections, on its own address: back to its list above the heading; Cancel and Escape go back there.
  * `top` puts Save and Cancel at the head's right end too.
  */
-export function FormPage(props: FormProps & { title: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean }) {
+export function FormPage(props: FormProps & { title: ReactNode; summary?: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean }) {
   const cancel = () => navigate(props.back.to);
   return (
     <form
@@ -124,11 +125,18 @@ export function FormPage(props: FormProps & { title: ReactNode; side?: ReactNode
       <p className="form-page-back">
         <Link to={props.back.to}>← {props.back.label}</Link>
       </p>
-      <div className="page-head">
-        <h1>{props.title}</h1>
-        {props.side}
-        {props.top && <Buttons {...props} actions={undefined} className="page-head-save" onCancel={cancel} />}
-      </div>
+      <PageHead
+        title={props.title}
+        summary={props.summary}
+        actions={
+          (props.side || props.top) && (
+            <>
+              {props.side}
+              {props.top && <Buttons {...props} actions={undefined} className="page-head-save" onCancel={cancel} />}
+            </>
+          )
+        }
+      />
       {props.children}
       <Buttons {...props} onCancel={cancel} />
     </form>
@@ -164,7 +172,7 @@ export function DraftDialog(props: DraftForm & { label: string; dirty?: boolean;
 }
 
 /** A FormPage over a form `DraftProvider`; leaving it unsaved asks through the Draft's guard. */
-export function DraftPage(props: DraftForm & { title: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean }) {
+export function DraftPage(props: DraftForm & { title: ReactNode; summary?: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean }) {
   const draft = useDraft();
   return (
     <FormPage

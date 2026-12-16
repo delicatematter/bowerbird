@@ -933,6 +933,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/choice-list-add.test.ts`
   - Code: `AddBox`, `choicesMatching`, `ListInput` (`ui/src/fields.tsx`)
   - Mutated (#2029): a choice list adding its first choice on Add: both tests fail; `choicesMatching` offering every choice: the second fails
+- **9.25** Every list, settings and form page's head reads the same way. A Title's and a Want's poster head and Sign-in are not such heads. The page's name comes first. One count or state sits beside it. Tabs sit on the line below. A list's Add ends its heading's line. A settings key breaks only after a dot, never inside a name. A list with no row shows no column labels.
+  - Tests: `ui/scripts/page-heads.test.ts`
+  - Code: `PageHead`, `ListHead` (`ui/src/page-head.tsx`); `FieldKey`, `ListInput` (`ui/src/fields.tsx`)
+  - Mutated (#2007): Trackers' count outside the head, Wants' tabs on the heading's line, Add before its heading, column labels over no row, a key split at `_`, and a page drawing its own head: each failed `ui/scripts/page-heads.test.ts`
 
 ## 10. Not yet
 

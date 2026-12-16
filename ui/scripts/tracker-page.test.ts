@@ -75,7 +75,11 @@ function answers(state: { standing: ListedTracker["standing"]; on?: boolean; acc
 
 const page = (given: Answers) => mount(() => createElement(TrackerPage, { id: "quietarchive" }), "/settings/trackers/quietarchive", given);
 const tests = () => calls.filter((call) => call.name === "indexer_test");
-const head = (shown: Page) => words(shown.findAll((element) => element.classList.contains("tracker-state"))[0] as HTMLElement);
+const head = (shown: Page) =>
+  shown
+    .findAll((element) => element.matches(".page-head > .head-summary, .page-head > .head-actions"))
+    .map((element) => words(element as HTMLElement))
+    .join(" ");
 
 /** Lets the Live re-read come: it waits 150 ms after a change (`rereader`), so this waits on the read, not a time. */
 async function reread(name: string, before: number, signal: AbortSignal) {

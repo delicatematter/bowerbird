@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
+import { PageHead } from "../page-head";
 import { ErrorBox, ErrorWords, fieldOf, Loading, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { restarted, type LiveMessage } from "../live";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
@@ -52,12 +53,14 @@ export function Onboarding() {
   );
   return (
     <section className="onboarding">
-      <div className="page-head">
-        <h1>
-          {STEPS[at]?.title}
-          {step === "paths" && <MediaPathOrderHelp />}
-        </h1>
-      </div>
+      <PageHead
+        title={
+          <>
+            {STEPS[at]?.title}
+            {step === "paths" && <MediaPathOrderHelp />}
+          </>
+        }
+      />
       <ol className="onboarding-steps" aria-label="Steps">
         {STEPS.map((each, index) => (
           <li key={each.step} aria-current={index === at ? "step" : undefined}>

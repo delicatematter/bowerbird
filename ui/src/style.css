@@ -337,6 +337,13 @@ textarea {
   font-size: 13px;
 }
 
+/* Grows to its whole text. */
+textarea.prose {
+  field-sizing: content;
+  min-height: 2lh;
+  resize: vertical;
+}
+
 /* The one on/off control (#959): the button is the tap target, the track and knob are drawn inside it. */
 button.switch {
   position: relative;
@@ -583,6 +590,7 @@ main {
   padding: 28px var(--gutter) 56px;
 }
 
+/* One head for every page (`PageHead`, #2007): heading, its one summary, actions at the line's end, tabs below. */
 .page-head {
   display: flex;
   align-items: baseline;
@@ -590,29 +598,50 @@ main {
   margin-bottom: 16px;
 }
 
-.page-head .count {
+.head-summary {
+  flex-shrink: 0;
+  color: var(--mute);
   font-size: 15px;
+  white-space: nowrap;
 }
 
-.page-head:has(.add-item) {
-  flex-wrap: wrap;
-}
-
-.page-head .toolbar.add-item {
-  flex-wrap: nowrap;
-  margin: 0 0 0 auto;
-}
-
-.page-head .toolbar.add-item input {
+.head-actions {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 8px;
   min-width: 0;
+  margin-left: auto;
 }
 
-.section-title,
-.section-head {
+.head-tabs {
+  display: flex;
+  max-width: 100%;
+  margin-bottom: 12px;
+}
+
+.head-tabs > .segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.section-title {
   display: flex;
   align-items: baseline;
   gap: 8px;
   margin: 28px 0 10px;
+}
+
+/* A list's heading and its Add share one line: the margin is the line's, so Add centers on the heading. */
+.list-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 28px 0 10px;
+}
+
+.list-head > .section-title {
+  margin: 0 auto 0 0;
 }
 
 /* The Library's scan: state and Scan at the head's end, on one line that ellipsizes. */
@@ -624,11 +653,6 @@ main {
   gap: 8px 12px;
   min-width: 0;
   margin-left: auto;
-}
-
-.page-head:has(.library-scan) .count {
-  flex-shrink: 0;
-  white-space: nowrap;
 }
 
 .library-scan-state {
@@ -650,7 +674,7 @@ main {
 }
 
 .page-head + .section-title,
-.page-head + .section-head {
+.page-head + .list-head {
   margin-top: 8px;
 }
 
@@ -1244,11 +1268,6 @@ main {
 
 .segmented button.on .trouble {
   color: var(--red);
-}
-
-.media-path-tabs {
-  flex-wrap: wrap;
-  max-width: 100%;
 }
 
 .tab-count {
@@ -2272,12 +2291,6 @@ tr.arrived {
   font-size: 13px;
 }
 
-.want-counts {
-  flex-wrap: wrap;
-  max-width: 100%;
-  margin-bottom: 12px;
-}
-
 .want-counts .trouble {
   color: var(--redhi);
 }
@@ -2454,15 +2467,6 @@ td.nowrap {
     0 0 0 1px var(--edge);
 }
 
-.warnings-head {
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.warnings-head .dismiss-all {
-  margin-left: auto;
-}
-
 /* ---- Media paths and Unmatched */
 
 .media-paths {
@@ -2503,6 +2507,17 @@ td.move {
   list-style: none;
 }
 
+/* An editable rule is a removable chip, as a filter is; in words, so it never reads as a Title's Tag (#1823). */
+.rule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag.rule {
+  font-family: var(--text);
+}
+
 .move button.link {
   width: 30px;
   height: 30px;
@@ -2536,7 +2551,7 @@ td.move {
 }
 
 .rule-form input {
-  flex: 1 1 10rem;
+  flex: 1 1 6rem;
   min-width: 0;
 }
 
@@ -2653,10 +2668,6 @@ td.move {
   align-self: center;
 }
 
-.tracker-state + .page-head-save {
-  margin-left: 0;
-}
-
 .save-bar.top {
   position: absolute;
   top: 0;
@@ -2665,7 +2676,7 @@ td.move {
 }
 
 /* The top Save bar sits over the head's right end: an Add there moves left of it. */
-.settings-page:has(.save-bar.top) .page-head:has(.add-item) {
+.settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
   padding-right: 16rem;
 }
 
@@ -2798,7 +2809,11 @@ tr.changed {
 
 .field-key {
   min-width: 0;
-  overflow-wrap: anywhere;
+}
+
+/* A key breaks only after a `.` (`FieldKey`): never inside a name, and its marks never wrap away from it (#2007). */
+.key-end {
+  white-space: nowrap;
 }
 
 .field-key code,
@@ -3527,10 +3542,11 @@ button.help-mark:focus-visible {
   }
 
   /* Figures under "Library", Scan after them. */
-  .page-head:has(.library-scan) {
+  .page-head {
     flex-wrap: wrap;
   }
 
+  .page-head:has(.library-scan) .head-actions,
   .library-scan {
     flex-basis: 100%;
     justify-content: flex-start;
@@ -3550,7 +3566,7 @@ button.help-mark:focus-visible {
     margin-bottom: 12px;
   }
 
-  .settings-page:has(.save-bar.top) .page-head:has(.add-item) {
+  .settings-page:has(.save-bar.top) .page-head:has(.head-actions) {
     padding-right: 0;
   }
 
@@ -3713,10 +3729,17 @@ button.help-mark:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* One value width in every row, so each row's button starts at one x (#2007); 7rem leaves room for Change. */
 .account-rows dd {
-  display: flex;
+  display: grid;
+  grid-template-columns: min(16rem, 100% - 7rem) auto;
+  justify-content: start;
   align-items: center;
   gap: 12px;
+}
+
+.account-rows .user-name {
+  max-width: 100%;
 }
 
 .user-name {
@@ -3729,25 +3752,6 @@ button.help-mark:focus-visible {
 }
 
 /* ---- A list's rows, and the dialog or page its Add and Edit open (#1218) */
-
-.list-head {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}
-
-.list-head > :first-child {
-  margin-right: auto;
-}
-
-.page-head .add-button {
-  margin-left: auto;
-}
-
-.list-head .add-button,
-.page-head .add-button {
-  align-self: center;
-}
 
 .row-name {
   font-weight: 600;
@@ -4101,13 +4105,6 @@ tr.row-link:hover {
   background: var(--edge);
 }
 
-.tracker-state {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
 .client-state {
   display: inline-flex;
   align-items: baseline;
@@ -4217,10 +4214,6 @@ tr.row-link:hover {
   .tracker-section[data-section="searching"] {
     order: 5;
   }
-
-  .tracker-state {
-    flex-wrap: wrap;
-  }
 }
 
 .compare .page-head {
@@ -4233,10 +4226,6 @@ tr.row-link:hover {
   align-items: center;
   gap: 8px;
   color: var(--dim);
-}
-
-.go-active {
-  margin-left: auto;
 }
 
 .compare-read {

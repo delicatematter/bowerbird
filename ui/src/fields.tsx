@@ -332,14 +332,16 @@ export type Access = {
   note?: (field: Field) => ReactNode;
   /** Whether to draw a Field: a page draws only the keys it holds. */
   shows?: (field: Field) => boolean;
-  /** What an unset group holds instead, such as a Rate limit from elsewhere. */
-  inForce?: (field: Field) => ReactNode;
+  /** What an unset group holds instead, such as a Rate limit from elsewhere: in words, and the value Edit starts from. */
+  inForce?: (field: Field) => InForce | undefined;
   /** A page's own input for a Field, such as a Profile's Levels as bars; undefined draws the shape's. */
   input?: (props: InputProps) => ReactNode;
   disabled?: boolean;
   /** The ids a `media_path` Field picks from: the Library item's Media paths, as edited. */
   media_paths?: string[];
 };
+
+export type InForce = { words: ReactNode; value: unknown };
 
 export type ErrorLookup = Pick<Access, "errorOf" | "errorsUnder">;
 
@@ -379,12 +381,11 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const error = off ? undefined : ((changed ? invalid(field, value) : undefined) ?? access.errorOf(field.key));
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key}>
-      <span className="field-key">
-        <code>{breakable(name)}</code>
+      <FieldKey name={name}>
         <RequiredMark when={mustGive(field)} />
         <HelpMark field={field} name={name} id={described} />
         {changed && <span className="visually-hidden"> changed</span>}
-      </span>
+      </FieldKey>
       <div className="field-value">
         {check && <Switch on={check.on} label={`Use ${name}`} disabled={disabled} onChange={check.onChange} />}
         {/* A locked value reads whole: an input would clip it. Unset, its own pill is all. */}
@@ -462,14 +463,28 @@ const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "
 /** An empty choice: an unset `filesystem` is the probe's, as the Add Media path form says. */
 const unsetWord = (field: Field) => (field.key === "storage.filesystem" ? "Probe" : "unset");
 
-/** A whole key wraps after a `.` or `_`, never inside a word. */
-function breakable(key: string) {
-  return key.split(/(?<=[._])/).map((part, i) => (
-    <Fragment key={i}>
-      {i > 0 && <wbr />}
-      {part}
-    </Fragment>
-  ));
+/** A whole key, breaking only after a `.`, never inside a name (#2007); `children`, its marks, stay on its last line. */
+export function FieldKey(props: { name: string; children?: ReactNode }) {
+  const pieces = props.name.split(/(?<=\.)/);
+  const last = pieces.pop();
+  return (
+    <span className="field-key">
+      {pieces.length > 0 && (
+        <code>
+          {pieces.map((piece, i) => (
+            <Fragment key={i}>
+              {piece}
+              <wbr />
+            </Fragment>
+          ))}
+        </code>
+      )}
+      <span className="key-end">
+        <code>{last}</code>
+        {props.children}
+      </span>
+    </span>
+  );
 }
 
 /** A value as its input shows it: "15m", "on", "unset". */
@@ -515,19 +530,19 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
   const refusal = error && <span className="field-error">{error}</span>;
   // Unset: one row like any key.
   if (unset) {
+    const held = access.inForce?.(field);
     return (
       <div className="field" data-key={field.key}>
-        <span className="field-key">
-          <code>{name}</code>
+        <FieldKey name={name}>
           <HelpMark field={field} name={name} id={about} />
-        </span>
+        </FieldKey>
         <div className="field-value">
           {/* Locked here shows only its pill; under a locked group, the plain word. */}
-          {access.inForce?.(field) ??
+          {held?.words ??
             (field.locked ? !lock && <span className="locked-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
           {/* Not "Set": that is a Secret's state word. */}
           {field.nullable && !field.locked && (
-            <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => access.write(field.key, defaults(field))}>
+            <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => access.write(field.key, held?.value ?? defaults(field))}>
               Edit
             </button>
           )}
@@ -579,8 +594,19 @@ export function Input(props: {
       const text = typeof value === "string" ? value : "";
       const placeholder = placeholderOf(field);
       const set = (next: string) => onChange(fromText(field, next));
-      return text.includes("\n") ? (
-        <textarea aria-label={label} aria-describedby={describedBy} value={text} disabled={disabled} rows={Math.min(24, text.split("\n").length + 1)} onChange={(e) => set(e.target.value)} />
+      // A description is prose: a one-line input cut it (#2007).
+      const prose = field.key.split(".").at(-1) === "description";
+      return prose || text.includes("\n") ? (
+        <textarea
+          className={prose ? "prose" : undefined}
+          aria-label={label}
+          aria-describedby={describedBy}
+          value={text}
+          placeholder={placeholder}
+          disabled={disabled}
+          rows={Math.min(24, text.split("\n").length + 1)}
+          onChange={(e) => set(e.target.value)}
+        />
       ) : (
         <input type="text" aria-label={label} aria-describedby={describedBy} value={text} placeholder={placeholder} pattern={field.pattern ?? undefined} disabled={disabled} onChange={(e) => set(e.target.value)} />
       );
@@ -808,18 +834,21 @@ function ListInput(props: {
     return (
       <div className="table-scroll" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
         <table className="list rows">
-          <thead>
-            <tr>
-              {item.fields.map((column) => (
-                <th key={column.key}>
-                  <code>{column.key}</code>
-                  <RequiredMark when={mustGive(column)} />
-                  <HelpMark field={column} name={column.key} />
-                </th>
-              ))}
-              <th />
-            </tr>
-          </thead>
+          {/* Column labels over no row read as a broken table (#2007). */}
+          {items.length > 0 && (
+            <thead>
+              <tr>
+                {item.fields.map((column) => (
+                  <th key={column.key}>
+                    <code>{column.key}</code>
+                    <RequiredMark when={mustGive(column)} />
+                    <HelpMark field={column} name={column.key} />
+                  </th>
+                ))}
+                <th />
+              </tr>
+            </thead>
+          )}
           <tbody>
             {items.map((row, index) => (
               <tr key={index}>

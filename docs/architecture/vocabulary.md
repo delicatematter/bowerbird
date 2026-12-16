@@ -511,12 +511,13 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Load on scroll | `usePagedList`, `MoreOnScroll` (UI) | | How every list read a page at a time grows: its next page is read as its end nears the window, or the end of its own box for a list with another below it. |
 | Filter chip | `FilterChips`, `chipsOf` (UI) | | One active filter shown above a list, removable alone; Clear removes them all. |
 | Text filter | `TextFilter` (UI) | | A filter typed into a box (name, Tag, year): it applies once the text reads as a value, after a pause or on Enter, and an emptied box takes it off. |
-| Filter bar | `FilterBar` (UI) | | A list's tabs, then its filters; below 40rem the filters fold behind one Filters button and the Filter chips show what is on. |
+| Filter bar | `FilterBar` (UI) | | A list's filters; below 40rem they fold behind one Filters button and the Filter chips show what is on. |
 | Joined | `Joined`, `SEPARATOR` (UI) | | Figures joined by " · " in one span, with a no-break space before each dot, so a stacked cell keeps single spaces and no line starts with a dot. |
 | UI | | `ui` | The web app, served at `/`; a client of REST, not a Surface. |
 | Event group | `EventGroup`, `GROUP_LABEL` (UI) | `?event=<group or name>` | Activity's Event filter groups: Wants, Downloads, Library, Warnings, Trackers, Settings. |
 | Search bar | `SearchBar` (UI) | | The UI's one field for finding a film or show by name. Not the Search stage. |
 | Column table | `ColumnTable`, `Columns` (UI) | | A list's table whose columns keep set widths whatever a row holds, so every table of one kind lines up. Its `Columns.name` is the kind, in `data-columns`, which `narrow.mjs` checks. |
+| Page head | `PageHead`, `ListHead` (UI), `ui/src/page-head.tsx` | | A list, settings or form page's head: its heading, one summary (a count, the client's state, a filter), actions at the line's end, tabs on the line below. A list head ends its heading's line with the list's Add. Not a Title's or Want's poster head. |
 | Frame | `Frame`, `Frames`, `Bar`, `MAX_FRAMES` (UI) | | One cell per Part on a Library card and a season's strip. Not a video frame. |
 | Title card | `TitleCard` (UI) | | A Title drawn as its poster, kind mark, genre, rating, year, state word, count and frames: the same on the Library and Wants. |
 | Settings subpage | `SettingsPage` (UI), `ui/src/settings-homes.json` | `/settings/<page>` | One area of the UI's Settings, with the keys and Config kinds homed on it. |

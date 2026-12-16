@@ -1,0 +1,27 @@
+import type { ReactNode } from "react";
+
+const drawn = (node: ReactNode) => node != null && node !== false && node !== "";
+
+/** Every page's head, one layout (#2007): heading, one summary value, actions at the line's end, tabs below. */
+export function PageHead(props: { title: ReactNode; summary?: ReactNode; actions?: ReactNode; tabs?: ReactNode }) {
+  return (
+    <>
+      <div className="page-head">
+        <h1>{props.title}</h1>
+        {drawn(props.summary) && <span className="head-summary">{props.summary}</span>}
+        {drawn(props.actions) && <div className="head-actions">{props.actions}</div>}
+      </div>
+      {drawn(props.tabs) && <div className="head-tabs">{props.tabs}</div>}
+    </>
+  );
+}
+
+/** A list's heading, its `Add <thing>` at the line's end; untitled where the page's heading names the list. */
+export function ListHead(props: { title?: ReactNode; add?: ReactNode }) {
+  return (
+    <div className="list-head">
+      {drawn(props.title) && <h2 className="section-title">{props.title}</h2>}
+      {props.add}
+    </div>
+  );
+}

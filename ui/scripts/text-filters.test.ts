@@ -26,7 +26,7 @@ const library = {
   profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [{ id: "hd" }], titles: {} },
 };
 
-const count = (page: Page) => page.findAll((element) => element.className === "count")[0]?.textContent;
+const count = (page: Page) => page.findAll((element) => element.classList.contains("head-summary"))[0]?.textContent;
 
 const box = (page: Page, label: string) => page.find<HTMLInputElement>(label, "INPUT");
 

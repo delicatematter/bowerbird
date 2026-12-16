@@ -8,9 +8,10 @@ import { PlacementRules, ruleWords } from "../placement-rule-list";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
-import { DraftProvider, FieldEditor, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
+import { DraftProvider, FieldEditor, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
+import { ListHead } from "../page-head";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -232,7 +233,7 @@ function Fold(props: {
  * How a Config item's fields read and write it in the nearest Draft. `item` is as edited; `errors` what the last save
  * refused of it. `seed`: a built-in it would replace.
  */
-export function useItemAccess(props: { kind: string; id: string; file?: Item; seed?: Seed; inForce?: (item: unknown, field: Field) => ReactNode; input?: Access["input"] }) {
+export function useItemAccess(props: { kind: string; id: string; file?: Item; seed?: Seed; inForce?: (item: unknown, field: Field) => InForce | undefined; input?: Access["input"] }) {
   const { kind, id, file, seed, inForce, input } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
@@ -304,12 +305,7 @@ export function ConfigList({ kind }: { kind: string }) {
   const [open, setOpen] = useState<{ id?: string }>();
   const one = configKindOne(kind) ?? kind;
   const many = configKindMany(kind) ?? kind;
-  const head = (
-    <div className="list-head">
-      <h2 className="section-title">{many}</h2>
-      <AddButton thing={one} onClick={() => setOpen({})} />
-    </div>
-  );
+  const head = <ListHead title={many} add={<AddButton thing={one} onClick={() => setOpen({})} />} />;
   if (list.status !== "ready") {
     return (
       <>
@@ -618,15 +614,17 @@ export function MediaPaths(props: { titled?: boolean }) {
   const addable = list.status === "ready" && schema.status === "ready" && savedItem?.item !== null;
   return (
     <>
-      <div className="list-head">
-        {/* Untitled, the page's own heading names them and carries the mark. */}
-        {props.titled !== false && (
-          <h2 className="section-title">
-            Media paths <MediaPathOrderHelp />
-          </h2>
-        )}
-        {addable && <AddButton thing="Media path" onClick={() => setOpen({})} />}
-      </div>
+      <ListHead
+        // Untitled, the page's own heading names them and carries the mark.
+        title={
+          props.titled !== false && (
+            <>
+              Media paths <MediaPathOrderHelp />
+            </>
+          )
+        }
+        add={addable && <AddButton thing="Media path" onClick={() => setOpen({})} />}
+      />
       {props.titled === false && savedItem?.item === null && <ItemErrors file={savedItem} errors={[]} fields={[]} />}
       {body()}
     </>
@@ -826,11 +824,10 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
       <ItemErrors errors={elsewhere} fields={[]} />
       {adding && (
         <div className={`field${nameError ? " invalid" : ""}`} data-key="id">
-          <span className="field-key">
-            <code>id</code>
+          <FieldKey name="id">
             <RequiredMark when />
             <HelpMark field={field.fields.find((child) => child.key === "id") ?? field} name="id" />
-          </span>
+          </FieldKey>
           <div className="field-value">
             <input type="text" aria-label="id" autoFocus required value={id} onChange={(event) => write({ ...added, id: typedName(event.target.value) })} />
             {nameError && <span className="field-error">{nameError}</span>}
@@ -871,16 +868,15 @@ export function Rules(props: {
   const [adding, setAdding] = useState(false);
   return (
     <div className={`field${props.changed ? " changed" : ""}${props.errors.length > 0 ? " invalid" : ""}`} data-key={field.key}>
-      <span className="field-key">
-        <code>{field.key}</code>
+      <FieldKey name={field.key}>
         <HelpMark field={field} name={field.key} />
-      </span>
+      </FieldKey>
       <div className="field-value rules">
         {rules.length === 0 && !adding && <span className="muted">None</span>}
         {rules.length > 0 && (
-          <ul className="rule-list">
+          <ul className="rule-list rule-chips">
             {rules.map((rule, index) => (
-              <li key={`${index} ${ruleWords(rule)}`}>
+              <li key={`${index} ${ruleWords(rule)}`} className="tag rule">
                 {ruleWords(rule)}
                 <button
                   type="button"
@@ -951,11 +947,12 @@ function RuleForm(props: { id: string; tags: string[]; onAdd: (rule: PlacementRu
           <option key={suggestion} value={suggestion} />
         ))}
       </datalist>
+      {/* Not Add and Cancel: in a dialog those are its own, one row below (#2007). */}
       <button type="button" onClick={() => props.onAdd(ruleOf(kind, typed))}>
-        Add
+        Add rule
       </button>
-      <button type="button" className="link" onClick={props.onCancel}>
-        Cancel
+      <button type="button" className="remove" title="Cancel" aria-label="Cancel rule" onClick={props.onCancel}>
+        ×
       </button>
     </div>
   );

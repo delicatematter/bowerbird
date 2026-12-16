@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, type OperationError, call } from "../api";
+import { PageHead } from "../page-head";
 import { Ago, DownloadBar, Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, ReleaseName } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
@@ -196,17 +197,19 @@ export function Activity() {
 
   return (
     <section>
-      <div className="page-head">
-        <h1>Activity</h1>
-        {title && (
-          <span>
-            <TitleName title={title} />{" "}
-            <Link to={addressOf(undefined, filter)} className="clear-filters">
-              Clear
-            </Link>
-          </span>
-        )}
-      </div>
+      <PageHead
+        title="Activity"
+        summary={
+          title && (
+            <>
+              <TitleName title={title} />{" "}
+              <Link to={addressOf(undefined, filter)} className="clear-filters">
+                Clear
+              </Link>
+            </>
+          )
+        }
+      />
       {!titleId && <Feeds />}
       <h2 className="section-title">
         Jobs running {jobs.value.running.length === 0 && <span className="muted">none</span>}

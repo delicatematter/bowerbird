@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
+import { PageHead } from "../page-head";
 import { ErrorBox, Joined, Loading, useAction, useLoad } from "../common";
 import { useDraft } from "../fields";
 import { type LiveMessage, useNow } from "../live";
@@ -22,9 +23,7 @@ export function Schedules() {
   const { schedules } = loaded.value;
   return (
     <section>
-      <div className="page-head">
-        <h1>Schedules</h1>
-      </div>
+      <PageHead title="Schedules" />
       <div className="table-scroll">
         <table className="list schedules stack">
           <thead>

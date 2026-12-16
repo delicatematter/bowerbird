@@ -18,6 +18,7 @@ import type {
   WantState,
 } from "../types";
 import { SORTS, addressOf, filterOf, statesOf, type Shown } from "../wants-filter";
+import { PageHead } from "../page-head";
 import {
   ATTEMPT_OUTCOME_LABEL,
   WANT_STATE_LABEL,
@@ -81,11 +82,11 @@ export function Wants() {
 
   return (
     <section>
-      <div className="page-head">
-        <h1>Wants</h1>
-        {total !== undefined && <span className="count">{countOfWhole(total, list.last?.whole, "want")}</span>}
-      </div>
-      {counts && <StateCounts counts={counts} shown={shown} onShow={show} />}
+      <PageHead
+        title="Wants"
+        summary={total !== undefined && countOfWhole(total, list.last?.whole, "want")}
+        tabs={counts && <StateCounts counts={counts} shown={shown} onShow={show} />}
+      />
       <div className="toolbar">
         <TextFilter label="Filter by name" value={name} onChange={(next) => redirect(addressOf({ ...filter, name: next }))} />
         <select

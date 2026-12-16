@@ -1,5 +1,6 @@
 // The header's Downloads: what Bowerbird holds in the download client, under the client's name and state.
 import { call } from "../api";
+import { PageHead } from "../page-head";
 import { CancelDownload } from "../cancel-download";
 import { ClientWord, Empty, ErrorBox, Loading, ReleaseName, SeedingWords } from "../common";
 import { Help } from "../help";
@@ -46,10 +47,7 @@ export function Downloads() {
   const list = useDownloads();
   return (
     <section>
-      <div className="page-head">
-        <h1>Downloads</h1>
-        <ClientPill client={list.last} linked />
-      </div>
+      <PageHead title="Downloads" summary={list.last && <ClientPill client={list.last} linked />} />
       <DownloadList list={list} />
     </section>
   );

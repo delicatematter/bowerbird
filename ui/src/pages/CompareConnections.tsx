@@ -4,8 +4,9 @@ import { ApiError, call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
 import { Confirm, useConfirm } from "../confirm";
-import { HelpMark, useSecretList } from "../fields";
+import { FieldKey, HelpMark, useSecretList } from "../fields";
 import { AddButton, Dialog } from "../form";
+import { ListHead } from "../page-head";
 import { Help } from "../help";
 import { at } from "../tree";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "../types";
@@ -67,10 +68,10 @@ export function CompareConnections() {
   const missing = SOURCES.filter(({ source }) => !stored.some((s) => s.source === source));
   return (
     <>
-      <div className="list-head">
-        <h2 className="section-title">Compare connections</h2>
-        {!loaded && missing.length > 0 && <AddButton thing="Compare connection" onClick={() => setOpen({})} />}
-      </div>
+      <ListHead
+        title="Compare connections"
+        add={!loaded && missing.length > 0 && <AddButton thing="Compare connection" onClick={() => setOpen({})} />}
+      />
       {loaded?.status === "failed" ? (
         <ErrorBox error={loaded.error} />
       ) : loaded ? (
@@ -203,10 +204,7 @@ export function ConnectionField(props: { fields: Field[]; setting: string; leaf:
   const field = fieldAt(props.fields, props.setting);
   return (
     <div className={`field${props.error ? " invalid" : ""}`} data-key={props.setting}>
-      <span className="field-key">
-        <code>{props.leaf}</code>
-        {field && <HelpMark field={field} name={props.leaf} />}
-      </span>
+      <FieldKey name={props.leaf}>{field && <HelpMark field={field} name={props.leaf} />}</FieldKey>
       <div className="field-value">
         {props.children}
         {props.error && <span className="field-error">{props.error}</span>}
