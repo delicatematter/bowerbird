@@ -5476,8 +5476,9 @@ export type WantAddInput = {
    */
   scope?: ScopeInput | null;
   /**
-   * Tags to add, as tag_add would; none the Title has is removed. A show tagged `daily`
-   * is searched by air date, one tagged `anime` by its absolute number too.
+   * Tags to add, as tag_add would, refused alike over 40 characters; none the Title has
+   * is removed. A show tagged `daily` is searched by air date, one tagged `anime` by its
+   * absolute number too.
    */
   tags?: Tag[];
   /** Release year; tells remakes apart. */

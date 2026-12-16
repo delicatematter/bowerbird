@@ -200,5 +200,5 @@ test("a Done Want offers Pick release, with no Cancel want or Forget", async () 
 // Mutation: the Want page drawing `Tags` again: no Add tag.
 test("the Want page edits Tags as the Title page does", async () => {
   const page = await mount(Page, `/wants/${WANT_ID}`, answers(SHAPES.downloading));
-  page.find(/^Add tag/, "button");
+  page.find("Add tag", "input");
 });

@@ -9,8 +9,14 @@ export type RuleKind = (typeof RULE_KINDS)[number];
 export const tagOf = (raw: string) =>
   raw
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/[^\p{Alphabetic}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "");
+
+/** The most characters a Tag a person adds may hold (Rust `Tag::MAX_CHARS`). */
+export const TAG_MAX_CHARS = 40;
+
+/** Past `TAG_MAX_CHARS` in its saved form, counted in code points as Rust counts chars. */
+export const tagTooLong = (tag: string) => [...tag].length > TAG_MAX_CHARS;
 
 /** Typed Tags, split at spaces and commas, each once. */
 export const tagsOf = (typed: string) => [...new Set(typed.split(/[\s,]+/).map(tagOf).filter(Boolean))];

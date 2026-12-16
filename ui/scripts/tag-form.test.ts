@@ -1,0 +1,65 @@
+// node --test scripts/
+// #1889: Add tag shows the Tag as tag_add keeps it before it is sent, holds a Tag to the
+// server's length, and offers the Tags other Titles have.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { after, test } from "node:test";
+import { createElement, type ComponentType } from "react";
+import { calls, done, load, mount, words } from "./page.ts";
+
+after(done);
+
+type Title = { id: string; kind: string; tags: string[] };
+const { TagEditor } = await load<{ TagEditor: ComponentType<{ title: Title }> }>("pages/TitlePage.tsx");
+const { TAG_MAX_CHARS, tagOf } = await load<{ TAG_MAX_CHARS: number; tagOf: (raw: string) => string }>("placement-rules.ts");
+
+// The cases Rust `Tag::new` and `Tag::MAX_CHARS` are held to (`tags_are_plain_lowercase_words`).
+const shared = JSON.parse(
+  readFileSync(new URL("../../crates/bowerbird-core/src/tag_forms.json", import.meta.url), "utf8"),
+) as { max_chars: number; forms: [string, string | null][] };
+
+test("the page's Tag form and length are the server's", () => {
+  assert.equal(TAG_MAX_CHARS, shared.max_chars);
+  for (const [raw, tag] of shared.forms) assert.equal(tagOf(raw) || null, tag, raw);
+});
+
+const TITLE = { id: "title_quillmere00000000", kind: "film", name: "Quillmere", tags: ["film", "2010s"] };
+const answers = {
+  tag_list: { tags: [{ tag: "film", origin: "classifier" }, { tag: "2010s", origin: "classifier" }] },
+  media_path_list: { held: { bytes: 0, files: 0, titles: 2 }, media_paths: [], tags: ["film", "2010s", "favorite-shows", "fantasy"] },
+  tag_add: (args: Record<string, unknown>) => ({ ...TITLE, tags: [...TITLE.tags, args.tag], change: `tag ${args.tag} added` }),
+};
+const open = () => mount(() => createElement(TagEditor, { title: TITLE }), `/titles/${TITLE.id}`, answers);
+const added = () => calls.filter((call) => call.name === "tag_add").map((call) => call.args.tag);
+
+// Mutation: the preview chip left out: "favorite-films" is not on the page before saving.
+test("typing Favorite Films!! reads favorite-films before it is added, and adds that", async () => {
+  const page = await open();
+  const input = page.find<HTMLInputElement>("Add tag", "input");
+  await page.type(input, "Favorite Films!!");
+  assert.equal(words(page.find("Saved as favorite-films")), "favorite-films");
+  assert.deepEqual(added(), [], "nothing is sent while typing");
+  await page.click(page.find("Add", "button"));
+  assert.deepEqual(added(), ["favorite-films"]);
+  assert.equal(input.value, "", "the box empties once added");
+});
+
+// Mutation: `tagTooLong` always false: Add stays enabled and the Tag is sent.
+test("a Tag over the limit is marked and cannot be added", async () => {
+  const page = await open();
+  const input = page.find<HTMLInputElement>("Add tag", "input");
+  await page.type(input, "x".repeat(TAG_MAX_CHARS + 1));
+  assert.equal(input.getAttribute("aria-invalid"), "true");
+  assert.match(page.text(), /At most 40 characters/);
+  assert.equal(page.find<HTMLButtonElement>("Add", "button").disabled, true);
+  await page.type(input, "x".repeat(TAG_MAX_CHARS));
+  assert.equal(page.find<HTMLButtonElement>("Add", "button").disabled, false, "the longest allowed Tag is taken");
+});
+
+// Mutation: suggestions from `title.tags` in place of the known Tags: fantasy is not offered.
+test("Add tag offers the Tags other Titles have, not the Title's own", async () => {
+  const page = await open();
+  await page.type(page.find<HTMLInputElement>("Add tag", "input"), "Fa");
+  const offered = page.findAll((element) => element.tagName === "OPTION").map((option) => option.getAttribute("value"));
+  assert.deepEqual(offered, ["favorite-shows", "fantasy"]);
+});

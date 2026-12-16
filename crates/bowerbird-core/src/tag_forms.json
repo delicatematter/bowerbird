@@ -1,0 +1,16 @@
+{
+  "max_chars": 40,
+  "forms": [
+    ["Science Fiction", "science-fiction"],
+    ["Action & Adventure", "action-adventure"],
+    ["Copper Gate Pictures.", "copper-gate-pictures"],
+    ["  Stand-Up  ", "stand-up"],
+    ["Favorite Films!!", "favorite-films"],
+    ["US", "us"],
+    ["Amélie", "amélie"],
+    ["हिंदी", "हिंदी"],
+    ["ÉTÉ 1990s", "été-1990s"],
+    ["&", null],
+    ["", null]
+  ]
+}

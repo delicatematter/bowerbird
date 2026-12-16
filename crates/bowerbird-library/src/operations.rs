@@ -183,7 +183,8 @@ impl Operation for TagAdd {
         and from the Title's next placement on its files go to the first Media path with a \
         placement rule the Title matches, Tags included; files \
         already placed do not move, and the Title stays in the Media path they are in. On a \
-        Title that has it already, `change` is null.";
+        Title that has it already, `change` is null. A Tag over 40 characters once saved \
+        is refused.";
     type Input = TagInput;
     type Output = TagOutput;
 
@@ -192,6 +193,7 @@ impl Operation for TagAdd {
         context: CallContext,
         input: TagInput,
     ) -> Result<TagOutput, OperationError> {
+        Tag::check_added([&input.tag])?;
         self.0.set(context, input, TagOrigin::Added).await
     }
 }
@@ -259,5 +261,75 @@ impl Operation for PlacementExplain {
         let library = self.library_config.library().ok_or_else(no_library)?;
         let choice = crate::media_path_choice::choose(&library, &title, &placed);
         Ok(PlacementExplainOutput { title, choice })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bowerbird_core::id::{ProfileId, UserId};
+    use bowerbird_core::{Caller, ErrorKind, ExternalIds, Kind, Scope};
+    use bowerbird_wants::want::NewWant;
+
+    use super::*;
+
+    /// #1889: tag_add refuses a Tag over 40 characters in its saved form, and keeps nothing.
+    #[tokio::test]
+    async fn tag_add_refuses_a_tag_over_forty_characters() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_wants::testing::store(dir.path());
+        let wanted = store
+            .call(|connection| {
+                let input = NewWant {
+                    kind: Kind::Film,
+                    name: "Cedar Hollow".into(),
+                    year: Some(2011),
+                    ids: ExternalIds::default(),
+                    scope: Scope::default(),
+                    profile_id: ProfileId::new("hd"),
+                };
+                want::add_picked(
+                    connection,
+                    &EventBus::default(),
+                    input,
+                    &want::Picked::default(),
+                    &want::all_placeable(),
+                    &want::adopts_nothing(),
+                    "local",
+                )
+            })
+            .await
+            .unwrap();
+        let add = TagAdd(SetTag {
+            store: store.clone(),
+            bus: EventBus::default(),
+        });
+        let call = |tag: &str| {
+            let context = CallContext {
+                caller: Caller::User(UserId::generate()),
+            };
+            let input = TagInput {
+                title_id: wanted.title.id.clone(),
+                tag: Tag::new(tag).unwrap(),
+            };
+            add.call(context, input)
+        };
+
+        // 41 characters typed, 40 once saved: the limit counts the saved form.
+        let forty = format!("{} Tag!", "x".repeat(36));
+        let added = call(&forty).await.unwrap();
+        assert!(added.title.tags.iter().any(|tag| tag.as_str().len() == 40));
+        let refused = call(&"y".repeat(41)).await.unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::InvalidInput);
+        assert_eq!(refused.message, "a Tag holds at most 40 characters");
+        let title_id = wanted.title.id.clone();
+        let tags = store
+            .call(move |connection| want::title(connection, &title_id))
+            .await
+            .unwrap()
+            .tags;
+        assert!(
+            !tags.iter().any(|tag| tag.as_str().starts_with('y')),
+            "{tags:?}"
+        );
     }
 }

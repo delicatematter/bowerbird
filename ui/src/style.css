@@ -1540,8 +1540,10 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 28px;
+  min-height: 28px;
+  max-width: 100%;
   padding: 0 10px;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line);
   border-radius: 5px;
   background: var(--well);
@@ -1569,6 +1571,16 @@ main {
 /* Sent, and waiting for the server to agree. */
 .tag.pending {
   opacity: 0.55;
+}
+
+/* Add tag's preview of what tag_add keeps. */
+.tag.tag-form {
+  border-style: dashed;
+}
+
+.tag.tag-form.too-long {
+  border-color: var(--redhi);
+  color: var(--redhi);
 }
 
 .confirm {
@@ -1915,7 +1927,8 @@ td.num {
   white-space: nowrap;
 }
 
-.events code {
+.events code,
+.events b {
   overflow-wrap: anywhere;
 }
 

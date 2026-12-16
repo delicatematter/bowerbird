@@ -7,6 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::language::Language;
+use crate::operation::{ErrorKind, OperationError};
 use crate::plugin::{ShowType, TitleFacts};
 use crate::text_enum;
 use crate::title::{Kind, Numbering};
@@ -18,6 +19,10 @@ use crate::title::{Kind, Numbering};
 pub struct Tag(String);
 
 impl Tag {
+    /// The most characters a Tag a person adds may hold. Not checked on read: a longer one
+    /// stored before the limit, or brought by an Import, still reads.
+    pub const MAX_CHARS: usize = 40;
+
     /// Lowercases and joins the words with `-`; `None` when nothing is left.
     pub fn new(raw: &str) -> Option<Self> {
         let mut tag = String::with_capacity(raw.len());
@@ -36,6 +41,18 @@ impl Tag {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Refuses any of `tags` past `MAX_CHARS`.
+    pub fn check_added<'a>(tags: impl IntoIterator<Item = &'a Tag>) -> Result<(), OperationError> {
+        let too_long = |tag: &Tag| tag.0.chars().count() > Self::MAX_CHARS;
+        if tags.into_iter().any(too_long) {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("a Tag holds at most {} characters", Self::MAX_CHARS),
+            ));
+        }
+        Ok(())
     }
 
     /// `film` or `show`: the Classifier gives every Title one of them, so any other Tag is
@@ -161,19 +178,31 @@ mod tests {
         tags.into_iter().map(|tag| tag.0).collect()
     }
 
+    /// The cases `ui/scripts/tag-form.test.ts` holds the page's `tagOf` and `TAG_MAX_CHARS`
+    /// to, so the form a person sees is the one saved.
+    #[derive(Deserialize)]
+    struct Forms {
+        max_chars: usize,
+        forms: Vec<(String, Option<String>)>,
+    }
+
     #[test]
     fn tags_are_plain_lowercase_words() {
-        for (raw, tag) in [
-            ("Science Fiction", Some("science-fiction")),
-            ("Action & Adventure", Some("action-adventure")),
-            ("Copper Gate Pictures.", Some("copper-gate-pictures")),
-            ("  Stand-Up  ", Some("stand-up")),
-            ("US", Some("us")),
-            ("Amélie", Some("amélie")),
-            ("&", None),
-        ] {
-            assert_eq!(Tag::new(raw).map(|t| t.0).as_deref(), tag, "{raw:?}");
+        let forms: Forms = serde_json::from_str(include_str!("tag_forms.json")).unwrap();
+        assert_eq!(forms.max_chars, Tag::MAX_CHARS);
+        for (raw, tag) in forms.forms {
+            assert_eq!(Tag::new(&raw).map(|t| t.0), tag, "{raw:?}");
         }
+    }
+
+    #[test]
+    fn a_tag_added_holds_at_most_forty_characters() {
+        let tag = |chars: usize| Tag::new(&"a".repeat(chars)).unwrap();
+        assert!(Tag::check_added([&tag(40), &Tag::new("film").unwrap()]).is_ok());
+        let refused = Tag::check_added([&Tag::new("film").unwrap(), &tag(41)]).unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::InvalidInput);
+        // Characters, not bytes: 40 accented letters are 80 bytes.
+        assert!(Tag::check_added([&Tag::new(&"é".repeat(40)).unwrap()]).is_ok());
     }
 
     #[test]

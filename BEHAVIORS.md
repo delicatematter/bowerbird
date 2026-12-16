@@ -116,6 +116,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_file` (`crates/bowerbird-engine/tests/better_copies.rs`)
   - Code: `stop_reason` (`bowerbird-engine/src/engine.rs`); `want::set_part_state` (`DownloadProgress::stopping`)
   - Mutated: `stop_reason` not stopping when every Part is skipped (the upgrade stays in the client); `set_part_state` not marking a skipped Part stopping (the download reads running)
+- **1.30** You can add a tag to a film or show on its page. A tag is saved lowercase, its words joined by `-`. As you type, the page shows the tag as it will be saved, so `Favorite Films!!` reads `favorite-films` before you add it. A tag you add holds at most 40 characters. A longer one is refused, on the page and by the API. The box offers the tags other films and shows have. A long tag wraps inside its chip and its Activity line. It never widens a page.
+  - Tests: `tag_add_refuses_a_tag_over_forty_characters`; `a_tag_added_holds_at_most_forty_characters`; `tags_are_plain_lowercase_words`; `ui/scripts/tag-form.test.ts`
+  - Code: `Tag::MAX_CHARS`, `Tag::check_added` (`bowerbird-core/src/tag.rs`), called by `tag_add` and `want_add`; `tagOf`, `tagTooLong` (`ui/src/placement-rules.ts`), held to Rust's by `tag_forms.json`; `TagEditor` (`ui/src/pages/TitlePage.tsx`)
+  - Mutated: `tag_add` without `check_added`: the Rust test takes a 41-character Tag; the preview chip left out, `tagTooLong` always false, suggestions from the Title's own Tags, `tagOf` dropping digits: each fails its UI test
 
 ## 2. Quality and profiles
 

@@ -123,8 +123,9 @@ pub struct WantAddInput {
     /// Media path stay there.
     #[serde(default)]
     pub media_path_id: Option<MediaPathId>,
-    /// Tags to add, as tag_add would; none the Title has is removed. A show tagged `daily`
-    /// is searched by air date, one tagged `anime` by its absolute number too.
+    /// Tags to add, as tag_add would, refused alike over 40 characters; none the Title has
+    /// is removed. A show tagged `daily` is searched by air date, one tagged `anime` by its
+    /// absolute number too.
     #[serde(default)]
     pub tags: Vec<Tag>,
     /// Pick release: the Release to take, by its name as release_list lists it, in place
@@ -210,6 +211,7 @@ impl Operation for WantAdd {
         if let Some(profile_id) = &input.profile_id {
             check_profile(&self.profiles, profile_id)?;
         }
+        Tag::check_added(&input.tags)?;
         let pick = input.release_name.clone();
         if pick.as_ref().is_some_and(|name| name.trim().is_empty()) {
             return Err(OperationError::new(

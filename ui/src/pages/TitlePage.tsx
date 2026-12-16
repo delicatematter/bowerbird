@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { call } from "../api";
 import {
   Empty,
@@ -17,13 +17,14 @@ import {
   mediaPathPage,
   useAction,
   useLoad,
+  useMediaPaths,
   type Loaded,
 } from "../common";
 import { RunningDownload } from "../cancel-download";
 import { offers } from "../want-actions";
 import { CancelWant, CancelWantConfirm } from "../cancel-want";
 import { Confirm, useConfirm } from "../confirm";
-import { Dialog } from "../form";
+import { TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong } from "../placement-rules";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link, navigate } from "../router";
 import { say, titleNamed } from "../notice";
@@ -496,7 +497,6 @@ function Identify({ title }: { title: Title }) {
 export function TagEditor({ title }: { title: Title }) {
   const [typed, setTyped] = useState("");
   const action = useAction();
-  // A new Tag shows once the server has it: it normalizes what was typed ("Stand Up" is stand-up).
   const [removing, setRemoving] = useState<string[]>([]);
   useEffect(() => {
     setRemoving((before) => before.filter((tag) => title.tags.includes(tag)));
@@ -504,17 +504,18 @@ export function TagEditor({ title }: { title: Title }) {
   useEffect(() => {
     if (action.error) setRemoving([]);
   }, [action.error]);
-  const [adding, setAdding] = useState(false);
   const adder = useAction();
-  const close = () => {
-    setAdding(false);
-    setTyped("");
-    adder.clear();
-  };
-  const add = () => {
-    const tag = typed.trim();
-    if (!tag) return Promise.resolve(false as const);
-    return adder.run(() => call<Title>("tag_add", { title_id: title.id, tag }), close).then((worked) => worked && { name: tag });
+  // What tag_add will keep, shown before it is sent.
+  const form = tagOf(typed);
+  const tooLong = tagTooLong(form);
+  const mediaPaths = useMediaPaths();
+  const knownTags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
+  const offered = form ? tagSuggestions(form, knownTags).filter((tag) => !title.tags.includes(tag)) : [];
+  const suggestions = useId();
+  const add = (event: FormEvent) => {
+    event.preventDefault();
+    if (!form || tooLong || adder.pending) return;
+    adder.run(() => call<Title>("tag_add", { title_id: title.id, tag: form }), () => setTyped(""));
   };
   const origins = useLoad(
     `tag_list:${title.id}:${title.tags.join(",")}`,
@@ -549,31 +550,35 @@ export function TagEditor({ title }: { title: Title }) {
           <Tags tags={added} onRemove={remove} pending={removing} help={help} />
         </div>
       )}
-      <button type="button" onClick={() => setAdding(true)}>
-        Add tag
-      </button>
+      <form className="toolbar" onSubmit={add}>
+        <input
+          aria-label="Add tag"
+          placeholder="Add tag"
+          list={suggestions}
+          value={typed}
+          aria-invalid={tooLong || undefined}
+          onChange={(event) => {
+            setTyped(event.target.value);
+            adder.clear();
+          }}
+        />
+        <datalist id={suggestions}>
+          {offered.map((tag) => (
+            <option key={tag} value={tag} />
+          ))}
+        </datalist>
+        {form && form !== typed.trim() && (
+          <span className={tooLong ? "tag tag-form too-long" : "tag tag-form"} aria-label={`Saved as ${form}`}>
+            {form}
+          </span>
+        )}
+        <button type="submit" disabled={!form || tooLong || adder.pending}>
+          Add
+        </button>
+        {tooLong && <span className="field-error">At most {TAG_MAX_CHARS} characters</span>}
+      </form>
+      {adder.error && <ErrorBox error={adder.error} />}
       {action.error && <ErrorBox error={action.error} />}
-      {adding && (
-        <Dialog
-          label="Add tag"
-          submit="Add"
-          dirty={typed !== ""}
-          ready={typed.trim() !== ""}
-          busy={adder.pending}
-          actions={adder.error && <ErrorBox error={adder.error} />}
-          onSubmit={add}
-          onClose={close}
-        >
-          <div className="field" data-key="tag">
-            <label className="field-key" htmlFor="new-tag">
-              <code>tag</code>
-            </label>
-            <div className="field-value">
-              <input id="new-tag" autoFocus required value={typed} onChange={(event) => setTyped(event.target.value)} />
-            </div>
-          </div>
-        </Dialog>
-      )}
     </div>
   );
 }
