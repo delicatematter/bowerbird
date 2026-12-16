@@ -174,6 +174,8 @@ pub struct Config {
     secrets: Secrets,
     /// In the order claimed: a kind's check may look up kinds claimed before it.
     kinds: Vec<(&'static str, Arc<dyn AnyKind>)>,
+    /// (kind, id) of each item Bowerbird ships, which a Config item of that id replaces.
+    builtins: BTreeSet<(&'static str, ConfigItemId)>,
 }
 
 /// Where a Config item names a Secret.
@@ -194,7 +196,14 @@ impl Config {
             bus,
             secrets,
             kinds: Vec::new(),
+            builtins: BTreeSet::new(),
         }
+    }
+
+    /// Names the `K` items Bowerbird ships, so a save over one logs `update` and its delete
+    /// `reset`, as the item never stops existing.
+    pub fn builtins<K: ConfigKind>(&mut self, ids: impl IntoIterator<Item = K::Id>) {
+        (self.builtins).extend(ids.into_iter().map(|id| (K::KEY, id.into())));
     }
 
     pub fn secrets(&self) -> &Secrets {
@@ -498,14 +507,17 @@ impl Config {
                 None => InSave::Deleted,
             };
             save_items.insert(key, &change.id, in_save);
+            let builtin = (self.builtins).contains(&(*key, change.id.clone()));
             let action = match (&before, &change.item) {
                 (None, None) => {
                     errors.push(error("", "no such item to delete".to_owned()));
                     continue;
                 }
                 (Some(before), Some(item)) if before == item => continue,
+                (None, Some(_)) if builtin => ConfigAction::Update,
                 (None, Some(_)) => ConfigAction::Create,
                 (Some(_), Some(_)) => ConfigAction::Update,
+                (Some(_), None) if builtin => ConfigAction::Reset,
                 (Some(_), None) => ConfigAction::Delete,
             };
             let text = change.item.as_ref().map(render).transpose()?;

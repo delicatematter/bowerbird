@@ -384,7 +384,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Rule chain | `RULE_CHAIN` | | The fixed Rules every Release passes. Crate `bowerbird-rules`. |
 | Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release. |
 | Built-in Profile | `builtin_profiles` | | `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `any`; a Config Profile of the same id replaces one. |
-| Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Where a Profile is defined: `builtin` or `config`. Not a setting's Origin. |
+| Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Whether a Profile is built in, a Config item with a new id, or a Config item in place of the built-in of its id: the words of Script origin. Not a setting's Origin. |
 | Profiles | `Profiles`, `CompiledProfile` | | Every Profile by id, compiled. |
 | Profile check | `ProfileCheck`, `LevelCheck` | `profile_check`, `release_name`, `part_count`, `lacked`, `why` | Judging a release name or Quality against a Profile, Level by Level. |
 | Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_when_done`, `Upgrade`, `Upgrades`, `WantFacts::upgrades`, `WantState::done` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `looks_for_better`, `unmet` | A Release that replaces a media file of a Want: while it is open, a higher Level, an earlier language, on target where the file is not, or any Level for a file meeting none; once done, only a higher Level, an earlier language, or any Level for a file meeting none, from a Feed. A Title with no Want, or a canceled one, is never upgraded. A Title is `upgrading` from Search on; a done Want takes a working word only past Decide and never for a Shadow choice, since until then nothing may come. |
@@ -595,7 +595,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Plan, apply | `Commit` | `plan`, `applied` | A dry run that answers what a change would do, then the change. |
 | Config change | `Change`, `Written`, `ConfigChange` | `config`, `changes`, `config_applied` | An item to create, replace or delete; what was written; the record in `config_applied`. |
 | Save items | `SaveItems`, `InSave` | | A save's items as a kind's check sees them, before they are written. |
-| Config action | `ConfigAction` | `action` | `create`, `update` or `delete`. |
+| Config action | `ConfigAction` | `action` | `create`, `update`, `delete` or `reset`. A first save over a built-in item is `update`, and deleting that item is `reset`: the built-in is back. |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field. |
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs and metrics. |
 | Log level | `LogLevel` | `log_level`, `--log-level` | The lowest level of Bowerbird's own lines written: `debug`, `info`, `warn`, `error` or `fatal`. Not a Profile's Level. |

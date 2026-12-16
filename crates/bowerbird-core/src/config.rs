@@ -139,8 +139,11 @@ pub fn entry_field(list: &str, index: usize, id: Option<&str>) -> String {
 text_enum! {
     pub enum ConfigAction ("config action") {
         Create = "create",
+        /// Also a first save over a built-in item of the same id.
         Update = "update",
         Delete = "delete",
+        /// A delete of an item that replaced a built-in one: the built-in is back.
+        Reset = "reset",
     }
 }
 

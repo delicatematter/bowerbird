@@ -60,8 +60,8 @@ test("the Tracker list marks an added script and a replacing one, and a built-in
 
 test("the list's Scripts say each Config script's word, who saved it and when", async () => {
   const page = await mount(Trackers, "/settings/trackers", answers);
-  assert.deepEqual(parts(item(page, "tracker_script/quietarchive")), ["Site quietarchive", "Added", saver("agent-one"), "Remove…"]);
-  assert.deepEqual(parts(item(page, "tracker_script/paperdocks")), ["Site paperdocks", "Replaces built-in", saver("Ada"), "Remove…"]);
+  assert.deepEqual(parts(item(page, "tracker_script/quietarchive")), ["Site quietarchive", "Added", saver("agent-one"), "Remove"]);
+  assert.deepEqual(parts(item(page, "tracker_script/paperdocks")), ["Site paperdocks", "Replaces built-in", saver("Ada"), "Reset"]);
   assert.equal(page.findAll((e) => e.dataset.item === "tracker_script/lanternhall").length, 0, "a built-in script is no Config item");
 });
 

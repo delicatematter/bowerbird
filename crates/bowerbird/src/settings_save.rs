@@ -974,6 +974,63 @@ async fn an_added_script_names_its_saver_and_a_removed_replacement_restores_the_
     assert!(tracker_three.get("by").is_none(), "{tracker_three}");
 }
 
+/// #2018: a built-in Profile never stops existing, so a first save over it is a change and
+/// deleting that save is a reset; an item of a new id is added and removed.
+#[tokio::test]
+async fn a_save_over_a_built_in_logs_a_change_and_its_delete_a_reset() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
+    let logged = async |config: Value| {
+        let answer = call(&app, "settings_save", json!({ "config": config })).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        let events = call(&app, "event_list", json!({"name": "config_applied"})).await;
+        let applied = events["items"][0].clone();
+        let actions = |changes: &Value| -> Vec<String> {
+            (changes.as_array().expect("changes").iter())
+                .map(|change| {
+                    format!(
+                        "{} {}",
+                        change["action"].as_str().unwrap_or("?"),
+                        change["id"]
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(actions(&answer["config"]), actions(&applied["changes"]));
+        actions(&answer["config"])
+    };
+
+    let saved = logged(json!([
+        {"kind": "profile", "id": "1080p", "item": profile},
+        {"kind": "profile", "id": "made-up", "item": profile},
+        {"kind": "tracker_script", "id": "tracker_three", "item": script("Not Tracker Three")},
+    ]))
+    .await;
+    assert_eq!(
+        saved,
+        [
+            r#"update "1080p""#,
+            r#"create "made-up""#,
+            r#"update "tracker_three""#
+        ]
+    );
+    let removed = logged(json!([
+        {"kind": "profile", "id": "1080p", "item": null},
+        {"kind": "profile", "id": "made-up", "item": null},
+        {"kind": "tracker_script", "id": "tracker_three", "item": null},
+    ]))
+    .await;
+    assert_eq!(
+        removed,
+        [
+            r#"reset "1080p""#,
+            r#"delete "made-up""#,
+            r#"reset "tracker_three""#
+        ]
+    );
+}
+
 /// Invariant 6, #933: no URL field, of a Config kind or of settings, keeps a credential in
 /// its userinfo or query, whether it comes by a save or is found in a file at start, and no
 /// refusal answers any part of it back.

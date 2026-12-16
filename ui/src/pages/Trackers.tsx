@@ -3,7 +3,6 @@
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { Ago, ErrorBox, Loading, useAction, useLoad } from "../common";
-import { Confirm, useConfirm } from "../confirm";
 import { AddButton } from "../form";
 import { Help } from "../help";
 import type { LiveMessage } from "../live";
@@ -23,7 +22,7 @@ import {
   type Tone,
 } from "../words";
 import { Switch } from "../switch";
-import { saveItems } from "./SettingsBlocks";
+import { RemoveItem, saveItems } from "./SettingsBlocks";
 
 const TRACKERS = "/settings/trackers";
 /** The add page's address. */
@@ -190,7 +189,13 @@ function Scripts({ scripts, names }: { scripts: ListedScript[]; names: Names }) 
       <table className="list stack config-rows">
         <tbody>
           {items.map((file) => (
-            <ScriptRow key={file.id} file={file} name={names.script(file.id)} script={scripts.find((s) => s.id === file.id && s.origin !== "builtin")} />
+            <ScriptRow
+              key={file.id}
+              file={file}
+              name={names.script(file.id)}
+              script={scripts.find((s) => s.id === file.id && s.origin !== "builtin")}
+              reset={scripts.some((s) => s.id === file.id && s.origin !== "added")}
+            />
           ))}
         </tbody>
       </table>
@@ -198,9 +203,8 @@ function Scripts({ scripts, names }: { scripts: ListedScript[]; names: Names }) 
   );
 }
 
-function ScriptRow({ file, name, script }: { file: Item; name: string; script?: ListedScript }) {
-  const confirm = useConfirm();
-  const action = useAction();
+/** `reset`: a built-in script has its id, so a refused file replaces one too. */
+function ScriptRow({ file, name, script, reset }: { file: Item; name: string; script?: ListedScript; reset: boolean }) {
   const saved = script && scriptSavedWords(script, Date.now());
   return (
     <tr data-item={`tracker_script/${file.id}`}>
@@ -219,24 +223,7 @@ function ScriptRow({ file, name, script }: { file: Item; name: string; script?: 
         {saved}
       </td>
       <td className="row-actions">
-        {confirm.asking ? (
-          <Confirm as="span" back="Keep" busy={action.pending} onBack={confirm.back}>
-            Remove {name}?{" "}
-            <button
-              type="button"
-              className="danger"
-              disabled={action.pending}
-              onClick={() => action.run(() => saveItems([{ kind: "tracker_script", id: file.id, item: null }]), confirm.done)}
-            >
-              Remove
-            </button>
-          </Confirm>
-        ) : (
-          <button ref={confirm.opener} type="button" aria-label={`Remove ${name}`} onClick={() => confirm.ask(true)}>
-            Remove…
-          </button>
-        )}
-        {action.error && <ErrorBox error={action.error} />}
+        <RemoveItem kind="tracker_script" id={file.id} name={name} reset={reset} />
       </td>
     </tr>
   );

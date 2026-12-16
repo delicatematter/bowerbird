@@ -17,14 +17,15 @@ const NEW = "new";
 /** A Profile has sections, Levels and the Check: it opens on its own page. */
 export const profilePage = (id?: string) => `${PROFILES}/${encodeURIComponent(id ?? NEW)}`;
 
-const seed = (profile: ProfileSummary): Seed => ({ id: profile.id, item: profile.item });
+/** A built-in's description tells of its own Levels, so a save over it starts without one (rules.md). */
+const seed = ({ id, item: { description: _, ...item } }: ProfileSummary): Seed => ({ id, item });
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 
 /**
  * Each Profile as a row: its Levels as bars on one scale, its Titles, and Default on the signed-in user's New Want
  * Profile. Built-in and Config Profiles look alike; only a Config one has a file to remove. Saving a built-in one
- * makes a Config Profile of its id.
+ * makes a Config Profile of its id, which Reset removes.
  */
 export function Profiles() {
   const loaded = useChoices();
@@ -123,7 +124,14 @@ function ProfileRow(props: { id: string; profile?: ProfileSummary; file?: Item; 
         <Link to={profilePage(id)} className="button">
           Edit
         </Link>
-        {file && <RemoveItem kind="profile" id={id} />}
+        {file && (
+          <RemoveItem
+            kind="profile"
+            id={id}
+            reset={!!profile && profile.origin !== "added"}
+            usedBy={props.titles ? countOf(props.titles, "Title") : undefined}
+          />
+        )}
         {action.error && <ErrorBox error={action.error} />}
       </td>
     </tr>

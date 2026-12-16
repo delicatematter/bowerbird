@@ -3594,8 +3594,10 @@ td.row-actions {
   margin-left: 8px;
 }
 
+/* Not wrapping, so the table counts its whole width and narrows another column instead of overflowing. */
 .row-actions .confirm {
   display: inline-flex;
+  flex-wrap: nowrap;
   margin: 0;
 }
 
@@ -3897,6 +3899,10 @@ td.row-actions {
 
   .stack .row-actions > * + * {
     margin-left: 0;
+  }
+
+  .stack .row-actions .confirm {
+    flex-wrap: wrap;
   }
 }
 

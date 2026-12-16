@@ -63,3 +63,8 @@
 **Chose:** an Event an operation logs carries its Caller as `by`, including what the answer did on the way (a Warning answered `remove` names the person on its `title_removed` too). What follows on its own names no one: a refresh's rename, a scan's `adopted_profile`, the worker's matches. `by` is an `Option` only where Bowerbird also acts alone: `want_added`, `want_matched`, `want_changed`, `want_rescoped`, `title_changed`, `schedule_ran` and `import_finished` (Shadow's hourly Import).
 **Over:** naming the Caller only on the first Event of a call, or giving a refresh's rename the name of whoever last ran `title_refresh`.
 **Because:** Activity reads one line per Event, and a line the person caused without their name reads as Bowerbird acting alone.
+
+### A save over a built-in item is a change, its delete a reset
+**Chose:** `config_applied` logs a first save over a built-in Profile or Tracker script as `update`, and the delete of that item as `reset`; `Config::builtins` names those ids.
+**Over:** `create` and `delete`, as the file alone says.
+**Because:** the item existed before and exists after, so Activity read "added Profile 1080p" for an edit and "removed" for a Profile still there (#2018).

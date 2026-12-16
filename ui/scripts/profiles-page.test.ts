@@ -25,7 +25,7 @@ const profile = (id: string, levels: LevelSummary[], origin: ProfileSummary["ori
 
 const PROFILES = [
   profile("made-up-hd", [level("1080p", "2GB", "5GB", "10GB")]),
-  profile("made-up-small", [level("720p", null, null, "3GB")], "config"),
+  profile("made-up-small", [level("720p", null, null, "3GB")], "added"),
 ];
 
 /** The Profiles page, the signed-in user's default first `made-up-hd`; `new_want_profile_set` moves it. */
@@ -153,4 +153,53 @@ test("an arrow key moves a handle one two-digit value", async () => {
   assert.equal(await press("ArrowRight"), "24GB/h");
   assert.equal(await press("ArrowDown"), "23GB/h");
   assert.equal(await press("ArrowLeft"), "22GB/h");
+});
+
+// #2018: a saved built-in Profile puts the built-in back with Reset; a Profile of a new id goes with Remove. Each
+// confirm names the Titles that use it.
+test("a saved built-in reads Reset, one of a new id Remove, and each confirm names its Titles", async () => {
+  const item = (id: string) => ({ id, errors: [], item: { levels: [] } });
+  const page = await mount(Profiles, "/settings/profiles", {
+    profile_list: {
+      profiles: [profile("made-up-hd", [], "replaces_builtin"), profile("made-up-small", [], "added")],
+      new_want_profile_id: "made-up-hd",
+      titles: { "made-up-hd": 3, "made-up-small": 1 },
+    },
+    config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [item("made-up-hd"), item("made-up-small")] }] },
+    settings_save: { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] },
+  });
+  assert.equal(row(page, "made-up-hd").querySelector("[aria-label='Remove made-up-hd']"), null);
+  await page.click(page.find("Reset made-up-hd", "button"));
+  assert.match(words(row(page, "made-up-hd")), /Reset made-up-hd to built-in\? Used by 3 Titles Reset Keep/);
+  await page.click(page.find("Keep", "button"));
+
+  assert.equal(row(page, "made-up-small").querySelector("[aria-label='Reset made-up-small']"), null);
+  await page.click(page.find("Remove made-up-small", "button"));
+  assert.match(words(row(page, "made-up-small")), /Remove made-up-small\? Used by 1 Title Remove Keep/);
+  const [confirmed] = [...row(page, "made-up-small").querySelectorAll<HTMLElement>("button.danger")];
+  await page.click(confirmed);
+  assert.deepEqual(
+    calls.filter((call) => call.name === "settings_save").map((call) => call.args.config),
+    [[{ kind: "profile", id: "made-up-small", item: null }]],
+  );
+});
+
+test("a save over a built-in leaves its description out, so it names no Level it lost", async () => {
+  const builtin = {
+    ...profile("made-up-hd", [level("1080p", null, "5GB", null), level("720p", null, "2GB", null)]),
+    item: { description: "Takes 1080p, and 720p until 1080p is out.", levels: [{ resolution: "1080p", target: "5GB/h" }, { resolution: "720p", target: "2GB/h" }] },
+  } as ProfileSummary;
+  const page = await mount(() => createElement(ProfilePage, { id: "made-up-hd" }), "/settings/profiles/made-up-hd", {
+    profile_list: { profiles: [builtin], new_want_profile_id: "made-up-hd", titles: {} },
+    config_schema: { fields: { profile: [field("description", "text", { nullable: true }), LEVELS] } },
+    config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [] }] },
+    settings_save: { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] },
+  });
+  assert.equal(page.find<HTMLInputElement>("description", "input").value, "");
+  await page.click(page.find("Remove levels 2", "button"));
+  await page.click(page.find("Save", "button"));
+  assert.deepEqual(
+    calls.filter((call) => call.name === "settings_save").map((call) => call.args.config),
+    [[{ kind: "profile", id: "made-up-hd", item: { levels: [{ resolution: "1080p", target: "5GB/h" }] } }]],
+  );
 });

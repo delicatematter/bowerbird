@@ -404,7 +404,7 @@ export type ComparedPart = {
   tvdb_id: number;
 };
 
-export type ConfigAction = "create" | "update" | "delete";
+export type ConfigAction = "create" | "delete" | "update" | "reset";
 
 /** One item changed by a save, with its new content (`None` once deleted). */
 export type ConfigChange = {
@@ -2036,7 +2036,8 @@ export type ProfileMapped = {
   upgrades: boolean;
 };
 
-export type ProfileOrigin = "builtin" | "config";
+/** The words of `ScriptOrigin`, for the same idea. */
+export type ProfileOrigin = "builtin" | "added" | "replaces_builtin";
 
 export type ProfileSummary = {
   /** With the default filled in. */

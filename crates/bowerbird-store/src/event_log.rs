@@ -152,7 +152,7 @@ pub struct ConfigSaved {
 }
 
 /// Each item of Config `kind` by id, from the newest `config_applied` Event that changed it.
-/// An item whose newest change deleted it is left out, as is one whose Event Retention
+/// An item whose newest change deleted or reset it is left out, as is one whose Event Retention
 /// pruned.
 pub fn config_saved(
     connection: &Connection,
@@ -179,7 +179,7 @@ pub fn config_saved(
     let mut saved = BTreeMap::new();
     for row in rows {
         let (id, action, by) = row?;
-        if action != "delete" {
+        if action != "delete" && action != "reset" {
             saved.insert(id, by);
         }
     }

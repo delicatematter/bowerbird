@@ -818,6 +818,7 @@ export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",
   update: "changed",
   delete: "removed",
+  reset: "reset",
 };
 
 export const UNCHECKED_LABEL: Record<Unchecked, string> = {

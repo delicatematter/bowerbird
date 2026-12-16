@@ -192,6 +192,7 @@ fn app(
     let library_config =
         bowerbird_library::LibraryConfig::new(libraries.clone()).with_own_folders(own_folders);
     let profiles = Profiles::new(config.kind()?);
+    config.builtins::<bowerbird_core::Profile>(bowerbird_rules::builtin_profiles().into_keys());
     let wants = settings.section::<bowerbird_wants::WantSettings>()?;
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
     bowerbird_rules::register(&mut registry, &profiles, languages_of.clone())?;
@@ -211,6 +212,8 @@ fn app(
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
     );
+    config
+        .builtins::<bowerbird_indexers::TrackerScript>(bowerbird_indexers::built_in().into_keys());
     let indexers = config.kind_validated::<bowerbird_indexers::Tracker>(
         bowerbird_indexers::validate_indexer(indexer_scripts.clone()),
     )?;

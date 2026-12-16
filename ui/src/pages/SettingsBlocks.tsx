@@ -355,22 +355,29 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void }) {
   );
 }
 
-/** Remove, confirmed, for a Config item on disk. */
-export function RemoveItem({ kind, id }: { kind: string; id: string }) {
+/**
+ * Remove, confirmed, for a Config item on disk. `reset`: it replaces a built-in item, which a delete brings back.
+ * `usedBy`: what holds it, as "3 Titles".
+ */
+export function RemoveItem(props: { kind: string; id: string; name?: string; reset?: boolean; usedBy?: string }) {
+  const { kind, id, reset, usedBy } = props;
+  const name = props.name ?? id;
+  const verb = reset ? "Reset" : "Remove";
   const confirm = useConfirm();
   const action = useAction();
   return (
     <>
       {confirm.asking ? (
         <Confirm as="span" back="Keep" busy={action.pending} onBack={confirm.back}>
-          Remove {id}?{" "}
+          {verb} {name}
+          {reset && " to built-in"}?{usedBy && ` Used by ${usedBy}`}{" "}
           <button type="button" className="danger" disabled={action.pending} onClick={() => action.run(() => saveItems([{ kind, id, item: null }]), confirm.done)}>
-            Remove
+            {verb}
           </button>
         </Confirm>
       ) : (
-        <button ref={confirm.opener} type="button" aria-label={`Remove ${id}`} onClick={() => confirm.ask(true)}>
-          Remove
+        <button ref={confirm.opener} type="button" aria-label={`${verb} ${name}`} onClick={() => confirm.ask(true)}>
+          {verb}
         </button>
       )}
       {action.error && <ErrorBox error={action.error} />}
