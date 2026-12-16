@@ -18,15 +18,16 @@ export const nameOf = (path: string) =>
 /** A placement rule as a chip reads it: `film · comedy · horror`. */
 export const ruleWords = (rule: PlacementRule) => [rule.kind, ...(rule.tags ?? [])].join(" · ");
 
-/** Placement rules as chips, in order. */
-export function RuleChips({ rules }: { rules: PlacementRule[] }) {
-  if (rules.length === 0) return <span className="muted">—</span>;
+/** A placement rule as a sentence reads it: `Films`, `Films + standup`. */
+export const ruleSentence = (rule: PlacementRule) => [rule.kind === "show" ? "Shows" : "Films", ...(rule.tags ?? [])].join(" + ");
+
+/** Placement rules in words, in order; drawn as chips they read as the Title's own Tags. */
+export function PlacementRules({ rules }: { rules: PlacementRule[] }) {
+  if (rules.length === 0) return <span className="muted">None</span>;
   return (
-    <ul className="tags">
+    <ul className="rule-list">
       {rules.map((rule, index) => (
-        <li key={`${index} ${ruleWords(rule)}`} className="tag">
-          {ruleWords(rule)}
-        </li>
+        <li key={`${index} ${ruleWords(rule)}`}>{ruleSentence(rule)}</li>
       ))}
     </ul>
   );

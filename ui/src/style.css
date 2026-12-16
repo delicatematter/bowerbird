@@ -2272,9 +2272,21 @@ td.nowrap {
 }
 
 td.move {
-  width: 68px;
+  width: 108px;
   padding-inline: 6px;
   white-space: nowrap;
+}
+
+.move .position {
+  display: inline-block;
+  width: 36px;
+  color: var(--dim);
+}
+
+.rule-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .move button.link {

@@ -3,7 +3,7 @@ import { call, type OperationError } from "../api";
 import { ErrorBox, ErrorWords, Loading, toOperationError, useAction, useChoices, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { restarted, type LiveMessage } from "../live";
 import { ADDRESS_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
-import { MediaPathForm, RuleChips, type NewMediaPath } from "../media-path-form";
+import { MediaPathForm, PlacementRules, type NewMediaPath } from "../media-path-form";
 import { ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { navigate, useLocation } from "../router";
@@ -102,7 +102,7 @@ function Paths({ onNext }: { onNext: () => void }) {
                   <code className="media-path-path">{media_path.path}</code>
                 </td>
                 <td>
-                  <RuleChips rules={media_path.placement} />
+                  <PlacementRules rules={media_path.placement} />
                 </td>
               </tr>
             ))}

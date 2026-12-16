@@ -171,11 +171,11 @@ export function DraftPage(props: DraftForm & { title: ReactNode; side?: ReactNod
   );
 }
 
-/** The one way into a list's form, at the list's head. */
-export function AddButton(props: { thing: string; onClick: () => void }) {
+/** The one way into a list's form. It reads Add, as the heading names `thing`; `label` where the heading does not. */
+export function AddButton(props: { thing: string; label?: string; onClick: () => void }) {
   return (
-    <button type="button" className="primary add-button" onClick={props.onClick}>
-      Add {props.thing}
+    <button type="button" className="primary add-button" aria-label={`Add ${props.thing}`} onClick={props.onClick}>
+      {props.label ?? "Add"}
     </button>
   );
 }

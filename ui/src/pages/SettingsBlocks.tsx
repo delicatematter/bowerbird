@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
-import { RuleChips, ruleWords } from "../media-path-form";
+import { PlacementRules, ruleWords } from "../media-path-form";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
@@ -28,6 +28,7 @@ import type {
 import {
   PLACEMENT_METHOD_LABEL,
   PLACEMENT_METHOD_WORDS,
+  ordinal,
   configItemWords,
   configKindMany,
   configKindOne,
@@ -616,6 +617,7 @@ export function MediaPaths() {
                   <MediaPathRow
                     key={id}
                     id={id}
+                    position={order.includes(id) ? order.indexOf(id) + 1 : undefined}
                     path={typeof at(entry, "path") === "string" ? (at(entry, "path") as string) : status?.path}
                     rules={entry ? rulesIn(entry) : (status?.placement ?? [])}
                     up={order.indexOf(id) > 0 ? () => move(id, -1) : undefined}
@@ -653,7 +655,9 @@ export function MediaPaths() {
   return (
     <>
       <div className="list-head">
-        <h2 className="section-title">Media paths</h2>
+        <h2 className="section-title">
+          Media paths <Help text="The first with a matching rule takes a new Title" about="Media path order" />
+        </h2>
         {addable && <AddButton thing="Media path" onClick={() => setOpen({})} />}
       </div>
       {body()}
@@ -666,6 +670,8 @@ type Moving = { id: string; by: -1 | 1; n: number };
 
 function MediaPathRow(props: {
   id: string;
+  /** Its place in the order placing tries, from 1; absent for one not in Config. */
+  position?: number;
   path?: string;
   rules: PlacementRule[];
   /** Moves it one place up or down the order; absent at that end. */
@@ -708,25 +714,25 @@ function MediaPathRow(props: {
   const fromConfig = status?.storage.filesystem != null;
   // Without Config or a probe the methods are only a default guess: say nothing about them.
   const known = status && first && (fromConfig || probe?.found != null);
+  // Unprobed (always so in Shadow, which writes nothing there) shows nothing: no one can act on it.
   const placement = readOnly ? (
     <span className="pill pill-trouble">Read-only</span>
   ) : known ? (
     PLACEMENT_METHOD_LABEL[first]
   ) : probe?.error ? (
     <span className="trouble">Check failed</span>
-  ) : (
-    "Not checked"
-  );
+  ) : undefined;
   const detail = probe?.error || (known && first ? PLACEMENT_METHOD_WORDS[first] : undefined);
   return (
     <tr ref={row} data-media-path={id}>
-      <td className="move">
+      <td className="move" data-label="order">
+        {props.position !== undefined && <span className="position figure">{ordinal(props.position)}</span>}
         {props.editable && !(atTop && atBottom) && (
           <>
-            <button ref={upButton} type="button" className="link" aria-label={`Move ${id} up`} disabled={atTop} onClick={up}>
+            <button ref={upButton} type="button" className="link" aria-label={`Move ${id} up`} title="Move up" disabled={atTop} onClick={up}>
               ↑
             </button>
-            <button ref={downButton} type="button" className="link" aria-label={`Move ${id} down`} disabled={atBottom} onClick={down}>
+            <button ref={downButton} type="button" className="link" aria-label={`Move ${id} down`} title="Move down" disabled={atBottom} onClick={down}>
               ↓
             </button>
           </>
@@ -735,10 +741,10 @@ function MediaPathRow(props: {
       <td className="row-name">{id}</td>
       <td data-label="path">{props.path && <code className="media-path-path">{props.path}</code>}</td>
       <td data-label="placement">
-        <RuleChips rules={props.rules} />
+        <PlacementRules rules={props.rules} />
       </td>
       <td className="nowrap" data-label="Method">
-        {status && (
+        {status && placement && (
           <>
             <span className="placement">{placement}</span>
             <Help text={detail || undefined} about={`${id} placement`} />

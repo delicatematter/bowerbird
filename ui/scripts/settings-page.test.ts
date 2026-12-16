@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
-import { calls, done, load, mount, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -170,6 +170,36 @@ test("moving a Media path up or down saves the new order at once, each move buil
     ["shows", "films", "extra"],
     ["shows", "extra", "films"],
   ]);
+});
+
+// #1823: the order decides where a new Title goes, so each row shows its position, and it moves with the row.
+test("each Media path shows its position in the order", async () => {
+  const page = await mount(subpage("library"), "/settings/library", library());
+  const positions = () => page.findAll((element) => element.classList.contains("position")).map((position) => position.textContent);
+  assert.deepEqual(positions(), ["1st", "2nd", "3rd"]);
+  await page.click(page.find("Move films down", "button"));
+  assert.deepEqual(rows(page), ["shows", "films", "extra"]);
+  assert.deepEqual(positions(), ["1st", "2nd", "3rd"]);
+  assert.equal(page.find("Add Media path", "button").textContent, "Add");
+});
+
+// #1823: a rule drawn as a chip read as the Title's own Tag `film`.
+test("a Media path's placement rules read as words, and none reads None", async () => {
+  const answers = library();
+  const placed = { films: [{ kind: "film" }], shows: [{ kind: "show", tags: ["standup"] }], extra: [] };
+  answers.config_list = {
+    kinds: [
+      {
+        kind: "library",
+        folder: "library",
+        items: [{ id: "library", errors: [], item: { media_paths: ["films", "shows", "extra"].map((id) => ({ ...path(id), placement: placed[id as keyof typeof placed] })) } }],
+      },
+    ],
+  };
+  const page = await mount(subpage("library"), "/settings/library", answers);
+  const cells = page.findAll((element) => element.dataset.label === "placement");
+  assert.deepEqual(cells.map(words), ["Films", "Shows + standup", "None"]);
+  assert.equal(cells.flatMap((cell) => [...cell.querySelectorAll(".tag")]).length, 0);
 });
 
 test("a Media path's Remove asks first, Keep sends nothing, and a confirmed Remove saves at once", async () => {

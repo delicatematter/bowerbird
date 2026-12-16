@@ -157,7 +157,7 @@ function Users({ user }: { user: User }) {
     <>
       <div className="list-head">
         <h2 className="section-head">Sign-in</h2>
-        <AddButton thing="user" onClick={() => setAdding(true)} />
+        <AddButton thing="user" label="Add user" onClick={() => setAdding(true)} />
       </div>
       {methods.status === "ready" && (
         <dl className="fields">
