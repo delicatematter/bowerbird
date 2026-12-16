@@ -160,11 +160,21 @@ pub(crate) struct Wanted<'a> {
     /// Parts that do not count toward done (`counts_toward_done`): a Release that holds
     /// one leaves it alone.
     pub uncounted: &'a HashSet<PartId>,
+    pub left_out: &'a HashMap<PartId, LeftOut>,
     /// Its Want is done: a held file is replaced only by what `when_done` takes.
     pub done: bool,
     pub when_done: WhenDone,
     /// The other known Titles a Release under its name may be (`want::same_named`).
     pub same_named: &'a [Title],
+}
+
+/// Who left a `skipped` Part out of its Want's Scope (4.4). A Part skipped because its file
+/// is gone is in the Scope, so it has neither.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LeftOut {
+    ByHand,
+    /// Outside a Scope made from what the Title held (`want::is_held_scope`).
+    ByNobody,
 }
 
 /// How a running Job holds a Part.
@@ -559,6 +569,7 @@ fn judge(
         wanted.parts,
         wanted.holders,
         wanted.uncounted,
+        wanted.left_out,
     ) {
         Ok(held) => held,
         Err((ruled_out, reason)) => {
@@ -702,6 +713,8 @@ fn rejection_reasons(decision: &ChainDecision) -> String {
 struct PackParts {
     missing: Vec<PartId>,
     with_file: Vec<PartId>,
+    /// Left out by nobody ([`held`]): never taken.
+    outside: Vec<PartId>,
 }
 
 impl PackParts {
@@ -709,12 +722,15 @@ impl PackParts {
         let mut pack = Self {
             missing: Vec::new(),
             with_file: Vec::new(),
+            outside: Vec::new(),
         };
         for part in wanted.parts.iter().filter(|part| held.contains(&part.id)) {
             if elsewhere(&part.id, wanted.job_parts, wanted.holders) == Some(Holder::Chosen) {
                 continue;
             }
-            if part.state == PartState::Available {
+            if part.state == PartState::Skipped {
+                pack.outside.push(part.id.clone());
+            } else if part.state == PartState::Available {
                 pack.with_file.push(part.id.clone());
             } else {
                 pack.missing.push(part.id.clone());
@@ -757,6 +773,20 @@ impl PackParts {
                 StepOutcome::Rejected,
                 reason,
                 Some(RuledOut::NotUpgrade),
+                Vec::new(),
+            );
+        }
+        // Held episodes upgrade from a pack beside one left out by nobody; missing ones wait
+        // for a pack that holds nothing outside the Want (4.4).
+        if better.is_empty() && !self.outside.is_empty() {
+            let reason = format!(
+                "also holds {}, which is skipped",
+                labels(wanted, &self.outside)
+            );
+            return (
+                StepOutcome::Rejected,
+                reason,
+                Some(RuledOut::Parts),
                 Vec::new(),
             );
         }
@@ -878,11 +908,16 @@ pub(crate) fn betters(
 /// The Parts a Release holds, at least one of the Job's among them, or why it is
 /// refused. A film Release holds the film. Every Part it holds must be wanted or
 /// available, and one outside the Job must not be another Job's, but a season pack leaves
-/// those to [`PackParts`]: a file that also holds a skipped episode brings back what the
-/// operator left out, so a pack over a season with skipped episodes loses to the singles.
-/// A Part in `uncounted` is neither held nor refused: an ended show's episode that never
-/// aired does not keep the pack from its season. `named` is [`named`]'s answer for the name:
-/// Unsure when one of its readings is the Job's. A season pack is read for `pack_for`.
+/// those to [`PackParts`]. A file that also holds a skipped episode brings back what a person
+/// left out, so it loses to the singles. A season pack may hold one [`LeftOut::ByNobody`]
+/// (4.4, #2184); [`PackParts`] leaves it untaken. A Part in `uncounted` is neither held nor refused: an
+/// ended show's episode that never aired does not keep the pack from its season. `named` is
+/// [`named`]'s answer for the name: Unsure when one of its readings is the Job's. A season
+/// pack is read for `pack_for`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is a separate fact about the Title's Parts that Decide, a pick and a search read"
+)]
 pub(crate) fn held(
     parsed: &ParsedRelease,
     named: &Named<'_>,
@@ -891,6 +926,7 @@ pub(crate) fn held(
     parts: &[Part],
     holders: &HashMap<PartId, Holder>,
     uncounted: &HashSet<PartId>,
+    left_out: &HashMap<PartId, LeftOut>,
 ) -> Result<Vec<PartId>, (RuledOut, String)> {
     let not_held = |reason: String| (RuledOut::Parts, reason);
     let own: Vec<&Part> = parts.iter().filter(|p| job_parts.contains(&p.id)).collect();
@@ -935,8 +971,9 @@ pub(crate) fn held(
     }
     for part in &held {
         let in_job = job_parts.contains(&part.id);
+        let by = left_out.get(&part.id).copied();
         let refused = match part.state {
-            PartState::Skipped => true,
+            PartState::Skipped => !(pack && by == Some(LeftOut::ByNobody)),
             _ if elsewhere(&part.id, job_parts, holders).is_some() => !pack,
             PartState::Missing | PartState::Available => false,
             // The Job's own Parts are `searching`; anyone else's belong to another Job.
@@ -944,14 +981,12 @@ pub(crate) fn held(
         };
         if refused {
             let also = if in_job { "" } else { "also " };
-            let state = match part.state {
-                PartState::Available => "being upgraded".to_owned(),
-                state => state.to_string(),
+            let state = match (part.state, by) {
+                (PartState::Skipped, Some(LeftOut::ByHand)) => "left out by hand".to_owned(),
+                (PartState::Available, _) => "which is being upgraded".to_owned(),
+                (state, _) => format!("which is {state}"),
             };
-            return Err(not_held(format!(
-                "{also}holds {}, which is {state}",
-                label(part)
-            )));
+            return Err(not_held(format!("{also}holds {}, {state}", label(part))));
         }
     }
     Ok(held.iter().map(|part| part.id.clone()).collect())
@@ -1089,16 +1124,21 @@ mod tests {
     const GB: u64 = 1_000_000_000;
 
     /// [`held`] for a show with no Episode orders.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the arguments of `held` it passes on"
+    )]
     fn held_aired(
         parsed: &ParsedRelease,
         job_parts: &[PartId],
         parts: &[Part],
         holders: &HashMap<PartId, Holder>,
         uncounted: &HashSet<PartId>,
+        left_out: &HashMap<PartId, LeftOut>,
     ) -> Result<Vec<PartId>, String> {
         let named = named(parsed, None, parts, &Orders::default(), &[]);
         held(
-            parsed, &named, job_parts, job_parts, parts, holders, uncounted,
+            parsed, &named, job_parts, job_parts, parts, holders, uncounted, left_out,
         )
         .map_err(|(_, reason)| reason)
     }
@@ -1249,6 +1289,7 @@ mod tests {
             running: &running,
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
+            left_out: &HashMap::new(),
             done: false,
             when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
@@ -1302,6 +1343,7 @@ mod tests {
             running: &HashMap::new(),
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
+            left_out: &HashMap::new(),
             done: false,
             when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
@@ -1361,6 +1403,7 @@ mod tests {
                 running: &HashMap::new(),
                 holders: &HashMap::from([(part_id(10), holder)]),
                 uncounted: &HashSet::new(),
+                left_out: &HashMap::new(),
                 done: false,
                 when_done: WhenDone::LevelOrLanguage,
                 same_named: &[],
@@ -1468,7 +1511,8 @@ mod tests {
         for (name, job_parts, expected) in cases {
             let parsed = ShowParser.parse(name);
             let job_parts: Vec<PartId> = job_parts.iter().map(|id| part_id(*id)).collect();
-            let held = held_aired(&parsed, &job_parts, &parts, &holders, &uncounted);
+            let left_out = HashMap::new();
+            let held = held_aired(&parsed, &job_parts, &parts, &holders, &uncounted, &left_out);
             let expected = expected
                 .map(|ids| ids.iter().map(|id| part_id(*id)).collect::<Vec<_>>())
                 .map_err(str::to_owned);
@@ -1482,10 +1526,112 @@ mod tests {
                 &[film[0].id.clone()],
                 &film,
                 &HashMap::new(),
-                &uncounted
+                &uncounted,
+                &HashMap::new()
             ),
             Ok(vec![part_id(11)])
         );
+    }
+
+    /// #2184: who left a skipped episode out decides whether a season pack may hold it. A
+    /// file of several episodes is placed whole, so it never may.
+    #[test]
+    fn a_pack_may_hold_an_episode_left_out_by_nobody_and_never_one_left_out_by_hand() {
+        let parts = [
+            part(1, Some(1), Some(1), PartState::Searching),
+            part(2, Some(1), Some(2), PartState::Skipped),
+        ];
+        let job_parts = [part_id(1)];
+        let holds = |name: &str, by: Option<LeftOut>| {
+            let left_out = by.map(|by| (part_id(2), by)).into_iter().collect();
+            held_aired(
+                &ShowParser.parse(name),
+                &job_parts,
+                &parts,
+                &HashMap::new(),
+                &HashSet::new(),
+                &left_out,
+            )
+        };
+        let (pack, both) = ("Show.S01.1080p.WEB-DL-G", "Show.S01E01E02.1080p.WEB-DL-G");
+        let by_hand = Err("also holds S01E02, left out by hand".to_owned());
+        let skipped = Err("also holds S01E02, which is skipped".to_owned());
+        assert_eq!(holds(pack, Some(LeftOut::ByHand)), by_hand);
+        assert_eq!(holds(both, Some(LeftOut::ByHand)), by_hand);
+        let all = Ok(vec![part_id(1), part_id(2)]);
+        assert_eq!(holds(pack, Some(LeftOut::ByNobody)), all);
+        assert_eq!(holds(both, Some(LeftOut::ByNobody)), skipped);
+        assert_eq!(holds(pack, None), skipped, "skipped as its file is gone");
+    }
+
+    /// #2184: a pack beside an episode left out by nobody upgrades held episodes, and leaves
+    /// that one untaken. One that would only fill missing episodes waits, as 4.4 says.
+    #[test]
+    fn a_pack_beside_an_episode_left_out_by_nobody_upgrades_and_never_only_fills() {
+        let held_720p = || Held {
+            quality: FilmParser
+                .parse("Show.S04E01.720p.WEB-DL-G")
+                .quality
+                .with_size(Some(GB)),
+            measured: Measured {
+                bytes: Some(GB),
+                running: Running::known(60),
+            },
+            picked: false,
+            stated: Vec::new(),
+            several_tracks: false,
+            indexer_id: None,
+        };
+        let show = Title {
+            kind: Kind::Show,
+            name: "Show".into(),
+            year: None,
+            ..title()
+        };
+        let judge_pack = |state: PartState| {
+            let parts = [
+                part(9, Some(4), Some(1), state),
+                part(10, Some(4), Some(2), state),
+                part(11, Some(4), Some(3), PartState::Skipped),
+            ];
+            let on_disk: HashMap<PartId, Held> = (state == PartState::Available)
+                .then(|| [(part_id(9), held_720p()), (part_id(10), held_720p())])
+                .into_iter()
+                .flatten()
+                .collect();
+            let wanted = Wanted {
+                title: &show,
+                languages: &Languages::default(),
+                job_parts: &[part_id(9), part_id(10)],
+                pack_for: &[part_id(9), part_id(10)],
+                parts: &parts,
+                on_disk: &on_disk,
+                sharing: &HashMap::new(),
+                refused: &HashMap::new(),
+                running: &HashMap::new(),
+                holders: &HashMap::new(),
+                uncounted: &HashSet::new(),
+                left_out: &HashMap::from([(part_id(11), LeftOut::ByNobody)]),
+                done: false,
+                when_done: WhenDone::LevelOrLanguage,
+                same_named: &[],
+                orders: &Orders::default(),
+            };
+            let pack = vec![release("Show.S04.1080p.WEB-DL-G")];
+            let (order, used) = (TrackerOrder::default(), trackers_of(&pack));
+            let (mut judged, _) =
+                decide(&ShowParser, &by_resolution(), &wanted, &order, &used, pack);
+            let judged = judged.remove(0);
+            (judged.outcome, judged.reason, judged.held)
+        };
+        let (outcome, _, held) = judge_pack(PartState::Available);
+        assert_eq!(
+            (outcome, held),
+            (StepOutcome::Accepted, vec![part_id(9), part_id(10)])
+        );
+        let (outcome, reason, _) = judge_pack(PartState::Searching);
+        assert_eq!(outcome, StepOutcome::Rejected);
+        assert_eq!(reason, "also holds S04E03, which is skipped");
     }
 
     #[test]
@@ -1588,7 +1734,8 @@ mod tests {
                 &[parts[3].id.clone()],
                 &parts,
                 &HashMap::new(),
-                &HashSet::new()
+                &HashSet::new(),
+                &HashMap::new()
             ),
             Ok(vec![part_id(4)])
         );

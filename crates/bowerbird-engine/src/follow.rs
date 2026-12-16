@@ -649,6 +649,7 @@ impl Engine {
                 running: &inputs.running,
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
+                left_out: &inputs.left_out,
                 done: inputs.done,
                 when_done,
                 same_named: &inputs.same_named,

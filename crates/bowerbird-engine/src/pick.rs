@@ -469,6 +469,7 @@ fn judge(
         running: &subject.inputs.running,
         holders: &subject.inputs.holders,
         uncounted: &subject.inputs.uncounted,
+        left_out: &subject.inputs.left_out,
         done: subject.inputs.done,
         when_done: engine.when_done(),
         same_named: &subject.inputs.same_named,
@@ -516,6 +517,7 @@ fn pick_parts(
         &subject.parts,
         &subject.inputs.holders,
         &subject.inputs.uncounted,
+        &subject.inputs.left_out,
     )
     .map_err(|(_, reason)| reason)?
     .into_iter()
@@ -1236,6 +1238,7 @@ impl Engine {
             running,
             holders: HashMap::new(),
             uncounted: HashSet::new(),
+            left_out: HashMap::new(),
             done: false,
             same_named,
             orders: metadata.orders.clone(),

@@ -3183,6 +3183,7 @@ impl Engine {
                 running: &inputs.running,
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
+                left_out: &inputs.left_out,
                 done: inputs.done,
                 when_done,
                 same_named: &inputs.same_named,
@@ -4776,6 +4777,7 @@ impl Engine {
                 running: &inputs.running,
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
+                left_out: &inputs.left_out,
                 done: inputs.done,
                 when_done,
                 same_named: &inputs.same_named,
@@ -7522,9 +7524,10 @@ async fn any_held(
     let job_parts: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
     let parts = parts.to_vec();
     let orders = orders.to_vec();
-    // No `uncounted`: a batch refused only for one costs a second search, never a miss.
-    // No `holders` either: this asks only whether the first search found the Parts at all.
-    let (holders, uncounted) = (HashMap::new(), HashSet::new());
+    // No `uncounted` and no `left_out`: a batch refused only for one costs a second search,
+    // never a miss. No `holders` either: this asks only whether the first search found the
+    // Parts at all.
+    let (holders, uncounted, left_out) = (HashMap::new(), HashSet::new(), HashMap::new());
     let names: Vec<(String, Option<String>)> = (releases.iter())
         .map(|release| (release.name.clone(), release.published_at.clone()))
         .collect();
@@ -7535,7 +7538,7 @@ async fn any_held(
             let parsed = parser.parse(name);
             let named = decide::named(&parsed, published_at.as_deref(), &parts, &orders, &[]);
             decide::held(
-                &parsed, &named, &job_parts, &job_parts, &parts, &holders, &uncounted,
+                &parsed, &named, &job_parts, &job_parts, &parts, &holders, &uncounted, &left_out,
             )
             .is_ok()
         })
@@ -7597,6 +7600,7 @@ pub(crate) struct DecideInputs {
     pub running: HashMap<PartId, u32>,
     pub holders: HashMap<PartId, Holder>,
     pub uncounted: HashSet<PartId>,
+    pub left_out: HashMap<PartId, decide::LeftOut>,
     pub done: bool,
     pub same_named: Vec<Title>,
     /// The Title's other Episode orders.
@@ -7627,6 +7631,7 @@ pub(crate) fn decide_inputs_at(
             running: HashMap::new(),
             holders,
             uncounted: HashSet::new(),
+            left_out: HashMap::new(),
             done: false,
             same_named: Vec::new(),
             orders: Vec::new(),
@@ -7635,8 +7640,20 @@ pub(crate) fn decide_inputs_at(
     let (title, orders) = want::title_and_orders(connection, &first.title_id)?;
     let kind = title.kind;
     let done = want::is_done(connection, &first.title_id)?;
-    let uncounted = (want::activity(connection, &first.title_id)?.into_iter())
-        .filter_map(|(part_id, activity)| (!activity.counts).then_some(part_id))
+    let activity = want::activity(connection, &first.title_id)?;
+    let uncounted = (activity.iter())
+        .filter(|(_, activity)| !activity.counts)
+        .map(|(part_id, _)| part_id.clone())
+        .collect();
+    let by = if want::is_held_scope(connection, &first.title_id)? {
+        decide::LeftOut::ByNobody
+    } else {
+        decide::LeftOut::ByHand
+    };
+    // One skipped as its file is gone is in the Scope, left out by no one.
+    let left_out = (activity.into_iter())
+        .filter(|(_, activity)| activity.state == PartState::Skipped && !activity.gone)
+        .map(|(part_id, _)| (part_id, by))
         .collect();
     let mut running = want::running_minutes(connection, &first.title_id)?;
     let mut files = HashMap::new();
@@ -7681,6 +7698,7 @@ pub(crate) fn decide_inputs_at(
         running,
         holders,
         uncounted,
+        left_out,
         done,
         same_named: want::same_named(connection, &title)?,
         orders,

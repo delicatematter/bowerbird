@@ -165,3 +165,8 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Over:** Client down first, as for every other running Part.
 **Because:** a client coming back leaves that Download in error, so Error is the word that still holds after. Client down reads only a `client_unavailable` not in Client state `error`: that one answers, and every other Want keeps its Download's word (#2047). The cost: while the client is truly down, a Download stored in error keeps reading Error, its last known word.
 **Revisit if:** the client coming back clears a Download stored in error.
+
+### A Want records that its Scope came from what its Title held
+**Chose:** an optional `held_scope` on the stored Want, set by `ask_held_in` (2.11, Adopted Profile) and first start, and cleared by a Scope set whole (#2184).
+**Over:** reading who set the Scope from the Event log.
+**Because:** the Event log is pruned. `None`, written before #2184, reads as a person's Scope, so 4.4 holds as it was for those Wants.
