@@ -44,6 +44,7 @@ pub enum Subject {
     /// A `client_unavailable`'s: there is one download client.
     DownloadClient,
     /// A `no_media_path`'s: the Library's placement rules; its `reason` is `films` or `shows`.
+    /// A `metadata_expired`'s: the Library's Titles, no `reason`.
     Library,
     /// A `history_unreadable`'s: its `reason` is `sonarr` or `radarr`.
     History,
@@ -88,7 +89,7 @@ pub(crate) struct WarningRecord {
     pub message: String,
     pub raised_at: String,
     pub dismissed: Option<Dismissal>,
-    /// A `no_media_path`'s Titles.
+    /// A `no_media_path`'s or `metadata_expired`'s Titles; a `not_merged`'s other Title.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub title_ids: Vec<TitleId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -855,6 +856,64 @@ pub fn no_media_path(
         logged.push(insert(connection, &new, ids(titles))?);
     }
     Ok(logged)
+}
+
+/// Makes the one `metadata_expired` name `titles`: raised when one expires, raised again
+/// when another joins, closed when none is left. A Title leaving is taken off in place, with
+/// no Event and the dismissal kept.
+/// Logs in the caller's transaction.
+pub fn metadata_expired(
+    connection: &Connection,
+    titles: &[Title],
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let kind = WarningKind::MetadataExpired;
+    let ids: Vec<TitleId> = titles.iter().map(|title| title.id.clone()).collect();
+    let plural = if ids.len() == 1 { "" } else { "s" };
+    let message = format!(
+        "stored metadata older than six months: {} Title{plural}",
+        ids.len()
+    );
+    let open = open_ids(connection, &Subject::Library, kind)?;
+    let Some(open) = open.first() else {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let new = NewWarning {
+            kind,
+            subject: Subject::Library,
+            want_id: None,
+            part_ids: Vec::new(),
+            paths: Vec::new(),
+            reason: None,
+            client: None,
+            release_id: None,
+            release_name: None,
+            message,
+        };
+        return Ok(vec![insert(connection, &new, ids)?]);
+    };
+    if ids.is_empty() {
+        return Ok(vec![close(connection, open)?]);
+    }
+    let mut record = read(connection, open)?;
+    if record.title_ids == ids {
+        return Ok(Vec::new());
+    }
+    let joined = ids.iter().any(|id| !record.title_ids.contains(id));
+    record.title_ids = ids;
+    record.message = message;
+    if joined {
+        record.dismissed = None;
+    }
+    write(connection, &record)?;
+    if !joined {
+        return Ok(Vec::new());
+    }
+    let warning = get(connection, open)?;
+    Ok(vec![event_log::append(
+        connection,
+        &Event::WarningRaised { warning },
+    )?])
 }
 
 /// Raises a `not_merged` about `title_id` naming `other`, or rewords the open one when

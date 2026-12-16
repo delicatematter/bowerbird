@@ -56,7 +56,7 @@ use crate::job::{
 };
 use crate::live_progress::Fetching;
 use crate::match_attempt;
-use crate::pacing::{self, BacklogSearch, CallBudget, Pacer, Searched};
+use crate::pacing::{self, AgedRefresh, BacklogSearch, CallBudget, Pacer, Searched};
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
@@ -139,6 +139,7 @@ pub(crate) struct Inner {
     adopted_budget: Mutex<CallBudget>,
     /// When this process last refreshed each Title.
     refreshed: Mutex<HashMap<TitleId, i64>>,
+    aged: Mutex<AgedRefresh>,
     /// The start of the last `missing_search` run: a missing Part last searched before it
     /// is due.
     missing_search_since: Mutex<Option<i64>>,
@@ -247,9 +248,8 @@ struct ProbeFailure {
     error: String,
 }
 
-/// What `title_refresh` looks up: shows a lookup may add to or redate, and films waiting
-/// on a date (#1788).
-// #2140: a released film's TMDB text is refreshed here before TMDB's terms let it age out.
+/// What `title_refresh` looks up each run: shows a lookup may add to or redate, and films
+/// waiting on a date (#1788). Every other filled Title is looked up by age ([`AgedRefresh`]).
 fn refreshed_titles(connection: &rusqlite::Connection) -> Result<Vec<Title>, StoreError> {
     let mut titles = want::refreshed_shows(connection)?;
     titles.extend(want::unreleased_films(connection)?);
@@ -545,6 +545,7 @@ impl Engine {
                 match_pacer: Mutex::new(settings.get().pacer()),
                 adopted_budget: Mutex::new(settings.get().adopted_budget()),
                 refreshed: Mutex::default(),
+                aged: Mutex::default(),
                 missing_search_since: Mutex::default(),
                 refresh_since: Mutex::default(),
                 watches: Mutex::default(),
@@ -1769,19 +1770,36 @@ impl Engine {
         if !pacer.ready(now) {
             return Ok(());
         }
+        let (titles, filled) = self
+            .inner
+            .store
+            .call(|c| Ok((refreshed_titles(c)?, want::filled_titles(c)?)))
+            .await?;
+        self.warn_expired(&filled, now).await?;
         let Some(since) = *self.inner.refresh_since.lock().await else {
             return Ok(());
         };
-        let titles = self.inner.store.call(|c| refreshed_titles(c)).await?;
         let mut refreshed = self.inner.refreshed.lock().await;
         refreshed.retain(|id, _| titles.iter().any(|title| title.id == *id));
-        let due = pacing::due(
-            now,
-            titles.into_iter().map(|title| {
-                let last_at = refreshed.get(&title.id).copied();
-                let at = pacing::refresh_due_at(last_at, title.status, since, now);
-                (title, at)
-            }),
+        // First, so the pacer always takes it.
+        let aged = {
+            let each_run: Vec<(Title, i64)> = (filled.into_iter())
+                .filter(|(title, _)| !titles.iter().any(|t| t.id == title.id))
+                .collect();
+            self.inner.aged.lock().await.due(now, &each_run)
+        };
+        let mut due: Vec<(Title, bool)> = aged.into_iter().map(|title| (title, true)).collect();
+        due.extend(
+            pacing::due(
+                now,
+                titles.into_iter().map(|title| {
+                    let last_at = refreshed.get(&title.id).copied();
+                    let at = pacing::refresh_due_at(last_at, title.status, since, now);
+                    (title, at)
+                }),
+            )
+            .into_iter()
+            .map(|title| (title, false)),
         );
         drop(refreshed);
         let taken = pacer.take(now, due.len());
@@ -1789,8 +1807,39 @@ impl Engine {
         if !due.is_empty() {
             tracing::debug!(due = due.len(), taken, "refreshing Titles");
         }
-        for title in due.into_iter().take(taken) {
-            self.refresh_title(title, now).await?;
+        for (title, by_age) in due.into_iter().take(taken) {
+            let title_id = title.id.clone();
+            // A StoreError here leaves the aged slot spent with no backoff: the next is a spacing away.
+            let refreshed = self.refresh_title(title, now).await?;
+            if by_age {
+                self.inner
+                    .aged
+                    .lock()
+                    .await
+                    .tried(&title_id, now, refreshed);
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes the one `metadata_expired` name the filled Titles past [`pacing::METADATA_LIMIT`].
+    async fn warn_expired(&self, filled: &[(Title, i64)], now: i64) -> Result<(), StoreError> {
+        let expired: Vec<Title> = (filled.iter())
+            .filter(|(_, at)| pacing::expired(*at, now))
+            .map(|(title, _)| title.clone())
+            .collect();
+        let logged = self
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let logged = warning::metadata_expired(&transaction, &expired)?;
+                transaction.commit()?;
+                Ok(logged)
+            })
+            .await?;
+        for event in logged {
+            self.inner.bus.publish(event);
         }
         Ok(())
     }
@@ -1811,8 +1860,9 @@ impl Engine {
     }
 
     /// A failed lookup waits a whole interval too, so a source that is down is not asked
-    /// at every spacing, keeping the status it last learned.
-    async fn refresh_title(&self, title: Title, now: i64) -> Result<(), StoreError> {
+    /// at every spacing, keeping the status it last learned. Answers whether the stored Title
+    /// was refreshed.
+    async fn refresh_title(&self, title: Title, now: i64) -> Result<bool, StoreError> {
         let title_id = title.id;
         self.inner
             .refreshed
@@ -1829,7 +1879,7 @@ impl Engine {
             Ok(metadata) => metadata,
             Err(error) => {
                 tracing::warn!(%title_id, %error, "refreshing a Title");
-                return Ok(());
+                return Ok(false);
             }
         };
         let today = date::today();
@@ -1840,16 +1890,16 @@ impl Engine {
             .call(move |c| want::refresh_title(c, &bus, &id, &metadata, &today))
             .await;
         match refreshed {
-            Ok(refreshed) if refreshed.added.is_empty() && refreshed.redated.is_empty() => Ok(()),
+            Ok(refreshed) if refreshed.added.is_empty() && refreshed.redated.is_empty() => Ok(true),
             Ok(refreshed) => {
                 tracing::info!(%title_id, added = refreshed.added.len(),
                     redated = refreshed.redated.len(), "refreshed a Title");
-                Ok(())
+                Ok(true)
             }
             // A Want asked for again and not matched yet, or an answer listing no episodes.
             Err(StoreError::Conflict(reason)) => {
                 tracing::info!(%title_id, %reason, "Title not refreshed");
-                Ok(())
+                Ok(false)
             }
             Err(error) => Err(error),
         }

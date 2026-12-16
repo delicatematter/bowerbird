@@ -57,7 +57,8 @@ pub struct Warning {
     /// Left out of the Warnings count, still open; raising it again clears this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dismissed: Option<Dismissal>,
-    /// The Titles a `no_media_path` holds back; the other Title a `not_merged` names.
+    /// The Titles a `no_media_path` holds back or a `metadata_expired` names; the other Title
+    /// a `not_merged` names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub titles: Vec<Title>,
 }
@@ -148,6 +149,10 @@ text_enum! {
         /// `trackers/example.yaml: url`. It takes no answer: a start or save that no longer
         /// finds it closes it.
         UnknownKey = "unknown_key",
+        /// Some Titles' stored metadata is older than TMDB's terms let it be kept (six
+        /// months): one open at a time, naming them in `titles`. It takes no answer: each Title's
+        /// next refresh, or its leaving the Library, takes it off.
+        MetadataExpired = "metadata_expired",
     }
 }
 
@@ -186,7 +191,8 @@ impl WarningKind {
             | Self::NotMerged
             | Self::TrackerUnavailable
             | Self::HistoryUnreadable
-            | Self::UnknownKey => &[],
+            | Self::UnknownKey
+            | Self::MetadataExpired => &[],
         }
     }
 }

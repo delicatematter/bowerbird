@@ -33,7 +33,7 @@ pub const BUILT_IN: [BuiltIn; 5] = [
     },
     BuiltIn {
         name: ScheduleName::TitleRefresh,
-        description: "Looks up wanted shows again for new episodes and dates.",
+        description: "Looks up wanted shows again, and each Title by age.",
         on: true,
         when: Span::days(1),
     },

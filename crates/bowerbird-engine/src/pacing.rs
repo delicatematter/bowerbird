@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 
 use bowerbird_core::date;
-use bowerbird_core::id::PartId;
+use bowerbird_core::id::{PartId, TitleId};
 use bowerbird_core::plugin::ShowStatus;
-use bowerbird_core::{Frequency, Numbering, Part};
+use bowerbird_core::{Frequency, Numbering, Part, Title};
 use serde::{Deserialize, Serialize};
 
 use crate::job::JobState;
@@ -255,6 +255,74 @@ pub(crate) fn refresh_due_at(
         Some(ShowStatus::Continuing) | None => true,
     };
     (at < since && rested).then_some(since)
+}
+
+const DAY: i64 = 86_400;
+
+/// How long TMDB's terms let its data be kept: six months, never fewer than 180 days (#2108,
+/// section 3). A Title's stored metadata older than this is Expired.
+pub(crate) const METADATA_LIMIT: i64 = 180 * DAY;
+
+/// The age from which a Title's stored metadata is refreshed: five months, leaving
+/// [`AGE_SPREAD`] before [`METADATA_LIMIT`].
+const REFRESH_AGE: i64 = 150 * DAY;
+
+/// What refreshes by age are spread over: a whole library aging on one day is refreshed
+/// within it, so before the limit.
+const AGE_SPREAD: i64 = METADATA_LIMIT - REFRESH_AGE;
+
+/// The wait before a Title whose refresh by age failed is tried again.
+const AGE_BACKOFF: Backoff = Backoff {
+    first: DAY,
+    max: 7 * DAY,
+};
+
+/// Refreshes by age (#2140): one Title at a time, [`AGE_SPREAD`] over the count of filled
+/// Titles apart, oldest first. 1,000 Titles is at most one each 43 minutes, 33 a day. Kept in memory: a restart owes no wait, so its first refresh is at once.
+#[derive(Debug, Default)]
+pub(crate) struct AgedRefresh {
+    next: i64,
+    /// Failed tries in a row and the last one's time, by Title.
+    failed: HashMap<TitleId, (u32, i64)>,
+}
+
+impl AgedRefresh {
+    /// The Title to refresh by age at `now`, given every filled Title and when it was last
+    /// filled, Unix seconds; `None` before the spacing has passed.
+    pub fn due(&mut self, now: i64, filled: &[(Title, i64)]) -> Option<Title> {
+        self.failed
+            .retain(|id, _| filled.iter().any(|(title, _)| title.id == *id));
+        if now < self.next {
+            return None;
+        }
+        let count = i64::try_from(filled.len()).unwrap_or(i64::MAX).max(1);
+        let (title, _) = (filled.iter())
+            .filter(|(title, at)| {
+                let retry = (self.failed.get(&title.id)).map_or(i64::MIN, |&(fails, tried)| {
+                    tried.saturating_add(AGE_BACKOFF.wait(fails))
+                });
+                at.saturating_add(REFRESH_AGE) <= now && retry <= now
+            })
+            .min_by_key(|(_, at)| *at)?;
+        self.next = now.saturating_add(AGE_SPREAD / count);
+        Some(title.clone())
+    }
+
+    /// The refresh of `id` at `now` ended, `refreshed` or not.
+    pub fn tried(&mut self, id: &TitleId, now: i64, refreshed: bool) {
+        if refreshed {
+            self.failed.remove(id);
+        } else {
+            let fails = self.failed.get(id).map_or(0, |(fails, _)| *fails);
+            self.failed
+                .insert(id.clone(), (fails.saturating_add(1), now));
+        }
+    }
+}
+
+/// Whether stored metadata filled at `at` is past [`METADATA_LIMIT`] at `now`.
+pub(crate) fn expired(at: i64, now: i64) -> bool {
+    at.saturating_add(METADATA_LIMIT) < now
 }
 
 /// The due items, most overdue first.

@@ -131,6 +131,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** a known Part may be mid-Job or in the Library; `mark_out` already flips `unreleased` once a date passes. A dropped episode may still have a file.
 **Revisit if:** postponed episodes sit in `missing` long enough to waste Searches, or the File cache (24 hours) makes a moved air date or new episode arrive too late.
 
+### Every filled Title is refreshed by age, whatever its source ([#2140](https://github.com/delicatematter/bowerbird/issues/2140))
+**Chose:** each Title a source filled in is looked up again from five months old (`AgedRefresh`), spaced over 30 days and kept in memory; one `metadata_expired` names the Titles past six months.
+**Over:** only TMDB-sourced Titles; a per-Title offset spreading refreshes over the whole five months; a daily cap in the store.
+**Because:** TMDB's terms cap how long its data is kept. The store does not say which source filled a Title, every film source is TMDB's data, and a show can switch sources; refreshing a TheTVDB show too costs about one call a day for 150 shows. Spacing over 30 days finishes a library that aged on one day before the limit; spreading over five months would not, on a first start. In memory, a restart costs one lookup at once, never a burst.
+**Revisit if:** a source's terms set a shorter limit, or the store records which source filled a Title.
+
 ### A person's refresh of one Title goes past the File cache ([#1776](https://github.com/delicatematter/bowerbird/issues/1776))
 **Chose:** `title_refresh` with a `title_id` looks the Title up inside `past_the_cache`. Without one, the File cache answers; the worker goes past it only for a feed release the show does not list (3.13).
 **Over:** every refresh past the cache; a `fresh` input, since a click on one Title always means the person wants news.

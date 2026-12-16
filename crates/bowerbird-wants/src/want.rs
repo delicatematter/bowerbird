@@ -2430,6 +2430,28 @@ pub fn unreleased_films(connection: &Connection) -> Result<Vec<Title>, StoreErro
     )
 }
 
+/// Every Title a Metadata source filled in and not removed, with when it last did, Unix
+/// seconds: what TMDB's terms cap the age of (#2140). A removed Title's are #2149.
+pub fn filled_titles(connection: &Connection) -> Result<Vec<(Title, i64)>, StoreError> {
+    let records = title_records_where(
+        connection,
+        "json_extract(title.body, '$.metadata_at') IS NOT NULL
+             AND json_extract(title.body, '$.removed_at') IS NULL
+             AND (json_extract(title.body, '$.ids.tmdb_id') IS NOT NULL
+                 OR json_extract(title.body, '$.ids.tvdb_id') IS NOT NULL
+                 OR json_extract(title.body, '$.ids.imdb_id') IS NOT NULL)
+             ORDER BY title.id",
+        [],
+    )?;
+    Ok(records
+        .into_iter()
+        .filter_map(|record| {
+            let at = date::seconds(record.metadata_at.as_deref()?)?;
+            Some((record.title(), at))
+        })
+        .collect())
+}
+
 /// Adds one Part to the Title, `skipped` outside `scope`. Under [`Announced::Later`] the
 /// Scope's `future` decides; under [`Announced::First`] its Selection or `future`.
 /// `listed` is every Part the source lists, for [`part::out_day`].

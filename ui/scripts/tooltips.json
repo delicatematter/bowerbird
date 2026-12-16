@@ -30,7 +30,7 @@
   "schedule: library_scan": "Finds files added or removed outside Bowerbird.",
   "schedule: missing_search": "Searches for everything missing, if a Tracker has no feed.",
   "schedule: retention": "Deletes old Activity and finished Jobs.",
-  "schedule: title_refresh": "Looks up wanted shows again for new episodes and dates.",
+  "schedule: title_refresh": "Looks up wanted shows again, and each Title by age.",
   "settings: auth.oidc": "Sign in with Google, Authentik or another OpenID provider.",
   "settings: auth.oidc.allowed_domains": "Only emails at these domains may sign in.",
   "settings: auth.oidc.client_id": "The client ID the provider gave you.",

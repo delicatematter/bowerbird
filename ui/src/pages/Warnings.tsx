@@ -212,8 +212,12 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
   if (warning.kind === "unknown_key") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/library">{unplacedWords(warning)}</Link>;
+  if (warning.kind === "metadata_expired") return <Link to="/settings/metadata">{EXPIRED_SUBJECT}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
+
+/** A `metadata_expired`'s subject: the Titles' stored metadata, named in its `titles`. */
+const EXPIRED_SUBJECT = "Metadata";
 
 /** A `history_unreadable`'s source, named in its `reason`: "Sonarr". */
 function historySource(warning: Warning): string {
@@ -469,6 +473,7 @@ function aboutWords(warning: Warning, names: Names): string {
   if (warning.kind === "history_unreadable") return historySource(warning);
   if (warning.kind === "unknown_key") return warning.reason ?? "";
   if (warning.kind === "no_media_path") return unplacedWords(warning);
+  if (warning.kind === "metadata_expired") return EXPIRED_SUBJECT;
   if (warning.indexer_id) return names.tracker(warning.indexer_id);
   return warning.media_path_id ?? "";
 }

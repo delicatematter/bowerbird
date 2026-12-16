@@ -690,7 +690,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `an_undated_episode_is_out_with_the_first_later_one_of_its_season`; `an_undated_episode_goes_missing_once_a_later_one_is_out`; `an_undated_episode_before_an_aired_one_is_added_missing`; `an_undated_episode_before_an_aired_one_is_out_and_the_pack_is_taken` (`crates/bowerbird-engine/tests/season_packs.rs`)
   - Code: `part::out_day` (`bowerbird-core/src/part.rs`); `want::add_part`, `want::mark_out` (`bowerbird-wants/src/want.rs`)
   - Mutated: `out_day` ignoring later episodes fails all four; `add_part` given no listed episodes fails the added test
-- **6.11** A requested film that is not out yet is looked up again on each `title_refresh` run. A date its source announces or moves is learned. The film is searched once out. A film that is out is not looked up again.
+- **6.11** A requested film that is not out yet is looked up again on each `title_refresh` run. A date its source announces or moves is learned. The film is searched once out. A film that is out is looked up again only by age (6.15).
   - Tests: `an_unreleased_film_learns_its_date_at_each_refresh` (`crates/bowerbird-engine/tests/want_life.rs`)
   - Code: `want::unreleased_films`, `refreshed_titles` (`bowerbird-engine/src/engine.rs`)
   - Mutated: films left out of `refreshed_titles` (the bug): the test fails at the first refresh; the Unreleased check dropped from `want::unreleased_films`: it fails once the film is out
@@ -706,6 +706,11 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_it`, `a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key` (`crates/bowerbird/src/relay_source.rs`)
   - Code: `Relay` (`bowerbird-metadata/src/relay.rs`), `MetadataClient::relayed` (`bowerbird-http/src/metadata_client.rs`), `Tmdb::relayed`, `Tvdb::relayed`; `Source`, `RelayNotices` (`ui/src/attribution.tsx`)
   - Mutated: the own key asked before the relays: the first test fails (the relay never sees the film); one Rate limit for every address: the second fails (the second address is refused too); a relay's 429 not pausing it: the second fails (the first address asked 3 times); a sign-in sent to the relay: the first fails (`/login` reached it); the relay not wrapped in `Watched`: the second fails (no Warning); the own key never used: the second fails (the refresh is refused); `/about` read as empty: the first fails
+- **6.15** TMDB's terms let its data be kept six months. Each film and show is looked up again once its stored data is five months old, from the first `title_refresh` run after a start. These lookups go one at a time, spaced so a whole library is done within a month: for 500 films and 150 shows, at most 22 a day. A first start over an old library sends one lookup, then waits the spacing. A lookup that fails keeps what is stored and is tried again after a day, then two, up to a week. Only when stored data is older than six months does one warning show, naming those films and shows. It closes once none is left. A removed film or show is not looked up (#2149). Posters are not stored: the browser loads them from the source.
+  - Tests: `a_title_is_refreshed_before_its_metadata_expires`, `an_old_library_is_refreshed_one_at_a_time_and_never_bursts`, `a_failing_refresh_keeps_the_stored_data_and_backs_off` (`crates/bowerbird-engine/tests/aged_refresh.rs`)
+  - Waits on #2149: a removed film's or show's stored data; #2150: copies in Activity
+  - Code: `AgedRefresh`, `METADATA_LIMIT` (`bowerbird-engine/src/pacing.rs`); `want::filled_titles`; `warning::metadata_expired`
+  - Mutated: refreshing from 181 days: all three fail; no spacing: the old-library test fails (30 lookups at once); no backoff: the failing test fails (tried every 12 hours); no Warning pass: the old-library and failing tests fail
 
 ## 7. When things go wrong
 

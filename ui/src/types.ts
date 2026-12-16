@@ -3880,7 +3880,10 @@ export type Warning = {
    * Indexer or the download client.
    */
   title?: Title | null;
-  /** The Titles a `no_media_path` holds back; the other Title a `not_merged` names. */
+  /**
+   * The Titles a `no_media_path` holds back or a `metadata_expired` names; the other Title
+   * a `not_merged` names.
+   */
   titles?: Title[];
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
@@ -3938,7 +3941,10 @@ export type WarningDetail = {
    * `file_gone` puts the gone Parts back under it instead of adding one.
    */
   title_want: Want | null;
-  /** The Titles a `no_media_path` holds back; the other Title a `not_merged` names. */
+  /**
+   * The Titles a `no_media_path` holds back or a `metadata_expired` names; the other Title
+   * a `not_merged` names.
+   */
   titles?: Title[];
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
@@ -3947,7 +3953,7 @@ export type WarningDetail = {
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired";
 
 /** An item a save wrote. */
 export type Written = {
@@ -5074,7 +5080,10 @@ export type WarningGetOutput = {
    * `file_gone` puts the gone Parts back under it instead of adding one.
    */
   title_want: Want | null;
-  /** The Titles a `no_media_path` holds back; the other Title a `not_merged` names. */
+  /**
+   * The Titles a `no_media_path` holds back or a `metadata_expired` names; the other Title
+   * a `not_merged` names.
+   */
   titles?: Title[];
   /** The Want it asks about, if any; answering may change it. */
   want_id: WantId | null;
