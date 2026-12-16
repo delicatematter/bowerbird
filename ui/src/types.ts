@@ -1196,6 +1196,11 @@ export type LoggedEvent = {
   name: "warning_dismissed";
   warning: Warning;
 } | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "warning_restored";
+  warning: Warning;
+} | {
   /** The Caller who saved it, as `Caller` displays. */
   by: string;
   changes: ConfigChange[];
@@ -4486,55 +4491,10 @@ export type WarningAnswerOutput = {
 };
 
 export type WarningDismissOutput = {
-  /** What `warning_answer` takes for this kind. */
-  answers: WarningAnswer[];
-  /** `dismissed`; null when it was already: nothing is logged. */
+  /** `3 dismissed` or `1 restored`; null when none changed: nothing is logged. */
   change: string | null;
-  /** Where the download client stands, for a `client_unavailable`. */
-  client?: ClientState | null;
-  /** Hidden from the top of the Library, still open; raising it again clears this. */
-  dismissed?: Dismissal | null;
-  id: WarningId;
-  /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
-  indexer_id?: IndexerId | null;
-  kind: WarningKind;
-  /** The Media path a `scan_refused` or `read_only` is about. */
-  media_path_id?: MediaPathId | null;
-  /**
-   * The whole Warning in one phrase of values, for agents and logs; pages show the
-   * fields. Never an instruction.
-   */
-  message: string;
-  /** The Metadata source a `metadata_unavailable` is about. */
-  metadata_source?: MetadataSourceName | null;
-  /** The Parts it is about; empty for the whole Title. */
-  parts: Part[];
-  /**
-   * The files it is about, relative to their Media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos, a `file_incomplete`'s file, in its Download when
-   * `release_name` is set.
-   */
-  paths: string[];
-  /** RFC 3339, UTC. */
-  raised_at: string;
-  /**
-   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
-   * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * expected and found.
-   */
-  reason: string | null;
-  /** The Release a `file_incomplete` refused; absent for a file a scan found. */
-  release_id?: ReleaseId | null;
-  release_name?: string | null;
-  /**
-   * The Title it asks about; absent for a Warning about a Media path, a Metadata source, an
-   * Indexer or the download client.
-   */
-  title?: Title | null;
-  /** The Titles a `no_media_path` holds back; the other Title a `not_merged` names. */
-  titles?: Title[];
-  /** The Want it asks about, if any; answering may change it. */
-  want_id: WantId | null;
+  /** Those that changed. */
+  warnings: Warning[];
 };
 
 export type WarningGetOutput = {
@@ -5332,8 +5292,10 @@ export type WarningAnswerInput = {
 };
 
 export type WarningDismissInput = {
-  /** From warning_list. */
-  warning_id: WarningId;
+  /** Restore: a dismissed Warning shows again. */
+  undo?: boolean;
+  /** From warning_list. Omit for every open Warning. */
+  warning_id?: WarningId | null;
 };
 
 export type WarningGetInput = {

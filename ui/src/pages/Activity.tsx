@@ -277,6 +277,7 @@ const NAME_LABEL: Record<EventName, string> = {
   warning_answered: "Warning answered",
   warning_closed: "Warning closed",
   warning_dismissed: "Warning dismissed",
+  warning_restored: "Warning restored",
   config_applied: "Config saved",
   release_chosen: "Chose",
   release_shadowed: "Shadowed",
@@ -613,6 +614,8 @@ function describe(event: LoggedEvent, who: Who) {
       return <><WarningSubject warning={event.warning} /> {WARNING_CLOSED_LABEL[event.warning.kind]}</>;
     case "warning_dismissed":
       return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
+    case "warning_restored":
+      return <>{who(event.by)} restored <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
     case "release_chosen":
       return (
         <>

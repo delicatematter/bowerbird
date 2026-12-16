@@ -254,7 +254,8 @@ button.reset:hover {
 }
 
 button.remove,
-.warning-line .dismiss {
+.warning-line .dismiss,
+.warning .panel-head .dismiss {
   width: 30px;
   min-height: 30px;
   padding: 0;
@@ -266,7 +267,8 @@ button.remove,
 }
 
 button.remove:hover,
-.warning-line .dismiss:hover {
+.warning-line .dismiss:hover,
+.warning .panel-head .dismiss:hover {
   background: var(--raised);
   color: var(--ink);
 }
@@ -2247,6 +2249,15 @@ td.nowrap {
   box-shadow:
     inset 2px 0 0 var(--red),
     0 0 0 1px var(--edge);
+}
+
+.warnings-head {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.warnings-head .dismiss-all {
+  margin-left: auto;
 }
 
 /* ---- Media paths and Unmatched */

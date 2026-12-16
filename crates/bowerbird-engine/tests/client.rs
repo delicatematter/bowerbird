@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{EventId, UserId};
+use bowerbird_core::id::{EventId, IndexerId, UserId};
 use bowerbird_core::plugin::{ClientState, IndexerProtocol};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, OperationError, PartState, Release, WarningKind,
@@ -171,7 +171,7 @@ async fn a_restart_keeps_the_open_warning_until_the_client_answers() {
     let bus = world.bus.clone();
     world
         .store
-        .call(move |c| warning::dismiss(c, &bus, &dismissed_id, "root@root.local"))
+        .call(move |c| warning::dismiss(c, &bus, Some(&dismissed_id), false, "root@root.local"))
         .await
         .unwrap();
     let before = world.store.call(|c| event_log::last_id(c)).await.unwrap();
@@ -290,6 +290,73 @@ async fn a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back(
     let back = world.open_warnings(WarningKind::ClientUnavailable).await;
     assert_ne!(back[0].id.to_string(), id);
     assert_eq!(shown(&world).await, [back[0].id.to_string()], "back again");
+}
+
+/// BEHAVIORS.md 7.8: a call naming no Warning dismisses every open one, each logged; one is restored.
+#[tokio::test]
+async fn all_open_warnings_are_dismissed_at_once_and_one_is_restored() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed, true);
+    world.client.fail_lists(Some(no_answer()));
+    engine.tick().await.unwrap();
+    world
+        .store
+        .call(|c| {
+            warning::raise(
+                c,
+                &warning::NewWarning {
+                    kind: WarningKind::IndexerFailing,
+                    subject: warning::Subject::Indexer(IndexerId::new("fake")),
+                    want_id: None,
+                    part_ids: Vec::new(),
+                    paths: Vec::new(),
+                    reason: Some("refused key".to_owned()),
+                    client: None,
+                    release_id: None,
+                    release_name: None,
+                    message: "fake: refused key".to_owned(),
+                },
+            )
+        })
+        .await
+        .unwrap();
+    let open = shown(&world).await;
+    assert_eq!(open.len(), 2);
+    let before = world.store.call(|c| event_log::last_id(c)).await.unwrap();
+
+    let all = call(&world, "warning_dismiss", json!({})).await;
+    assert_eq!(all["change"], "2 dismissed");
+    assert!(shown(&world).await.is_empty());
+    let again = call(&world, "warning_dismiss", json!({})).await;
+    assert_eq!(
+        again["change"],
+        serde_json::Value::Null,
+        "none left to dismiss"
+    );
+
+    let restore = json!({ "warning_id": open[1], "undo": true });
+    let restored = call(&world, "warning_dismiss", restore).await;
+    assert_eq!(restored["change"], "1 restored");
+    assert_eq!(shown(&world).await, [open[1].clone()]);
+    let dismissed = json!({ "dismissed": true });
+    let aside = call(&world, "warning_list", dismissed).await;
+    assert_eq!(aside["items"][0]["id"], open[0]);
+
+    let logged = world
+        .store
+        .call(move |c| event_log::after(c, before.as_ref(), 1000))
+        .await
+        .unwrap();
+    let names: Vec<_> = logged.iter().map(|logged| logged.event.name()).collect();
+    assert_eq!(
+        names,
+        ["warning_dismissed", "warning_dismissed", "warning_restored"]
+    );
+
+    let undo_all = call(&world, "warning_dismiss", json!({ "undo": true })).await;
+    assert_eq!(undo_all["change"], "1 restored");
+    assert_eq!(shown(&world).await.len(), 2);
 }
 
 fn no_answer() -> OperationError {

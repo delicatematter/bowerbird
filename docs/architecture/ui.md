@@ -159,6 +159,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** every other Warning change is an Event, and `warningsChanged` already re-reads on `warning_*`; an Event also leaves who dismissed it in Activity. Per browser would show it again on the next device.
 **Revisit if:** dismissals become frequent enough to crowd Activity.
 
+### Dismiss all is one call over every open Warning
+**Chose:** `warning_dismiss` without `warning_id` dismisses every open Warning, as `cache_clear` and `refusal_clear` treat a left-out id; `undo: true` restores. Each Warning logs its own Event. The Warnings page lists what the navigation counts (`dismissed: false`) and has a Dismissed filter.
+**Over:** a list of ids from the page; a loop of single calls from the page; one Event for the whole batch.
+**Because:** the page reads 50 at a time, so its ids would leave the rest behind, and a loop is many writes that can stop halfway. An Event per Warning keeps each one's history and the one shape Activity reads. The cost: a Warning raised between the read and the click is dismissed unseen; the Dismissed filter shows it.
+**Revisit if:** the page gets a filter narrower than dismissed or not; then the call takes that filter too.
+
 ### A Warning's answers are one component
 **Chose:** `WarningAnswers` renders every Warning's answers, in its panel and on the Library's line alike; one that asks first (a Profile, a confirmation) opens in place. A `file_gone` whose Title has an open Want (`WarningDetail.title_want`) links that Want by its state.
 **Over:** the line linking to the Warning's page for answers that ask first.

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { call } from "../api";
+import { type ReactNode, useEffect, useState } from "react";
+import { type OperationError, call } from "../api";
 import {
   Ago,
   Empty,
@@ -20,7 +20,7 @@ import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
 import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
-import { Link } from "../router";
+import { Link, navigate, useLocation } from "../router";
 import { type Names, TrackerName, useNames } from "../tracker-names";
 import { trackerPage, useConfigList } from "./Trackers";
 import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
@@ -54,37 +54,119 @@ export function useOpenWarnings(): number {
   return shown.status === "ready" ? shown.value.total : 0;
 }
 
-const PAGE = 50;
+/** How many are dismissed; `useOpenWarnings` counts those not dismissed. */
+function useDismissedWarnings(): number {
+  const aside = useLoad(
+    "warning_list:aside",
+    () => call<WarningListOutput>("warning_list", { dismissed: true, limit: 1 }),
+    warningsChanged,
+  );
+  return aside.status === "ready" ? aside.value.total : 0;
+}
 
+/**
+ * Warnings dismissed or restored here leave the list at the click; the stream's Event then
+ * re-reads it. A failed call brings them back. `reset` changing drops both.
+ */
+function useHiddenAtClick<W extends Warning>(items: W[] | undefined, reset?: unknown) {
+  const [gone, setGone] = useState<string[]>([]);
+  const [failed, setFailed] = useState<OperationError>();
+  // Forget it once a re-read drops it, so a Warning raised again shows.
+  useEffect(() => {
+    if (items) setGone((now) => now.filter((id) => items.some((w) => w.id === id)));
+  }, [items]);
+  useEffect(() => {
+    setGone([]);
+    setFailed(undefined);
+  }, [reset]);
+  const send = (ids: string[], input: Record<string, unknown>) => {
+    setGone((now) => [...now, ...ids]);
+    setFailed(undefined);
+    call("warning_dismiss", input).then(announceChange, (e: unknown) => {
+      setGone((now) => now.filter((id) => !ids.includes(id)));
+      setFailed(toOperationError(e));
+    });
+  };
+  return { shown: items?.filter((w) => !gone.includes(w.id)) ?? [], send, failed };
+}
+
+const PAGE = 50;
+const PATH = "/settings/warnings";
+const DISMISSED = "dismissed";
+
+/** Open Warnings the navigation counts, or with the filter the dismissed ones. */
 export function Warnings() {
   const page = usePage();
+  const { query } = useLocation();
+  const dismissed = query.get("show") === DISMISSED;
   const loaded = useLoad(
-    `warning_list:${page}`,
-    () => call<WarningListOutput>("warning_list", { offset: page * PAGE, limit: PAGE }),
+    `warning_list:${dismissed}:${page}`,
+    () => call<WarningListOutput>("warning_list", { dismissed, offset: page * PAGE, limit: PAGE }),
     (change, { items }) => shownChanged(change, items),
   );
   const open = useOpenWarnings();
+  const aside = useDismissedWarnings();
+  const names = useNames();
+  const { shown, send, failed } = useHiddenAtClick(loaded.status === "ready" ? loaded.value.items : undefined, dismissed);
+  const filters = [
+    { on: !dismissed, label: "Shown", count: open, to: PATH },
+    { on: dismissed, label: "Dismissed", count: aside, to: `${PATH}?show=${DISMISSED}` },
+  ];
   return (
     <section>
-      <div className="page-head">
+      <div className="page-head warnings-head">
         <h1>Warnings</h1>
-        {loaded.status === "ready" && <span className="count">{open} to answer</span>}
+        <div className="segmented" role="group" aria-label="Show">
+          {filters.map(({ on, label, count, to }) => (
+            <button key={label} type="button" className={on ? "on" : undefined} aria-pressed={on} onClick={() => navigate(to)}>
+              {label}
+              <span className="figure tab-count">{count}</span>
+            </button>
+          ))}
+        </div>
+        {!dismissed && shown.length > 0 && (
+          <button type="button" className="dismiss-all" onClick={() => send(shown.map((w) => w.id), {})}>
+            Dismiss all
+          </button>
+        )}
       </div>
+      {failed && <ErrorBox error={failed} />}
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
-        (loaded.value.items.length === 0 ? (
-          <Empty title="Nothing to answer" />
+        (shown.length === 0 ? (
+          <Empty title={dismissed ? "Nothing dismissed" : "Nothing to answer"} />
         ) : (
           <ul className="warnings">
-            {loaded.value.items.map((warning) => (
-              <WarningItem key={warning.id} warning={warning} />
-            ))}
+            {shown.map((warning) => {
+              const about = `${aboutWords(warning, names)} ${warningWord(warning)}`;
+              return (
+                <WarningItem
+                  key={warning.id}
+                  warning={warning}
+                  control={
+                    dismissed ? (
+                      <button type="button" aria-label={`Restore ${about}`} onClick={() => send([warning.id], { warning_id: warning.id, undo: true })}>
+                        Restore
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="dismiss"
+                        title="Dismiss"
+                        aria-label={`Dismiss ${about}`}
+                        onClick={() => send([warning.id], { warning_id: warning.id })}
+                      >
+                        ×
+                      </button>
+                    )
+                  }
+                />
+              );
+            })}
           </ul>
         ))}
-      {loaded.status === "ready" && (
-        <Pager path="/settings/warnings" page={page} pages={Math.ceil(loaded.value.total / PAGE)} />
-      )}
+      {loaded.status === "ready" && <Pager path={PATH} page={page} pages={Math.ceil(loaded.value.total / PAGE)} />}
     </section>
   );
 }
@@ -148,8 +230,8 @@ export function WarningPill({ warning }: { warning: Warning }) {
   return <span className="pill pill-trouble">{warningWord(warning)}</span>;
 }
 
-/** One Warning and its answers. */
-export function WarningItem({ warning, compact }: { warning: WarningDetail; compact?: boolean }) {
+/** One Warning and its answers; `control` (dismiss or restore) takes the place of its Dismissed pill. */
+export function WarningItem({ warning, compact, control }: { warning: WarningDetail; compact?: boolean; control?: ReactNode }) {
   const episodes = episodesLabel(partNumbers(warning.parts));
   return (
     <li className="panel warning">
@@ -162,7 +244,7 @@ export function WarningItem({ warning, compact }: { warning: WarningDetail; comp
           )}
           <WarningPill warning={warning} />
         </h2>
-        {warning.dismissed && <span className="pill">Dismissed</span>}
+        {control ?? (warning.dismissed && <span className="pill">Dismissed</span>)}
       </div>
       <dl className="facts">
         {warning.media_path_id && <MediaPathPath mediaPathId={warning.media_path_id} />}
@@ -353,26 +435,10 @@ export function WarningLines() {
     (change, { items }) => shownChanged(change, items),
   );
   const names = useNames();
-  // Hidden at the click; the stream's warning_dismissed then re-reads the list.
-  const [gone, setGone] = useState<string[]>([]);
-  const [failed, setFailed] = useState<string>();
-  // Once a re-read no longer lists it, forget it, so a Warning raised again shows.
-  const items = loaded.status === "ready" ? loaded.value.items : undefined;
-  useEffect(() => {
-    if (items) setGone((now) => now.filter((id) => items.some((w) => w.id === id)));
-  }, [items]);
+  const { shown: lines, send, failed } = useHiddenAtClick(loaded.status === "ready" ? loaded.value.items : undefined);
   if (loaded.status !== "ready") return null;
-  const lines = loaded.value.items.filter((w) => !gone.includes(w.id));
   const more = loaded.value.total - loaded.value.items.length;
   if (lines.length === 0 && more <= 0 && !failed) return null;
-  const dismiss = (warning: Warning) => {
-    setGone((now) => [...now, warning.id]);
-    setFailed(undefined);
-    call("warning_dismiss", { warning_id: warning.id }).then(announceChange, (e: unknown) => {
-      setGone((now) => now.filter((id) => id !== warning.id));
-      setFailed(errorWords(toOperationError(e)));
-    });
-  };
   return (
     <ul className="warning-lines" aria-label="Warnings">
       {lines.map((warning) => (
@@ -388,7 +454,7 @@ export function WarningLines() {
             className="link dismiss"
             title="Dismiss"
             aria-label={`Dismiss ${aboutWords(warning, names)} ${warningWord(warning)}`}
-            onClick={() => dismiss(warning)}
+            onClick={() => send([warning.id], { warning_id: warning.id })}
           >
             ×
           </button>
@@ -401,7 +467,7 @@ export function WarningLines() {
       )}
       {failed && (
         <li className="warning-line trouble" role="alert">
-          Dismissing failed: {failed}
+          Dismissing failed: {errorWords(failed)}
         </li>
       )}
     </ul>

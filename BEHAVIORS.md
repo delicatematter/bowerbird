@@ -534,6 +534,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `an_open_failing_warning_follows_the_latest_failure` (`crates/bowerbird-engine/tests/script_errors.rs`)
   - Code: `warning::indexer_failing`, `raise_or_reword` (`bowerbird-wants/src/warning.rs`)
   - Mutated: new words alone rewording nothing (the second failure kept the first's words); the cause's words always put before the failure (the lead said twice)
+- **7.8** The Warnings page lists the open problems that are not set aside. The number beside Settings counts the same ones. Each problem has an × that sets it aside at once. Dismiss all sets aside every one listed, in one step. A filter lists the ones set aside. From there, one can be restored.
+  - Tests: `all_open_warnings_are_dismissed_at_once_and_one_is_restored` (`crates/bowerbird-engine/tests/client.rs`); `ui/scripts/warnings-page.test.ts`
+  - Code: `warning::dismiss` (`bowerbird-wants/src/warning.rs`); `Warnings` (`ui/src/pages/Warnings.tsx`)
+  - Mutated: dismissing all picking the dismissed ones (the dismiss-all test failed); the page's list read without `dismissed` (four page tests failed); Restore sent without `undo` (the restore page test failed)
 
 ## 8. Your existing library
 

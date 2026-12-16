@@ -1051,8 +1051,12 @@ pub struct WarningGetInput {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WarningDismissInput {
-    /// From warning_list.
-    pub warning_id: WarningId,
+    /// From warning_list. Omit for every open Warning.
+    #[serde(default)]
+    pub warning_id: Option<WarningId>,
+    /// Restore: a dismissed Warning shows again.
+    #[serde(default)]
+    pub undo: bool,
 }
 
 pub struct WarningGet {
@@ -1115,9 +1119,9 @@ fn detail(warning: Warning, title_wants: &HashMap<TitleId, WantDetail>) -> Warni
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WarningDismissOutput {
-    #[serde(flatten)]
-    pub warning: Warning,
-    /// `dismissed`; null when it was already: nothing is logged.
+    /// Those that changed.
+    pub warnings: Vec<Warning>,
+    /// `3 dismissed` or `1 restored`; null when none changed: nothing is logged.
     pub change: Option<String>,
 }
 
@@ -1128,10 +1132,11 @@ pub struct WarningDismiss {
 
 impl Operation for WarningDismiss {
     const NAME: &'static str = "warning_dismiss";
-    const DESCRIPTION: &'static str = "Dismiss a Warning: it leaves the top of the Library but \
-        stays open and can still be answered. Records who and when. Raising it again (its \
-        condition back, or another of its kind about the same Title or Media path) clears \
-        this. One dismissed already stays as it was: `change` null.";
+    const DESCRIPTION: &'static str = "Dismiss a Warning, or without warning_id every open one: it \
+        leaves the Library and warning_list's `dismissed: false`, but stays open and can still \
+        be answered. Records who and when. Raising it again (its condition back, or another of \
+        its kind about the same Title or Media path) clears this. With undo: true, restore \
+        dismissed ones instead. One already as asked stays as it was.";
     type Input = WarningDismissInput;
     type Output = WarningDismissOutput;
 
@@ -1140,15 +1145,19 @@ impl Operation for WarningDismiss {
         context: CallContext,
         input: WarningDismissInput,
     ) -> Result<WarningDismissOutput, OperationError> {
+        let WarningDismissInput { warning_id, undo } = input;
         let bus = self.bus.clone();
         let by = context.caller.to_string();
-        let (warning, changed) = self
+        let warnings = self
             .store
-            .call(move |connection| warning::dismiss(connection, &bus, &input.warning_id, &by))
+            .call(move |connection| {
+                warning::dismiss(connection, &bus, warning_id.as_ref(), undo, &by)
+            })
             .await?;
+        let word = if undo { "restored" } else { "dismissed" };
         Ok(WarningDismissOutput {
-            warning,
-            change: changed.then(|| "dismissed".to_owned()),
+            change: (!warnings.is_empty()).then(|| format!("{} {word}", warnings.len())),
+            warnings,
         })
     }
 }

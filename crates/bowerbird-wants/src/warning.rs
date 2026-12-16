@@ -179,6 +179,8 @@ pub fn list(connection: &Connection) -> Result<Vec<Warning>, StoreError> {
     ids.iter().map(|id| get(connection, id)).collect()
 }
 
+const IS_DISMISSED: &str = "(json_extract(body, '$.dismissed') IS NOT NULL)";
+
 /// Which open Warnings `list_page` reads.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WarningFilter<'a> {
@@ -195,18 +197,18 @@ pub fn list_page(
     offset: u32,
     limit: u32,
 ) -> Result<(Vec<Warning>, u32), StoreError> {
-    const WHERE: &str = "WHERE (?1 IS NULL OR want_id = ?1)
-        AND (?2 IS NULL OR (json_extract(body, '$.dismissed') IS NOT NULL) = ?2)";
+    let filter_where =
+        format!("WHERE (?1 IS NULL OR want_id = ?1) AND (?2 IS NULL OR {IS_DISMISSED} = ?2)");
     let matches = (filter.want_id, filter.dismissed);
     let total = connection.query_row(
-        &format!("SELECT count(*) FROM warning {WHERE}"),
+        &format!("SELECT count(*) FROM warning {filter_where}"),
         matches,
         |row| row.get(0),
     )?;
     // Ids are generated in time order: by when it was first raised.
     let order = if filter.newest_first { "DESC" } else { "ASC" };
     let mut statement = connection.prepare(&format!(
-        "SELECT id FROM warning {WHERE} ORDER BY id {order} LIMIT ?3 OFFSET ?4"
+        "SELECT id FROM warning {filter_where} ORDER BY id {order} LIMIT ?3 OFFSET ?4"
     ))?;
     let ids = statement
         .query_map((matches.0, matches.1, limit, offset), |row| {
@@ -260,35 +262,54 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
     })
 }
 
-/// Hides the Warning from the top of the Library, recording who and when; it stays open.
-/// Dismissing one already dismissed changes nothing, logs nothing and answers false.
+/// Hides a Warning, or every open one when `id` is `None`, from the top of the Library,
+/// recording who and when; they stay open. With `undo`, restores dismissed ones. Logs
+/// `warning_dismissed` or `warning_restored` for each that changed, and answers those; one
+/// already as asked changes nothing.
 pub fn dismiss(
     connection: &mut Connection,
     bus: &EventBus,
-    id: &WarningId,
+    id: Option<&WarningId>,
+    undo: bool,
     by: &str,
-) -> Result<(Warning, bool), StoreError> {
+) -> Result<Vec<Warning>, StoreError> {
     let transaction = connection.transaction()?;
-    let mut record = read(&transaction, id)?;
-    if record.dismissed.is_some() {
-        return Ok((get(&transaction, id)?, false));
-    }
-    record.dismissed = Some(Dismissal {
-        by: by.to_owned(),
-        at: date::timestamp(date::now_seconds()),
-    });
-    write(&transaction, &record)?;
-    let warning = get(&transaction, id)?;
-    let logged = event_log::append(
-        &transaction,
-        &Event::WarningDismissed {
+    let ids = match id {
+        Some(id) => vec![id.clone()],
+        None => transaction
+            .prepare(&format!(
+                "SELECT id FROM warning WHERE {IS_DISMISSED} = ?1 ORDER BY id"
+            ))?
+            .query_map([undo], |row| row.get::<_, WarningId>(0))?
+            .collect::<Result<Vec<_>, _>>()?,
+    };
+    let mut changed = Vec::new();
+    let mut logged = Vec::new();
+    for id in &ids {
+        let mut record = read(&transaction, id)?;
+        if record.dismissed.is_some() != undo {
+            continue;
+        }
+        record.dismissed = (!undo).then(|| Dismissal {
             by: by.to_owned(),
-            warning: warning.clone(),
-        },
-    )?;
+            at: date::timestamp(date::now_seconds()),
+        });
+        write(&transaction, &record)?;
+        let warning = get(&transaction, id)?;
+        let (by, shown) = (by.to_owned(), warning.clone());
+        let event = if undo {
+            Event::WarningRestored { by, warning: shown }
+        } else {
+            Event::WarningDismissed { by, warning: shown }
+        };
+        logged.push(event_log::append(&transaction, &event)?);
+        changed.push(warning);
+    }
     transaction.commit()?;
-    bus.publish(logged);
-    Ok((warning, true))
+    for event in logged {
+        bus.publish(event);
+    }
+    Ok(changed)
 }
 
 /// The condition an open Warning is about came back: a dismissed one shows again, logging

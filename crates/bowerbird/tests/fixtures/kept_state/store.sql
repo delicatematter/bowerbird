@@ -466,4 +466,5 @@ CREATE TABLE comb (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 INSERT INTO comb VALUES(1,'{"last":"2026-12-15T07:00:00Z","after_season":[{"part_id":"part_0VdiXxLs7yxtqtXi2","at":"2026-12-15T07:00:00Z"},{"part_id":"part_0VdiXxLtHSS3VGN3m","at":"2026-12-15T07:00:00Z"}]}');
+INSERT INTO event VALUES('event_0VdulFOVFyIIjsPv1',99,'2026-12-15T22:53:38Z','warning_restored','{"name":"warning_restored","by":"user_0VdiXxBmOlyfS6ISf","warning":{"id":"warning_0VdiY5ZK77fsbCQLH","kind":"scan_refused","media_path_id":"standup","want_id":null,"parts":[],"paths":[],"reason":"the folder is not there","message":"standup: the folder is not there; mount it, or change the Media path","answers":[],"raised_at":"2026-12-13T20:46:06Z"}}');
 COMMIT;

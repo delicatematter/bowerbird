@@ -130,6 +130,12 @@ pub enum Event {
         by: String,
         warning: Warning,
     },
+    /// A dismissed Warning a person brought back.
+    WarningRestored {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        warning: Warning,
+    },
     ConfigApplied {
         /// The Caller who saved it, as `Caller` displays.
         by: String,
@@ -471,6 +477,7 @@ impl Event {
             Self::WarningAnswered { .. } => "warning_answered",
             Self::WarningClosed { .. } => "warning_closed",
             Self::WarningDismissed { .. } => "warning_dismissed",
+            Self::WarningRestored { .. } => "warning_restored",
             Self::ConfigApplied { .. } => "config_applied",
             Self::ReleaseChosen { .. } => "release_chosen",
             Self::ReleaseShadowed { .. } => "release_shadowed",
@@ -511,6 +518,7 @@ impl Event {
             Self::TagAdded { by, .. }
             | Self::TagRemoved { by, .. }
             | Self::WarningDismissed { by, .. }
+            | Self::WarningRestored { by, .. }
             | Self::ConfigApplied { by, .. }
             | Self::SettingsSaved { by, .. }
             | Self::SecretSaved { by, .. }
