@@ -38,6 +38,7 @@ import {
   nameAndYear,
   pillClass,
   partNumbers,
+  scopeLabel,
   scanWords,
   shortTimeLabel,
   titleRunLabel,
@@ -51,7 +52,8 @@ const RECENT = 40;
 export function Activity() {
   const { query } = useLocation();
   const titleId = query.get("title") ?? undefined;
-  const eventName = nameOf(query.get("name"));
+  const filter = filterOf(query);
+  const names = namesOf(filter);
   const jobsKey = `activity:jobs:${titleId ?? ""}`;
   const jobs = useLoad(
     jobsKey,
@@ -76,12 +78,12 @@ export function Activity() {
     },
   );
   // The stream's Events are prepended as they come; the list is re-read only to name a new `by`.
-  const eventsKey = `activity:events:${titleId ?? ""}:${eventName ?? ""}`;
+  const eventsKey = `activity:events:${titleId ?? ""}:${filter}`;
   const read = useLoad(
     eventsKey,
     async () => {
       const [page, title] = await Promise.all([
-        call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, name: eventName }),
+        call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, names }),
         titleId ? call<TitleGetOutput>("title_get", { title_id: titleId }).then((got) => got.title) : undefined,
       ]);
       return { ...page, title };
@@ -97,10 +99,10 @@ export function Activity() {
     setArrived([]);
     return onChange((change) => {
       if (change.kind !== "event" || (titleId && titleIdOf(change.event) !== titleId)) return;
-      if (eventName && change.event.name !== eventName) return;
+      if (filter && !namesOf(filter).includes(change.event.name)) return;
       setArrived((before) => [change.event, ...before].slice(0, RECENT));
     });
-  }, [titleId, eventName]);
+  }, [titleId, filter]);
   const [older, setOlder] = useState<Older>();
   const [olderJobs, setOlderJobs] = useState<OlderJobs>();
   const [reading, setReading] = useState(false);
@@ -132,7 +134,7 @@ export function Activity() {
     if (!last) return;
     setReading(true);
     setReadError(undefined);
-    call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, name: eventName, before: last.id })
+    call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, names, before: last.id })
       .then((page) =>
         setOlder({
           key: eventsKey,
@@ -197,7 +199,7 @@ export function Activity() {
         {title && (
           <span>
             <TitleName title={title} />{" "}
-            <Link to={addressOf(undefined, eventName)} className="clear-filters">
+            <Link to={addressOf(undefined, filter)} className="clear-filters">
               Clear
             </Link>
           </span>
@@ -221,17 +223,22 @@ export function Activity() {
       {jobsError && <ErrorBox error={jobsError} />}
       <h2 className="section-title">
         Events
-        <select aria-label="Event" value={eventName ?? ""} onChange={(e) => redirect(addressOf(titleId, e.target.value))}>
+        <select aria-label="Event" value={filter} onChange={(e) => redirect(addressOf(titleId, e.target.value as Filter))}>
           <option value="">Every Event</option>
-          {NAMES.map(([name, label]) => (
-            <option key={name} value={name}>
-              {label}
-            </option>
+          {GROUPS.map(([group, label]) => (
+            <optgroup key={group} label={label}>
+              <option value={group}>All {label}</option>
+              {inGroup(group).map(([name, event]) => (
+                <option key={name} value={name}>
+                  {event.label}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </h2>
       {events.length === 0 ? (
-        <Empty title={eventName ? "None" : "Nothing has happened yet"} />
+        <Empty title={filter ? "None" : "Nothing has happened yet"} />
       ) : (
         <table className="list events stack">
           <tbody>
@@ -262,67 +269,98 @@ type OlderJobs = { key: string; jobs: JobSummary[]; offset: number; end: boolean
 
 type EventName = LoggedEvent["name"];
 
-/** Each Event name as the page words it. */
-const NAME_LABEL: Record<EventName, string> = {
-  want_added: "Wanted",
-  want_matched: "Matched",
-  want_rescoped: "Episodes changed",
-  want_changed: "Want changed",
-  want_fulfilled: `Want ${WANT_STATE_LABEL.available.toLowerCase()}`,
-  want_canceled: "Canceled",
-  title_changed: "Updated",
-  tag_added: "Tagged",
-  tag_removed: "Untagged",
-  title_removed: "Removed",
-  warning_raised: "Warning raised",
-  warning_answered: "Warning answered",
-  warning_closed: "Warning closed",
-  warning_dismissed: "Warning dismissed",
-  warning_restored: "Warning restored",
-  config_applied: "Config saved",
-  release_chosen: "Chose",
-  release_shadowed: "Shadowed",
-  release_grabbed: "Sent",
-  release_placed: "Placed",
-  release_refused: "Refused",
-  download_replaced: "Replaced",
-  part_needs_help: "Needs help",
-  refusal_cleared: "Refusals cleared",
-  part_available: "In library",
-  library_scanned: "Scanned",
-  library_adopted: "Adopted",
-  library_ignored: "Ignored",
-  library_unignored: "Unignored",
-  feed_gap: "Feed gap",
-  sign_in_hold_cleared: "Sign-in hold cleared",
-  sink_failing: "Sink failing",
-  history_pruned: "Pruned history",
-  import_finished: "Imported",
-  shows_refreshed: "Shows refreshed",
-  schedule_ran: "Schedule ran",
-  schedule_changed: "Schedule set",
-  onboarding_skipped: "Skipped onboarding",
-  settings_saved: "Settings saved",
-  secret_saved: "Secret set",
-  secret_removed: "Secret removed",
-  token_added: "Token allowed",
-  token_revoked: "Token revoked",
-  user_added: "User added",
-  user_changed: "User changed",
-  user_removed: "User removed",
+/** The Event filter's groups, by what a person looks for, in the filter's order. */
+const GROUP_LABEL = {
+  wants: "Wants",
+  downloads: "Downloads",
+  library: "Library",
+  warnings: "Warnings",
+  trackers: "Trackers",
+  settings: "Settings",
+} as const;
+
+type Group = keyof typeof GROUP_LABEL;
+
+const GROUPS = Object.entries(GROUP_LABEL) as [Group, string][];
+
+type Described = { label: string; group: Group };
+
+/** Each Event name as the page words it, and its group: a new Event fails the typecheck until it has both. */
+const EVENTS: Record<EventName, Described> = {
+  want_added: { label: "Wanted", group: "wants" },
+  want_matched: { label: "Matched", group: "wants" },
+  want_rescoped: { label: "Episodes changed", group: "wants" },
+  want_changed: { label: "Want changed", group: "wants" },
+  want_fulfilled: { label: `Want ${WANT_STATE_LABEL.available.toLowerCase()}`, group: "wants" },
+  want_canceled: { label: "Canceled", group: "wants" },
+  title_changed: { label: "Updated", group: "library" },
+  tag_added: { label: "Tagged", group: "library" },
+  tag_removed: { label: "Untagged", group: "library" },
+  title_removed: { label: "Removed", group: "library" },
+  warning_raised: { label: "Warning raised", group: "warnings" },
+  warning_answered: { label: "Warning answered", group: "warnings" },
+  warning_closed: { label: "Warning closed", group: "warnings" },
+  warning_dismissed: { label: "Warning dismissed", group: "warnings" },
+  warning_restored: { label: "Warning restored", group: "warnings" },
+  config_applied: { label: "Config saved", group: "settings" },
+  release_chosen: { label: "Chose", group: "downloads" },
+  release_shadowed: { label: "Shadowed", group: "downloads" },
+  release_grabbed: { label: "Sent", group: "downloads" },
+  release_placed: { label: "Placed", group: "downloads" },
+  release_refused: { label: "Refused", group: "downloads" },
+  download_replaced: { label: "Replaced", group: "downloads" },
+  part_needs_help: { label: "Needs help", group: "downloads" },
+  refusal_cleared: { label: "Refusals cleared", group: "downloads" },
+  part_available: { label: "In library", group: "downloads" },
+  library_scanned: { label: "Scanned", group: "library" },
+  library_adopted: { label: "Adopted", group: "library" },
+  library_ignored: { label: "Ignored", group: "library" },
+  library_unignored: { label: "Unignored", group: "library" },
+  feed_gap: { label: "Feed gap", group: "trackers" },
+  sign_in_hold_cleared: { label: "Sign-in hold cleared", group: "trackers" },
+  sink_failing: { label: "Sink failing", group: "settings" },
+  history_pruned: { label: "Pruned history", group: "settings" },
+  import_finished: { label: "Imported", group: "library" },
+  shows_refreshed: { label: "Shows refreshed", group: "library" },
+  schedule_ran: { label: "Schedule ran", group: "settings" },
+  schedule_changed: { label: "Schedule set", group: "settings" },
+  onboarding_skipped: { label: "Skipped onboarding", group: "settings" },
+  settings_saved: { label: "Settings saved", group: "settings" },
+  secret_saved: { label: "Secret set", group: "settings" },
+  secret_removed: { label: "Secret removed", group: "settings" },
+  token_added: { label: "Token allowed", group: "settings" },
+  token_revoked: { label: "Token revoked", group: "settings" },
+  user_added: { label: "User added", group: "settings" },
+  user_changed: { label: "User changed", group: "settings" },
+  user_removed: { label: "User removed", group: "settings" },
 };
 
-const NAMES = (Object.entries(NAME_LABEL) as [EventName, string][]).sort(([, a], [, b]) => a.localeCompare(b));
-
-function nameOf(value: string | null): EventName | undefined {
-  return value && Object.hasOwn(NAME_LABEL, value) ? (value as EventName) : undefined;
+/** A group's Event names, by their words. */
+function inGroup(group: Group): [EventName, Described][] {
+  return (Object.entries(EVENTS) as [EventName, Described][])
+    .filter(([, event]) => event.group === group)
+    .sort(([, a], [, b]) => a.label.localeCompare(b.label));
 }
 
-/** Activity filtered to a Title and an Event name, either left out. */
-function addressOf(titleId: string | undefined, name: string | undefined): string {
+type Filter = EventName | Group | "";
+
+/** The address's `event`: an Event name, a group, or "" for every Event. */
+function filterOf(query: URLSearchParams): Filter {
+  const value = query.get("event") ?? "";
+  return Object.hasOwn(EVENTS, value) || Object.hasOwn(GROUP_LABEL, value) ? (value as Filter) : "";
+}
+
+/** The names `event_list` reads; none for every Event. */
+function namesOf(filter: Filter): EventName[] {
+  if (filter === "") return [];
+  return Object.hasOwn(GROUP_LABEL, filter) ? inGroup(filter as Group).map(([name]) => name) : [filter as EventName];
+}
+
+/** Activity filtered to a Title and an Event name or group, either left out. */
+function addressOf(titleId: string | undefined, filter: Filter): string {
   const query = new URLSearchParams();
   if (titleId) query.set("title", titleId);
-  if (name) query.set("name", name);
+  if (filter) query.set("event", filter);
   const search = query.toString();
   return search ? `/activity?${search}` : "/activity";
 }
@@ -399,7 +437,7 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
               lead(byOf(newest), titleRunLabel(run.flatMap(titleChange)), who)
             ) : (
               <>
-                {lead(byOf(newest), NAME_LABEL[newest.name], who)} {countOf(titles.size, "Title")}
+                {lead(byOf(newest), EVENTS[newest.name].label, who)} {countOf(titles.size, "Title")}
               </>
             )}
           </button>
@@ -412,18 +450,31 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
 
 /**
  * One line per completion: Place also writes `part_available` for each Part and, for the last
- * one, `want_fulfilled`. Those fold into their `release_placed` when it is in the list.
+ * one, `want_fulfilled`. Those fold into their `release_placed` when it is in the list. The
+ * Add dialog matches the Want it just added: a `want_matched` whose Want's next older Event is
+ * its `want_added` by the same Caller folds into it; a later match keeps its line.
  */
 function collapse(events: LoggedEvent[]): LoggedEvent[] {
   const placedParts = new Set<string>();
   const placedWants = new Set<string>();
-  for (const event of events) {
-    if (event.name !== "release_placed") continue;
-    for (const part of event.parts) placedParts.add(part.id);
-    if (event.want_id) placedWants.add(event.want_id);
+  const folded = new Set<string>();
+  const lastOfWant = new Map<string, LoggedEvent>();
+  for (const event of [...events].reverse()) {
+    if (event.name === "release_placed") {
+      for (const part of event.parts) placedParts.add(part.id);
+      if (event.want_id) placedWants.add(event.want_id);
+    }
+    const wantId = "want" in event ? event.want.id : "want_id" in event ? event.want_id : null;
+    if (!wantId) continue;
+    const before = lastOfWant.get(wantId);
+    if (event.name === "want_matched" && event.by && before?.name === "want_added" && before.by === event.by) {
+      folded.add(event.id);
+    }
+    lastOfWant.set(wantId, event);
   }
   return events.filter(
     (event) =>
+      !folded.has(event.id) &&
       !(event.name === "part_available" && placedParts.has(event.part.id)) &&
       !(event.name === "want_fulfilled" && placedWants.has(event.want.id)),
   );
@@ -547,9 +598,8 @@ function byOf(event: LoggedEvent): string | null | undefined {
   return "by" in event ? event.by : undefined;
 }
 
-/** "root wanted" when a Caller did it; "Wanted" when Bowerbird did. */
+/** "root wanted", "Bowerbird chose": every line that does something says who did it. */
 function lead(by: string | null | undefined, verb: string, who: Who): ReactNode {
-  if (!by) return verb;
   const lower = verb.charAt(0).toLowerCase() + verb.slice(1);
   return (
     <>
@@ -567,8 +617,10 @@ function describe(event: LoggedEvent, who: Who) {
     case "want_rescoped":
       return (
         <>
-          {who(event.by)} changed the episodes of <TitleName title={event.want.title} />: {event.unskipped.length} in,{" "}
-          {event.skipped.length} out
+          {who(event.by)} changed the episodes of <TitleName title={event.want.title} /> to{" "}
+          {scopeLabel(event.want.scope, event.want.title.kind)}
+          {event.unskipped.length > 0 && <> · {event.unskipped.length} in</>}
+          {event.skipped.length > 0 && <> · {event.skipped.length} out</>}
         </>
       );
     case "want_changed":
@@ -582,6 +634,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "want_canceled":
       return <>{who(event.by)} canceled <TitleName title={event.want.title} /></>;
     case "title_changed":
+      if (event.change === "matched") return <>{lead(event.by, "Matched", who)} <TitleName title={event.title} /></>;
       return (
         <>
           {lead(event.by, "Updated", who)} <TitleName title={event.title} />: {event.change}
@@ -618,7 +671,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "release_chosen":
       return (
         <>
-          Chose <code>{event.release_name}</code> for <TitleName title={event.title} />
+          {lead(event.by, "Chose", who)} <code>{event.release_name}</code> for <TitleName title={event.title} />
           {partsOf(event.parts)}
         </>
       );
@@ -633,14 +686,14 @@ function describe(event: LoggedEvent, who: Who) {
     case "release_grabbed":
       return (
         <>
-          Sent <code>{event.release_name}</code> for <TitleName title={event.title} />
+          {lead(null, "Sent", who)} <code>{event.release_name}</code> for <TitleName title={event.title} />
           {partsOf(event.parts)}
         </>
       );
     case "release_placed":
       return (
         <>
-          Placed <TitleName title={event.title} />
+          {lead(null, "Placed", who)} <TitleName title={event.title} />
           {partsOf(event.parts)}
           {event.replaced && event.replaced.length > 0 && (
             <>
@@ -653,14 +706,14 @@ function describe(event: LoggedEvent, who: Who) {
     case "release_refused":
       return (
         <>
-          Refused <code>{event.release_name}</code> for <TitleName title={event.title} />
+          {lead(event.by, "Refused", who)} <code>{event.release_name}</code> for <TitleName title={event.title} />
           {partsOf(event.parts)}: {event.reason}
         </>
       );
     case "download_replaced":
       return (
         <>
-          Replaced <code>{event.release_name}</code> with <code>{event.replacement}</code> for{" "}
+          {lead(null, "Replaced", who)} <code>{event.release_name}</code> with <code>{event.replacement}</code> for{" "}
           <TitleName title={event.title} />
           {partsOf(event.parts)}: {event.reason}
         </>
@@ -688,7 +741,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "library_scanned":
       return (
         <>
-          Scanned <b>{event.media_path_id}</b>: {scanWords(event)}
+          {lead(null, "Scanned", who)} <b>{event.media_path_id}</b>: {scanWords(event)}
         </>
       );
     case "library_adopted":
@@ -741,7 +794,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "history_pruned":
       return (
         <>
-          Pruned history: {event.events} events, {event.jobs} Jobs
+          {lead(null, "Pruned", who)} history: {event.events} events, {event.jobs} Jobs
         </>
       );
     case "import_finished":
@@ -844,10 +897,20 @@ function describe(event: LoggedEvent, who: Who) {
   }
 }
 
-/** "added Tracker Juniper Bay, changed Profile hd". */
+/** "added Tracker Juniper Bay · changed Profile hd: `cutoff, levels`": the fields, never a value. */
 function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
   const names = useNames();
-  return changes.map((change) => `${CONFIG_ACTION_LABEL[change.action]} ${configItemWords(change.kind, change.id, names.item(change.kind, change.id))}`).join(", ");
+  return changes.map((change, index) => (
+    <span key={`${change.kind} ${change.id}`}>
+      {index > 0 && " · "}
+      {CONFIG_ACTION_LABEL[change.action]} {configItemWords(change.kind, change.id, names.item(change.kind, change.id))}
+      {change.changed && change.changed.length > 0 && (
+        <>
+          : <code>{change.changed.join(", ")}</code>
+        </>
+      )}
+    </span>
+  ));
 }
 
 /** Each followed Feed: its last poll and a gap being caught up. */

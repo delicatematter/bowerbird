@@ -510,6 +510,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Filter chip | `FilterChips`, `chipsOf` (UI) | | One active filter shown above a list, removable alone; Clear removes them all. |
 | Text filter | `TextFilter` (UI) | | A filter typed into a box (name, Tag, year): it applies once the text reads as a value, after a pause or on Enter, and an emptied box takes it off. |
 | UI | | `ui` | The web app, served at `/`; a client of REST, not a Surface. |
+| Event group | `Group`, `GROUP_LABEL` (UI) | `?event=<group>` | Activity's Event filter groups: Wants, Downloads, Library, Warnings, Trackers, Settings. |
 | Search bar | `SearchBar` (UI) | | The UI's one field for finding a film or show by name. Not the Search stage. |
 | Frame | `Frame`, `Frames`, `Bar`, `MAX_FRAMES` (UI) | | One cell per Part on a Library card and a season's strip. Not a video frame. |
 | Settings subpage | `SettingsPage` (UI), `ui/src/settings-homes.json` | `/settings/<page>` | One area of the UI's Settings, with the keys and Config kinds homed on it. |
@@ -593,7 +594,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Config item | `Item`, `ConfigItemId` | `item`, `id` | One file in a Config kind's folder; its id is the file name. |
 | Kind receiver | `KindReceiver` | | A kind's valid items, replaced on every save that touches it. |
 | Plan, apply | `Commit` | `plan`, `applied` | A dry run that answers what a change would do, then the change. |
-| Config change | `Change`, `Written`, `ConfigChange` | `config`, `changes`, `config_applied` | An item to create, replace or delete; what was written; the record in `config_applied`. |
+| Config change | `Change`, `Written`, `ConfigChange`, `changed_fields` | `config`, `changes`, `config_applied`, `changed` | An item to create, replace or delete; what was written; the record in `config_applied`. `changed`: the dotted fields an update changed, not a `change`. |
 | Save items | `SaveItems`, `InSave` | | A save's items as a kind's check sees them, before they are written. |
 | Config action | `ConfigAction` | `action` | `create`, `update`, `delete` or `reset`. A first save over a built-in item is `update`, and deleting that item is `reset`: the built-in is back. |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field. |

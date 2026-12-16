@@ -36,7 +36,8 @@ const TITLE_ID: &str = "coalesce(json_extract(payload, '$.title.id'), \
 
 #[derive(Debug, Clone, Default)]
 pub struct Recent {
-    pub name: Option<String>,
+    /// Empty for every name.
+    pub names: Vec<String>,
     pub title_id: Option<TitleId>,
     pub before: Option<EventId>,
     pub after: Option<EventId>,
@@ -55,9 +56,10 @@ pub struct Recent {
 pub fn recent(connection: &Connection, query: &Recent) -> Result<Page<LoggedEvent>, StoreError> {
     let mut filter = String::from(" FROM event WHERE 1 = 1");
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
-    if let Some(name) = &query.name {
-        filter.push_str(" AND name = ?");
-        params.push(name.clone().into());
+    if !query.names.is_empty() {
+        let marks = vec!["?"; query.names.len()].join(", ");
+        filter.push_str(&format!(" AND name IN ({marks})"));
+        params.extend(query.names.iter().map(|name| name.clone().into()));
     }
     if let Some(title_id) = &query.title_id {
         filter.push_str(&format!(" AND {TITLE_ID} = ?"));
@@ -310,6 +312,34 @@ mod tests {
             (vec![&later.id], None),
             "a reader following `after` reads past a page of them"
         );
+    }
+
+    /// #1869. Mutation: the filter reads only the first name: the `history_pruned` is left out.
+    #[test]
+    fn names_read_the_events_of_each_name_given() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(include_str!("../tables.sql"))
+            .unwrap();
+        let skip = append(&connection, &skipped("user_a")).unwrap();
+        let pruned = Event::HistoryPruned { events: 1, jobs: 0 };
+        let pruned = append(&connection, &pruned).unwrap();
+        append(
+            &connection,
+            &Event::SecretRemoved {
+                by: "user_a".into(),
+                secret: "s".into(),
+            },
+        )
+        .unwrap();
+        let query = Recent {
+            names: vec!["onboarding_skipped".into(), "history_pruned".into()],
+            limit: 10,
+            ..Recent::default()
+        };
+        let page = recent(&connection, &query).unwrap();
+        let ids: Vec<&EventId> = page.items.iter().map(|logged| &logged.id).collect();
+        assert_eq!((ids, page.total), (vec![&pruned.id, &skip.id], 2));
     }
 
     fn title(name: &str) -> Title {

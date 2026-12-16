@@ -209,8 +209,11 @@ pub enum Event {
         /// The password changed.
         password: bool,
     },
-    /// Decide chose the Release a Job grabs.
+    /// Decide chose the Release a Job grabs, or a person picked it.
     ReleaseChosen {
+        /// The Caller who picked it, as `Caller` displays; none when Decide chose it, and on
+        /// a pick logged before #1869.
+        by: Option<String>,
         job_id: JobId,
         title: Title,
         /// The Want the Job is for; none for an upgrade of a Title with no Want.
@@ -270,6 +273,9 @@ pub enum Event {
     /// The Release is refused for these Parts: its Download failed, stalled or vanished,
     /// or held no video for them. Decide skips it for them from now on.
     ReleaseRefused {
+        /// The Caller who canceled its Download, as `Caller` displays; none when Bowerbird
+        /// refused it, and on a cancel logged before #1869.
+        by: Option<String>,
         job_id: JobId,
         title: Title,
         /// The Want the Job is for; none for an upgrade of a Title with no Want.
@@ -545,15 +551,15 @@ impl Event {
             | Self::WantChanged { by, .. }
             | Self::WantRescoped { by, .. }
             | Self::ImportFinished { by, .. }
+            | Self::ReleaseChosen { by, .. }
+            | Self::ReleaseRefused { by, .. }
             | Self::TitleChanged { by, .. } => by.as_deref(),
             Self::WantFulfilled { .. }
             | Self::WarningRaised { .. }
             | Self::WarningClosed { .. }
-            | Self::ReleaseChosen { .. }
             | Self::ReleaseShadowed { .. }
             | Self::ReleaseGrabbed { .. }
             | Self::ReleasePlaced { .. }
-            | Self::ReleaseRefused { .. }
             | Self::DownloadReplaced { .. }
             | Self::PartNeedsHelp { .. }
             | Self::PartAvailable { .. }

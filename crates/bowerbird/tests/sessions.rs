@@ -412,7 +412,7 @@ async fn a_revoked_tokens_events_keep_its_name() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    let list = json!({"name": "secret_saved"});
+    let list = json!({"names": ["secret_saved"]});
     let (status, body) = bowerbird
         .post("/api/v1/operations/event_list", Some(&session), list)
         .await;

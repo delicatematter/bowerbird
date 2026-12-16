@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::EventBus;
-use bowerbird_core::config::{foreign_secrets, nests};
+use bowerbird_core::config::{changed_fields, foreign_secrets, nests};
 use bowerbird_core::confined;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{
@@ -131,6 +131,8 @@ pub struct Written {
     /// The new file; absent for a delete.
     #[serde(skip)]
     text: Option<String>,
+    #[serde(skip)]
+    changed: Option<Vec<String>>,
 }
 
 /// What [`Config::save`] wrote.
@@ -508,17 +510,20 @@ impl Config {
             };
             save_items.insert(key, &change.id, in_save);
             let builtin = (self.builtins).contains(&(*key, change.id.clone()));
-            let action = match (&before, &change.item) {
+            let (action, changed) = match (&before, &change.item) {
                 (None, None) => {
                     errors.push(error("", "no such item to delete".to_owned()));
                     continue;
                 }
                 (Some(before), Some(item)) if before == item => continue,
-                (None, Some(_)) if builtin => ConfigAction::Update,
-                (None, Some(_)) => ConfigAction::Create,
-                (Some(_), Some(_)) => ConfigAction::Update,
-                (Some(_), None) if builtin => ConfigAction::Reset,
-                (Some(_), None) => ConfigAction::Delete,
+                // #2018: the built-in's content is not at hand, so its fields are unknown.
+                (None, Some(_)) if builtin => (ConfigAction::Update, None),
+                (None, Some(_)) => (ConfigAction::Create, Some(Vec::new())),
+                (Some(before), Some(item)) => {
+                    (ConfigAction::Update, Some(changed_fields(before, item)))
+                }
+                (Some(_), None) if builtin => (ConfigAction::Reset, Some(Vec::new())),
+                (Some(_), None) => (ConfigAction::Delete, Some(Vec::new())),
             };
             let text = change.item.as_ref().map(render).transpose()?;
             writes.push(Written {
@@ -527,6 +532,7 @@ impl Config {
                 action,
                 item: change.item,
                 text,
+                changed,
             });
         }
         // An item the save leaves alone may name one it changes (#1177).
@@ -649,6 +655,7 @@ impl Config {
                     id: write.id.clone(),
                     action: write.action,
                     item: write.item.clone(),
+                    changed: write.changed.clone(),
                 })
                 .collect(),
         };
@@ -1459,6 +1466,41 @@ mod tests {
         };
         assert_eq!(by, user.as_str());
         assert_eq!(changes[0].id.as_str(), "films");
+    }
+
+    /// #1869. Mutation: `check` leaves `changed` empty: the update names no field.
+    #[tokio::test]
+    async fn an_update_names_the_fields_it_changed() {
+        let dir = TempDir::new().unwrap();
+        let (config, _) = config(&dir);
+        save(
+            &config,
+            vec![change("films", Some(json!({"path": "/media/films"})))],
+        )
+        .await
+        .unwrap();
+        save(
+            &config,
+            vec![change("films", Some(json!({"path": "/media/movies"})))],
+        )
+        .await
+        .unwrap();
+        let events = config
+            .store
+            .call(|connection| event_log::after(connection, None, 10))
+            .await
+            .unwrap();
+        let changed: Vec<_> = events
+            .iter()
+            .filter_map(|logged| match &logged.event {
+                Event::ConfigApplied { changes, .. } => Some(changes[0].changed.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            changed,
+            [Some(Vec::<String>::new()), Some(vec!["path".to_owned()])]
+        );
     }
 
     /// #817: the save's own check is the last before a write, so it covers the Secrets too.

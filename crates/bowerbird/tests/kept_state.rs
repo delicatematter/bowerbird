@@ -440,7 +440,7 @@ async fn a_start_spells_cancelled_as_canceled_once() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let bowerbird = started(dir.path(), &log).await;
     let canceled = bowerbird
-        .call("event_list", json!({"name": "want_canceled"}))
+        .call("event_list", json!({"names": ["want_canceled"]}))
         .await;
     let wants: Vec<(&Value, &Value)> = (canceled["items"].as_array().unwrap().iter())
         .map(|event| (&event["want"]["title"]["name"], &event["want"]["state"]))
@@ -961,7 +961,7 @@ async fn a_newer_build_reads_every_kept_row() {
     }
     assert!(read > 0, "Events");
     assert_eq!(read as u64, total, "every Event decodes");
-    let retimed = json!({"name": "schedule_changed"});
+    let retimed = json!({"names": ["schedule_changed"]});
     let retimed = bowerbird.call("event_list", retimed).await;
     assert_eq!(
         retimed["items"][0]["when"], "7h",
@@ -1009,7 +1009,7 @@ async fn after_a_round(bowerbird: &Bowerbird) {
 /// Each `release_shadowed` as (Release, the pick it replaces), and each running Job as
 /// (Release, `shadowed_at`).
 async fn shadow_state(bowerbird: &Bowerbird) -> (Vec<Value>, Vec<Value>) {
-    let input = json!({"name": "release_shadowed", "limit": 500});
+    let input = json!({"names": ["release_shadowed"], "limit": 500});
     let events = bowerbird.call("event_list", input).await;
     let picks = (events["items"].as_array().unwrap().iter())
         .map(|pick| json!([pick["release_name"], pick["replaces"]]))

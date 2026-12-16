@@ -3384,6 +3384,11 @@ button.help-mark:focus-visible {
     display: none;
   }
 
+  /* An Event is one sentence: as flex items its words would get a gap before each colon. */
+  .events.stack td {
+    display: block;
+  }
+
   .stack td > * {
     min-width: 0;
   }

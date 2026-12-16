@@ -409,6 +409,12 @@ export type ConfigAction = "create" | "delete" | "update" | "reset";
 /** One item changed by a save, with its new content (`None` once deleted). */
 export type ConfigChange = {
   action: ConfigAction;
+  /**
+   * `Some` lists an update's changed fields, dotted (`access.api_key`), never their values;
+   * empty for a create, delete or reset. `None` when unknown: a change logged before #1869,
+   * or a first save over a built-in item.
+   */
+  changed: string[] | null;
   id: ConfigItemId;
   item: unknown;
   kind: string;
@@ -1386,6 +1392,11 @@ export type LoggedEvent = {
   user: string;
   user_id: UserId;
 } | {
+  /**
+   * The Caller who picked it, as `Caller` displays; none when Decide chose it, and on
+   * a pick logged before #1869.
+   */
+  by: string | null;
   job_id: JobId;
   name: "release_chosen";
   /** Every Part the Release holds that the Job takes. */
@@ -1440,6 +1451,11 @@ export type LoggedEvent = {
   /** The Want the Job is for; none for an upgrade of a Title with no Want. */
   want_id: WantId | null;
 } | {
+  /**
+   * The Caller who canceled its Download, as `Caller` displays; none when Bowerbird
+   * refused it, and on a cancel logged before #1869.
+   */
+  by: string | null;
   cause: RefusalCause;
   job_id: JobId;
   name: "release_refused";
@@ -4879,8 +4895,8 @@ export type EventListInput = {
   before?: EventId | null;
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
-  /** Only Events with this name, e.g. `want_added`. */
-  name?: string | null;
+  /** Only Events with one of these names, e.g. `["want_added"]`; empty for every name. */
+  names?: string[];
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
   /** Oldest first, from the oldest Event kept: where a reader of every Event starts. */

@@ -37,8 +37,8 @@ const answers = {
         name: "config_applied",
         by: null,
         changes: [
-          { action: "create", kind: "tracker", id: "juniperbay", item: ITEM },
-          { action: "create", kind: "tracker_script", id: "juniperbay", item: {} },
+          { action: "create", kind: "tracker", id: "juniperbay", item: ITEM, changed: [] },
+          { action: "create", kind: "tracker_script", id: "juniperbay", item: {}, changed: [] },
         ],
       },
       { id: "e2", happened_at: AT, name: "feed_gap", indexer_id: "juniperbay" },
@@ -59,7 +59,7 @@ test("Settings > Trackers names the script by name, in its row and in Scripts", 
 
 test("Activity names the Tracker in its Feeds and its Events", async () => {
   const page = await mount(Activity, "/activity", answers);
-  assert.match(page.text(), /added Tracker Juniper Bay, added Tracker script Juniper Bay/);
+  assert.match(page.text(), /added Tracker Juniper Bay · added Tracker script Juniper Bay/);
   assert.match(page.text(), /Feed gap on Juniper Bay/);
   const feed = page.findAll((e) => e.tagName === "TABLE" && e.classList.contains("feeds"))[0];
   assert.match(feed.textContent ?? "", /^Juniper Bay/);

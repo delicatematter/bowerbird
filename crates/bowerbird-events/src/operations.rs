@@ -25,9 +25,9 @@ pub fn register(registry: &mut Registry, store: &Store) -> Result<(), RegistryEr
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EventListInput {
-    /// Only Events with this name, e.g. `want_added`.
+    /// Only Events with one of these names, e.g. `["want_added"]`; empty for every name.
     #[serde(default)]
-    pub name: Option<String>,
+    pub names: Vec<String>,
     /// Only Events about this Title: its Wants, Jobs, Warnings, Tags and changes.
     #[serde(default)]
     pub title_id: Option<TitleId>,
@@ -69,7 +69,7 @@ impl Operation for EventList {
     const DESCRIPTION: &'static str = "List Events from the event log, newest first, or \
         oldest first with `oldest_first` or `after` an Event. To read every Event once, in \
         order: start with `oldest_first`, then pass the last Event read as `after`, across \
-        restarts too; an empty page means nothing new yet. Filter by name and Title \
+        restarts too; an empty page means nothing new yet. Filter by names and Title \
         (`title_id`); page back with `before`, the last Event read. `callers` names each \
         `by`, a removed User or Token too. An Event id the log no longer holds (Retention \
         pruned it) is not_found: a reader of every Event starts again with `oldest_first`.";
@@ -83,7 +83,7 @@ impl Operation for EventList {
         input: EventListInput,
     ) -> Result<EventListOutput, OperationError> {
         let query = event_log::Recent {
-            name: input.name,
+            names: input.names,
             title_id: input.title_id,
             before: input.before,
             after: input.after,

@@ -984,7 +984,7 @@ async fn a_save_over_a_built_in_logs_a_change_and_its_delete_a_reset() {
     let logged = async |config: Value| {
         let answer = call(&app, "settings_save", json!({ "config": config })).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");
-        let events = call(&app, "event_list", json!({"name": "config_applied"})).await;
+        let events = call(&app, "event_list", json!({"names": ["config_applied"]})).await;
         let applied = events["items"][0].clone();
         let actions = |changes: &Value| -> Vec<String> {
             (changes.as_array().expect("changes").iter())

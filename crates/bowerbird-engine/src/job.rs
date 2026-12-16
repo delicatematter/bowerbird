@@ -853,13 +853,15 @@ pub(crate) fn start_in(
 /// A Job for the Release a person picked, running at Fetch as if Decide had chosen it, for
 /// the Parts it holds, which a person picked for. `steps` say what the pick overrules. It
 /// takes its Parts from a Job that has not chosen ([`take_from`]): a person's pick wins over
-/// an automatic search. Logs `release_chosen`; publish it after commit.
+/// an automatic search. Logs `release_chosen` by the Caller who picked, `by`; publish it
+/// after commit.
 pub(crate) fn start_picked(
     transaction: &Connection,
     title_id: &TitleId,
     parts: &[PartId],
     release: &Release,
     steps: &[NewStepResult],
+    by: &str,
 ) -> Result<(Job, LoggedEvent), StoreError> {
     let id = JobId::generate();
     let now = date::now_seconds();
@@ -919,6 +921,7 @@ pub(crate) fn start_picked(
         .filter(|part| parts.contains(&part.id))
         .collect();
     let event = Event::ReleaseChosen {
+        by: Some(by.to_owned()),
         job_id: id.clone(),
         title: want::title(transaction, title_id)?,
         want_id,

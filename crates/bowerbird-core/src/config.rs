@@ -154,4 +154,70 @@ pub struct ConfigChange {
     pub id: ConfigItemId,
     pub action: ConfigAction,
     pub item: Option<serde_json::Value>,
+    /// `Some` lists an update's changed fields, dotted (`access.api_key`), never their values;
+    /// empty for a create, delete or reset. `None` when unknown: a change logged before #1869,
+    /// or a first save over a built-in item.
+    pub changed: Option<Vec<String>>,
+}
+
+/// The dotted fields that differ between two versions of an item; a missing field reads as
+/// null. A list is one field: a Level added to a Profile reads `levels`.
+pub fn changed_fields(before: &serde_json::Value, after: &serde_json::Value) -> Vec<String> {
+    let mut changed = Vec::new();
+    differ("", before, after, &mut changed);
+    changed
+}
+
+fn differ(
+    at: &str,
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+    changed: &mut Vec<String>,
+) {
+    let (serde_json::Value::Object(before), serde_json::Value::Object(after)) = (before, after)
+    else {
+        if before != after && !at.is_empty() {
+            changed.push(at.to_owned());
+        }
+        return;
+    };
+    let keys: std::collections::BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+    let null = serde_json::Value::Null;
+    for key in keys {
+        let field = if at.is_empty() {
+            key.clone()
+        } else {
+            format!("{at}.{key}")
+        };
+        let (old, new) = (before.get(key), after.get(key));
+        differ(&field, old.unwrap_or(&null), new.unwrap_or(&null), changed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::changed_fields;
+
+    /// Mutation: `differ` pushes `at` for equal values too: `name` and `levels` read changed.
+    #[test]
+    fn changed_fields_name_each_dotted_field_that_differs() {
+        let before = json!({
+            "name": "hd",
+            "access": {"api_key": "tracker.a.access.api_key", "user": "u"},
+            "levels": [1, 2],
+            "gone": true,
+        });
+        let after = json!({
+            "name": "hd",
+            "access": {"api_key": "tracker.a.access.key", "user": "u"},
+            "levels": [1, 2],
+            "new": 3,
+        });
+        assert_eq!(
+            changed_fields(&before, &after),
+            ["access.api_key", "gone", "new"]
+        );
+    }
 }

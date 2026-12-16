@@ -60,7 +60,7 @@
 **Because:** a display name changes and a Token is renamed by removing it; the id stays true. A revoked or expired Token keeps its name, marked `removed`, from its `credential` row, which retention keeps as long as it keeps Events ([auth.md](auth.md#one-table-of-credentials)). A removed User's row is gone, so `user_remove` logs `user_removed` with their id and name (storing a name on purpose: no row is left to name them from), and `callers` names them from it, marked `removed`; their Tokens go with them and are named from `token_added`. A User removed before `user_removed` existed shows by id.
 
 ### Who an Event names is who asked, not what followed
-**Chose:** an Event an operation logs carries its Caller as `by`, including what the answer did on the way (a Warning answered `remove` names the person on its `title_removed` too). What follows on its own names no one: a refresh's rename, a scan's `adopted_profile`, the worker's matches. `by` is an `Option` only where Bowerbird also acts alone: `want_added`, `want_matched`, `want_changed`, `want_rescoped`, `title_changed`, `schedule_ran` and `import_finished` (Shadow's hourly Import).
+**Chose:** an Event an operation logs carries its Caller as `by`, including what the answer did on the way (a Warning answered `remove` names the person on its `title_removed` too). What follows on its own names no one: a refresh's rename, a scan's `adopted_profile`, the worker's matches. `by` is an `Option` only where Bowerbird also acts alone: `want_added`, `want_matched`, `want_changed`, `want_rescoped`, `title_changed`, `schedule_ran`, `import_finished` (Shadow's hourly Import), `release_chosen` (a person's pick) and `release_refused` (a person's cancel).
 **Over:** naming the Caller only on the first Event of a call, or giving a refresh's rename the name of whoever last ran `title_refresh`.
 **Because:** Activity reads one line per Event, and a line the person caused without their name reads as Bowerbird acting alone.
 
@@ -68,3 +68,18 @@
 **Chose:** `config_applied` logs a first save over a built-in Profile or Tracker script as `update`, and the delete of that item as `reset`; `Config::builtins` names those ids.
 **Over:** `create` and `delete`, as the file alone says.
 **Because:** the item existed before and exists after, so Activity read "added Profile 1080p" for an edit and "removed" for a Profile still there (#2018).
+
+### The Add dialog's match folds into the add
+**Chose:** `want_matched` keeps the Caller of `want_match`, also when the Add dialog calls it right after `want_add`; Activity drops that match only when the Want's next older Event in the list is the same Caller's `want_added`; a later match, as from the Want page, keeps its line.
+**Over:** logging that match with no `by`; matching inside `want_add`.
+**Because:** the person did ask for both, so the log stays true for agents, and the page reads one line for one click. Matching inside `want_add` would wait on the metadata source in the add.
+
+### Who picked or canceled is stored from #1869
+**Chose:** `release_chosen` and `release_refused` gained an optional `by`.
+**Over:** reading the picker from the Job's steps when the page draws the line.
+**Because:** a Job's steps are not in the Event, so Activity would need a read per line. A pick or cancel logged before #1869 has no `by`, so Activity credits Bowerbird with it, wrongly when a person did it.
+
+### A Config change names fields, never values
+**Chose:** `ConfigChange.changed` lists the dotted fields an update changed (`access.api_key`), worked out at save, as `settings_saved` lists `keys`; a create, delete or reset lists none. It is `None` on a change logged before #1869 and on a first save over a built-in, whose old content is not at hand.
+**Over:** showing old and new values on the line.
+**Because:** names fit one line, and the new item is in the Event for whoever needs values. A Secret is stored apart and an item holds only its name, so no field shows a Secret's value.

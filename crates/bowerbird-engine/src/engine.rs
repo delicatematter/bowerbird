@@ -3173,6 +3173,7 @@ impl Engine {
         choose.detail = Some(Box::new(chosen_detail));
         steps.push(choose);
         let event = Event::ReleaseChosen {
+            by: None,
             job_id: job.id.clone(),
             title: title.clone(),
             want_id: job.want_id.clone(),
@@ -4782,6 +4783,7 @@ impl Engine {
         step.release_name = Some(release.name.clone());
         steps.push(step);
         let events = vec![Event::ReleaseRefused {
+            by: blocked_by.clone(),
             job_id: job.id.clone(),
             title: title.clone(),
             want_id: job.want_id.clone(),

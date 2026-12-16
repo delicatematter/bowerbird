@@ -883,7 +883,7 @@ impl Engine {
                     job::give_to_pick(&transaction, replacing, &taken, &release)?;
                 }
                 let (job, started) =
-                    job::start_picked(&transaction, &title_id, &parts, &release, &steps)?;
+                    job::start_picked(&transaction, &title_id, &parts, &release, &steps, &by)?;
                 transaction.commit()?;
                 logged.push(started);
                 Ok((job, logged))
