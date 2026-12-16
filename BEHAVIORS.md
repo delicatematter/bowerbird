@@ -502,6 +502,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `an_undated_episode_is_out_with_the_first_later_one_of_its_season`; `an_undated_episode_goes_missing_once_a_later_one_is_out`; `an_undated_episode_before_an_aired_one_is_added_missing`; `an_undated_episode_before_an_aired_one_is_out_and_the_pack_is_taken` (`crates/bowerbird-engine/tests/season_packs.rs`)
   - Code: `part::out_day` (`bowerbird-core/src/part.rs`); `want::add_part`, `want::mark_out` (`bowerbird-wants/src/want.rs`)
   - Mutated: `out_day` ignoring later episodes fails all four; `add_part` given no listed episodes fails the added test
+- **6.11** A requested film that is not out yet is looked up again on each `title_refresh` run. A date its source announces or moves is learned. The film is searched once out. A film that is out is not looked up again.
+  - Tests: `an_unreleased_film_learns_its_date_at_each_refresh` (`crates/bowerbird-engine/tests/want_life.rs`)
+  - Code: `want::unreleased_films`, `refreshed_titles` (`bowerbird-engine/src/engine.rs`)
+  - Mutated: films left out of `refreshed_titles` (the bug): the test fails at the first refresh; the Unreleased check dropped from `want::unreleased_films`: it fails once the film is out
 
 ## 7. When things go wrong
 

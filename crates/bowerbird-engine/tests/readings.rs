@@ -1411,7 +1411,7 @@ async fn parcel_pack_ending_during_download(torrent: bool) -> Lib {
     *lib.source.0.lock().unwrap() = FakeMetadataSource {
         titles: vec![ended],
     };
-    lib.engine.refresh_shows_since(lib.now).await.unwrap();
+    lib.engine.refresh_titles_since(lib.now).await.unwrap();
     lib.settle().await;
     let input = json!({"title_id": lib.title});
     let title = lib.call("title_get", input).await.unwrap();

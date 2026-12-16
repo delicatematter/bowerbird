@@ -1259,7 +1259,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
     // E02 announced since: the Want's `future` takes it, and the worker searches it.
     let later = shows(show("Severance", 2));
     later
-        .refresh_shows_since(bowerbird_core::date::now_seconds())
+        .refresh_titles_since(bowerbird_core::date::now_seconds())
         .await
         .unwrap();
     later.pace().await;
@@ -1413,7 +1413,7 @@ async fn a_chosen_season_fetches_its_episode_announced_later() {
         &[(2, 1, AIRED), (3, 1, AIRED), (3, 2, AIRED), (4, 1, AIRED)],
     ));
     later
-        .refresh_shows_since(bowerbird_core::date::now_seconds())
+        .refresh_titles_since(bowerbird_core::date::now_seconds())
         .await
         .unwrap();
     later.pace().await;
@@ -1564,7 +1564,7 @@ impl ShowLife {
     async fn refresh(&self, metadata: Arc<dyn MetadataSource>) -> Engine {
         let engine = self.engine(metadata);
         engine
-            .refresh_shows_since(bowerbird_core::date::now_seconds())
+            .refresh_titles_since(bowerbird_core::date::now_seconds())
             .await
             .unwrap();
         engine.pace().await;
@@ -1833,7 +1833,7 @@ impl ShowLife {
         let mut seen = Vec::new();
         for day in days {
             let at = start + day * 86_400;
-            engine.refresh_shows_since(at).await.unwrap();
+            engine.refresh_titles_since(at).await.unwrap();
             engine.pace_at(at).await;
             seen.push(counted.requests_sent());
         }
@@ -2000,7 +2000,7 @@ async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
     // The search for the new episodes finds nothing: the Feed brings them.
     indexer.find(Vec::new());
     let later = shows(show("The Night Ferry", 3));
-    later.refresh_shows_since(start).await.unwrap();
+    later.refresh_titles_since(start).await.unwrap();
     later.pace().await;
     later.tick().await.unwrap();
     let title_id = want.title.id;

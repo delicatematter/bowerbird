@@ -14,6 +14,7 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
@@ -32,19 +33,26 @@ use common::World;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
-/// A metadata source whose answer a test changes.
+/// A metadata source whose answer a test changes, counting its lookups.
 #[derive(Default)]
-struct Source(Mutex<Arc<FakeMetadataSource>>);
+struct Source {
+    answer: Mutex<Arc<FakeMetadataSource>>,
+    lookups: AtomicU32,
+}
 
 impl Source {
     fn lists(&self, title: TitleMetadata) {
-        *self.0.lock().unwrap() = Arc::new(FakeMetadataSource {
+        *self.answer.lock().unwrap() = Arc::new(FakeMetadataSource {
             titles: vec![title],
         });
     }
 
     fn now(&self) -> Arc<FakeMetadataSource> {
-        Arc::clone(&self.0.lock().unwrap())
+        Arc::clone(&self.answer.lock().unwrap())
+    }
+
+    fn lookups(&self) -> u32 {
+        self.lookups.load(Ordering::Relaxed)
     }
 }
 
@@ -62,6 +70,7 @@ impl MetadataSource for Source {
         kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        self.lookups.fetch_add(1, Ordering::Relaxed);
         let now = self.now();
         Box::pin(async move { now.lookup(kind, ids).await })
     }
@@ -192,7 +201,7 @@ impl Life {
     /// The source lists `title` now, and the daily refresh reads it.
     async fn refresh(&mut self, title: TitleMetadata) {
         self.source.lists(title);
-        self.engine.refresh_shows_since(self.now).await.unwrap();
+        self.engine.refresh_titles_since(self.now).await.unwrap();
         self.run().await;
     }
 
@@ -600,6 +609,41 @@ async fn a_film_with_only_a_premiere_is_searched_once_out() {
         assert_eq!(life.word().await, word, "{cinema}");
         assert_eq!(life.feed.searches() > 0, searched, "{cinema}");
     }
+}
+
+/// BEHAVIORS.md 6.11: a film reading Unreleased is looked up at each `title_refresh` run,
+/// so a date its source announces later is learned and the film searched once out. Once
+/// out, it is not looked up again.
+#[tokio::test(start_paused = true)]
+async fn an_unreleased_film_learns_its_date_at_each_refresh() {
+    let asked = json!({"profile_id": "hd", "kind": "film", "name": "Saltmere"});
+    let mut life = Life::new(asked).await;
+    let undated = TitleMetadata {
+        name: "Saltmere".into(),
+        parts: vec![PartMetadata::default()],
+        ..heron()
+    };
+    life.source.lists(undated.clone());
+    life.run().await;
+    assert_eq!(life.word().await, "unreleased");
+
+    let matched = life.source.lookups();
+    life.now += 86_400;
+    life.refresh(undated).await;
+    assert_eq!(life.source.lookups(), matched + 1, "one lookup a run");
+    assert_eq!(life.word().await, "unreleased");
+    assert_eq!(life.feed.searches(), 0);
+
+    life.now += 86_400;
+    life.refresh(cinema_only("Saltmere", "2007-11-19")).await;
+    assert_eq!(life.source.lookups(), matched + 2);
+    assert_eq!(life.word().await, "missing");
+    life.run().await;
+    assert!(life.feed.searches() > 0, "searched once out");
+
+    life.now += 86_400;
+    life.refresh(cinema_only("Saltmere", "2007-11-19")).await;
+    assert_eq!(life.source.lookups(), matched + 2, "out: not looked up");
 }
 
 fn down() -> OperationError {

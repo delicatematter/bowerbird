@@ -200,7 +200,7 @@ fn refreshing(world: &World, refreshed: TitleMetadata) -> Engine {
 async fn refresh(world: &World, engine: &Engine) {
     assert_eq!(holders(world).await.len(), 1, "only the scan's Title");
     let at = now();
-    engine.refresh_shows_since(at).await.unwrap();
+    engine.refresh_titles_since(at).await.unwrap();
     engine.pace_at(at).await;
 }
 

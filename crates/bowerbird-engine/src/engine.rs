@@ -136,12 +136,12 @@ pub(crate) struct Inner {
     match_pacer: Mutex<Pacer>,
     /// Adopted Titles' matches, paced apart: a whole library waits behind no Want.
     adopted_budget: Mutex<CallBudget>,
-    /// When this process last refreshed each show.
+    /// When this process last refreshed each Title.
     refreshed: Mutex<HashMap<TitleId, i64>>,
     /// The start of the last `missing_search` run: a missing Part last searched before it
     /// is due.
     missing_search_since: Mutex<Option<i64>>,
-    /// The same for `title_refresh` and the shows it refreshes.
+    /// The same for `title_refresh` and the Titles it refreshes.
     refresh_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
@@ -236,6 +236,14 @@ struct ProbeFailure {
     /// Whether the folder was there: its appearing is worth a probe at once.
     existed: bool,
     error: String,
+}
+
+/// What `title_refresh` looks up: shows a lookup may add to or redate, and films waiting
+/// on a date (#1788).
+fn refreshed_titles(connection: &rusqlite::Connection) -> Result<Vec<Title>, StoreError> {
+    let mut titles = want::refreshed_shows(connection)?;
+    titles.extend(want::unreleased_films(connection)?);
+    Ok(titles)
 }
 
 async fn folder_exists(path: &Path) -> bool {
@@ -800,13 +808,13 @@ impl Engine {
         })
     }
 
-    /// The `title_refresh` run started at `since`: every show to refresh and not refreshed
-    /// since is due, paced with matches. Answers how many shows there are.
-    pub async fn refresh_shows_since(&self, since: i64) -> Result<usize, StoreError> {
+    /// The `title_refresh` run started at `since`: every Title to refresh and not refreshed
+    /// since is due, paced with matches. Answers how many Titles there are.
+    pub async fn refresh_titles_since(&self, since: i64) -> Result<usize, StoreError> {
         *self.inner.refresh_since.lock().await = Some(since);
-        let shows = self.inner.store.call(|c| want::refreshed_shows(c)).await?;
+        let titles = self.inner.store.call(|c| refreshed_titles(c)).await?;
         self.inner.wake.notify_one();
-        Ok(shows.len())
+        Ok(titles.len())
     }
 
     /// Advances every running Job as far as it goes now, file work included. A failing Job
@@ -1259,8 +1267,8 @@ impl Engine {
         if let Err(error) = self.match_pending(now).await {
             tracing::error!(%error, "matching pending Wants");
         }
-        if let Err(error) = self.refresh_shows(now).await {
-            tracing::error!(%error, "refreshing shows");
+        if let Err(error) = self.refresh_titles(now).await {
+            tracing::error!(%error, "refreshing Titles");
         }
         // With no Indexer a search fails at once, and pacing reads that failed Job as a
         // search: every Part's real first search would wait for the backlog search (#535).
@@ -1584,7 +1592,7 @@ impl Engine {
             .await
     }
 
-    async fn refresh_shows(&self, now: i64) -> Result<(), StoreError> {
+    async fn refresh_titles(&self, now: i64) -> Result<(), StoreError> {
         let mut pacer = self.inner.match_pacer.lock().await;
         if !pacer.ready(now) {
             return Ok(());
@@ -1592,12 +1600,12 @@ impl Engine {
         let Some(since) = *self.inner.refresh_since.lock().await else {
             return Ok(());
         };
-        let shows = self.inner.store.call(|c| want::refreshed_shows(c)).await?;
+        let titles = self.inner.store.call(|c| refreshed_titles(c)).await?;
         let mut refreshed = self.inner.refreshed.lock().await;
-        refreshed.retain(|id, _| shows.iter().any(|title| title.id == *id));
+        refreshed.retain(|id, _| titles.iter().any(|title| title.id == *id));
         let due = pacing::due(
             now,
-            shows.into_iter().map(|title| {
+            titles.into_iter().map(|title| {
                 let last_at = refreshed.get(&title.id).copied();
                 let at = pacing::refresh_due_at(last_at, title.status, since, now);
                 (title, at)
@@ -1607,10 +1615,10 @@ impl Engine {
         let taken = pacer.take(now, due.len());
         drop(pacer);
         if !due.is_empty() {
-            tracing::debug!(due = due.len(), taken, "refreshing shows");
+            tracing::debug!(due = due.len(), taken, "refreshing Titles");
         }
         for title in due.into_iter().take(taken) {
-            self.refresh_show(title, now).await?;
+            self.refresh_title(title, now).await?;
         }
         Ok(())
     }
@@ -1626,13 +1634,13 @@ impl Engine {
         if last.is_some_and(|at| at > now.saturating_sub(REFRESHED_FOR)) {
             return Ok(false);
         }
-        past_the_cache(self.refresh_show(title, now)).await?;
+        past_the_cache(self.refresh_title(title, now)).await?;
         Ok(true)
     }
 
     /// A failed lookup waits a whole interval too, so a source that is down is not asked
     /// at every spacing, keeping the status it last learned.
-    async fn refresh_show(&self, title: Title, now: i64) -> Result<(), StoreError> {
+    async fn refresh_title(&self, title: Title, now: i64) -> Result<(), StoreError> {
         let title_id = title.id;
         self.inner
             .refreshed
@@ -1648,7 +1656,7 @@ impl Engine {
         {
             Ok(metadata) => metadata,
             Err(error) => {
-                tracing::warn!(%title_id, %error, "refreshing a show");
+                tracing::warn!(%title_id, %error, "refreshing a Title");
                 return Ok(());
             }
         };
@@ -1663,12 +1671,12 @@ impl Engine {
             Ok(refreshed) if refreshed.added.is_empty() && refreshed.redated.is_empty() => Ok(()),
             Ok(refreshed) => {
                 tracing::info!(%title_id, added = refreshed.added.len(),
-                    redated = refreshed.redated.len(), "refreshed a show");
+                    redated = refreshed.redated.len(), "refreshed a Title");
                 Ok(())
             }
             // A Want asked for again and not matched yet, or an answer listing no episodes.
             Err(StoreError::Conflict(reason)) => {
-                tracing::info!(%title_id, %reason, "show not refreshed");
+                tracing::info!(%title_id, %reason, "Title not refreshed");
                 Ok(())
             }
             Err(error) => Err(error),

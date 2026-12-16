@@ -210,8 +210,8 @@
 **Because:** the project's ruling (#325): a full season wins, but a season's download for one episode is not worth it. One Job per Part holds, so a pack is downloaded once. A Job that has not chosen has fetched nothing, so taking its episode costs nothing; a chosen one may be nearly done, and leaving it costs only the overlap. A file the pack does not better would be a near-identical download.
 **Revisit if:** packs often arrive while singles download; or a pack that betters the season's files with one episode missing should be taken.
 
-### Show refresh times live in memory
-**Chose:** the worker remembers in memory when it last refreshed each matched show whose Want is open, or done with `future` on (`want::refreshed_shows`), refreshing each once per `title_refresh` run (daily by default), or at most once a week once its `status` says ended, paced with matches through the same spacing. After a restart nothing is due until the next run.
+### Refresh times live in memory
+**Chose:** the worker remembers in memory when it last refreshed each matched show whose Want is open, or done with `future` on (`want::refreshed_shows`), and each film whose open Want reads Unreleased (`want::unreleased_films`), refreshing each once per `title_refresh` run (daily by default), or at most once a week once its `status` says ended, paced with matches through the same spacing. After a restart nothing is due until the next run.
 **Over:** a table of refresh times.
 **Because:** a refresh is idempotent and cheap behind the File cache, and the pacer spreads the post-restart round.
 **Revisit if:** restarts are frequent and libraries large enough that the round after one matters.

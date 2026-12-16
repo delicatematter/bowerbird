@@ -2017,6 +2017,29 @@ pub fn refreshed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError
     )
 }
 
+/// Matched films still in the Library whose open Want waits on a Part reading Unreleased:
+/// a lookup may bring the date it lacks or move the one it has (#1788). Oldest first.
+pub fn unreleased_films(connection: &Connection) -> Result<Vec<Title>, StoreError> {
+    titles_where(
+        connection,
+        concat!(
+            "json_extract(title.body, '$.kind') = ?1
+             AND (json_extract(title.body, '$.ids.tmdb_id') IS NOT NULL
+                 OR json_extract(title.body, '$.ids.imdb_id') IS NOT NULL)
+             AND json_extract(title.body, '$.removed_at') IS NULL
+             AND EXISTS (SELECT 1 FROM part WHERE part.title_id = title.id
+                 AND json_extract(part.body, '$.state') = ?2)
+             AND EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
+                 AND json_extract(want.body, '$.matched_at') IS NOT NULL
+                 AND ",
+            open_want!(),
+            ")
+             ORDER BY title.id"
+        ),
+        [Kind::Film.as_str(), PartState::Unreleased.as_str()],
+    )
+}
+
 /// Adds one Part to the Title, `skipped` outside `scope`. Under [`Announced::Later`] the
 /// Scope's `future` decides. `listed` is every Part the source lists, for
 /// [`part::out_day`].
