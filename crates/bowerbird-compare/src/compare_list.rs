@@ -141,7 +141,7 @@ pub enum BowerbirdNothing {
 pub enum CompareVerdict {
     /// Taken, over the file held at their grab when there was one.
     Takes {
-        /// `level 1, 1080p, on target`.
+        /// `Level 1, 1080p, on target`.
         level: String,
     },
     /// Turned down by a Rule, the Profile's Levels or the file held at their grab.
@@ -304,7 +304,7 @@ pub struct CompareFirst {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct BowerbirdLine {
     pub release: String,
-    /// `level 1, 2160p`; absent when no step of the Job judged it.
+    /// `Level 1, 2160p`; absent when no step of the Job judged it.
     pub level: Option<String>,
     /// What its name reads to: `WEB-DL 2160p`.
     pub quality: String,

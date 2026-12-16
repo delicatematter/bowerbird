@@ -348,7 +348,7 @@ pub fn judge(
     explained
 }
 
-/// `level 1, 2160p, on target`.
+/// `Level 1, 2160p, on target`.
 fn fit_words(profile: &CompiledProfile, fit: &Fit) -> String {
     let mut words = profile.level_name(fit.level);
     if fit.on_target {
@@ -358,7 +358,7 @@ fn fit_words(profile: &CompiledProfile, fit: &Fit) -> String {
 }
 
 impl ExplainedRelease {
-    /// `level 1, 2160p, on target`; empty when it meets no Level.
+    /// `Level 1, 2160p, on target`; empty when it meets no Level.
     pub fn level_name(&self) -> &str {
         &self.level_name
     }
@@ -503,8 +503,8 @@ mod tests {
             ],
             "{ranked:#?}"
         );
-        assert_eq!(ranked[0].why, "best: level 1, 2160p, on target");
-        assert_eq!(ranked[1].why, "level 2, 1080p");
+        assert_eq!(ranked[0].why, "best: Level 1, 2160p, on target");
+        assert_eq!(ranked[1].why, "Level 2, 1080p");
         assert!(
             ranked[2].why.starts_with("turned down: names "),
             "{}",
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(names(&ranked), [&c, &a, &b], "{ranked:#?}");
         assert_eq!(
             ranked[0].why,
-            "best: level 1, 2160p, as close to the target and larger"
+            "best: Level 1, 2160p, as close to the target and larger"
         );
         let proper = "Alien.1979.PROPER.2160p.WEB-DL.x265-D";
         let ranked = run_over(
@@ -538,7 +538,7 @@ mod tests {
             None,
         );
         assert_eq!(ranked[0].name, proper, "{ranked:#?}");
-        assert_eq!(ranked[0].why, "best: level 1, 2160p, on target, revision 2");
+        assert_eq!(ranked[0].why, "best: Level 1, 2160p, on target, revision 2");
     }
 
     #[test]
@@ -575,7 +575,7 @@ mod tests {
             release(off_target, 30 * GB, 5, true),
         ]);
         assert_eq!(ranked[0].name, off_target, "{ranked:#?}");
-        assert_eq!(ranked[0].why, "best: level 1, 2160p, preferred");
+        assert_eq!(ranked[0].why, "best: Level 1, 2160p, preferred");
         let hd = "Glass.Orchard.2019.1080p.WEB-DL.x264-C";
         let ranked = explained(vec![
             release(hd, 10 * GB, 5000, true),
@@ -610,7 +610,7 @@ mod tests {
         );
         assert_eq!(
             ranked[1].why,
-            "not better: level 1, 1080p, as on disk, and not nearer the 3GB/h target by more \
+            "not better: Level 1, 1080p, as on disk, and not nearer the 3GB/h target by more \
              than 300MB/h (6.8GB/h against 7GB/h on disk)"
         );
     }
@@ -649,7 +649,7 @@ mod tests {
         assert!(upgrade.is_upgrade, "{upgrade:?}");
         assert_eq!(
             upgrade.reason,
-            "level 1, 1080p, as on disk, in Original, before Hungarian on disk"
+            "Level 1, 1080p, as on disk, in Original, before Hungarian on disk"
         );
         let to_dub = explained(korean, hungarian);
         assert!(!to_dub.upgrade.unwrap().is_upgrade, "{}", to_dub.why);

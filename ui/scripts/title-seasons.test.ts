@@ -119,8 +119,8 @@ test("a folded group counts its specials apart from its episodes", async () => {
 // Mutation: seasonWords' aired-of-total form back: Season 1 reads "9 in library · 9 of 10 out".
 test("each season head reads held of out, as the show's head does", async () => {
   const shown = await page();
-  assert.equal(words(head(shown, "Season 2").querySelector(".count") ?? document.body), "4 of 20 episodes in library");
-  assert.equal(words(head(shown, "Season 1").querySelector(".count") ?? document.body), "9 of 9 episodes in library");
+  assert.equal(words(head(shown, "Season 2").querySelector(".count") ?? document.body), "4 of 20 episodes in Library");
+  assert.equal(words(head(shown, "Season 1").querySelector(".count") ?? document.body), "9 of 9 episodes in Library");
 });
 
 // Mutation: labels given past LABELED_FRAMES: Season 2's frames read 1 to 20.
@@ -131,23 +131,23 @@ test("a short season's strip numbers its episodes, a long one's shows the frames
   assert.deepEqual(numbers("Season 2"), Array(20).fill(""));
 });
 
-// Mutation: Want and Pick release back in one cell: the not-out row's Want moves into Pick release's column.
-test("an episode's Want and Pick release keep their own columns", async () => {
+// Mutation: Want and Pick Release back in one cell: the not-out row's Want moves into Pick Release's column.
+test("an episode's Want and Pick Release keep their own columns", async () => {
   const shown = await page();
   const row = (code: string) => shown.find(code, "td").parentElement as HTMLTableRowElement;
   const at = (tr: HTMLTableRowElement, name: string) =>
     [...tr.cells].findIndex((cell) => [...cell.querySelectorAll("button")].some((button) => words(button) === name));
-  assert.equal(at(row("S01E10"), "Want…"), at(row("S01E09"), "Pick release") - 1);
-  assert.equal(at(row("S01E10"), "Pick release"), -1, "not out: nothing to pick");
-  assert.ok(at(row("S01E09"), "Pick release") < [...row("S01E09").cells].findIndex((cell) => cell.className === "value"));
+  assert.equal(at(row("S01E10"), "Want…"), at(row("S01E09"), "Pick Release") - 1);
+  assert.equal(at(row("S01E10"), "Pick Release"), -1, "not out: nothing to pick");
+  assert.ok(at(row("S01E09"), "Pick Release") < [...row("S01E09").cells].findIndex((cell) => cell.className === "value"));
 });
 
 // #2006: each table sized its columns to its own names. jsdom does no layout; narrow.mjs measures the x in Chrome.
 // Mutations: `ColumnTable` back to a plain <table>; Season 2 given its own widths; the fixed layout rule dropped.
-test("both seasons share one column set, Pick release in the same column", async () => {
+test("both seasons share one column set, Pick Release in the same column", async () => {
   const shown = await page();
   const row = (code: string) => shown.find(code, "td").parentElement as HTMLTableRowElement;
-  const pick = (code: string) => [...row(code).cells].findIndex((cell) => words(cell) === "Pick release");
+  const pick = (code: string) => [...row(code).cells].findIndex((cell) => words(cell) === "Pick Release");
   const [one, two] = ["S01E01", "S02E01"].map((code) => row(code).closest("table") as HTMLTableElement);
   const widths = (table: HTMLTableElement) => [...table.querySelectorAll("col")].map((col) => col.style.width);
   assert.notEqual(one, two);
@@ -202,7 +202,7 @@ test("no two buttons on a show's page share a name, and an episode's Want names 
   const names = shown.findAll((element) => element.tagName === "BUTTON").map((button) => button.getAttribute("aria-label") ?? words(button));
   assert.deepEqual(names.filter((name, at) => names.indexOf(name) !== at), []);
   assert.ok(names.includes("Want S01E10"));
-  assert.ok(names.includes("Pick release S02E01"));
+  assert.ok(names.includes("Pick Release S02E01"));
 });
 
 // #2004: one word per control. Mutations: `wantAsks` not passed (the episode reads Want with no Want open); `wantLabel`

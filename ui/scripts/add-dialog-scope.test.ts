@@ -157,20 +157,20 @@ test("an episode of a whole season goes off without switching the season off fir
   assert.equal(dialog.on("Season 1"), true);
 });
 
-// Mutation: `kept` is false: Release reads Best release once nothing is chosen, and Add goes.
-test("Pick release stays chosen when nothing is chosen, and Add names what it waits for", async () => {
+// Mutation: `kept` is false: Release reads Best Release once nothing is chosen, and Add goes.
+test("Pick Release stays chosen when nothing is chosen, and Add names what it waits for", async () => {
   const dialog = await open();
   await dialog.click("Choose seasons or episodes");
   await dialog.click("Clear episodes");
   await dialog.click("New episodes");
   await dialog.click("Season 1");
-  assert.equal(dialog.on("Pick release"), false);
-  await dialog.click("Pick release");
-  assert.equal(dialog.on("Pick release"), true);
+  assert.equal(dialog.on("Pick Release"), false);
+  await dialog.click("Pick Release");
+  assert.equal(dialog.on("Pick Release"), true);
   assert.match(dialog.footer(), /Unpicked/);
   assert.equal(dialog.add().disabled, true);
   await dialog.click("Season 1");
-  assert.equal(dialog.on("Pick release"), true);
+  assert.equal(dialog.on("Pick Release"), true);
   assert.match(dialog.footer(), /^Nothing$/);
   assert.equal(dialog.add().disabled, true);
   await dialog.click("New episodes");
@@ -178,9 +178,9 @@ test("Pick release stays chosen when nothing is chosen, and Add names what it wa
   assert.equal(dialog.add().disabled, true);
   await dialog.click("Season 1");
   await dialog.click("Season 2");
-  assert.equal(dialog.on("Pick release"), true);
+  assert.equal(dialog.on("Pick Release"), true);
   assert.match(dialog.footer(), /Too many/);
-  await dialog.click("Best release");
+  await dialog.click("Best Release");
   assert.equal(dialog.add().disabled, false);
 });
 

@@ -14,6 +14,7 @@ const COPIED = [
   "ui/scripts/copy-allow.json",
   "ui/scripts/tooltips.json",
   "docs/conventions/writing.md",
+  "docs/architecture/vocabulary.md",
 ];
 
 /** Runs the check on a copy of the checkout after `plant` changes it. */
@@ -102,4 +103,44 @@ test("a key in a code element or a link passes", () => {
     page(copy, "<><label><code>media_path</code></label><a href={`/?media_path=${1}`}>Films</a></>"),
   );
   assert.equal(status, 0, errors);
+});
+
+test("a product noun in lower case fails, on a page, in a count's unit and from Rust (#2009)", () => {
+  const { status, errors } = check((copy) => {
+    page(copy, '<><p>Matched 17 titles</p><p>{countOf(2, "release")}</p><p>No media paths</p></>');
+    const path = join(copy, "ui/scripts/tooltips.json");
+    const tooltips = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...tooltips, "settings: planted": "Asks each tracker" }, null, 2));
+  });
+  assert.equal(status, 1);
+  assert.match(errors, /^src\/planted\.tsx:2: "titles", say "Titles": Matched 17 titles$/m);
+  assert.match(errors, /^src\/planted\.tsx:2: "release", say "Release": release$/m);
+  assert.match(errors, /^src\/planted\.tsx:2: "media paths", say "Media paths": No media paths$/m);
+  assert.match(errors, /^scripts\/tooltips\.json:\d+ \(settings: planted\): "tracker", say "Tracker": Asks each tracker$/m);
+});
+
+test("a product noun capitalized, a plain phrase holding one, an address and a key pass", () => {
+  const { status, errors } = check((copy) =>
+    page(
+      copy,
+      '<><p>Matched 17 Titles</p><p>Its user name</p><a href="/settings/trackers">Trackers</a><p>Kept <code>retention.events</code></p></>',
+    ),
+  );
+  assert.equal(status, 0, errors);
+});
+
+test("a plain word capitalized mid-phrase fails, but not after a separator or in another app's menu path", () => {
+  const { status, errors } = check((copy) =>
+    page(copy, "<><p>No answer from the Download client</p><p>Films · Shows</p><p>{'From its Settings > General'}</p></>"),
+  );
+  assert.equal(status, 1);
+  assert.match(errors, /^src\/planted\.tsx:2: "Download client", say "download client": No answer from the Download client$/m);
+  assert.doesNotMatch(errors, /Films · Shows|Settings > General/);
+});
+
+test("a stacked cell's label in lower case fails", () => {
+  const { status, errors } = check((copy) => page(copy, '<><td data-label="placement" /><td data-label="Path" /></>'));
+  assert.equal(status, 1);
+  assert.match(errors, /^src\/planted\.tsx:2: a label in lower case, start it with a capital: placement$/m);
+  assert.doesNotMatch(errors, /: Path$/m);
 });

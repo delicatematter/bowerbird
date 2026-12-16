@@ -650,7 +650,7 @@ pub struct WantSearchInput {
     /// request.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// Pick release: take this Release by its name, as release_list or a Job's steps list
+    /// Pick Release: take this Release by its name, as release_list or a Job's steps list
     /// it, from release_list's answers while they are good, else from one more search. Its
     /// Job starts at once, even when the Profile rules it out, and its file replaces the
     /// held one and is kept as your choice.
@@ -681,7 +681,7 @@ impl Operation for WantSearch {
         a Title's (a season's together), and for each available Part whose Profile still wants \
         better than its file: search, decide and grab. A Part a running Job holds is left out; \
         the worker does the same on its own schedule. It forgets every pick and `stopped` mark \
-        of the Title. With release_name (Pick release), take that one Release by hand, even \
+        of the Title. With release_name (Pick Release), take that one Release by hand, even \
         one the Profile rules out: nothing replaces it, and if it fails its Parts read \
         needs_help until you search again; it reopens the Title's Want for the Parts it takes, \
         or makes one. A held file goes only once the new one passes Verify. Follow it with \
@@ -750,9 +750,9 @@ pub struct ReleaseList {
 
 impl Operation for ReleaseList {
     const NAME: &'static str = "release_list";
-    const DESCRIPTION: &'static str = "Pick release: search every Tracker once for a film, \
+    const DESCRIPTION: &'static str = "Pick Release: search every Tracker once for a film, \
         or a show's season or episode, and list each Release found, best first, the one \
-        Best release would take marked `best`. A row the Profile or a Rule rules out says \
+        Best Release would take marked `best`. A row the Profile or a Rule rules out says \
         why in a word or two and can still be picked; `pickable` is false only for another \
         film or show, other episodes, a Release refused before, or a shared file. Give \
         title_id, or for one not added yet kind, ids and profile_id. `held` marks the Release \

@@ -129,10 +129,10 @@ pub struct WantAddInput {
     /// absolute number too.
     #[serde(default)]
     pub tags: Vec<Tag>,
-    /// Pick release: the Release to take, by its name as release_list lists it, in place
+    /// Pick Release: the Release to take, by its name as release_list lists it, in place
     /// of the one Bowerbird would choose. Needs `ids`. Its Job takes it even when the
     /// Profile rules it out, and its file is kept as your choice. Absent, or nothing to
-    /// pick: Best release.
+    /// pick: Best Release.
     #[serde(default)]
     pub release_name: Option<String>,
 }
@@ -153,7 +153,7 @@ pub struct WantAddOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub match_at: Option<String>,
     /// With `release_name`: true when that Release is taken, false when there was nothing
-    /// to pick and Bowerbird chooses (Best release).
+    /// to pick and Bowerbird chooses (Best Release).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picked: Option<bool>,
 }
@@ -181,7 +181,7 @@ impl Operation for WantAdd {
         a Title not matched yet gets its year, ids and Parts when the worker matches it, one \
         Want a minute (`match_at`); want_match matches one now. With release_name (Pick \
         release) it is matched at once and takes that Release as want_search does; with \
-        nothing to pick it is added on Best release, `picked: false`. A name no Tracker lists \
+        nothing to pick it is added on Best Release, `picked: false`. A name no Tracker lists \
         while others are, one a pick may not take, or one for a Part the Title lacks, is \
         refused before anything is written.";
     type Input = WantAddInput;
@@ -209,7 +209,7 @@ impl Operation for WantAdd {
         if pick.as_ref().is_some_and(|name| name.trim().is_empty()) {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                "release_name is empty: Pick release needs the Release to take",
+                "release_name is empty: Pick Release needs the Release to take",
             ));
         }
         if let Some(media_path_id) = &input.media_path_id {
@@ -282,7 +282,7 @@ impl Operation for WantAdd {
             && let Err(error) =
                 (self.pick_of.take)(output.want.id.clone(), name, context.caller.clone()).await
         {
-            // Checked above, so rare. A Want left open would get Best release, which the
+            // Checked above, so rare. A Want left open would get Best Release, which the
             // person did not ask for; a Title keeps its one Want, so cancel rather than delete.
             if fresh {
                 let (bus, id, by) = (

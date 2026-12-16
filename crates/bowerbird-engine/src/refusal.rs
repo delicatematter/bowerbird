@@ -28,10 +28,10 @@ pub struct Refusal {
     pub reason: String,
     /// RFC 3339, UTC.
     pub refused_at: String,
-    /// Blocked: who canceled its Download. Best release skips it, and a pick may still take it.
+    /// Blocked: who canceled its Download. Best Release skips it, and a pick may still take it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<String>,
-    /// A season pack whose file list is Unsure (#1734). Best release skips it, and a pick may
+    /// A season pack whose file list is Unsure (#1734). Best Release skips it, and a pick may
     /// still take it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsure: bool,

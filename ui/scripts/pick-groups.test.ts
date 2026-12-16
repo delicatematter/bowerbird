@@ -1,5 +1,5 @@
 // pnpm test
-// #2019, statement 1.13: Pick release marks what Best release would take, groups what fits apart
+// #2019, statement 1.13: Pick Release marks what Best Release would take, groups what fits apart
 // from what is ruled out, and a Release name wraps only between its pieces.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -45,7 +45,7 @@ async function picker(releases: unknown[]) {
     release_list: { out: true, releases, unsearched: [], terms: [], running_release: null },
     tracker_list: { scripts: [], trackers: [] },
   });
-  await page.click(page.find("Pick release", "button"));
+  await page.click(page.find("Pick Release", "button"));
   const table = page.findAll((element) => element.classList.contains("pick-list"))[0];
   assert.ok(table, "the list is drawn");
   const bodies = [...table.querySelectorAll("tbody")].map((body) => ({

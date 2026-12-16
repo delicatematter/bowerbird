@@ -9,9 +9,9 @@ use crate::stall::Limits;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DownloadSettings {
-    /// How long with no byte before looking for another release.
+    /// How long with no byte before looking for another Release.
     pub replace_not_started_after: Span,
-    /// How long stalled before looking for another release.
+    /// How long stalled before looking for another Release.
     pub replace_stalled_after: Span,
 }
 

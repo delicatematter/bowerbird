@@ -20,6 +20,7 @@ import type {
 } from "../types";
 import { CancelDownload } from "../cancel-download";
 import { FilterChips, MoreOnScroll, ScrollBox } from "../paged-list";
+import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
 import { TrackerName, useNames } from "../tracker-names";
@@ -259,7 +260,12 @@ export function Activity() {
       {events.length > 0 && (
         <MoreOnScroll list={{ count: events.length, left, loading: reading, error: readError, more: readOlder }} />
       )}
-      {read.value.oldest_at && <p className="muted">since <When at={read.value.oldest_at} /></p>}
+      {read.value.oldest_at && (
+        <p className="muted">
+          Kept since <When at={read.value.oldest_at} />
+          <Help text={<>Events deleted after <code>retention.events</code></>} about="Kept since" />
+        </p>
+      )}
     </section>
   );
 }
@@ -315,7 +321,7 @@ export const EVENTS: Record<EventName, Described> = {
   download_replaced: { label: "Replaced", group: "downloads" },
   part_needs_help: { label: "Needs help", group: "downloads" },
   refusal_cleared: { label: "Refusals cleared", group: "downloads" },
-  part_available: { label: "In library", group: "downloads" },
+  part_available: { label: "In Library", group: "downloads" },
   library_scanned: { label: "Scanned", group: "library" },
   library_adopted: { label: "Adopted", group: "library" },
   library_ignored: { label: "Ignored", group: "library" },
@@ -751,14 +757,14 @@ function describe(event: LoggedEvent, who: Who) {
     case "refusal_cleared":
       return (
         <>
-          {who(event.by)} cleared refused releases of <TitleName title={event.title} />
+          {who(event.by)} cleared refused Releases of <TitleName title={event.title} />
           {partsOf([event.part])}
         </>
       );
     case "part_available":
       return (
         <>
-          <TitleName title={event.title} /> {episodeCode(event.part.season, event.part.number)} in library
+          <TitleName title={event.title} /> {episodeCode(event.part.season, event.part.number)} in Library
         </>
       );
     case "library_scanned":
@@ -817,7 +823,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "history_pruned":
       return (
         <>
-          {lead(null, "Pruned", who)} history: {event.events} events, {event.jobs} Jobs
+          {lead(null, "Pruned", who)} history: {event.events} Events, {event.jobs} Jobs
         </>
       );
     case "import_finished":
@@ -825,7 +831,7 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           {who(event.by)} imported:{" "}
           {[
-            countOf(event.titles_added, "title"),
+            countOf(event.titles_added, "Title"),
             countOf(event.files_adopted, "file"),
             `${event.wants_added} wanted`,
             `${event.files_outside} outside every Media path`,
@@ -894,7 +900,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "user_added":
       return (
         <>
-          {who(event.by)} added user <b>{event.user}</b>
+          {who(event.by)} added User <b>{event.user}</b>
         </>
       );
     case "user_changed": {
@@ -971,7 +977,7 @@ function Feeds() {
                       <>
                         Read <When at={feed.polled_at} />
                       </>,
-                      countOf(feed.seen, "new release"),
+                      countOf(feed.seen, "new Release"),
                       `${feed.matched} wanted`,
                     ]}
                   />

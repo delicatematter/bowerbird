@@ -35,7 +35,7 @@ const added = () => calls.filter((call) => call.name === "tag_add").map((call) =
 // Mutation: the preview chip left out: "favorite-films" is not on the page before saving.
 test("typing Favorite Films!! reads favorite-films before it is added, and adds that", async () => {
   const page = await open();
-  const input = page.find<HTMLInputElement>("Add tag", "input");
+  const input = page.find<HTMLInputElement>("Add Tag", "input");
   await page.type(input, "Favorite Films!!");
   assert.equal(words(page.find("Saved as favorite-films")), "favorite-films");
   assert.deepEqual(added(), [], "nothing is sent while typing");
@@ -47,7 +47,7 @@ test("typing Favorite Films!! reads favorite-films before it is added, and adds 
 // Mutation: `tagTooLong` always false: Add stays enabled and the Tag is sent.
 test("a Tag over the limit is marked and cannot be added", async () => {
   const page = await open();
-  const input = page.find<HTMLInputElement>("Add tag", "input");
+  const input = page.find<HTMLInputElement>("Add Tag", "input");
   await page.type(input, "x".repeat(TAG_MAX_CHARS + 1));
   assert.equal(input.getAttribute("aria-invalid"), "true");
   assert.match(page.text(), /At most 40 characters/);
@@ -59,7 +59,7 @@ test("a Tag over the limit is marked and cannot be added", async () => {
 // Mutation: suggestions from `title.tags` in place of the known Tags: fantasy is not offered.
 test("Add tag offers the Tags other Titles have, not the Title's own", async () => {
   const page = await open();
-  await page.type(page.find<HTMLInputElement>("Add tag", "input"), "Fa");
+  await page.type(page.find<HTMLInputElement>("Add Tag", "input"), "Fa");
   const offered = page.findAll((element) => element.tagName === "OPTION").map((option) => option.getAttribute("value"));
   assert.deepEqual(offered, ["favorite-shows", "fantasy"]);
 });

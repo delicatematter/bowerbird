@@ -139,7 +139,7 @@ export function Library() {
     );
   }
 
-  // Not `ProfileSelect`: a filter needs "Any profile". The one in the address stays offered
+  // Not `ProfileSelect`: a filter needs "Any Profile". The one in the address stays offered
   // while the Profiles load, or after its Config item goes.
   const profiles = new Set(choices.status === "ready" ? choices.value.profiles.map((profile) => profile.id) : []);
   if (filters.profile) profiles.add(filters.profile);
@@ -147,7 +147,7 @@ export function Library() {
     <section>
       <PageHead
         title="Library"
-        summary={total !== undefined && countOfWhole(total, filtered ? all : undefined, "title")}
+        summary={total !== undefined && countOfWhole(total, filtered ? all : undefined, "Title")}
         actions={<ScanHead key={filters.mediaPath} mediaPath={filters.mediaPath} />}
         tabs={tabRow}
       />
@@ -175,7 +175,7 @@ export function Library() {
         <Choice
           label="Profile"
           value={filters.profile}
-          options={[{ label: "Any profile", value: "" }, ...[...profiles].map((id) => ({ label: id, value: id }))]}
+          options={[{ label: "Any Profile", value: "" }, ...[...profiles].map((id) => ({ label: id, value: id }))]}
           onChange={(profile) => setFilters({ profile })}
         />
         <TextFilter
@@ -205,7 +205,7 @@ export function Library() {
       <FilterChips chips={chips} clear={total ? clear : undefined} />
       {list.error && <ErrorBox error={list.error} />}
       {!list.error && total === 0 && !list.loading && (
-        filtered ? <NoMatches clear={clear} /> : <Empty title="No titles" />
+        filtered ? <NoMatches clear={clear} /> : <Empty title="No Titles" />
       )}
       <ul className="grid">
         {titles.map((summary) => (

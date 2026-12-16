@@ -520,7 +520,7 @@ export function AddDialog(props: {
     pickAt,
     release === "pick" && !!chosen,
   );
-  // On a show's Scope of nothing or several, Pick release stays chosen and Add waits.
+  // On a show's Scope of nothing or several, Pick Release stays chosen and Add waits.
   const kept = show && !notOut && release === "pick";
   const asked: ReleaseChoice = pickAt || kept ? release : "best";
   const releaseChoice = pickAt ? addedWith(asked, list.listed) : asked;

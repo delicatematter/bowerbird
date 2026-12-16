@@ -138,7 +138,7 @@ Earlier versions: [the long first brainstorm](https://github.com/delicatematter/
 | Nothing collected is kept past the choice, and at most 100 per Part, the best by Decide's rank without the Parts rung | a choice needs few, and a Feed that floods one title must not grow the store |
 | A Profile change while collecting judges what was collected again with the new levels and takes the best at once; it does not search again ([#370](https://github.com/delicatematter/bowerbird/issues/370), [#1386](https://github.com/delicatematter/bowerbird/issues/1386)). A Feed's Job not yet judged judges what it was offered the same way ([#1670](https://github.com/delicatematter/bowerbird/issues/1670)) | a change is an ask, and an ask ends the wait. It costs no Tracker call. What the old Profile turned down was never collected, so if nothing collected fits the new one the Job fails and the Part, missing again, is searched at once |
 
-## Pick release, settled in #1499
+## Pick Release, settled in #1499
 
 This is as Radarr and Sonarr have it.
 
@@ -150,13 +150,13 @@ This is as Radarr and Sonarr have it.
 | Stale or missing answers: the pick searches once more; a name no Tracker lists then is refused before anything is written | a pick never takes a Release no Tracker offers now |
 | `PartRecord::picked` holds the file: no Feed, backlog search or judge bettering it until Search now, another pick or a Profile change | the person overruled Bowerbird once; it must not overrule them back |
 | A failed pick ends its Job with its Parts needs help; no fallback | a silent fallback takes what the person turned down |
-| `start_picked` marks only the Parts with no file; a held Part is marked when the pick's file is placed ([#1666](https://github.com/delicatematter/bowerbird/issues/1666)) | a failed pick keeps the held file, and its mark must stay as it was. Bowerbird's choice stays open to upgrades; an earlier pick stays the person's. A Part with no file needs the mark at once: a failure leaves it at needs help with Best release |
+| `start_picked` marks only the Parts with no file; a held Part is marked when the pick's file is placed ([#1666](https://github.com/delicatematter/bowerbird/issues/1666)) | a failed pick keeps the held file, and its mark must stay as it was. Bowerbird's choice stays open to upgrades; an earlier pick stays the person's. A Part with no file needs the mark at once: a failure leaves it at needs help with Best Release |
 | A pick for a held Part retires the held file once the new one is placed, with or without a Profile ([#1533](https://github.com/delicatematter/bowerbird/issues/1533)) | the person asked for that file in place of the held one. Retiring stays after Verify and Place, so a failed pick never costs the held file |
 | A pick widens the Title's one Want to the Parts it takes, or makes one; the Title's Profile and never-upgrade stay. A Title with no Profile is judged under the caller's New Want Profile | a pick is an ask, so the Want shows its progress and needs help. Giving the Title a Profile would start upgrades the person turned off |
 | The held mark comes from `MediaFile::release_name`, written when a Job places the file | stored with the file it names, it survives a restart; an adopted file or one placed before has none, so its row reads unknown |
-| With nothing to pick, Pick release is Best release: nothing asked for is out, or no Tracker lists a Release a pick may take ([#1532](https://github.com/delicatematter/bowerbird/issues/1532)) | the project: no Want waits on a person. Nothing was turned down, so Bowerbird choosing later overrules nobody |
+| With nothing to pick, Pick Release is Best Release: nothing asked for is out, or no Tracker lists a Release a pick may take ([#1532](https://github.com/delicatematter/bowerbird/issues/1532)) | the project: no Want waits on a person. Nothing was turned down, so Bowerbird choosing later overrules nobody |
 | `want_add` with a `release_name` no Tracker lists is refused while others a pick may take are listed; it falls back only when nothing is pickable | a wrong name is a mistake the caller can fix now. Falling back would take a Release the caller never named |
-| A `release_name` for a season or episode the Title lacks is refused, by `want_add` and `want_search` alike ([#1576](https://github.com/delicatematter/bowerbird/issues/1576)). A name is read as Decide reads it: by season pack, air date, episode or Absolute number ([#1613](https://github.com/delicatematter/bowerbird/issues/1613)) | not out yet needs a Part with a date. The source lists a new season's episodes before they air, so no Part means a mistake. A season announced with no episodes listed is refused too, and the caller adds on Best release |
+| A `release_name` for a season or episode the Title lacks is refused, by `want_add` and `want_search` alike ([#1576](https://github.com/delicatematter/bowerbird/issues/1576)). A name is read as Decide reads it: by season pack, air date, episode or Absolute number ([#1613](https://github.com/delicatematter/bowerbird/issues/1613)) | not out yet needs a Part with a date. The source lists a new season's episodes before they air, so no Part means a mistake. A season announced with no episodes listed is refused too, and the caller adds on Best Release |
 
 ## Cancel a download, settled in #1517
 
@@ -168,7 +168,7 @@ This is as Radarr and Sonarr have it.
 | The ask names its Download; the Job ignores it once it holds another | a refusal between the ask and the round moves the Job on. The ask must not cancel the next Download |
 | The Download is removed with its files at once, even complete, and not seeded out | the person asked for it gone. The confirm names the Tracker and what came down, so they see the cost first |
 | Picking a Blocked Release by hand leaves the block | the issue says the block for Bowerbird's own choice stays. `refusal_clear` lifts it |
-| A canceled pick is no longer picked: its Job and its Parts with no file drop `picked`. A held file keeps its own mark (#1666) | the person turned it down. Best release takes over, and its file must not read as their choice. An earlier pick of the held file was not turned down |
+| A canceled pick is no longer picked: its Job and its Parts with no file drop `picked`. A held file keeps its own mark (#1666) | the person turned it down. Best Release takes over, and its file must not read as their choice. An earlier pick of the held file was not turned down |
 
 ## Readings, settled in #1733
 

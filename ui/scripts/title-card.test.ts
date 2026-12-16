@@ -56,7 +56,7 @@ const answers = (items: unknown[]) => ({
   warning_list: { items: [], total: 0, next_offset: null },
 });
 
-test("a card shows the genre and rating, tells the kind by its mark, and says no Film, Show or In library", async () => {
+test("a card shows the genre and rating, tells the kind by its mark, and says no Film, Show or In Library", async () => {
   const film = summary("title_film", "film", "Quiet Orchard", { genre: "Science Fiction", rating: 7.8 });
   const show = summary("title_show", "show", "Copper Harbor", { genre: "Drama" });
   const page = await mount(Library, "/", answers([film, show]));
@@ -65,7 +65,7 @@ test("a card shows the genre and rating, tells the kind by its mark, and says no
   const [filmCard, showCard] = cards;
   assert.deepEqual(facts(filmCard), ["Science Fiction", "★ 7.8", "2019"]);
   assert.deepEqual(facts(showCard), ["Drama", "2019"], "a source with no rating shows none");
-  for (const card of cards) assert.doesNotMatch(words(card), /Film|Show|In library/i);
+  for (const card of cards) assert.doesNotMatch(words(card), /Film|Show|In Library/i);
   const mark = (card: HTMLElement) => card.querySelector(".kind-mark")?.getAttribute("aria-label");
   assert.deepEqual([mark(filmCard), mark(showCard)], ["Film", "Show"]);
   assert.ok(filmCard.classList.contains("card-film") && showCard.classList.contains("card-show"));

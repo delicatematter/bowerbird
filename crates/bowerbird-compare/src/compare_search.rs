@@ -29,7 +29,7 @@ pub struct CompareSearch {
     /// When it searched.
     #[serde(with = "date::stored")]
     pub at: i64,
-    /// The Release Best release would have taken; none when it would take nothing.
+    /// The Release Best Release would have taken; none when it would take nothing.
     pub took: Option<String>,
     /// Their Release was among the Trackers' answers. None when it was refused or a
     /// Tracker failed: an unanswered search says nothing about what they list.

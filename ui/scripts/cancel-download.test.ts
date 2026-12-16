@@ -79,11 +79,11 @@ test("the confirm names the Tracker and what came down, then Cancel and remove c
   assert.equal(page.address(), "/downloads", "nothing to pick");
 });
 
-// Mutation: Select different release stays on the page: the address check fails.
-test("Select different release cancels, then opens Pick release on the Want", async () => {
+// Mutation: Select different Release stays on the page: the address check fails.
+test("Select different Release cancels, then opens Pick Release on the Want", async () => {
   const page = await mount(Downloads, "/downloads", answers);
   await page.click(page.find("Cancel…", "button"));
-  await page.click(page.find("Select different release", "button"));
+  await page.click(page.find("Select different Release", "button"));
   assert.deepEqual(sent("download_cancel"), [{ job_id: "job_running0000000000" }]);
   assert.equal(page.address(), "/wants/want_larkspur00000000?pick=1");
 });

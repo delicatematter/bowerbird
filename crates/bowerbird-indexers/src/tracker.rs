@@ -71,7 +71,7 @@ pub struct Site {
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["feed", "max_pages", "priority", "used_for", "preferred_for"]))]
 pub struct Searching {
-    /// Check this site's newest releases regularly.
+    /// Check this site's newest Releases regularly.
     ///
     /// It takes any that are wanted. When off, Missing search searches it for what is missing
     /// instead.

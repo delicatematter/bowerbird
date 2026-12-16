@@ -29,18 +29,18 @@ async function picked(release_list: unknown) {
     release_list,
     tracker_list: { scripts: [], trackers: [tracker] },
   });
-  await page.click(page.find("Pick release", "button"));
+  await page.click(page.find("Pick Release", "button"));
   return page.text();
 }
 
 // Mutation: ReleasePicker draws no terms line: the "Asked" match fails.
-test("Pick release that finds nothing says what each Tracker was asked (#1856)", async () => {
+test("Pick Release that finds nothing says what each Tracker was asked (#1856)", async () => {
   const text = await picked({ out: true, releases: [], unsearched: [], terms: [{ indexer_id: "juniperbay", terms: "tt0000001" }] });
   assert.match(text, /Nothing found/);
   assert.match(text, /Asked Juniper Bay tt0000001/);
 });
 
-test("Pick release that finds something does not say what was asked", async () => {
+test("Pick Release that finds something does not say what was asked", async () => {
   const release = { best: true, held: false, indexer_id: "juniperbay", name: "Quillmere.2019.1080p.WEB-DL-X", pickable: true, quality: { resolution: "1080p", source: "web_dl", modifier: null }, ruled_out: null, seeders: 9, size: "4GB" };
   const text = await picked({ out: true, releases: [release], unsearched: [], terms: [] });
   assert.doesNotMatch(text, /Asked/);

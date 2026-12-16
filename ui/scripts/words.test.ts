@@ -116,7 +116,7 @@ test("a held film shows Upgrading while a Job upgrades it, a Download's percent 
     upgrading: false,
     unchecked: null,
   };
-  assert.deepEqual(titleState(film), { word: "In library", tone: undefined });
+  assert.deepEqual(titleState(film), { word: "In Library", tone: undefined });
   assert.deepEqual(titleState({ ...film, upgrading: true }), { word: "Upgrading" });
   const download = { state: "downloading", progress: 0.4, bytes: null } as Parameters<typeof titleState>[0]["downloads"][number];
   assert.equal(titleState({ ...film, upgrading: true, downloads: [download] }).word, "Downloading 40%");
@@ -146,7 +146,7 @@ test("a show with no Parts reads its Want's word, Not wanted without one (#1777)
   assert.deepEqual(titleState({ ...show, want_state: null }), { word: "Not wanted", tone: "off" });
 });
 
-test("a held film whose file is not whole reads why, not In library (#1865)", () => {
+test("a held film whose file is not whole reads why, not In Library (#1865)", () => {
   const film = {
     title: { kind: "film" } as Title,
     parts_out: 1,
@@ -161,7 +161,7 @@ test("a held film whose file is not whole reads why, not In library (#1865)", ()
   assert.deepEqual(titleState(film), { word: "Unreadable", tone: "trouble" });
   assert.equal(titleState({ ...film, unchecked: "cut_short" }).word, "Cut short");
   assert.equal(titleState({ ...film, want_state: "missing" }).word, "Missing", "a Want's word first");
-  assert.equal(titleState({ ...film, title: { kind: "show" } as Title }).word, "In library", "one episode is not the show");
+  assert.equal(titleState({ ...film, title: { kind: "show" } as Title }).word, "In Library", "one episode is not the show");
 });
 
 test("every Want state has a short word and a line behind its question mark", () => {
@@ -278,7 +278,7 @@ test("what a person sets up reads Tracker, never Indexer (#1225)", () => {
   assert.equal(configKindMany("tracker_script"), "Tracker scripts");
   assert.equal(configItemWords("tracker", "lantern"), "Tracker lantern");
   assert.equal(configItemWords("tracker_script", "lantern"), "Tracker script lantern");
-  assert.equal(DECIDED_BY_WORDS.indexer, "tracker priority");
+  assert.equal(DECIDED_BY_WORDS.indexer, "Tracker priority");
   assert.equal(WARNING_KIND_LABEL.indexer_failing, "Failing");
   assert.equal(WARNING_KIND_LABEL.tracker_unavailable, "Not answering");
 });
@@ -312,7 +312,7 @@ test("an episode row says its state once: the second column holds the client's p
   assert.equal(inClientWords({ progress: 0 }), null);
   assert.equal(partWord({ state: "downloading", choosing: false, queued: false }, { state: "downloading" }), "Downloading");
   assert.equal(inClientWords({ progress: 0.426 }), "42%");
-  assert.equal(partWord({ state: "available", choosing: false, queued: false }), "In library");
+  assert.equal(partWord({ state: "available", choosing: false, queued: false }), "In Library");
 });
 
 test("a Part reads as its Want counts it: Choosing while its Job collects, Queued until its Download starts (#827)", () => {
@@ -408,23 +408,23 @@ test("a stuck Download's Part reads Not started or Stalled (#1055)", () => {
 
 test("a show's Episodes line leaves out the word its State says (#824)", () => {
   const show = { parts: 337, available: 0, downloading: 1 };
-  assert.equal(countsWords(show, "episode", "Downloading"), "0 of 337 episodes in library");
-  assert.equal(countsWords({ ...show, missing: 2 }, "episode", "Downloading"), "0 of 337 episodes in library · 2 missing");
-  assert.equal(countsWords({ parts: 337, available: 1 }, "episode", "In library"), "1 of 337 episodes");
-  assert.equal(countsWords({ parts: 337, available: 0, queued: 1 }, "episode", "Queued"), "0 of 337 episodes in library");
-  assert.equal(countsWords({ parts: 12, available: 3, missing: 9 }), "3 of 12 wanted episodes in library · 9 missing");
+  assert.equal(countsWords(show, "episode", "Downloading"), "0 of 337 episodes in Library");
+  assert.equal(countsWords({ ...show, missing: 2 }, "episode", "Downloading"), "0 of 337 episodes in Library · 2 missing");
+  assert.equal(countsWords({ parts: 337, available: 1 }, "episode", "In Library"), "1 of 337 episodes");
+  assert.equal(countsWords({ parts: 337, available: 0, queued: 1 }, "episode", "Queued"), "0 of 337 episodes in Library");
+  assert.equal(countsWords({ parts: 12, available: 3, missing: 9 }), "3 of 12 wanted episodes in Library · 9 missing");
 });
 
 // #1888: one form on every season head, the show's own: held of out, then the rest.
 test("a season's head reads held of out, as the show's head does", () => {
   const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0, parts_total: 20 };
   const season = (more: object) => seasonWords({ ...counts, season: 2, parts_available: 0, parts_out_all: 0, ...more });
-  assert.equal(season({ parts_available: 7, parts_out_all: 8 }), "7 of 8 episodes in library");
+  assert.equal(season({ parts_available: 7, parts_out_all: 8 }), "7 of 8 episodes in Library");
   assert.equal(
     season({ parts_unreleased: 3, parts_missing: 1, parts_available: 7, parts_out_all: 8 }),
-    "7 of 8 episodes in library · 1 missing · 3 not out yet",
+    "7 of 8 episodes in Library · 1 missing · 3 not out yet",
   );
-  assert.equal(season({ parts_available: 7, parts_out_all: 20 }), "7 of 20 episodes in library");
+  assert.equal(season({ parts_available: 7, parts_out_all: 20 }), "7 of 20 episodes in Library");
   // None out to count against: how many it has, and how many are wanted but not out.
   assert.equal(season({}), "20 episodes");
   assert.equal(season({ parts_unreleased: 20 }), "20 episodes · 20 not out yet");
@@ -432,7 +432,7 @@ test("a season's head reads held of out, as the show's head does", () => {
 
 test("Specials count as specials, skipped ones only in their number", () => {
   const counts = { parts_missing: 0, parts_needs_help: 0, parts_processing: 0, parts_unreleased: 0, parts_total: 30 };
-  assert.equal(seasonWords({ ...counts, season: 0, parts_available: 2, parts_out_all: 2 }), "2 of 2 specials in library");
+  assert.equal(seasonWords({ ...counts, season: 0, parts_available: 2, parts_out_all: 2 }), "2 of 2 specials in Library");
   assert.equal(seasonWords({ ...counts, season: 0, parts_available: 0, parts_out_all: 0 }), "30 specials");
 });
 
@@ -595,7 +595,7 @@ test("an ended Job reads what became of its files (#906)", () => {
     jobWord({ state: "succeeded", stage: "place", placed }, false).word;
   assert.deepEqual(
     [ended("held"), ended("replaced"), ended("gone"), ended(null)],
-    ["In library", "Replaced", "Gone", "In library"],
+    ["In Library", "Replaced", "Gone", "In Library"],
   );
   assert.equal(jobWord({ state: "failed", stage: "place", placed: "replaced" }, false).word, "Failed");
 });
@@ -681,4 +681,16 @@ test("search and match outcomes, a stuck Download, a miss and a source each read
   assert.equal(w.CURRENT_MATCH_LABEL, "Current match");
   assert.equal(w.choiceWords("skyhook"), w.METADATA_SOURCE_LABEL.tvdb, "Skyhook reads as the TheTVDB it serves");
   assert.equal(w.cancelWantQuestion([]), "Cancel the Want? Library files stay.");
+});
+
+// #2009 (ui.md, "One case rule on pages"). Mutation: "Title" back to "title" in titleRunLabel, or
+// "In Library" back to "In library": that assertion fails.
+test("a product noun keeps its capital in a label, a count and a state", async () => {
+  const w = await import("../src/words.ts");
+  const matched = Array.from({ length: 17 }, (_, n) => ({ id: `title_${n}`, change: "matched" }));
+  assert.equal(w.titleRunLabel(matched), "Matched 17 Titles");
+  assert.equal(w.PART_STATE_LABEL.available, "In Library");
+  assert.equal(w.WANT_STATE_HELP.missing, "Out, not in the Library, nothing on the way");
+  assert.deepEqual(w.RELEASE_CHOICE_LABEL, { best: "Best Release", pick: "Pick Release" });
+  assert.equal(w.countsWords({ parts: 3, available: 1 }), "1 of 3 wanted episodes in Library");
 });

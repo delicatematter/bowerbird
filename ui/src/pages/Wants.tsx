@@ -81,7 +81,7 @@ export function Wants() {
     <section>
       <PageHead
         title="Wants"
-        summary={total !== undefined && countOfWhole(total, list.last?.whole, "want")}
+        summary={total !== undefined && countOfWhole(total, list.last?.whole, "Want")}
         tabs={counts && <StateCounts counts={counts} shown={shown} onShow={show} />}
       />
       <div className="toolbar">
@@ -106,7 +106,7 @@ export function Wants() {
         (filtered ? (
           <NoMatches clear={clearAll} />
         ) : (
-          <Empty title="No wants">
+          <Empty title="No Wants">
             <SearchButton>Search films and shows</SearchButton>
           </Empty>
         ))}

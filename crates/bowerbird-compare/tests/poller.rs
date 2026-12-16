@@ -544,7 +544,7 @@ async fn a_first_read_judges_their_grabs_with_no_tracker() {
     assert_eq!(row["name"], "Paper Lanterns", "{list}");
     assert_eq!(
         row["bowerbird"]["nothing"],
-        json!({"cause": "not_seen", "verdict": {"verdict": "takes", "level": "level 1, 2160p"}}),
+        json!({"cause": "not_seen", "verdict": {"verdict": "takes", "level": "Level 1, 2160p"}}),
         "{list}"
     );
 }

@@ -126,7 +126,7 @@ test("a Title's open Want can be canceled there, and its count says episodes", a
   page.find("Cancel Want…", "button");
   const count = page.find("Episodes", "dt").nextElementSibling;
   assert.ok(count);
-  assert.match(words(count), /^0 of 2 episodes in library/);
+  assert.match(words(count), /^0 of 2 episodes in Library/);
 });
 
 // Mutation: `offers` giving a canceled Want "cancel": Cancel Want shows.
@@ -147,6 +147,6 @@ test("#1903: a held show with a canceled Want reads what it holds on its page he
   const state = page.find("State", "dt").nextElementSibling;
   const count = page.find("Episodes", "dt").nextElementSibling;
   assert.ok(state && count);
-  assert.equal(words(state), "In library");
+  assert.equal(words(state), "In Library");
   assert.equal(words(count), "2 of 2 episodes");
 });

@@ -744,7 +744,7 @@ type EpisodeProps = {
   /** An episode's Want opens the add dialog: the show has no open Want. */
   wantAsks: boolean;
   onPick?: (at: PickAt) => void;
-  /** Where Pick release is open, drawn as `pickPanel` under that season's head or that episode's row. */
+  /** Where Pick Release is open, drawn as `pickPanel` under that season's head or that episode's row. */
   picking?: PickAt;
   pickPanel?: ReactNode;
 };
@@ -984,7 +984,7 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
   );
 }
 
-/** Code, name, state, Want, Pick release, file or date: every season of every show on one grid. Season
+/** Code, name, state, Want, Pick Release, file or date: every season of every show on one grid. Season
  * head widths are `.season > summary` in style.css; below 900 px episodes stack instead. */
 const EPISODE_COLUMNS: Columns = { name: "episodes", widths: ["6.5rem", null, "9.5rem", "5.5rem", "8.5rem", "24%"] };
 

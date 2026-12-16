@@ -34,7 +34,7 @@ pub(crate) struct Judged {
     /// `Some` for every Release of another title; `None` when ruled out by its Parts or a
     /// Refusal, which `title_match` passed.
     pub decision: Option<ChainDecision>,
-    /// The Parts it would bring, which the Job keeps if it wins; empty for another title,
+    /// The Parts it would bring, which the Job keeps if it wins; empty for another Title,
     /// and when its Parts rule it out. A season pack's are the episodes it fills and those it betters.
     pub held: Vec<PartId>,
     /// An Unsure one's Job Parts its readings name; empty for any other.
@@ -469,7 +469,7 @@ pub(crate) fn releases_words(n: usize) -> String {
     format!("{n} {}", if n == 1 { "Release" } else { "Releases" })
 }
 
-/// `level 1, 2160p, on target`.
+/// `Level 1, 2160p, on target`.
 pub(crate) fn fit_words(profile: &CompiledProfile, fit: &Fit) -> String {
     let mut words = profile.level_name(fit.level);
     if fit.on_target {
@@ -1609,7 +1609,7 @@ mod tests {
         );
         let best = best.unwrap();
         assert!([1, 2].contains(&best), "{judged:?}");
-        assert_eq!(judged[1].reason, "level 1, 1080p");
+        assert_eq!(judged[1].reason, "Level 1, 1080p");
         let by = decided_by(&judged, best, &TrackerOrder::default());
         assert_eq!(by, (DecidedBy::Tie, 4), "nothing else sets B and C apart");
         assert_eq!(judged[3].outcome, StepOutcome::Rejected);
@@ -1623,7 +1623,7 @@ mod tests {
             Some(bowerbird_rules::RULE_CHAIN.len()),
             "every Rule runs after a reject"
         );
-        assert_eq!(judged[5].reason, "level 2, 720p, revision 2");
+        assert_eq!(judged[5].reason, "Level 2, 720p, revision 2");
     }
 
     #[test]

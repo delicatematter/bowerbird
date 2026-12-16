@@ -108,11 +108,11 @@ export function TitleHead(props: {
   );
 }
 
-/** The panel a head button has open: Pick release at a film, season or episode, or Change match. */
+/** The panel a head button has open: Pick Release at a film, season or episode, or Change match. */
 export type HeadPanel = { pick: PickAt } | { rematch: true } | undefined;
 
 /**
- * Ask again, Search now, Pick release, Change match…, Cancel Want… and Remove…, each where its rule offers it.
+ * Ask again, Search now, Pick Release, Change match…, Cancel Want… and Remove…, each where its rule offers it.
  * A button that opens a panel stays, pressed, while its panel is open; a second click closes it.
  */
 export function HeadActions(props: {
@@ -520,8 +520,8 @@ export function TagEditor({ title }: { title: Title }) {
       )}
       <form className="toolbar" onSubmit={add}>
         <input
-          aria-label="Add tag"
-          placeholder="Add tag"
+          aria-label="Add Tag"
+          placeholder="Add Tag"
           list={suggestions}
           value={typed}
           aria-invalid={tooLong || undefined}

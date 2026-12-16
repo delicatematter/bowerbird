@@ -2115,7 +2115,7 @@ async fn a_file_below_the_level_its_release_claimed_is_refused_and_never_taken_a
         .unwrap();
     assert_eq!(refused.len(), 2, "{refused:?}");
     assert!(
-        refused[0].ends_with("level 2, 1080p, below the level 1, 2160p the Release claimed"),
+        refused[0].ends_with("Level 2, 1080p, below the Level 1, 2160p the Release claimed"),
         "{refused:?}"
     );
 }

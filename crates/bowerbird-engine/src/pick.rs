@@ -1,4 +1,4 @@
-//! Pick release: a person lists what the Trackers have for a film, a season or an episode,
+//! Pick Release: a person lists what the Trackers have for a film, a season or an episode,
 //! and takes one Release in place of the one Bowerbird would choose. The pick starts its
 //! Job at Fetch, as if Decide had chosen it: there is no second way to choose.
 
@@ -163,7 +163,7 @@ pub struct ReleaseListInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ReleaseListOutput {
-    /// One row per Release name, best first: the one Best release would take, the rest it
+    /// One row per Release name, best first: the one Best Release would take, the rest it
     /// accepts, then those ruled out.
     pub releases: Vec<ListedRelease>,
     /// Trackers whose search failed: what they have is not listed.
@@ -190,7 +190,7 @@ pub struct ListedRelease {
     /// judges it. Null without a size or a known running time.
     pub per_hour: Option<String>,
     pub seeders: Option<u32>,
-    /// The one Best release would take.
+    /// The one Best Release would take.
     pub best: bool,
     /// Why the Profile or a Rule rules it out, in a word or two; null when nothing does.
     /// `Blocked`: a person canceled its Download, and a pick may still take it. `Unsure`: its
@@ -979,7 +979,7 @@ impl Engine {
             None => {
                 let (copies, releases) =
                     self.search_copies(&subject, &search, &asked, &name).await?;
-                // A wrong name never becomes another Release; nothing to pick is Best release.
+                // A wrong name never becomes another Release; nothing to pick is Best Release.
                 if copies.is_empty() && !any_pickable(self, &subject, &profile, &asked, releases) {
                     return Ok(want::PickAnswer::BestRelease);
                 }

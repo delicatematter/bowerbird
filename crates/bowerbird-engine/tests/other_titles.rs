@@ -131,11 +131,11 @@ async fn another_shows_releases_are_never_the_closest() {
         "{missed:#}"
     );
     assert_eq!(missed["best"], Value::Null, "{missed:#}");
-    assert_eq!(missed["lead"], "2 for another title", "{missed:#}");
+    assert_eq!(missed["lead"], "2 for another Title", "{missed:#}");
     assert_eq!(got["want"]["best_seen"], json!([]), "{got:#}");
 }
 
-/// The pick list labels every Release of another show Other title, whatever its size.
+/// The pick list labels every Release of another show Other Title, whatever its size.
 #[tokio::test(start_paused = true)]
 async fn the_pick_list_labels_every_other_shows_release_other_title() {
     let h = Harness::new(vec![release(OTHER), release(OTHER_UHD)]);
@@ -145,7 +145,7 @@ async fn the_pick_list_labels_every_other_shows_release_other_title() {
     let rows = listed["releases"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "{rows:#?}");
     for row in rows {
-        assert_eq!(row["ruled_out"], "Other title", "{row:#}");
+        assert_eq!(row["ruled_out"], "Other Title", "{row:#}");
         assert_eq!(row["pickable"], false, "{row:#}");
         assert_eq!(row["best"], false, "{row:#}");
     }

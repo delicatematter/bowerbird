@@ -220,7 +220,7 @@ test("a Not seen verdict is a word, with the Level, the reason or the episode na
     [
       { word: "Takes", help: "level 1, 1080p, on target" },
       { word: "Turned down", help: "turned down: Korean audio, not in languages" },
-      { word: "Other title", help: 'names "Copper Bridge", not "Iron Bridge"' },
+      { word: "Other Title", help: 'names "Copper Bridge", not "Iron Bridge"' },
       { word: "Other episode", help: "named S02E05" },
     ],
   );
@@ -231,7 +231,7 @@ test("the Not seen counts name what turned each down", () => {
   assert.deepEqual(verdictCounts(counts), [
     { word: "Takes", count: 4 },
     { word: "Turned down", count: 3, help: "level 2 · upgrade 1" },
-    { word: "Other title", count: 1 },
+    { word: "Other Title", count: 1 },
     { word: "Other episode", count: 0 },
   ]);
   assert.equal(verdictCounts({ ...counts, turned_down: 0, turned_down_by: {} })[1].help, undefined);
@@ -278,7 +278,7 @@ test("#1772: the counts of Bowerbird's lone choices leave out each kind and word
   const by = { missing: 3, higher_level: 2, same_level: 0, bytes: 38_000_000_000 };
   assert.deepEqual(
     choiceCounts(by).map(({ label, count }) => `${label} ${count}`),
-    ["Missing 3", "Higher level 2", "Size 38GB"],
+    ["Missing 3", "Higher Level 2", "Size 38GB"],
   );
   assert.deepEqual(choiceCounts({ ...by, missing: 0, higher_level: 0, bytes: 0 }), []);
   const words = { met: 1, not_met: 2, no_file: 4, not_read: 0, not_connected: 0 };

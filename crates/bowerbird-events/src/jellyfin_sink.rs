@@ -36,7 +36,7 @@ pub struct JellyfinSink {
     pub url: String,
     /// An API key from Jellyfin's Dashboard > API Keys.
     pub api_key: SecretName,
-    /// Needed when Jellyfin sees your library at other paths.
+    /// Needed when Jellyfin sees your Library at other paths.
     ///
     /// This happens when each runs in its own container. The first entry that matches turns
     /// Bowerbird's path into Jellyfin's. A path no entry matches is sent as Bowerbird sees it.

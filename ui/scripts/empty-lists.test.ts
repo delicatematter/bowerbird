@@ -52,7 +52,7 @@ for (const [name, Shown, address, answers] of [
 }
 
 test("an unfiltered empty list reads No and what it lists", async () => {
-  assert.match((await mount(Wants, "/wants", wants)).text(), /No wants/);
+  assert.match((await mount(Wants, "/wants", wants)).text(), /No Wants/);
   assert.match((await mount(Activity, "/activity", activity)).text(), /No Jobs running.*No Events/);
 });
 

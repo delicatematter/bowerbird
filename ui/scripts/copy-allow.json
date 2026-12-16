@@ -1,7 +1,7 @@
 [
   {
     "file": "src/words.ts",
-    "text": "Select different release",
+    "text": "Select different Release",
     "reason": "Says exactly what the choice does (#1899)."
   },
   {
@@ -71,7 +71,37 @@
   },
   {
     "file": "src/scope.tsx",
-    "text": "Files already in the library stay.",
+    "text": "Files already in the Library stay.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/scope.tsx",
+    "text": "wants x more",
+    "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Waits for its digital or disc release",
+    "reason": "A film coming out, not a Release."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "No title",
+    "reason": "The file's name holds no title, not a Title."
+  },
+  {
+    "file": "scripts/tooltips.json",
+    "text": "The lowest level of Bowerbird's own lines to write.",
+    "reason": "A log level, not a Profile's Level."
+  },
+  {
+    "file": "scripts/tooltips.json",
+    "text": "How long without a find before asking if you still want it.",
+    "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
+  },
+  {
+    "file": "scripts/tooltips.json",
+    "text": "`[form]` when the site wants a user name and password.",
+    "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
   }
 ]

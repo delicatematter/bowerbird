@@ -1232,7 +1232,7 @@ async fn a_download_another_job_seeds_out_stays_for_its_trackers_rule() {
 const YEARLESS: &str = "Glass.Harbor.1080p.BluRay.x264-GRP";
 
 /// #1564: a pick names the Title, so it settles which of two same-named films a Release
-/// naming no year is for. The list marks the Release `Same name`, and Best release does not
+/// naming no year is for. The list marks the Release `Same name`, and Best Release does not
 /// take it. Picked for the 1984 film, it is placed for that film only.
 /// Mutation: `ruled_out_words` and `not_pickable` treat `same_named` as `title_match`: the
 /// row is not pickable and the pick is refused.
@@ -1250,7 +1250,7 @@ async fn a_release_naming_no_year_picked_for_one_of_two_films_is_placed_for_that
     assert_eq!(rows.len(), 1, "{listed:#}");
     assert_eq!(rows[0]["ruled_out"], "Same name", "{listed:#}");
     assert_eq!(rows[0]["pickable"], true, "{listed:#}");
-    assert_eq!(rows[0]["best"], false, "Best release takes neither");
+    assert_eq!(rows[0]["best"], false, "Best Release takes neither");
 
     h.pick(&old, YEARLESS).await.unwrap();
     h.engine.tick().await.unwrap();
@@ -1303,13 +1303,13 @@ async fn a_release_naming_the_namesakes_year_cannot_be_picked() {
     h.indexer.find(vec![release(named)]);
     let refused = h.pick(&old, named).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
-    assert!(refused.message.contains("Other title"), "{refused:?}");
+    assert!(refused.message.contains("Other Title"), "{refused:?}");
     h.engine.tick().await.unwrap();
     assert!(h.added().is_empty());
 }
 
 impl Harness {
-    /// A film Want, matched and out: Pick release lists it. Its Title.
+    /// A film Want, matched and out: Pick Release lists it. Its Title.
     async fn out_film(&self, year: u16) -> TitleId {
         let missing = PartState::Missing;
         let (want, part) = self
@@ -1337,7 +1337,7 @@ impl Harness {
         registry.call(context, name, input).await
     }
 
-    /// Pick release on the Title's page.
+    /// Pick Release on the Title's page.
     async fn pick(&self, title: &TitleId, name: &str) -> Result<Value, OperationError> {
         let input = json!({ "title_id": title, "release_name": name });
         self.call("want_search", input).await

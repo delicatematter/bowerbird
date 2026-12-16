@@ -114,7 +114,7 @@ test("a Tracker's page asks to remove it by its name", async () => {
   assert.doesNotMatch(page.text(), /lanternhall/);
 });
 
-test("Pick release names a Tracker whose search failed by its name", async () => {
+test("Pick Release names a Tracker whose search failed by its name", async () => {
   const tracker_list = {
     scripts: [],
     trackers: [

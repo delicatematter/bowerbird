@@ -353,7 +353,7 @@ export function useLibraryConfig() {
 export function NotFound() {
   return (
     <Empty title="Not found">
-      <Link to="/">Back to the library</Link>
+      <Link to="/">Back to the Library</Link>
     </Empty>
   );
 }
@@ -522,7 +522,7 @@ export function Tags(props: {
           {tag}
           {Object.hasOwn(help, tag) && <Help text={help[tag].help} about={tag} />}
           {onRemove && !fixed.includes(tag) && (
-            <button type="button" className="link" aria-label={`Remove the tag ${tag}`} onClick={() => onRemove(tag)}>
+            <button type="button" className="link" aria-label={`Remove the Tag ${tag}`} onClick={() => onRemove(tag)}>
               ×
             </button>
           )}

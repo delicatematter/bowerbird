@@ -89,7 +89,7 @@ export function WantPage({ wantId }: { wantId: string }) {
   );
   const [scoping, setScoping] = useState(false);
   const [panel, setPanel] = useState<HeadPanel>();
-  // `?pick=1`: a cancel's Select different release, from this page or another.
+  // `?pick=1`: a cancel's Select different Release, from this page or another.
   const { path, query } = useLocation();
   const askedToPick = query.has("pick");
   useEffect(() => {

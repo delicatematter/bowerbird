@@ -1,4 +1,4 @@
-// Pick release's list: what every Tracker has, best first; a row picked for Add, or taken at once.
+// Pick Release's list: what every Tracker has, best first; a row picked for Add, or taken at once.
 import { Fragment, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ErrorBox, Loading, StatePill, useAction, useLoad, type Loaded, ReleaseName } from "./common";
@@ -31,7 +31,7 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
 const isRuledOut = (release: ListedRelease) => !release.best && release.ruled_out !== null;
 
 /**
- * Pick release's head in a word or two: nothing out, nothing found, or none Best release would
+ * Pick Release's head in a word or two: nothing out, nothing found, or none Best Release would
  * take. Null while one is Best or fits.
  */
 export function headWords(list: ReleaseList): string | null {
@@ -135,7 +135,7 @@ export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
 const COLUMNS = 6;
 
 /**
- * Pick release on a stored Title: the list for `at`, each row taking its Release in one click. The panel comes
+ * Pick Release on a stored Title: the list for `at`, each row taking its Release in one click. The panel comes
  * into view as it opens and again once its list is in, moving the page only as far as it must.
  */
 export function PickPanel(props: {

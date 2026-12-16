@@ -165,14 +165,14 @@ const Page = () => createElement(WantPage, { wantId: WANT_ID });
 
 const buttons = (page: Page) => page.findAll((element) => element.tagName === "BUTTON").map(words);
 
-const ACTIONS = ["Ask again", "Search now", "Pick release", "Cancel Want…", "Cancel…", "Forget", "Forget and search again…"];
+const ACTIONS = ["Ask again", "Search now", "Pick Release", "Cancel Want…", "Cancel…", "Forget", "Forget and search again…"];
 
 const offered = (page: Page) => ACTIONS.filter((action) => buttons(page).includes(action));
 
 // Mutation: `offers` answering the open list for every state: the canceled and Done tests fail.
-test("a running Want offers Pick release, Cancel Want, the download's Cancel and Forget", async () => {
+test("a running Want offers Pick Release, Cancel Want, the download's Cancel and Forget", async () => {
   const page = await mount(Page, `/wants/${WANT_ID}`, answers(SHAPES.downloading));
-  assert.deepEqual(offered(page), ["Pick release", "Cancel Want…", "Cancel…", "Forget", "Forget and search again…"]);
+  assert.deepEqual(offered(page), ["Pick Release", "Cancel Want…", "Cancel…", "Forget", "Forget and search again…"]);
 });
 
 // Mutation: `RunningDownload` leaving out the Release's name: the text check fails.
@@ -183,7 +183,7 @@ test("a running download names its Release", async () => {
   assert.equal(panel.querySelector("code.release")?.textContent, RELEASE);
 });
 
-// Mutation: `canceled` dropped from the table: Pick release and Cancel Want show, and Ask again does not.
+// Mutation: `canceled` dropped from the table: Pick Release and Cancel Want show, and Ask again does not.
 test("a canceled Want offers Ask again alone, which asks for the Scope it had", async () => {
   const page = await mount(Page, `/wants/${WANT_ID}`, answers(SHAPES.canceled));
   assert.deepEqual(offered(page), ["Ask again"]);
@@ -200,14 +200,14 @@ test("a canceled Want reads its last search", async () => {
 });
 
 // Mutation: `available` given "cancel" or "forget": the list holds it.
-test("a Done Want offers Pick release, with no Cancel Want or Forget", async () => {
+test("a Done Want offers Pick Release, with no Cancel Want or Forget", async () => {
   const page = await mount(Page, `/wants/${WANT_ID}`, answers(SHAPES.done));
-  assert.deepEqual(offered(page), ["Pick release"]);
+  assert.deepEqual(offered(page), ["Pick Release"]);
   page.find("Refused", "h2");
 });
 
 // Mutation: the Want page drawing `Tags` again: no Add tag.
 test("the Want page edits Tags as the Title page does", async () => {
   const page = await mount(Page, `/wants/${WANT_ID}`, answers(SHAPES.downloading));
-  page.find("Add tag", "input");
+  page.find("Add Tag", "input");
 });

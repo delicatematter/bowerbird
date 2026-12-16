@@ -215,7 +215,7 @@ async fn a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call() {
     );
 }
 
-/// #1774: their Release on Bowerbird's own Tracker, judged as Best release judges it.
+/// #1774: their Release on Bowerbird's own Tracker, judged as Best Release judges it.
 #[tokio::test]
 async fn a_search_that_lists_their_release_judges_it() {
     let setup = Setup::new(|file, now| {

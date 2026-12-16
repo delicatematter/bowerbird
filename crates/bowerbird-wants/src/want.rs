@@ -154,7 +154,7 @@ impl NoMediaPath {
         let tags = if tags.is_empty() {
             String::new()
         } else {
-            format!(" (tags: {})", tags.join(", "))
+            format!(" (Tags: {})", tags.join(", "))
         };
         format!(
             "no Media path takes this {}{tags}: add a placement rule in Settings > Library, or \
@@ -546,7 +546,7 @@ pub struct AskAgain {
 }
 
 /// Gives the Want's Title what `again` names that differs, and logs it as one
-/// `want_changed`: back in the library if removed, as [`ask_in`] does, with its files still
+/// `want_changed`: back in the Library if removed, as [`ask_in`] does, with its files still
 /// on disk adopted; ids it lacked (an unmatched Want then tries a match again), a Kind, a
 /// Media path, Tags it did not have as added. Answers the Want and the change, none when
 /// nothing differed: then nothing is written or logged. A new Media path is refused while
@@ -566,7 +566,7 @@ pub fn ask_again(
     let mut said = Vec::new();
     if bring_back(&transaction, adopt_kept_of, &mut title)? {
         title.needs_pick = false;
-        said.push("back in the library".to_owned());
+        said.push("back in the Library".to_owned());
     }
     if title.kind != again.kind {
         said.push(format!("kind {} → {}", title.kind, again.kind));
@@ -649,7 +649,7 @@ pub enum PickAnswer {
     /// A Tracker lists it and a pick may take it.
     Take,
     /// There is nothing to pick: what the name asks for is not out, or no Tracker lists a
-    /// Release a pick may take. The Want is added on Best release.
+    /// Release a pick may take. The Want is added on Best Release.
     BestRelease,
 }
 
@@ -5869,7 +5869,7 @@ pub(crate) struct PartRecord {
     /// meanwhile.
     #[serde(default)]
     pub asked: bool,
-    /// A person picked the Release for it (Pick release): its file is their choice, so no
+    /// A person picked the Release for it (Pick Release): its file is their choice, so no
     /// better Release replaces it, and a pick that fails leaves it `needs_help`. Until the
     /// person asks again: Search now, another pick, or a Profile change.
     #[serde(default)]

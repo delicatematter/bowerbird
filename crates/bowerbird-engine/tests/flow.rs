@@ -1044,7 +1044,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     for job in listed["items"].as_array().unwrap() {
         assert_eq!(job["replaced"][0]["media_path_id"], "films", "{job}");
     }
-    // #820: only the Job whose file is held reads In library; the 2nd replaced the 1st's.
+    // #820: only the Job whose file is held reads In Library; the 2nd replaced the 1st's.
     let placed: Vec<_> = listed["items"]
         .as_array()
         .unwrap()
@@ -1058,7 +1058,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
 }
 
 /// #820: a gone file wanted again and placed elsewhere leaves the first Job Gone, not a
-/// second In library.
+/// second In Library.
 #[tokio::test]
 async fn a_gone_file_placed_again_reads_gone_on_the_first_job() {
     let h = harness(false);

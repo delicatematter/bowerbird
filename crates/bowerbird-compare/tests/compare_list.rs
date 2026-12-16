@@ -177,7 +177,7 @@ impl World {
             release_id: ReleaseId::of(&indexer_id, release),
             release_name: release.to_owned(),
             indexer_id,
-            level_name: Some("level 1, 1080p".into()),
+            level_name: Some("Level 1, 1080p".into()),
             quality: Quality::default(),
             size,
             replaces: None,
@@ -570,7 +570,7 @@ async fn each_word_is_counted_newest_first() {
     );
     assert_eq!(
         different["bowerbird"]["lines"][0]["level"],
-        "level 1, 1080p"
+        "Level 1, 1080p"
     );
     assert_eq!(different["theirs"]["lines"][0]["event"], "grabbed");
     assert_eq!(different["theirs"]["lines"][0]["quality"], "WEBDL-1080p");
@@ -949,7 +949,7 @@ async fn bowerbird_nothing_says_why_and_each_cause_is_counted() {
                 "judged_at": "2026-12-10T08:00:00Z",
                 "reason": null, "beaten_by": "Amber.Coast.2024.1080p-BEST"}),
             &json!({"cause": "not_seen", "verdict": {"verdict": "turned_down", "by": "level",
-                "level": null, "reason": "meets no Level: 1080p, of unknown size, and level 1, 1080p has a size range"}}),
+                "level": null, "reason": "meets no Level: 1080p, of unknown size, and Level 1, 1080p has a size range"}}),
             &json!({"cause": "choosing", "job_id": choosing}),
             &json!({"cause": "ruled_out", "by": {"kind": "job", "job_id": beaten},
                 "judged_at": "2026-12-10T08:00:00Z",
@@ -1743,7 +1743,7 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
     // 2 GB/h: the 1080p Profile's level 2.
     let (upgraded, part) = world.film("Low Tide", 21).await;
     world.file(&part, Resolution::P720, 4, 10.0).await;
-    let better = "level 1, 1080p, better: level 1, 1080p is above level 2, 720p on disk";
+    let better = "Level 1, 1080p, better: Level 1, 1080p is above Level 2, 720p on disk";
     let release = "Low.Tide.2024.1080p.WEB-DL-GRP";
     let job = world
         .choose_sized(1.0, &upgraded, &[part], release, Some(9 * GB))
@@ -1761,7 +1761,7 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
             (&job, &same),
             release,
             1,
-            "level 1, 1080p, better: on target",
+            "Level 1, 1080p, better: on target",
         )
         .await;
     let (missing, part) = world.film("Open Field", 23).await;
@@ -1777,7 +1777,7 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
         .choose_sized(4.0, &show, &parts, release, Some(12 * GB))
         .await;
     world
-        .decided((&job, &show), release, 1, "level 1, 1080p")
+        .decided((&job, &show), release, 1, "Level 1, 1080p")
         .await;
     // Only the choice inside the window adds its bytes.
     let (twice, part) = world.film("Old Mill", 24).await;
@@ -1835,14 +1835,14 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
                 "Low Tide",
                 None,
                 "higher_level",
-                &json!("level 2, 720p"),
+                &json!("Level 2, 720p"),
                 &json!(9 * GB)
             ),
             (
                 "Even Keel",
                 None,
                 "same_level",
-                &json!("level 1, 1080p"),
+                &json!("Level 1, 1080p"),
                 &json!(10 * GB)
             ),
             ("Open Field", None, "missing", &Value::Null, &json!(5 * GB)),
@@ -1850,7 +1850,7 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
                 "Harbor Lights",
                 Some("S02E01"),
                 "higher_level",
-                &json!("level 2, 720p"),
+                &json!("Level 2, 720p"),
                 &json!(12 * GB)
             ),
             (
@@ -1865,7 +1865,7 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
                 "Still Water",
                 None,
                 "-",
-                &json!("level 2, 720p"),
+                &json!("Level 2, 720p"),
                 &Value::Null
             ),
         ],
@@ -1984,9 +1984,9 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
 
     let list = world.list(json!({"differs": "bowerbird_nothing"})).await;
 
-    let takes = json!({"verdict": "takes", "level": "level 1, 1080p"});
+    let takes = json!({"verdict": "takes", "level": "Level 1, 1080p"});
     let turned_down = |by: &str, level: Value, reason: &str| json!({"verdict": "turned_down", "by": by, "level": level, "reason": reason});
-    let level_1 = json!("level 1, 1080p");
+    let level_1 = json!("Level 1, 1080p");
     assert_eq!(
         verdicts(&list),
         [
@@ -2008,7 +2008,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
                 turned_down(
                     "upgrade",
                     level_1.clone(),
-                    "not better: level 1, 1080p, as on disk, and not nearer the 3GB/h target by more \
+                    "not better: Level 1, 1080p, as on disk, and not nearer the 3GB/h target by more \
                      than 300MB/h (8GB/h against 7GB/h on disk)"
                 )
             ),

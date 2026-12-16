@@ -198,7 +198,7 @@ function Users({ user }: { user: User }) {
   const [adding, setAdding] = useState(false);
   return (
     <>
-      <ListHead title="Sign-in" add={<AddButton thing="user" label="Add user" onClick={() => setAdding(true)} />} />
+      <ListHead title="Sign-in" add={<AddButton thing="user" label="Add User" onClick={() => setAdding(true)} />} />
       {methods.status === "ready" && (
         <dl className="fields">
           <dt>Methods</dt>
@@ -265,7 +265,7 @@ function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; o
   const badEmail = emailProblem(email);
   return (
     <Dialog
-      label="Add user"
+      label="Add User"
       submit="Add"
       dirty={email !== "" || password !== "" || again !== ""}
       ready={!badEmail && (!passwordNeeded || password !== "") && again === password}

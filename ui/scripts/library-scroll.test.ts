@@ -72,7 +72,7 @@ test("at the end of the list nothing more is asked for and no sign shows", async
   assert.equal(pagesRead().length, read, "no read past the end");
   assert.equal(page.findAll((element) => element.className === "more-on-scroll").length, 0);
   assert.doesNotMatch(page.text(), /Loading/);
-  assert.match(page.text(), /130 titles/);
+  assert.match(page.text(), /130 Titles/);
 });
 
 test("filters from the address combine in one ask, show as chips, and each comes off alone", async () => {

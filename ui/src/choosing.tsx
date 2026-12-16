@@ -10,7 +10,7 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
     choices.status === "ready" ? choices.value.profiles.find((p) => p.id === profileId) : undefined;
   const level = (n: number) => {
     const found = profile?.levels[n - 1];
-    return found ? levelWords(found) : `level ${n}`;
+    return found ? levelWords(found) : `Level ${n}`;
   };
   return (
     <table className="list releases stack">

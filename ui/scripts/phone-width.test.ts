@@ -201,7 +201,7 @@ test("Activity's stacked Feed line keeps one space around each separator and nev
     job_list: { items: [], next_offset: null, total: 0 },
     event_list: { callers: {}, items: [], next_offset: null, oldest_at: AT, total: 0 },
   });
-  assert.match(page.text(), /Read .* · 151 new releases · 0 wanted/);
+  assert.match(page.text(), /Read .* · 151 new Releases · 0 wanted/);
   const seen = measure<{ loose: string[]; leading: string[] }>(page.findAll((element) => element.tagName === "SECTION")[0]!.outerHTML, PHONE.width, JOINS);
   assert.deepEqual(seen, { loose: [], leading: [] });
 });

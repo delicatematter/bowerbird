@@ -119,7 +119,7 @@ pub struct Job {
     /// RFC 3339, UTC: when its Shadow choice was recorded, not fetched. A running Job at
     /// Fetch with this set waits.
     pub shadowed_at: Option<String>,
-    /// A person picked its Release (Pick release): nothing replaces it, and a refusal or a
+    /// A person picked its Release (Pick Release): nothing replaces it, and a refusal or a
     /// Download stuck past its limit ends the Job with its Parts `needs_help`.
     pub picked: bool,
 }
@@ -154,7 +154,7 @@ pub(crate) struct JobRecord {
     /// `offered`: judged with what it finds, then forgotten (#1489).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub from_feed: Vec<Release>,
-    /// A person picked its Release (Pick release, [`start_picked`]): nothing replaces it, and
+    /// A person picked its Release (Pick Release, [`start_picked`]): nothing replaces it, and
     /// a refusal or a stuck Download ends the Job with its Parts `needs_help`.
     #[serde(default)]
     pub picked: bool,
@@ -431,7 +431,7 @@ pub enum StepDetail {
         indexer_id: IndexerId,
         /// The Level it meets, 1 being best; absent when it meets none.
         level: Option<usize>,
-        /// `level 1, 2160p`.
+        /// `Level 1, 2160p`.
         level_name: Option<String>,
         #[serde(default)]
         on_target: bool,
@@ -938,7 +938,7 @@ pub(crate) fn start_picked(
     }
     // A held file keeps its mark until the pick's file is placed (`apply`): a failed pick
     // leaves nothing saying the person chose it. A Part with no file is marked now, so a
-    // failure leaves it needs help with Best release (BEHAVIORS.md 4.9).
+    // failure leaves it needs help with Best Release (BEHAVIORS.md 4.9).
     want::set_picked(transaction, &fileless(transaction, parts)?, true)?;
     want::set_searched(transaction, parts, now)?;
     for step in steps {
@@ -2760,7 +2760,7 @@ mod tests {
     /// again under the same stored name.
     #[test]
     fn a_kept_choosing_step_reads_and_keeps_its_stored_name() {
-        let body = r#"{"id":"step_result_0VdiYHxRNZ87wngKF","job_id":"job_0VdiYHxQU2XywSZjz","stage":"decide","step":"rule chain","outcome":"accepted","reason":"made up","error_kind":"unavailable","release_name":"Salt.Meridian.2021.1080p.WEB-DL-GRP","detail":{"name":"collecting","choose_at":"2026-12-13T05:00:00Z","releases":2,"best":"Salt.Meridian.2021.1080p.BluRay-GRP","level_name":"level 1, 1080p"},"happened_at":"2026-12-13T20:46:54Z"}"#;
+        let body = r#"{"id":"step_result_0VdiYHxRNZ87wngKF","job_id":"job_0VdiYHxQU2XywSZjz","stage":"decide","step":"rule chain","outcome":"accepted","reason":"made up","error_kind":"unavailable","release_name":"Salt.Meridian.2021.1080p.WEB-DL-GRP","detail":{"name":"collecting","choose_at":"2026-12-13T05:00:00Z","releases":2,"best":"Salt.Meridian.2021.1080p.BluRay-GRP","level_name":"Level 1, 1080p"},"happened_at":"2026-12-13T20:46:54Z"}"#;
         let step: StepRecord = record::decode("step_result", "kept", body).unwrap();
         let Some(detail @ StepDetail::Choosing { releases: 2, .. }) = &step.step.detail else {
             panic!("{:?}", step.step.detail);

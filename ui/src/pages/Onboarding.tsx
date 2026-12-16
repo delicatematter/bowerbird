@@ -441,7 +441,7 @@ function ImportStep({ onNext }: { onNext: () => void }) {
             </table>
           )}
           {found?.[source] && found[source].profiles.length > 0 && (
-            <table className="list" aria-label="Quality profiles">
+            <table className="list" aria-label="Quality Profiles">
               <tbody>
                 {found[source].profiles.map((mapped) => (
                   <tr key={mapped.name}>
@@ -458,7 +458,7 @@ function ImportStep({ onNext }: { onNext: () => void }) {
       ))}
       <label>
         <span>
-          Profile <Help text="For titles whose own profile has no match" about="Profile" />
+          Profile <Help text="For Titles whose own Profile has no match" about="Profile" />
         </span>
         <ProfileSelect value={profileId} onChange={setProfile} />
         {beside("profile_id")}

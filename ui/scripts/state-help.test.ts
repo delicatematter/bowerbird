@@ -61,7 +61,7 @@ function tip(page: Page, about: string): string {
 // Mutation: drop the cause list from `NeedsHelp`: the panel reads only its button.
 test("a picked download that never started reads its cause in the Needs help panel", async () => {
   const page = await wantPage(film, [part("part_film", "needs_help")], [fromJob(["part_film"], "did not start in 12 min")]);
-  assert.match(panel(page), /^Needs help\s*did not start in 12 min\s*Best release$/);
+  assert.match(panel(page), /^Needs help\s*did not start in 12 min\s*Best Release$/);
   assert.equal(tip(page, "Needs help"), "A download or file failed and needs your choice");
 });
 

@@ -89,7 +89,7 @@ test("the Year box takes no letters", async () => {
 
 test("the Library filtered to nothing reads the count of the whole", async () => {
   const page = await mount(Library, "/?name=zzz", library);
-  assert.equal(count(page), "0 of 17 titles");
+  assert.equal(count(page), "0 of 17 Titles");
 });
 
 test("Wants filtered to nothing reads 0 of the Wants the tab shows, and the tabs count them all", async () => {
@@ -99,7 +99,7 @@ test("Wants filtered to nothing reads 0 of the Wants the tab shows, and the tabs
         ? { items: [], total: 0, next_offset: null, by_state: [] }
         : { items: [], total: 1, next_offset: null, by_state: [{ state: "missing", wants: 1 }] },
   });
-  assert.equal(count(page), "0 of 1 want");
+  assert.equal(count(page), "0 of 1 Want");
   const tabs = page.findAll((element) => element.className === "figure tab-count").map((tab) => tab.textContent);
   assert.deepEqual(tabs, ["1", "1", "1"]);
 });

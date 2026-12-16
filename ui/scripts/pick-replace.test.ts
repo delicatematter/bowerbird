@@ -37,7 +37,7 @@ async function picked(running: string | null) {
     tracker_list: { scripts: [], trackers: [] },
     want_search: { jobs: [{ id: "job_1" }], part_ids: [part.id], not_searched: null },
   });
-  await page.click(page.find("Pick release", "button"));
+  await page.click(page.find("Pick Release", "button"));
   const take = page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Take" && !(element as HTMLButtonElement).disabled);
   assert.equal(take.length, 1, "the running Release cannot be taken");
   await page.click(take[0]);

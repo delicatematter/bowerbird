@@ -167,7 +167,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
                   <td data-label="Size" className="num">{picked ? sizeWords(picked.judged) : "–"}</td>
                   <td data-label="Per hour" className="num">{picked ? perHourWords(picked.judged) : "–"}</td>
                   <td data-label="Level">
-                    level {chosen.level} of {chosen.levels}
+                    Level {chosen.level} of {chosen.levels}
                     {chosen.largest ? ", largest" : chosen.on_target ? ", on target" : ", off target"}
                   </td>
                   <td data-label="Seeders" className="num">{picked?.judged.seeders ?? "–"}</td>
@@ -187,7 +187,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
 function wonWords(chosen: Chosen): string {
   if (chosen.decided_by === "only") return "only acceptable";
   const largest = chosen.largest && (chosen.decided_by === "distance" || chosen.decided_by === "size");
-  return `${largest ? "largest" : DECIDED_BY_WORDS[chosen.decided_by]} of ${countOf(chosen.acceptable, "release")}`;
+  return `${largest ? "largest" : DECIDED_BY_WORDS[chosen.decided_by]} of ${countOf(chosen.acceptable, "Release")}`;
 }
 
 /** The whole Release: the size per Part times the Parts it holds. */
@@ -246,7 +246,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
   return (
     <>
       <h4>
-        Seen <span className="muted">{countOf(total, "release")}{feed && " · feed"}</span>
+        Seen <span className="muted">{countOf(total, "Release")}{feed && " · Feed"}</span>
       </h4>
       {failed.map(({ step, detail }) => (
         <p key={detail.indexer_ids.join()} className="trouble">
@@ -255,7 +255,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
       ))}
       {offered.length > SEEN_OPEN ? (
         <details>
-          <summary>{offered.length} releases</summary>
+          <summary>{offered.length} Releases</summary>
           {table}
         </details>
       ) : (
@@ -299,7 +299,7 @@ function Outcome({ step }: { step: StepResult }) {
       <>
         {step.reason}
         <details>
-          <summary>{countOf(step.detail.release_names.length, "release")}</summary>
+          <summary>{countOf(step.detail.release_names.length, "Release")}</summary>
           <ul>
             {step.detail.release_names.map((name, at) => (
               <li key={at}>

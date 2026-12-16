@@ -58,6 +58,39 @@ const SWAP = new RegExp(
 // Not a writing.md swap: that table also governs docs, which still name the Indexer service.
 const INDEXER = /(?<![\p{L}\p{N}_])indexers?(?![\p{L}\p{N}_])/iu;
 
+// The product's nouns keep their capital on pages (docs/architecture/ui.md, "One case rule on pages").
+const VOCABULARY = "docs/architecture/vocabulary.md";
+const vocabulary = readFileSync(join(root, VOCABULARY), "utf8");
+const caseRow = (name) => (vocabulary.match(new RegExp(`^\\| ${name} \\| (.+) \\|$`, "m"))?.[1] ?? "").split(", ").filter(Boolean);
+const NOUNS = caseRow("Product noun");
+// A plain phrase may hold a noun's word: "user name", "log level".
+const PLAIN = caseRow("Plain word");
+if (!NOUNS.includes("Title") || !PLAIN.includes("download")) throw new Error(`copy-check: no case rows read from ${VOCABULARY}`);
+const wordsOf = (list) => new RegExp(`(?<![\\p{L}\\p{N}_-])(${[...list].sort((a, b) => b.length - a.length).map(escape).join("|")})(s?)(?![\\p{L}\\p{N}_-])`, "giu");
+const NOUN = wordsOf(NOUNS);
+const PLAIN_WORD = wordsOf(PLAIN);
+// An address, a load key or a setting key ("/settings/trackers", "activity:jobs", "retention.events") is not words.
+const ADDRESS = /\S*(?:\/|[:.](?=\p{L}))\S*/gu;
+
+/** Each product noun in `words` written in lower case. */
+const lowerNouns = (words) =>
+  [...words.replace(ADDRESS, " ").replace(PLAIN_WORD, " ").matchAll(NOUN)]
+    .filter(([, noun]) => !/^\p{Lu}/u.test(noun))
+    .map(([, noun, s]) => {
+      const name = NOUNS.find((n) => n.toLowerCase() === squash(noun).toLowerCase());
+      return `"${squash(noun)}${s}", say "${name}${s}"`;
+    });
+
+/**
+ * Each plain word in `words` capitalized after a word or a comma. Another app's menu path,
+ * "Settings > General", keeps its own case.
+ */
+const capitalPlain = (words) =>
+  [...(/ > /.test(words) ? [] : words.matchAll(PLAIN_WORD))]
+    .filter(([word]) => /^\p{Lu}/u.test(word))
+    .filter(({ index }) => /[\p{L}\p{N},]\s+$/u.test(words.slice(0, index)))
+    .map(([word]) => `"${squash(word)}", say "${squash(word).toLowerCase()}"`);
+
 // A key as YAML or an operation spells it. Page text says it in words; Settings shows one in a `<code>`.
 const KEY = /(?<![\p{L}\p{N}_])[a-z]+(?:_[a-z]+)+(?![\p{L}\p{N}_])/u;
 
@@ -75,6 +108,7 @@ function unplain(text, tooltip) {
   );
   // Indexer is the service inside Bowerbird; what a person sets up is a Tracker (#1217).
   if (INDEXER.test(words)) problems.push(`"indexer", say "Tracker"`);
+  problems.push(...new Set([...lowerNouns(words), ...capitalPlain(words)]));
   const shown = text.replace(/`/g, "").length;
   if (tooltip && shown > TOOLTIP_MAX) problems.push(`a tooltip of ${shown} characters, over ${TOOLTIP_MAX}`);
   return problems;
@@ -141,6 +175,9 @@ const OPERATIONS = [...readFileSync(join(src, "types.ts"), "utf8").matchAll(/^ex
 if (!OPERATIONS.includes("title_list")) throw new Error("copy-check: no operation names read from types.ts");
 const OPERATION = new RegExp(`\\b(${OPERATIONS.join("|")})\\b`);
 
+// The calls whose string arguments are a count's unit.
+const COUNTS = new Set(["countOf", "countOfWhole"]);
+
 /** Every string a person could read in `code`, with where it starts; `code` marks one a call or comparison reads. */
 function strings(file, code) {
   const { program, errors } = parseSync(file, code);
@@ -169,11 +206,24 @@ function strings(file, code) {
       case "TSTypeAnnotation":
       case "TSTypeParameterInstantiation":
         return;
+      case "Property":
+        // A key, `"media path choice": …`, is matched against data, not read.
+        if (!node.computed) asCode(node.key);
+        else walk(node.key);
+        walk(node.value);
+        return;
       case "JSXAttribute":
         // A class list or style is never read.
         if (node.name?.name === "className" || node.name?.name === "style") return;
+        // A stacked table cell's label, shown at a phone's width.
+        if (node.name?.name === "data-label" && node.value?.type === "Literal") {
+          found.push({ text: node.value.value, words: count(node.value.value), start: node.start, label: true });
+          return;
+        }
         break;
       case "JSXOpeningElement":
+        // Its value is a Secret name prefix.
+        if (node.name?.name === "SecretNamesUnder") return;
         if (node.name?.name !== "Help") break;
         for (const attribute of node.attributes) {
           const text = attribute.name?.name === "text";
@@ -184,7 +234,12 @@ function strings(file, code) {
         return;
       case "CallExpression":
         walk(node.callee);
-        for (const argument of node.arguments) asCode(argument);
+        for (const argument of node.arguments) {
+          // A count's unit is a word on the page: countOf(n, "Title").
+          if (COUNTS.has(node.callee.name) && argument.type === "Literal" && typeof argument.value === "string") {
+            found.push({ text: argument.value, words: 1, start: argument.start, unit: true });
+          } else asCode(argument);
+        }
         return;
       case "BinaryExpression":
         asCode(node.left);
@@ -262,7 +317,7 @@ for (const path of files(src).sort()) {
     failed++;
     console.error(`${file}:${lineOf(code, match.index)}: reads a hint, which is written for agents`);
   }
-  for (const { text, words, start, code: read, tooltip, pageText } of strings(path, code)) {
+  for (const { text, words, start, code: read, tooltip, pageText, unit, label } of strings(path, code)) {
     // A load key, `title_list:…`, is code wherever it is built.
     const key = /^\w+(:|$)/.test(text) && OPERATIONS.includes(text.split(":")[0]);
     const operation = read || key ? null : text.match(OPERATION);
@@ -279,8 +334,9 @@ for (const path of files(src).sort()) {
     const why = words > MAX ? `${words} words` : explains(text);
     // A name in code, not page text: one lowercase word ("display-name"), or text without a
     // capital that code reads (a selector, "button, select, textarea").
-    const name = /^[a-z_-]+$/.test(text) || (read && !/\p{Lu}/u.test(text));
+    const name = !unit && !label && !pageText && (/^[a-z_-]+$/.test(text) || (read && !/\p{Lu}/u.test(text)));
     const plain = name ? [] : unplain(text, tooltip);
+    if (label && /^\p{Ll}/u.test(text)) plain.push("a label in lower case, start it with a capital");
     const raw = pageText ? text.match(KEY) : null;
     if (raw) plain.push(`the key ${raw[0]}, say it in words`);
     judge(file, where, text, why ? [why] : [], plain);

@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 1 and 4, Pick release (#1499): a person lists what the Trackers have and
+//! BEHAVIORS.md 1 and 4, Pick Release (#1499): a person lists what the Trackers have and
 //! takes one Release, even one the Profile rules out. The pick reuses the list's answers,
 //! is kept until the person asks again, and a failed one waits at needs help.
 #![allow(
@@ -246,7 +246,7 @@ async fn the_list_puts_best_first_and_says_why_others_are_ruled_out() {
     assert_eq!(row(LOW)["best"], false);
     assert_eq!(
         (&row(OTHER)["ruled_out"], &row(OTHER)["pickable"]),
-        (&json!("Other title"), &json!(false)),
+        (&json!("Other Title"), &json!(false)),
         "a Release for another film is never taken"
     );
     assert_eq!(h.tracker.searches(), 1);
@@ -379,7 +379,7 @@ async fn a_pick_the_client_refuses_waits_at_needs_help_and_takes_nothing_else() 
     assert_eq!(
         h.added(),
         [LOW],
-        "the refused add, and no fallback to Best release"
+        "the refused add, and no fallback to Best Release"
     );
 }
 
@@ -399,17 +399,17 @@ async fn pick_release_with_no_release_or_one_not_listed_is_refused_before_adding
 }
 
 /// Mutation: not_pickable allows title_match: the other film is fetched.
-/// Mutation: `listed` judges nothing: the Want is written and Best release fetches BEST.
+/// Mutation: `listed` judges nothing: the Want is written and Best Release fetches BEST.
 #[tokio::test(start_paused = true)]
 async fn a_release_for_another_film_cannot_be_picked() {
     let h = Harness::new(Mode::default());
     let refused = h.add(OTHER).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
-    assert!(refused.message.contains("Other title"), "{refused:?}");
+    assert!(refused.message.contains("Other Title"), "{refused:?}");
     let listed = h.call("want_list", json!({})).await.unwrap();
     assert_eq!(listed["total"], 0, "nothing written: {listed}");
     h.run(now() + MINUTE).await;
-    assert!(h.added().is_empty(), "no fallback to Best release");
+    assert!(h.added().is_empty(), "no fallback to Best Release");
 }
 
 /// The worker, woken by the new Want, matches it and starts its search before the pick.
@@ -522,7 +522,7 @@ async fn a_season_the_source_lists_nothing_of_yet_lists_nothing() {
     assert_eq!(h.tracker.searches(), 0);
 }
 
-/// #1576. Mutation: `named` refuses no empty list: the Want is added on Best release.
+/// #1576. Mutation: `named` refuses no empty list: the Want is added on Best Release.
 #[tokio::test(start_paused = true)]
 async fn a_name_for_a_season_or_episode_the_show_lacks_is_refused() {
     let h = Harness::new(Mode::default());
@@ -611,7 +611,7 @@ impl Harness {
     }
 }
 
-/// BEHAVIORS.md 4.8 and 5.15: Best release never takes a canceled Download's Release
+/// BEHAVIORS.md 4.8 and 5.15: Best Release never takes a canceled Download's Release
 /// again. The list marks it Blocked, and a pick still takes it.
 /// Mutation: `not_pickable` refuses a blocked Release: the pick is a conflict.
 /// Mutation: `ruled_out_words` ignores `blocked`: the row reads Refused.
@@ -632,7 +632,7 @@ async fn a_blocked_release_is_listed_blocked_and_a_pick_takes_it() {
         h.run(start + minute * MINUTE).await;
     }
     assert_eq!(h.world.client.removed(), [ClientDownloadId::new("fake-1")]);
-    assert_eq!(h.added(), [BEST], "Best release does not take it again");
+    assert_eq!(h.added(), [BEST], "Best Release does not take it again");
     let got = h.want(&added["id"]).await;
     let part = &got["seasons"][0]["parts"][0];
     assert_eq!(part["state"], "missing", "{got:#}");
@@ -656,7 +656,7 @@ async fn a_blocked_release_is_listed_blocked_and_a_pick_takes_it() {
     assert_eq!(h.added(), [BEST, BEST], "picked by hand");
 }
 
-/// A canceled pick is no longer the person's choice: their Best release takes the best, and
+/// A canceled pick is no longer the person's choice: their Best Release takes the best, and
 /// its file is not marked picked.
 /// Mutation: `ask_cancel` keeps `picked`: the placed file reads picked.
 #[tokio::test(start_paused = true)]
@@ -682,7 +682,7 @@ async fn a_canceled_pick_goes_on_to_best_release() {
     assert_eq!(got["want"]["picked"], json!([]), "{got:#}");
 }
 
-/// `any` added with Best release, its first Download canceled with Cancel and remove.
+/// `any` added with Best Release, its first Download canceled with Cancel and remove.
 async fn canceled_and_removed(h: &Harness, start: i64) -> Value {
     let input = json!({
         "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
@@ -744,7 +744,7 @@ async fn cancel_and_remove_sends_nothing_and_no_later_search_takes_one() {
     assert_eq!(got["want"]["state"], "stopped", "{got:#}");
 }
 
-/// #1899: after Cancel and remove, the person's Best release (a search of the Want) sends the
+/// #1899: after Cancel and remove, the person's Best Release (a search of the Want) sends the
 /// next fitting Release, never the canceled one.
 /// Mutation: `search_title` keeps the `stopped` mark: nothing is searched.
 #[tokio::test(start_paused = true)]
@@ -808,7 +808,7 @@ async fn cancel_and_remove_on_an_upgrade_takes_no_other() {
 /// that Download's Release marked Running. A pick of another replaces it: the Download goes,
 /// its Release is blocked, and the pick downloads in its place.
 /// Mutation: `free_for_pick` freeing nothing: the list is a conflict.
-/// Mutation: `picked_over` canceling as `cancel_download` does: Best release takes the next
+/// Mutation: `picked_over` canceling as `cancel_download` does: Best Release takes the next
 /// best, not the pick.
 #[tokio::test(start_paused = true)]
 async fn a_pick_replaces_the_running_download() {

@@ -93,7 +93,7 @@ test("opening the page calls no site; Test calls it once for one Feed page and s
   assert.deepEqual(tests(), [], "a page open spends no call");
   await shown.click(shown.find("Test Quiet Archive", "button"));
   assert.deepEqual(tests(), [{ name: "indexer_test", args: { indexer_id: "quietarchive", feed: true } }]);
-  assert.match(head(shown), /3 releases/);
+  assert.match(head(shown), /3 Releases/);
 });
 
 test("a Test the site refuses reads Failed, its message behind the question mark", async () => {

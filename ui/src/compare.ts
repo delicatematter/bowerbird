@@ -188,7 +188,7 @@ export const namedWords = (line: TheirLine) =>
 export const hdrWords = (hdr: Hdr | null, differs: boolean) =>
   hdr ? (HDR_WORDS[hdr] ?? hdr) : differs ? SDR_WORD : undefined;
 
-/** A choice's Levels: "level 2, 720p → level 1, 1080p" over a held file, else its own. */
+/** A choice's Levels: "Level 2, 720p → Level 1, 1080p" over a held file, else its own. */
 export function choiceLevels(line: BowerbirdLine): string | undefined {
   if (line.held_level && line.level) return `${line.held_level} → ${line.level}`;
   return line.level ?? undefined;

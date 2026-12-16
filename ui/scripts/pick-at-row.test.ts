@@ -1,5 +1,5 @@
 // pnpm test
-// #1885: Pick release opens at the season or episode that asked for it and comes into view; a row's Take is
+// #1885: Pick Release opens at the season or episode that asked for it and comes into view; a row's Take is
 // one click, a ruled-out row's says so; a row reads its size per hour, the unit a Profile's Levels use.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -109,7 +109,7 @@ const panelOf = (shown: Shown) => {
 };
 
 // Mutations: the panel drawn above the seasons; no scroll. happy-dom opens a `details` on any click in its summary, so Chrome proves the opening.
-test("Pick release on a closed season opens inside that season, above its episodes, and comes into view", async () => {
+test("Pick Release on a closed season opens inside that season, above its episodes, and comes into view", async () => {
   const shown = await page();
   const one = seasonOf(shown, "Season 1");
   assert.equal(one.open, false, "only the newest season starts open");
@@ -124,10 +124,10 @@ test("Pick release on a closed season opens inside that season, above its episod
 });
 
 // Mutation: `picksHere` matching the season alone: the panel opens under S02E01.
-test("Pick release on episode 8 of 20 opens in a row right under that episode", async () => {
+test("Pick Release on episode 8 of 20 opens in a row right under that episode", async () => {
   const shown = await page();
   const episode = shown.find("S02E08", "td").parentElement as HTMLTableRowElement;
-  const pick = [...episode.querySelectorAll("button")].find((button) => words(button) === "Pick release");
+  const pick = [...episode.querySelectorAll("button")].find((button) => words(button) === "Pick Release");
   assert.ok(pick);
   await shown.click(pick);
   const panel = panelOf(shown);

@@ -213,7 +213,7 @@ export function ScopePreview(props: {
     return (
       <p className="preview">
         Saving {moves.filter(Boolean).join(" and ")}
-        {skipped.length > 0 && <span className="muted"> Files already in the library stay.</span>}
+        {skipped.length > 0 && <span className="muted"> Files already in the Library stay.</span>}
       </p>
     );
   }

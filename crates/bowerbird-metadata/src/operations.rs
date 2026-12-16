@@ -302,7 +302,7 @@ pub struct TitleLookupOutput {
     /// `anime` for a show the source calls anime. Only offered; pass them to want_add's
     /// `tags` or tag_add to take them.
     pub suggested_tags: Vec<Tag>,
-    /// One per `title.parts`, in order: out today (`part::is_out`). Pick release lists only
+    /// One per `title.parts`, in order: out today (`part::is_out`). Pick Release lists only
     /// what is out.
     pub out: Vec<bool>,
 }

@@ -67,7 +67,7 @@ Two examples, from Settings:
 
 ## The check
 
-`ui/scripts/copy-check.mjs` runs in CI. It fails when page text or a tooltip uses a word from the left column, or that word with an "s". A word in `code` does not count. It also fails when a tooltip is longer than 60 characters. The operator's longer example has 48.
+`ui/scripts/copy-check.mjs` runs in CI. It fails when page text or a tooltip uses a word from the left column, or that word with an "s". A word in `code` does not count. It also fails when a tooltip is longer than 60 characters, and on a word cased against vocabulary.md's "Case on pages". The operator's longer example has 48.
 
 Settings, Config and Schedule descriptions are written in Rust. They reach the check through `ui/scripts/tooltips.json`, which `cargo test` rewrites with each one's first paragraph. `described.rs` fails on a first paragraph of more than one sentence.
 

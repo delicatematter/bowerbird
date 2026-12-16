@@ -1,6 +1,6 @@
 // pnpm test
 // #1899: after Cancel and remove a Want reads Stopped and offers Search now. Select different
-// release lands on the Want with `?pick=1`, which opens Pick release, the canceled Release Blocked.
+// release lands on the Want with `?pick=1`, which opens Pick Release, the canceled Release Blocked.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
@@ -113,13 +113,13 @@ test("a stopped Want reads Stopped and offers Search now", async () => {
   const page = await mount(Page, `/wants/${WANT_ID}`, answers);
   page.find("Stopped");
   page.find("Search now", "button");
-  assert.equal(page.findAll((element) => element.tagName === "H2" && words(element) === "Pick release").length, 0);
+  assert.equal(page.findAll((element) => element.tagName === "H2" && words(element) === "Pick Release").length, 0);
 });
 
-// Mutation: WantPage ignoring `?pick`: no Pick release panel.
-test("?pick=1 opens Pick release, the canceled Release marked Blocked", async () => {
+// Mutation: WantPage ignoring `?pick`: no Pick Release panel.
+test("?pick=1 opens Pick Release, the canceled Release marked Blocked", async () => {
   const page = await mount(Page, `/wants/${WANT_ID}?pick=1`, answers);
-  page.find("Pick release", "h2");
+  page.find("Pick Release", "h2");
   const blocked = page.findAll((element) => element.tagName === "TR" && words(element).includes(CANCELED));
   assert.equal(blocked.length, 1, page.text());
   assert.match(words(blocked[0]), /Blocked/);

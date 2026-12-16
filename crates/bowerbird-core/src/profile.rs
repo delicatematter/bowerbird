@@ -20,13 +20,13 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "Small files for the TV")]
     pub description: Option<String>,
-    /// The releases to take, best first.
+    /// The Releases to take, best first.
     ///
     /// Each Level is a resolution and a size range. A release counts as the first Level it fits.
     /// One that fits none is never taken.
     #[serde(default)]
     pub levels: Vec<Level>,
-    /// How long a Feed's release waits for better before choosing.
+    /// How long a Feed's Release waits for better before choosing.
     ///
     /// Counted from the first better release's publish time. A search never waits: it chooses
     /// at once. 0s takes the first release that meets a Level.

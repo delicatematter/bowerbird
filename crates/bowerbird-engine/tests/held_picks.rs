@@ -1,4 +1,4 @@
-//! BEHAVIORS.md 1.13 and 4.8, Pick release on a Title's page (#1533): a person picks a
+//! BEHAVIORS.md 1.13 and 4.8, Pick Release on a Title's page (#1533): a person picks a
 //! Release for a film already held. It replaces the held file only once it passes Verify,
 //! and nothing replaces it until the person asks. Real Placer, Verify and unpacker on a temp
 //! folder.
@@ -419,7 +419,7 @@ async fn a_failed_pick_leaves_the_held_file_not_picked() {
 }
 
 /// #1774: listed as at a time before the file was recorded, the film reads as holding
-/// nothing then, so Best release takes the 1080p it now holds.
+/// nothing then, so Best Release takes the 1080p it now holds.
 /// Mutation: `stored_at` ignoring `held_at`: nothing is Best.
 #[tokio::test]
 async fn a_list_held_at_a_time_before_the_file_judges_as_none_was_held() {

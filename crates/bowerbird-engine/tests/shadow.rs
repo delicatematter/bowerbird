@@ -180,7 +180,7 @@ async fn a_feed_choice_is_recorded_once_and_nothing_is_fetched_or_added() {
         };
         assert_eq!(choice["release_name"], CHOSEN);
         assert_eq!(choice["indexer_id"], "tracker");
-        assert_eq!(choice["level_name"], "level 1, any");
+        assert_eq!(choice["level_name"], "Level 1, any");
         assert_eq!(choice["quality"]["resolution"], "2160p");
         assert_eq!(choice["replaces"], Value::Null);
         assert_eq!(h.fetched(), Vec::<String>::new(), "client {client}");
@@ -253,7 +253,7 @@ async fn an_upgrade_choice_is_recorded_and_the_held_file_stays() {
         panic!("{shadowed:?}");
     };
     assert_eq!(choice["release_name"], CHOSEN);
-    assert_eq!(choice["level_name"], "level 1, 2160p");
+    assert_eq!(choice["level_name"], "Level 1, 2160p");
     assert_eq!(h.live().await, held, "the file stays");
     assert_eq!(h.fetched(), Vec::<String>::new());
     let got = h.call("want_get", json!({ "want_id": want.id })).await;
@@ -368,7 +368,7 @@ async fn a_better_release_is_a_new_choice_and_a_worse_one_is_not() {
     assert_eq!(better["release_name"], CHOSEN);
     assert_eq!(better["replaces"], HD);
     assert_eq!(better["job_id"], first, "the same Job");
-    assert_eq!(better["level_name"], "level 1, 2160p");
+    assert_eq!(better["level_name"], "Level 1, 2160p");
     assert_eq!(better["quality"]["resolution"], "2160p");
     let job = h.only_job().await;
     assert_eq!(job["job"]["release_name"], CHOSEN, "{job}");

@@ -167,8 +167,8 @@ struct RuleWords {
 
 fn rule_words(rule: Option<&str>) -> RuleWords {
     let (short, after_count) = match rule {
-        Some("title_match") => ("Other title", "for another title"),
-        Some("same_named") => ("Same name", "fit more than one title"),
+        Some("title_match") => ("Other Title", "for another Title"),
+        Some("same_named") => ("Same name", "fit more than one Title"),
         Some("min_seeders") => ("Few seeders", "too few seeders"),
         Some("languages") => ("Other language", "in other languages"),
         Some("reject_hardcoded_subs") => ("Hardcoded subs", "with hardcoded subtitles"),
@@ -291,8 +291,8 @@ mod tests {
             (
                 RuledOut::Rules,
                 Some("title_match"),
-                "for another title",
-                "Other title",
+                "for another Title",
+                "Other Title",
             ),
             (
                 RuledOut::Rules,

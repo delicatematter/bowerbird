@@ -74,14 +74,14 @@ const sent = (name: string) => calls.filter((call) => call.name === name).map((c
 test("Everything's head gives the Library's totals and when it was last scanned", async () => {
   // "Total row: Titles, Files, Size → Library head on Everything: `17 titles · 47 files · 58.9 GB`"; "head: `scanned 3 h ago`"
   const page = await mount(Library, "/", answers([MOVIES, SERIES]));
-  assert.match(page.text(), /^Library17 titles/);
+  assert.match(page.text(), /^Library17 Titles/);
   assert.equal(head(page), "47 files · 58.9GB · scanned 5 h ago");
 });
 
 test("a Media path tab's head gives its files, size, free space and last scan", async () => {
   // "`6 files · 9.4 GB · 450 GB free of 1 TB`"
   const page = await mount(Library, "/?media_path=movies", answers([MOVIES, SERIES]));
-  assert.match(page.text(), /^Library6 of 17 titles/);
+  assert.match(page.text(), /^Library6 of 17 Titles/);
   assert.equal(head(page), "6 files · 9.4GB · 450GB free of 995GB · scanned 3 h ago");
 });
 

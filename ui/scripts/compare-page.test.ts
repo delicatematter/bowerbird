@@ -215,11 +215,11 @@ test("#1778: each side says what it chose and why, and only what differs is mark
   };
   const page = await mount(Compare, "/compare", { compare_list: answer });
   const why = [...page.find("Only Bowerbird", "div").children].map(words);
-  assert.deepEqual(why, ["Only Bowerbird", "Cutoff not met 1", "Higher level 1", "Size 21.4GB"]);
+  assert.deepEqual(why, ["Only Bowerbird", "Cutoff not met 1", "Higher Level 1", "Size 21.4GB"]);
   const [first, second] = page.findAll((e) => e.classList.contains("compare-row") && !e.classList.contains("compare-heads"));
   // Their cell: nothing, and why; Bowerbird's: the Levels and Decide's own words, no click.
   assert.match(words(first), /Nothing · Cutoff not met/);
-  assert.match(words(first), /Higher level · level 2, 1080p → level 1, 2160p · WEB-DL 2160p · HDR10 · tracker · 21.4GB/);
+  assert.match(words(first), /Higher Level · level 2, 1080p → level 1, 2160p · WEB-DL 2160p · HDR10 · tracker · 21.4GB/);
   assert.match(words(first), /level 1, 2160p is above level 2, 1080p on disk/);
   assert.deepEqual([...first.querySelectorAll(".differs")].map(words), ["Nothing"]);
   assert.match(words(second), /WEBDL-1080p · Tracker \(Prowlarr\) · Feed · score 35 · 2GB/);

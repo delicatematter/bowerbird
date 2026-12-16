@@ -231,7 +231,7 @@ async fn an_earlier_language_wins_inside_a_level() {
     assert_eq!(decided.decided_by(), "language");
     assert_eq!(
         decided.chosen()["reason"],
-        "best of 2 Releases: level 2, 1080p, Original"
+        "best of 2 Releases: Level 2, 1080p, Original"
     );
 
     let decided = Decided::in_languages(&[Original, Hungarian], vec![hungarian(HUN_ENG)]).await;
@@ -439,7 +439,7 @@ async fn a_film_naming_another_year_is_refused_and_one_naming_none_passes() {
     );
     assert_eq!(
         decided.judged(remake)["ruled_out_words"],
-        "for another title"
+        "for another Title"
     );
     assert_eq!(
         decided.rule(yearless, "title_match"),
@@ -469,7 +469,7 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
     );
     assert_eq!(
         decided.judged(yearless)["ruled_out_words"],
-        "fit more than one title"
+        "fit more than one Title"
     );
 
     let both = vec![release(yearless, 50), release(named, 5)];
@@ -535,10 +535,10 @@ async fn a_title_reject_reads_before_no_level() {
     assert!(decided.taken.is_empty(), "{:?}", decided.taken);
     assert_eq!(
         decided.judged(other)["ruled_out_words"],
-        "for another title"
+        "for another Title"
     );
     assert_eq!(
         decided.judged(shared)["ruled_out_words"],
-        "fit more than one title"
+        "fit more than one Title"
     );
 }

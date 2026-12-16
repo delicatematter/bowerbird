@@ -75,21 +75,21 @@ export const NUMBERING_TAGS: Record<string, { label: string; help: string }> = {
   anime: { label: "Anime", help: "Also searched by its number across all seasons" },
 };
 
-/** Pick release's two answers: Bowerbird chooses, or the person does. */
-export const RELEASE_CHOICE_LABEL = { best: "Best release", pick: "Pick release" } as const;
+/** Pick Release's two answers: Bowerbird chooses, or the person does. */
+export const RELEASE_CHOICE_LABEL = { best: "Best Release", pick: "Pick Release" } as const;
 
 /** Want on an episode or a film; `asks` ends it in "…" where it opens the add dialog. A season's Switch: `WANTED_LABEL` (#2004). */
 export const wantLabel = (asks: boolean) => (asks ? "Want…" : "Want");
 export const WANTED_LABEL = "Wanted";
 
-/** A download cancel's two choices: both remove it; the first then opens Pick release. */
-export const SELECT_DIFFERENT_LABEL = "Select different release";
+/** A download cancel's two choices: both remove it; the first then opens Pick Release. */
+export const SELECT_DIFFERENT_LABEL = "Select different Release";
 export const CANCEL_AND_REMOVE_LABEL = "Cancel and remove";
 
 /** A Release the Profile, a Rule or a Refusal turns down, wherever a list shows one. */
 export const RULED_OUT_LABEL = "Ruled out";
 
-/** Releases were found and Best release would take none of them: Pick release's head, a last search. */
+/** Releases were found and Best Release would take none of them: Pick Release's head, a last search. */
 export const NONE_FITS_LABEL = "None fits";
 
 /** The metadata source answered and nothing fits the name and year. Never Not found, a media file's. */
@@ -103,7 +103,7 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
   searching: "Searching",
   downloading: "Downloading",
   processing: "Processing",
-  available: "In library",
+  available: "In Library",
   needs_help: "Needs help",
   skipped: "Not wanted",
 };
@@ -141,7 +141,7 @@ export const DEFAULT_PROFILE_LABEL = "Default";
 /** Beside Missing: the last search found only Releases whose numbers read two ways. */
 export const UNSURE_LABEL = "Unsure";
 
-/** A succeeded Job reads In library only while its file is held. */
+/** A succeeded Job reads In Library only while its file is held. */
 const PLACED_LABEL: Record<Placed, { word: string; tone?: Tone } | undefined> = {
   held: undefined,
   replaced: { word: "Replaced", tone: "off" },
@@ -268,10 +268,10 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   not_started: "A download has had no data yet",
   paused: "A download paused in the download client",
   downloading: "In the download client",
-  shadowed: "Bowerbird chose a release and downloaded nothing",
+  shadowed: "Bowerbird chose a Release and downloaded nothing",
   queued: "Release taken, waiting for the download client",
   processing: "Unpacking, checking or moving into the Library",
-  choosing: "Collecting releases to choose the best",
+  choosing: "Collecting Releases to choose the best",
   searching: "Asking the Trackers now",
   stopped: "Download canceled: waits for Search now or a pick",
   missing: "Out, not in the Library, nothing on the way",
@@ -296,9 +296,9 @@ export const JOB_OUTCOME_LABEL: Record<JobOutcome, string> = {
 
 /** Canceled needs none: who canceled sits beside it. */
 export const JOB_OUTCOME_HELP: Partial<Record<JobOutcome, string>> = {
-  nothing_found: "Nothing listed by the trackers asked",
-  none_fit: "Releases seen, none within the profile",
-  failed: "An error, or no tracker answered",
+  nothing_found: "Nothing listed by the Trackers asked",
+  none_fit: "Releases seen, none within the Profile",
+  failed: "An error, or no Tracker answered",
 };
 
 /** What a Want's last search or match try came to. */
@@ -351,7 +351,7 @@ export function countsWords(
   said?: string,
 ): string {
   const total = countOf(progress.parts, unit);
-  const held = said === PART_STATE_LABEL.available ? "" : " in library";
+  const held = said === PART_STATE_LABEL.available ? "" : " in Library";
   return [`${progress.available} of ${total}${held}`, ...restWords(progress, said)].join(" · ");
 }
 
@@ -1586,16 +1586,16 @@ const STEP_WORDS: Record<string, string> = {
 /** What set the picked Release above the next best. */
 export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   parts: "more episodes",
-  level: "higher level",
+  level: "higher Level",
   language: "better language",
-  preferred: "preferred tracker",
+  preferred: "preferred Tracker",
   on_target: "on target",
   distance: "closer to target",
   size: "larger",
   revision: "PROPER or REPACK",
   seeders: "more seeders",
-  indexer: "tracker priority",
-  tie: "tie, by release id",
+  indexer: "Tracker priority",
+  tie: "tie, by Release id",
 };
 
 /** "alpha", "alpha and beta", "alpha, beta and gamma". */
@@ -1639,7 +1639,7 @@ export const COMPARE_OUTCOME_WORDS: Record<CompareOutcome, string> = {
 };
 
 export const COMPARE_OUTCOME_HELP: Record<CompareOutcome, string> = {
-  matched: "Both chose the same release",
+  matched: "Both chose the same Release",
   differed: "The latest choices differ, or one side chose nothing",
 };
 
@@ -1657,8 +1657,8 @@ export const COMPARE_DIFF_WORDS: Record<CompareDiff, string> = {
 /** What a Shadow choice does for its film or episode. */
 export const CHOICE_KIND_WORDS: Record<ChoiceKind, string> = {
   missing: "Missing",
-  higher_level: "Higher level",
-  same_level: "Same level",
+  higher_level: "Higher Level",
+  same_level: "Same Level",
 };
 
 /** Why their side chose nothing. */
@@ -1693,10 +1693,10 @@ export const BOWERBIRD_NOTHING_HELP: Record<BowerbirdNothing["cause"], string> =
   not_wanted: "No open Want, or outside its Scope",
   not_matched: WANT_STATE_HELP.not_matched,
   not_listed: "Wanted, but Bowerbird does not list it yet",
-  refused: "A Refusal names their release",
+  refused: "A Refusal names their Release",
   ruled_out: "Judged, and not taken",
   choosing: "Judged, and still choosing",
-  not_seen: "No stored release has their name",
+  not_seen: "No stored Release has their name",
 };
 
 /** A cell that chose nothing. */
@@ -1706,7 +1706,7 @@ export const NOTHING = "Nothing";
 export const COMPARE_VERDICT_WORDS: Record<CompareVerdict["verdict"], string> = {
   takes: "Takes",
   turned_down: "Turned down",
-  other_title: "Other title",
+  other_title: "Other Title",
   other_part: "Other episode",
 };
 

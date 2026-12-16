@@ -250,7 +250,7 @@ pub enum Event {
         release_id: ReleaseId,
         release_name: String,
         indexer_id: IndexerId,
-        /// `level 1, 2160p`, from Decide's step; none when no step of the Job judged it.
+        /// `Level 1, 2160p`, from Decide's step; none when no step of the Job judged it.
         level_name: Option<String>,
         /// Read from the name; `size` is bytes per Part.
         quality: Quality,

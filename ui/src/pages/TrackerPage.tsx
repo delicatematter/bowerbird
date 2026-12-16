@@ -365,7 +365,7 @@ function Test({ id, name, disabled }: { id: string; name: string; disabled: bool
           <Help text={result.error.message} about={TEST_FAILED} />
         </span>
       ) : (
-        result && countOf(result.read, "release")
+        result && countOf(result.read, "Release")
       )}
       <button type="button" aria-label={`Test ${name}`} disabled={disabled || testing} onClick={test}>
         Test

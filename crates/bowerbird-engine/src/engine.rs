@@ -5256,7 +5256,7 @@ impl Engine {
 
     /// Removes the Download a person canceled, with its files, unless another hold remains,
     /// and blocks its Release for the Job's Parts. The Job ends there ([`Engine::refuse`]):
-    /// Best release skips a blocked Release, and a pick may still take it. `None` while the
+    /// Best Release skips a blocked Release, and a pick may still take it. `None` while the
     /// client is unreachable.
     async fn cancel_download(
         &self,

@@ -1963,7 +1963,7 @@ td .field-error {
 }
 
 /* One grid for every season of every show (ui.md, "A list keeps fixed columns"): each part keeps its column whether
- * or not the season before it has a switch or a Pick release. Episode columns are `EPISODE_COLUMNS` in TitlePage.tsx. */
+ * or not the season before it has a switch or a Pick Release. Episode columns are `EPISODE_COLUMNS` in TitlePage.tsx. */
 .season > summary {
   display: grid;
   grid-template-columns: 10px 8rem 6.5rem 8.5rem max-content minmax(0, 1fr);
@@ -2458,7 +2458,7 @@ tr.arrived {
   cursor: pointer;
 }
 
-/* A switch's height: an In library row centers on the line its neighbors' switches do (#2004). */
+/* A switch's height: an In Library row centers on the line its neighbors' switches do (#2004). */
 .scope .check.held {
   min-height: 26px;
   cursor: default;
@@ -2712,7 +2712,7 @@ td.nowrap {
   margin-bottom: 12px;
 }
 
-.media-paths td[data-label="placement"] {
+.media-paths td[data-label="Placement"] {
   min-width: 16rem;
 }
 
@@ -4667,7 +4667,7 @@ tr.row-link:hover {
   }
 }
 
-/* Pick release: the list needs room for its six columns. */
+/* Pick Release: the list needs room for its six columns. */
 .dialog:has(.release-pick) {
   width: min(64rem, 100%);
 }

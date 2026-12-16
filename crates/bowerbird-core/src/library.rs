@@ -41,7 +41,7 @@ impl fmt::Display for LibraryPath {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
-    /// Where the library lives on disk, top first.
+    /// Where the Library lives on disk, top first.
     ///
     /// A new Title goes to the first one with a placement rule it matches.
     pub media_paths: Vec<MediaPath>,
@@ -52,7 +52,7 @@ pub struct Library {
     /// 100%.
     #[serde(default = "default_max_gone")]
     pub max_gone: Percent,
-    /// Add unknown files found on disk to the library.
+    /// Add unknown files found on disk to the Library.
     ///
     /// When off, they wait on the Library's Unmatched tab until you say what each one is.
     #[serde(default = "default_auto_adopt")]

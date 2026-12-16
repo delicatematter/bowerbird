@@ -1,4 +1,4 @@
-//! Pick release on an episode of a later season (BEHAVIORS.md 1.13).
+//! Pick Release on an episode of a later season (BEHAVIORS.md 1.13).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 mod common;
@@ -141,7 +141,7 @@ impl Harness {
     }
 }
 
-/// Pick release on one episode of season 2 asks the Trackers for that episode, even while
+/// Pick Release on one episode of season 2 asks the Trackers for that episode, even while
 /// season 1 is still missing.
 #[tokio::test(start_paused = true)]
 async fn listing_an_episode_of_season_2_asks_for_that_episode() {

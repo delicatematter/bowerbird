@@ -721,7 +721,7 @@ function MediaPathRow(props: {
   const placementWord = readOnly ? "Read-only" : known ? PLACEMENT_METHOD_LABEL[first] : "Check failed";
   return (
     <tr ref={row} data-media-path={id}>
-      <td className="move" data-label="order">
+      <td className="move" data-label="Order">
         <span className="position figure">{props.position !== undefined && ordinal(props.position)}</span>
         {props.editable && !(atTop && atBottom) && (
           <>
@@ -735,8 +735,8 @@ function MediaPathRow(props: {
         )}
       </td>
       <td className="row-name">{id}</td>
-      <td data-label="path">{props.path && <code className="media-path-path">{props.path}</code>}</td>
-      <td data-label="placement">
+      <td data-label="Path">{props.path && <code className="media-path-path">{props.path}</code>}</td>
+      <td data-label="Placement">
         <PlacementRules rules={props.rules} />
         {props.coveredBy && props.coveredBy.length > 0 && (
           <span className="nowrap">

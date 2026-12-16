@@ -9,7 +9,7 @@ import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from 
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
 import type { ConfigListOutput, Item, NewWantProfileSetOutput, ProfileCheckOutput, ProfileSummary } from "../types";
-import { countOf, DEFAULT_PROFILE_LABEL, qualityLabel, spanLabel } from "../words";
+import { choiceWords, countOf, DEFAULT_PROFILE_LABEL, qualityLabel, spanLabel } from "../words";
 import { ConfigItemForm, hasBuiltin, RemoveItem, type Seed } from "./SettingsBlocks";
 
 const PROFILES = "/settings/profiles";
@@ -235,7 +235,7 @@ function Check({ profile }: { profile: string }) {
             {result.per_hour && ` · ${result.per_hour}`} ·{" "}
             {result.level != null && !result.rule_reason ? (
               <>
-                {result.language_judged ? "Taken, level" : "Level"} <b>{result.level}</b>
+                {result.language_judged ? "Taken, Level" : "Level"} <b>{result.level}</b>
                 {result.on_target && ", on target"}
                 {!result.language_judged && ", language not checked"}
               </>
@@ -246,7 +246,7 @@ function Check({ profile }: { profile: string }) {
           <ul className="evaluated">
             {result.levels.map((level) => (
               <li key={level.level} className={level.met ? "on" : undefined}>
-                {level.met ? "✓" : "✗"} level {level.level}, {level.resolution}
+                {level.met ? "✓" : "✗"} Level {level.level}, {choiceWords(level.resolution)}
                 <span className="muted"> · {level.why}</span>
               </li>
             ))}

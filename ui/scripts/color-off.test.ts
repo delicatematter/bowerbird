@@ -246,7 +246,7 @@ const PAGES: [string, [string, string, string][], string[], Answers, string[]?, 
     [],
     titlePage,
     [],
-    (page) => page.click(page.find("Pick release", "button")),
+    (page) => page.click(page.find("Pick Release", "button")),
   ],
   [
     "/settings/profiles/made-up",

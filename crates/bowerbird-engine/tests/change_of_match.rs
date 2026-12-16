@@ -1,5 +1,5 @@
 //! BEHAVIORS.md 8.14, #1901: after a change of match, what the Want shows of its searches
-//! and what Pick release lists are the new entry's, and the new entry is searched at once.
+//! and what Pick Release lists are the new entry's, and the new entry is searched at once.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"

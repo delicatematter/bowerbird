@@ -73,7 +73,7 @@ test("a Title's page and its Want's page draw the same action row, every action 
   const title = row(await onTitle());
   const want = row(await onWant());
   assert.deepEqual(title, want);
-  assert.deepEqual(title, ["BUTTON Search now", "BUTTON Pick release", "BUTTON Change match…", "SPAN want-actions Cancel Want…", "BUTTON Remove…"]);
+  assert.deepEqual(title, ["BUTTON Search now", "BUTTON Pick Release", "BUTTON Change match…", "SPAN want-actions Cancel Want…", "BUTTON Remove…"]);
 });
 
 // Mutation: the Want page's name back in a link: the count is 1.
@@ -84,30 +84,30 @@ test("neither page draws the name as a link", async () => {
   }
 });
 
-// Mutation: Pick release hidden while picking (`!picking &&`): the button is gone.
-test("Pick release stays, pressed, while its panel is open, and a second click closes it", async () => {
+// Mutation: Pick Release hidden while picking (`!picking &&`): the button is gone.
+test("Pick Release stays, pressed, while its panel is open, and a second click closes it", async () => {
   for (const open of [onTitle, onWant]) {
     const page = await open();
-    await page.click(button(page, "Pick release"));
-    assert.equal(button(page, "Pick release").getAttribute("aria-pressed"), "true");
-    assert.ok(panel(page, "Pick release"));
-    await page.click(button(page, "Pick release"));
-    assert.equal(button(page, "Pick release").getAttribute("aria-pressed"), "false");
-    assert.ok(!panel(page, "Pick release"));
+    await page.click(button(page, "Pick Release"));
+    assert.equal(button(page, "Pick Release").getAttribute("aria-pressed"), "true");
+    assert.ok(panel(page, "Pick Release"));
+    await page.click(button(page, "Pick Release"));
+    assert.equal(button(page, "Pick Release").getAttribute("aria-pressed"), "false");
+    assert.ok(!panel(page, "Pick Release"));
   }
 });
 
 // Mutation: TitleSearch's close word back to Back: no Close in the Change match panel.
-test("Change match stays pressed while its panel is open, and the panel closes with Close, as Pick release's does", async () => {
+test("Change match stays pressed while its panel is open, and the panel closes with Close, as Pick Release's does", async () => {
   for (const open of [onTitle, onWant]) {
     const page = await open();
     await page.click(button(page, "Change match…"));
     assert.equal(button(page, "Change match…").getAttribute("aria-pressed"), "true");
     await page.click(page.find("Close", "button"));
     assert.ok(!panel(page, "Change match"));
-    await page.click(button(page, "Pick release"));
+    await page.click(button(page, "Pick Release"));
     await page.click(page.find("Close", "button"));
-    assert.ok(!panel(page, "Pick release"));
+    assert.ok(!panel(page, "Pick Release"));
   }
 });
 

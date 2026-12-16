@@ -188,7 +188,7 @@ export type BowerbirdLine = {
    * step gives the chosen Level, and for a search's.
    */
   kind: ChoiceKind | null;
-  /** `level 1, 2160p`; absent when no step of the Job judged it. */
+  /** `Level 1, 2160p`; absent when no step of the Job judged it. */
   level: string | null;
   /** What its name reads to: `WEB-DL 2160p`. */
   quality: string;
@@ -433,7 +433,7 @@ export type CompareSide = "bowerbird" | "sonarr" | "radarr";
  * the Title's aliases and Tags and the file held at their grab.
  */
 export type CompareVerdict = {
-  /** `level 1, 1080p, on target`. */
+  /** `Level 1, 1080p, on target`. */
   level: string;
   verdict: "takes";
 } | {
@@ -960,7 +960,7 @@ export type Job = {
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
   part_ids: PartId[];
   /**
-   * A person picked its Release (Pick release): nothing replaces it, and a refusal or a
+   * A person picked its Release (Pick Release): nothing replaces it, and a refusal or a
    * Download stuck past its limit ends the Job with its Parts `needs_help`.
    */
   picked: boolean;
@@ -1043,7 +1043,7 @@ export type JobSummary = {
   /** Where its Parts sit in a show, in order; empty for a film. */
   part_numbers: PartNumber[];
   /**
-   * A person picked its Release (Pick release): nothing replaces it, and a refusal or a
+   * A person picked its Release (Pick Release): nothing replaces it, and a refusal or a
    * Download stuck past its limit ends the Job with its Parts `needs_help`.
    */
   picked: boolean;
@@ -1227,7 +1227,7 @@ export type LevelSummary = {
 export type LibraryPath = string;
 
 export type ListedRelease = {
-  /** The one Best release would take. */
+  /** The one Best Release would take. */
   best: boolean;
   /**
    * A held file of a Part asked for came from it. False when unknown, as for an adopted
@@ -1625,7 +1625,7 @@ export type LoggedEvent = {
 } | {
   indexer_id: IndexerId;
   job_id: JobId;
-  /** `level 1, 2160p`, from Decide's step; none when no step of the Job judged it. */
+  /** `Level 1, 2160p`, from Decide's step; none when no step of the Job judged it. */
   level_name: string | null;
   name: "release_shadowed";
   parts: Part[];
@@ -2237,7 +2237,7 @@ export type PlacementRule = {
  */
 export type Profile = {
   /**
-   * How long a Feed's release waits for better before choosing.
+   * How long a Feed's Release waits for better before choosing.
    * 
    * Counted from the first better release's publish time. A search never waits: it chooses
    * at once. 0s takes the first release that meets a Level.
@@ -2250,7 +2250,7 @@ export type Profile = {
    */
   description?: string | null;
   /**
-   * The releases to take, best first.
+   * The Releases to take, best first.
    * 
    * Each Level is a resolution and a size range. A release counts as the first Level it fits.
    * One that fits none is never taken.
@@ -2274,7 +2274,7 @@ export type ProfileId = string;
  */
 export type ProfileInput = {
   /**
-   * How long a Feed's release waits for better before choosing.
+   * How long a Feed's Release waits for better before choosing.
    * 
    * Counted from the first better release's publish time. A search never waits: it chooses
    * at once. 0s takes the first release that meets a Level.
@@ -2287,7 +2287,7 @@ export type ProfileInput = {
    */
   description?: string | null;
   /**
-   * The releases to take, best first.
+   * The Releases to take, best first.
    * 
    * Each Level is a resolution and a size range. A release counts as the first Level it fits.
    * One that fits none is never taken.
@@ -2464,7 +2464,7 @@ export type RefreshedTitle = {
 };
 
 export type Refusal = {
-  /** Blocked: who canceled its Download. Best release skips it, and a pick may still take it. */
+  /** Blocked: who canceled its Download. Best Release skips it, and a pick may still take it. */
   blocked_by?: string | null;
   /** The Download's id in the client, a torrent's info hash; absent when it never got one. */
   client_download_id: ClientDownloadId | null;
@@ -2478,7 +2478,7 @@ export type Refusal = {
   release_id: ReleaseId;
   release_name: string;
   /**
-   * A season pack whose file list is Unsure (#1734). Best release skips it, and a pick may
+   * A season pack whose file list is Unsure (#1734). Best Release skips it, and a pick may
    * still take it.
    */
   unsure?: boolean;
@@ -2885,7 +2885,7 @@ export type SearchTerms = {
 
 export type Searching = {
   /**
-   * Check this site's newest releases regularly.
+   * Check this site's newest Releases regularly.
    * 
    * It takes any that are wanted. When off, Missing search searches it for what is missing
    * instead.
@@ -3144,7 +3144,7 @@ export type StepDetail = {
   indexer_id: IndexerId;
   /** The Level it meets, 1 being best; absent when it meets none. */
   level: number | null;
-  /** `level 1, 2160p`. */
+  /** `Level 1, 2160p`. */
   level_name: string | null;
   name: "judged";
   on_target: boolean;
@@ -4318,7 +4318,7 @@ export type ReleaseListOutput = {
    */
   out: boolean;
   /**
-   * One row per Release name, best first: the one Best release would take, the rest it
+   * One row per Release name, best first: the one Best Release would take, the rest it
    * accepts, then those ruled out.
    */
   releases: ListedRelease[];
@@ -4689,7 +4689,7 @@ export type TitleLookupOutput = {
    */
   media_paths: MediaPathOffer[];
   /**
-   * One per `title.parts`, in order: out today (`part::is_out`). Pick release lists only
+   * One per `title.parts`, in order: out today (`part::is_out`). Pick Release lists only
    * what is out.
    */
   out: boolean[];
@@ -4909,7 +4909,7 @@ export type WantAddOutput = {
   not_searched: NotSearched | null;
   /**
    * With `release_name`: true when that Release is taken, false when there was nothing
-   * to pick and Bowerbird chooses (Best release).
+   * to pick and Bowerbird chooses (Best Release).
    */
   picked?: boolean | null;
   progress: WantProgress;
@@ -5749,10 +5749,10 @@ export type WantAddInput = {
    */
   profile_id?: ProfileId | null;
   /**
-   * Pick release: the Release to take, by its name as release_list lists it, in place
+   * Pick Release: the Release to take, by its name as release_list lists it, in place
    * of the one Bowerbird would choose. Needs `ids`. Its Job takes it even when the
    * Profile rules it out, and its file is kept as your choice. Absent, or nothing to
-   * pick: Best release.
+   * pick: Best Release.
    */
   release_name?: string | null;
   /**
@@ -5823,7 +5823,7 @@ export type WantSearchInput = {
   /** Say which Parts it would search, start nothing. Not with `release_name`. */
   plan?: boolean;
   /**
-   * Pick release: take this Release by its name, as release_list or a Job's steps list
+   * Pick Release: take this Release by its name, as release_list or a Job's steps list
    * it, from release_list's answers while they are good, else from one more search. Its
    * Job starts at once, even when the Profile rules it out, and its file replaces the
    * held one and is kept as your choice.

@@ -227,7 +227,7 @@ test("a Media path's placement rules read as words, and none reads None", async 
     ],
   };
   const page = await mount(subpage("library"), "/settings/library", answers);
-  const cells = page.findAll((element) => element.dataset.label === "placement");
+  const cells = page.findAll((element) => element.dataset.label === "Placement");
   assert.deepEqual(cells.map(words), ["Films", "Shows + standup", "None"]);
   assert.equal(cells.flatMap((cell) => [...cell.querySelectorAll(".tag")]).length, 0);
 });

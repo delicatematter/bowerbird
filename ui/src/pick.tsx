@@ -43,7 +43,7 @@ export function Candidates(props: {
                   ) : known.want_id ? (
                     <Link to={`/wants/${known.want_id}`}>Already wanted</Link>
                   ) : (
-                    <Link to={`/titles/${known.title_id}`}>Already in the library</Link>
+                    <Link to={`/titles/${known.title_id}`}>Already in the Library</Link>
                   )}
                 </span>
               )

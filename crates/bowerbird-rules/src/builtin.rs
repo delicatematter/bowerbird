@@ -46,7 +46,7 @@ pub(crate) fn same_named(candidate: &Candidate<'_>) -> Decision {
         )
         .count();
     if also == 0 {
-        return Decision::accept("no other title of this name");
+        return Decision::accept("no other Title of this name");
     }
     let kind = if title.kind.is_show() {
         "shows"

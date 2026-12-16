@@ -173,11 +173,11 @@ impl CompiledProfile {
         self.levels.get(index).is_some_and(Level::takes_largest)
     }
 
-    /// `level 1, 2160p`.
+    /// `Level 1, 2160p`.
     pub fn level_name(&self, index: usize) -> String {
         match self.levels.get(index) {
-            Some(level) => format!("level {}, {}", index + 1, level.resolution),
-            None => format!("level {}", index + 1),
+            Some(level) => format!("Level {}, {}", index + 1, level.resolution),
+            None => format!("Level {}", index + 1),
         }
     }
 
@@ -481,7 +481,7 @@ impl CompiledProfile {
                         Size::measured(bytes(target.gb_per_hour() * hours))
                     )
                 } else if fit.is_ok_and(|fit| fit.level < index) {
-                    "a better level is met first".to_owned()
+                    "a better Level is met first".to_owned()
                 } else if !level.resolution.takes(quality.resolution, quality.source) {
                     match quality.resolution {
                         Some(resolution) => format!("{resolution} is not {}", level.resolution),
@@ -1021,7 +1021,7 @@ mod tests {
         let larger = profile.fit(&hd(), at(6.0)).unwrap();
         let upgrade = profile.upgrade((&hd(), at(2.7), ORIGINAL), (&larger, ORIGINAL), UNKNOWN);
         assert!(!upgrade.is_upgrade);
-        assert_eq!(upgrade.reason, "level 1, 1080p, as on disk, and in range");
+        assert_eq!(upgrade.reason, "Level 1, 1080p, as on disk, and in range");
     }
 
     /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, tolerance 10%: the band is 4.5 to
@@ -1058,7 +1058,7 @@ mod tests {
         let upgrade = profile.upgrade((&hd(), at(3.0), ORIGINAL), (&fit, ORIGINAL), UNKNOWN);
         assert_eq!(
             upgrade.reason,
-            "level 1, 1080p, as on disk, and nearer the 5GB/h target by more than 500MB/h \
+            "Level 1, 1080p, as on disk, and nearer the 5GB/h target by more than 500MB/h \
              (3.8GB/h against 3GB/h on disk)"
         );
     }
@@ -1225,7 +1225,7 @@ mod tests {
         ] }));
         assert_eq!(
             profile.unreachable(),
-            ["level 2, 1080p is never met: level 1, any takes everything it would"]
+            ["Level 2, 1080p is never met: Level 1, any takes everything it would"]
         );
     }
 }

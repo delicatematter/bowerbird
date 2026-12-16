@@ -69,7 +69,7 @@
 ### An unreadable Library file is incomplete; an unreadable download is only refused
 **Chose:** a scan counts a held file whose container will not parse as `Incomplete` (`of_held`), with its Warning and a Want's search; Verify refuses such a download with no Warning (#1865).
 **Over:** one rule for both, or no Warning for a held one.
-**Because:** a refused download has a next Release, so nobody needs telling. A held file has none: without the Warning it reads In library while no player can open it. The scan reads it again each time, so a reader fixed later closes the Warning.
+**Because:** a refused download has a next Release, so nobody needs telling. A held file has none: without the Warning it reads In Library while no player can open it. The scan reads it again each time, so a reader fixed later closes the Warning.
 **Revisit if:** a file players open reads unreadable to the header reader.
 
 ### A Processor or Verify refusal is a Refusal

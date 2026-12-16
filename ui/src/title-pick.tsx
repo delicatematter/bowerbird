@@ -6,7 +6,7 @@ import type { Part, Title, WantSearchOutput } from "./types";
 import { RELEASE_CHOICE_LABEL, episodeCode, isShow, seasonLabel } from "./words";
 
 /**
- * Pick release on a Title or its Want: a film, or a show's season or episode, held or not. Taking a Release
+ * Pick Release on a Title or its Want: a film, or a show's season or episode, held or not. Taking a Release
  * replaces what is held. A show's season and episode start at `at`, else at the first season wanted.
  */
 export function TitlePick(props: { title: Title; parts: Part[]; at: PickAt; onClose: () => void }) {

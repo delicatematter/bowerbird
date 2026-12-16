@@ -1,4 +1,4 @@
-//! Pick release on the whole season of a Want for one episode (BEHAVIORS.md 1.13, 4.8).
+//! Pick Release on the whole season of a Want for one episode (BEHAVIORS.md 1.13, 4.8).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 mod common;
