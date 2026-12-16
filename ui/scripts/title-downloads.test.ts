@@ -135,3 +135,18 @@ test("a canceled Want offers no Cancel want on its Title's page", async () => {
   const page = await mount(Page, `/titles/${TITLE_ID}`, { title_get: { ...title_get, downloads: [], want: canceled } });
   assert.equal(page.findAll((element) => words(element) === "Cancel want…").length, 0);
 });
+
+// #1903: title_get serves no `want_state` for a held Title's canceled Want.
+// Mutation: `Facts` reading `props.want` whole: the head reads Canceled.
+test("#1903: a held show with a canceled Want reads what it holds on its page head", async () => {
+  const canceled = { ...want, state: "canceled", scope: { selection: { seasons: [], parts: [] }, future: false } };
+  const held = { ...counts, parts_available: 2 };
+  const heldSeason = { ...season(1), ...held, parts: [1, 2].map((n) => ({ ...part(1, n), state: "available" })) };
+  const answer = { ...title_get, ...held, held: true, downloads: [], seasons: [heldSeason], want: canceled, want_state: null };
+  const page = await mount(Page, `/titles/${TITLE_ID}`, { title_get: answer });
+  const state = page.find("State", "dt").nextElementSibling;
+  const count = page.find("Episodes", "dt").nextElementSibling;
+  assert.ok(state && count);
+  assert.equal(words(state), "In library");
+  assert.equal(words(count), "2 of 2 episodes");
+});

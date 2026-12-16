@@ -3679,7 +3679,7 @@ pub struct TitleSummary {
     pub title: Title,
     #[serde(flatten)]
     pub counts: PartCounts,
-    /// Its open Want's `state`.
+    /// Its Want's `state`, by [`WantState::of_title`].
     pub want_state: Option<WantState>,
     /// In the Library: at least one of its files is on disk. A Title wanted with nothing
     /// held yet is only a Want.
@@ -4011,7 +4011,9 @@ fn summaries(
             } = on_disk.remove(&title.id).unwrap_or_default();
             TitleSummary {
                 downloads: downloads.remove(&title.id).unwrap_or_default(),
-                want_state: states.remove(&title.id).map(|detail| detail.want.state),
+                want_state: states
+                    .remove(&title.id)
+                    .and_then(|detail| detail.want.state.of_title(held)),
                 upgrading: upgrading.contains(&title.id),
                 counts: counts.remove(&title.id).unwrap_or_default(),
                 not_found: not_found.remove(&title.id).unwrap_or_default(),
@@ -6661,6 +6663,25 @@ mod tests {
             );
             let canceled = of_title(connection, &title_id)?.expect("the Want stays");
             assert_eq!(canceled.state, WantState::Canceled);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// #1903: a canceled Want on a Title holding nothing still lists canceled. Mutation:
+    /// `summaries` dropping every canceled `want_state`.
+    #[tokio::test]
+    async fn a_canceled_want_holding_nothing_lists_canceled() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            cancel(connection, &bus, &want.id, "local")?;
+            let filter = TitleFilter {
+                limit: 10,
+                ..TitleFilter::default()
+            };
+            let listed = titles(connection, &testing::served(), &filter)?;
+            assert_eq!(listed.titles[0].want_state, Some(WantState::Canceled));
             Ok(())
         })
         .await;

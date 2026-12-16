@@ -125,7 +125,7 @@ pub struct Known {
     pub gone: bool,
     /// Taken out of the Library; want_add brings it back with its kept files.
     pub removed: bool,
-    /// Its Want's `state`.
+    /// Its Want's `state`, by [`WantState::of_title`].
     pub want_state: Option<WantState>,
 }
 
@@ -145,7 +145,7 @@ pub(crate) fn with_states(
     for known in found.iter_mut().filter_map(|found| found.known.as_mut()) {
         known.want_state = wants
             .remove(&known.title_id)
-            .map(|detail| detail.want.state);
+            .and_then(|detail| detail.want.state.of_title(known.held));
     }
     Ok(())
 }

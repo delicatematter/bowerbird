@@ -108,7 +108,19 @@ impl Harness {
     }
 
     async fn call(&self, operation: &str, input: Value) -> Value {
-        let registry = self.world.registry_with(&profiles(), &self.engine);
+        let mut registry = self.world.registry_with(&profiles(), &self.engine);
+        // The Title search; a `local` one never asks the source.
+        bowerbird_metadata::register(
+            &mut registry,
+            &self.world.plugins().metadata_source,
+            &self.world.store,
+            &self.world.bus,
+            &self.world.library_config,
+            &bowerbird_cache::Caches::new(self.world.path("cache")),
+            &bowerbird_wants::testing::served(),
+            self.world.mode,
+        )
+        .unwrap();
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };
@@ -355,6 +367,47 @@ async fn asking_one_episode_leaves_the_held_ones_in_the_library() {
 
     h.call("want_cancel", json!({ "want_id": want_id })).await;
     assert_eq!(h.library(&title_id).await, held("skipped"), "canceled");
+}
+
+/// #1903: a held show whose Want is canceled serves no `want_state` on `title_get`,
+/// `title_list` and the Title search; its Want still reads canceled. Mutation:
+/// `WantState::of_title` keeping a canceled state.
+#[tokio::test(start_paused = true)]
+async fn a_held_show_whose_want_is_canceled_serves_no_want_state() {
+    let (h, title_id) = Harness::new().await;
+    let added = h.ask_episode_4("two").await;
+    h.call("want_cancel", json!({ "want_id": added["id"] }))
+        .await;
+
+    let title = h.title(&title_id).await;
+    let listed = h.call("title_list", json!({})).await;
+    let found = h
+        .call(
+            "title_search",
+            json!({ "name": "Ember Cove", "local": true }),
+        )
+        .await;
+    let states = |items: &Value, at: &str| -> Vec<Value> {
+        let items = items.as_array().unwrap().iter();
+        items
+            .map(|item| item.pointer(at).cloned().unwrap())
+            .collect()
+    };
+    assert_eq!(
+        (
+            &title["want_state"],
+            states(&listed["items"], "/want_state"),
+            states(&found["titles"], "/known/want_state"),
+            &title["want"]["state"],
+        ),
+        (
+            &Value::Null,
+            vec![Value::Null],
+            vec![Value::Null],
+            &json!("canceled")
+        ),
+        "{title:#}"
+    );
 }
 
 /// #2014: an Import whose source holds the first three episodes but monitors only the

@@ -824,6 +824,12 @@ impl WantState {
     pub fn rank(self) -> usize {
         self as usize
     }
+
+    /// A Title's `want_state`: none for a held Title's canceled Want, which reads what it
+    /// holds (BEHAVIORS 1.29).
+    pub fn of_title(self, held: bool) -> Option<Self> {
+        (!(held && self == Self::Canceled)).then_some(self)
+    }
 }
 
 #[cfg(test)]

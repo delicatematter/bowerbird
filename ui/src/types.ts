@@ -1020,7 +1020,7 @@ export type Known = {
   title_id: TitleId;
   /** Its Want, while anything of it is still missing. */
   want_id: WantId | null;
-  /** Its Want's `state`. */
+  /** Its Want's `state`, by [`WantState::of_title`]. */
   want_state: WantState | null;
 };
 
@@ -3328,7 +3328,7 @@ export type TitleSummary = {
   unchecked: Unchecked | null;
   /** A running Job holds one of its `available` Parts: an upgrade. */
   upgrading: boolean;
-  /** Its open Want's `state`. */
+  /** Its Want's `state`, by [`WantState::of_title`]. */
   want_state: WantState | null;
 };
 
@@ -4447,7 +4447,7 @@ export type TitleGetOutput = {
   upgrading: boolean;
   /** Its open Want: what is still missing or on its way. */
   want: Want | null;
-  /** Its open Want's `state`. */
+  /** Its Want's `state`, by [`WantState::of_title`]. */
   want_state: WantState | null;
 };
 

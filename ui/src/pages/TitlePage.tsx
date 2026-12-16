@@ -594,8 +594,10 @@ function Facts(props: {
   onWant?: () => void;
   onAsk?: (scope: Scope) => void;
 }) {
-  const { summary, want, parts, files, gone, upgrades, onWant, onAsk } = props;
+  const { summary, parts, files, gone, upgrades, onWant, onAsk } = props;
   const { title, downloads } = summary;
+  // BEHAVIORS 1.29.
+  const headWant = summary.want_state == null ? undefined : props.want;
   const show = isShow(title.kind);
   const part = show ? undefined : parts[0];
   const released = part ? releaseDates(part) : [];
@@ -603,11 +605,11 @@ function Facts(props: {
   const held = show ? undefined : files[0];
   return (
     <dl className="facts">
-      {want ? (
+      {headWant ? (
         <>
           <dt>State</dt>
           <dd className="film-state">
-            <WantWord want={want} state={summary.want_state} />
+            <WantWord want={headWant} state={summary.want_state} />
             {part && <ReleaseDate part={part} />}
             <FilesNotFound summary={summary} />
             {part?.state === "skipped" && onWant && (
@@ -656,12 +658,12 @@ function Facts(props: {
             {/* "episodes", as on a season's head (#1863). */}
             {countsWords(
               {
-                ...(want?.matched ? want.progress : restOf(summary)),
+                ...(headWant?.matched ? headWant.progress : restOf(summary)),
                 available: summary.parts_available,
                 parts: summary.parts_out_all,
               },
               "episode",
-              want ? WANT_STATE_LABEL[want.state] : titleState(summary).word,
+              headWant ? WANT_STATE_LABEL[headWant.state] : titleState(summary).word,
             )}
           </dd>
         </>
@@ -702,7 +704,7 @@ function Facts(props: {
         <>
           <dt>New episodes</dt>
           <dd>
-            <NewEpisodes title={title} want={want} downloads={downloads} onAsk={onAsk} />
+            <NewEpisodes title={title} want={props.want} downloads={downloads} onAsk={onAsk} />
           </dd>
         </>
       )}
