@@ -153,8 +153,9 @@ pub struct OrderedEpisode {
     pub number: u32,
 }
 
-/// What the source says a Title is, as it words it. The Classifier reads all but `rating`
-/// and `votes`; search ranks by `votes`.
+/// What the source says a Title is, as it words it. The Classifier reads genres, keywords,
+/// `original_language` and `show_type`, never studios or countries (#1947); search ranks by
+/// `votes`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct TitleFacts {

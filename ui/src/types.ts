@@ -3114,8 +3114,9 @@ export type Title = {
 };
 
 /**
- * What the source says a Title is, as it words it. The Classifier reads all but `rating`
- * and `votes`; search ranks by `votes`.
+ * What the source says a Title is, as it words it. The Classifier reads genres, keywords,
+ * `original_language` and `show_type`, never studios or countries (#1947); search ranks by
+ * `votes`.
  */
 export type TitleFacts = {
   /** ISO 3166-1, e.g. `US`. */
