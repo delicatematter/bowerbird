@@ -55,13 +55,20 @@ impl Indexers {
         store: Store,
         files: TrackersOnDisk,
     ) -> Self {
+        // Seen before the apply below reads them: else a value it already applied wakes the
+        // follower, which forgets Site sessions a second time at start (#2045).
+        let mut followed = config.clone();
+        followed.mark_unchanged();
+        let mut script_config = scripts.config().clone();
+        script_config.mark_unchanged();
         let items = Arc::clone(&config.borrow());
         let applied = apply_rate_limits(&http, &BTreeSet::new(), &items, &scripts);
         let sessions = SiteSessions::new(store.clone(), secrets.clone());
         // `app` also runs in plain tests, outside any runtime.
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(follow_config(
-                config.clone(),
+                followed,
+                script_config,
                 scripts.clone(),
                 http.clone(),
                 sessions.clone(),
@@ -313,13 +320,13 @@ impl Indexers {
 /// A file that fails to load keeps its session (#1993).
 async fn follow_config(
     mut config: KindReceiver<Tracker>,
+    mut script_config: KindReceiver<TrackerScript>,
     scripts: IndexerScripts,
     http: HttpClient,
     sessions: SiteSessions,
     files: TrackersOnDisk,
     mut applied: BTreeSet<IndexerId>,
 ) {
-    let mut script_config = scripts.config().clone();
     forget_removed(&sessions, &files).await;
     loop {
         // Scripts whose sender is gone only stop being followed.

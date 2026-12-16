@@ -2,11 +2,22 @@
 // #1950: want_rescope refuses a Scope that asks for nothing. The Want page's editor reads Nothing
 // with Save off, and a show page's last ask switched off cancels the Want after its confirm.
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { createElement, type ComponentType } from "react";
-import { calls, done, load, mount } from "./page.ts";
+import { calls, done, load, mount, settle } from "./page.ts";
 
 after(done);
+
+/** Runs `step` with the clock stopped: only timers already due fire (#2057). */
+async function stopped(step: Promise<void>) {
+  let finished = false;
+  const run = step.finally(() => (finished = true));
+  while (!finished) {
+    mock.timers.tick(0);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await run;
+}
 
 const { WantPage } = await load<{ WantPage: ComponentType<{ wantId: string }> }>("pages/WantPage.tsx");
 const { TitlePage } = await load<{ TitlePage: ComponentType<{ titleId: string; onTab: () => void }> }>("pages/TitlePage.tsx");
@@ -106,9 +117,17 @@ test("Change episodes cleared to nothing reads Nothing and keeps Save off", asyn
     warning_list: { items: [], total: 0, next_offset: null },
     want_rescope: { applied: false, change: null, fulfilled: false, skipped: [], unskipped: [], want: want({}) },
   });
-  await page.click(page.find("Change episodes", "button"));
-  await page.click(page.find("Clear", "button"));
-  await page.click(page.find("New episodes", "button"));
+  // The editor plans after a pause: on a loaded machine the clicks outlast it, and season 1's plan went out.
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    await stopped(page.click(page.find("Change episodes", "button")));
+    await stopped(page.click(page.find("Clear", "button")));
+    await stopped(page.click(page.find("New episodes", "button")));
+    mock.timers.tick(200);
+    await stopped(settle());
+  } finally {
+    mock.timers.reset();
+  }
   assert.ok(page.find("Nothing", "p"));
   assert.equal(page.find<HTMLButtonElement>("Save", "button").disabled, true);
   assert.deepEqual(sent("want_rescope"), [], "nothing asked of the server");
