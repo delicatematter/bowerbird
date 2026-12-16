@@ -6,10 +6,13 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_core::fake::FakeMetadataSource;
+use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::TitleId;
-use bowerbird_core::plugin::{MetadataSource, PartMetadata, ReleaseDates, TitleMetadata};
-use bowerbird_core::{CallContext, Caller, Event, ExternalIds, Kind};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DownloadFigures, DownloadState, MetadataSource, PartMetadata, ReleaseDates,
+    TitleMetadata,
+};
+use bowerbird_core::{CallContext, Caller, Event, ExternalIds, Kind, PartState};
 use bowerbird_engine::{EngineSettings, Plugins};
 use bowerbird_rules::Profiles;
 use common::World;
@@ -159,4 +162,58 @@ async fn want_match_after_the_workers_match_answers_the_matched_want() {
         bowerbird_core::ErrorKind::Conflict,
         "{refused:?}"
     );
+}
+
+/// #1905: a canceled Want's running Download leaves the client at the round its cancel
+/// wakes, not at the poll an hour on.
+#[tokio::test(start_paused = true)]
+async fn a_canceled_wants_download_leaves_the_client_at_once() {
+    let world = World::new();
+    let up = common::profiles(json!({"up": {
+        "levels": [{"resolution": "1080p"}],
+        "choose_after": "0s",
+    }}));
+    let release = common::release_from("fake", "Heron.2020.1080p.WEB-DL-GROUP");
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", FakeFeed::finding(vec![release]))]),
+        profiles: up.clone(),
+        ..world.plugins()
+    };
+    let poll = Duration::from_secs(3600);
+    let settings = EngineSettings {
+        poll_interval_seconds: poll.as_secs(),
+        ..world.settings()
+    };
+    let engine = world.engine(settings, plugins);
+    let registry = world.registry_with(&up, &engine);
+    let (want, _) = world
+        .matched_film("Heron", 2020, "up", PartState::Missing, None)
+        .await;
+    engine.search_title(want.title.id.clone()).await.unwrap();
+    engine.tick_at(common::now()).await.unwrap();
+    let id = ClientDownloadId::new("fake-1");
+    let figures = DownloadFigures::default();
+    world
+        .client
+        .set_status(&id, DownloadState::Downloading, 0.1, figures);
+    engine.start();
+    // The paused clock moves only once every task waits: past the first tick, the first
+    // round is over.
+    let mut every = tokio::time::interval(Duration::from_secs(1));
+    every.tick().await;
+    every.tick().await;
+    assert!(world.client.removed().is_empty(), "still running");
+
+    let started = tokio::time::Instant::now();
+    let caller = Caller::User(bowerbird_core::id::UserId::generate());
+    let input = json!({"want_id": want.id});
+    registry
+        .call(CallContext { caller }, "want_cancel", input)
+        .await
+        .unwrap();
+    while world.client.removed().is_empty() {
+        every.tick().await;
+    }
+    assert!(started.elapsed() < poll / 2, "{:?}", started.elapsed());
+    assert_eq!(world.client.removed(), [id]);
 }

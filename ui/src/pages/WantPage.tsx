@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { call, type OperationError } from "../api";
+import { CancelWantConfirm } from "../cancel-want";
 import { ChoosingTable } from "../choosing";
 import { Confirm, useConfirm } from "../confirm";
 import {
@@ -28,6 +29,7 @@ import { SaveCancel } from "../save-cancel";
 import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
 import type {
   Choosing,
+  DownloadProgress,
   Part,
   Refusal,
   RefusalClearOutput,
@@ -134,7 +136,7 @@ export function WantPage({ wantId }: { wantId: string }) {
                 {RELEASE_CHOICE_LABEL.pick}
               </button>
             )}
-            <WantActions want={want} onChanged={() => navigate("/wants")} />
+            <WantActions want={want} downloads={got.downloads} onChanged={() => navigate("/wants")} />
           </div>
           {title.tags.length > 0 && <Tags tags={title.tags} />}
         </div>
@@ -255,27 +257,28 @@ export function WantPage({ wantId }: { wantId: string }) {
 }
 
 /** Cancel, which asks once, in the page. */
-function WantActions({ want, onChanged }: { want: Want; onChanged: (want: Want) => void }) {
+function WantActions(props: { want: Want; downloads: DownloadProgress[]; onChanged: (want: Want) => void }) {
+  const { want, downloads, onChanged } = props;
   const confirm = useConfirm();
   const { pending: busy, error, run } = useAction();
 
   return (
     <span className="want-actions">
       {confirm.asking ? (
-        <Confirm as="span" back="Keep want" busy={busy} onBack={confirm.back}>
-          <button type="button" className="danger" disabled={busy} onClick={() =>
-              run(
-                () => call<Want>("want_cancel", { want_id: want.id }),
-                (changed) => {
-                  confirm.done();
-                  onChanged(changed);
-                },
-              )
-            }
-          >
-            Cancel want, keep files
-          </button>
-        </Confirm>
+        <CancelWantConfirm
+          downloads={downloads}
+          busy={busy}
+          onBack={confirm.back}
+          onCancel={() =>
+            run(
+              () => call<Want>("want_cancel", { want_id: want.id }),
+              (changed) => {
+                confirm.done();
+                onChanged(changed);
+              },
+            )
+          }
+        />
       ) : (
         <button ref={confirm.opener} type="button" disabled={busy} onClick={() => confirm.ask(true)}>
           Cancel want…

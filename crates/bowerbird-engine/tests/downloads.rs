@@ -13,16 +13,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::TitleId;
+use bowerbird_core::id::{TitleId, UserId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadProgress, DownloadState,
 };
-use bowerbird_core::{Nudge, PartState, Release, RemoveWhen, SeedingRule, date};
+use bowerbird_core::{
+    CallContext, Caller, Nudge, PartState, Release, RemoveWhen, SeedingRule, date,
+};
 use bowerbird_engine::{DownloadSettings, Engine, Plugins, SeedingRules};
+use bowerbird_rules::Profiles;
 use bowerbird_settings::Live;
 use bowerbird_wants::WantSettings;
 use bowerbird_wants::want;
 use common::{Saved, World, fixed, managed};
+use serde_json::json;
 
 /// `Heronaa`, `Heronab`, ...: one word, so no part reads as a language or a tag.
 fn name(n: usize) -> String {
@@ -34,6 +38,13 @@ fn release(n: usize) -> Release {
     common::release_from("fake", &format!("{}.2020.1080p.WEB-DL-GROUP", name(n)))
 }
 
+fn up() -> Profiles {
+    common::profiles(serde_json::json!({"up": {
+        "levels": [{ "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}))
+}
+
 /// `count` films, each with its Download added and running.
 async fn downloading(
     count: usize,
@@ -43,10 +54,7 @@ async fn downloading(
     let releases = (0..count).map(release).collect();
     let plugins = Plugins {
         indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
-        profiles: common::profiles(serde_json::json!({"up": {
-            "levels": [{ "resolution": "1080p" }],
-            "choose_after": "0s",
-        }})),
+        profiles: up(),
         seeding_rules,
         ..world.plugins()
     };
@@ -131,6 +139,55 @@ async fn fifty_running_downloads_are_read_in_one_request_per_tick() {
         "moved on"
     );
     assert_eq!(reported_at(&world, &titles[1]).await, first);
+}
+
+/// #1905: from a Want's cancel until the round that removes its Download, every page serves
+/// the Download as stopping, not gone.
+#[tokio::test]
+async fn a_canceled_wants_download_reads_stopping_until_it_leaves_the_client() {
+    let (world, engine, titles) = downloading(1, unmanaged()).await;
+    let registry = world.registry_with(&up(), &engine);
+    let call = |name: &'static str, input: serde_json::Value| {
+        let registry = &registry;
+        async move {
+            let caller = Caller::User(UserId::generate());
+            registry
+                .call(CallContext { caller }, name, input)
+                .await
+                .unwrap()
+        }
+    };
+    let half = DownloadFigures {
+        bytes: Some(100),
+        bytes_done: Some(50),
+        ..DownloadFigures::default()
+    };
+    world
+        .client
+        .set_status(&id(0), DownloadState::Downloading, 0.5, half);
+    engine.tick_at(common::now()).await.unwrap();
+    let title_id = &titles[0];
+    // As the Want and Title pages read it.
+    let input = json!({"title_id": title_id, "held_or_wanted": true});
+    let want_id = call("title_get", input.clone()).await["want"]["id"].clone();
+    let stopping = || async {
+        let got = call("title_get", input.clone()).await;
+        let listed = call("download_list", json!({})).await;
+        [&got["downloads"], &listed["items"]].map(|served| {
+            let served = served.as_array().unwrap();
+            assert_eq!(served.len(), 1, "{served:?}");
+            served[0]["stopping"] == true
+        })
+    };
+    assert_eq!(stopping().await, [false; 2], "running");
+
+    call("want_cancel", json!({"want_id": want_id})).await;
+    assert_eq!(stopping().await, [true; 2], "canceled, still in the client");
+
+    engine.tick_at(common::now()).await.unwrap();
+    assert_eq!(world.client.removed(), [id(0)]);
+    let got = call("title_get", input.clone()).await;
+    assert_eq!(got["downloads"], json!([]), "gone with the Download");
 }
 
 #[tokio::test]

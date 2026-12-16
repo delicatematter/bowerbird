@@ -4981,8 +4981,10 @@ pub fn find_show_part(
     })
 }
 
-/// Any state but `downloading` forgets the Download progress: a Job settles its held Parts
-/// `available` at every step, which clears an upgrade's.
+/// Any state but `downloading` or `skipped` forgets the Download progress: a Job settles its
+/// held Parts `available` at every step, which clears an upgrade's. `skipped` keeps it,
+/// stopping, since the Download stays in the client until the Job ends (#1905);
+/// [`forget_download`] clears it then.
 pub fn set_part_state(
     connection: &Connection,
     id: &PartId,
@@ -4992,10 +4994,24 @@ pub fn set_part_state(
         return Ok(());
     };
     part.part.state = state;
-    if state != PartState::Downloading {
-        part.download = None;
+    match (state, &mut part.download) {
+        (PartState::Downloading, _) => {}
+        // #1954: marked even when no running Job holds the Part any more
+        (PartState::Skipped, Some(download)) => download.stopping = true,
+        _ => part.download = None,
     }
     write_part(connection, &part)
+}
+
+/// Clears a Part's Download progress, as its Job ends.
+pub fn forget_download(connection: &Connection, id: &PartId) -> Result<(), StoreError> {
+    let Some(mut part) = read_part_if_any(connection, id)? else {
+        return Ok(());
+    };
+    if part.download.take().is_some() {
+        write_part(connection, &part)?;
+    }
+    Ok(())
 }
 
 /// Keeps the progress on each of its Parts still `downloading`, or `available` while an
@@ -5051,14 +5067,19 @@ pub fn downloads(
     for row in rows {
         let (title_id, progress) = row?;
         let of_title = downloads.entry(title_id).or_default();
-        // Parts written apart can differ by a poll: the earliest episode's progress wins.
-        // Jobs sharing a Download each name their own Parts.
+        // Parts written apart can differ by a poll: the earliest episode's progress wins,
+        // unless it is a skipped Part's copy, frozen when it was skipped, and a held Part's
+        // live copy follows. Jobs sharing a Download each name their own Parts.
         match of_title
             .iter_mut()
             .find(|known| known.client_download_id == progress.client_download_id)
         {
             Some(known) => {
-                known.part_ids.extend(progress.part_ids);
+                let mut other = progress;
+                if known.stopping && !other.stopping {
+                    std::mem::swap(known, &mut other);
+                }
+                known.part_ids.append(&mut other.part_ids);
                 known.part_ids.sort_unstable();
                 known.part_ids.dedup();
             }
@@ -5068,7 +5089,8 @@ pub fn downloads(
     Ok(downloads)
 }
 
-/// The progress of the Download these Parts are in, if one is running.
+/// The progress of the Download these Parts are in, if one is running: stopping only when
+/// every Part's copy is.
 pub fn download_of(
     connection: &Connection,
     part_ids: &[PartId],
@@ -5079,7 +5101,7 @@ pub fn download_of(
             "SELECT json_extract(body, '$.download') FROM part
              WHERE json_extract(body, '$.download') IS NOT NULL
                  AND id IN (SELECT value FROM json_each(?1))
-             ORDER BY id LIMIT 1",
+             ORDER BY coalesce(json_extract(body, '$.download.stopping'), 0), id LIMIT 1",
             [serde_json::to_string(&ids)?],
             |row| row.get(0),
         )
@@ -8409,6 +8431,57 @@ mod tests {
         })
         .await;
         assert_eq!(order, [("c".into(), 2), ("b".into(), 1), ("a".into(), 1)]);
+    }
+
+    // Mutation: `known.stopping &= progress.stopping` alone keeps E1's frozen 0.25.
+    #[tokio::test]
+    async fn a_pack_with_its_first_episode_skipped_serves_the_held_ones_figures() {
+        let served = with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                &adopts_nothing(),
+                None,
+            )?;
+            let title_id = want.title.id;
+            let ids: Vec<PartId> = parts(connection, &title_id)?
+                .into_iter()
+                .take(2)
+                .map(|part| part.id)
+                .collect();
+            let progress = |fraction: f64| {
+                serde_json::from_value(serde_json::json!({
+                    "client_download_id": "pack", "part_ids": ids, "state": "downloading",
+                    "progress": fraction, "bytes": 1000, "bytes_done": null,
+                    "bytes_per_second": null, "seconds_left": null, "message": null,
+                    "reported_at": "2026-12-12T00:00:00Z"
+                }))
+            };
+            for id in &ids {
+                set_part_state(connection, id, PartState::Downloading)?;
+            }
+            set_download(connection, &progress(0.25)?)?;
+            set_part_state(connection, &ids[0], PartState::Skipped)?;
+            set_download(connection, &progress(0.75)?)?;
+            let mut by_title = downloads(connection, std::slice::from_ref(&title_id))?;
+            Ok(by_title.remove(&title_id).unwrap_or_default())
+        })
+        .await;
+        assert_eq!(served.len(), 1, "{served:?}");
+        assert_eq!(
+            (
+                served[0].progress,
+                served[0].stopping,
+                served[0].part_ids.len()
+            ),
+            (0.75, false, 2)
+        );
     }
 
     #[tokio::test]

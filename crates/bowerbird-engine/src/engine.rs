@@ -254,8 +254,10 @@ async fn folder_exists(path: &Path) -> bool {
 }
 
 /// An Event whose answer is the worker's next round: a match or a search a person waits
-/// to see (#735). Events that start their Jobs themselves wake it through `started`.
-/// `WantAdded` from the worker's own show refresh also wakes it, to search the new Parts.
+/// to see (#735), or a running Download to leave the client (#1905). Events that start
+/// their Jobs themselves wake it through `started`. `WantAdded` from the worker's own show
+/// refresh also wakes it, to search the new Parts. `TitleRemoved` counts only for a Want
+/// canceled before: otherwise the removal logs `WantCanceled` too.
 fn wakes_worker(event: &Event) -> bool {
     matches!(
         event,
@@ -264,6 +266,8 @@ fn wakes_worker(event: &Event) -> bool {
             // Any person's edit, so a change of match (#1901) is searched at once.
             | Event::TitleChanged { by: Some(_), .. }
             | Event::WantRescoped { .. }
+            | Event::WantCanceled { .. }
+            | Event::TitleRemoved { .. }
             | Event::WarningAnswered { .. }
     )
 }

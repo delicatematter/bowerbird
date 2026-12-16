@@ -1127,13 +1127,25 @@ export function titleState(
   return { word: PART_STATE_LABEL.missing, tone: tone("missing") };
 }
 
+/** A Download no Part wants any more, until the worker removes it (#1905). */
+const STOPPING = "Stopping";
+
 /** One word each, where the download client is already the context. */
 export const DOWNLOAD_WORDS = {
   ...DOWNLOAD_STATE_LABEL,
   paused: "Paused",
   error: "Error",
   seeding: "Seeding",
-} satisfies Record<DownloadState | "seeding", string>;
+  stopping: STOPPING,
+} satisfies Record<DownloadState | "seeding" | "stopping", string>;
+
+/** Canceling a Want: what happens to its running Downloads and to the Library's files. A completed one follows its seeding rule, so it is not counted. */
+// #1933: an upgrade's Download keeps going, though this says deleted
+export function cancelWantQuestion(downloads: DownloadProgress[]): string {
+  const running = downloads.filter((d) => !d.stopping && d.state !== "completed").length;
+  const deleted = running === 0 ? "" : running === 1 ? " Its download is deleted." : ` Its ${running} downloads are deleted.`;
+  return `Cancel the want?${deleted} Library files stay.`;
+}
 
 /** The download client's state, the same on both Downloads pages and its Warning. */
 export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
@@ -1192,6 +1204,7 @@ export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(
  * word, which alone stands for Queued. `rest` follows muted.
  */
 export function downloadWords(d: DownloadProgress, now: number): { lead: string[]; rest: string[] } {
+  if (d.stopping) return { lead: [STOPPING], rest: [] };
   const downloading = d.state === "downloading";
   const lead = d.stuck
     ? [stuckWords(d.stuck, now), d.progress > 0 ? percent(d.progress) : null]
@@ -1235,9 +1248,11 @@ function downloadsFraction(downloads: DownloadProgress[]): number {
   return downloads.reduce((sum, d) => sum + d.progress, 0) / downloads.length;
 }
 
-/** "Downloading 61%", or "Queued" while every one waits in the client's queue. */
-export function downloadsLabel(downloads: DownloadProgress[]): string | undefined {
-  if (downloads.length === 0) return undefined;
+/** "Downloading 61%", "Queued" while every one waits in the client's queue, or "Stopping" while every one is. */
+export function downloadsLabel(served: DownloadProgress[]): string | undefined {
+  if (served.length === 0) return undefined;
+  const downloads = served.filter((d) => !d.stopping);
+  if (downloads.length === 0) return STOPPING;
   if (downloads.every((d) => d.state === "queued")) return DOWNLOAD_STATE_LABEL.queued;
   return `${DOWNLOAD_STATE_LABEL.downloading} ${percent(downloadsFraction(downloads))}`;
 }

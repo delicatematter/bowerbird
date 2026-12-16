@@ -21,6 +21,7 @@ import {
   type Loaded,
 } from "../common";
 import { CancelDownload } from "../cancel-download";
+import { CancelWantConfirm } from "../cancel-want";
 import { Confirm, useConfirm } from "../confirm";
 import { Dialog } from "../form";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
@@ -155,8 +156,11 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const wantedSeason = (group: TitleSeason) => !!want && group.season != null && seasonInScope(want.scope, group.season);
   const askable = wantable && asks(want);
   const onPick = wantable ? setPicking : undefined;
+  // Its Downloads, which the confirm names, when switching the season off cancels the Want.
   const cancels = (group: TitleSeason) =>
-    !asks(want) && group.season != null && showClick(want.scope, seasons, { season: group.season }).operation === "want_cancel";
+    !asks(want) && group.season != null && showClick(want.scope, seasons, { season: group.season }).operation === "want_cancel"
+      ? downloads
+      : undefined;
   // Asking opens the dialog for a Profile; an open Want's own stands.
   const onWant = wantable
     ? (target: { season: number; number?: number }) => {
@@ -836,7 +840,7 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
 
 /** Cancel on a Download, for the running Job that holds it. */
 function Cancel({ titleId, jobs, download }: { titleId: string; jobs: Job[]; download: DownloadProgress }) {
-  const job = jobs.find((one) => one.client_download_id === download.client_download_id);
+  const job = !download.stopping && jobs.find((one) => one.client_download_id === download.client_download_id);
   return job ? <CancelDownload jobId={job.id} titleId={titleId} download={liveDownload(download)} /> : null;
 }
 
@@ -975,7 +979,8 @@ function Season(
     group: TitleSeason;
     open: boolean;
     wanted: boolean;
-    cancels: boolean;
+    /** Set when switching the season off cancels the Want: the Downloads its confirm names. */
+    cancels?: DownloadProgress[];
     onWant?: (target: { season: number; number?: number }) => Asked;
   },
 ) {
@@ -1043,7 +1048,7 @@ function Season(
  * it answers; a click that only opens the Add dialog changes nothing yet. Off that `cancels`
  * the Want asks first, as the Want page's Cancel does.
  */
-function SeasonSwitch(props: { label: string; on: boolean; cancels: boolean; onClick: () => Asked }) {
+function SeasonSwitch(props: { label: string; on: boolean; cancels?: DownloadProgress[]; onClick: () => Asked }) {
   const { label, on, cancels, onClick } = props;
   const action = useAction();
   const confirm = useConfirm();
@@ -1065,11 +1070,7 @@ function SeasonSwitch(props: { label: string; on: boolean; cancels: boolean; onC
       }}
     >
       {confirm.asking ? (
-        <Confirm as="span" back="Keep want" busy={action.pending} onBack={confirm.back}>
-          <button type="button" className="danger" disabled={action.pending} onClick={() => click(false)}>
-            Cancel want, keep files
-          </button>
-        </Confirm>
+        <CancelWantConfirm downloads={cancels ?? []} busy={action.pending} onBack={confirm.back} onCancel={() => click(false)} />
       ) : (
         <label className="check">
           <Switch

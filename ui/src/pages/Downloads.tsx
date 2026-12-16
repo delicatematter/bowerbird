@@ -90,7 +90,7 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
 
 function Row({ download, seeding }: { download: DownloadSummary; seeding: boolean }) {
   const { title } = download;
-  const word = download.seeding_since && download.state === "completed" ? "seeding" : download.state;
+  const word = download.stopping ? "stopping" : download.seeding_since && download.state === "completed" ? "seeding" : download.state;
   return (
     <tr>
       <td data-label="Title">
@@ -107,8 +107,8 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
       </td>
       <td data-label="State">
         <span className={pillClass(DOWNLOAD_TONE[word])}>{DOWNLOAD_WORDS[word]}</span>
-        {download.message && <span className="cell-note">{download.message}</span>}
-        {title && download.job_id && !download.seeding_since && (
+        {download.message && !download.stopping && <span className="cell-note">{download.message}</span>}
+        {title && download.job_id && !download.seeding_since && !download.stopping && (
           <CancelDownload jobId={download.job_id} titleId={title.id} download={download} />
         )}
       </td>

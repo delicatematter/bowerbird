@@ -377,6 +377,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Download figures | `DownloadFigures` | `reported_state`, `bytes`, `bytes_done`, `bytes_per_second`, `upload_bytes_per_second`, `seconds_left`, `seeders`, `leechers`, `bytes_downloaded`, `bytes_uploaded`, `ratio` | What a client reports of a Download beyond state and progress. |
 | Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `error` (the client stopped it on its own fault; it waits). |
 | Download progress | `DownloadProgress` | `Job::download`, `downloads`, `reported_at` | A running Download as its client last reported it, with its Parts. |
+| Stopping | `DownloadProgress::stopping`, `DownloadSummary::stopping` | `stopping` | A running Download whose every Part went `skipped` (a canceled Want, a narrowed Scope, a removed Title's): its Job lets go of it at the worker's next round. A skipped Part keeps its progress, marked, until then (#1905). |
 | Live read | `Engine::read_live_progress` | | Every running Download read every 2 s while a Live stream is open; never stored. |
 | Download file | `DownloadFile` | `files[]` | One file of a Download, or one a Processor made: path and bytes. |
 

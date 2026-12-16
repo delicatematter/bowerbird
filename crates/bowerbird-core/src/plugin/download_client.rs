@@ -133,6 +133,9 @@ pub struct DownloadProgress {
     /// Downloading without progress for a while.
     #[serde(default)]
     pub stuck: Option<Stuck>,
+    /// No Part it is for is wanted any more: its Job lets go of it at the worker's next round.
+    #[serde(default)]
+    pub stopping: bool,
 }
 
 text_enum! {
@@ -169,6 +172,7 @@ impl DownloadProgress {
             figures: download.figures.clone(),
             reported_at,
             stuck: None,
+            stopping: false,
         }
     }
 

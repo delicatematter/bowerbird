@@ -14,9 +14,10 @@ export function keepDownloads(change: LiveMessage) {
   }
 }
 
-/** The stream's copy of a Download when it has one. */
+/** The stream's copy of a Download when it has one. Only a read knows it is stopping: the stream never says. */
 export function liveDownload(download: DownloadProgress): DownloadProgress {
-  return downloads.get(download.client_download_id) ?? download;
+  const live = downloads.get(download.client_download_id);
+  return live ? { ...live, stopping: download.stopping } : download;
 }
 
 /** A `download_list` row with the stream's newest figures, while the client still has it running: the stream
@@ -24,7 +25,7 @@ export function liveDownload(download: DownloadProgress): DownloadProgress {
 export function liveSummary(summary: DownloadSummary): DownloadSummary {
   const live = downloads.get(summary.client_download_id);
   if (!live || summary.state === "completed") return summary;
-  const { client_download_id: _id, part_ids: _parts, reported_at: _at, ...figures } = live;
+  const { client_download_id: _id, part_ids: _parts, reported_at: _at, stopping: _stopping, ...figures } = live;
   return { ...summary, ...figures };
 }
 

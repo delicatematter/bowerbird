@@ -517,6 +517,8 @@ export type DownloadProgress = {
   seeders: number | null;
   /** `queued` waits in the client's queue; the Parts are `downloading` either way. */
   state: DownloadState;
+  /** No Part it is for is wanted any more: its Job lets go of it at the worker's next round. */
+  stopping: boolean;
   /** Downloading without progress for a while. */
   stuck: Stuck | null;
   upload_bytes_per_second: number | null;
@@ -566,6 +568,11 @@ export type DownloadSummary = {
    */
   seeding_since: string | null;
   state: DownloadState;
+  /**
+   * No Part its running Job holds is wanted any more: its Job lets go of it at the worker's
+   * next round.
+   */
+  stopping: boolean;
   title: Title | null;
   upload_bytes_per_second: number | null;
 };

@@ -20,6 +20,21 @@
     "reason": "A destructive action's consequence, kept as a sentence: the Tracker counts what came down (#1517)."
   },
   {
+    "file": "src/words.ts",
+    "text": "Cancel the want? x Library files stay.",
+    "reason": "A destructive action's consequence, kept as a sentence (#1905)."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Its download is deleted.",
+    "reason": "A destructive action's consequence, kept as a sentence (#1905)."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "Its x downloads are deleted.",
+    "reason": "A destructive action's consequence, kept as a sentence (#1905)."
+  },
+  {
     "file": "src/unmatched.tsx",
     "text": "Say what it is…",
     "reason": "A button: an action, not an explanation."

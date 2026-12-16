@@ -133,6 +133,9 @@ pub struct DownloadSummary {
     pub seeding: Option<SeedingRule>,
     /// Kept while its Job's question is open.
     pub needs_help: bool,
+    /// No Part its running Job holds is wanted any more: its Job lets go of it at the worker's
+    /// next round.
+    pub stopping: bool,
 }
 
 pub struct DownloadList {
@@ -261,6 +264,9 @@ fn held_by(
         seeding_since: Option<String>,
         seeding: Option<SeedingRule>,
         needs_help: bool,
+        /// Empty for a seeding one, which is never stopping.
+        // #1954: one Job's Parts decide stopping when two Jobs share the Download
+        part_ids: Vec<PartId>,
     }
     let mut holders: HashMap<ClientDownloadId, Holder> = HashMap::new();
     for row in job::running(connection)? {
@@ -273,6 +279,7 @@ fn held_by(
                     seeding_since: None,
                     seeding: None,
                     needs_help: false,
+                    part_ids: row.job.part_ids,
                 },
             );
         }
@@ -289,6 +296,7 @@ fn held_by(
                 seeding_since: Some(date::timestamp(seeding.since)),
                 seeding: Some((seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
                 needs_help: seeding.needs_help,
+                part_ids: Vec::new(),
             },
         );
     }
@@ -303,15 +311,19 @@ fn held_by(
                 seeding_since: None,
                 seeding: None,
                 needs_help: false,
+                stopping: false,
             });
             continue;
         };
+        let stopping = want::download_of(connection, &holder.part_ids)?
+            .is_some_and(|progress| progress.stopping);
         summaries.push(DownloadSummary {
             title: Some(title_of(connection, &mut titles, &holder.title_id)?),
             job_id: Some(holder.job_id),
             seeding_since: holder.seeding_since,
             seeding: holder.seeding,
             needs_help: holder.needs_help,
+            stopping,
             download,
         });
     }
