@@ -131,7 +131,7 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Revisit if:** a missing film's latest Job routinely outlives `retention.jobs`.
 
 ### The next search is foreseen at each read
-**Chose:** `Engine::search_starts` runs the search pacer and the backlog search's queue (`BacklogSearch::starts`) forward from now on each `want_list` and `want_get`, a season of one state as one search (#1825). It reads what the comb reads, so it judges the held files of open Wants.
+**Chose:** `Engine::search_starts` runs the search pacer and the backlog search's queue (`BacklogSearch::starts`) forward from now on each `want_list` and `want_get`, a season of one state as one search (#1825). It reads what the backlog search reads, so it judges the held files of open Wants.
 **Over:** the time a Part becomes due, `searched_at` plus the backlog search's rest; storing a schedule.
 **Because:** at 4 searches an hour a queue of hundreds drains over days, so a due time alone reads "now" long before the search. A stored time goes stale with every search, setting and Feed gap. The cost: a `missing_search` run not yet started is not foreseen, and the backlog search covers those Parts anyway.
 **Revisit if:** the Wants page gets slow, or a Tracker without a Feed is common.
