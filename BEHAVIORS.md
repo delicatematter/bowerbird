@@ -652,6 +652,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_folder_added_again_under_a_new_id_keeps_its_files_and_ignores`
   - Code: `re_added::take_over`
   - Mutated: the take-over not run (both films listed as second videos, the ignored file listed again); ignores not moved (the ignored file listed again)
+- **8.25** A film or show never upgraded counts no file as wanting better. Each of its files says it wants nothing better.
+  - Tests: `a_never_upgrade_shows_held_files_do_not_want_better` (`crates/bowerbird-engine/tests/source_upgrades.rs`)
+  - Code: `want::kept_as_is` and `want::is_kept_as_is`, read by `judged_of` and `judge_held` (`bowerbird-engine/src/engine.rs`)
+  - Mutated: `judged_of` reading picks only (`want_list` counts 3); `judge_held` reading a pick only (`title_get` says `true`)
+- **8.26** An upgrade waiting to search when an import switches upgrades off ends without searching. One already searching ends the same way. It does not fail.
+  - Tests: `an_upgrade_waiting_to_search_when_the_import_sets_never_upgrade_never_searches`; `an_upgrade_searching_when_the_import_sets_never_upgrade_ends`
+  - Code: `stop_reason`; `stops_now` (`bowerbird-engine/src/engine.rs`)
+  - Mutated: `stop_reason` without its never-upgrade arm (the Tracker is searched); the Decide written without `stops_now` (the Job fails)
 
 ## 9. Safety and access
 

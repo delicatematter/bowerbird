@@ -7,13 +7,17 @@
 
 mod common;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{MediaPathId, PartId, ProfileId};
-use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
+use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
+use bowerbird_core::plugin::{
+    FeedPage, FetchedLink, IndexerProtocol, PageToken, PartMetadata, ReleaseDates, SearchQuery,
+    ShowStatus, TitleMetadata,
+};
 use bowerbird_core::{
-    CallContext, Caller, ExternalIds, Kind, LibraryPath, PartNumber, Registry, Release,
+    CallContext, Caller, ExternalIds, Kind, LibraryPath, OperationError, PartNumber, Registry,
+    Release, Title,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_import::{
@@ -22,7 +26,9 @@ use bowerbird_import::{
 };
 use bowerbird_wants::want;
 use common::{World, now};
-use serde_json::json;
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
+use serde_json::{Value, json};
 
 const TVDB: u64 = 900_037;
 const HOUR: i64 = 3600;
@@ -93,10 +99,64 @@ fn sonarr_item(held: &[u32]) -> SourceItem {
     }
 }
 
+/// The tracker, but its next search first runs `during`, as an Import committing while the
+/// worker searches.
+struct ImportsMidSearch {
+    feed: Arc<FakeFeed>,
+    during: Mutex<Option<BoxFuture<'static, ()>>>,
+}
+
+impl IndexerProtocol for ImportsMidSearch {
+    fn search<'a>(
+        &'a self,
+        query: &'a SearchQuery,
+    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
+        let during = self.during.lock().unwrap().take();
+        async move {
+            if let Some(during) = during {
+                during.await;
+            }
+            self.feed.search(query).await
+        }
+        .boxed()
+    }
+
+    fn has_feed(&self) -> bool {
+        self.feed.has_feed()
+    }
+
+    fn priority(&self) -> Option<u32> {
+        self.feed.priority()
+    }
+
+    fn used_for(&self, title: &Title) -> bool {
+        self.feed.used_for(title)
+    }
+
+    fn preferred_for(&self, title: &Title) -> bool {
+        self.feed.preferred_for(title)
+    }
+
+    fn feed_page<'a>(
+        &'a self,
+        next: Option<&'a PageToken>,
+    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
+        self.feed.feed_page(next)
+    }
+
+    fn fetch_link<'a>(
+        &'a self,
+        release: &'a Release,
+    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
+        self.feed.fetch_link(release)
+    }
+}
+
 struct Harness {
     world: World,
     engine: Engine,
     registry: Registry,
+    tracker: Arc<ImportsMidSearch>,
     held: Vec<u32>,
 }
 
@@ -109,7 +169,11 @@ impl Harness {
             bytes: None,
             ..common::release_from("tracker", name)
         });
-        let tracker = FakeFeed::finding(found.collect());
+        let tracker = Arc::new(ImportsMidSearch {
+            feed: FakeFeed::finding(found.collect()),
+            during: Mutex::new(None),
+        });
+        let searched = Arc::clone(&tracker);
         let profiles = common::profiles(json!({
             "uhd": {
                 "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
@@ -128,12 +192,18 @@ impl Harness {
             world,
             engine,
             registry,
+            tracker: searched,
             held: held.to_vec(),
         }
     }
 
     /// An Import run with the source's upgrades switch at `upgrades`.
     async fn import(&self, upgrades: Upgrades) {
+        self.importing(upgrades).await;
+    }
+
+    /// [`Harness::import`], run when awaited.
+    fn importing(&self, upgrades: Upgrades) -> BoxFuture<'static, ()> {
         let mut found = Vec::new();
         for &number in &self.held {
             let path = format!("Ember Cove/Season 1/Ember.Cove.S01E0{number}.1080p.WEB-DL-GRP.mkv");
@@ -148,27 +218,30 @@ impl Harness {
             });
         }
         let item = sonarr_item(&self.held);
-        self.world
-            .store
-            .call(move |connection| {
-                let transaction = connection.transaction()?;
-                let profile_id = ProfileId::new("uhd");
-                let brought = import_item(
-                    &transaction,
-                    &item,
-                    &found,
-                    &[],
-                    Mapped {
-                        profile_id: &profile_id,
-                        upgrades,
-                    },
-                    Some("local"),
-                )?;
-                transaction.commit()?;
-                Ok(brought)
-            })
-            .await
-            .unwrap();
+        let store = self.world.store.clone();
+        async move {
+            store
+                .call(move |connection| {
+                    let transaction = connection.transaction()?;
+                    let profile_id = ProfileId::new("uhd");
+                    let brought = import_item(
+                        &transaction,
+                        &item,
+                        &found,
+                        &[],
+                        Mapped {
+                            profile_id: &profile_id,
+                            upgrades,
+                        },
+                        Some("local"),
+                    )?;
+                    transaction.commit()?;
+                    Ok(brought)
+                })
+                .await
+                .unwrap();
+        }
+        .boxed()
     }
 
     /// The engine at the backlog search's spacing for `hours` from `start`.
@@ -226,9 +299,8 @@ impl Harness {
             .unwrap()
     }
 
-    async fn want_search(&self) {
-        let title_id = self
-            .world
+    async fn title_id(&self) -> TitleId {
+        self.world
             .store
             .call(|c| {
                 let ids = ExternalIds {
@@ -238,15 +310,90 @@ impl Harness {
                 Ok(want::find(c, Kind::Show, "-", None, &ids)?.unwrap().id)
             })
             .await
-            .unwrap();
+            .unwrap()
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Value {
         let caller = Caller::User(bowerbird_core::id::UserId::generate());
         let context = CallContext { caller };
-        let input = json!({ "title_id": title_id });
-        self.registry
-            .call(context, "want_search", input)
-            .await
-            .unwrap();
+        self.registry.call(context, name, input).await.unwrap()
     }
+
+    async fn want_search(&self) {
+        let title_id = self.title_id().await;
+        self.call("want_search", json!({ "title_id": title_id }))
+            .await;
+    }
+
+    /// `want_list`'s `progress.wants_better`, each file's `wants_better` in `title_get`, and
+    /// how many Titles `title_list`'s `wants_better` lists.
+    async fn wanting_better(&self) -> (Value, Vec<Value>, Value) {
+        let listed = self.call("want_list", json!({})).await;
+        let progress = listed["items"][0]["progress"]["wants_better"].clone();
+        let title_id = self.title_id().await;
+        let input = json!({ "title_id": title_id, "held_or_wanted": true });
+        let got = self.call("title_get", input).await;
+        let files = got["media_files"].as_array().unwrap();
+        let flags = files.iter().map(|file| file["wants_better"].clone());
+        let titles = self
+            .call("title_list", json!({ "wants_better": true }))
+            .await;
+        (progress, flags.collect(), titles["total"].clone())
+    }
+}
+
+/// #1847: held files under a Profile that wants better count as wanting better only while
+/// the Title may be upgraded.
+/// Mutation: `judged_of` reads only picks: `want_list` counts 3; `judge_held` reads only a
+/// pick: `title_get` says `true`.
+#[tokio::test(start_paused = true)]
+async fn a_never_upgrade_shows_held_files_do_not_want_better() {
+    let h = Harness::new(&[1, 2, 3], &[]);
+    h.import(Upgrades::On).await;
+    let upgraded = (json!(3), vec![json!(true); 3], json!(1));
+    assert_eq!(h.wanting_better().await, upgraded, "upgrades on");
+
+    h.import(Upgrades::Off).await;
+    let kept = (json!(0), vec![json!(false); 3], json!(0));
+    assert_eq!(h.wanting_better().await, kept, "never upgrade");
+}
+
+/// #1847: an upgrade Job started before the Import sets never upgrade, still waiting for its
+/// search, ends without one.
+/// Mutation: `stop_reason` without its never-upgrade arm: the Tracker is searched.
+#[tokio::test(start_paused = true)]
+async fn an_upgrade_waiting_to_search_when_the_import_sets_never_upgrade_never_searches() {
+    let h = Harness::new(&[1, 2, 3], &[SINGLE]);
+    h.import(Upgrades::On).await;
+    h.want_search().await;
+    assert_eq!(h.jobs().await.len(), 1, "an upgrade Job waits to search");
+
+    h.import(Upgrades::Off).await;
+    h.run(now(), 1).await;
+    let ended = (
+        "canceled".into(),
+        Some("no Part it holds is wanted any more".into()),
+    );
+    assert_eq!(h.jobs().await, [ended]);
+    assert_eq!(h.tracker.feed.searches(), 0, "never searched");
+}
+
+/// #1847: an Import that sets never upgrade while the upgrade Job searches ends the Job as
+/// above, not as a failed search judged against the Title it read before.
+/// Mutation: `advance` applies a Decide without `stop_reason` read again: the Job fails.
+#[tokio::test(start_paused = true)]
+async fn an_upgrade_searching_when_the_import_sets_never_upgrade_ends() {
+    let h = Harness::new(&[1, 2, 3], &[]);
+    h.import(Upgrades::On).await;
+    *h.tracker.during.lock().unwrap() = Some(h.importing(Upgrades::Off));
+    h.want_search().await;
+    h.run(now(), 1).await;
+    assert_eq!(h.tracker.feed.searches(), 1, "the Import came mid-search");
+    let ended = (
+        "canceled".into(),
+        Some("no Part it holds is wanted any more".into()),
+    );
+    assert_eq!(h.jobs().await, [ended]);
 }
 
 /// Mutation: Decide's never-upgrade refusal dropped: the pack holds episode 1 too.

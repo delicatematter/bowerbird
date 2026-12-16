@@ -2364,6 +2364,17 @@ macro_rules! kept_as_is {
     };
 }
 
+/// `kept_as_is!` over the `part` table alone.
+macro_rules! part_kept_as_is {
+    () => {
+        concat!(
+            "EXISTS (SELECT 1 FROM title WHERE title.id = part.title_id AND ",
+            kept_as_is!(),
+            ")"
+        )
+    };
+}
+
 /// Marks the Parts [`PartRecord::picked`] or not.
 pub fn set_picked(connection: &Connection, ids: &[PartId], picked: bool) -> Result<(), StoreError> {
     for id in ids {
@@ -2385,6 +2396,19 @@ pub fn picked(connection: &Connection, title_id: &TitleId) -> Result<Vec<PartId>
         concat!("title_id = ?1 AND ", picked!()),
         [title_id],
     )?;
+    Ok(records.into_iter().map(|record| record.part.id).collect())
+}
+
+/// Whether the Part's file is `kept_as_is!`, the rule the comb skips it by.
+pub fn is_kept_as_is(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
+    let condition = concat!("id = ?1 AND ", part_kept_as_is!());
+    Ok(!part_records(connection, condition, [id])?.is_empty())
+}
+
+/// The Title's Parts whose file is `kept_as_is!`.
+pub fn kept_as_is(connection: &Connection, title_id: &TitleId) -> Result<Vec<PartId>, StoreError> {
+    let condition = concat!("title_id = ?1 AND ", part_kept_as_is!());
+    let records = part_records(connection, condition, [title_id])?;
     Ok(records.into_iter().map(|record| record.part.id).collect())
 }
 

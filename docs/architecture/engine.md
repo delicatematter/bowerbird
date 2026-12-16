@@ -162,6 +162,12 @@
 **Because:** the worker already owns every Job transition and the client calls. A canceled Job never searched to the end, so a Part back in its Scope is searched at once.
 **Revisit if:** private trackers count a partial download as a snatch (see below).
 
+### A Job that stops mid-search ends; the start does not wait for the Import ([#1847](https://github.com/delicatematter/bowerbird/issues/1847))
+**Chose:** the transaction that writes a searched Job's Decide reads `stop_reason` again. When it now holds, nothing is written and the next advance ends the Job `canceled`.
+**Over:** a start that holds the worker until the first Import has run.
+**Because:** in Shadow the first Import waits for Sonarr and Radarr to answer, so holding the worker for it delays every Job. And only the start would be covered: the hourly Import can switch upgrades off mid-search too.
+**Revisit if:** the worker comes to wait for the first Import for another reason.
+
 ### A complete Download nothing was placed from follows its Tracker's rule ([#990](https://github.com/delicatematter/bowerbird/issues/990), [#1228](https://github.com/delicatematter/bowerbird/issues/1228))
 **Chose:** when a Job lets go of its Download unplaced (refused for any reason, or canceled), one decision (`Engine::let_go`) says what happens. A complete one stays in the client, listed in the Job's `seeding_out`, and the seeding sweep treats it as a placed one, with seed time counted from the let-go: Unmanaged never removes it, Managed removes it once its conditions are met. A Tracker gone from Config is Unmanaged. One a rule removes at once (`seed_time: 0s`) and an incomplete one are removed now. Neither path removes a Download another hold still has: a Job running with it, placed from it and seeding, or seeding it out, the letting-go Job included ([#1044](https://github.com/delicatematter/bowerbird/issues/1044), [#1541](https://github.com/delicatematter/bowerbird/issues/1541)). The letting-go hold is forgotten, and the last one removes the Download.
 **Over:** removing every unplaced Download at once; keeping incomplete ones too; a rule of the site's own for unplaced ones.

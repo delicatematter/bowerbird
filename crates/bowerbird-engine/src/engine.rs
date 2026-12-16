@@ -2626,8 +2626,9 @@ impl Engine {
         let (offered, from_feed) = (running.offered.clone(), running.from_feed.clone());
         let claims = transition.parts.clone();
         let library_config = self.inner.library_config.clone();
-        // The Profile, `choose_at`, what a Feed offered or the Parts another Job holds may
-        // have moved while this judged outside the store (#397, #847, #1446).
+        // The Profile, `choose_at`, what a Feed offered, the Parts another Job holds or
+        // whether they are still wanted may have moved while this judged outside the store
+        // (#397, #847, #1446, #1847).
         let applied = self
             .inner
             .store
@@ -2636,7 +2637,8 @@ impl Engine {
                 if let Some(profile_id) = &profile_judged
                     && (job::judged_stale(&transaction, &job, profile_id.as_ref())?
                         || job::offered_moved(&transaction, &job.id, &offered, &from_feed)?
-                        || job::claim_moved(&transaction, &job, claims.as_deref())?)
+                        || job::claim_moved(&transaction, &job, claims.as_deref())?
+                        || stops_now(&transaction, &job)?)
                 {
                     return Ok(None);
                 }
@@ -2652,7 +2654,7 @@ impl Engine {
             })
             .await?;
         let Some(applied) = applied else {
-            tracing::info!(%job_id, "the Job or its Title changed while judging; judging again");
+            tracing::info!(%job_id, "the Job or its Title changed while judging");
             return Ok(Advanced::Moved);
         };
         for event in applied.events {
@@ -7288,8 +7290,8 @@ pub(crate) fn judge_held(
     let file = on_disk(connection, &part.part, &title)?;
     let languages = Languages::new(order, &title);
     let mut judged = judge_file(profiles, compiled, &part.profile_id, file, &languages);
-    // A person's pick is the copy they want: nothing better is looked for.
-    if want::is_picked(connection, &part.part.id)? {
+    // The comb's rule: a pick, or a Title never upgraded, looks for nothing better.
+    if want::is_kept_as_is(connection, &part.part.id)? {
         judged.wants_better = false;
         judged.wants_better_when_done = false;
     }
@@ -7341,13 +7343,13 @@ pub fn judged_of(profiles: Profiles, languages_of: LanguagesOf) -> want::JudgedO
             let languages = Languages::new(&order, title);
             // Read once per Title, not per Part as `judge_held` does: a page judges many.
             let running = want::running_minutes(connection, &title.id)?;
-            let picked = want::picked(connection, &title.id)?;
+            let kept = want::kept_as_is(connection, &title.id)?;
             let mut judged = HashMap::new();
             for part in want::parts(connection, &title.id)? {
                 if part.state != PartState::Available {
                     continue;
                 }
-                if picked.contains(&part.id) {
+                if kept.contains(&part.id) {
                     judged.insert(part.id, bowerbird_core::Judged::GoodEnough);
                     continue;
                 }
@@ -7543,6 +7545,15 @@ fn stop_reason(job: &Job, title: &Title, held: &[Part]) -> Option<&'static str> 
     held.iter()
         .all(|part| part.state == PartState::Skipped || kept(part))
         .then_some("no Part it holds is wanted any more")
+}
+
+/// [`stop_reason`] read again in the writing transaction: an Import may set never upgrade
+/// while the Job searches.
+fn stops_now(connection: &rusqlite::Connection, job: &Job) -> Result<bool, StoreError> {
+    let title = want::title(connection, &job.title_id)?;
+    let mut held = want::parts(connection, &job.title_id)?;
+    held.retain(|part| job.part_ids.contains(&part.id));
+    Ok(stop_reason(job, &title, &held).is_some())
 }
 
 /// What judging a choosing Job again did, for `want_changed`, when it stopped choosing.
