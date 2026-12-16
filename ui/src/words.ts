@@ -220,6 +220,8 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
 /** A show's Parts by state after the one in the Library, the same words in lower case. */
 const COUNTED: [keyof WantProgress, string][] = [
   ["needs_help", ""],
+  ["stalled", "stalled"],
+  ["not_started", "not started"],
   ["downloading", "downloading"],
   ["shadowed", "shadowed"],
   ["queued", "queued"],
@@ -306,16 +308,15 @@ export function seasonWords(
   return [countOf(group.parts_total, unit), ...restWords(restOf(group))].join(" · ");
 }
 
-/** A Part's word, as its Want counts it; the stream's `download`, when there is one, says whether it is queued. */
+/** A Part's word, as its Want counts it; while it downloads, the stream's `download` is newer than the read. */
 export function partWord(
   part: Pick<DatedPart, "state" | "choosing" | "queued" | "shadowed">,
-  download?: Pick<DownloadProgress, "state"> & Partial<Pick<DownloadProgress, "stuck">>,
+  download?: DownloadWordOf,
 ): string {
   if (part.choosing) return WANT_STATE_LABEL.choosing;
   if (part.shadowed) return WANT_STATE_LABEL.shadowed;
-  if (part.state === "downloading" && download?.stuck) return STUCK_LABEL[download.stuck.kind];
-  const queued = part.state === "downloading" && download ? download.state === "queued" : part.queued;
-  return queued ? WANT_STATE_LABEL.queued : PART_STATE_LABEL[part.state];
+  if (part.state === "downloading" && download) return downloadWord(download);
+  return part.queued ? WANT_STATE_LABEL.queued : PART_STATE_LABEL[part.state];
 }
 
 /** An episode row's second column while it downloads: the client's percent once it has reported any. */
@@ -1056,16 +1057,16 @@ const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
   canceled: "Canceled",
 };
 
-/** A Job's one word and its tone: a running one's Stage, an ended one's outcome. */
+/** A Job's one word and its tone: a running one's Stage, or in Fetch its `download`'s word; an ended one's outcome. */
 export function jobWord(
   job: Pick<JobSummary, "state" | "stage"> & Partial<Pick<JobSummary, "needs_help" | "placed" | "shadowed_at">>,
-  queued: boolean,
+  download?: DownloadWordOf | null,
 ): { word: string; tone?: Tone } {
   const placed = job.state === "succeeded" && job.placed ? PLACED_LABEL[job.placed] : undefined;
   if (placed) return placed;
   if (job.state === "running") {
     if (job.shadowed_at) return { word: WANT_STATE_LABEL.shadowed };
-    if (queued) return { word: DOWNLOAD_STATE_LABEL.queued };
+    if (job.stage === "fetch" && download) return { word: downloadWord(download), tone: downloadTone(download) };
     return { word: STAGE_LABEL[job.stage] };
   }
   if (job.state === "failed") {
@@ -1089,14 +1090,6 @@ const STAGE_LABEL: Record<Stage, string> = {
   fetch: "Downloading",
   process: "Processing",
   place: "Processing",
-};
-
-const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
-  queued: "Queued",
-  downloading: "Downloading",
-  paused: "Paused in the download client",
-  error: "Error in the download client",
-  completed: "Downloaded",
 };
 
 /**
@@ -1126,7 +1119,8 @@ export function titleState(
   if (summary.parts_needs_help > 0 && title.kind === "film") {
     return { word: PART_STATE_LABEL.needs_help, tone: tone("needs_help") };
   }
-  if (downloading) return { word: downloading };
+  // Client down comes before any Download's word, as in the Want's order.
+  if (downloading && summary.want_state !== "client_down") return { word: downloading };
   if (summary.want_state) {
     return { word: WANT_STATE_LABEL[summary.want_state], tone: tone(summary.want_state) };
   }
@@ -1138,17 +1132,43 @@ export function titleState(
   return { word: PART_STATE_LABEL.missing, tone: tone("missing") };
 }
 
-/** A Download no Part wants any more, until the worker removes it (#1905). */
-const STOPPING = "Stopping";
-
-/** One word each, where the download client is already the context. */
+/** Each word a Download reads on every page, by `downloadWord`. Stuck's are the Want's. */
 export const DOWNLOAD_WORDS = {
-  ...DOWNLOAD_STATE_LABEL,
+  queued: WANT_STATE_LABEL.queued,
+  downloading: WANT_STATE_LABEL.downloading,
   paused: "Paused",
   error: "Error",
+  completed: "Downloaded",
   seeding: "Seeding",
-  stopping: STOPPING,
+  /** No Part wants it any more, until the worker removes it (#1905). */
+  stopping: "Stopping",
 } satisfies Record<DownloadState | "seeding" | "stopping", string>;
+
+const STUCK_LABEL: Record<StuckKind, string> = {
+  not_started: WANT_STATE_LABEL.not_started,
+  stalled: WANT_STATE_LABEL.stalled,
+};
+
+/** What `downloadWord` reads: a Download as `title_get`, `job_list` and `download_list` serve it. */
+export type DownloadWordOf = Pick<DownloadProgress, "state" | "stopping" | "stuck">;
+
+/**
+ * A Download's one word, the same on every page: Stopping, Queued, Not started, Stalled, then its state, in the
+ * Want's order (vocabulary.md, Download words). The client's own word (`message`) is never one.
+ */
+export function downloadWord(d: DownloadWordOf): string {
+  if (d.stopping) return DOWNLOAD_WORDS.stopping;
+  if (d.state === "queued") return DOWNLOAD_WORDS.queued;
+  if (d.stuck) return STUCK_LABEL[d.stuck.kind];
+  return DOWNLOAD_WORDS[d.state];
+}
+
+export const clientSays = (message: string) => `${DOWNLOAD_CLIENT_NAME}: ${message}`;
+
+export function downloadTone(d: DownloadWordOf): Tone {
+  if (d.stopping) return undefined;
+  return d.state === "paused" ? "off" : d.state === "error" ? "trouble" : undefined;
+}
 
 /** Canceling a Want: what happens to its running Downloads and to the Library's files. A completed one follows its seeding rule, so it is not counted. */
 export function cancelWantQuestion(downloads: DownloadProgress[]): string {
@@ -1182,11 +1202,6 @@ function durationLabel(seconds: number): string {
   return `${Math.floor(minutes / 60)} h ${pad(minutes % 60)} min`;
 }
 
-const STUCK_LABEL: Record<StuckKind, string> = {
-  not_started: "Not started",
-  stalled: "Stalled",
-};
-
 /** "Not started 5 h", "Stalled 3 d": how long a running Download has had no byte, or no new one. */
 export function stuckWords(stuck: Stuck, now: number): string {
   const seconds = Math.max(0, (now - new Date(stuck.since).getTime()) / 1000);
@@ -1210,24 +1225,23 @@ export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(
 
 /**
  * A Download's bar, as the client reported it; each figure the client did not give is left out. `lead` is what a
- * person watches: percent, down speed, time left, then the client's word; otherwise the state and the client's
- * word, which alone stands for Queued. `rest` follows muted.
+ * person watches: percent, down speed and time left while it moves, else `downloadWord`, a stuck one's with how
+ * long. `rest` follows muted.
  */
 export function downloadWords(d: DownloadProgress, now: number): { lead: string[]; rest: string[] } {
-  if (d.stopping) return { lead: [STOPPING], rest: [] };
+  const word = downloadWord(d);
+  if (d.stopping) return { lead: [word], rest: [] };
   const downloading = d.state === "downloading";
-  const lead = d.stuck
-    ? [stuckWords(d.stuck, now), d.progress > 0 ? percent(d.progress) : null]
-    : downloading
-    ? [
-        percent(d.progress),
-        d.bytes_per_second != null ? `↓ ${sizeLabel(d.bytes_per_second)}/s` : null,
-        d.seconds_left != null ? `${durationLabel(d.seconds_left)} left` : null,
-        d.message,
-      ]
-    : d.state === "queued" && d.message
-      ? [d.message]
-      : [DOWNLOAD_STATE_LABEL[d.state], d.message];
+  const lead =
+    word === DOWNLOAD_WORDS.downloading
+      ? [
+          percent(d.progress),
+          d.bytes_per_second != null ? `↓ ${sizeLabel(d.bytes_per_second)}/s` : null,
+          d.seconds_left != null ? `${durationLabel(d.seconds_left)} left` : null,
+        ]
+      : d.stuck && downloading
+        ? [stuckWords(d.stuck, now), d.progress > 0 ? percent(d.progress) : null]
+        : [word];
   const rest = [
     downloading && d.upload_bytes_per_second != null ? `↑ ${sizeLabel(d.upload_bytes_per_second)}/s` : null,
     downloading && d.seeders != null ? countOf(d.seeders, "seeder") : null,
@@ -1258,13 +1272,19 @@ function downloadsFraction(downloads: DownloadProgress[]): number {
   return downloads.reduce((sum, d) => sum + d.progress, 0) / downloads.length;
 }
 
-/** "Downloading 61%", "Queued" while every one waits in the client's queue, or "Stopping" while every one is. */
+/**
+ * Several Downloads' one word, in the Want's order: Stalled or Not started while one is, Queued while every one
+ * waits, Stopping while every one is, else "Downloading 61%".
+ */
 export function downloadsLabel(served: DownloadProgress[]): string | undefined {
   if (served.length === 0) return undefined;
   const downloads = served.filter((d) => !d.stopping);
-  if (downloads.length === 0) return STOPPING;
-  if (downloads.every((d) => d.state === "queued")) return DOWNLOAD_STATE_LABEL.queued;
-  return `${DOWNLOAD_STATE_LABEL.downloading} ${percent(downloadsFraction(downloads))}`;
+  if (downloads.length === 0) return DOWNLOAD_WORDS.stopping;
+  const words = downloads.map(downloadWord);
+  const stuck = [STUCK_LABEL.stalled, STUCK_LABEL.not_started].find((word) => words.includes(word));
+  if (stuck) return stuck;
+  if (words.every((word) => word === DOWNLOAD_WORDS.queued)) return DOWNLOAD_WORDS.queued;
+  return `${DOWNLOAD_WORDS.downloading} ${percent(downloadsFraction(downloads))}`;
 }
 
 /** A Job's Step in words, never its name; `null` hides it. An unknown Step reads as its Stage. */

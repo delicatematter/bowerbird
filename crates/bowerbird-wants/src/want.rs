@@ -11,7 +11,7 @@ use bowerbird_core::id::{IndexerId, JobId, MediaPathId, PartId, ProfileId, Title
 use bowerbird_core::part;
 use bowerbird_core::plugin::{
     DownloadProgress, EpisodeOrder, PartMetadata, Rating, ReleaseDates, ShowStatus, ShowType,
-    StuckKind, TitleFacts, TitleMetadata, Unchecked,
+    TitleFacts, TitleMetadata, Unchecked,
 };
 use bowerbird_core::tag::classify;
 use bowerbird_core::title::{comparable_without_year, name_and_year};
@@ -1223,13 +1223,8 @@ pub fn activity(
          FROM part WHERE title_id = ?1"
     ))?;
     let rows = statement.query_map([title_id], |row| {
-        let job = RunningJob {
-            choosing: row.get(2)?,
-            taken: row.get(3)?,
-            in_queue: row.get(4)?,
-            shadowed: row.get(5)?,
-        };
-        Ok((row.get::<_, PartId>(0)?, row.get::<_, String>(1)?, job))
+        let flags: [bool; 4] = [row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?];
+        Ok((row.get::<_, PartId>(0)?, row.get::<_, String>(1)?, flags))
     })?;
     let scope = match held_by(connection, title_id, None)? {
         Some(want_id) => Some(read_want(connection, &want_id)?.scope()),
@@ -1245,8 +1240,17 @@ pub fn activity(
     .collect();
     let mut records = Vec::new();
     for row in rows {
-        let (id, body, job) = row?;
+        let (id, body, [choosing, taken, in_queue, shadowed]) = row?;
         let record: PartRecord = record::decode("part", id.as_str(), &body)?;
+        let job = RunningJob {
+            choosing,
+            taken,
+            in_queue,
+            shadowed,
+            stuck: (record.download.as_ref())
+                .and_then(|download| download.stuck.as_ref())
+                .map(|stuck| stuck.kind),
+        };
         records.push((id, record, job));
     }
     let listed: Vec<&Part> = records.iter().map(|(_, record, _)| &record.part).collect();
@@ -5598,14 +5602,6 @@ fn stored_facts(
     matched: bool,
     client_down: bool,
 ) -> Result<WantFacts, StoreError> {
-    let mut stuck = connection.prepare(
-        "SELECT DISTINCT json_extract(body, '$.download.stuck.kind') FROM part
-         WHERE title_id = ?1 AND json_extract(body, '$.state') = 'downloading'
-             AND json_extract(body, '$.download.stuck') IS NOT NULL",
-    )?;
-    let stuck = stuck
-        .query_map([&title.id], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
     let parts = parts(connection, &title.id)?;
     Ok(WantFacts {
         needs_pick: title.needs_pick,
@@ -5614,10 +5610,6 @@ fn stored_facts(
         closed: scope.closed(title.status, &parts),
         lists_none: parts.is_empty(),
         client_down,
-        stalled: stuck.iter().any(|kind| kind == StuckKind::Stalled.as_str()),
-        not_started: stuck
-            .iter()
-            .any(|kind| kind == StuckKind::NotStarted.as_str()),
         upgrades: running_upgrades(connection, &title.id)?,
         ..WantFacts::default()
     })

@@ -195,13 +195,26 @@ Rust `JobState`, column `state`.
 
 | Job | Word |
 |---|---|
-| `running` | Its Stage's Want state: Searching, Choosing, Downloading (Queued while its Download waits, Shadowed while it holds a Shadow choice), Processing |
+| `running` | Its Stage's Want state: Searching, Choosing, Processing; in Fetch its Download's word (Download words), Shadowed while it holds a Shadow choice |
 | `succeeded` | In library |
 | `failed`, `needs_help` | Needs help |
 | `failed`, otherwise | Failed |
 | `canceled` | Canceled |
 
 A Release a Job gave up on reads Refused on every page, never "given up" or "failed".
+
+**Download words** (`downloadWord`, `DOWNLOAD_WORDS`): the one word every page shows for a running Download, the first that holds. A Want's Parts count as Queued, Not started, Stalled or Downloading (`WantProgress`), so a count never says another word than the state beside it. Paused and Error count as Downloading (#1989). The client's own word (`message`) is never one; it sits behind the Download's question mark.
+
+| Download | Word |
+|---|---|
+| `stopping` | Stopping |
+| `queued` | Queued |
+| `stuck`, `not_started` | Not started |
+| `stuck`, `stalled` | Stalled |
+| `downloading` | Downloading |
+| `paused` | Paused |
+| `error` | Error |
+| `completed` | Downloaded, or Seeding while it seeds for its Job |
 
 ## Stages
 

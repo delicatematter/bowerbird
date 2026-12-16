@@ -1,12 +1,12 @@
 // The header's Downloads: what Bowerbird holds in the download client, under the client's name and state.
 import { call } from "../api";
 import { CancelDownload } from "../cancel-download";
-import { Empty, ErrorBox, Loading } from "../common";
+import { ClientWord, Empty, ErrorBox, Loading } from "../common";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import type { ClientState, DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, type Tone, nameAndYear, percent, pillClass, seedingWords, sizeLabel, timeLabel } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, type Tone, downloadTone, downloadWord, nameAndYear, percent, pillClass, seedingWords, sizeLabel, timeLabel } from "../words";
 
 const CLIENT_TONE: Partial<Record<ClientState, Tone>> = { off: "off", refused: "trouble" };
 
@@ -90,7 +90,7 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
 
 function Row({ download, seeding }: { download: DownloadSummary; seeding: boolean }) {
   const { title } = download;
-  const word = download.stopping ? "stopping" : download.seeding_since && download.state === "completed" ? "seeding" : download.state;
+  const seeds = !download.stopping && download.seeding_since && download.state === "completed";
   return (
     <tr>
       <td data-label="Title">
@@ -106,8 +106,8 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
         )}
       </td>
       <td data-label="State">
-        <span className={pillClass(DOWNLOAD_TONE[word])}>{DOWNLOAD_WORDS[word]}</span>
-        {download.message && !download.stopping && <span className="cell-note">{download.message}</span>}
+        <span className={pillClass(downloadTone(download))}>{seeds ? DOWNLOAD_WORDS.seeding : downloadWord(download)}</span>
+        <ClientWord download={download} />
         {title && download.job_id && !download.seeding_since && !download.stopping && (
           <CancelDownload jobId={download.job_id} titleId={title.id} download={download} />
         )}
@@ -130,4 +130,3 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
   );
 }
 
-const DOWNLOAD_TONE: Partial<Record<keyof typeof DOWNLOAD_WORDS, Tone>> = { paused: "off", error: "trouble" };

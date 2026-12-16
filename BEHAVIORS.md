@@ -543,6 +543,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **5.31** A library place you add goes last in the order. So it takes only the films and shows that no place before it already takes.
   - Tests: `ui/scripts/settings-page.test.ts`
   - Mutated: `put` adding a new Media path first (the page test's summary reads `standup` for both Kinds); `choose` taking the last match: also 5.7
+- **5.32** A running download reads one word for its state on every page. The words are Queued, Not started, Stalled and Downloading. Not started means no byte yet. Stalled means some bytes and none new. A count beside the state uses the same words. qBittorrent's own word, like stalled, is never shown as the state. It sits behind the download's question mark.
+  - Tests: `a_stuck_download_counts_under_its_stuck_word_not_downloading`; `a_stuck_downloads_parts_count_under_its_word_and_download_list_serves_it` (`crates/bowerbird-engine/tests/download_faults.rs`); `ui/scripts/download-words.test.ts`; `ui/scripts/words.test.ts`; `ui/scripts/live-downloads.test.ts`
+  - Code: `WantProgress::of` (`bowerbird-core/src/want.rs`); `DownloadSummary::stuck`; `downloadWord`, `downloadsLabel`, `jobWord` (`ui/src/words.ts`); `ClientWord` (`ui/src/common.tsx`); `newWord` (`ui/src/live-downloads.ts`)
+  - Mutated: `downloadWord` reading `state` before `stuck` (every page test and the word tests fail); a not-started Part counted as downloading (the `download_faults` test fails)
 
 ## 6. When things come out
 

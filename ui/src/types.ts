@@ -573,6 +573,8 @@ export type DownloadSummary = {
    * next round.
    */
   stopping: boolean;
+  /** As its running Job's Parts last stored it. */
+  stuck: Stuck | null;
   title: Title | null;
   upload_bytes_per_second: number | null;
 };
@@ -3548,10 +3550,13 @@ export type WantProgress = {
   available: number;
   /** Searching, its Job choosing among Releases at its `choose_at`. */
   choosing: number;
+  /** Downloading, its Download not Stuck. */
   downloading: number;
   /** Out, and nothing running for it. */
   missing: number;
   needs_help: number;
+  /** Downloading, its Download Stuck with no byte yet. */
+  not_started: number;
   /** Parts in scope. */
   parts: number;
   processing: number;
@@ -3563,6 +3568,8 @@ export type WantProgress = {
   searching: number;
   /** Its Release recorded as a Shadow choice and never fetched. */
   shadowed: number;
+  /** Downloading, its Download Stuck with no new byte. */
+  stalled: number;
   unreleased: number;
   /**
    * Of `available`, those whose file the Profile wants better: below its top Level, off

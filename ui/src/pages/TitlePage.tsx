@@ -53,6 +53,7 @@ import type {
   Job,
   Want,
   WantGetOutput,
+  WantState,
   WantRescopeOutput,
   WantSearchOutput,
   Warning,
@@ -594,7 +595,7 @@ function Facts(props: {
         <>
           <dt>State</dt>
           <dd className="film-state">
-            <WantWord want={want} />
+            <WantWord want={want} state={summary.want_state} />
             {part && <ReleaseDate part={part} />}
             <FilesNotFound summary={summary} />
             {part?.state === "skipped" && onWant && (
@@ -697,10 +698,13 @@ function Facts(props: {
   );
 }
 
-/** The Want's word and line as the Wants page reads them. #1198: `title_get` serves neither in full. */
-function WantWord({ want }: { want: Want }) {
+/**
+ * The Want's word and line as the Wants page reads them. #1198: `title_get` serves neither in full. Its served
+ * `state` keys the read, so a Download's new word, which re-reads only `title_get`, moves it too.
+ */
+function WantWord({ want, state }: { want: Want; state: WantState | null }) {
   const loaded = useLoad(
-    `want_get:${want.id}`,
+    `want_get:${want.id}:${state}`,
     () => call<WantGetOutput>("want_get", { want_id: want.id }),
     (change) =>
       change.kind === "event" ? change.event.name !== "feed_gap" : change.kind === "nudge" && change.nudge.name === "job",
@@ -709,7 +713,7 @@ function WantWord({ want }: { want: Want }) {
   return (
     <span className="state-lines">
       <span>
-        <WantPill state={detail?.state ?? want.state} to={`/wants/${want.id}`} />
+        <WantPill state={detail?.state ?? state ?? want.state} to={`/wants/${want.id}`} />
       </span>
       {detail && <WantLine want={detail} />}
     </span>
@@ -1259,9 +1263,8 @@ function PartWord(props: {
 function UpgradeWord({ job }: { job: Job }) {
   useNow();
   const download = job.download && liveDownload(job.download);
-  const queued = download?.state === "queued";
-  const { word, tone } = jobWord(job, queued);
-  const label = job.stage === "fetch" && download && !queued ? downloadsLabel([download]) : word;
+  const { word, tone } = jobWord(job, download);
+  const label = job.stage === "fetch" && download ? downloadsLabel([download]) : word;
   return <span className={pillClass(tone)}>{label}</span>;
 }
 

@@ -454,9 +454,8 @@ function JobRow({ job }: { job: JobSummary }) {
   const [open, setOpen] = useState(false);
   useNow();
   const download = job.download && liveDownload(job.download);
-  const queued = job.state === "running" && download?.state === "queued";
   const phrase = jobPhrase(job);
-  const { word, tone } = jobWord(job, queued);
+  const { word, tone } = jobWord(job, job.state === "running" ? download : undefined);
   return (
     <li className="panel job">
       <button type="button" className="job-head" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -471,7 +470,7 @@ function JobRow({ job }: { job: JobSummary }) {
           <Ago at={job.updated_at} />
         </span>
       </button>
-      {job.state === "running" && download && !queued && (
+      {job.state === "running" && download && download.state !== "queued" && (
         <div className="job-download">
           <DownloadBar download={download} />
           <CancelDownload jobId={job.id} titleId={job.title.id} download={download} />

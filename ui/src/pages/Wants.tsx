@@ -18,7 +18,7 @@ import {
   useNameFilter,
   usePage,
 } from "../common";
-import { useNow } from "../live";
+import { wordChanged, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
 import { TrackerNames } from "../tracker-names";
@@ -85,9 +85,8 @@ export function Wants() {
       if (change.kind === "event") return change.event.name !== "feed_gap";
       if (change.kind !== "nudge") return false;
       if (change.nudge.name === "job") return true;
-      // A Download not shown yet; a shown one moves by itself.
-      const id = change.nudge.name === "download" ? change.nudge.download.client_download_id : undefined;
-      return id !== undefined && ![...downloads.values()].flat().some((d) => d.client_download_id === id);
+      // A shown Download's figures move by themselves; its new word moves the Want's state.
+      return change.nudge.name === "download" && wordChanged(change.nudge.download, [...downloads.values()].flat());
     },
   );
   const counts = remembered<StateCount[]>(`${COUNTS}:${name}`);

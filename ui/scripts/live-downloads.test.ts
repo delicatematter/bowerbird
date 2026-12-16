@@ -96,18 +96,18 @@ test("each state's bar has one state word", () => {
   const queued = progress({ state: "queued", progress: 0, reported_state: "queuedDL" });
   assert.deepEqual(downloadWords(queued, NOW).lead, ["Queued"]);
   const checking = progress({ state: "queued", reported_state: "checkingDL", message: "checking" });
-  // #810: the page's State says Queued beside the bar, so the client's word leads alone.
-  assert.deepEqual(downloadWords(checking, NOW).lead, ["checking"]);
+  // #1878: the client's own word sits behind the bar's question mark, never in it.
+  assert.deepEqual(downloadWords(checking, NOW).lead, ["Queued"]);
   const stalled = progress({ reported_state: "stalledDL", bytes_per_second: 0, seconds_left: null, message: "stalled" });
-  assert.deepEqual(downloadWords(stalled, NOW).lead, ["25%", "↓ 0B/s", "stalled"]);
+  assert.deepEqual(downloadWords(stalled, NOW).lead, ["25%", "↓ 0B/s"]);
   const completed = progress({ state: "completed", progress: 1, bytes_done: 100_000_000, reported_state: "uploading" });
   assert.deepEqual(downloadWords(completed, NOW), { lead: ["Downloaded"], rest: ["100MB of 100MB"] });
   const paused = progress({ state: "paused", reported_state: "stoppedDL" });
-  assert.deepEqual(downloadWords(paused, NOW).lead, ["Paused in the download client"]);
+  assert.deepEqual(downloadWords(paused, NOW).lead, ["Paused"]);
   const stopped = progress({ state: "error", reported_state: "error" });
-  assert.deepEqual(downloadWords(stopped, NOW).lead, ["Error in the download client"]);
+  assert.deepEqual(downloadWords(stopped, NOW).lead, ["Error"]);
   const missing = progress({ state: "error", reported_state: "missingFiles", message: "files missing" });
-  assert.deepEqual(downloadWords(missing, NOW).lead, ["Error in the download client", "files missing"]);
+  assert.deepEqual(downloadWords(missing, NOW).lead, ["Error"]);
 });
 
 test("a Title page re-reads its State and Episodes once a stored Download of its Part leaves the client's queue (#823)", () => {
@@ -125,6 +125,20 @@ test("a Title page re-reads its State and Episodes once a stored Download of its
   assert.equal(rereadsTitle({ name: "job", job_id: "job_1" }, page), true);
   assert.equal(rereadsTitle({ name: "scan", media_path_id: "films", running: false }, page), true, "a scan ended");
   assert.equal(rereadsTitle({ name: "scan", media_path_id: "films", running: true }, page), false, "a scan started");
+});
+
+// #1878, mutation: `wordChanged` compares `state` alone: a Download turning stuck leaves the Want's State stale.
+test("a Title page re-reads once a stored Download of its Part turns stuck, so its State reads the same word", () => {
+  const page = {
+    title: { id: "title_1" },
+    seasons: [{ season: 1, parts: [{ id: "part_1" }] }],
+    downloads: [progress()],
+  } as unknown as TitleGetOutput;
+  const stored = (download: DownloadProgress): Nudge => ({ name: "download", download });
+  const since = "2026-12-13T09:00:00Z";
+  assert.equal(rereadsTitle(stored(progress({ progress: 0.3 })), page), false, "progress alone");
+  assert.equal(rereadsTitle(stored(progress({ stuck: { kind: "not_started", since } })), page), true);
+  assert.equal(rereadsTitle(stored(progress({ stuck: { kind: "stalled", since } })), page), true);
 });
 
 test("a report's age shows only once stale, to the second for its first minute", () => {

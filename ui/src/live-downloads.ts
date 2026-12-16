@@ -2,6 +2,7 @@
 // own copy instead of re-reading.
 import type { LiveMessage } from "./live-hub";
 import type { DownloadProgress, DownloadSummary, Nudge, TitleGetOutput } from "./types";
+import { downloadWord } from "./words.ts";
 
 const downloads = new Map<string, DownloadProgress>();
 
@@ -58,6 +59,12 @@ export function rereadsTitle(nudge: Nudge, got: Pick<TitleGetOutput, "title" | "
   if (nudge.name !== "download") return false;
   const { download } = nudge;
   const mine = got.seasons.some((group) => group.parts?.some((part) => download.part_ids.includes(part.id)));
-  const shown = got.downloads.find((d) => d.client_download_id === download.client_download_id);
-  return mine && shown?.state !== download.state;
+  return mine && wordChanged(download, got.downloads);
+}
+
+/** Whether a stored Download reads another word than `shown`'s copy of it, or is not shown: the Want's state and
+ * counts move with its word, which the stream alone does not redraw. */
+export function wordChanged(download: DownloadProgress, shown: DownloadProgress[]): boolean {
+  const drawn = shown.find((d) => d.client_download_id === download.client_download_id);
+  return !drawn || downloadWord({ ...download, stopping: drawn.stopping }) !== downloadWord(drawn);
 }

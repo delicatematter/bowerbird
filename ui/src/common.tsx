@@ -22,7 +22,10 @@ import {
   WANT_STATE_HELP,
   WANT_STATE_LABEL,
   agoLabel,
+  clientSays,
+  downloadWord,
   downloadWords,
+  type DownloadWordOf,
   errorWords,
   reportAgeLabel,
   timeLabel,
@@ -244,6 +247,7 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
       </div>
       <span className="download-words">
         <Figures words={lead} />
+        <ClientWord download={download} />
         {age && (
           <>
             {" · "}
@@ -260,6 +264,12 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
       )}
     </div>
   );
+}
+
+/** The client's own word for a Download, behind a question mark: never shown as its state. */
+export function ClientWord({ download }: { download: DownloadWordOf & Pick<DownloadProgress, "message"> }) {
+  if (!download.message || download.stopping) return null;
+  return <Help text={clientSays(download.message)} about={downloadWord(download)} />;
 }
 
 export function PartPill({ part, download }: { part: DatedPart; download?: DownloadProgress }) {

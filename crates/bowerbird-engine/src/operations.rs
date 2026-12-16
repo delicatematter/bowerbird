@@ -5,7 +5,7 @@ use bowerbird_core::SeedingRule;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId, WarningId,
 };
-use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState, EpisodeOrder};
+use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState, EpisodeOrder, Stuck};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, Language, LibraryPath, Limit, NoInput, NotSearched,
     Offset, Operation, OperationError, Page, Part, PartNumber, PartState, Quality, Registry,
@@ -136,6 +136,8 @@ pub struct DownloadSummary {
     /// No Part its running Job holds is wanted any more: its Job lets go of it at the worker's
     /// next round.
     pub stopping: bool,
+    /// As its running Job's Parts last stored it.
+    pub stuck: Option<Stuck>,
 }
 
 pub struct DownloadList {
@@ -312,11 +314,12 @@ fn held_by(
                 seeding: None,
                 needs_help: false,
                 stopping: false,
+                stuck: None,
             });
             continue;
         };
-        let stopping = want::download_of(connection, &holder.part_ids)?
-            .is_some_and(|progress| progress.stopping);
+        let stored = want::download_of(connection, &holder.part_ids)?;
+        let stopping = stored.as_ref().is_some_and(|progress| progress.stopping);
         summaries.push(DownloadSummary {
             title: Some(title_of(connection, &mut titles, &holder.title_id)?),
             job_id: Some(holder.job_id),
@@ -324,6 +327,7 @@ fn held_by(
             seeding: holder.seeding,
             needs_help: holder.needs_help,
             stopping,
+            stuck: stored.and_then(|progress| progress.stuck),
             download,
         });
     }

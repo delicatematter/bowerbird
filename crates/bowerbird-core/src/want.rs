@@ -7,7 +7,7 @@ use crate::id::{IndexerId, JobId, MediaPathId, PartId, WantId};
 use crate::missed::{BestMissed, Missed};
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
-use crate::plugin::ShowStatus;
+use crate::plugin::{ShowStatus, StuckKind};
 use crate::release::InfoHash;
 use crate::size::Rate;
 use crate::text_enum;
@@ -545,7 +545,14 @@ pub struct WantProgress {
     pub searching: u32,
     /// Searching, its Job choosing among Releases at its `choose_at`.
     pub choosing: u32,
+    /// Downloading, its Download not Stuck.
     pub downloading: u32,
+    /// Downloading, its Download Stuck with no byte yet.
+    #[serde(default)]
+    pub not_started: u32,
+    /// Downloading, its Download Stuck with no new byte.
+    #[serde(default)]
+    pub stalled: u32,
     /// Its Release taken, its Download not started: not sent yet, or waiting in the client's
     /// queue.
     pub queued: u32,
@@ -580,6 +587,8 @@ pub struct PartActivity {
     pub choosing: bool,
     /// Its Release taken and its Download not started.
     pub queued: bool,
+    /// Downloading, its Download Stuck.
+    pub stuck: Option<StuckKind>,
     /// Searching, its Job holding a Shadow choice.
     pub shadowed: bool,
     /// Its file, when `state` is `available`.
@@ -602,6 +611,8 @@ pub struct RunningJob {
     pub in_queue: bool,
     /// Its running Job holds a Shadow choice (`shadowed_at`).
     pub shadowed: bool,
+    /// Its stored Download is Stuck.
+    pub stuck: Option<StuckKind>,
 }
 
 impl PartActivity {
@@ -616,6 +627,10 @@ impl PartActivity {
                 PartState::Downloading => job.in_queue,
                 _ => false,
             },
+            // Queued wins, as in `downloadWord`; `stall::observe` already clears a queued one's clock.
+            stuck: job
+                .stuck
+                .filter(|_| state == PartState::Downloading && !job.in_queue),
             // Only `want_list` and `want_get` judge the held file.
             judged: Judged::GoodEnough,
             counts: true,
@@ -647,7 +662,12 @@ impl WantProgress {
                 PartState::Available => &mut progress.available,
                 PartState::Missing => &mut progress.missing,
                 PartState::Searching => &mut progress.searching,
-                PartState::Downloading => &mut progress.downloading,
+                PartState::Downloading => match part.stuck {
+                    Some(StuckKind::NotStarted) => &mut progress.not_started,
+                    Some(StuckKind::Stalled) => &mut progress.stalled,
+                    // #1989: a paused or failed Download counts here, though pages read it Paused or Error
+                    None => &mut progress.downloading,
+                },
                 PartState::Processing => &mut progress.processing,
                 PartState::Unreleased => &mut progress.unreleased,
                 PartState::NeedsHelp => &mut progress.needs_help,
@@ -683,10 +703,6 @@ pub struct WantFacts {
     pub read_only: bool,
     /// No Media path takes its Title.
     pub no_place: bool,
-    /// A Download is [`StuckKind::Stalled`](crate::plugin::StuckKind::Stalled).
-    pub stalled: bool,
-    /// A Download is [`StuckKind::NotStarted`](crate::plugin::StuckKind::NotStarted).
-    pub not_started: bool,
     /// What its held files' running upgrades show.
     pub upgrades: Upgrades,
 }
@@ -752,7 +768,7 @@ impl WantState {
             (p.needs_help > 0, Self::NeedsHelp),
             (
                 f.client_down
-                    && (p.downloading + p.queued > 0
+                    && (p.downloading + p.not_started + p.stalled + p.queued > 0
                         || f.upgrades.queued
                         || f.upgrades.downloading),
                 Self::ClientDown,
@@ -760,8 +776,8 @@ impl WantState {
             (to_search && f.no_tracker, Self::NoTracker),
             (to_search && f.read_only, Self::ReadOnly),
             (to_search && f.no_place, Self::NoPlace),
-            (f.stalled, Self::Stalled),
-            (f.not_started, Self::NotStarted),
+            (p.stalled > 0, Self::Stalled),
+            (p.not_started > 0, Self::NotStarted),
             (
                 p.downloading > 0 || f.upgrades.downloading,
                 Self::Downloading,
@@ -839,6 +855,36 @@ mod tests {
             ..progress
         };
         assert!(to_upgrade.done(true), "quality plays no part");
+    }
+
+    #[test]
+    fn a_stuck_download_counts_under_its_stuck_word_not_downloading() {
+        let job = |stuck, in_queue| RunningJob {
+            stuck: Some(stuck),
+            in_queue,
+            ..RunningJob::default()
+        };
+        let progress = WantProgress::of([
+            PartActivity::new(Downloading, job(StuckKind::NotStarted, false)),
+            PartActivity::new(Downloading, job(StuckKind::NotStarted, false)),
+            PartActivity::new(Downloading, job(StuckKind::Stalled, false)),
+            PartActivity::new(Downloading, job(StuckKind::Stalled, true)),
+            part(Downloading),
+        ]);
+        assert_eq!(
+            (
+                progress.not_started,
+                progress.stalled,
+                progress.queued,
+                progress.downloading
+            ),
+            (2, 1, 1, 1)
+        );
+        let facts = WantFacts {
+            matched: true,
+            ..WantFacts::default()
+        };
+        assert_eq!(WantState::of(&facts, &progress), WantState::Stalled);
     }
 
     fn of(states: &[PartState]) -> WantProgress {
@@ -925,8 +971,8 @@ mod tests {
             (|_, p| p.queued = 1, WantState::Queued),
             (|_, p| p.shadowed = 1, WantState::Shadowed),
             (|_, p| p.downloading = 1, WantState::Downloading),
-            (|f, _| f.not_started = true, WantState::NotStarted),
-            (|f, _| f.stalled = true, WantState::Stalled),
+            (|_, p| p.not_started = 1, WantState::NotStarted),
+            (|_, p| p.stalled = 1, WantState::Stalled),
             (|f, _| f.no_place = true, WantState::NoPlace),
             (|f, _| f.read_only = true, WantState::ReadOnly),
             (|f, _| f.no_tracker = true, WantState::NoTracker),

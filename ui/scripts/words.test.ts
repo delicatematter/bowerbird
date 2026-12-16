@@ -11,6 +11,7 @@ import {
   configKindMany,
   containerLabel,
   countsWords,
+  downloadWord,
   DECIDED_BY_WORDS,
   groupWords,
   headerLabels,
@@ -291,6 +292,53 @@ test("a Part reads as its Want counts it: Choosing while its Job collects, Queue
   assert.equal(partWord({ state: "searching", choosing: false, queued: true }), "Queued");
   assert.equal(partWord({ state: "downloading", choosing: false, queued: true }, { state: "downloading" }), "Downloading");
   assert.equal(partWord({ state: "searching", choosing: false, queued: false }), "Searching");
+});
+
+const stuck = (kind: "not_started" | "stalled") => ({ kind, since: "2026-12-01T00:00:00Z" });
+
+// #1878, mutation: `downloadWord` reads `state` before `stuck`: each reads Downloading.
+test("a running Download reads one word, from its state as served, in the Want's order", () => {
+  const moving = { state: "downloading", stopping: false, stuck: null } as const;
+  assert.equal(downloadWord(moving), "Downloading");
+  assert.equal(downloadWord({ ...moving, stuck: stuck("not_started") }), "Not started");
+  assert.equal(downloadWord({ ...moving, stuck: stuck("stalled") }), "Stalled");
+  assert.equal(downloadWord({ ...moving, state: "queued", stuck: stuck("stalled") }), "Queued");
+  assert.equal(downloadWord({ ...moving, stopping: true, stuck: stuck("stalled") }), "Stopping");
+  for (const kind of ["not_started", "stalled"] as const) {
+    assert.equal(downloadWord({ ...moving, stuck: stuck(kind) }), WANT_STATE_LABEL[kind], "the Want's word");
+  }
+});
+
+// #1878, mutation: `jobWord` leaves out the download: a stuck Download's Job reads Downloading.
+test("a running Job in Fetch reads its Download's word", () => {
+  const job = { state: "running", stage: "fetch", shadowed_at: null } as const;
+  const download = { state: "downloading", stopping: false, stuck: stuck("not_started") } as const;
+  assert.equal(jobWord(job, download).word, "Not started");
+  assert.equal(jobWord(job, { ...download, stuck: stuck("stalled") }).word, "Stalled");
+  assert.equal(jobWord(job, { ...download, state: "queued", stuck: null }).word, "Queued");
+  assert.equal(jobWord(job, { ...download, stuck: null }).word, "Downloading");
+  assert.equal(jobWord(job).word, "Downloading", "no Download read yet");
+  assert.equal(jobWord({ ...job, stage: "process" }, download).word, "Processing", "a done Download stays in the client");
+});
+
+// #1878, mutation: `downloadsLabel` leaves out `stuck`: a card reads "Downloading 0%" beside a Not started Want.
+test("a Library card reads a stuck Download as the Want does, and Client down before it", () => {
+  const download = (over: object) => ({ state: "downloading", stopping: false, stuck: null, progress: 0, bytes: null, ...over });
+  const card = {
+    title: { kind: "show" } as Title,
+    parts_out: 2,
+    parts_available: 0,
+    parts_unreleased: 0,
+    parts_needs_help: 0,
+    want_state: "not_started",
+    downloads: [download({ stuck: stuck("not_started") }), download({ progress: 0.5 })],
+    upgrading: false,
+    unchecked: null,
+  } as unknown as Parameters<typeof titleState>[0];
+  assert.equal(titleState(card).word, "Not started");
+  const both = { ...card, downloads: [...card.downloads, download({ stuck: stuck("stalled") })] } as typeof card;
+  assert.equal(titleState(both).word, "Stalled", "the Want's order");
+  assert.equal(titleState({ ...card, want_state: "client_down" }).word, "Client down");
 });
 
 test("a Shadow choice reads Shadowed on its Part and its Job, never Queued or Downloading (#1236)", () => {

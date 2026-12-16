@@ -54,7 +54,7 @@ export function History({ title }: { title: Title }) {
 }
 
 function Row({ job }: { job: JobSummary }) {
-  const { word, tone } = jobWord(job, false);
+  const { word, tone } = jobWord(job);
   const tries = triesLabel(job);
   return (
     <tr>

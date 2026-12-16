@@ -9,7 +9,7 @@ import { RestartWatch } from "./restart-line";
 import type { LoggedEvent, SystemInfoOutput } from "./types";
 
 export type { LiveMessage } from "./live-hub";
-export { liveDownload, liveSummary, rereadsDownloadList, rereadsLibrary, rereadsTitle } from "./live-downloads";
+export { liveDownload, liveSummary, wordChanged, rereadsDownloadList, rereadsLibrary, rereadsTitle } from "./live-downloads";
 
 const listeners = new Set<(change: LiveMessage) => void>();
 

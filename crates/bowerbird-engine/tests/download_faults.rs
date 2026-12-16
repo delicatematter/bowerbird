@@ -676,6 +676,62 @@ async fn a_want_whose_download_has_no_byte_reads_not_started() {
     }
 }
 
+/// #1878: a stuck Download's Parts count under its word, never as downloading, and
+/// `download_list` serves its `stuck`, so every page reads one word.
+#[tokio::test]
+async fn a_stuck_downloads_parts_count_under_its_word_and_download_list_serves_it() {
+    for of in BOTH {
+        let offered = offered(of, World::new(), None).await;
+        let registry = (offered.world).registry_with(&offered.plugins.profiles, &offered.engine);
+        let title_id = offered.title_id.clone();
+        let want = (offered.world.store)
+            .call(move |c| want::of_title(c, &title_id))
+            .await
+            .unwrap()
+            .unwrap();
+        let call = async |name: &str, input: serde_json::Value| {
+            let context = CallContext {
+                caller: Caller::User(UserId::generate()),
+            };
+            registry.call(context, name, input).await.unwrap()
+        };
+        let read = async || {
+            let got = call("want_get", serde_json::json!({ "want_id": want.id })).await;
+            let progress = &got["want"]["progress"];
+            let listed = call("download_list", serde_json::json!({})).await;
+            (
+                progress["downloading"].as_u64(),
+                progress["not_started"].as_u64(),
+                progress["stalled"].as_u64(),
+                listed["items"][0]["stuck"]["kind"]
+                    .as_str()
+                    .map(str::to_owned),
+            )
+        };
+        tokio::time::pause();
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, 0);
+        offered.tick().await;
+        assert_eq!(read().await, (Some(1), Some(0), Some(0), None), "{of:?}");
+        tokio::time::advance(HOUR + HOUR / 2).await;
+        offered.tick().await;
+        let not_started = Some("not_started".to_owned());
+        assert_eq!(
+            read().await,
+            (Some(0), Some(1), Some(0), not_started),
+            "{of:?}"
+        );
+
+        offered.status(DownloadState::Downloading, GB);
+        offered.tick().await;
+        tokio::time::advance(2 * HOUR).await;
+        offered.tick().await;
+        let stalled = Some("stalled".to_owned());
+        assert_eq!(read().await, (Some(0), Some(0), Some(1), stalled), "{of:?}");
+        tokio::time::resume();
+    }
+}
+
 /// A restart keeps the time a Download has been stuck: it is read back from the store.
 #[tokio::test]
 async fn a_restart_keeps_how_long_a_download_has_been_stuck() {
