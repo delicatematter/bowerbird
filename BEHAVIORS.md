@@ -1003,6 +1003,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/item-trouble.test.ts`
   - Code: `ItemTrouble` (`ui/src/common.tsx`); `itemTroubleWord` (`ui/src/words.ts`)
   - Mutated: `ItemTrouble` without its space failed both tests in `ui/scripts/item-trouble.test.ts`; `itemTroubleWord` reading `errors` first failed the YAML test
+- **9.32** Red means a refusal, trouble or danger only. A switch that is on, the page you are on, a pressed filter and a focused control are never red. With color off (the browser's high-contrast colors), every switch still shows. On reads apart from off, a pressed button from the others, and the page you are on from the rest. A film's mark reads apart from a show's.
+  - Tests: `ui/scripts/color-off.test.ts`
+  - Code: `Switch` (`ui/src/switch.tsx`); the `forced-colors` block in `ui/src/style.css`
+  - Mutated: `style.css` as before #2085 failed both tests; the forced rules for the current Settings entry, the kind mark and a pressed button each dropped failed the color-off test, and so did a pressed button whose text sat on the browser's backplate; a Switch on drawn in `--red` failed the red test
 
 ## 10. Not yet
 

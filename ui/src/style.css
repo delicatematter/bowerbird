@@ -429,10 +429,11 @@ button.switch::after {
 }
 
 button.switch[aria-checked="true"]::before {
-  background: var(--red);
+  background: var(--ink);
 }
 
 button.switch[aria-checked="true"]::after {
+  background: var(--ground);
   transform: translateX(18px);
 }
 
@@ -448,7 +449,7 @@ button.switch:hover:not(:disabled)::before {
 }
 
 button.switch[aria-checked="true"]:hover:not(:disabled)::before {
-  background: var(--redhi);
+  background: var(--dim);
 }
 
 /* ---- Header and page shell */
@@ -581,7 +582,7 @@ button.switch[aria-checked="true"]:hover:not(:disabled)::before {
   right: 12px;
   bottom: 0;
   height: 2px;
-  background: var(--red);
+  background: var(--ink);
 }
 
 .nav-count {
@@ -1163,7 +1164,7 @@ td .field-error {
   background: var(--seam);
 }
 
-/* Every bar with color off (docs/architecture/ui.md): each part redrawn by its `data-mark`, by shape. */
+/* Color off (docs/architecture/ui.md): each bar part redrawn by its `data-mark`, each control state by shape or fill. */
 @media (forced-colors: active) {
   [data-mark] {
     forced-color-adjust: none;
@@ -1221,6 +1222,80 @@ td .field-error {
   .stats-graph line,
   .stats-graph polyline {
     stroke: CanvasText !important;
+  }
+
+  button.switch::before,
+  button.switch::after {
+    forced-color-adjust: none;
+  }
+
+  button.switch::before {
+    background: Canvas !important;
+    outline: 2px solid CanvasText;
+    outline-offset: -2px;
+  }
+
+  button.switch::after {
+    background: CanvasText !important;
+  }
+
+  button.switch[aria-checked="true"]::before {
+    background: CanvasText !important;
+  }
+
+  button.switch[aria-checked="true"]::after {
+    background: Canvas !important;
+  }
+
+  button.switch:disabled::before {
+    outline-color: GrayText;
+  }
+
+  button.switch:disabled::after,
+  button.switch[aria-checked="true"]:disabled::before {
+    background: GrayText !important;
+  }
+
+  button.switch[aria-checked="true"]:disabled::after {
+    background: Canvas !important;
+  }
+
+  /* Opted out of the text's backplate, which is Canvas and would hide Canvas text. */
+  .segmented button.on,
+  button[aria-pressed="true"] {
+    forced-color-adjust: none;
+    border-color: CanvasText !important;
+    background: CanvasText !important;
+    color: Canvas !important;
+  }
+
+  .segmented button.on *,
+  button[aria-pressed="true"] * {
+    color: inherit !important;
+  }
+
+  .site-header nav a.on::after {
+    background: CanvasText;
+  }
+
+  .settings-side a.on {
+    border-left: 2px solid CanvasText;
+  }
+
+  /* A mask draws the shape; the background it cuts must be a color the mode keeps. */
+  .kind-mark {
+    forced-color-adjust: none;
+    background: CanvasText !important;
+  }
+
+  .card-show .gate::before {
+    background: Canvas !important;
+    outline: 1px solid CanvasText;
+  }
+
+  .poster.drawn {
+    outline: 1px solid GrayText;
+    outline-offset: -1px;
   }
 }
 
@@ -2800,7 +2875,7 @@ td.move {
 
 .settings-side a.on {
   background: var(--raised);
-  box-shadow: inset 2px 0 0 var(--red);
+  box-shadow: inset 2px 0 0 var(--ink);
   color: var(--ink);
 }
 

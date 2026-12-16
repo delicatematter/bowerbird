@@ -15,10 +15,15 @@ export const noChrome = !existsSync(CHROME) && `no Chrome at ${CHROME}`;
 /**
  * What `expression` returns, evaluated in a frame `width` by `height` px that holds `body` in a
  * `main`, or as the whole body when `whole`. A frame, since Chrome's window is never narrower
- * than 500 px; the answer rides in the title.
+ * than 500 px; the answer rides in the title. `colorOff` draws in forced colors.
  */
-export function measure<T>(body: string, width: number, expression: string, options: { height?: number; whole?: boolean } = {}): T {
-  const { height = 900, whole = false } = options;
+export function measure<T>(
+  body: string,
+  width: number,
+  expression: string,
+  options: { height?: number; whole?: boolean; colorOff?: boolean } = {},
+): T {
+  const { height = 900, whole = false, colorOff = false } = options;
   const dir = mkdtempSync(join(tmpdir(), "bowerbird-frame-"));
   try {
     const style = new URL("../src/style.css", import.meta.url).href;
@@ -39,6 +44,7 @@ onload="document.title = encodeURIComponent(JSON.stringify(this.contentWindow.ev
         "--hide-scrollbars",
         "--no-first-run",
         "--allow-file-access-from-files",
+        ...(colorOff ? ["--force-high-contrast"] : []),
         `--user-data-dir=${join(dir, "profile")}`,
         "--dump-dom",
         pathToFileURL(join(dir, "page.html")).href,
