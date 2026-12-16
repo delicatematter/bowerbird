@@ -7290,7 +7290,7 @@ pub(crate) fn judge_held(
     let file = on_disk(connection, &part.part, &title)?;
     let languages = Languages::new(order, &title);
     let mut judged = judge_file(profiles, compiled, &part.profile_id, file, &languages);
-    // The comb's rule: a pick, or a Title never upgraded, looks for nothing better.
+    // As the Backlog search skips it: a pick, or a Title never upgraded, wants nothing better.
     if want::is_kept_as_is(connection, &part.part.id)? {
         judged.wants_better = false;
         judged.wants_better_when_done = false;

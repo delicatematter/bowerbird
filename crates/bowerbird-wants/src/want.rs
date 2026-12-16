@@ -2399,7 +2399,7 @@ pub fn picked(connection: &Connection, title_id: &TitleId) -> Result<Vec<PartId>
     Ok(records.into_iter().map(|record| record.part.id).collect())
 }
 
-/// Whether the Part's file is `kept_as_is!`, the rule the comb skips it by.
+/// Whether the Part's file is `kept_as_is!`, the rule the Backlog search skips it by.
 pub fn is_kept_as_is(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
     let condition = concat!("id = ?1 AND ", part_kept_as_is!());
     Ok(!part_records(connection, condition, [id])?.is_empty())
