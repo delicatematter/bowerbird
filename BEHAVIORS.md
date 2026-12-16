@@ -136,6 +136,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `asking_one_more_episode_of_a_matched_show_keeps_its_match`, `asking_for_a_held_episode_of_a_matched_show_is_done_at_once`, `asking_for_an_episode_the_stored_list_lacks_matches_it`, `asking_for_an_unmatched_show_still_matches_it`, `a_title_stored_with_no_genre_gains_one_at_its_refresh` (`crates/bowerbird-engine/tests/matched_asks.rs`)
   - Code: `want::ask_in`, `scope_listed`, `want::add_in` (`bowerbird-wants/src/want.rs`)
   - Mutated: `ask_in` writing every new Want unmatched: the first two tests fail; `ask_in` without `scope_listed`: `asking_for_an_episode_the_stored_list_lacks_matches_it` fails; writing every one matched: that test and `asking_for_an_unmatched_show_still_matches_it` fail; `add_in` not fulfilling a new matched Want: `asking_for_a_held_episode_of_a_matched_show_is_done_at_once` fails; `fill_in` setting no genre: `a_title_stored_with_no_genre_gains_one_at_its_refresh` fails
+- **1.34** Choosing seasons or episodes lists the seasons newest first, as the Title page does. It opens at the newest season with an episode out. Two or more seasons before it fold into one row. That row opens when one of its seasons is picked in part. Each episode shows its air date.
+  - Tests: `ui/scripts/episode-chooser.test.ts`
+  - Code: `seasonsShown`, `ScopePicker` (`ui/src/scope.tsx`)
+  - Mutated (#2029): seasons oldest first, the newest season opened whether out or not, no fold, no air date: the first test fails; the fold closed with a season picked in part: the second fails
 
 ## 2. Quality and profiles
 
@@ -925,6 +929,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **9.23** A change to a library, profile, tracker or sink names in Activity the fields it changed. It never shows a value.
   - Tests: `ui/scripts/activity-events.test.ts`; `an_update_names_the_fields_it_changed`; `changed_fields_name_each_dotted_field_that_differs`
   - Mutated: the fields left off the line failed `ui/scripts/activity-events.test.ts`; `changed` left empty failed `an_update_names_the_fields_it_changed`; equal values counted as changed failed `changed_fields_name_each_dotted_field_that_differs`
+- **9.24** Adding to a list of choices on the settings pages, such as `engine.languages`, adds nothing until you pick one. The box offers only the choices not in the list. Typing narrows them. Enter takes the one left.
+  - Tests: `ui/scripts/choice-list-add.test.ts`
+  - Code: `AddBox`, `choicesMatching`, `ListInput` (`ui/src/fields.tsx`)
+  - Mutated (#2029): a choice list adding its first choice on Add: both tests fail; `choicesMatching` offering every choice: the second fails
 
 ## 10. Not yet
 

@@ -2,32 +2,43 @@
 import { chosenStart, cleared, episodeToggled, inScope, seasonOn, seasonToggled } from "./scope-adding";
 import { Switch } from "./switch";
 import type { Part, PartNumber, Scope } from "./types";
-import { PART_STATE_LABEL, countOf, episodeCode, episodeCount, episodeName, pad, seasonLabel, specialsLast } from "./words";
+import { PART_STATE_LABEL, countOf, dateLabel, episodeCode, episodeCount, episodeName, newestFirst, pad, seasonLabel, seasonsLabel } from "./words";
 
-/** `held`: in the Library; it joins the Scope only when ticked. */
-export type Episode = PartNumber & { name?: string | null; held?: boolean };
+/** `held`: in the Library; it joins the Scope only when ticked. `out`: as the server says (`part::is_out`). */
+export type Episode = PartNumber & { name?: string | null; held?: boolean; air?: string | null; out?: boolean };
 
 /** The Parts the picker lists: those with a season and number. */
-export function episodesOf(parts: Pick<Part, "season" | "number" | "name">[], held: PartNumber[] = []): Episode[] {
-  return parts.flatMap(({ season, number, name }) =>
+export function episodesOf(
+  parts: (Pick<Part, "season" | "number" | "name"> & { release_dates?: Part["release_dates"]; out?: boolean })[],
+  held: PartNumber[] = [],
+): Episode[] {
+  return parts.flatMap(({ season, number, name, release_dates, out }) =>
     season != null && number != null
-      ? [{ season, number, name, held: held.some((p) => p.season === season && p.number === number) }]
+      ? [{ season, number, name, air: release_dates?.air, out, held: held.some((p) => p.season === season && p.number === number) }]
       : [],
   );
 }
 
 type Season = { season: number; episodes: Episode[] };
 
+/** Newest first, as the Title page lists them. */
 function bySeason(episodes: Episode[]): Season[] {
   const seasons = new Map<number, Episode[]>();
   for (const episode of episodes) {
     seasons.set(episode.season, [...(seasons.get(episode.season) ?? []), episode]);
   }
-  return specialsLast(
-    [...seasons]
-      .sort(([a], [b]) => a - b)
-      .map(([season, list]) => ({ season, episodes: list.sort((a, b) => a.number - b.number) })),
-  );
+  return newestFirst([...seasons].map(([season, list]) => ({ season, episodes: list.sort((a, b) => a.number - b.number) })));
+}
+
+/**
+ * The season the picker opens at, the newest with an episode out (else the newest), and the
+ * seasons before it, folded into one row when there are two or more (#2029).
+ */
+function seasonsShown(seasons: Season[]): { opened?: number; folded: number[] } {
+  const regular = seasons.filter((season) => season.season !== 0);
+  const opened = (regular.find((season) => season.episodes.some((e) => e.out)) ?? regular[0])?.season;
+  const older = opened === undefined ? [] : regular.filter((season) => season.season < opened).map((season) => season.season);
+  return { opened, folded: older.length > 1 ? older : [] };
 }
 
 export function ScopePicker(props: {
@@ -46,6 +57,89 @@ export function ScopePicker(props: {
   };
 
   const empty = !!chosen && chosen.seasons.length === 0 && !episodes.some((e) => !e.held && inScope(scope, e));
+  const { opened, folded } = seasonsShown(seasons);
+  const notHeld = (season: Season) => season.episodes.filter((e) => !e.held);
+  const picked = (season: Season) => notHeld(season).filter((e) => inScope(scope, e)).length;
+  // Some but not all of a season picked: what was asked for stays in view.
+  const partly = (season: Season) => !chosen?.seasons.includes(season.season) && picked(season) > 0 && picked(season) < notHeld(season).length;
+
+  const row = (season: Season) => {
+    if (!chosen) return null;
+    const whole = chosen.seasons.includes(season.season);
+    const open = notHeld(season);
+    const held = season.episodes.length - open.length;
+    if (!whole && open.length === 0) {
+      return (
+        <li key={season.season}>
+          <span className="check held">
+            <span className="pill">{PART_STATE_LABEL.available}</span>
+            <span>
+              {seasonLabel(season.season)} <span className="muted">{countOf(held, "episode")}</span>
+            </span>
+          </span>
+        </li>
+      );
+    }
+    return (
+      <li key={season.season}>
+        <label className="check">
+          <Switch on={seasonOn(scope, season.season, season.episodes)} label={seasonLabel(season.season)} onChange={(on) => toggleSeason(season, on)} />
+          <span>
+            {seasonLabel(season.season)}{" "}
+            <span className="muted">
+              {whole
+                ? `all ${season.episodes.length} episodes, and any added later`
+                : picked(season)
+                  ? `${picked(season)} of ${countOf(open.length, "episode")}`
+                  : countOf(open.length, "episode")}
+              {!whole && held > 0 && ` · ${held} ${PART_STATE_LABEL.available.toLowerCase()}`}
+            </span>
+          </span>
+        </label>
+        {open.length > 0 && (
+          <details open={season.season === opened || partly(season)}>
+            <summary>Episodes</summary>
+            <ul className="scope-episodes">
+              {season.episodes.map((episode) => (
+                <li key={episode.number}>
+                  {episode.held ? (
+                    <span className="check held">
+                      <span className="pill">{PART_STATE_LABEL.available}</span>
+                      <EpisodeName episode={episode} />
+                    </span>
+                  ) : (
+                    <label className="check">
+                      <Switch
+                        on={inScope(scope, episode)}
+                        label={episodeCode(episode.season, episode.number) || pad(episode.number)}
+                        onChange={(on) => toggleEpisode(season, episode, on)}
+                      />
+                      <EpisodeName episode={episode} />
+                    </label>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </li>
+    );
+  };
+
+  const inFold = seasons.filter((season) => folded.includes(season.season));
+  const foldPicked = inFold.reduce((sum, season) => sum + picked(season), 0);
+  const foldOpen = inFold.reduce((sum, season) => sum + notHeld(season).length, 0);
+  const fold = (
+    <li key="folded">
+      <details className="folded" open={inFold.some(partly)}>
+        <summary>
+          {seasonsLabel(folded)}{" "}
+          <span className="muted">{foldPicked ? `${foldPicked} of ${countOf(foldOpen, "episode")}` : countOf(foldOpen, "episode")}</span>
+        </summary>
+        <ul className="scope-seasons">{inFold.map(row)}</ul>
+      </details>
+    </li>
+  );
 
   return (
     <div className="scope">
@@ -73,72 +167,7 @@ export function ScopePicker(props: {
             Clear
           </button>
           <ul className="scope-seasons">
-            {seasons.map((season) => {
-              const whole = chosen.seasons.includes(season.season);
-              const open = season.episodes.filter((e) => !e.held);
-              const held = season.episodes.length - open.length;
-              const picked = open.filter((e) => inScope(scope, e)).length;
-              if (!whole && open.length === 0) {
-                return (
-                  <li key={season.season}>
-                    <span className="check held">
-                      <span className="pill">{PART_STATE_LABEL.available}</span>
-                      <span>
-                        {seasonLabel(season.season)} <span className="muted">{countOf(held, "episode")}</span>
-                      </span>
-                    </span>
-                  </li>
-                );
-              }
-              return (
-                <li key={season.season}>
-                  <label className="check">
-                    <Switch
-                      on={seasonOn(scope, season.season, season.episodes)}
-                      label={seasonLabel(season.season)}
-                      onChange={(on) => toggleSeason(season, on)}
-                    />
-                    <span>
-                      {seasonLabel(season.season)}{" "}
-                      <span className="muted">
-                        {whole
-                          ? `all ${season.episodes.length} episodes, and any added later`
-                          : picked
-                            ? `${picked} of ${countOf(open.length, "episode")}`
-                            : countOf(open.length, "episode")}
-                        {!whole && held > 0 && ` · ${held} ${PART_STATE_LABEL.available.toLowerCase()}`}
-                      </span>
-                    </span>
-                  </label>
-                  {open.length > 0 && (
-                    <details open={!whole && picked > 0 && picked < open.length}>
-                      <summary>Episodes</summary>
-                      <ul className="scope-episodes">
-                        {season.episodes.map((episode) => (
-                          <li key={episode.number}>
-                            {episode.held ? (
-                              <span className="check held">
-                                <span className="pill">{PART_STATE_LABEL.available}</span>
-                                <EpisodeName episode={episode} />
-                              </span>
-                            ) : (
-                              <label className="check">
-                                <Switch
-                                  on={inScope(scope, episode)}
-                                  label={episodeCode(episode.season, episode.number) || pad(episode.number)}
-                                  onChange={(on) => toggleEpisode(season, episode, on)}
-                                />
-                                <EpisodeName episode={episode} />
-                              </label>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                </li>
-              );
-            })}
+            {seasons.map((season) => (folded.includes(season.season) ? season.season === folded[0] && fold : row(season)))}
           </ul>
         </>
       )}
@@ -154,6 +183,7 @@ function EpisodeName({ episode }: { episode: Episode }) {
   return (
     <span>
       <code>{episodeCode(episode.season, episode.number) || pad(episode.number)}</code> {episode.name && episodeName(episode.name)}
+      {episode.air && <span className="muted"> {dateLabel(episode.air)}</span>}
     </span>
   );
 }

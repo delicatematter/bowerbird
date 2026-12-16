@@ -482,7 +482,7 @@ export function AddDialog(props: {
   const [taken, setTaken] = useState<{ listed: string; name: string }>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const held = props.held ?? [];
-  const episodes = episodesOf(looked?.title.parts ?? [], held);
+  const episodes = episodesOf(looked?.title.parts.map((part, i) => ({ ...part, out: looked.out[i] })) ?? [], held);
   const { wanted, skipped } = scopeSplit(scope, episodes);
   const boxes = Object.entries(NUMBERING_TAGS).map(([tag, words]) => ({
     tag,

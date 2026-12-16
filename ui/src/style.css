@@ -2154,6 +2154,20 @@ tr.arrived {
   cursor: pointer;
 }
 
+/* Older seasons in one row: it reads as a season row, not an episode list. */
+.scope details.folded {
+  margin-left: 0;
+  font-size: inherit;
+}
+
+.scope .folded > summary {
+  color: inherit;
+}
+
+.scope .folded > .scope-seasons {
+  margin-top: 6px;
+}
+
 .check {
   display: flex;
   align-items: center;

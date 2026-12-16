@@ -109,7 +109,7 @@ export function WantPage({ wantId }: { wantId: string }) {
   const noTracker = want.not_searched === "no_tracker";
   const { title } = want;
   const parts = seasons.flatMap((group) => group.parts);
-  const episodes = episodesOf(parts);
+  const episodes = episodesOf(parts.map((part) => ({ ...part, out: part.state !== "unreleased" })));
   const show = isShow(title.kind);
   const refresh = (said?: string) => {
     setNotice(said);

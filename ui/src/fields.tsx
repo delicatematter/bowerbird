@@ -789,7 +789,21 @@ function ListInput(props: {
   }
   const set = (index: number, next: unknown) => props.onChange(rowSet(items, index, next));
   const remove = (index: number) => props.onChange(rowRemoved(items, index));
-  const add = <AddEntryButton label={props.label} disabled={props.disabled} onAdd={() => props.onChange(rowAdded(items, item))} />;
+  // A choice's first option would be a guess (Afrikaans for a language): the person picks it (#2029).
+  const add =
+    item.shape === "choice" ? (
+      <AddBox
+        label={`Add to ${props.label}`}
+        placeholder="Choose"
+        taken={items.flatMap((entry) => (typeof entry === "string" ? [choiceWords(entry)] : []))}
+        choices={item.choices.map(choiceWords)}
+        onAdd={(words) => props.onChange([...items, item.choices.find((choice) => choiceWords(choice) === words)])}
+        className="list-row"
+        disabled={props.disabled}
+      />
+    ) : (
+      <AddEntryButton label={props.label} disabled={props.disabled} onAdd={() => props.onChange(rowAdded(items, item))} />
+    );
   if (item.shape === "group") {
     return (
       <div className="table-scroll" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
@@ -956,20 +970,37 @@ function AnyInput(props: { value: unknown; disabled: boolean; label: string; des
   );
 }
 
-/** A new id or key, added by Enter or its button; one empty or in `taken` is not. */
+/**
+ * The `choices` a typed text offers: those holding it anywhere, any case, in their order.
+ */
+const choicesMatching = (typed: string, choices: string[]) => {
+  const said = typed.trim().toLowerCase();
+  return choices.filter((choice) => choice.toLowerCase().includes(said));
+};
+
+/**
+ * A new id or key, added by Enter or its button; one empty or in `taken` is not. With `choices`,
+ * only one of them, offered as the text narrows them; Enter takes the one left (#2029).
+ */
 function AddBox(props: {
   /** What it adds: the button reads "Add {what}". */
-  what: string;
+  what?: string;
   label: string;
   placeholder: string;
   taken: string[];
+  choices?: string[];
   onAdd: (name: string) => void;
   className?: string;
   inputClass?: string;
   disabled?: boolean;
 }) {
   const [text, setText] = useState("");
-  const name = text.trim();
+  const list = useId();
+  const untaken = props.choices?.filter((choice) => !props.taken.includes(choice));
+  const offered = untaken && choicesMatching(text, untaken);
+  const typed = text.trim();
+  const exact = offered?.find((choice) => choice.toLowerCase() === typed.toLowerCase());
+  const name = offered ? (exact ?? (typed !== "" && offered.length === 1 ? offered[0] : "")) : typed;
   const ok = !props.disabled && name !== "" && !props.taken.includes(name);
   const add = () => {
     if (!ok) return;
@@ -983,6 +1014,7 @@ function AddBox(props: {
         className={props.inputClass}
         aria-label={props.label}
         placeholder={props.placeholder}
+        list={offered ? list : undefined}
         value={text}
         disabled={props.disabled}
         onChange={(event) => setText(event.target.value)}
@@ -992,8 +1024,15 @@ function AddBox(props: {
           add();
         }}
       />
+      {offered && (
+        <datalist id={list}>
+          {offered.map((choice) => (
+            <option key={choice} value={choice} />
+          ))}
+        </datalist>
+      )}
       <button type="button" disabled={!ok} onClick={add}>
-        Add {props.what}
+        {props.what ? `Add ${props.what}` : "Add"}
       </button>
     </div>
   );
