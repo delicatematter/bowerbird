@@ -6,30 +6,52 @@ const CHANGE = "bowerbird:navigate";
 // Ours: the browser restores before a page has drawn what it had.
 history.scrollRestoration = "manual";
 
-/** Asked before leaving by a link or Back: false stays. One at a time, set by a page with unsaved changes. */
-let leaving: (() => boolean) | null = null;
+/**
+ * Asked before leaving by a link or Back: false stays, and `go` leaves later, as asked. One at a time, set by a page with
+ * unsaved changes.
+ */
+type LeaveGuard = (go: () => void) => boolean;
+let leaving: LeaveGuard | null = null;
+/** The open dialog's close: Back closes it instead of leaving the page (#1890). */
+let closing: (() => void) | null = null;
+/** The next popstate is a `go` the guard let through. */
+let passing = false;
 let shown = location.pathname + location.search;
 
 // Registered before any page's listener, so a declined Back reaches none of them. The
 // browser has already moved; pushing the shown address back undoes it.
 window.addEventListener("popstate", (event) => {
-  if (leaving && !leaving()) {
+  if (passing) {
+    passing = false;
+  } else if (closing || (leaving && !leaving(() => ((passing = true), history.back())))) {
     event.stopImmediatePropagation();
     history.pushState(null, "", shown);
+    closing?.();
     return;
   }
   shown = location.pathname + location.search;
 });
 
 /** Returns the guard it replaced, so a form inside a page can put the page's back. */
-export function setLeaveGuard(guard: (() => boolean) | null): (() => boolean) | null {
+export function setLeaveGuard(guard: LeaveGuard | null): LeaveGuard | null {
   const before = leaving;
   leaving = guard;
   return before;
 }
 
+/** Returns the close it replaced, to put back when this dialog goes. */
+export function setBackCloses(close: (() => void) | null): (() => void) | null {
+  const before = closing;
+  closing = close;
+  return before;
+}
+
 export function navigate(to: string) {
-  if (leaving && !leaving()) return;
+  if (leaving && !leaving(() => go(to))) return;
+  go(to);
+}
+
+function go(to: string) {
   // Back to this entry returns to where the person was.
   history.replaceState({ scroll: window.scrollY }, "");
   history.pushState(null, "", to);

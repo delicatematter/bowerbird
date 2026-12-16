@@ -774,6 +774,7 @@ function Season(
           <button
             type="button"
             className="season-pick"
+            aria-label={`${RELEASE_CHOICE_LABEL.pick} ${seasonLabel(season)}`}
             onClick={(event) => {
               event.preventDefault();
               // The panel opens inside the season, which may be closed, as may the row of quiet seasons around it.
@@ -922,14 +923,23 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
                   {/* A column each, beside the state: a button stays put whether or not the other is there. */}
                   <td className="act">
                     {want && part.state === "skipped" && part.number != null && (
-                      <button type="button" disabled={action.pending} onClick={() => part.number != null && ask(part.number)}>
+                      <button
+                        type="button"
+                        aria-label={`Want ${episodeCode(part.season, part.number)}`}
+                        disabled={action.pending}
+                        onClick={() => part.number != null && ask(part.number)}
+                      >
                         Want
                       </button>
                     )}
                   </td>
                   <td className="act">
                     {onPick && part.out && part.season != null && part.number != null && (
-                      <button type="button" onClick={() => onPick({ season: part.season ?? undefined, episode: part.number ?? undefined })}>
+                      <button
+                        type="button"
+                        aria-label={`${RELEASE_CHOICE_LABEL.pick} ${episodeCode(part.season, part.number)}`}
+                        onClick={() => onPick({ season: part.season ?? undefined, episode: part.number ?? undefined })}
+                      >
                         {RELEASE_CHOICE_LABEL.pick}
                       </button>
                     )}
@@ -942,7 +952,7 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
                         {files.map((file) => (
                           <span key={file.id} className="file">
                             {fileLabel(file)}
-                            <Help text={fileHover(file)} about={fileLabel(file)} />
+                            <Help details text={fileHover(file)} about={`${episodeCode(part.season, part.number)} ${fileLabel(file)}`} />
                             {file.unchecked && ` · ${UNCHECKED_WORD[file.unchecked]}`}
                             {file.not_found && " · not found"}
                           </span>
@@ -1112,7 +1122,7 @@ function Files({ files }: { files: TitleFile[] }) {
   );
 }
 
-/** An episode file's facts behind its question mark: where it is, what its headers say, when it came in, and Upgrade while one is searched for. */
+/** An episode file's facts behind its details mark: where it is, what its headers say, when it came in, and Upgrade while one is searched for. */
 function fileHover(file: TitleFile): string {
   const { runtime, picture } = headerLabels(file);
   const upgrade = file.wants_better ? "Upgrade" : undefined;

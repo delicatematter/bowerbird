@@ -179,7 +179,7 @@ test("a refused Cancel Want says nothing", async () => {
 
 // ---- Run now.
 
-// Mutations: the row's word back to lowercase `running`; Running only while the call is out; Running kept past the next read.
+// Mutations: the row's word back to lowercase `running`; Running only while the call is out; Running kept past the next read; the button without its row in its name (#1890).
 test("Run now reads Running on its row until the run's result shows", async () => {
   let run: "never" | "running" | "done" = "never";
   let readDone = () => {};
@@ -206,7 +206,7 @@ test("Run now reads Running on its row until the run's result shows", async () =
   });
   const lastRun = () => words(page.findAll((element) => element.dataset.label === "Last run")[0] ?? assert.fail("its Last run"));
   assert.equal(lastRun(), "never");
-  await page.click(page.find("Run now", "button"));
+  await page.click(page.find("Run library_scan now", "button"));
   assert.equal(lastRun(), "Running");
   run = "done";
   await act(async () => emit({ kind: "nudge", nudge: { name: "schedule" } }));

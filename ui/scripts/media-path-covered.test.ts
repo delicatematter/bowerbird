@@ -81,3 +81,17 @@ test("the same rules read no Covered when the server serves no verdict", async (
   await mount(settings, "/settings/library", answers({}));
   for (const [id] of RULES) assert.doesNotMatch(words(row(id)), /Covered/, id);
 });
+
+// #1890: a screen reader lists controls by name, so a row's control names its row. Mutations: the placement mark's
+// `about` back to `${id} placement`: the tip lookup fails; Remove… with no row in its name: the repeat check fails.
+test("no two controls on Settings > Library share a name, and a placement mark names its method and Media path", async () => {
+  const given = answers({});
+  // A filesystem from Config makes the methods known, so the row shows its first one.
+  for (const path of (given.media_path_list as { media_paths: { storage: object }[] }).media_paths) path.storage = { filesystem: "ext4" };
+  const page = await mount(settings, "/settings/library", given);
+  const names = page
+    .findAll((element) => element.tagName === "BUTTON" && !(element as HTMLButtonElement).disabled)
+    .map((button) => button.getAttribute("aria-label") ?? words(button));
+  assert.deepEqual(names.filter((name, at) => names.indexOf(name) !== at), []);
+  assert.equal(tip(page, "Hard link on standup"), "A second name for the download's file; no extra space");
+});

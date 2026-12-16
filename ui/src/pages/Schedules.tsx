@@ -104,7 +104,12 @@ function Row({ schedule }: { schedule: Schedule }) {
         {schedule.next_run_at ? <When at={schedule.next_run_at} due /> : "off"}
       </td>
       <td className="nowrap row-actions">
-        <button type="button" disabled={running} onClick={() => run.run(() => call("schedule_run", { schedule_id: schedule.id }), () => setAnswered(true))}>
+        <button
+          type="button"
+          aria-label={`Run ${name} now`}
+          disabled={running}
+          onClick={() => run.run(() => call("schedule_run", { schedule_id: schedule.id }), () => setAnswered(true))}
+        >
           Run now
         </button>
         {run.error && <ErrorBox error={run.error} />}

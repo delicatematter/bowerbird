@@ -536,11 +536,7 @@ export function Refused(props: { titleId: string; parts: Part[]; want: Want; onC
         </tbody>
       </table>
       {!forgets ? null : confirm.asking ? (
-        <Confirm as="span" back="Back" busy={busy} onBack={confirm.back}>
-          <button type="button" className="danger" disabled={busy} onClick={() => void forget()}>
-            Forget {rows.length} and search
-          </button>
-        </Confirm>
+        <Confirm as="span" action={`Forget ${rows.length} and search`} busy={busy} onConfirm={() => void forget()} onBack={confirm.back} />
       ) : (
         <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
           Forget and search again…

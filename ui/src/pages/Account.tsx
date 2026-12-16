@@ -239,7 +239,7 @@ function Users({ user }: { user: User }) {
                     <AskFirst
                       label="Remove"
                       busyLabel="Removing…"
-                      back="Keep"
+                      about={person.email}
                       busy={remove.pending}
                       onConfirm={() => remove.run(() => call<User>("user_remove", { email: person.email }))}
                     />
@@ -346,7 +346,7 @@ function Tokens() {
                     <AskFirst
                       label="Revoke"
                       busyLabel="Revoking…"
-                      back="Keep it"
+                      about={token.name}
                       busy={action.pending}
                       onConfirm={() => revoke(token)}
                     />
@@ -388,20 +388,17 @@ function McpAddress({ address }: { address: string | null }) {
   );
 }
 
-function AskFirst(props: { label: string; busyLabel: string; back: string; busy: boolean; onConfirm: () => void }) {
-  const { label, busyLabel, back, busy, onConfirm } = props;
+/** `about` names the row in the opener's accessible name. */
+function AskFirst(props: { label: string; busyLabel: string; about: string; busy: boolean; onConfirm: () => void }) {
+  const { label, busyLabel, about, busy, onConfirm } = props;
   const confirm = useConfirm();
   if (confirm.asking) {
     return (
-      <Confirm as="span" back={back} busy={busy} onBack={confirm.back}>
-        <button type="button" className="danger" disabled={busy} onClick={onConfirm}>
-          {busy ? busyLabel : label}
-        </button>
-      </Confirm>
+      <Confirm as="span" action={busy ? busyLabel : label} busy={busy} onConfirm={onConfirm} onBack={confirm.back} />
     );
   }
   return (
-    <button ref={confirm.opener} type="button" className="danger" disabled={busy} onClick={() => confirm.ask(true)}>
+    <button ref={confirm.opener} type="button" aria-label={`${label} ${about}`} disabled={busy} onClick={() => confirm.ask(true)}>
       {label}…
     </button>
   );

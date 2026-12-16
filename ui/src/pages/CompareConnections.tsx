@@ -156,11 +156,8 @@ function ConnectionRow(props: {
       </td>
       <td className="row-actions">
         {confirm.asking ? (
-          <Confirm as="span" back="Keep" busy={removing} onBack={confirm.back}>
-            Remove {name}?{" "}
-            <button type="button" className="danger" disabled={removing} onClick={remove}>
-              Remove
-            </button>
+          <Confirm as="span" action="Remove" busy={removing} onConfirm={remove} onBack={confirm.back}>
+            Remove {name}?
           </Confirm>
         ) : (
           <>

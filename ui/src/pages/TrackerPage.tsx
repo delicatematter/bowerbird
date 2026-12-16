@@ -148,7 +148,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
           ))}
         </div>
       </SecretNamesUnder>
-      {!adding && <Delete id={id} name={title} />}
+      {!adding && <RemoveTracker id={id} name={title} />}
     </DraftPage>
   );
 }
@@ -374,16 +374,14 @@ function Held({ id, name, hold }: { id: string; name: string; hold: SignInHold }
           {HOLD_WHY_WORDS[hold.why]} · <When at={hold.since} />
         </span>
         {confirm.asking ? (
-          <Confirm as="span" back="Keep held" busy={action.pending} onBack={confirm.back}>
-            Clear hold?{" "}
-            <button
-              type="button"
-              className="danger"
-              disabled={action.pending}
-              onClick={() => action.run(() => call("sign_in_hold_clear", { indexer_id: id }), confirm.done)}
-            >
-              Clear hold
-            </button>
+          <Confirm
+            as="span"
+            action="Clear hold"
+            busy={action.pending}
+            onConfirm={() => action.run(() => call("sign_in_hold_clear", { indexer_id: id }), confirm.done)}
+            onBack={confirm.back}
+          >
+            Clear hold?
           </Confirm>
         ) : (
           <button ref={confirm.opener} type="button" aria-label={`Clear ${name}'s hold`} onClick={() => confirm.ask(true)}>
@@ -396,27 +394,25 @@ function Held({ id, name, hold }: { id: string; name: string; hold: SignInHold }
   );
 }
 
-function Delete({ id, name }: { id: string; name: string }) {
+function RemoveTracker({ id, name }: { id: string; name: string }) {
   const confirm = useConfirm();
   const action = useAction();
   return (
-    <div className="tracker-delete">
+    <div className="tracker-remove">
       {confirm.asking ? (
-        <Confirm as="span" back="Keep" busy={action.pending} onBack={confirm.back}>
-          Delete {name}?{" "}
-          <button
-            type="button"
-            className="danger"
-            disabled={action.pending}
-            /* Past the leave guard: unsaved edits to a deleted Tracker have nothing to keep. */
-            onClick={() => action.run(() => saveItems([{ kind: "tracker", id, item: null }]), () => redirect("/settings/trackers"))}
-          >
-            Delete tracker
-          </button>
+        <Confirm
+          as="span"
+          action="Remove"
+          busy={action.pending}
+          // Past the leave guard: unsaved edits to a removed Tracker have nothing to keep.
+          onConfirm={() => action.run(() => saveItems([{ kind: "tracker", id, item: null }]), () => redirect("/settings/trackers"))}
+          onBack={confirm.back}
+        >
+          Remove {name}?
         </Confirm>
       ) : (
-        <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>
-          Delete tracker…
+        <button ref={confirm.opener} type="button" aria-label={`Remove ${name}`} onClick={() => confirm.ask(true)}>
+          Remove…
         </button>
       )}
       {action.error && <ErrorBox error={action.error} />}

@@ -40,28 +40,23 @@
     "reason": "A button: an action, not an explanation."
   },
   {
-    "file": "src/title-head.tsx",
+    "file": "src/words.ts",
     "text": "No files on disk.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {
-    "file": "src/title-head.tsx",
+    "file": "src/words.ts",
     "text": "Deletes x from disk.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {
-    "file": "src/title-head.tsx",
+    "file": "src/words.ts",
     "text": "x x on disk, out of the Library.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {
-    "file": "src/title-head.tsx",
+    "file": "src/words.ts",
     "text": "Its Want is canceled.",
-    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
-  },
-  {
-    "file": "src/pages/Warnings.tsx",
-    "text": "Remove x ? Nothing more is downloaded for it.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {

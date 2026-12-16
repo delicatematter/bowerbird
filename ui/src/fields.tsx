@@ -9,6 +9,8 @@ import { Switch } from "./switch";
 import { restarted } from "./live";
 import { setLeaveGuard } from "./router";
 import { Help } from "./help";
+import { Confirm } from "./confirm";
+import { Modal } from "./modal";
 import { marks, mustGive, scalar } from "./field-marks";
 import { sayDone } from "./notice";
 import { SaveCancel } from "./save-cancel";
@@ -121,6 +123,8 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
   const [done, setDone] = useState(0);
+  // A link or Back held by the guard while the leave question is open.
+  const [leave, setLeave] = useState<() => void>();
   const settingsChanges = Object.keys(settings).length + Object.keys(items).length + Object.keys(secrets).length;
   const changes = settingsChanges + Object.keys(schedules).length;
 
@@ -128,7 +132,10 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     if (changes === 0) return;
     const unload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", unload);
-    const before = setLeaveGuard(() => window.confirm(LEAVE));
+    const before = setLeaveGuard((go) => {
+      setLeave(() => go);
+      return false;
+    });
     return () => {
       window.removeEventListener("beforeunload", unload);
       setLeaveGuard(before);
@@ -301,6 +308,20 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
         save,
       }}
     >
+      {leave && (
+        <Modal label={LEAVE} onClose={() => setLeave(undefined)}>
+          <Confirm
+            action="Leave"
+            onConfirm={() => {
+              setLeave(undefined);
+              leave();
+            }}
+            onBack={() => setLeave(undefined)}
+          >
+            {LEAVE}
+          </Confirm>
+        </Modal>
+      )}
       {onSaved ? (
         children
       ) : (
@@ -513,7 +534,7 @@ function ResetButton(props: { field: Field; value: unknown; disabled: boolean; p
       type="button"
       className="reset"
       title={words}
-      aria-label={words}
+      aria-label={`Reset ${props.field.key} to: ${shownValue(props.field, fallback)}`}
       disabled={props.disabled || (same(props.value, fallback) && !props.pinned)}
       onClick={props.onReset}
     >

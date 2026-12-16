@@ -38,6 +38,7 @@ import {
   capitalized,
   episodesLabel,
   nameAndYear,
+  removeTitleQuestion,
   partNumbers,
   warningAnswerLabel,
   warningWord,
@@ -375,13 +376,10 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
       ) : choosing ? (
         <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
       ) : removing ? (
-        <Confirm back="Back" busy={action.pending} onBack={confirm.back}>
+        <Confirm action={WARNING_ANSWER_LABEL.remove} busy={action.pending} onConfirm={() => answer("remove")} onBack={confirm.back}>
           {warning.title?.kind === "film"
-            ? `Remove ${warning.title.name}? Nothing more is downloaded for it.`
-            : `Leave ${episodes || "these episodes"} out? With nothing else on disk, the show goes.`}{" "}
-          <button type="button" className="danger" disabled={action.pending} onClick={() => answer("remove")}>
-            {WARNING_ANSWER_LABEL.remove}
-          </button>
+            ? removeTitleQuestion(warning.title, undefined, Boolean(want))
+            : `Leave ${episodes || "these episodes"} out? With nothing else on disk, the show goes.`}
         </Confirm>
       ) : (
         <div className="actions">
@@ -391,7 +389,7 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
               key={choice}
               ref={choice === "remove" ? confirm.opener : undefined}
               type="button"
-              className={choice === "cancel" ? "danger" : choice === "remove" ? undefined : "primary"}
+              className={choice === "cancel" || choice === "remove" ? undefined : "primary"}
               disabled={action.pending}
               onClick={() => answer(choice)}
             >

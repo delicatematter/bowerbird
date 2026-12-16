@@ -385,12 +385,15 @@ export function RemoveItem(props: { kind: string; id: string; name?: string; res
   return (
     <>
       {confirm.asking ? (
-        <Confirm as="span" back="Keep" busy={action.pending} onBack={confirm.back}>
+        <Confirm
+          as="span"
+          action={verb}
+          busy={action.pending}
+          onConfirm={() => action.run(() => saveItems([{ kind, id, item: null }]), confirm.done)}
+          onBack={confirm.back}
+        >
           {verb} {name}
-          {reset && " to built-in"}?{usedBy && ` Used by ${usedBy}`}{" "}
-          <button type="button" className="danger" disabled={action.pending} onClick={() => action.run(() => saveItems([{ kind, id, item: null }]), confirm.done)}>
-            {verb}
-          </button>
+          {reset && " to built-in"}?{usedBy && ` Used by ${usedBy}`}
         </Confirm>
       ) : (
         <button ref={confirm.opener} type="button" aria-label={`${verb} ${name}`} onClick={() => confirm.ask(true)}>
@@ -710,6 +713,7 @@ function MediaPathRow(props: {
     <span className="trouble">Check failed</span>
   ) : undefined;
   const detail = probe?.error || (known && first ? PLACEMENT_METHOD_WORDS[first] : undefined);
+  const placementWord = readOnly ? "Read-only" : known ? PLACEMENT_METHOD_LABEL[first] : "Check failed";
   return (
     <tr ref={row} data-media-path={id}>
       <td className="move" data-label="order">
@@ -740,31 +744,29 @@ function MediaPathRow(props: {
         {status && placement && (
           <>
             <span className="placement">{placement}</span>
-            <Help text={detail || undefined} about={`${id} placement`} />
+            <Help text={detail || undefined} about={`${placementWord} on ${id}`} />
           </>
         )}
       </td>
       <td className="row-actions">
         {props.editable &&
           (confirm.asking ? (
-            <Confirm as="span" back="Keep" onBack={confirm.back}>
+            <Confirm
+              as="span"
+              action="Remove"
+              onConfirm={() => {
+                confirm.done();
+                props.onRemove();
+              }}
+              onBack={confirm.back}
+            >
               Remove {id}?
               {held && (
                 <>
                   {" "}
                   {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · stays on disk
                 </>
-              )}{" "}
-              <button
-                type="button"
-                className="danger"
-                onClick={() => {
-                  confirm.done();
-                  props.onRemove();
-                }}
-              >
-                Remove
-              </button>
+              )}
             </Confirm>
           ) : (
             <>

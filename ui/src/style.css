@@ -135,9 +135,27 @@ h3 {
   color: var(--mute);
 }
 
+/* One focus ring for every control; not red, which means a refusal (#1890, #2094). */
 :focus-visible {
-  outline: 2px solid var(--redhi);
+  outline: 2px solid var(--beam);
   outline-offset: 2px;
+}
+
+main:focus {
+  outline: none;
+}
+
+/* First in the page: hidden until a keyboard reaches it. */
+a.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 70;
+  transform: translateY(-200%);
+}
+
+a.skip-link:focus {
+  transform: none;
 }
 
 .muted,
@@ -223,16 +241,16 @@ button.primary:active {
   background: #d4d4d8;
 }
 
+/* Drawn only by Confirm (#1870). Filled, so it outweighs Keep with color off too. */
 button.danger {
-  background: transparent;
-  border-color: transparent;
-  color: var(--dim);
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--white);
 }
 
 button.danger:hover {
-  background: #1f0a0d;
-  border-color: var(--red);
-  color: var(--white);
+  background: var(--redhi);
+  border-color: var(--redhi);
 }
 
 button.link {
@@ -319,13 +337,11 @@ textarea:hover {
   border-color: var(--seam);
 }
 
-/* Red is for errors only: a focused field is not one (#1802). */
+/* The ring is the one focus mark (:focus-visible); red is for errors only (#1802). */
 input:focus,
 select:focus,
 textarea:focus {
-  outline: none;
   border-color: var(--dim);
-  box-shadow: 0 0 0 3px rgb(163 165 173 / 0.18);
 }
 
 input[aria-invalid="true"],
@@ -1348,11 +1364,6 @@ main {
   transform: translateY(1px);
 }
 
-.card:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--red);
-}
-
 /* Room above every poster for a show's second sheet; content-visibility clips what overflows. */
 .card .gate {
   position: relative;
@@ -1644,6 +1655,12 @@ main {
   color: var(--ink);
 }
 
+/* A confirm opened in the head row takes a row of its own (#1870). */
+.title-head .head-actions > .confirm,
+.title-head .head-actions > .error-box {
+  flex-basis: 100%;
+}
+
 .tag-editor,
 .title-head > div > .tags {
   margin-top: 20px;
@@ -1738,6 +1755,12 @@ main {
   align-items: center;
   gap: 8px 12px;
   margin: 0;
+}
+
+/* The two choices never part across a wrap. */
+.confirm-choices {
+  display: inline-flex;
+  gap: 12px;
 }
 
 .confirm ul {
@@ -4205,7 +4228,7 @@ tr.row-link:hover {
   margin: 8px 0 0;
 }
 
-.tracker-delete {
+.tracker-remove {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;

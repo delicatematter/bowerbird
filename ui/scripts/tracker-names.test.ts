@@ -90,7 +90,7 @@ test("an id `tracker_list` lacks reads as itself", async () => {
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
 
-test("a Tracker's page asks to delete it by its name", async () => {
+test("a Tracker's page asks to remove it by its name", async () => {
   const item = { script: "lanternhall", site: { url: "https://lanternhall.example/" } };
   const page = await mount(() => createElement(TrackerPage, { id: "lanternhall" }), "/settings/trackers/lanternhall", {
     tracker_list: {
@@ -109,8 +109,8 @@ test("a Tracker's page asks to delete it by its name", async () => {
   });
   assert.match(page.text(), /Lantern Hall/, "its title is the name");
   assert.equal(page.findAll((e) => e.getAttribute("aria-label") === "Clear Lantern Hall's hold").length, 1);
-  await page.click(page.find("Delete tracker…", "button"));
-  assert.match(page.text(), /Delete Lantern Hall\?/);
+  await page.click(page.find("Remove Lantern Hall", "button"));
+  assert.match(page.text(), /Remove Lantern Hall\?/);
   assert.doesNotMatch(page.text(), /lanternhall/);
 });
 

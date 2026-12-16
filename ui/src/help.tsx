@@ -18,10 +18,10 @@ export function rowOf(mark: Element): Element {
 
 /**
  * A question mark after the thing it explains, named "About `about`"; `text` shows above or below
- * that thing's row. With `id`, a field's input names the tip in `aria-describedby` too. No `text`, no mark.
+ * that thing's row. With `details` it is an "i" named "Details of `about`", for facts the row has no room for (#1890). With `id`, a field's input names the tip in `aria-describedby` too. No `text`, no mark.
  * The tip takes no pointer (style.css), so a control under it stays in reach, and it closes as the pointer leaves the mark.
  */
-export function Help(props: { text?: ReactNode; about: string; id?: string }) {
+export function Help(props: { text?: ReactNode; about: string; id?: string; details?: boolean }) {
   const own = useId();
   const tipId = props.id ?? own;
   const mark = useRef<HTMLButtonElement>(null);
@@ -84,7 +84,7 @@ export function Help(props: { text?: ReactNode; about: string; id?: string }) {
         ref={mark}
         type="button"
         className="help-mark"
-        aria-label={`About ${props.about}`}
+        aria-label={`${props.details ? "Details of" : "About"} ${props.about}`}
         aria-describedby={tipId}
         onMouseEnter={show}
         onMouseLeave={() => setOpen(false)}
@@ -93,7 +93,7 @@ export function Help(props: { text?: ReactNode; about: string; id?: string }) {
         // Safari does not focus a tapped button, so the tap itself opens it.
         onClick={show}
       >
-        ?
+        {props.details ? "i" : "?"}
       </button>
       {createPortal(
         <span ref={tip} id={tipId} role="tooltip" className="tooltip" hidden={!open} style={style}>

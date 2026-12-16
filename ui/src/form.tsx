@@ -1,9 +1,10 @@
 // The one dialog and the one form page: a list's Add and Edit open one of them, never a form on the list (#1218).
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { Confirm } from "./confirm";
 import { ErrorBox } from "./common";
 import { PageHead } from "./page-head";
 import { useDraft } from "./fields";
+import { Modal } from "./modal";
 import { Link, navigate } from "./router";
 import { sayDone, type Saved, type Submit } from "./notice";
 import { SaveCancel } from "./save-cancel";
@@ -50,59 +51,46 @@ function Buttons(props: FormProps & { onCancel: () => void; className?: string }
 }
 
 /**
- * Over the page: Cancel, Escape and a click beside it close it, asking first when `dirty`; focus
- * comes back to what opened it. `head` replaces the plain heading.
+ * Over the page, in a `Modal`: Cancel, Escape, Back and a click beside it close it, asking first in place when `dirty`.
+ * `head` replaces the plain heading.
  */
 export function Dialog(props: FormProps & { label: string; head?: ReactNode; className?: string; dirty?: boolean; onClose: () => void }) {
-  const form = useRef<HTMLFormElement>(null);
-  // Read while rendering: by the effect, a field's autoFocus has taken it.
-  const [opener] = useState(() => document.activeElement);
-  useEffect(() => {
-    const root = document.documentElement;
-    const overflow = root.style.overflow;
-    root.style.overflow = "hidden";
-    // The page behind takes no focus while it is open.
-    const app = document.getElementById("root");
-    app?.setAttribute("inert", "");
-    if (!form.current?.contains(document.activeElement)) form.current?.focus();
-    return () => {
-      root.style.overflow = overflow;
-      app?.removeAttribute("inert");
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, []);
+  // While asking: what had focus, to go back to on Keep.
+  const [asking, setAsking] = useState<Element | null>();
   const close = () => {
-    if (!props.dirty || window.confirm("Close without saving?")) props.onClose();
+    if (!props.dirty) props.onClose();
+    else if (asking === undefined) setAsking(document.activeElement);
   };
-  // In the body: inside the header's stacking context the backdrop could not cover the page.
-  return createPortal(
-    <div className="dialog-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()}>
-      <form
-        ref={form}
-        tabIndex={-1}
-        // Our refusals show beside the field; the browser's own would stop Save before them.
-        noValidate
-        className={`dialog${props.className ? ` ${props.className}` : ""}`}
-        role="dialog"
-        aria-modal="true"
-        aria-label={props.label}
-        onKeyDown={formKeys(close)}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!props.busy && props.ready !== false) void sayDone(props.submit, props.onSubmit());
-        }}
-      >
-        {props.head ?? (
-          <div className="dialog-head">
-            <h2>{props.label}</h2>
-          </div>
-        )}
-        <div className="dialog-scroll">{props.children}</div>
-        {/* The dialog's own className is not the buttons'. */}
+  const keep = () => {
+    setAsking(undefined);
+    if (asking instanceof HTMLElement && asking.isConnected) asking.focus();
+  };
+  return (
+    <Modal
+      label={props.label}
+      className={props.className}
+      onClose={close}
+      onKeyDown={enterSubmits}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!props.busy && props.ready !== false) void sayDone(props.submit, props.onSubmit());
+      }}
+    >
+      {props.head ?? (
+        <div className="dialog-head">
+          <h2>{props.label}</h2>
+        </div>
+      )}
+      <div className="dialog-scroll">{props.children}</div>
+      {asking === undefined ? (
+        // The dialog's own className is not the buttons'.
         <Buttons {...props} className={undefined} onCancel={close} />
-      </form>
-    </div>,
-    document.body,
+      ) : (
+        <Confirm as="div" action="Close" onConfirm={props.onClose} onBack={keep}>
+          Close without saving?
+        </Confirm>
+      )}
+    </Modal>
   );
 }
 

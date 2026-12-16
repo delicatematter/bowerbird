@@ -58,11 +58,14 @@ export function CancelDownload(props: { jobId: string; titleId: string; download
   return (
     <div className="cancel-download">
       {confirm.asking ? (
-        <Confirm back="Keep" busy={action.pending} onBack={confirm.back} as="span">
-          <Question tracker={confirm.asking} download={download} />{" "}
-          <button type="button" className="danger" disabled={action.pending} onClick={cancel}>
-            {action.pending ? "Canceling…" : "Cancel download"}
-          </button>
+        <Confirm
+          as="span"
+          action={action.pending ? "Canceling…" : "Cancel download"}
+          busy={action.pending}
+          onConfirm={cancel}
+          onBack={confirm.back}
+        >
+          <Question tracker={confirm.asking} download={download} />
         </Confirm>
       ) : (
         <button ref={confirm.opener} type="button" disabled={action.pending} onClick={ask}>

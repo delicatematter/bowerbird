@@ -71,7 +71,7 @@ export function Secrets() {
                     </td>
                     <td>{secret.used_by.length === 0 ? <span className="muted">unused</span> : <UsedBy name={secret.name} uses={secret.used_by} />}</td>
                     <td>
-                      {secret.set && secret.used_by.length === 0 && <Delete name={secret.name} action={action} />}
+                      {secret.set && secret.used_by.length === 0 && <RemoveSecret name={secret.name} action={action} />}
                     </td>
                   </tr>
                 ))}
@@ -84,25 +84,22 @@ export function Secrets() {
   );
 }
 
-function Delete({ name, action }: { name: string; action: ReturnType<typeof useAction> }) {
+function RemoveSecret({ name, action }: { name: string; action: ReturnType<typeof useAction> }) {
   const confirm = useConfirm();
   if (confirm.asking) {
     return (
-      <Confirm as="span" back="Back" busy={action.pending} onBack={confirm.back}>
-        <button
-          type="button"
-          className="danger"
-          disabled={action.pending}
-          onClick={() => action.run(() => call("secret_remove", { name }), confirm.done)}
-        >
-          Delete
-        </button>
-      </Confirm>
+      <Confirm
+        as="span"
+        action="Remove"
+        busy={action.pending}
+        onConfirm={() => action.run(() => call("secret_remove", { name }), confirm.done)}
+        onBack={confirm.back}
+      />
     );
   }
   return (
-    <button ref={confirm.opener} type="button" aria-label={`Delete ${name}`} onClick={() => confirm.ask(true)}>
-      Delete…
+    <button ref={confirm.opener} type="button" aria-label={`Remove ${name}`} onClick={() => confirm.ask(true)}>
+      Remove…
     </button>
   );
 }

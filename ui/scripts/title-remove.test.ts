@@ -152,3 +152,24 @@ test("a removed Title among a match's candidates reads Removed, not Already in t
   assert.equal(label && words(label), "Removed");
   assert.equal(label?.getAttribute("href"), `/titles/${TITLE_ID}`);
 });
+
+// #1870, #1890: the confirm opens on Keep and words the files as a Warning's Remove does; Change match opens on its name
+// field. Mutations: `Confirm` focusing its action: the first focus check fails; `Rematch` without its focus effect: the
+// name field check fails; Escape not wired to Back: the opener check fails.
+test("Remove opens on Keep and Escape gives focus back; Change match opens on its name field", async () => {
+  const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, library());
+  const remove = page.find("Remove…", "button");
+  remove.focus();
+  await page.click(remove);
+  assert.equal(document.activeElement?.textContent, "Keep");
+  assert.match(page.text(), /Remove Quillmere \(2019\)\? 1 file stays on disk, out of the Library\. Remove Keep/);
+  await page.press(document.activeElement as HTMLElement, "Escape");
+  assert.equal(document.activeElement, page.find("Remove…", "button"));
+
+  const change = page.find("Change match…", "button");
+  change.focus();
+  await page.click(change);
+  assert.equal(document.activeElement?.getAttribute("aria-label"), "Name");
+  await page.press(document.activeElement as HTMLElement, "Escape");
+  assert.equal(document.activeElement, page.find("Change match…", "button"));
+});

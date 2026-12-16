@@ -1,5 +1,6 @@
 // One way to ask before a destructive action, in the page (#494).
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { KEEP_LABEL } from "./words";
 
 /**
  * Whether a confirm is open, and what it asks about. Put `opener` on the button that opens it:
@@ -28,17 +29,18 @@ export function useConfirm<T = true>() {
 }
 
 /**
- * The open confirm: `children` hold the question and the destructive button, then the safe choice
- * named `back`. Focus starts on the safe choice; Escape backs out.
+ * The open confirm: the question in `children`, the destructive `action`, then Keep. Focus starts on Keep; Escape keeps.
+ * The one place a destructive button is drawn (`button.danger`).
  */
 export function Confirm(props: {
-  back: string;
+  action: ReactNode;
+  onConfirm: () => void;
   onBack: () => void;
   busy?: boolean;
   as?: "p" | "span" | "div";
-  children: ReactNode;
+  children?: ReactNode;
 }) {
-  const { back, onBack, busy = false, as: Tag = "p", children } = props;
+  const { action, onConfirm, onBack, busy = false, as: Tag = "p", children } = props;
   const safe = useRef<HTMLButtonElement>(null);
   useEffect(() => safe.current?.focus(), []);
   const onKeyDown = (event: KeyboardEvent) => {
@@ -48,10 +50,16 @@ export function Confirm(props: {
   };
   return (
     <Tag className="confirm" role="alert" onKeyDown={onKeyDown}>
-      {children}{" "}
-      <button ref={safe} type="button" disabled={busy} onClick={onBack}>
-        {back}
-      </button>
+      {children}
+      {children != null && " "}
+      <span className="confirm-choices">
+        <button type="button" className="danger" disabled={busy} onClick={onConfirm}>
+          {action}
+        </button>{" "}
+        <button ref={safe} type="button" disabled={busy} onClick={onBack}>
+          {KEEP_LABEL}
+        </button>
+      </span>
     </Tag>
   );
 }

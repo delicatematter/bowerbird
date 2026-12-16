@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { SESSION_KEY, SIGNED_OUT, call } from "./api";
 import { session, signOut } from "./auth";
 import { ErrorBox, Loading, NotFound, forgetLoaded, toOperationError, useLoad } from "./common";
@@ -85,6 +85,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const onWarnings = warnings > 0 && on(WARNINGS_PATH);
   return (
     <>
+      <SkipLink />
       <header className="site-header">
         <Link to="/" className="brand">
           <i className="port" aria-hidden="true" />
@@ -127,7 +128,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           {line}
         </p>
       )}
-      <main>
+      <main id="main" tabIndex={-1}>
         {path === "/settings" ? null : path.startsWith("/settings/") ? (
           <SettingsLayout path={path}>
             <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
@@ -138,6 +139,19 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
       </main>
       <Notice />
     </>
+  );
+}
+
+/** Past the header to the page (#1890). Not a `#main` address: the router would take it as leaving. */
+function SkipLink() {
+  const skip = (event: MouseEvent) => {
+    event.preventDefault();
+    document.getElementById("main")?.focus();
+  };
+  return (
+    <a href="#main" className="button skip-link" onClick={skip}>
+      Skip to content
+    </a>
   );
 }
 

@@ -1,6 +1,6 @@
 // The head of a Title's page and of its Want's page, drawn once for both (#2005): poster, name, the one row of
 // actions, Tags, then the page's facts. Every action is in the row on both pages, offered by the same rules.
-import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { call } from "./api";
 import { AskAgain, CancelWant } from "./cancel-want";
 import { ErrorBox, KindTag, Poster, ReleaseName, Tags, mediaPathPage, useAction, useLoad, useMediaPaths, Year } from "./common";
@@ -38,12 +38,11 @@ import {
   REMOVED_LABEL,
   SHOW_STATUS_LABEL,
   WANT_STATE_LABEL,
-  countOf,
   episodesLabel,
   isShow,
   minutesLabel,
-  nameAndYear,
   partNumbers,
+  removeTitleQuestion,
   withoutYear,
 } from "./words";
 
@@ -224,12 +223,26 @@ function ChangeMatch({ title, open, onToggle }: { title: Title; open: boolean; o
   );
 }
 
-/** Pick another entry for a matched Title; its files and Want stay. */
+/** Pick another entry for a matched Title; its files and Want stay. Opens on its name field; Escape gives focus back to Change match. */
 export function Rematch({ title, onDone }: { title: Title; onDone: () => void }) {
   const pick = useAction();
+  const panel = useRef<HTMLElement>(null);
+  const opener = useRef<Element | null>(null);
+  useEffect(() => {
+    opener.current = document.activeElement;
+    panel.current?.querySelector("input")?.focus();
+  }, []);
   const choose = (picked: TitleMetadata) => pick.run(() => call<TitleRefreshOutput>("title_refresh", rematchInput(title, picked)), onDone);
   return (
-    <section className="panel">
+    <section
+      ref={panel}
+      className="panel"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        onDone();
+        if (opener.current instanceof HTMLElement) opener.current.focus();
+      }}
+    >
       <h2>Change match</h2>
       <TitleSearch kinds={[title.kind]} first={{ kind: title.kind, name: title.name, year: "" }} onPick={choose} onClose={onDone} busy={pick.pending} matchedTitleId={title.id} />
       {pick.error && <ErrorBox error={pick.error} />}
@@ -260,17 +273,17 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
   return (
     <>
       {plan ? (
-        <Confirm as="div" back="Keep it" busy={busy} onBack={confirm.back}>
-          Remove {nameAndYear(title.name, title.year)}?{" "}
-          {plan.files === 0
-            ? "No files on disk."
-            : plan.deletes_files
-              ? `Deletes ${countOf(plan.files, "file")} from disk.`
-              : `${countOf(plan.files, "file")} ${plan.files === 1 ? "stays" : "stay"} on disk, out of the Library.`}{" "}
-          {wanted && "Its Want is canceled. "}
+        <Confirm
+          as="div"
+          action={busy ? "Removing…" : plan.deletes_files && plan.files > 0 ? "Remove and delete files" : "Remove"}
+          busy={busy}
+          onConfirm={() => apply(plan)}
+          onBack={confirm.back}
+        >
+          {removeTitleQuestion(title, plan, wanted)}
           {plan.kept.length > 0 && (
             <>
-              Kept, shared with others:
+              {" "}Kept, shared with others:
               <ul>
                 {plan.kept.map((reason) => (
                   <li key={reason}>{reason}</li>
@@ -278,9 +291,6 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
               </ul>
             </>
           )}
-          <button type="button" className="danger" disabled={busy} onClick={() => apply(plan)}>
-            {busy ? "Removing…" : plan.deletes_files && plan.files > 0 ? "Remove and delete files" : "Remove"}
-          </button>
         </Confirm>
       ) : (
         <button ref={confirm.opener} type="button" disabled={busy} onClick={ask}>

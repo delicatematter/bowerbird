@@ -114,6 +114,9 @@ export const COVERED_LABEL = "Covered";
 /** Behind Covered's mark: where its Titles go instead. */
 export const coveredHelp = (by: string[]) => `Its Titles go to ${by.join(", ")} first`;
 
+/** Every confirm's safe choice (#1870). */
+export const KEEP_LABEL = "Keep";
+
 /** A run under way: a Schedule's or a scan's, from its start until its result shows. */
 export const RUNNING_LABEL = "Running";
 
@@ -159,6 +162,22 @@ export const dotJoined = (pieces: (string | false | null | undefined)[]) => piec
 
 /** "1 episode", "4 releases": every count says what it counts. */
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Removing a Title asks this wherever it is offered, from `title_remove`'s plan (#1870). With no plan, no files sentence. */
+export function removeTitleQuestion(
+  title: { name: string; year?: number | null },
+  plan: { files: number; deletes_files: boolean } | undefined,
+  wanted: boolean,
+): string {
+  const files = !plan
+    ? undefined
+    : plan.files === 0
+      ? "No files on disk."
+      : plan.deletes_files
+        ? `Deletes ${countOf(plan.files, "file")} from disk.`
+        : `${countOf(plan.files, "file")} ${plan.files === 1 ? "stays" : "stay"} on disk, out of the Library.`;
+  return [`Remove ${nameAndYear(title.name, title.year)}?`, files, wanted && "Its Want is canceled."].filter(Boolean).join(" ");
+}
 
 /** A filtered list's count, "0 of 17 titles"; with no `whole`, plain `countOf`. */
 export const countOfWhole = (n: number, whole: number | undefined, one: string) =>
@@ -774,13 +793,13 @@ export function scanNews(scan: { adopted: number; unmatched: number; gone: numbe
   return words.join(", ");
 }
 
-/** What the first Placement method a Media path tries costs: its label's tooltip. */
+/** What the first Placement method a Media path tries is, and what it costs: its label's tooltip. */
 export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
-  block_share: "No extra space",
-  reflink: "No extra space",
-  hardlink: "No extra space",
-  copy: "Full size",
-  move: "No extra space",
+  block_share: "Shares the download's blocks; no extra space",
+  reflink: "A copy sharing the download's blocks; no extra space",
+  hardlink: "A second name for the download's file; no extra space",
+  copy: "A full copy of the download; takes its size again",
+  move: "Moved out of the Unpack folder; no extra space",
 };
 
 /** The first Placement method a Media path tries, as its one value. */

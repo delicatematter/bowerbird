@@ -52,11 +52,14 @@ function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: (
   const { refused, busy, onScanAnyway } = props;
   const confirm = useConfirm();
   return confirm.asking ? (
-    <Confirm back="Back" busy={busy} onBack={confirm.back} as="span">
-      Mark {countOf(refused.gone, "file")} gone? Each raises a File gone Warning.{" "}
-      <button type="button" className="danger" disabled={busy} onClick={onScanAnyway}>
-        {busy ? RUNNING_LABEL : refused.gone === 1 ? "Mark it gone" : "Mark them gone"}
-      </button>
+    <Confirm
+      as="span"
+      action={busy ? RUNNING_LABEL : refused.gone === 1 ? "Mark it gone" : "Mark them gone"}
+      busy={busy}
+      onConfirm={onScanAnyway}
+      onBack={confirm.back}
+    >
+      Mark {countOf(refused.gone, "file")} gone? Each raises a File gone Warning.
     </Confirm>
   ) : (
     <button ref={confirm.opener} type="button" onClick={() => confirm.ask(true)}>

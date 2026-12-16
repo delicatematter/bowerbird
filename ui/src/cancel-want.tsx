@@ -22,11 +22,8 @@ export function CancelWantConfirm(props: {
       if (worked) say({ word: WANT_STATE_LABEL.canceled, ...titleNamed(title) });
     });
   return (
-    <Confirm as="span" back="Keep Want" busy={busy} onBack={onBack}>
-      {cancelWantQuestion(downloads)}{" "}
-      <button type="button" className="danger" disabled={busy} onClick={cancel}>
-        Cancel Want
-      </button>
+    <Confirm as="span" action="Cancel Want" busy={busy} onConfirm={cancel} onBack={onBack}>
+      {cancelWantQuestion(downloads)}
     </Confirm>
   );
 }

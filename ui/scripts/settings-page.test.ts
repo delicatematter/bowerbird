@@ -121,12 +121,12 @@ test("a Tracker's edit waits on its own page until Save", async () => {
   assert.deepEqual(saves(), [[{ kind: "tracker", id: "lanternhall", item: { ...TRACKER, site: { url: "https://lanternhall.example/new/" } } }]]);
 });
 
-test("a confirmed Delete tracker saves at once", async () => {
+test("a confirmed Remove of a Tracker saves at once", async () => {
   const page = await mount(LanternHall, "/settings/trackers/lanternhall", tracker());
   await page.type(page.find<HTMLInputElement>("site.url", "input"), "https://lanternhall.example/new/");
-  await page.click(page.find("Delete tracker…", "button"));
+  await page.click(page.find("Remove…", "button"));
   assert.deepEqual(saves(), []);
-  await page.click(page.find("Delete tracker", "button"));
+  await page.click(confirmed(page));
   assert.deepEqual(saves(), [[{ kind: "tracker", id: "lanternhall", item: null }]]);
 });
 

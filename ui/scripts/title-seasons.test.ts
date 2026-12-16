@@ -194,3 +194,13 @@ test("on a held show with no Want, a season's switch asks for its unheld episode
     selection: { seasons: [], parts: seasonTwo.slice(4).map(({ season, number }) => ({ season, number })) },
   });
 });
+
+// #1890: a screen reader lists buttons by name, so a row's button says its row. Mutation: the episode Want's aria-label
+// dropped: the repeated Want fails the check.
+test("no two buttons on a show's page share a name, and an episode's Want names its episode", async () => {
+  const shown = await page();
+  const names = shown.findAll((element) => element.tagName === "BUTTON").map((button) => button.getAttribute("aria-label") ?? words(button));
+  assert.deepEqual(names.filter((name, at) => names.indexOf(name) !== at), []);
+  assert.ok(names.includes("Want S01E10"));
+  assert.ok(names.includes("Pick release S02E01"));
+});

@@ -104,11 +104,14 @@ export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
                   {take && running && confirm.asking === release.name && (
                     <tr className="confirm-row">
                       <td colSpan={COLUMNS}>
-                        <Confirm as="span" back="Keep" busy={take.busy} onBack={confirm.back}>
-                          Replace <ReleaseName name={running} /> with <ReleaseName name={release.name} />?{" "}
-                          <button type="button" className="danger" disabled={take.busy} onClick={() => take.onTake(release.name)}>
-                            Replace
-                          </button>
+                        <Confirm
+                          as="span"
+                          action="Replace"
+                          busy={take.busy}
+                          onConfirm={() => take.onTake(release.name)}
+                          onBack={confirm.back}
+                        >
+                          Replace <ReleaseName name={running} /> with <ReleaseName name={release.name} />?
                         </Confirm>
                       </td>
                     </tr>
