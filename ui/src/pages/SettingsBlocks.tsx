@@ -26,6 +26,7 @@ import type {
   SettingsSaveOutput,
 } from "../types";
 import {
+  COVERED_LABEL,
   PLACEMENT_METHOD_LABEL,
   PLACEMENT_METHOD_WORDS,
   ordinal,
@@ -33,6 +34,7 @@ import {
   configKindMany,
   configKindOne,
   countOf,
+  coveredHelp,
   groupWords,
   kindWord,
   typedName,
@@ -537,6 +539,14 @@ export function MediaPaths(props: { titled?: boolean }) {
       setMoving((last) => ({ id, by, n: (last?.n ?? 0) + 1 }));
     };
     const rulesIn = (entry: unknown) => (Array.isArray(at(entry, "placement")) ? (at(entry, "placement") as PlacementRule[]) : []);
+    // A move or rule edit shows before `media_path_list` re-reads, and its verdict was for the list before.
+    const shape = (id: string, rules: PlacementRule[]) => [id, rules.map((rule) => [rule.kind, rule.tags ?? []])];
+    const servedAsShown =
+      media_paths === undefined ||
+      same(
+        media_paths.map((entry) => shape(idOf(entry), rulesIn(entry))),
+        statuses.map((status) => shape(status.media_path_id, status.placement)),
+      );
     const catchAll = catchAlls(
       media_paths
         ? media_paths.map((entry) => ({ id: idOf(entry), placement: rulesIn(entry) }))
@@ -575,6 +585,7 @@ export function MediaPaths(props: { titled?: boolean }) {
                     moved={moving?.id === id ? moving : undefined}
                     onFocused={() => setMoving(undefined)}
                     status={status}
+                    coveredBy={servedAsShown ? status?.covered_by : undefined}
                     editable={entry !== undefined && mediaPathField !== undefined}
                     onEdit={() => setOpen({ id })}
                     onRemove={() => save((media_paths ?? []).filter((other) => idOf(other) !== id))}
@@ -639,6 +650,8 @@ function MediaPathRow(props: {
   onFocused: () => void;
   /** Absent for a Media path not saved yet. */
   status?: MediaPathStatus;
+  /** The earlier Media paths taking every Title its rules match; absent while the served order is not the one shown. */
+  coveredBy?: string[];
   /** In the Library item, so Edit and Remove change it. */
   editable: boolean;
   onEdit: () => void;
@@ -699,6 +712,12 @@ function MediaPathRow(props: {
       <td data-label="path">{props.path && <code className="media-path-path">{props.path}</code>}</td>
       <td data-label="placement">
         <PlacementRules rules={props.rules} />
+        {props.coveredBy && props.coveredBy.length > 0 && (
+          <span className="nowrap">
+            <span className="pill pill-trouble">{COVERED_LABEL}</span>
+            <Help text={coveredHelp(props.coveredBy)} about={`${id} covered`} />
+          </span>
+        )}
       </td>
       <td className="nowrap" data-label="Method">
         {status && placement && (

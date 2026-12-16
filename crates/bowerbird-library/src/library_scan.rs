@@ -4529,6 +4529,63 @@ mod tests {
         assert!(listed.media_paths.is_empty());
     }
 
+    /// #2027: `media_path_list` names, on a Tag-rule Media path after the catch-alls, the
+    /// Media paths that take its Titles first; the page reads the verdict, it does not judge.
+    #[tokio::test]
+    async fn media_path_list_names_the_media_paths_that_cover_one() {
+        use bowerbird_core::{CallContext, Caller, NoInput};
+
+        use crate::media_path_storage::MediaPathList;
+
+        let dir = tempfile::tempdir().unwrap();
+        let rule = |kind, tags: &[&str]| PlacementRule {
+            kind,
+            tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
+        };
+        let mut media_paths = Vec::new();
+        for (id, rules) in [
+            ("films", vec![rule(Kind::Film, &[])]),
+            ("shows", vec![rule(Kind::Show, &[])]),
+            (
+                "standup",
+                vec![
+                    rule(Kind::Film, &["standup"]),
+                    rule(Kind::Show, &["standup"]),
+                ],
+            ),
+        ] {
+            let path = dir.path().join(id);
+            fs::create_dir_all(&path).unwrap();
+            media_paths.push((id, path, rules));
+        }
+        let store = store_in(dir.path());
+        let scan = scanner_placing(&store, &media_paths, Tagged(BTreeMap::new()));
+        let listed = MediaPathList {
+            store,
+            library_config: scan.library_config.clone(),
+            statting: Default::default(),
+        }
+        .call(
+            CallContext {
+                caller: Caller::User(bowerbird_core::id::UserId::generate()),
+            },
+            NoInput {},
+        )
+        .await
+        .unwrap();
+        let covered = |id: &str| {
+            listed
+                .status(id)
+                .covered_by
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(covered("standup"), ["films", "shows"]);
+        assert!(covered("films").is_empty());
+        assert!(covered("shows").is_empty());
+    }
+
     #[test]
     fn marking_gone_stops_at_too_many() {
         assert!(check_gone(0, 100, 10).is_ok(), "nothing gone");

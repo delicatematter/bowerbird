@@ -617,6 +617,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_job_whose_cancel_left_nothing_to_send_names_who_canceled`; `a_job_refused_after_a_cancel_names_no_cancel`; `a_job_whose_next_release_failed_after_a_cancel_names_no_cancel` (`crates/bowerbird-engine/tests/download_faults.rs`); `ui/scripts/job-canceled.test.ts`
   - Code: `job::ended_on_cancel` (`bowerbird-engine/src/job.rs`), `canceled` (`bowerbird-engine/src/operations.rs`), `jobWord` and `canceledByLabel` (`ui/src/words.ts`), `ui/src/job-story.tsx`
   - Mutated: the cancel's step naming no one (no name once forgotten); `ended_on_cancel` reading the oldest refuse step (a later refusal reads Canceled); `canceled` not requiring the Job ended in Decide (a later Fetch failure reads Canceled); `jobWord` leaving out `canceled` (it reads Failed); History leaving out `canceledByLabel` (no name); the Job's story dropping the cancel's step
+- **5.35** A library place that the places above it always take first reads Covered. No new film or show goes there by its rules. Its question mark names the places that take them. Saving such an order is allowed. A film or show picked for it still goes there.
+  - Tests: `a_media_path_earlier_rules_take_everything_from_is_covered`; `media_path_list_names_the_media_paths_that_cover_one`; `ui/scripts/media-path-covered.test.ts`
+  - Code: `Library::covered_by` (`crates/bowerbird-core/src/library.rs`)
+  - Mutated: an earlier rule covering when it shares any one Tag, not all of them (the unit test fails); `media_path_list` serving no verdict (the interface test fails); the row's Covered word dropped (both page tests fail); the page judging the rules itself (the no-verdict test fails)
 
 ## 6. When things come out
 

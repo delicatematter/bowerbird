@@ -1792,6 +1792,11 @@ export type MediaPathReason = "already_there" | "picked" | "rule";
 
 export type MediaPathStatus = {
   /**
+   * The earlier Media paths that take every Title its rules match, so none goes here by
+   * rule; it still takes a pick and keeps its files. Empty when its rules take some Title.
+   */
+  covered_by: MediaPathId[];
+  /**
    * What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
    * Empty while the probe found the Media path read-only: nothing can be placed there.
    */

@@ -175,6 +175,41 @@ impl Library {
     pub fn media_path_ids(&self) -> impl Iterator<Item = &MediaPathId> {
         self.media_paths.iter().map(|media_path| &media_path.id)
     }
+
+    /// The earlier Media paths that take every Title `id`'s rules match, in order. Empty when a
+    /// rule of `id` would still take some Title, it has no rules, or it is first or unknown.
+    ///
+    /// A Title with exactly a rule's Tags matches an earlier rule only if that rule's Tags are a
+    /// subset, so comparing rule with rule misses no union of earlier rules.
+    pub fn covered_by(&self, id: &MediaPathId) -> Vec<MediaPathId> {
+        let Some((at, own)) = self
+            .media_paths
+            .iter()
+            .enumerate()
+            .find(|(_, media_path)| media_path.id == *id)
+        else {
+            return Vec::new();
+        };
+        let earlier = &self.media_paths[..at];
+        let mut covering: Vec<&MediaPathId> = Vec::new();
+        for rule in &own.placement {
+            let first = earlier.iter().find(|media_path| {
+                media_path.placement.iter().any(|before| {
+                    before.kind == rule.kind
+                        && before.tags.iter().all(|tag| rule.tags.contains(tag))
+                })
+            });
+            let Some(first) = first else {
+                return Vec::new();
+            };
+            covering.push(&first.id);
+        }
+        earlier
+            .iter()
+            .filter(|media_path| covering.contains(&&media_path.id))
+            .map(|media_path| media_path.id.clone())
+            .collect()
+    }
 }
 
 impl ConfigKind for Library {
@@ -303,6 +338,65 @@ mod tests {
                 tags: Vec::new(),
             }],
         }
+    }
+
+    /// #2027: a Tag-rule Media path after the catch-alls takes nothing by rule; moved first, or
+    /// after a narrower rule, it does.
+    #[test]
+    fn a_media_path_earlier_rules_take_everything_from_is_covered() {
+        let rule = |kind, tags: &[&str]| PlacementRule {
+            kind,
+            tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
+        };
+        let standup = MediaPath {
+            placement: vec![
+                rule(Kind::Film, &["standup"]),
+                rule(Kind::Show, &["standup"]),
+            ],
+            ..media_path("standup", "/standup", Kind::Film)
+        };
+        let ids = |names: &[&str]| {
+            names
+                .iter()
+                .map(|n| MediaPathId::new(*n))
+                .collect::<Vec<_>>()
+        };
+        let mut checked = library();
+        checked
+            .media_paths
+            .push(media_path("shows", "/shows", Kind::Show));
+        checked.media_paths.push(standup.clone());
+        let covered = |library: &Library, id: &str| library.covered_by(&MediaPathId::new(id));
+        assert_eq!(covered(&checked, "standup"), ids(&["films", "shows"]));
+        assert_eq!(covered(&checked, "films"), ids(&[]));
+        assert_eq!(covered(&checked, "shows"), ids(&[]));
+
+        // Moved first, it takes stand-up before the catch-alls, and covers nothing itself.
+        checked.media_paths.rotate_right(1);
+        assert_eq!(covered(&checked, "standup"), ids(&[]));
+        assert_eq!(covered(&checked, "films"), ids(&[]));
+
+        // Only films are caught before it: its show rule still takes stand-up shows.
+        let mut half = library();
+        half.media_paths.push(standup.clone());
+        assert_eq!(covered(&half, "standup"), ids(&[]));
+
+        // An earlier rule needing more Tags takes only some of its Titles.
+        let mut narrower = library();
+        narrower.media_paths[0].placement = vec![rule(Kind::Film, &["standup", "1990s"])];
+        narrower.media_paths.push(MediaPath {
+            placement: vec![rule(Kind::Film, &["standup"])],
+            ..standup.clone()
+        });
+        assert_eq!(covered(&narrower, "standup"), ids(&[]));
+
+        // No rules: it takes only picks and what it holds, which nothing earlier takes.
+        let mut bare = library();
+        bare.media_paths.push(MediaPath {
+            placement: Vec::new(),
+            ..standup
+        });
+        assert_eq!(covered(&bare, "standup"), ids(&[]));
     }
 
     #[test]

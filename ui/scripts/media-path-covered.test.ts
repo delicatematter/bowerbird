@@ -1,0 +1,83 @@
+// node --test scripts/
+// #2027: a Media path whose every rule an earlier one's takes first reads Covered where the Media paths are listed, its mark
+// naming them. The page reads `covered_by`; it never judges the rules itself.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { createElement, type ComponentType } from "react";
+import type { Field, PlacementRule, User } from "../src/types.ts";
+import { done, load, mount, words, type Answers, type Page } from "./page.ts";
+
+after(done);
+
+type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
+const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
+const { Onboarding } = await load<{ Onboarding: ComponentType }>("pages/Onboarding.tsx");
+
+const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+
+const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
+const RULES: [string, PlacementRule[]][] = [
+  ["films", [{ kind: "film" }]],
+  ["shows", [{ kind: "show" }]],
+  [
+    "standup",
+    [
+      { kind: "film", tags: ["standup"] },
+      { kind: "show", tags: ["standup"] },
+    ],
+  ],
+];
+
+const answers = (covered: Record<string, string[]>): Answers => ({
+  media_path_list: {
+    held: { bytes: 0, files: 0, titles: 0 },
+    media_paths: RULES.map(([id, placement]) => ({
+      media_path_id: id,
+      path: `/srv/${id}`,
+      placement,
+      covered_by: covered[id] ?? [],
+      effective_methods: ["hardlink"],
+      storage: { filesystem: null },
+      held: { bytes: 0, files: 0, titles: 0 },
+    })),
+    tags: [],
+  },
+  config_list: {
+    kinds: [
+      { kind: "library", folder: "library", items: [{ id: "library", errors: [], item: { media_paths: RULES.map(([id, placement]) => ({ id, path: `/srv/${id}`, placement })) } }] },
+    ],
+  },
+  config_schema: {
+    fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) })] },
+    kinds: {},
+  },
+  settings_get: { fields: [], values: {}, origins: {} },
+});
+
+const settings = () => createElement(SettingsSubpage, { page: "library", user: USER, onChanged: () => {} });
+
+const row = (id: string) => document.querySelector<HTMLElement>(`tr[data-media-path="${id}"]`) as HTMLElement;
+
+/** The tip behind a help mark, found by the thing it is about. */
+const tip = (page: Page, about: string) =>
+  document.getElementById(page.find(`About ${about}`, "button").getAttribute("aria-describedby") ?? "")?.textContent ?? "";
+
+// Mutation: drop the Covered pill from `MediaPathRow`: the standup row reads only its rules.
+for (const [where, page, address] of [
+  ["Settings > Library", settings, "/settings/library"],
+  ["onboarding", Onboarding, "/start"],
+] as const) {
+  test(`${where}: a Media path the paths above it cover reads Covered, its mark naming them`, async () => {
+    const shown = await mount(page, address, answers({ standup: ["films", "shows"] }));
+    assert.match(words(row("standup")), /Covered/);
+    assert.equal(tip(shown, "standup covered"), "Its Titles go to films, shows first");
+    for (const id of ["films", "shows"]) assert.doesNotMatch(words(row(id)), /Covered/, id);
+  });
+}
+
+// Mutation: judge the rules on the page (an earlier rule of the Kind with no Tag covers it): the row reads Covered.
+test("the same rules read no Covered when the server serves no verdict", async () => {
+  await mount(settings, "/settings/library", answers({}));
+  for (const [id] of RULES) assert.doesNotMatch(words(row(id)), /Covered/, id);
+});

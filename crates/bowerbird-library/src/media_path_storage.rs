@@ -337,6 +337,9 @@ pub struct MediaPathStatus {
     pub path: PathBuf,
     /// Which Titles go here, as Config gives them.
     pub placement: Vec<PlacementRule>,
+    /// The earlier Media paths that take every Title its rules match, so none goes here by
+    /// rule; it still takes a pick and keeps its files. Empty when its rules take some Title.
+    pub covered_by: Vec<MediaPathId>,
     /// As Config gives it; unset fields mean the probe decides.
     pub storage: Storage,
     /// Absent until the worker of a running `serve` has probed this path.
@@ -384,7 +387,8 @@ impl Operation for MediaPathList {
         Each Media path also says when it was last scanned, \
         how long that took (`seconds`) and what that scan found, even a scan that changed \
         nothing, and why scans refuse it: the latest scan's refusal, or an overlap with another \
-        Media path or one of Bowerbird's own folders, which no scan or placement touches. `held` \
+        Media path or one of Bowerbird's own folders, which no scan or placement touches. \
+        `covered_by` names the earlier Media paths that take every Title its rules match. `held` \
         counts the Held Titles with a live file in the Media path, and its live files and their \
         bytes less those a refused scan did not find; the top-level `held` is all Media paths \
         together, a Title in two counted once. `free` and `total` are its filesystem's room left \
@@ -454,6 +458,7 @@ impl Operation for MediaPathList {
                 continue;
             };
             let space = spaces.remove(&id);
+            let covered_by = library.covered_by(&id);
             let detected = probe.as_ref().and_then(|p| p.methods_at(&media_path.path));
             let read_only = probe
                 .as_ref()
@@ -462,6 +467,7 @@ impl Operation for MediaPathList {
                 media_path_id: id,
                 path: media_path.path.clone(),
                 placement: media_path.placement.clone(),
+                covered_by,
                 storage: media_path.storage.clone(),
                 effective_methods: if read_only {
                     Vec::new()

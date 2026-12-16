@@ -100,6 +100,12 @@ export const REMOVED_LABEL = "Removed";
 /** What a Save or Add button says once its save worked. */
 export const DONE_LABEL = { Save: "Saved", Add: "Added" } as const;
 
+/** A Media path whose every rule an earlier one's takes first (`MediaPathStatus.covered_by`). */
+export const COVERED_LABEL = "Covered";
+
+/** Behind Covered's mark: where its Titles go instead. */
+export const coveredHelp = (by: string[]) => `Its Titles go to ${by.join(", ")} first`;
+
 /** A run under way: a Schedule's or a scan's, from its start until its result shows. */
 export const RUNNING_LABEL = "Running";
 
