@@ -27,7 +27,7 @@ pub use release_explain::{
     ReleaseExplainOutput, ReleaseInput, judge,
 };
 pub use rule_chain::{
-    ChainDecision, LANGUAGES, NAME_RULES, REJECT_3D, REJECT_HARDCODED_SUBS, RULE_CHAIN,
-    RuleDecision, SAME_NAMED, TITLE_MATCH,
+    ChainDecision, LANGUAGES, MIN_SEEDERS, NAME_RULES, REJECT_3D, REJECT_HARDCODED_SUBS,
+    RULE_CHAIN, RuleDecision, SAME_NAMED, TITLE_MATCH,
 };
 pub use running::{Measured, Running};
