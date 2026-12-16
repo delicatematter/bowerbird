@@ -34,12 +34,15 @@ const BEST: &str = "Larkspur.2020.1080p.WEB-DL-GROUP";
 const LOW: &str = "Larkspur.2020.720p.WEB-DL-GROUP";
 const OTHER: &str = "Brightwater.2020.1080p.WEB-DL-GROUP";
 
-/// `hd` takes 1080p only, at once.
+/// `hd` takes 1080p only, at once; `any` takes 720p too.
 fn profiles() -> Profiles {
-    common::profiles(json!({"hd": {
-        "levels": [{ "resolution": "1080p" }],
-        "choose_after": "0s",
-    }}))
+    common::profiles(json!({
+        "hd": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+        "any": {
+            "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
+            "choose_after": "0s",
+        },
+    }))
 }
 
 fn release(name: &str) -> Release {
@@ -724,4 +727,80 @@ async fn a_pick_replaces_the_running_download() {
     let rows = listed["releases"].as_array().unwrap();
     let best = rows.iter().find(|row| row["name"] == BEST).unwrap();
     assert_eq!(best["ruled_out"], "Blocked", "{listed:#}");
+}
+
+impl Harness {
+    /// What the last `title_changed` or `want_changed` says the change did.
+    async fn last_change(&self) -> Option<String> {
+        self.world
+            .store
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT json_extract(payload, '$.change') FROM event
+                     WHERE name IN ('title_changed', 'want_changed') ORDER BY seq DESC LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
+    }
+}
+
+/// #1904, BEHAVIORS.md 4.9: a Profile change keeps a running pick's mark, which its Job
+/// sets again when it places, and says so.
+/// Mutation: `job::forget_picks` keeps nothing: the Want reads no pick while it downloads.
+/// Mutation: the change line drops `pick kept`: it reads `1 downloading, unchanged`.
+#[tokio::test(start_paused = true)]
+async fn a_profile_change_keeps_a_running_pick() {
+    let h = Harness::new(Mode::default());
+    let start = now();
+    let added = h.add(LOW).await.unwrap();
+    h.run(start).await;
+    assert_eq!(h.added(), [LOW]);
+    let picked = h.want(&added["id"]).await["want"]["picked"].clone();
+    assert_eq!(picked.as_array().map(Vec::len), Some(1), "{picked}");
+
+    let title_id = h.want(&added["id"]).await["want"]["title"]["id"].clone();
+    let input = json!({ "title_id": title_id, "profile_id": "any" });
+    h.call("title_set", input).await.unwrap();
+    assert_eq!(h.want(&added["id"]).await["want"]["picked"], picked);
+    let change = h.last_change().await.unwrap_or_default();
+    assert!(change.contains("1 downloading, pick kept"), "{change}");
+
+    h.finish(1, start + MINUTE).await;
+    let got = h.want(&added["id"]).await;
+    assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
+    assert_eq!(
+        got["want"]["picked"], picked,
+        "the same pick after it places"
+    );
+    assert_eq!(h.added(), [LOW], "nothing replaced it");
+}
+
+/// #1904, BEHAVIORS.md 4.9: Search now keeps a running pick's mark.
+/// Mutation: `job::forget_picks` keeps nothing: the Want reads no pick while it downloads.
+#[tokio::test(start_paused = true)]
+async fn search_now_keeps_a_running_pick() {
+    let h = Harness::new(Mode::default());
+    let start = now();
+    let added = h.add(LOW).await.unwrap();
+    h.run(start).await;
+    let picked = h.want(&added["id"]).await["want"]["picked"].clone();
+    assert_eq!(picked.as_array().map(Vec::len), Some(1), "{picked}");
+
+    h.call("want_search", json!({ "want_id": added["id"] }))
+        .await
+        .unwrap();
+    assert_eq!(h.want(&added["id"]).await["want"]["picked"], picked);
+
+    h.run(start + MINUTE).await;
+    h.finish(1, start + MINUTE).await;
+    let got = h.want(&added["id"]).await;
+    assert_eq!(got["want"]["progress"]["available"], 1, "{got:#}");
+    assert_eq!(
+        got["want"]["picked"], picked,
+        "the same pick after it places"
+    );
+    assert_eq!(h.added(), [LOW], "nothing replaced it");
 }

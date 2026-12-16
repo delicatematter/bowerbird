@@ -2519,6 +2519,20 @@ pub(crate) fn ask(connection: &Connection, job_id: &JobId) -> Result<bool, Store
     Ok(true)
 }
 
+/// Forgets the Title's picks for an ask for the best again, but a running pick's: its Job
+/// marks its Parts picked again when it places, so the mark stays while it runs (#1904).
+pub(crate) fn forget_picks(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
+    let mut kept = HashSet::new();
+    for row in running(connection)? {
+        if row.job.title_id == *title_id && row.job.picked {
+            kept.extend(row.job.part_ids);
+        }
+    }
+    let mut forgotten = want::picked(connection, title_id)?;
+    forgotten.retain(|id| !kept.contains(id));
+    want::set_picked(connection, &forgotten, false)
+}
+
 /// Whether what a Feed offered the Job, or brought it to judge with its search, moved since
 /// they were read. Read in the writing transaction.
 pub(crate) fn offered_moved(

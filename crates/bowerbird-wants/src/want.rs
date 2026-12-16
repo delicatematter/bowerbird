@@ -2662,12 +2662,6 @@ pub fn is_picked(connection: &Connection, id: &PartId) -> Result<bool, StoreErro
     Ok(read_part_if_any(connection, id)?.is_some_and(|part| part.picked))
 }
 
-/// Forgets every pick of the Title: the person asked for the best again.
-pub fn forget_picks(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
-    let ids = picked(connection, title_id)?;
-    set_picked(connection, &ids, false)
-}
-
 /// Those of the Parts still [`PartRecord::asked`].
 pub fn asked(connection: &Connection, ids: &[PartId]) -> Result<HashSet<PartId>, StoreError> {
     let ids: Vec<&str> = ids.iter().map(|id| id.as_str()).collect();

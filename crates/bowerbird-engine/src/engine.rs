@@ -2193,7 +2193,7 @@ impl Engine {
                 let transaction = c.transaction()?;
                 let title = want::title(&transaction, &title_id)?;
                 // Asking for the best again lets picked files be bettered.
-                want::forget_picks(&transaction, &title_id)?;
+                job::forget_picks(&transaction, &title_id)?;
                 // Asking ends a Feed's wait: its Job searches now and chooses at once.
                 let mut asked = Vec::new();
                 for row in job::running(&transaction)? {
@@ -2412,7 +2412,7 @@ impl Engine {
                 let title = want::set_title_in(&transaction, &title_id, &change)?;
                 // A new Profile is an ask for the best again: picked files may be bettered.
                 if new_profile.is_some() {
-                    want::forget_picks(&transaction, &title_id)?;
+                    job::forget_picks(&transaction, &title_id)?;
                 }
                 // Read before a Job judged again here moves on to Fetch: that one is taken.
                 // Only an unpicked Download in Fetch is judged again ([`Engine::ruled_out`]).
@@ -2429,6 +2429,8 @@ impl Engine {
                     Default::default()
                 };
                 let downloading: Vec<JobId> = downloading.into_iter().map(|r| r.job.id).collect();
+                let kept = unchanged.iter().filter(|row| row.job.picked).count();
+                let unchanged = unchanged.len() - kept;
                 let mut did = Vec::new();
                 let mut jobs = Vec::new();
                 let mut events = Vec::new();
@@ -2475,9 +2477,11 @@ impl Engine {
                             let n = downloading.len();
                             did.push(format!("{n} downloading, judged again"));
                         }
-                        if !unchanged.is_empty() {
-                            let m = unchanged.len();
-                            did.push(format!("{m} downloading, unchanged"));
+                        if kept > 0 {
+                            did.push(format!("{kept} downloading, pick kept"));
+                        }
+                        if unchanged > 0 {
+                            did.push(format!("{unchanged} downloading, unchanged"));
                         }
                         if did.is_empty() {
                             did.push("nothing to do".into());
