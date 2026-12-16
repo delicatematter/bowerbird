@@ -3857,6 +3857,75 @@ mod tests {
         );
     }
 
+    /// #1900: a scan refused again after its Warning was dismissed still lists the refusal and
+    /// the last good scan, and the Media path counts only the files found.
+    #[tokio::test]
+    async fn a_refusal_lists_past_its_dismissed_warning_and_counts_only_files_found() {
+        use bowerbird_core::id::UserId;
+        use bowerbird_core::{CallContext, Caller, NoInput};
+
+        use crate::media_file::MediaPathHeld;
+        use crate::media_path_storage::MediaPathList;
+
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        touch(&films, "Dune (2021)/Dune (2021).mkv", 2000);
+        touch(&films, "Heat (1995)/Heat (1995).mkv", 700);
+        let store = store_in(dir.path());
+        let scan = scanner(&store, &[("films", films.clone())], Tagged(BTreeMap::new()));
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        let list = || async {
+            let listed = MediaPathList {
+                store: store.clone(),
+                library_config: scan.library_config.clone(),
+                statting: Default::default(),
+            }
+            .call(
+                CallContext {
+                    caller: Caller::User(UserId::generate()),
+                },
+                NoInput {},
+            )
+            .await
+            .unwrap();
+            let films = listed.status("films");
+            let (refused, good) = (films.refused.clone(), films.last_scan.clone().unwrap().at);
+            (
+                (films.held.files, films.held.bytes),
+                listed.held,
+                refused,
+                good,
+            )
+        };
+        let (held, all, refused, good) = list().await;
+        assert_eq!((held, all.files, refused), ((2, 2700), 2, None));
+
+        fs::remove_dir_all(films.join("Heat (1995)")).unwrap();
+        scan.scan(LibraryScanInput::default()).await.unwrap_err();
+        let open = open_warnings(&store).await;
+        let id = open[0].id.clone();
+        store
+            .call(move |c| warning::dismiss(c, &EventBus::default(), Some(&id), false, "local"))
+            .await
+            .unwrap();
+        scan.scan(LibraryScanInput::default()).await.unwrap_err();
+        let (held, all, refused, last) = list().await;
+        assert!(
+            refused.as_ref().is_some_and(|refusal| matches!(
+                refusal.cause,
+                ScanRefusalCause::TooManyGone(GoneCounts { gone: 1, .. })
+            )),
+            "{refused:?}"
+        );
+        assert_eq!(last, good, "a refused scan is no good scan");
+        let found = MediaPathHeld {
+            titles: 2,
+            files: 1,
+            bytes: 2000,
+        };
+        assert_eq!((held, all), ((1, 2000), found));
+    }
+
     /// #1112: a Media path with files recorded whose folder is gone, or which holds only hidden
     /// names and a symlink into what is not mounted, is refused with the Guard's reason and
     /// none of its files is gone. One empty with nothing recorded is scanned.

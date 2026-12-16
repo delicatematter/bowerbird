@@ -1678,12 +1678,12 @@ pub fn media_path_is_new(
 /// What the store holds in a Media path.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct MediaPathHeld {
-    /// Held Titles with a live file in the Media path.
+    /// Held Titles with a live file in the Media path, found or not.
     pub titles: u32,
     /// Live files in the Media path, not a removed Title's kept ones: the Library lists
-    /// neither (#1909).
+    /// neither (#1909). Nor not found ones: a refused scan did not find them (#1900).
     pub files: u32,
-    /// The live files' bytes.
+    /// Those files' bytes.
     pub bytes: u64,
 }
 
@@ -1701,13 +1701,16 @@ pub fn live_files_by_media_path(
     connection: &Connection,
 ) -> Result<BTreeMap<MediaPathId, MediaPathHeld>, StoreError> {
     // Covered by `media_file_live_media_path`. A multi-episode file is one row per Part, so a
-    // file is a path.
+    // file is a path. Only a refused Media path's files can be not found, so only theirs
+    // read the body; scan_refusal.rs keeps `library_scan_refusal`.
     let mut files = connection.prepare(
         "SELECT media_path_id, count(*), coalesce(sum(bytes), 0) FROM (
              SELECT media_path_id, max(json_extract(body, '$.bytes')) AS bytes
              FROM media_file
              WHERE json_extract(body, '$.replaced_by') IS NULL
                  AND json_extract(body, '$.gone_at') IS NULL
+                 AND NOT (media_path_id IN (SELECT media_path_id FROM library_scan_refusal)
+                     AND json_extract(body, '$.not_found') IS 1)
                  AND part_id NOT IN (SELECT part.id FROM part WHERE part.title_id IN
                      (SELECT id FROM title WHERE json_extract(title.body, '$.removed_at') IS NOT NULL))
              GROUP BY media_path_id, path)

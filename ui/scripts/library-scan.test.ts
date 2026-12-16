@@ -75,7 +75,7 @@ test("Everything's head gives the Library's totals and when it was last scanned"
   // "Total row: Titles, Files, Size → Library head on Everything: `17 titles · 47 files · 58.9 GB`"; "head: `scanned 3 h ago`"
   const page = await mount(Library, "/", answers([MOVIES, SERIES]));
   assert.match(page.text(), /^Library17 titles/);
-  assert.equal(head(page), "47 files · 58.9GB · scanned 3 h ago");
+  assert.equal(head(page), "47 files · 58.9GB · scanned 5 h ago");
 });
 
 test("a Media path tab's head gives its files, size, free space and last scan", async () => {
@@ -127,10 +127,37 @@ test("a refused scan shows its cause and the last good scan, and Scan anyway… 
   assert.deepEqual(sent("library_scan"), [{ media_path_id: "series", confirm_gone: true }]);
 });
 
-test("a refusal shows on its own tab, not on Everything", async () => {
+// #1900: its Warning dismissed, a refusal still shows wherever Scan covers its Media path.
+test("a refusal shows by name on Everything and on Unmatched, and Scan stays", async () => {
   const page = await mount(Library, "/", answers([MOVIES, REFUSED]));
-  assert.equal(page.findAll((element) => element.className === "trouble").length, 0);
+  assert.equal(head(page), "47 files · 58.9GB · Scan refused: series");
   assert.ok(page.find("Scan", "button"));
+  const waiting = { ignored: {}, items: [], media_paths: { movies: 3 }, next_offset: null, reasons: { no_year: 3 }, total: 3, waiting: 3 };
+  const unmatched = await mount(Library, "/?unmatched", answers([MOVIES, REFUSED], { library_unmatched: waiting }));
+  assert.equal(head(unmatched), "Scan refused: series");
+});
+
+test("Scan on Everything refused again, its Warning dismissed, reads the refusal", async () => {
+  const page = await mount(
+    Library,
+    "/",
+    answers([{ ...MOVIES, last_scan: lastScan(hoursAgo(0)) }, REFUSED], {
+      library_scan: { started_at: hoursAgo(0), media_paths: { series: { refused: REFUSED.refused } } },
+    }),
+  );
+  await page.click(page.find("Scan", "button"));
+  await act(async () => emit({ kind: "nudge", nudge: { name: "scan", media_path_id: "series", running: false } }));
+  await settle();
+  assert.deepEqual(sent("library_scan"), [{}]);
+  assert.equal(head(page), "47 files · 58.9GB · Scan refused: series");
+  assert.doesNotMatch(page.text(), /just now/);
+});
+
+test("Everything reads its oldest scan, not the newest", async () => {
+  const page = await mount(Library, "/", answers([{ ...MOVIES, last_scan: lastScan(hoursAgo(0)) }, SERIES]));
+  assert.equal(head(page), "47 files · 58.9GB · scanned 5 h ago");
+  const never = await mount(Library, "/", answers([MOVIES, { ...SERIES, last_scan: null }]));
+  assert.match(head(never), / · Not scanned$/);
 });
 
 const SIGNED_IN = {

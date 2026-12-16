@@ -1643,14 +1643,14 @@ export type MediaPathChoice = {
 
 /** What the store holds in a Media path. */
 export type MediaPathHeld = {
-  /** The live files' bytes. */
+  /** Those files' bytes. */
   bytes: number;
   /**
    * Live files in the Media path, not a removed Title's kept ones: the Library lists
-   * neither (#1909).
+   * neither (#1909). Nor not found ones: a refused scan did not find them (#1900).
    */
   files: number;
-  /** Held Titles with a live file in the Media path. */
+  /** Held Titles with a live file in the Media path, found or not. */
   titles: number;
 };
 
@@ -1705,8 +1705,8 @@ export type MediaPathStatus = {
   /** Absent until the worker of a running `serve` has probed this path. */
   probe?: MediaPathProbe | null;
   /**
-   * Why scans refuse the path: the latest scan's refusal, kept while its `scan_refused`
-   * Warning is open; or, as the disk is now, an overlap with another Media path or one of
+   * Why scans refuse the path: the latest scan's refusal, kept until a scan of it
+   * succeeds; or, as the disk is now, an overlap with another Media path or one of
    * Bowerbird's own folders, which placements refuse too.
    */
   refused?: ScanRefusal | null;

@@ -210,8 +210,8 @@
 **Because:** an unmounted Media path looks exactly like one whose files were all deleted. Media paths sit on separate disks, so one lost mount must not stop the others' adoption, above all on the timer.
 **Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed.
 
-### A file missing under a refusal is marked not found, and nothing reads the mark but pages
-**Chose:** a scan refused `too_many_gone` sets `not_found` on each live file it found missing; one refused `missing` or `empty` sets it on every live file of the Media path, `unreadable` on none. Any scan of the Media path that is not refused clears every mark, and a file that follows elsewhere loses its own. `title_list` and `title_get` count a Title's marked files (`not_found`); no Part state, Want state, Warning or search reads it (#1222).
+### A file missing under a refusal is marked not found, and nothing reads the mark but counts
+**Chose:** a scan refused `too_many_gone` sets `not_found` on each live file it found missing; one refused `missing` or `empty` sets it on every live file of the Media path, `unreadable` on none. Any scan of the Media path that is not refused clears every mark, and a file that follows elsewhere loses its own. `title_list` and `title_get` count a Title's marked files (`not_found`), and `media_path_list`'s `held` and the Library bytes leave them out (#1900); no Part state, Want state, Warning or search reads it (#1222).
 **Over:** a stat of every live file whenever `title_list` or `title_get` is served.
 **Because:** the Library list is polled and a show holds hundreds of files, often on a network share, where a hung mount would hang the page. The scan already stats them. A mark only a refusal sets is short-lived: a scan not refused pairs or marks gone in the same pass (#1219).
 **Revisit if:** something other than a scan comes to find files missing and has no scan to run.

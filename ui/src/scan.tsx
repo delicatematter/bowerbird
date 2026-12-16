@@ -5,7 +5,7 @@ import { Ago, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { onChange } from "./live";
 import type { GoneCounts, ScanRefusal } from "./types";
-import { RUNNING_LABEL, countOf, errorWords, sizeTextLabel, sizeLabel } from "./words";
+import { RUNNING_LABEL, WARNING_KIND_LABEL, countOf, errorWords, sizeTextLabel, sizeLabel } from "./words";
 
 type Running = Record<string, boolean>;
 
@@ -67,8 +67,10 @@ function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: (
 
 /**
  * The Library head's scan: what one Media path holds, its free space and last scan, and Scan;
- * with no `mediaPath`, every Media path's totals and Scan for all. A refusal shows on its own tab.
- * Without `figures`, only Scan and its error.
+ * with no `mediaPath`, every Media path's totals, the oldest last scan and Scan for all. A
+ * refusal shows until a scan of its Media path succeeds, its Warning dismissed or not: in full
+ * on its own tab, by name with no `mediaPath`. Without `figures`, only a refusal, Scan and its
+ * error.
  */
 export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; figures?: boolean }) {
   const loaded = useMediaPaths();
@@ -79,20 +81,24 @@ export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; fig
   if (listed.length === 0 || (mediaPath && !one)) return null;
   const covered = one ? [one] : listed;
   const held = one ? one.held : loaded.value.held;
+  const refusing = covered.filter((media_path) => media_path.refused && !running[media_path.media_path_id]);
   const refused = one && !running[one.media_path_id] ? one.refused : undefined;
-  const latest = covered
-    .map((media_path) => media_path.last_scan?.at)
-    .filter((at): at is string => !!at)
-    .sort()
-    .at(-1);
+  // The oldest, so a Media path the last Scan left alone never reads scanned just now.
+  const scans = covered.map((media_path) => media_path.last_scan?.at);
+  const oldest = scans.every((at) => !!at) ? scans.sort().at(0) : undefined;
   return (
     <div className="library-scan">
       <span className="library-scan-state" role="status">
         {figures && <>{countOf(held.files, "file")} · {sizeLabel(held.bytes)}</>}
-        {refused ? (
+        {!one && refusing.length > 0 ? (
+          <>
+            {figures && " · "}
+            <span className="trouble">{WARNING_KIND_LABEL.scan_refused}: {refusing.map((media_path) => media_path.media_path_id).join(", ")}</span>
+          </>
+        ) : refused ? (
           <>
             {" · "}
-            <span className="trouble">Scan refused · {refusalWords(refused)}</span>
+            <span className="trouble">{WARNING_KIND_LABEL.scan_refused} · {refusalWords(refused)}</span>
             {one && (refused.cause === "missing" || refused.cause === "unreadable") && (
               <>
                 {" "}
@@ -112,9 +118,9 @@ export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; fig
               <> · {sizeTextLabel(one.free)} free of {sizeTextLabel(one.total)}</>
             )}
             {" · "}
-            {latest ? (
+            {oldest ? (
               <>
-                scanned <Ago at={latest} />
+                scanned <Ago at={oldest} />
               </>
             ) : (
               "Not scanned"

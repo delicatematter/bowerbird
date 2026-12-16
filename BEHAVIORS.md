@@ -797,6 +797,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_folder_added_again_under_a_new_id_keeps_its_titles_picks`
   - Code: `re_added::take_over`, `want::move_picked_media_path`
   - Mutated: picks not moved (`placement_explain` names the first folder by rule)
+- **8.29** The library head tells what the last scan really did. A library folder whose scan was refused reads Scan refused until a scan of it succeeds. Dismissing its warning does not hide that. Its own tab gives the cause. Everything and Unmatched name the folder. Everything reads the oldest scan among the folders, so it never reads just now over a folder left alone. The head's file count and size leave out the files a refused scan did not find.
+  - Tests: `a_refusal_lists_past_its_dismissed_warning_and_counts_only_files_found` (`crates/bowerbird-library/src/library_scan.rs`); `ui/scripts/library-scan.test.ts`
+  - Code: `live_files_by_media_path` (`crates/bowerbird-library/src/media_file.rs`); `ScanHead` (`ui/src/scan.tsx`)
+  - Mutated (#1900): not-found files counted (the Rust test reads 2 files and 2700 bytes); the newest scan read on Everything (two page tests fail); a refusal shown only on its own tab (main's `ScanHead`: all four Everything tests fail, one reading scanned just now)
 
 ## 9. Safety and access
 

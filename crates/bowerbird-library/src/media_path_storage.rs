@@ -348,8 +348,8 @@ pub struct MediaPathStatus {
     /// The last scan of the path. Absent until scanned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_scan: Option<LastScan>,
-    /// Why scans refuse the path: the latest scan's refusal, kept while its `scan_refused`
-    /// Warning is open; or, as the disk is now, an overlap with another Media path or one of
+    /// Why scans refuse the path: the latest scan's refusal, kept until a scan of it
+    /// succeeds; or, as the disk is now, an overlap with another Media path or one of
     /// Bowerbird's own folders, which placements refuse too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<ScanRefusal>,
@@ -385,10 +385,10 @@ impl Operation for MediaPathList {
         how long that took (`seconds`) and what that scan found, even a scan that changed \
         nothing, and why scans refuse it: the latest scan's refusal, or an overlap with another \
         Media path or one of Bowerbird's own folders, which no scan or placement touches. `held` \
-        counts the Held Titles with a live file in the Media path, its live files and their \
-        bytes; the top-level `held` is all Media paths together, a Title in two counted once. \
-        `free` and `total` are its filesystem's room left and size, read on each \
-        call, absent when the folder cannot be read or does not answer in 2 s. With no Library \
+        counts the Held Titles with a live file in the Media path, and its live files and their \
+        bytes less those a refused scan did not find; the top-level `held` is all Media paths \
+        together, a Title in two counted once. `free` and `total` are its filesystem's room left \
+        and size, read on each call, absent when the folder cannot be read or does not answer in 2 s. With no Library \
         yet, there is no Media path. `tags` is every Tag some Title shows: what a rule may name.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
