@@ -1,16 +1,15 @@
 // A Title's card, the one wherever a Title is shown as a poster.
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Bar, Frames, Poster } from "./common";
+import { Bar, Frames, KindMark, Poster, Year } from "./common";
 import { countedFrames } from "./frames";
 import { liveDownload, useNow } from "./live";
 import { Link } from "./router";
-import type { Kind, TitleSummary } from "./types";
+import type { TitleSummary } from "./types";
 import {
   PART_STATE_LABEL,
   UNCHECKED_WORD,
   WANT_STATE_LABEL,
   helpLabel,
-  kindWord,
   notFoundLabel,
   notWhole,
   pillClass,
@@ -34,15 +33,10 @@ function DownloadingCard({ summary, ...rest }: CardProps) {
   return <Card summary={{ ...summary, downloads: summary.downloads.map(liveDownload) }} {...rest} />;
 }
 
-/** A film's reel or a show's screen: the kind told by shape, so it reads with color off. */
-function KindMark({ kind }: { kind: Kind }) {
-  const word = kindWord(kind);
-  return <span className={`kind-mark kind-mark-${kind}`} role="img" aria-label={word} title={word} />;
-}
-
 function Card({ summary, to, children }: CardProps) {
   const { title, parts_available: available, downloads } = summary;
   const film = title.kind === "film";
+  const name = withoutYear(title.name, title.year);
   const base = summary.parts_out_all;
   const ratio = base === 0 ? 0 : available / base;
   // Parts the running Downloads carry, and how many of them they have fetched, as the client last
@@ -63,7 +57,9 @@ function Card({ summary, to, children }: CardProps) {
           <Poster url={title.poster} />
         </div>
         <div className="card-body">
-          <span className="card-name">{withoutYear(title.name, title.year)}</span>
+          <span className="card-name" title={name}>
+            {name}
+          </span>
           <span className="card-meta">
             <KindMark kind={title.kind} />
             {title.genre && <span className="genre">{title.genre}</span>}
@@ -72,7 +68,7 @@ function Card({ summary, to, children }: CardProps) {
                 ★ <span className="figure">{title.rating.toFixed(1)}</span>
               </span>
             )}
-            {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
+            <Year year={title.year} />
           </span>
           <span className="card-state">
             {pill && <span className={pillClass(state.tone)}>{state.word}</span>}

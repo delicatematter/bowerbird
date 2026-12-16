@@ -3,7 +3,7 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
 import { call } from "./api";
 import { AskAgain, CancelWant } from "./cancel-want";
-import { ErrorBox, KindTag, Poster, ReleaseName, Tags, mediaPathPage, useAction, useLoad, useMediaPaths } from "./common";
+import { ErrorBox, KindTag, Poster, ReleaseName, Tags, mediaPathPage, useAction, useLoad, useMediaPaths, Year } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { named } from "./live";
 import { say, titleNamed } from "./notice";
@@ -75,7 +75,7 @@ export function TitleHead(props: {
         <h1>{withoutYear(title.name, title.year)}</h1>
         <p className="meta">
           <KindTag kind={title.kind} />
-          {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
+          <Year year={title.year} />
           {show && title.status && <span>{SHOW_STATUS_LABEL[title.status]}</span>}
           {!show && minutes != null && <span className="figure">{minutesLabel(minutes)}</span>}
           {title.ids.tmdb_id != null && (

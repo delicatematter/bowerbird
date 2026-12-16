@@ -20,6 +20,7 @@ import {
   toOperationError,
   useChoices,
   useLoad,
+  Year,
 } from "./common";
 import { numberingBox } from "./numbering-tag";
 import { mediaPathPick } from "./media-path-pick";
@@ -405,8 +406,8 @@ function ResultRow(props: {
           <Poster url={title.poster} small />
           <span className="result-words">
             <span>
-              <span className="card-name">{withoutYear(title.name, title.year)}</span>{" "}
-              <span className="muted">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
+              <span className="card-name">{withoutYear(title.name, title.year)}</span>
+              {title.year != null && <span className="muted"> (<Year year={title.year} />)</span>} <KindTag kind={title.kind} />
               {props.fact && <span className="muted figure"> {props.fact}</span>}
             </span>
             {!known && title.original_name && title.original_name !== title.name && (
@@ -543,7 +544,7 @@ export function AddDialog(props: {
             <h2>{withoutYear(pick.name, pick.year)}</h2>
             <p className="meta">
               <KindTag kind={kind} />
-              {pick.year != null ? <span className="figure">{pick.year}</span> : "Year unknown"}
+              <Year year={pick.year} />
             </p>
           </div>
         </div>

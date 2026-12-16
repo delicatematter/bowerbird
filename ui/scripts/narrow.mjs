@@ -5,8 +5,9 @@
 // uncaught exception. Pages: the Library and its filters, Wants, every Want and every Title page,
 // Activity with every Job's story open, Compare with every row open, every Warning, every Settings
 // page and Tracker page, the search panel and the add dialog. It also fails when a Title card's
-// poster does not load or the first one starts below the first screen (#2011), and at each wider
-// `--widths` width when two `ColumnTable`s of one kind do not line up (#2006). `--shots <dir>`
+// poster does not load or the first one starts below the first screen (#2011), at each wider
+// `--widths` width when two `ColumnTable`s of one kind do not line up (#2006), and at every width
+// when a row of Title cards puts their state lines at different heights (#2010). `--shots <dir>`
 // saves each page at every `--widths` width; `--only <prefix>` checks only the pages whose name
 // starts with it, such as `settings` (the search pages call the metadata services). Needs a running
 // Bowerbird with something in it, such as a Local run (local/README.md).
@@ -181,6 +182,19 @@ const WRAPPED_LABELS = `[...document.querySelectorAll('.title-head .facts dt')].
   return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1;
 }).map((label) => label.innerText.trim())`;
 
+/** Each row of Title cards whose state lines do not sit level, with each card's offset from its top (#2010). */
+const UNEVEN = `(() => {
+  const rows = new Map();
+  for (const card of document.querySelectorAll('.grid .card')) {
+    const top = Math.round(card.getBoundingClientRect().top);
+    const state = card.querySelector('.card-state');
+    if (!state) continue;
+    const at = Math.round(state.getBoundingClientRect().top - card.getBoundingClientRect().top);
+    rows.set(top, [...(rows.get(top) ?? []), [card.querySelector('.card-name')?.textContent, at]]);
+  }
+  return [...rows.values()].filter((cards) => new Set(cards.map(([, at]) => at)).size > 1).map((cards) => cards.map(([name, at]) => name + ' ' + at).join(', '));
+})()`;
+
 /** What is wrong with the add dialog at `width`, or "": past the window, something inside past its edge, or Add out of view. */
 const DIALOG = (width) => `(() => {
   const dialog = document.querySelector('.add-dialog');
@@ -302,6 +316,8 @@ async function main() {
             failures.push(`${page.name} (${page.path}): ${dialog}`);
           } else console.log(`ok: ${page.name} fits ${width} px`);
         }
+        const uneven = await tab.evaluate(UNEVEN);
+        if (uneven.length > 0) failures.push(`${page.name} (${page.path}) at ${width} px: card lines not level: ${uneven.join("; ")}`);
         if (width > NARROW) {
           const misaligned = await tab.evaluate(MISALIGNED);
           if (misaligned.length > 0) failures.push(`${page.name} (${page.path}) at ${width} px: columns apart: ${misaligned.join("; ")}`);

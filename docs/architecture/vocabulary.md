@@ -521,6 +521,8 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Page head | `PageHead`, `ListHead` (UI), `ui/src/page-head.tsx` | | A list, settings or form page's head: its heading, one summary (a count, the client's state, a filter), actions at the line's end, tabs on the line below. A list head ends its heading's line with the list's Add. Not a Title's or Want's poster head. |
 | Frame | `Frame`, `Frames`, `Bar`, `MAX_FRAMES` (UI) | | One cell per Part on a Library card and a season's strip. Not a video frame. |
 | Title card | `TitleCard` (UI) | | A Title drawn as its poster, kind mark, genre, rating, year, state word, count and frames: the same on the Library and Wants. |
+| Kind mark | `KindMark`, `KindTag` (UI) | | A film's reel or a show's screen, in its kind's color on every page. `KindTag` adds the word. |
+| Type scale | `--type-*` (`style.css`) | | The font sizes a page may use. |
 | Settings subpage | `SettingsPage` (UI), `ui/src/settings-homes.json` | `/settings/<page>` | One area of the UI's Settings, with the keys and Config kinds homed on it. |
 
 ## Auth

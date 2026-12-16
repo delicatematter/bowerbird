@@ -1,5 +1,5 @@
 // Search results to pick from, shared by adding and by matching a Want whose name was ambiguous.
-import { KindTag, Poster } from "./common";
+import { KindTag, Poster, Year } from "./common";
 import { Link } from "./router";
 import type { Found, TitleMetadata } from "./types";
 import { REMOVED_LABEL, withoutYear } from "./words";
@@ -14,8 +14,8 @@ export function Candidates(props: { found: Found[]; onPick: (title: TitleMetadat
             <Poster url={title.poster} small />
             <span className="result-words">
               <span>
-                <span className="card-name">{withoutYear(title.name, title.year)}</span>{" "}
-                <span className="muted">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
+                <span className="card-name">{withoutYear(title.name, title.year)}</span>
+                {title.year != null && <span className="muted"> (<Year year={title.year} />)</span>} <KindTag kind={title.kind} />
               </span>
               {title.original_name && <span className="muted">Originally “{title.original_name}”</span>}
               {title.overview && <span className="overview">{title.overview}</span>}

@@ -3,7 +3,7 @@ import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { useNow } from "../live";
-import { Empty, ErrorBox, Loading, NoMatches, useLoad, ReleaseName, When } from "../common";
+import { Empty, ErrorBox, Loading, NoMatches, useLoad, ReleaseName, When, Year } from "../common";
 import { type MoreList, MoreOnScroll, usePagedList } from "../paged-list";
 import {
   GO_ACTIVE,
@@ -259,7 +259,7 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
   const name = (
     <>
       {row.name != null ? withoutYear(row.name, row.year) : row.theirs.lines[0]?.release}
-      {row.year != null && <span className="muted"> ({row.year})</span>}
+      {row.year != null && <span className="muted"> (<Year year={row.year} />)</span>}
       {row.parts && <span className="muted"> {row.parts}</span>}
     </>
   );

@@ -451,8 +451,26 @@ export const mediaPathPage = (media_path: MediaPathId) => `/settings/library?med
 /** A Media path's Library tab. */
 export const libraryTab = (media_path: MediaPathId) => `/?media_path=${encodeURIComponent(media_path)}`;
 
+/** A film's reel or a show's screen in its kind's color: told by shape too, so it reads with color off. */
+export function KindMark({ kind, decorative }: { kind: Kind; decorative?: boolean }) {
+  const word = kindWord(kind);
+  const className = `kind-mark kind-mark-${kind}`;
+  if (decorative) return <span className={className} aria-hidden="true" />;
+  return <span className={className} role="img" aria-label={word} title={word} />;
+}
+
 export function KindTag({ kind }: { kind: Kind }) {
-  return <span className="kind">{kindWord(kind)}</span>;
+  return (
+    <span className="kind">
+      <KindMark kind={kind} decorative />
+      {kindWord(kind)}
+    </span>
+  );
+}
+
+/** A Title's year, in the one style every page draws a year in. */
+export function Year({ year }: { year?: number | null }) {
+  return year != null ? <span className="figure">{year}</span> : <>Year unknown</>;
 }
 
 /** A Title's Tags; `onRemove` adds a button to each, `pending` grays the ones being saved. */
