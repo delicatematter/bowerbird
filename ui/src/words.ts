@@ -250,6 +250,7 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   missing: "Missing",
   unreleased: "Not out yet",
   may_return: "May return",
+  off_target: "Off target",
   available: "Done",
   canceled: "Canceled",
 };
@@ -277,6 +278,7 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   missing: "Out, not in the Library, nothing on the way",
   unreleased: "All out so far here, more to come",
   may_return: "All here, the show may get more episodes",
+  off_target: "All here, a file off its size target",
   available: "All asked for here, and nothing more can come for it",
   canceled: "Nothing wanted, files kept",
 };
@@ -382,8 +384,9 @@ export function wantLine(
     if (progress.available >= out) words.push(`all ${out} here`);
     else if (progress.missing > 0) words.push(`${progress.missing} missing`);
   }
-  // A done Want is never searched for better, only offered a higher Level from a Feed.
-  if (progress.wants_better > 0 && state !== "available") words.push(`${progress.wants_better} to upgrade`);
+  // A done Want is searched only for a file off target, so only those count.
+  if (state === "off_target") words.push(`${progress.off_target} to upgrade`);
+  else if (progress.wants_better > 0 && state !== "available") words.push(`${progress.wants_better} to upgrade`);
   if (want.out_date) words.push(`${isShow(want.title.kind) ? "next" : "out"} ${dateLabel(want.out_date)}`);
   if (state !== "missing") return { words, refused: 0 };
   if (want.searched_at) words.push(`searched ${momentLabel(want.searched_at, now)}`);

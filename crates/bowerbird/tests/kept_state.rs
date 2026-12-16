@@ -546,7 +546,8 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
             // No Want, a Profile, its last Want canceled: canceled.
             json!(["Copper Fields", "canceled", nothing, false]),
             // The Shadow state's (fixtures/kept_state/README.md).
-            json!(["Ember Road", "available", {"selection": "all", "future": false}, true]),
+            // Fulfilled by files off their Level's target (#2142).
+            json!(["Ember Road", "off_target", {"selection": "all", "future": false}, true]),
             // No Want, a Profile, followed: its held episodes and new ones.
             json!([
                 "Glass Harbour",
@@ -569,7 +570,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
                 {"selection": "all", "future": false},
                 true
             ]),
-            json!(["Quiet Meadow", "available", {"selection": "all", "future": false}, true]),
+            json!(["Quiet Meadow", "off_target", {"selection": "all", "future": false}, true]),
             json!([
                 "Salt Meridian",
                 "needs_help",
@@ -811,7 +812,13 @@ async fn a_newer_build_reads_every_kept_row() {
     // its Want stays open, its Shadow pick waiting or dropped.
     assert_eq!(
         wanted,
-        ["Glass Harbour", "Salt Meridian", "Lantern Harbor"],
+        [
+            "Glass Harbour",
+            "Salt Meridian",
+            "Lantern Harbor",
+            "Quiet Meadow",
+            "Ember Road"
+        ],
         "Wants"
     );
 

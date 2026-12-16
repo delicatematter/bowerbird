@@ -1498,7 +1498,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     world
         .grab(2.75, film(87), "Velvet.Harbor.2024.2160p-GRP")
         .await;
-    // A done Want's file at the top Level, off target: only a higher Level is looked for.
+    // Near-miss: a done Want's file at the top Level, off target, is still looked for (#2142).
     let (finished, part) = world.film("Hollow Pines", 88).await;
     world.file(&part, Resolution::P1080, 4, 30.0).await;
     world.with(move |c| done(c, &finished)).await;
@@ -1540,7 +1540,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
             "not_seen",
             "not_seen",
             "not_wanted",
-            "not_wanted",
+            "not_seen",
             "not_wanted",
             "not_seen",
             "not_seen",
@@ -1554,7 +1554,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     );
     assert_eq!(list["items"][10]["name"], Value::Null, "{list}");
     assert_eq!(
-        list["counts"]["bowerbird_nothing_by"]["not_wanted"], 8,
+        list["counts"]["bowerbird_nothing_by"]["not_wanted"], 7,
         "{list}"
     );
 }

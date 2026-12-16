@@ -716,6 +716,7 @@ enum Held {
     Open,
     NeverUpgrade,
     Done,
+    DoneNeverUpgrade,
 }
 
 /// #2106: `held` and `offered` in tenths of a GB/h of the two-hour episode, and whether the
@@ -732,6 +733,11 @@ async fn band_example(target: Option<&str>, held: u64, offered: u64, kind: Held,
                 h.call("title_set", never).await.unwrap();
             }
             Held::Done => h.fulfill().await,
+            Held::DoneNeverUpgrade => {
+                let never = json!({ "title_id": h.title_id, "never_upgrade": true });
+                h.call("title_set", never).await.unwrap();
+                h.fulfill().await;
+            }
         }
         let start = now();
         let release = offer_bytes("A", "1080p", bytes(offered), start);
@@ -776,11 +782,23 @@ async fn a_never_upgraded_titles_file_is_kept_though_a_release_is_a_band_nearer(
     band_example(Some("5GB/h"), 30, 38, Held::NeverUpgrade, false).await;
 }
 
-/// The project's #1057: a done Want takes only a higher Level or an earlier language,
-/// never a swap within its Level.
+/// #2142: a done Want's file off target is not truly done: a Release a band nearer replaces
+/// it, from the Feed and from a search, as for an open Want.
 #[tokio::test]
-async fn a_done_wants_file_is_kept_though_a_release_is_a_band_nearer() {
-    band_example(Some("5GB/h"), 30, 38, Held::Done, false).await;
+async fn a_done_wants_file_off_target_is_replaced_from_a_feed_or_a_search() {
+    band_example(Some("5GB/h"), 30, 38, Held::Done, true).await;
+}
+
+/// #2142: a file on target is never swapped for another on target.
+#[tokio::test]
+async fn a_done_wants_file_on_target_is_kept() {
+    band_example(Some("5GB/h"), 50, 54, Held::Done, false).await;
+}
+
+/// #2142: never upgrade still means no swap of any kind.
+#[tokio::test]
+async fn a_never_upgraded_done_titles_file_off_target_is_kept() {
+    band_example(Some("5GB/h"), 30, 38, Held::DoneNeverUpgrade, false).await;
 }
 
 /// A held Title collecting a same-Level upgrade whose Profile loses its target: the Job

@@ -3829,6 +3829,11 @@ export type WantProgress = {
   needs_help: number;
   /** Downloading, its Download Stuck with no byte yet. */
   not_started: number;
+  /**
+   * Of `wants_better`, those of a fulfilled Want whose file is off its Level's target: they keep
+   * it from Done (#2142).
+   */
+  off_target: number;
   /** Parts in scope. */
   parts: number;
   /** Downloading, its Download paused in the client. */
@@ -3861,7 +3866,7 @@ export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "
  * Where a Want stands, in one word: the first of these that holds, in this order, and
  * `want_list`'s order. Canceled is read before every other.
  */
-export type WantState = "needs_pick" | "not_matched" | "needs_help" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "shadowed" | "queued" | "processing" | "choosing" | "searching" | "stopped" | "missing" | "unreleased" | "may_return" | "available" | "canceled";
+export type WantState = "needs_pick" | "not_matched" | "needs_help" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "shadowed" | "queued" | "processing" | "choosing" | "searching" | "stopped" | "missing" | "unreleased" | "may_return" | "off_target" | "available" | "canceled";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open

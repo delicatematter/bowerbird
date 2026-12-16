@@ -3426,22 +3426,11 @@ pub fn list(
     offset: u32,
     limit: u32,
 ) -> Result<Listed, StoreError> {
+    // Every Want is read and its state worked out, done ones too: whether a done Want's file
+    // is off target (#2142) is a judgment, not a stored fact.
     let named = concat!("(?1 IS NULL OR ", name_has!("?1"), ")");
-    // A state is worked out for every Want listed, so the many done ones are read only
-    // when asked for. `fulfill` keeps `done_at` in step with the state, so a Want with it set
-    // reads Done or Canceled, or the working word of a running upgrade.
-    let read_closed = shown(states, WantState::Available) || shown(states, WantState::Canceled);
-    let condition = if read_closed {
-        named.to_owned()
-    } else {
-        format!(
-            "{named} AND ({} OR EXISTS (SELECT 1 FROM part {UPGRADE} {WORKING_UPGRADE}
-                 AND part.title_id = want.title_id))",
-            open_want!()
-        )
-    };
     let pattern = name_bound(name);
-    let wants = wants_where(connection, &condition, [&pattern])?;
+    let wants = wants_where(connection, named, [&pattern])?;
     let mut wants: Vec<WantDetail> = wants.into_iter().map(WantDetail::from).collect();
     with_state(connection, served, &mut wants)?;
     let mut counts: BTreeMap<usize, StateCount> = BTreeMap::new();
@@ -3451,13 +3440,6 @@ pub fn list(
             .entry(state.rank())
             .or_insert(StateCount { state, wants: 0 })
             .wants += 1;
-    }
-    if !read_closed {
-        for (state, wants) in closed_counts(connection, named, &pattern)? {
-            if wants > 0 {
-                counts.insert(state.rank(), StateCount { state, wants });
-            }
-        }
     }
     wants.retain(|want| shown(states, want.want.state));
     due.fill(&mut wants);
@@ -3512,33 +3494,6 @@ fn sorted(sort: WantSort, a: &WantDetail, b: &WantDetail) -> std::cmp::Ordering 
         WantSort::Attempted => newest(attempted(a), attempted(b)),
         WantSort::Next => soonest(next(a), next(b)),
     }
-}
-
-/// Done and Canceled Wants whose name fits `named`, counted in SQL, as [`list`] reads them
-/// only when asked for. A done Want whose upgrade runs reads its working word, so it is
-/// read with the open ones and not counted here.
-fn closed_counts(
-    connection: &Connection,
-    named: &str,
-    pattern: &Option<String>,
-) -> Result<[(WantState, u32); 2], StoreError> {
-    let (done, canceled): (u32, u32) = connection.query_row(
-        &format!(
-            "SELECT coalesce(sum({done} AND NOT {canceled} AND NOT EXISTS (
-                     SELECT 1 FROM part {UPGRADE} {WORKING_UPGRADE}
-                     AND part.title_id = want.title_id)), 0),
-                 coalesce(sum({canceled}), 0)
-             FROM want JOIN title ON title.id = want.title_id WHERE {named}",
-            canceled = canceled_want!(),
-            done = done_want!(),
-        ),
-        [pattern],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    Ok([
-        (WantState::Available, done),
-        (WantState::Canceled, canceled),
-    ])
 }
 
 /// A Want neither done nor canceled (its Scope empty, as [`Scope::is_empty`]), read from
@@ -4593,8 +4548,8 @@ pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError>
     )
 }
 
-/// Every `available` Part whose Title's Want is done: a Feed Release may still move its file
-/// up a Level, and the backlog search never searches for it. Only an ask does (`search_now`).
+/// Every `available` Part of a fulfilled Want. A Feed Release or an ask may still replace its
+/// file, and the backlog search takes only the off-target ones, last (#2142).
 pub fn available_done(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     wanted(
         connection,
@@ -6062,6 +6017,8 @@ impl WantRecord {
 }
 
 /// Whether the Want reads Done once a running upgrade's working word is set aside.
+/// `want` must be the store's, unjudged: judged, an off-target file would flip it between
+/// fulfilled and reopened.
 pub(crate) fn reads_done(connection: &Connection, want: &Want) -> Result<bool, StoreError> {
     let client_down = client_down(connection)?;
     let facts = stored_facts(

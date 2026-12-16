@@ -119,16 +119,10 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Revisit if:** a page needs the number of files being upgraded.
 
 ### `want_list` works out every listed Want's state before paging
-**Chose:** read every Want the filter can match, work out each state in Rust, then filter, sort and page. Done and Canceled ones are read only when `states` names them (`done_at` and the Scope say so in SQL), or when a running upgrade gives a done one a working word.
-**Over:** a coarse state rank in SQL with `LIMIT`, as before #1064.
-**Because:** the state needs facts SQL cannot see (Trackers, Probes, file quality), and a page sorted or filtered on a guess shows the wrong Wants. Done Wants, most of a library, are skipped by default.
-**Revisit if:** a library with thousands of open Wants makes the Wants page slow.
-
-### `by_state` counts Done and Canceled in SQL
-**Chose:** while `states` leaves them out, `want_list` counts Done and Canceled Wants from `done_at` and an empty Scope, less a done one whose upgrade runs, which is read with the open ones (#1825).
-**Over:** reading every Want to count it.
-**Because:** a state costs its files judged, and Done is most of a library; `fulfill` keeps `done_at` in step with the word, so the count is exact.
-**Revisit if:** a done Want can read a word other than Done or a working upgrade's.
+**Chose:** read every Want whose name matches, done and canceled ones too, work out each state in Rust, then filter, count, sort and page (#2142).
+**Over:** a coarse state rank in SQL with `LIMIT`, as before #1064; reading done Wants only when `states` names Done and counting them from `done_at` (#1825).
+**Because:** the state needs facts SQL cannot see (Trackers, Probes, file quality). A fulfilled Want reads Off target or Done by its files' sizes, so `done_at` no longer says which, and a count from it would disagree with the rows. The cost: every call judges the files of the whole Library, as the next search's forecast already does.
+**Revisit if:** the Wants page gets slow on a large library.
 
 ### Best seen is read from the last search, not kept
 **Chose:** `best_seen` is the `best` of the `missed` a Want already serves, per season with nothing held, and its Trackers come from that Job's `rule chain` steps (#1825). `last_attempt` reads the newest Job not canceled, or the `match_attempt` row while unmatched. Both read the engine's tables directly, like Compare.
@@ -137,7 +131,7 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Revisit if:** a missing film's latest Job routinely outlives `retention.jobs`.
 
 ### The next search is foreseen at each read
-**Chose:** `Engine::search_starts` runs the search pacer and the backlog search's queue (`BacklogSearch::starts`) forward from now on each `want_list` and `want_get`, a season of one state as one search (#1825). It reads what the backlog search reads, so it judges the held files of open Wants.
+**Chose:** `Engine::search_starts` runs the search pacer and the backlog search's queue (`BacklogSearch::starts`) forward from now on each `want_list` and `want_get`, a season of one state as one search (#1825). It reads what the backlog search reads, so it judges the held files of open Wants, and of done ones for a file off target (#2142).
 **Over:** the time a Part becomes due, `searched_at` plus the backlog search's rest; storing a schedule.
 **Because:** at 4 searches an hour a queue of hundreds drains over days, so a due time alone reads "now" long before the search. A stored time goes stale with every search, setting and Feed gap. The cost: a `missing_search` run not yet started is not foreseen, and the backlog search covers those Parts anyway.
 **Revisit if:** the Wants page gets slow, or a Tracker without a Feed is common.

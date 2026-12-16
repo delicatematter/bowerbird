@@ -70,6 +70,9 @@ pub(crate) fn search_due_at(searched: Searched, asked: bool, since: Option<i64>)
     }
 }
 
+/// A Part in its search group, and when it was searched: what [`BacklogSearch::starts`] queues.
+pub(crate) type GroupedPart<G> = (G, PartId, Searched);
+
 /// What the backlog search takes next: Parts last searched `min_interval` ago or longer, or before
 /// `gap_opened_at` while catching up after a gap; never searched first, then oldest searched.
 pub(crate) fn backlog_queue<T>(
@@ -175,14 +178,14 @@ impl BacklogSearch {
     /// When the backlog search starts each group's first search from `now`, if nothing else
     /// changes: the Parts [`BacklogSearch::next_alone`] holds first, then [`backlog_queue`]'s order, one search
     /// per `spacing`, a group's Parts due by then in one search. `parts` gives each Part its
-    /// group, as [`search_groups`] would join it.
+    /// group, as [`search_groups`] would join it; `last` are queued after all of them.
     pub fn starts<G: Clone + Eq + std::hash::Hash>(
         &self,
         now: i64,
         spacing: i64,
         min_interval: i64,
         gap_opened_at: Option<i64>,
-        parts: &[(G, PartId, Searched)],
+        (parts, last): (&[GroupedPart<G>], &[GroupedPart<G>]),
     ) -> HashMap<G, i64> {
         let mut starts: HashMap<G, i64> = HashMap::new();
         let mut slot = match self.last {
@@ -190,7 +193,7 @@ impl BacklogSearch {
             _ => now,
         };
         for left in &self.after_season {
-            let searched = parts.iter().find(|(_, id, _)| *id == left.part_id);
+            let searched = (parts.iter().chain(last)).find(|(_, id, _)| *id == left.part_id);
             let Some((group, _, searched)) = searched else {
                 continue;
             };
@@ -200,10 +203,12 @@ impl BacklogSearch {
             starts.entry(group.clone()).or_insert(slot);
             slot = slot.saturating_add(spacing);
         }
-        let mut queue: Vec<(i64, i64, &G)> = (parts.iter())
-            .filter_map(|(group, _, searched)| {
+        let tiers =
+            (parts.iter().map(|part| (false, part))).chain(last.iter().map(|part| (true, part)));
+        let mut queue: Vec<((bool, i64), i64, &G)> = tiers
+            .filter_map(|(last, (group, _, searched))| {
                 let (order, due) = backlog_due(*searched, now, min_interval, gap_opened_at)?;
-                Some((order, due, group))
+                Some(((last, order), due, group))
             })
             .collect();
         queue.sort_by_key(|(at, _, _)| *at);
@@ -566,7 +571,7 @@ mod tests {
             ("d", part_id(5), Searched::Running),
         ];
         let starts = |backlog: &BacklogSearch, gap| {
-            let starts = backlog.starts(now, spacing, rest, gap, &parts);
+            let starts = backlog.starts(now, spacing, rest, gap, (&parts, &[]));
             let mut starts: Vec<(&str, i64)> = starts.into_iter().collect();
             starts.sort_unstable();
             starts
@@ -594,6 +599,19 @@ mod tests {
             [("a", 1280), ("b", 1180), ("c", 1080)],
             "a Part a season search left goes first, a spacing after the last search"
         );
+    }
+
+    /// #2142: a done Want's off-target Part, never searched, still waits behind a Part
+    /// searched yesterday.
+    ///
+    /// Mutation: `last` sorted as the others: "off" starts at 1000.
+    #[test]
+    fn the_backlog_search_foresees_the_last_parts_after_every_other() {
+        let parts = [("a", part_id(1), Searched::At(0))];
+        let last = [("off", part_id(2), Searched::Never)];
+        let starts = BacklogSearch::default().starts(1000, 100, 500, None, (&parts, &last));
+        assert_eq!(starts.get("a"), Some(&1000));
+        assert_eq!(starts.get("off"), Some(&1100));
     }
 
     #[test]

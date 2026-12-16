@@ -588,6 +588,10 @@ pub struct WantProgress {
     /// its target, in a later language, a cam, or meeting no Level.
     #[serde(default)]
     pub wants_better: u32,
+    /// Of `wants_better`, those of a fulfilled Want whose file is off its Level's target: they keep
+    /// it from Done (#2142).
+    #[serde(default)]
+    pub off_target: u32,
 }
 
 /// What a held file is under its Want's Profile, as `judge_held` decides.
@@ -598,6 +602,8 @@ pub enum Judged {
     #[default]
     GoodEnough,
     WantsBetter,
+    /// Held for a done Want, at a Level whose target it misses: still searched for (#2142).
+    OffTarget,
 }
 
 /// A Part's state and what its running Job adds to it: the one rule pages and Wants count
@@ -682,6 +688,10 @@ impl WantProgress {
                 match part.judged {
                     Judged::GoodEnough => {}
                     Judged::WantsBetter => progress.wants_better += 1,
+                    Judged::OffTarget => {
+                        progress.wants_better += 1;
+                        progress.off_target += 1;
+                    }
                 }
             }
             let count = match part.state {
@@ -778,6 +788,8 @@ text_enum! {
         Unreleased = "unreleased",
         // Everything is held, and the Scope can still grow.
         MayReturn = "may_return",
+        // Everything is held, and a file is off its Level's target: still searched for.
+        OffTarget = "off_target",
         // Done: stored `want_fulfilled` snapshots hold this word.
         Available = "available",
         Canceled = "canceled",
@@ -786,11 +798,11 @@ text_enum! {
 
 impl WantState {
     /// No Tracker, Read-only and No place only while it has something to search: a Want
-    /// that only waits shows its waiting word. A done Want searches nothing for better.
+    /// that only waits shows its waiting word. A done Want searches only for a file off target.
     pub fn of(facts: &WantFacts, progress: &WantProgress) -> Self {
         let (f, p) = (facts, progress);
         let either = |count: fn(&WantProgress) -> u32| count(p) + count(&f.upgrades) > 0;
-        let to_upgrade = p.wants_better > 0 && !p.done(f.closed);
+        let to_upgrade = p.wants_better > 0 && !p.done(f.closed) || p.off_target > 0;
         let to_search = p.choosing + p.searching + p.missing > 0 || to_upgrade;
         let first = [
             // Nothing is in an empty Scope: no other row applies.
@@ -822,6 +834,7 @@ impl WantState {
             // A show listing no episode has nothing out yet, ended or not (#1770).
             (p.unreleased > 0 || f.lists_none, Self::Unreleased),
             (!f.closed, Self::MayReturn),
+            (p.off_target > 0, Self::OffTarget),
         ];
         first
             .into_iter()
@@ -1025,18 +1038,19 @@ mod tests {
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
         type Step = fn(&mut WantFacts, &mut WantProgress);
-        let steps: [(Step, WantState); 23] = [
+        let steps: [(Step, WantState); 24] = [
             (|_, _| {}, WantState::Canceled),
             (|f, _| f.canceled = false, WantState::Available),
             (
-                |f, p| {
-                    f.closed = false;
+                |_, p| {
                     p.available = 1;
                     p.wants_better = 1;
+                    p.off_target = 1;
                     p.parts += 1;
                 },
-                WantState::MayReturn,
+                WantState::OffTarget,
             ),
+            (|f, _| f.closed = false, WantState::MayReturn),
             (
                 |_, p| {
                     p.unreleased = 1;
@@ -1073,7 +1087,7 @@ mod tests {
         let mut progress = WantProgress::default();
         for (row, (step, want)) in steps.into_iter().enumerate() {
             step(&mut facts, &mut progress);
-            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 23 - row);
+            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 24 - row);
         }
     }
 

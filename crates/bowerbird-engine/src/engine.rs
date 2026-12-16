@@ -1442,23 +1442,33 @@ impl Engine {
         let since = *self.inner.missing_search_since.lock().await;
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
-        let (wanted, history, asked) = self
+        let catching_up = catch_up.is_some();
+        let ((wanted, last), history, asked) = self
             .inner
             .store
             .call(move |c| {
-                let wanted = missing_or_wanting_better(c, &profiles, &languages)?;
-                let parts: Vec<PartId> = wanted.iter().map(|w| w.part.id.clone()).collect();
-                Ok((wanted, job::history(c, &parts)?, want::asked(c, &parts)?))
+                let (wanted, last) = backlog_wanted(c, &profiles, &languages, catching_up)?;
+                let parts: Vec<PartId> = (wanted.iter().chain(&last))
+                    .map(|w| w.part.id.clone())
+                    .collect();
+                let asked = want::asked(c, &parts)?;
+                Ok(((wanted, last), job::history(c, &parts)?, asked))
             })
             .await?;
-        let title_ids: BTreeSet<TitleId> = wanted.iter().map(|w| w.part.title_id.clone()).collect();
+        let title_ids: BTreeSet<TitleId> = (wanted.iter().chain(&last))
+            .map(|w| w.part.title_id.clone())
+            .collect();
         let unplaceable = self.unplaceable(title_ids.clone()).await?;
         let untracked = self.untracked(title_ids).await?;
-        let wanted: Vec<WantedPart> = (wanted.into_iter())
-            .filter(|w| {
-                !unplaceable.contains_key(&w.part.title_id) && !untracked.contains(&w.part.title_id)
-            })
-            .collect();
+        let searchable = |parts: Vec<WantedPart>| -> Vec<WantedPart> {
+            (parts.into_iter())
+                .filter(|w| {
+                    !unplaceable.contains_key(&w.part.title_id)
+                        && !untracked.contains(&w.part.title_id)
+                })
+                .collect()
+        };
+        let (wanted, last) = (searchable(wanted), searchable(last));
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let group = |part: &Part| (part.title_id.clone(), part.season, part.state);
         // The missing path: each group's soonest due Part, as the search pacer hands them out.
@@ -1485,12 +1495,15 @@ impl Engine {
             sooner(title_id, at);
         }
         if let Some(spacing) = settings.backlog_spacing(catch_up.is_some()) {
-            let parts: Vec<_> = (wanted.iter())
-                .map(|w| (group(&w.part), w.part.id.clone(), searched(&w.part.id)))
-                .collect();
+            let grouped = |parts: &[WantedPart]| -> Vec<_> {
+                (parts.iter())
+                    .map(|w| (group(&w.part), w.part.id.clone(), searched(&w.part.id)))
+                    .collect()
+            };
+            let (parts, last) = (grouped(&wanted), grouped(&last));
             let min_interval = settings.backlog_min_interval();
             let backlog = self.backlog_state().await?;
-            let backlogged = backlog.starts(now, spacing, min_interval, catch_up, &parts);
+            let backlogged = backlog.starts(now, spacing, min_interval, catch_up, (&parts, &last));
             drop(backlog);
             for ((title_id, _, _), at) in backlogged {
                 sooner(title_id, at);
@@ -1996,36 +2009,47 @@ impl Engine {
     ) -> Result<Option<(TitleId, Vec<PartId>)>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
-        let (wanted, history, titles) = self
+        let catching_up = catch_up.is_some();
+        let ((wanted, last), history, titles) = self
             .inner
             .store
             .call(move |c| {
-                let wanted = missing_or_wanting_better(c, &profiles, &languages)?;
-                let parts: Vec<PartId> = wanted.iter().map(|w| w.part.id.clone()).collect();
-                let titles = numbering_and_parts(c, &wanted)?;
-                Ok((wanted, job::history(c, &parts)?, titles))
+                let (wanted, last) = backlog_wanted(c, &profiles, &languages, catching_up)?;
+                let both: Vec<WantedPart> = wanted.iter().chain(&last).cloned().collect();
+                let parts: Vec<PartId> = both.iter().map(|w| w.part.id.clone()).collect();
+                let titles = numbering_and_parts(c, &both)?;
+                Ok(((wanted, last), job::history(c, &parts)?, titles))
             })
             .await?;
         // Else a Title no Job may start for, searched longest ago, would head the queue every time.
-        let title_ids: BTreeSet<TitleId> = wanted.iter().map(|w| w.part.title_id.clone()).collect();
+        let title_ids: BTreeSet<TitleId> = (wanted.iter().chain(&last))
+            .map(|w| w.part.title_id.clone())
+            .collect();
         let unplaceable = self.unplaceable(title_ids.clone()).await?;
         let untracked = self.untracked(title_ids).await?;
-        let wanted: Vec<WantedPart> = wanted
-            .into_iter()
-            .filter(|w| {
-                !unplaceable.contains_key(&w.part.title_id) && !untracked.contains(&w.part.title_id)
-            })
-            .collect();
+        let searchable = |parts: Vec<WantedPart>| -> Vec<WantedPart> {
+            (parts.into_iter())
+                .filter(|w| {
+                    !unplaceable.contains_key(&w.part.title_id)
+                        && !untracked.contains(&w.part.title_id)
+                })
+                .collect()
+        };
+        let (wanted, last) = (searchable(wanted), searchable(last));
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
         let left = backlog.next_alone(now, min_interval, |id| {
-            (wanted.iter().any(|w| w.part.id == *id)).then(|| searched(id))
+            (wanted.iter().chain(&last).any(|w| w.part.id == *id)).then(|| searched(id))
         });
-        let queue = pacing::backlog_queue(
-            now,
-            wanted.iter().map(|w| (w, searched(&w.part.id))),
-            min_interval,
-            catch_up,
-        );
+        let mut queue = Vec::new();
+        for parts in [&wanted, &last] {
+            queue.extend(pacing::backlog_queue(
+                now,
+                (parts.iter()).map(|w| (w, searched(&w.part.id))),
+                min_interval,
+                catch_up,
+            ));
+        }
+        let wanted: Vec<&WantedPart> = wanted.iter().chain(&last).collect();
         let start = match (left.as_ref()).and_then(|id| wanted.iter().find(|w| w.part.id == *id)) {
             Some(left) => (left.part.title_id.clone(), vec![left.part.id.clone()]),
             None => {
@@ -7830,6 +7854,23 @@ pub(crate) fn missing_or_wanting_better(
     Ok(wanted)
 }
 
+/// What the backlog search works over: [`missing_or_wanting_better`], and, to search last,
+/// each fulfilled Want's Part whose file is off target (#2142). While catching up after a gap
+/// those are left out, so the catch-up pace never takes them.
+pub(crate) fn backlog_wanted(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    order: &[Language],
+    catching_up: bool,
+) -> Result<(Vec<WantedPart>, Vec<WantedPart>), StoreError> {
+    let wanted = missing_or_wanting_better(connection, profiles, order)?;
+    if catching_up {
+        return Ok((wanted, Vec::new()));
+    }
+    let off = done_parts_where(connection, profiles, order, |judged| judged.off_target)?;
+    Ok((wanted, off))
+}
+
 /// Every available Part of an open Want whose Profile still wants better than its file: the
 /// backlog search's upgrades, and `title_list`'s `wants_better`. Each Profile compiles once.
 pub(crate) fn wanting_better(
@@ -7848,24 +7889,56 @@ pub(crate) fn wanting_better(
     Ok(wanted)
 }
 
-/// Every available Part of a done Want whose file `when_done` would better: what a Feed
-/// Release may still replace. The schedule never searches for it, so it costs no request to
-/// an Indexer.
+/// Every available Part of a fulfilled Want whose file `when_done` would better: what a Feed
+/// Release or an ask may still replace. Only those off target are searched by the schedule.
 pub(crate) fn wanting_better_when_done(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
     order: &[Language],
     when_done: WhenDone,
 ) -> Result<Vec<WantedPart>, StoreError> {
+    done_parts_where(connection, profiles, order, |judged| {
+        judged.wants_better(Looking::Done(when_done))
+    })
+}
+
+/// Every available Part of a fulfilled Want whose held file, judged as [`judge_held`] does,
+/// `keep`s. Each Title is read once: every Want read foresees the backlog search, over the
+/// whole Library.
+fn done_parts_where(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    order: &[Language],
+    keep: impl Fn(&HeldJudgment) -> bool,
+) -> Result<Vec<WantedPart>, StoreError> {
     let mut compiled = HashMap::new();
-    let mut wanted = Vec::new();
+    let mut titles: HashMap<TitleId, (Title, HashMap<PartId, u32>)> = HashMap::new();
+    let mut kept = Vec::new();
+    // `available_done` leaves out what `judge_held` would keep as is.
     for part in want::available_done(connection)? {
-        let judged = judge_held(connection, profiles, order, &mut compiled, &part)?;
-        if judged.wants_better(Looking::Done(when_done)) {
-            wanted.push(part);
+        let (title, running) = match titles.entry(part.part.title_id.clone()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let title = want::title(connection, entry.key())?;
+                let running = want::running_minutes(connection, entry.key())?;
+                entry.insert((title, running))
+            }
+        };
+        let held = media_file::on_disk(connection, &part.part.id)?
+            .map(|file| held_on_disk(connection, &part.part, &file, title.kind, running))
+            .transpose()?;
+        let languages = Languages::new(order, title);
+        if keep(&judge_file(
+            profiles,
+            &mut compiled,
+            &part.profile_id,
+            held,
+            &languages,
+        )) {
+            kept.push(part);
         }
     }
-    Ok(wanted)
+    Ok(kept)
 }
 
 /// What a Title's Want looks for over its held files (BEHAVIORS 2.3, 3.3). The one input to
@@ -7874,7 +7947,8 @@ pub(crate) fn wanting_better_when_done(
 pub(crate) enum Looking {
     /// What the Profile wants better.
     Open,
-    /// Only a higher Level, or by `WhenDone` a better language standing.
+    /// A higher Level, nearer the target for a file off target, or by `WhenDone` a better
+    /// language standing.
     Done(WhenDone),
     /// No Want, or a canceled one: nothing.
     Nothing,
@@ -7908,6 +7982,8 @@ pub(crate) struct HeldJudgment {
     level_only: bool,
     /// The same by [`WhenDone::LevelOrLanguage`].
     level_or_language: bool,
+    /// [`CompiledProfile::off_target`]: a fulfilled Want still searches for it, last.
+    pub off_target: bool,
     /// Why it meets no Level; never set for a cam, which meets none either.
     pub unmet: Option<String>,
 }
@@ -7927,6 +8003,7 @@ impl HeldJudgment {
             open: profile.wants_better(&file.quality, file.measured, held_in),
             level_only: when_done(WhenDone::LevelOnly),
             level_or_language: when_done(WhenDone::LevelOrLanguage),
+            off_target: profile.off_target(&file.quality, file.measured),
             unmet,
         }
     }
@@ -7946,11 +8023,14 @@ impl HeldJudgment {
         self.open = false;
         self.level_only = false;
         self.level_or_language = false;
+        self.off_target = false;
     }
 
     /// No file or no Profile leaves it good enough: nothing to judge.
     fn judged(&self, looking: Looking) -> bowerbird_core::Judged {
-        if self.wants_better(looking) {
+        if matches!(looking, Looking::Done(_)) && self.off_target {
+            bowerbird_core::Judged::OffTarget
+        } else if self.wants_better(looking) {
             bowerbird_core::Judged::WantsBetter
         } else {
             bowerbird_core::Judged::GoodEnough

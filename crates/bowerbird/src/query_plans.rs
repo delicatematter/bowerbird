@@ -59,22 +59,18 @@ const LIBRARY: &[Walk] = &[
     walk_of("title", "SELECT title.id AS page_id FROM title"),
 ];
 
-/// The page and its count read whether a Want is open and its name from the bodies, so they
-/// walk every Want, done and canceled ones too: one per Title asked for. `match_at` reads
-/// the Wants not matched, in the match pacer's order.
+/// The page and its count work out every Want's state, done ones too (#2142), and filter by
+/// name from the body: one walk of the Wants joined to their Titles, one row per Title asked
+/// for, the planner walking either side. `match_at` reads the Wants not matched, in the match
+/// pacer's order.
 const WANTS: &[Walk] = &[
     walk_of(
-        "want",
+        "title",
         "FROM want JOIN title ON title.id = want.title_id WHERE (?1 IS NULL OR",
     ),
     walk_of(
         "want",
         "WHERE json_extract(want.body, '$.matched_at') IS NULL",
-    ),
-    // `by_state`'s Done and Canceled counts, once per call.
-    walk_of(
-        "title",
-        "0) FROM want JOIN title ON title.id = want.title_id WHERE",
     ),
     // The next search's forecast reads each Tracker's Feed: a row per Indexer.
     walk_of("feed", "FROM feed ORDER BY"),

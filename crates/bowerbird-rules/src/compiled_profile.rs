@@ -267,9 +267,10 @@ impl CompiledProfile {
             }
     }
 
-    /// Whether a Release may still move the file up a Level, to any Level from none, or, with
-    /// [`WhenDone::LevelOrLanguage`], to a better language standing: all a done Want takes,
-    /// from a Feed only; an open Want's is [`CompiledProfile::wants_better`].
+    /// What a done Want still takes from a Release: a move up a Level, any Level for a file
+    /// that meets none, a Release nearer the target for a file off target (#2142), and with
+    /// [`WhenDone::LevelOrLanguage`] a better language standing. An open Want's is
+    /// [`CompiledProfile::wants_better`].
     pub fn wants_better_when_done(
         &self,
         on_disk: &Quality,
@@ -279,11 +280,21 @@ impl CompiledProfile {
     ) -> bool {
         when_done == WhenDone::LevelOrLanguage && can_stand_better(held_in)
             || !self.fit(on_disk, measured).is_ok_and(|fit| fit.level == 0)
+            || self.off_target(on_disk, measured)
     }
 
-    /// [`CompiledProfile::upgrade`] for a done Want: only a higher Level is better, any Level
-    /// for a file that meets none, and with [`WhenDone::LevelOrLanguage`] a better language
-    /// standing.
+    /// The file meets a Level whose band it could be in, and is outside it: its Want is not
+    /// done, only fulfilled (#2142). A Level with no target, or one no size in range is on
+    /// target for, has nothing to be off.
+    pub fn off_target(&self, on_disk: &Quality, measured: Measured) -> bool {
+        self.fit(on_disk, measured)
+            .is_ok_and(|fit| !fit.on_target && self.can_be_on_target(fit.level))
+    }
+
+    /// [`CompiledProfile::upgrade`] for a done Want: a higher Level, any Level for a file that
+    /// meets none, a Release nearer the target by more than the band for a file off target,
+    /// and with [`WhenDone::LevelOrLanguage`] a better language standing. Never a preferred
+    /// Tracker's copy alone.
     pub fn upgrade_when_done(
         &self,
         (on_disk, measured, held_in): (&Quality, Measured, Spoken),
@@ -301,12 +312,20 @@ impl CompiledProfile {
             && standing(candidate_in) > standing(held_in);
         match self.fit(on_disk, measured) {
             Ok(held) if upgrade.is_upgrade && candidate.level >= held.level && !better_language => {
+                if let Some(target) = self.levels.get(held.level).and_then(|l| l.target)
+                    && !held.on_target
+                    && self.can_be_on_target(held.level)
+                    && standing(candidate_in) == standing(held_in)
+                    && self.nearer_by_a_band(&held, candidate, target).0
+                {
+                    return upgrade;
+                }
                 let only = match when_done {
-                    WhenDone::LevelOrLanguage => "only a higher Level or a better language",
+                    WhenDone::LevelOrLanguage => "only a higher Level, a better language",
                     WhenDone::LevelOnly => "only a higher Level",
                 };
                 Upgrade::no(format!(
-                    "{}, as on disk, and the Want is done: {only}",
+                    "{}, as on disk, and the Want is done: {only} or nearer the target",
                     self.level_name(candidate.level)
                 ))
             }
@@ -800,7 +819,8 @@ mod tests {
     }
 
     /// #1585: a file in a later language is not good enough, as one below the top Level is
-    /// not. A done Want takes an earlier language, never on target alone.
+    /// not. A done Want takes an earlier language, and for a file off target one on target
+    /// (#2142).
     #[test]
     fn a_file_in_a_later_language_wants_the_first_one_open_or_done() {
         use bowerbird_core::Language::{French, Hungarian, Original};
@@ -836,7 +856,7 @@ mod tests {
             UNKNOWN,
             LevelOrLanguage,
         );
-        assert!(!done.is_upgrade, "{done:?}");
+        assert!(done.is_upgrade, "{done:?}");
         let lower = profile.fit(&hd(), film(10)).unwrap();
         let done =
             profile.upgrade_when_done(dub, (&lower, spoken(Original)), UNKNOWN, LevelOrLanguage);
@@ -875,6 +895,32 @@ mod tests {
         let below = (&hd(), film(10), beside);
         let done = profile.upgrade_when_done(below, (&fit, beside), UNKNOWN, LevelOnly);
         assert!(done.is_upgrade, "{done:?}");
+    }
+
+    /// #2142: a done Want's file off target still wants a Release a band nearer at its Level;
+    /// one on target, or at a Level with no target, wants nothing there.
+    ///
+    /// Mutation: `off_target` always false: the 13 GB/h rows fail.
+    #[test]
+    fn a_done_wants_file_off_target_takes_one_a_band_nearer() {
+        let profile = four_k();
+        // Target 20 GB/h, band 18 to 22: film(26) is 13 GB/h, film(40) 20, film(34) 17.
+        let wants = |gb| profile.wants_better_when_done(&uhd(), film(gb), ORIGINAL, LevelOnly);
+        assert!(wants(26), "off target");
+        assert!(!wants(40), "on target");
+        let takes = |held: u64, offered: u64| {
+            let fit = profile.fit(&uhd(), film(offered)).unwrap();
+            let held = (&uhd(), film(held), ORIGINAL);
+            (profile.upgrade_when_done(held, (&fit, ORIGINAL), UNKNOWN, LevelOnly)).is_upgrade
+        };
+        assert!(takes(26, 40), "on target replaces off target");
+        assert!(takes(26, 34), "a band nearer");
+        assert!(!takes(26, 28), "nearer by less than the band");
+        assert!(!takes(40, 42), "on target is never swapped");
+        assert!(!takes(42, 40), "on target is never swapped");
+        let plain = plain();
+        assert!(!plain.off_target(&hd(), at(3.0)), "no target");
+        assert!(!plain.wants_better_when_done(&hd(), at(3.0), ORIGINAL, LevelOnly));
     }
 
     #[test]

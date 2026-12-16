@@ -1,5 +1,6 @@
 //! Only a Want looks for better copies (#1063): an open one from Feeds and the backlog search, a
-//! done one only a higher Level from a Feed, a canceled one and a Title with no Want nothing.
+//! done one a higher Level from a Feed and, for a file off target, one nearer it (#2142), a
+//! canceled one and a Title with no Want nothing.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -76,6 +77,11 @@ impl Harness {
 
     /// [`Harness::hold`] at `resolution`: at 720p it meets no Level of `two`.
     async fn hold_at(&self, part: PartId, path: &str, resolution: &'static str) {
+        self.hold_sized(part, path, resolution, 6).await;
+    }
+
+    /// [`Harness::hold_at`], `gb` GB.
+    async fn hold_sized(&self, part: PartId, path: &str, resolution: &'static str, gb: u64) {
         let path = path.to_owned();
         let on_disk = self.world.path("films").join(&path);
         std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
@@ -90,7 +96,7 @@ impl Harness {
                 )?;
                 let quality =
                     format!(r#"{{"source":"web_dl","resolution":"{resolution}","modifier":null}}"#);
-                common::hold(c, &part, "films", &path, 6 * GB, &quality)?;
+                common::hold(c, &part, "films", &path, gb * GB, &quality)?;
                 // As a placement does, so no pace sees it open first.
                 let title_id = want::part(c, &part)?.title_id;
                 want::fulfill(c, &title_id)?;
@@ -100,24 +106,35 @@ impl Harness {
             .unwrap();
     }
 
-    /// A film Want under `two`, its file held: Done.
+    /// A film Want under `two`, its file held: fulfilled, off target.
     async fn done_film(&self) -> (WantId, TitleId) {
         self.done_film_at("1080p").await
     }
 
     /// [`Harness::done_film`], its file at `resolution`.
     async fn done_film_at(&self, resolution: &'static str) -> (WantId, TitleId) {
+        self.done_film_sized(resolution, 6).await
+    }
+
+    /// [`Harness::done_film`], its file at `resolution` of `gb` GB.
+    async fn done_film_sized(&self, resolution: &'static str, gb: u64) -> (WantId, TitleId) {
+        let ids = self.held_film(resolution, gb).await;
+        self.run(now()).await;
+        ids
+    }
+
+    /// A film Want under `two` fulfilled by a file at `resolution` of `gb` GB, the worker not run.
+    async fn held_film(&self, resolution: &'static str, gb: u64) -> (WantId, TitleId) {
         let (want, part) = self
             .world
             .matched_film("Arrow Lake", 2019, "two", PartState::Missing, Some(120))
             .await;
         let path = "Arrow Lake (2019)/Arrow Lake (2019).mkv";
-        self.hold_at(part, path, resolution).await;
-        self.run(now()).await;
+        self.hold_sized(part, path, resolution, gb).await;
         assert_eq!(
             self.state(&want.title.id).await,
             WantState::Available,
-            "done"
+            "fulfilled"
         );
         (want.id, want.title.id)
     }
@@ -185,14 +202,14 @@ impl Harness {
     }
 }
 
-/// A done Want searches nothing, but takes a higher Level when a Feed brings
+/// A done Want, its file on target, searches nothing, but takes a higher Level when a Feed brings
 /// one; never a better copy of the same Level.
 #[tokio::test(start_paused = true)]
 async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
-    h.done_film().await;
+    h.done_film_sized("1080p", 8).await;
 
     h.backlog_search_a_day(start).await;
     assert_eq!(h.indexer.searches(), 0, "no backlog search for a done Want");
@@ -222,7 +239,7 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
 async fn a_done_film_asked_by_hand_takes_only_a_higher_level() {
     let h = Harness::new();
     let start = now();
-    let (_, title_id) = h.done_film().await;
+    let (_, title_id) = h.done_film_sized("1080p", 8).await;
     let on_target = release("Arrow.Lake.2019.1080p.WEB-DL-GROUP", 8);
     h.indexer.find(vec![on_target.clone()]);
     h.ask(&title_id).await;
@@ -244,7 +261,8 @@ async fn a_canceled_wants_file_is_never_upgraded() {
     let h = Harness::new();
     let start = now();
     h.engine.follow(start).await;
-    let (want_id, title_id) = h.done_film().await;
+    // Not run before the cancel: the backlog search would take its file off target.
+    let (want_id, title_id) = h.held_film("1080p", 6).await;
     let bus = h.world.bus.clone();
     h.world
         .store
@@ -646,4 +664,129 @@ async fn narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_f
     assert_eq!(got["parts_available"], 2, "both still held: {got}");
     let first = "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv";
     assert!(h.world.path("films").join(first).exists());
+}
+
+impl Harness {
+    /// The film's word from `want_get`, `want_list` asked for nothing, `title_get` and
+    /// `title_list`, in that order.
+    async fn words(&self, want_id: &WantId, title_id: &TitleId) -> Vec<Value> {
+        let registry = self.world.registry_with(&profiles(), &self.engine);
+        let call = |name: &'static str, input: Value| {
+            let context = CallContext {
+                caller: Caller::User(bowerbird_core::id::UserId::generate()),
+            };
+            let registry = &registry;
+            async move { registry.call(context, name, input).await.unwrap() }
+        };
+        let got = call("want_get", json!({ "want_id": want_id })).await;
+        let listed = call("want_list", json!({})).await;
+        let title = call("title_get", json!({ "title_id": title_id })).await;
+        let titles = call("title_list", json!({ "held": null })).await;
+        let listed = (listed["items"].as_array().unwrap().iter())
+            .find(|item| item["id"] == want_id.as_str())
+            .map_or(Value::Null, |item| item["state"].clone());
+        vec![
+            got["want"]["state"].clone(),
+            listed,
+            title["want_state"].clone(),
+            titles["items"][0]["want_state"].clone(),
+        ]
+    }
+
+    /// The names of the films and shows searched for, in order.
+    fn searched(&self) -> Vec<String> {
+        self.indexer.queries().into_iter().map(|q| q.name).collect()
+    }
+}
+
+/// #2142: a fulfilled Want whose file is off its Level's target reads Off target on every
+/// read, wants better, and takes a Release on target from a Feed.
+///
+/// Mutation: `judged` ignoring `off_target`: every word reads `available`.
+#[tokio::test(start_paused = true)]
+async fn a_done_film_off_target_reads_off_target_and_takes_one_on_target() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    let (want_id, title_id) = h.done_film().await;
+    assert_eq!(h.words(&want_id, &title_id).await, ["off_target"; 4]);
+    assert_eq!(h.judged(&title_id).await, (json!(2), json!(true), true));
+
+    let on_target = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
+    h.feed(start + MINUTE, vec![release(on_target, 8)]).await;
+    assert_eq!(h.taken(), [on_target]);
+}
+
+/// #2142: a file on target, or in range at a Level with no target, leaves the Want Done,
+/// and the backlog search never searches it.
+#[tokio::test(start_paused = true)]
+async fn a_done_film_on_target_or_with_no_target_is_done_and_never_searched() {
+    for (resolution, gb) in [("1080p", 8), ("2160p", 30)] {
+        let h = Harness::new();
+        let start = now();
+        h.engine.follow(start).await;
+        let (want_id, title_id) = h.done_film_sized(resolution, gb).await;
+        let words = h.words(&want_id, &title_id).await;
+        let done = json!("available");
+        assert_eq!(words, [done.clone(), Value::Null, done.clone(), done]);
+        h.backlog_search_a_day(start).await;
+        assert_eq!(h.indexer.searches(), 0, "{resolution}");
+    }
+}
+
+/// #2142: the backlog search takes a missing Part searched a day ago before a done Want's
+/// file off target never searched, and that file a spacing later.
+///
+/// Mutation: `backlog_wanted` returning the off-target Parts among the others: Arrow Lake,
+/// never searched, goes first.
+#[tokio::test(start_paused = true)]
+async fn the_backlog_search_takes_a_missing_part_before_an_off_target_one() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    h.world
+        .matched_show("Copper Street", 2019, "two", &[(1, 1)], Some(120))
+        .await;
+    h.run(start).await;
+    assert_eq!(h.searched(), ["Copper Street"], "a new Want, at once");
+    h.held_film("1080p", 6).await;
+
+    let later = start + DAY + MINUTE;
+    h.run(later).await;
+    assert_eq!(h.searched(), ["Copper Street", "Copper Street"]);
+    h.run(later + 15 * MINUTE).await;
+    assert_eq!(
+        h.searched(),
+        ["Copper Street", "Copper Street", "Arrow Lake"]
+    );
+}
+
+/// #2142: while the backlog search catches up after a gap in a Feed, a search every two
+/// minutes, it never takes a file off target; once caught up it does.
+///
+/// Mutation: `backlog_wanted` ignoring `catching_up`: Arrow Lake is searched at once.
+#[tokio::test(start_paused = true)]
+async fn catching_up_after_a_gap_never_searches_a_file_off_target() {
+    let h = Harness::new();
+    let start = now();
+    h.engine.follow(start).await;
+    h.held_film("1080p", 6).await;
+    let opened = bowerbird_core::date::timestamp(start);
+    h.world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE feed SET body = json_set(body, '$.row.gap_opened_at', ?1)",
+                [&opened],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    for at in (0..12 * HOUR).step_by(2 * 60) {
+        h.run(start + at).await;
+    }
+    assert_eq!(h.indexer.searches(), 0, "catching up");
+    h.run(start + 12 * HOUR + MINUTE).await;
+    assert_eq!(h.searched(), ["Arrow Lake"]);
 }

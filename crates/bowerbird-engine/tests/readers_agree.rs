@@ -553,11 +553,12 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
     );
 }
 
-/// #2183: a done Want's files that want better are judged by the done rule, a higher Level
-/// only (BEHAVIORS 2.3, 3.3), by every reader. Of three two-hour episodes, one is a Level
-/// below the top, one at the top above its band (10 GB/h against 9 ± 10%), one on target.
+/// #2183, #2142: a fulfilled Want's files that want better are judged by the done rule, a
+/// higher Level or, off target, one nearer it (BEHAVIORS 2.3, 3.3), by every reader. Of three
+/// two-hour episodes, one is a Level below the top, one at the top above its band (10 GB/h
+/// against 9 ± 10%), one on target.
 ///
-/// Mutation: `judged_of` judging by the open rule: `want_get` and `want_list` count 2.
+/// Mutation: `judged_of` judging by the open rule: the Want reads `available`.
 #[tokio::test]
 async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
     let world = World::new();
@@ -596,7 +597,7 @@ async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
                 [],
             )?;
             want::fulfill(c, &id)?;
-            Ok(parts[0].id.clone())
+            Ok([parts[0].id.clone(), parts[1].id.clone()])
         })
         .await
         .unwrap();
@@ -607,17 +608,19 @@ async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
     };
 
     let got = call("want_get", json!({ "want_id": want_id })).await;
-    assert_eq!(got["want"]["state"], "available", "done");
-    assert_eq!(got["want"]["progress"]["wants_better"], 1, "want_get");
-    let listed = call("want_list", json!({ "states": ["available"] })).await;
+    assert_eq!(got["want"]["state"], "off_target", "fulfilled");
+    assert_eq!(got["want"]["progress"]["wants_better"], 2, "want_get");
+    assert_eq!(got["want"]["progress"]["off_target"], 1, "want_get");
+    let listed = call("want_list", json!({ "states": ["off_target"] })).await;
     let progress = &listed["items"][0]["progress"];
-    assert_eq!(progress["wants_better"], 1, "want_list");
+    assert_eq!(progress["wants_better"], 2, "want_list");
+    assert_eq!(progress["off_target"], 1, "want_list");
     let title = call("title_get", json!({ "title_id": title_id, "seasons": [1] })).await;
     let flagged: Vec<&Value> = (title["media_files"].as_array().unwrap().iter())
         .filter(|file| file["wants_better"] == true)
         .map(|file| &file["part_id"])
         .collect();
-    assert_eq!(flagged, [&json!(lower)], "title_get");
+    assert_eq!(flagged, [&json!(lower[0]), &json!(lower[1])], "title_get");
     let searched = call("want_search", json!({ "want_id": want_id })).await;
-    assert_eq!(searched["part_ids"], json!([lower]), "want_search");
+    assert_eq!(searched["part_ids"], json!(lower), "want_search");
 }
