@@ -71,6 +71,12 @@
 **Because:** a product decision. A name cannot show a second track. A person who accepts a dub lists its language.
 **Revisit if:** a Tracker states its Releases' audio tracks.
 
+### A Check that knows no film does not judge a stated language
+**Chose:** `profile_check` judges a name by the Rules that read it alone, through `release_explain`'s path. Without `own_languages`, a name or Category that states a language is not judged by it, nor a plain name when `engine.languages` lacks `original`; the answer says so in `language_judged`. The Profile page's Check reads that as "language not checked", never Taken (#2015).
+**Over:** judging it against a Title with no language Tag, which calls an English film's `ENG` Release English and turns it down; asking the Profile page for a film.
+**Because:** a stated language is taken or not by whether it is the film's own, which only the film says. A name that states none is the original of any film. A Profile is shared by every film, so the page has no film to ask about.
+**Revisit if:** people check names from a film's own page, which knows its languages.
+
 ### No Profile takes 3D
 **Chose:** the parser reads 3D (full, side-by-side, over-under) onto `Quality::three_d`, and the Rule `reject_3d` refuses it under every Profile. A pick still takes it. It reads only after the title; a bare `SBS` or `OU` counts only in capitals and only for a film.
 **Over:** a Profile or Level setting to take 3D; reading 3D only as a disc modifier.

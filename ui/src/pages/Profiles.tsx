@@ -233,13 +233,14 @@ function Check({ profile }: { profile: string }) {
             <b>{qualityLabel(result.quality)}</b> · {result.running.length}
             {result.running.assumed && ", running time assumed"}
             {result.per_hour && ` · ${result.per_hour}`} ·{" "}
-            {result.level != null ? (
+            {result.level != null && !result.rule_reason ? (
               <>
-                Taken, level <b>{result.level}</b>
+                {result.language_judged ? "Taken, level" : "Level"} <b>{result.level}</b>
                 {result.on_target && ", on target"}
+                {!result.language_judged && ", language not checked"}
               </>
             ) : (
-              <span className="trouble">Not taken: {result.lacked ?? "no level"}</span>
+              <span className="trouble">Not taken: {result.rule_reason ?? result.lacked ?? "no level"}</span>
             )}
           </p>
           <ul className="evaluated">

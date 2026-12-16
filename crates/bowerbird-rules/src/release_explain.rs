@@ -42,7 +42,8 @@ pub struct ReleaseExplainInput {
     #[serde(default)]
     pub on_disk: Option<Size>,
     /// The film's or show's own languages, e.g. `[korean]`: a Release in one is `original`,
-    /// not a dub, as for a Title tagged with them.
+    /// not a dub, as for a Title tagged with them. Absent is none, so a stated language is
+    /// judged against no own language; `profile_check` reads absent as not judged.
     #[serde(default)]
     pub own_languages: Vec<Language>,
 }
@@ -182,30 +183,7 @@ fn explain(
     input: &ReleaseExplainInput,
 ) -> Result<Vec<ExplainedRelease>, OperationError> {
     let kind = input.kind.unwrap_or(Kind::Film);
-    // Not stored: the Title exists only for this explanation.
-    let title = Title {
-        id: TitleId::generate(),
-        kind,
-        name: input.name.clone(),
-        year: input.year,
-        ids: ExternalIds::default(),
-        poster: None,
-        aliases: Vec::new(),
-        profile_id: None,
-        never_upgrade: false,
-        removed: false,
-        needs_pick: false,
-        tags: input
-            .own_languages
-            .iter()
-            .filter_map(|language| Tag::new(language.as_str()))
-            .collect(),
-        show_type: None,
-        status: None,
-        namesakes: None,
-        genre: None,
-        rating: None,
-    };
+    let title = explained_title(kind, &input.name, input.year, &input.own_languages);
     let bytes = input.on_disk.map(Size::bytes);
     let on_disk = input.on_disk_name.as_ref().map(|name| {
         let parsed = bowerbird_parser::for_kind(kind).parse(name);
@@ -226,6 +204,36 @@ fn explain(
         &input.releases,
         on_disk.as_ref(),
     ))
+}
+
+/// A Title that exists only for an explanation, never stored.
+pub(crate) fn explained_title(
+    kind: Kind,
+    name: &str,
+    year: Option<u16>,
+    own_languages: &[Language],
+) -> Title {
+    Title {
+        id: TitleId::generate(),
+        kind,
+        name: name.to_owned(),
+        year,
+        ids: ExternalIds::default(),
+        poster: None,
+        aliases: Vec::new(),
+        profile_id: None,
+        never_upgrade: false,
+        removed: false,
+        needs_pick: false,
+        tags: (own_languages.iter())
+            .filter_map(|language| Tag::new(language.as_str()))
+            .collect(),
+        show_type: None,
+        status: None,
+        namesakes: None,
+        genre: None,
+        rating: None,
+    }
 }
 
 /// Judges and ranks `releases` for `title`: its names, aliases and Tags count. Given

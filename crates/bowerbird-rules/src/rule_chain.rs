@@ -11,15 +11,22 @@ type Rule = fn(&Candidate<'_>) -> Decision;
 /// The Rule a pick never overrules: a Release for another film or show is not this one.
 pub const TITLE_MATCH: &str = "title_match";
 pub const SAME_NAMED: &str = "same_named";
+pub const LANGUAGES: &str = "languages";
+pub const REJECT_HARDCODED_SUBS: &str = "reject_hardcoded_subs";
+pub const REJECT_3D: &str = "reject_3d";
+
+/// The Rules that read the name alone, in chain order. The rest need the film or show, or
+/// seeders.
+pub const NAME_RULES: [&str; 3] = [LANGUAGES, REJECT_HARDCODED_SUBS, REJECT_3D];
 
 /// The Rules every Release passes, whatever its Profile, in order.
 pub const RULE_CHAIN: [(&str, Rule); 6] = [
     (TITLE_MATCH, title_match),
     (SAME_NAMED, same_named),
     ("min_seeders", min_seeders),
-    ("languages", languages),
-    ("reject_hardcoded_subs", reject_hardcoded_subs),
-    ("reject_3d", reject_3d),
+    (LANGUAGES, languages),
+    (REJECT_HARDCODED_SUBS, reject_hardcoded_subs),
+    (REJECT_3D, reject_3d),
 ];
 
 /// What the whole chain says about one Release.

@@ -428,7 +428,7 @@ fn ruled_out_words(judged: &Judged, subject: &Subject) -> Option<String> {
                 .next()
                 .map(|rejection| rejection.rule.as_str());
             // The row names the language nowhere else.
-            if rule == Some("languages") {
+            if rule == Some(bowerbird_rules::LANGUAGES) {
                 return Some(language_words(judged.language));
             }
             ruled_out.short(rule)

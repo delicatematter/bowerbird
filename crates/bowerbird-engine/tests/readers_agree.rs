@@ -1,0 +1,222 @@
+//! BEHAVIORS.md 4.52 (#2015): a search, the pick list, `release_explain` and a Profile's
+//! Check give one verdict and one reason for the same name, size and film.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+
+mod common;
+
+use std::sync::Arc;
+
+use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
+use bowerbird_core::id::UserId;
+use bowerbird_core::plugin::MetadataSource;
+use bowerbird_core::{CallContext, Caller, Language, PartState, Release, RuledOut, Tag, TagOrigin};
+use bowerbird_engine::Plugins;
+use bowerbird_rules::{LANGUAGES, NAME_RULES};
+use bowerbird_wants::tag;
+use common::{Uncached, World};
+use serde_json::{Value, json};
+
+/// Name, its Tracker category's language, and whether a language is stated at all.
+const NAMES: [(&str, Option<Language>, bool); 8] = [
+    ("Glass.Orchard.2019.1080p.WEB-DL-GRP", None, false),
+    ("Glass.Orchard.2019.1080p.WEB-DL.ENG-GRP", None, true),
+    ("Glass.Orchard.2019.1080p.WEB-DL.ITA-GRP", None, true),
+    (
+        "Glass.Orchard.2019.1080p.WEB-DL.ITA.ENG-GRP",
+        Some(Language::Italian),
+        true,
+    ),
+    (
+        "Glass.Orchard.2019.1080p.WEBRip-GRP",
+        Some(Language::Italian),
+        true,
+    ),
+    (
+        "Glass.Orchard.2019.1080p.HDTV-GRP",
+        Some(Language::NotEnglish),
+        true,
+    ),
+    ("Glass.Orchard.2019.3D.1080p.BluRay-GRP", None, false),
+    ("Glass.Orchard.2019.1080p.WEB-DL.HC-GRP", None, false),
+];
+
+const BYTES: u64 = 4_000_000_000;
+
+fn listed((name, category, _): (&str, Option<Language>, bool)) -> Release {
+    Release {
+        bytes: Some(BYTES),
+        category_language: category,
+        ..common::release_from("fake", name)
+    }
+}
+
+fn context() -> CallContext {
+    CallContext {
+        caller: Caller::User(UserId::generate()),
+    }
+}
+
+/// A Rule-chain answer: accepted, else the first name Rule's reason, as `(rule, reason)`.
+type Verdict = Option<(String, String)>;
+
+/// The first reject among the name Rules of `rules`, a list of `{rule, verdict, reason}`.
+fn first_reject(rules: &Value) -> Verdict {
+    (rules.as_array().unwrap().iter())
+        .filter(|rule| NAME_RULES.contains(&rule["rule"].as_str().unwrap()))
+        .find(|rule| rule["verdict"] == "reject")
+        .map(|rule| {
+            let text = |key: &str| rule[key].as_str().unwrap().to_owned();
+            (text("rule"), text("reason"))
+        })
+}
+
+/// Whether the pick list's pill says the same as a name Rule's reject: for the language
+/// Rule, the language its reason names first; else the Rule's own pill word.
+fn same_pill(pill: Option<&str>, verdict: &Verdict) -> bool {
+    match (pill, verdict) {
+        (None, None) => true,
+        (Some(pill), Some((rule, reason))) if rule == LANGUAGES => reason.starts_with(pill),
+        (Some(pill), Some((rule, _))) => pill == RuledOut::Rules.short(Some(rule)),
+        _ => false,
+    }
+}
+
+/// An English film under the default `engine.languages`. The Check and `release_explain`
+/// add no Tracker or metadata call.
+///
+/// Mutations: `profile_check` judging no Rule fails on the `ITA` name. Its language judged
+/// without `own_languages` fails on the `ENG` name, the film's own. Judged only with them
+/// fails on the plain name. The pick list's pill not naming the language fails on `ITA`.
+#[tokio::test]
+async fn every_reader_gives_one_verdict_and_reason() {
+    let world = World::new();
+    let tracker = FakeFeed::finding(NAMES.into_iter().map(listed).collect());
+    let metadata = Arc::new(Uncached::new(Arc::new(FakeMetadataSource::default())));
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", tracker.clone())]),
+        profiles: profiles.clone(),
+        metadata_source: metadata.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, part_id) = world
+        .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
+        .await;
+    let title_id = want.title.id.clone();
+    let id = title_id.clone();
+    world
+        .store
+        .call(move |c| {
+            tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.release_dates.digital', '2019-06-01')
+                 WHERE id = ?1",
+                [&part_id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let mut registry = world.registry_with(&profiles, &engine);
+    bowerbird_rules::register(
+        &mut registry,
+        &profiles,
+        bowerbird_wants::testing::default_languages(),
+    )
+    .unwrap();
+    let call = async |operation: &str, input: Value| {
+        (registry.call(context(), operation, input).await)
+            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
+    };
+
+    // The pick list before the search, so no row reads Running.
+    let list = call("release_list", json!({ "title_id": title_id })).await;
+    let jobs = engine.search_title(title_id.clone()).await.unwrap();
+    engine.tick_at(common::now()).await.unwrap();
+    let steps = world.job_output(&engine, &jobs[0]).await["steps"].clone();
+    let (searches, metadata_calls) = (tracker.searches(), metadata.requests_sent());
+
+    for row @ (name, category, states) in NAMES {
+        let judged = (steps.as_array().unwrap().iter())
+            .find(|step| step["release_name"] == name && step["detail"]["name"] == "judged")
+            .unwrap_or_else(|| panic!("{name} not judged: {steps:#}"));
+        let search = first_reject(&judged["detail"]["rules"]);
+        assert_eq!(
+            judged["detail"]["ruled_out"].is_null(),
+            search.is_none(),
+            "{name}: the search"
+        );
+
+        let explained = call(
+            "release_explain",
+            json!({
+                "profile_id": "hd", "name": "Glass Orchard", "year": 2019,
+                "own_languages": ["english"],
+                "releases": [{ "name": name, "bytes": BYTES, "category_language": category }],
+            }),
+        )
+        .await;
+        let explained = &explained["releases"][0];
+        assert_eq!(first_reject(&explained["rules"]), search, "{name}: explain");
+        assert_eq!(
+            explained["verdict"] == "accept",
+            search.is_none(),
+            "{name}: explain"
+        );
+
+        let row_of = (list["releases"].as_array().unwrap().iter())
+            .find(|listed| listed["name"] == name)
+            .unwrap_or_else(|| panic!("{name} not listed: {list:#}"));
+        assert!(
+            same_pill(row_of["ruled_out"].as_str(), &search),
+            "{name}: the pick list {} for {search:?}",
+            row_of["ruled_out"]
+        );
+
+        let check = |own: Option<&[&str]>| {
+            let mut input = json!({
+                "profile_id": "hd", "release_name": name, "bytes": BYTES,
+                "category_language": category,
+            });
+            if let Some(own) = own {
+                input["own_languages"] = json!(own);
+            }
+            call("profile_check", input)
+        };
+        let reason = |verdict: &Verdict| verdict.as_ref().map(|(_, reason)| reason.clone());
+        let told = check(Some(&["english"])).await;
+        assert_eq!(told["level"], 1, "{name}");
+        assert_eq!(told["language_judged"], true, "{name}");
+        assert_eq!(
+            told["rule_reason"].as_str(),
+            reason(&search).as_deref(),
+            "{name}: Check"
+        );
+
+        // Not told the film's own languages, a name stating one is not judged by it.
+        let untold = check(None).await;
+        assert_eq!(untold["language_judged"], !states, "{name}");
+        let unjudged = search
+            .clone()
+            .filter(|(rule, _)| states && rule == LANGUAGES);
+        let expected = if unjudged.is_some() {
+            None
+        } else {
+            reason(&search)
+        };
+        assert_eq!(
+            untold["rule_reason"].as_str(),
+            expected.as_deref(),
+            "{name}: Check untold {row:?}"
+        );
+    }
+    assert_eq!(tracker.searches(), searches, "the Check searched");
+    assert_eq!(metadata.requests_sent(), metadata_calls, "the Check asked");
+}

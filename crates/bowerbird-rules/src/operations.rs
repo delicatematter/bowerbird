@@ -10,7 +10,7 @@ pub fn register(
     languages: LanguagesOf,
 ) -> Result<(), RegistryError> {
     registry
-        .register(ReleaseExplain::new(profiles.clone(), languages))?
-        .register(ProfileCheck::new(profiles.clone()))?;
+        .register(ReleaseExplain::new(profiles.clone(), languages.clone()))?
+        .register(ProfileCheck::new(profiles.clone(), languages))?;
     Ok(())
 }

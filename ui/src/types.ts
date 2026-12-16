@@ -4013,6 +4013,12 @@ export type PlacementExplainOutput = {
 export type ProfileCheckOutput = {
   /** When it meets no Level, why. */
   lacked: string | null;
+  /**
+   * False when its language was not judged: no `own_languages` and the name or Category
+   * states a language, or `engine.languages` lacks `original`. Also false for a Check of
+   * a `quality`, which no Rule reads.
+   */
+  language_judged: boolean;
   /** The Level it meets, 1 being best; absent when the Profile would refuse it. */
   level: number | null;
   /** Every Level, best first. */
@@ -4025,6 +4031,12 @@ export type ProfileCheckOutput = {
   per_hour: string | null;
   /** What the Levels were given, size per Part. */
   quality: Quality;
+  /**
+   * The reason sentence of the first Rule that reads only `release_name` and turns it
+   * down, as a search's `rule chain` step gives it: its language, burned-in subtitles
+   * or 3D.
+   */
+  rule_reason: string | null;
   running: Running;
   /** About the Profile, not this quality: a Level that a Level before it makes unreachable. */
   warnings: string[];
@@ -5064,10 +5076,17 @@ export type PlacementExplainInput = {
 export type ProfileCheckInput = {
   /** The release's whole size. */
   bytes?: number | null;
+  /** The audio language its Tracker's Category states; counts when the name states none. */
+  category_language?: Language | null;
   /** A Profile written out, to try before saving it. */
   draft?: ProfileInput | null;
   /** How to read `release_name`; `film` when absent. */
   kind?: Kind | null;
+  /**
+   * The film's or show's own languages, as for `release_explain`. Without them, a name
+   * that states a language is not judged by it.
+   */
+  own_languages?: Language[] | null;
   /** How many films or episodes the release holds; 1 when absent. */
   part_count?: number | null;
   /** A Profile in Config or a built-in one. Give this or `draft`. */
@@ -5113,7 +5132,8 @@ export type ReleaseExplainInput = {
   on_disk_name?: string | null;
   /**
    * The film's or show's own languages, e.g. `[korean]`: a Release in one is `original`,
-   * not a dub, as for a Title tagged with them.
+   * not a dub, as for a Title tagged with them. Absent is none, so a stated language is
+   * judged against no own language; `profile_check` reads absent as not judged.
    */
   own_languages?: Language[];
   /** A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `any`. */

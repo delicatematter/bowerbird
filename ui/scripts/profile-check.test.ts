@@ -18,6 +18,8 @@ const CHECKED: ProfileCheckOutput = {
   level: 1,
   on_target: false,
   lacked: null,
+  rule_reason: null,
+  language_judged: true,
   levels: [],
   warnings: [],
 };
@@ -62,6 +64,26 @@ test("a running time the server refuses reads at the Running time field, in the 
   assert.doesNotMatch(page.text(), /Running:/);
   await page.type(labeled(page, "Running time"), "2h");
   assert.equal(shownAt(page, "Running time"), undefined);
+});
+
+// #2015: a Rule that reads the name turns it down at any Level, as a search does.
+// Mutation: the Check reads only `level`: it says Taken.
+test("a name a Rule turns down is not taken at its level", async () => {
+  const page = await open({ ...CHECKED, rule_reason: "3D" });
+  await page.type(labeled(page, "Release name"), "Film.2020.3D.1080p.WEB-DL-A");
+  await page.click(page.find("Check", "button"));
+  assert.match(page.text(), /Not taken: 3D/);
+  assert.doesNotMatch(page.text(), /Taken, level/);
+});
+
+// #2015: the page knows no film, so a name stating a language is not called Taken.
+// Mutation: the line ignores `language_judged`: it says Taken.
+test("a language the Check could not judge is never Taken", async () => {
+  const page = await open({ ...CHECKED, language_judged: false });
+  await page.type(labeled(page, "Release name"), "Film.2020.1080p.WEB-DL.ITA-A");
+  await page.click(page.find("Check", "button"));
+  assert.match(page.text(), /Level 1, language not checked/);
+  assert.doesNotMatch(page.text(), /Taken/);
 });
 
 test("a refusal of no field stays in the box below", async () => {
