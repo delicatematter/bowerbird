@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2010: one type scale, one face for figures and one kind mark on every page.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";

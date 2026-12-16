@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1950: want_rescope refuses a Scope that asks for nothing. The Want page's editor reads Nothing
 // with Save off, and a show page's last ask switched off cancels the Want after its confirm.
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1890, #1870: a dialog keeps focus inside and gives it back to its opener; Escape and Back close it; unsaved edits
 // ask in place, first focused on Keep; a destructive button is drawn one way; the focus ring is not red; a skip link
 // leads past the header.

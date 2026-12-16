@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2005: a Title's page and its Want's page draw one head (`TitleHead`, ui/src/title-head.tsx): one row of
 // actions, a panel's button kept and pressed while it is open, the name never a link, labels standing alone.
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1444, statement 9.4: on a Settings page, adding or editing an item opens its own form and waits for its Save; a
 // removal you confirmed, and a Media path moved up or down, save at once.
 import assert from "node:assert/strict";

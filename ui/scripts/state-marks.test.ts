@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2003: red means only a refusal. A Draft's edit is marked one way on every form, never red, and a
 // pressed filter is filled, so on reads apart from off without color.
 import assert from "node:assert/strict";

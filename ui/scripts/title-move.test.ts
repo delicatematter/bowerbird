@@ -1,3 +1,4 @@
+// pnpm test
 // #2128: the Title head's Move to… opens title_move's plan, with each file's size and how it
 // moves, and Move applies the move it showed. A refused plan shows each refusal's word and reason.
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1931, #2011: at a phone's width the account stays a link in reach, the search placeholder is
 // whole, the Library's filters fold so the first card is on the first screen, and joined figures
 // in a stacked cell keep single spaces and never start a line with a separator. The desktop keeps

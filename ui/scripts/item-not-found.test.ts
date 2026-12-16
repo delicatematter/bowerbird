@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1872: an item's address with a malformed or unknown id reads Not found, never a parser's message or an
 // empty editor that can be saved.
 import assert from "node:assert/strict";

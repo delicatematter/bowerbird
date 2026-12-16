@@ -40,7 +40,7 @@ impl World {
         let store = bowerbird_wants::testing::store(&store_dir);
         let (secrets_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[]);
         let connection = |source: &str| Connection {
-            url: connected.then(|| "http://127.0.0.1:1".to_owned()),
+            url: connected.then(|| format!("http://{}", bowerbird_http::testing::REFUSING)),
             api_key: connected
                 .then(|| SecretName::try_new(format!("compare.{source}.api_key")).unwrap()),
         };

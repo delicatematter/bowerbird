@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2104: a search that took nothing reads Nothing found in Activity and History, a Want that
 // still looks reads Nothing found yet, and Failed is only for the unexpected. Each page reads
 // the served `outcome`.

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addedWith, canAdd, listedOf, pickAtOf, pickAtParts } from "../src/release-pick.ts";

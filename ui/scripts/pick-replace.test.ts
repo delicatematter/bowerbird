@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // BEHAVIORS.md 1.24: a Take that replaces a running Download asks first, naming both.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

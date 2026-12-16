@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1477: a show's Downloads panel lists them as its seasons below: newest first, Specials last.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

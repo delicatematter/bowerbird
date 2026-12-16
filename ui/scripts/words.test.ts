@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Feed, LevelSummary, ListedTracker, Missed, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";

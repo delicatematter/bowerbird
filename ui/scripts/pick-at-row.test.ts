@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1885: Pick release opens at the season or episode that asked for it and comes into view; a row's Take is
 // one click, a ruled-out row's says so; a row reads its size per hour, the unit a Profile's Levels use.
 import assert from "node:assert/strict";

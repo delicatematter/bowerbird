@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1831, BEHAVIORS.md 1.16: a Library card tells a film from a show by its mark, shows the genre and
 // the source's rating, and says a state only when there is something to know.
 import assert from "node:assert/strict";

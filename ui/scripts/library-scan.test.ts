@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1434: the Library head's scan and a Media path Warning's link, as design #967 has them;
 // #1830: the Library link carries no count.
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1883: a Warning that takes no answer still carries what a person does about it on its row.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

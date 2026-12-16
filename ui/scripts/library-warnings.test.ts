@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1830, BEHAVIORS.md 7.6 and 7.9: the navigation's Warnings entry shows only while a Warning is
 // open and not dismissed, with their count; the Library's top shows Hard errors, never Warnings.
 import assert from "node:assert/strict";

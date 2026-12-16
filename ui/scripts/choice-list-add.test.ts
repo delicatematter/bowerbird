@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2029: adding to a list of choices adds nothing until one is picked; typing narrows what is offered.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1863: a Want's page offers what its state allows (`offers`, ui/src/want-actions.ts), and names a running
 // Download's Release.
 import assert from "node:assert/strict";

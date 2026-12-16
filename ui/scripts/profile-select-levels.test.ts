@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1851: the Profile select draws the chosen Profile's Levels as the Profiles page does, a bar each, in GB for a
 // film's running time.
 import assert from "node:assert/strict";

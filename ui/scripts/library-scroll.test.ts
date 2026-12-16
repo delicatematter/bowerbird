@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1827, BEHAVIORS.md 1.11 and 1.15: the Library loads its next page near its end, with no
 // button, and its filters combine and live in the address.
 import assert from "node:assert/strict";

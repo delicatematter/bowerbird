@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2103, statement 2.9: the Profiles page shows `engine.upgrade_language_when_done` beside `engine.languages`, a switch
 // with its help mark, and Save sends it. The server's read-back is `a_live_key_saved_restarts_nothing`.
 // Mutation: the key dropped from settings-homes.json's Profiles page fails it.

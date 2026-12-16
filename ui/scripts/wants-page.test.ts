@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1825: each Want is a card with its poster, its last and next search, and for a film with
 // nothing held the best Release seen; the counts by state filter and the order is asked of the
 // server. #1943, #1955: the card is the Library's, with its Downloads' word and progress.

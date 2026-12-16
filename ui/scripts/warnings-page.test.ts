@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1808, BEHAVIORS.md 7.8: the Warnings page dismisses a row with its ×, all it shows at once, and restores one.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

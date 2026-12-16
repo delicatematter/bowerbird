@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1478: a Tracker and its script read by name, not by id.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2017: a state's help names the cause the server sends, not a fixed guess.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

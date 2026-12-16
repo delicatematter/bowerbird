@@ -1,3 +1,4 @@
+// pnpm test
 // #2101: a UI test process that runs away ends within seconds, naming its test.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -58,6 +59,8 @@ test("a test process whose runner is gone ends itself", async () => {
     for (let round = 0; round < 100 && !existsSync(pidFile); round++) await wait(50);
     assert.ok(existsSync(pidFile), "runner started");
     pid = Number(readFileSync(pidFile, "utf8"));
+    // 0 would signal this test's own process group.
+    assert.ok(pid > 0, "a pid");
     runner.kill("SIGKILL");
     for (let round = 0; round < 40 && alive(pid); round++) await wait(50);
     assert.ok(!alive(pid), "ended within 2 s");

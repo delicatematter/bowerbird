@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1536: Activity's line for a Shadow choice says Shadow chose, not a person's Picked.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

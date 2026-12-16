@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1807: each Schedule edits in place; the page's Save, or Enter, sends what changed.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

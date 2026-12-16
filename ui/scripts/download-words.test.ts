@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1878: a running Download reads one word for its state on every page, from `downloadWord`;
 // the client's own word ("stalled") never shows as a state. #1989: a paused or failed one too.
 import assert from "node:assert/strict";

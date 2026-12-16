@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2117: a Config item the process leaves out reads Ignored, a space after the word before it.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

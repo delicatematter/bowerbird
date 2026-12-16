@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1862: a Tracker's page tests it on a click only, reads the list's state word, and draws its access rows as fixed names.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

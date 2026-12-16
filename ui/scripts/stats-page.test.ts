@@ -1,3 +1,4 @@
+// pnpm test
 // #1519: the Stats page polls `/metrics` while it shows, keeps a bounded window in memory, and with metrics
 // off shows only the way to the switch. The clock and the poll timer are node's mocks, so a poll is a tick.
 // Mocked once for the file: a reset numbers timers from 1 again, and a stale `clearInterval` from the

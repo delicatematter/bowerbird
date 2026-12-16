@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1891: an empty list reads one way on every page (ui.md, "An empty list reads one way").
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";

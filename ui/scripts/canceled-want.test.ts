@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1905: canceling a Want says what happens to its download and to the Library's files, and
 // the download reads Stopping until the worker removes it from the client.
 import assert from "node:assert/strict";

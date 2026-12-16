@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1472: the Compare page as drawn, with made-up answers.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

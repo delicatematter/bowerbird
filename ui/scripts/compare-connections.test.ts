@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1806: Settings > Connections lists each Compare connection as a row with its state, and adds,
 // changes and removes one through its own form.
 import assert from "node:assert/strict";

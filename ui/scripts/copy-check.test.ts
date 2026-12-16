@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // The writing guide's check fails on what it is for (docs/conventions/writing.md), run on a copy of this checkout.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

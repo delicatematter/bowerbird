@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1887: a past or coming moment reads one way on every page (ui.md, "A moment reads one way").
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";

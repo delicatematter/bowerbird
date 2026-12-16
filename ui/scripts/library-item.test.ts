@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1854: the Library item is one per instance. Settings > Library shows its fields with no Remove, which would drop every
 // Media path at once, and no Settings page shows a Config file's path.
 import assert from "node:assert/strict";

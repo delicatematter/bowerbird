@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1853: onboarding names its steps, adds a Media path with the Settings form, adds a Tracker, and shows the download client's state.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

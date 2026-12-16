@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1602: each refusal a save answers reads beside what it names, where the input has no place of its own for it.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1867: a Job that placed a Release it once refused, its Refusal forgotten, lists only what
 // still refuses, and the Title's History shows its tries as Activity does.
 import assert from "node:assert/strict";

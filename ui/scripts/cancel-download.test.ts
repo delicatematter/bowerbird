@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1517: Cancel on a Download Bowerbird added. The confirm names the Tracker and what came
 // down so far; a seeding Download and one Bowerbird did not add have no Cancel. #1899: it offers
 // Cancel this one.

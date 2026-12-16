@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #959: every on/off value is the one Switch, and a round glyph is drawn only on something you click.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";

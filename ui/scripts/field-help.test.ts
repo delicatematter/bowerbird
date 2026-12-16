@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1805: a typed field shows its form before anything is typed, and each Seeding condition has its own question mark.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

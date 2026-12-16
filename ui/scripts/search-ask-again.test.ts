@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1902: a canceled Want's search result offers Ask again, as its page does (BEHAVIORS.md 1.31).
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

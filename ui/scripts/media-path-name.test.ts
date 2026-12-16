@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1475: onboarding's Media path form takes a name as typed and refuses one beside it, never as a raw key. #1853: it is Settings' form.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

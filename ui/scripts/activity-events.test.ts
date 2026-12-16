@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1869: Activity's Event filter takes a whole group; a Config change names its fields; a
 // refusal says who refused.
 import assert from "node:assert/strict";

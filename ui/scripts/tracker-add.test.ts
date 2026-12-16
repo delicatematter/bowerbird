@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // BEHAVIORS.md 3.8: a built-in Tracker is added by picking its name and giving its key.
 import assert from "node:assert/strict";
 import { test } from "node:test";

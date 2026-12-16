@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1882: No match is the metadata source's, Not found a media file's. #1892: the show source has one name on
 // Settings > Metadata and under search results; Change match marks the current match.
 import assert from "node:assert/strict";

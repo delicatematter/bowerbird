@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1435, #917. The Tracker pages say each script's origin, and for a Config script who saved it and when.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

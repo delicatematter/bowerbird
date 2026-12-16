@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1907: a film not out yet reads a film's help, shows its out date once, and says where that
 // date comes from; a show not out yet keeps the show's help.
 import assert from "node:assert/strict";

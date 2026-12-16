@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1474: a refused Level shows the refusal on its row, and a refused value beside its key.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

@@ -128,7 +128,7 @@ async fn a_saved_address_is_read_at_the_next_round() {
     let url = stand_in.serve().await;
     let world = World::new();
     stand_in.set(1);
-    let down = Some("http://127.0.0.1:1".to_owned());
+    let down = Some(format!("http://{}", bowerbird_http::testing::REFUSING));
     let (_dir, saved, mut poller) = world.saved_poller(None, down);
     poller.round(1).await;
     assert_eq!(world.ids(ImportSource::Radarr).await, Vec::<i64>::new());
@@ -189,7 +189,7 @@ async fn compare_list_serves_how_far_each_source_is_read_and_which_is_late() {
 #[tokio::test]
 async fn a_source_that_never_answered_is_late_from_its_first_poll() {
     let world = World::new();
-    let down = Some("http://127.0.0.1:1".to_owned());
+    let down = Some(format!("http://{}", bowerbird_http::testing::REFUSING));
     world.poller(None, down.clone()).round(1).await;
     let list = world.compare_list(None, down.clone()).await;
     assert_eq!(list["reads"]["sonarr"], Value::Null, "not stored");
@@ -222,7 +222,7 @@ async fn every_poll_nudges_whether_it_keeps_records_keeps_none_or_fails() {
     assert_eq!(compare_nudges(&mut nudges), 1, "kept records");
     poller.round(2).await;
     assert_eq!(compare_nudges(&mut nudges), 1, "kept none");
-    let down = Some("http://127.0.0.1:1".to_owned());
+    let down = Some(format!("http://{}", bowerbird_http::testing::REFUSING));
     world.poller(down, None).round(3).await;
     assert_eq!(compare_nudges(&mut nudges), 1, "failed");
 }
@@ -235,7 +235,7 @@ async fn a_restart_mid_read_goes_on_from_where_each_source_was() {
     let url = stand_in.serve().await;
     let world = World::new();
     stand_in.set(1);
-    let down = Some("http://127.0.0.1:1".to_owned());
+    let down = Some(format!("http://{}", bowerbird_http::testing::REFUSING));
     world
         .poller(Some(format!("{url}/sonarr")), down)
         .round(1)

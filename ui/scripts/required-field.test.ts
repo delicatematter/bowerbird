@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1473: an emptied required field reads Required, as settings_save answers it.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

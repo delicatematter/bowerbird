@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2029: the Add dialog's episode chooser opens at the newest season with an episode out, folds the
 // seasons before it into one row, and shows each episode's air date.
 import assert from "node:assert/strict";

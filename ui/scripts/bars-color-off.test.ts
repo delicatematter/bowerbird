@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2051: forced colors drop backgrounds, gradients and shadows, which drew every bar. Each part of a bar
 // carries a `data-mark`, and style.css redraws each mark in system colors under `forced-colors`, by shape.
 import assert from "node:assert/strict";

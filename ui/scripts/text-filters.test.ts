@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2013, BEHAVIORS.md 1.26: every typed filter keeps its text, applies once the text reads
 // as a value, and comes off when its box is emptied; Wants counts as the Library does.
 import assert from "node:assert/strict";

@@ -162,9 +162,8 @@ async fn through_a_proxy_that_fails(proxy: &str, hint: &str) {
 
 #[tokio::test]
 async fn a_proxy_that_is_down_reads_as_not_answering_and_costs_no_sign_in() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let down = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
+    let address = bowerbird_http::testing::REFUSING;
+    let down = format!("http://{address}");
     through_a_proxy_that_fails(&down, "nothing listens").await;
 }
 

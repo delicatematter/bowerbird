@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1424: the search field is in the header every signed-in page shares, and a label names
 // the field it labels.
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1523: a Tracker is switched off and on from its row, keeping the rest of its item.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

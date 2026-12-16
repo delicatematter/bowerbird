@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1886: a refused value looks one way on a Settings page, in a dialog and on sign-in.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";

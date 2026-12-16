@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1873: the search results hang from their field as the page scrolls, and only `main` caps a page's width, so a
 // wide window leaves no dead band beside a page's content.
 import assert from "node:assert/strict";

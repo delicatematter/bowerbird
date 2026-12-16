@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2007, BEHAVIORS.md 9.25: every page lays out its head one way (`PageHead`), a list's Add ends its heading's line
 // (`ListHead`), a key breaks only after a `.`, and an empty list of rows shows no column labels.
 // Asserts compare words and flags only: a failed assert on two happy-dom nodes inspects the whole window and runs

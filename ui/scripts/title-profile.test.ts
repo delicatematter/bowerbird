@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1802: a Title's page names its Profile and keeps never upgrade a switch of its own.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

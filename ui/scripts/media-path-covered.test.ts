@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2027: a Media path whose every rule an earlier one's takes first reads Covered where the Media paths are listed, its mark
 // naming them. The page reads `covered_by`; it never judges the rules itself.
 import assert from "node:assert/strict";

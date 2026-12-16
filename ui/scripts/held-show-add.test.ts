@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1906: the Add dialog on a held show marks a Profile pick that changes the show's Profile, and
 // nothing offers new episodes of a show that has ended.
 import assert from "node:assert/strict";

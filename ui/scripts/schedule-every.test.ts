@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // BEHAVIORS.md 3.7: a Schedule retimes to any length of time from a minute up.
 import assert from "node:assert/strict";
 import { test } from "node:test";

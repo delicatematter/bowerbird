@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1881: Add, Save and Cancel Want each say they worked through the one Notice; a run reads Running until its result.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

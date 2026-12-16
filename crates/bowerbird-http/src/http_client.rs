@@ -676,9 +676,7 @@ mod tests {
     /// The live `indexer_test` once said only "error sending request" (#92).
     #[tokio::test]
     async fn a_refused_connection_names_its_cause_but_not_the_key() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
+        let address = crate::testing::REFUSING;
         let client = HttpClient::new().unwrap();
         let url = format!("http://{address}/api?t=search&apikey=s3cr3t");
         let error = client
@@ -687,7 +685,7 @@ mod tests {
             .unwrap_err();
         let error = OperationError::from(error);
         let message = error.message.to_lowercase();
-        assert!(message.starts_with(&address.to_string()), "{message}");
+        assert!(message.starts_with(address), "{message}");
         assert!(message.contains("connection refused"), "{message}");
         let hint = error.hint.unwrap_or_default();
         assert!(hint.contains("nothing listens"), "{hint}");
@@ -697,9 +695,7 @@ mod tests {
     /// #1523: a site out of reach spends no quota; one that answers, even 500, does.
     #[tokio::test]
     async fn a_call_that_never_connects_spends_no_quota() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
+        let address = crate::testing::REFUSING;
         let client = HttpClient::new().unwrap();
         let limit = RateLimit {
             quota: Some(bowerbird_core::Frequency::new(
@@ -844,9 +840,8 @@ mod tests {
     /// quota: it never reached the site.
     #[tokio::test]
     async fn a_proxy_down_or_refusing_is_named_and_spends_nothing() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let down = format!("http://{}", listener.local_addr().unwrap());
-        drop(listener);
+        let address = crate::testing::REFUSING;
+        let down = format!("http://{address}");
         let refusing = crate::testing::StandInProxy::start(None).await.unwrap();
         let shared = link_client();
         let limit = RateLimit {

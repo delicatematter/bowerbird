@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // The tab's pure helpers; unmatched-page.test.ts draws and clicks the tab itself.
 import assert from "node:assert/strict";
 import { test } from "node:test";

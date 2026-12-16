@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1899: after Cancel and remove a Want reads Stopped and offers Search now. Select different
 // release lands on the Want with `?pick=1`, which opens Pick release, the canceled Release Blocked.
 import assert from "node:assert/strict";

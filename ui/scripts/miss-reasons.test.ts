@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1884: why a search took nothing reads in words, Trackers by name, and no reason line ends on a separator.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

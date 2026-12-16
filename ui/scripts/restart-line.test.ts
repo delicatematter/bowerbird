@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import { RestartWatch } from "../src/restart-line.ts";

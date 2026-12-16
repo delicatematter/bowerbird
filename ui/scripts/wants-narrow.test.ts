@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1476: a downloading Want's card fits a 390 px window. happy-dom draws the page; headless Chrome
 // lays it out with style.css and measures it as narrow.mjs does.
 import assert from "node:assert/strict";

@@ -1,3 +1,4 @@
+// pnpm test
 // #2100: a length of time and a size read one way on every page (ui.md, "A size and a duration read one way").
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";

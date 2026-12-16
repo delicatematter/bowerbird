@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1434: the Library's Unmatched tab as design #967 draws it: its sections, filters and actions.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

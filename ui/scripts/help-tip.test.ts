@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2012: a help tip keeps clear the row of what it explains, controls beside the mark included,
 // and closes as the pointer leaves the mark.
 import assert from "node:assert/strict";

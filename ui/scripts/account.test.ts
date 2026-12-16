@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, createElement, type ComponentType } from "react";

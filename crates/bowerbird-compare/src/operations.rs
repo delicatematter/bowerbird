@@ -215,7 +215,7 @@ mod tests {
             json!({"sonarr": "wrong_app", "radarr": "wrong_app"})
         );
         let gone = Some(format!("{url}/elsewhere"));
-        let closed = Some("http://127.0.0.1:1".to_owned());
+        let closed = Some(format!("http://{}", bowerbird_http::testing::REFUSING));
         let neither = test(gone, closed, KEY).await;
         assert_eq!(neither, json!({"sonarr": "down", "radarr": "down"}));
     }

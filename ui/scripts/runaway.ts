@@ -1,5 +1,5 @@
 // Test processes that run away, for `limits.test.ts`; `RUNAWAY` picks which.
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { LIMITS } from "./limits.ts";
 import "./watchdog.ts";
@@ -18,6 +18,10 @@ test("allocates without end", { skip: runaway !== "memory" }, () => {
 });
 
 test("never settles", { skip: runaway !== "hang" }, async () => {
-  writeFileSync(process.env.PID_FILE!, String(process.pid));
+  // Renamed into place: the test polls for the file, and an empty one read as pid 0 is its own
+  // process group, which never ends (#2132).
+  const pidFile = process.env.PID_FILE!;
+  writeFileSync(`${pidFile}.part`, String(process.pid));
+  renameSync(`${pidFile}.part`, pidFile);
   await new Promise(() => {});
 });

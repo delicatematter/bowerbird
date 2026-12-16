@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // BEHAVIORS.md 7.12: one row of a Want's Refused list is forgotten alone.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

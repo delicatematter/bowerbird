@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1827, BEHAVIORS.md 1.15: Activity's ended Jobs stop loading where the server says the list
 // ends, even when a Job started meanwhile leaves the counts one apart.
 import assert from "node:assert/strict";

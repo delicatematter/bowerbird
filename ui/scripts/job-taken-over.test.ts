@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1908: a Job whose Part a person's pick took reads Taken over with who picked and the Release
 // that took it, in Activity and the Title's History; never Canceled, never a Job id.
 import assert from "node:assert/strict";

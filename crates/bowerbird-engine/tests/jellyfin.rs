@@ -174,12 +174,22 @@ async fn jellyfin_is_told_the_folder_a_film_is_placed_in_and_deleted_from() {
     assert_eq!(calls, [updated("Created"), updated("Deleted")]);
 }
 
-/// Jellyfin down when the film is placed is told once it answers.
+/// Jellyfin dropping every connection when the film is placed is told once it answers.
 #[tokio::test]
 async fn jellyfin_down_is_told_once_it_answers() {
+    // Held throughout, dropping each connection until Jellyfin comes up: a port freed and bound
+    // again can be taken by another test in between (#2145).
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    drop(listener);
+    let (up, mut coming_up) = tokio::sync::oneshot::channel::<()>();
+    let down = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = &mut coming_up => return listener,
+                accepted = listener.accept() => drop(accepted),
+            }
+        }
+    });
     let told = told(&format!("http://{address}")).await;
     told.place().await;
 
@@ -189,7 +199,8 @@ async fn jellyfin_down_is_told_once_it_answers() {
         every.tick().await;
         assert!(tokio::time::Instant::now() < deadline, "never failed");
     }
-    let calls = serve_jellyfin(TcpListener::bind(address).await.unwrap());
+    up.send(()).unwrap();
+    let calls = serve_jellyfin(down.await.unwrap());
     assert_eq!(calls_when(&calls, 1).await, [updated("Created")]);
 }
 

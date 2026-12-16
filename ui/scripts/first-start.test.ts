@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1481: the first start's pages say what they mean, with no input names and no doubled heading.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

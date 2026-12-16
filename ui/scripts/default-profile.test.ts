@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1880: the Add dialog preselects the Title's own Profile, else the Default, and marks the Default; Make default in
 // another tab moves its preselection.
 import assert from "node:assert/strict";

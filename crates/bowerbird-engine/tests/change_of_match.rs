@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{IndexerId, TitleId, UserId};
+use bowerbird_core::id::{IndexerId, UserId};
 use bowerbird_core::plugin::{IndexerProtocol, PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Mode, Registry, Release};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
@@ -221,28 +221,12 @@ async fn a_change_of_match_wakes_the_worker() {
     });
     h.tracking.store(false, Ordering::Relaxed);
     let (_, title_id) = h.add_wrong().await;
-    // A try for a Title that is not there: a round sweeps it, so its going shows the
-    // first round has run.
-    let attempts = || {
-        h.world.store.call(|c| {
-            Ok(
-                c.query_row("SELECT COUNT(*) FROM match_attempt", [], |row| {
-                    row.get::<_, i64>(0)
-                })?,
-            )
-        })
-    };
-    h.world
-        .store
-        .call(|c| {
-            bowerbird_metadata::record_attempt(c, &TitleId::generate(), "", &[], true, 0, None)
-        })
-        .await
-        .unwrap();
     h.engine.start();
+    // One list before the first round, one at its end, after it matched the Want. Waiting on
+    // less, such as the match-attempt sweep, lets title_refresh meet an unmatched Want (#2082).
     tokio::time::timeout(Duration::from_secs(5), async {
         let mut every = tokio::time::interval(Duration::from_millis(20));
-        while attempts().await.unwrap() > 0 {
+        while h.world.client.list_calls() < 2 {
             every.tick().await;
         }
     })

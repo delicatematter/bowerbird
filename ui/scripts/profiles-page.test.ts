@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1803: each Level is a bar with its minimum, target and maximum; Default marks the user's New Want Profile, and any
 // other Profile becomes it in one action. The editor's handles and numbers move together.
 import assert from "node:assert/strict";

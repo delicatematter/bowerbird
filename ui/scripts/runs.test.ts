@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runsOf } from "../src/runs.ts";

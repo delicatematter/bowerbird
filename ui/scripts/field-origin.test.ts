@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2008: a Field says beside its key whether its value is the default, from the file, or locked.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

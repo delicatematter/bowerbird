@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2019, statement 1.13: Pick release marks what Best release would take, groups what fits apart
 // from what is ruled out, and a Release name wraps only between its pieces.
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1833, BEHAVIORS.md 1.15: Wants, Warnings and Compare load their next page near their end,
 // with no button, and ask nothing past it.
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1610: a Config item's add form takes a Name as the Media path forms do (#1475). #1911: whatever is typed becomes a valid Name.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

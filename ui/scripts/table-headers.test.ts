@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1482: every column header is in the text font; code font is for the values under it.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1868, BEHAVIORS.md 5.30: running downloads are one click from the header, and the client's
 // name sits beside its state; Settings > Downloads keeps the client's settings, not the list.
 import assert from "node:assert/strict";

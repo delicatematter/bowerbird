@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1620: the Check takes a running time as a Span and shows the one it was measured against.
 // #1911: each of its fields has a visible label, and a refusal of one shows at it.
 import assert from "node:assert/strict";

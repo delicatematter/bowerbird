@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1889: Add tag shows the Tag as tag_add keeps it before it is sent, holds a Tag to the
 // server's length, and offers the Tags other Titles have.
 import assert from "node:assert/strict";

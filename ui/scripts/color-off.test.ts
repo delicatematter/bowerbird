@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #2085, #2094, #2112, #2079: the shared controls' states with color off, and red kept for a refusal.
 // happy-dom draws the pages; headless Chrome lays them out with style.css, in forced colors or not.
 // Sibling of bars-color-off.test.ts, which reads the CSS text: pressed and current need real layout.

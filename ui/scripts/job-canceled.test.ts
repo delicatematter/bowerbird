@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1879: a Job that ended on a person's cancel, the search after finding nothing, reads
 // Canceled with who canceled, in Activity and the Title's History. Another failed Job reads Failed.
 import assert from "node:assert/strict";

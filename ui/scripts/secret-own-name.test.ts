@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1852: a Secret already set under a field's own name reads set, and Add Tracker saves with the field empty.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

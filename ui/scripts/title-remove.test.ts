@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1909: removing a Title says so, leaves the Library's totals, and its page and search row
 // ask for it again.
 import assert from "node:assert/strict";

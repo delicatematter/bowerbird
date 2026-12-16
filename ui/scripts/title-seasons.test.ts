@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1888: a show's season rows: the switch says Wanted, a folded row counts its specials, the strip
 // numbers a short season only, and an episode's buttons keep their columns.
 import assert from "node:assert/strict";

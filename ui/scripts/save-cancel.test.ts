@@ -1,4 +1,4 @@
-// node --test scripts/
+// pnpm test
 // #1822, statement 9.14: Cancel beside every Save, a Secret is one masked field, a required value is marked.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
