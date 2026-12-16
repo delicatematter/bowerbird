@@ -418,6 +418,13 @@ impl Config {
                 save_items.insert(key, &change.id, InSave::Refused);
                 continue;
             }
+            if change.item.is_none()
+                && let Some(message) = any.refuse_delete()
+            {
+                errors.push(error("", message));
+                save_items.insert(key, &change.id, InSave::Refused);
+                continue;
+            }
             // An unparseable file is still there to replace or delete.
             let before = read_file(&self.path(any.as_ref(), &change.id))?
                 .map(|file| file.content.unwrap_or(Value::Null));
@@ -699,6 +706,8 @@ trait AnyKind: Send + Sync {
     fn drop_secret_values(&self, id: &ConfigItemId, item: &mut Value) -> Vec<String>;
     /// Some field of the kind names a Secret, so its ids must not nest.
     fn has_secrets(&self) -> bool;
+    /// Why no item of the kind may be deleted; `None` allows it.
+    fn refuse_delete(&self) -> Option<String>;
     /// Removes the keys of `item` no field names, which parsing leaves out, and answers them.
     fn drop_unknown(&self, item: &mut Value) -> Vec<String>;
     /// The kind's extra check, run on each item its receiver holds against `save_items`. Only
@@ -793,6 +802,10 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn schema(&self) -> Value {
         self.schema.clone()
+    }
+
+    fn refuse_delete(&self) -> Option<String> {
+        K::refuse_delete()
     }
 
     fn has_secrets(&self) -> bool {
@@ -1606,6 +1619,34 @@ mod tests {
                 .1,
             []
         );
+    }
+
+    /// #1854: deleting the Library would drop every Media path past the rule that keeps one.
+    #[tokio::test]
+    async fn the_library_is_never_deleted() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config/library/library.yaml");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "media_paths: [{id: films, path: /films}]\n").unwrap();
+        let mut config = new_config(&dir);
+        let libraries = config.kind::<bowerbird_core::Library>().unwrap();
+        let delete = vec![Change {
+            kind: "library".into(),
+            id: ConfigItemId::try_new("library").unwrap(),
+            item: None,
+        }];
+        let Err(ConfigError::Invalid(refused)) = save(&config, delete).await else {
+            panic!("a delete of the Library was not refused");
+        };
+        assert_eq!(
+            refused
+                .iter()
+                .map(|e| e.message.as_str())
+                .collect::<Vec<_>>(),
+            ["the Library is never deleted; remove a Media path from `media_paths`"]
+        );
+        assert!(path.exists());
+        assert_eq!(libraries.borrow().len(), 1);
     }
 
     /// #652, #746: a key no field names, as after an upgrade removed or renamed one, is

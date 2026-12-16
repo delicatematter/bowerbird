@@ -754,6 +754,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **9.17** Every key is named under the section it is shown in, the same on the page, in the files and for agents. The page shows each key whole. Every setting you type into shows an example in the form it takes before anything is typed. Every setting has a question mark saying what it does. A value in the wrong form is refused as you type it, with the form it takes.
   - Tests: `every_typed_key_has_an_example`; `ui/scripts/field-help.test.ts`; `every_key_the_settings_form_shows_is_described`; `every_tracker_field_has_one_section_on_its_page`
   - Mutated: an empty input showing unset, and a seeding condition without its question mark: each failed `ui/scripts/field-help.test.ts`; a key with no example failed `every_typed_key_has_an_example`
+- **9.18** The library as a whole is never removed, by a page or an agent. A library folder is removed only from its own row. No Settings page shows a Config item's file.
+  - Tests: `the_library_is_never_deleted`; `an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field`; `ui/scripts/library-item.test.ts`
+  - Mutated: the Library's delete allowed failed `the_library_is_never_deleted`; the Library item's old panel, with its Remove and file name, and a configuration row's file column each failed `ui/scripts/library-item.test.ts`
 
 ## 10. Not yet
 

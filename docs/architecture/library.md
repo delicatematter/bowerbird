@@ -103,7 +103,7 @@
 **Revisit if:** people want a Library-wide free figure; it needs the pool, not the path.
 
 ### One Library item holds the Media paths
-**Chose:** one Config item, `config/library/library.yaml`, with the list of Media paths in order (each with its id and placement rules) and `max_gone`; an item under another id is refused.
+**Chose:** one Config item, `config/library/library.yaml`, with the list of Media paths in order (each with its id and placement rules) and `max_gone`; an item under another id is refused, and so is a delete of it, which would drop every Media path past the rule that keeps one (#1854).
 **Over:** a Config kind per Media path, with the order elsewhere.
 **Because:** the order and unique ids are checks across Media paths; inside one item they are plain validation, and one file reads as the whole Library.
 **Revisit if:** Media paths need settings of their own that make the one file unwieldy.

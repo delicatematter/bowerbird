@@ -975,7 +975,8 @@ pub(crate) mod tests {
     }
 
     /// #1428, statement 9.4: an agent with a Token changes every Config kind `config_schema`
-    /// names over MCP alone: adds an item, edits it, and removes it. The kind's commonest
+    /// names over MCP alone: adds an item, edits it, and removes it, except the Library,
+    /// whose removal is refused (statement 9.18). The kind's commonest
     /// mistake is refused by its field, never echoing the value, and changes nothing.
     #[tokio::test]
     async fn an_agent_changes_each_config_kind_over_mcp_and_a_mistake_names_its_field() {
@@ -1073,8 +1074,15 @@ pub(crate) mod tests {
                 "settings_save",
                 save(&json!(null), &json!({})),
             )
-            .await
-            .unwrap_or_else(|error| panic!("{kind}: {error}"));
+            .await;
+            if *kind == "library" {
+                let refused: serde_json::Value =
+                    serde_json::from_str(&answer.expect_err(kind)).unwrap();
+                assert_eq!(refused["errors"][0]["id"], "library", "{refused}");
+                held(listed().await, &case.edit);
+                continue;
+            }
+            let answer = answer.unwrap_or_else(|error| panic!("{kind}: {error}"));
             assert_eq!(answer["config"][0]["action"], "delete", "{kind}: {answer}");
             assert!(listed().await.is_none(), "{kind}: removed");
         }

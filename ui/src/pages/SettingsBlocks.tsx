@@ -167,7 +167,7 @@ export async function saveItems(config: { kind: string; id: string; item: unknow
   }
 }
 
-/** The one Library item as open fields, with a way to add it. */
+/** The one Library item's fields; never removed whole (#1854). */
 function LibraryItem() {
   const kind = LIBRARY;
   const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
@@ -176,31 +176,13 @@ function LibraryItem() {
   if (list.status === "failed") return <ErrorBox error={list.error} />;
   if (schema.status === "failed") return <ErrorBox error={schema.error} />;
   if (list.status !== "ready" || schema.status !== "ready") return <Loading />;
-  const fields = schema.value.fields[kind] ?? [];
-  const found = list.value.kinds[0];
-  const folder = found?.folder ?? kind;
-  const onDisk = new Map((found?.items ?? []).map((item) => [item.id, item]));
-  const added = Object.values(draft.items)
-    .filter((d) => d.kind === kind && !onDisk.has(d.id))
-    .map((d) => d.id);
-  const ids = [...new Set([...onDisk.keys(), ...added])];
+  const file = list.value.kinds[0]?.items.find((item) => item.id === LIBRARY);
+  if (!file && !draft.items[`${kind}/${LIBRARY}`]) return null;
+  const changed = draft.items[`${kind}/${LIBRARY}`] !== undefined;
   return (
-    <>
-      <h2 className="section-title">
-        {configKindMany(kind)} <span className="muted">· config/{folder}/</span>
-      </h2>
-      {ids.length === 0 && <Empty title="None set up" />}
-      {ids.map((id) => (
-        <ItemPanel key={id} kind={kind} id={id} folder={folder} fields={fields} file={onDisk.get(id)} open={ids.length === 1} />
-      ))}
-      {ids.length === 0 && (
-        <div className="toolbar add-item">
-          <button type="button" onClick={() => draft.setItem(kind, LIBRARY, blank(fields), undefined)}>
-            Add {configKindOne(kind)}
-          </button>
-        </div>
-      )}
-    </>
+    <div className={`panel config-item${changed ? " changed" : ""}`} data-item={`${kind}/${LIBRARY}`}>
+      <ItemFields kind={kind} id={LIBRARY} fields={schema.value.fields[kind] ?? []} file={file} />
+    </div>
   );
 }
 
@@ -227,60 +209,6 @@ function Fold(props: {
       </div>
       {open && props.children}
     </div>
-  );
-}
-
-function ItemPanel(props: {
-  open: boolean;
-  kind: string;
-  id: string;
-  folder: string;
-  fields: Field[];
-  file?: Item;
-}) {
-  const { kind, id, file } = props;
-  const draft = useDraft();
-  const drafted = draft.items[`${kind}/${id}`];
-  const original = file ? (file.item ?? null) : undefined;
-  const removed = drafted !== undefined && drafted.item === null;
-  const errors = draft.errors.filter((error) => error.kind === kind && error.id === id);
-  return (
-    <Fold
-      className={`panel config-item${drafted ? " changed" : ""}`}
-      data={{ "data-item": `${kind}/${id}` }}
-      open={props.open || !file || errors.length > 0 || (file?.errors.length ?? 0) > 0}
-      title={id}
-      side={
-        <span className="muted">
-          {file ? (
-            <code>
-              {props.folder}/{id}.yaml
-            </code>
-          ) : (
-            "new"
-          )}
-          {file && file.errors.length > 0 && <span className="pill pill-trouble">ignored</span>}
-          {removed && <span className="pill pill-trouble">removed</span>}{" "}
-          {removed ? (
-            <button type="button" className="link" onClick={() => draft.setItem(kind, id, original, original)}>
-              Undo
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="link"
-              aria-label={`Remove ${kind} ${id}`}
-              // A new item is only dropped: null against null leaves no draft.
-              onClick={() => draft.setItem(kind, id, null, file ? original : null)}
-            >
-              Remove
-            </button>
-          )}
-        </span>
-      }
-    >
-      {!removed && <ItemFields kind={kind} id={id} fields={props.fields} file={file} />}
-    </Fold>
   );
 }
 
@@ -374,9 +302,7 @@ export function ConfigList({ kind }: { kind: string }) {
       </>
     );
   }
-  const found = list.value.kinds[0];
-  const folder = found?.folder ?? kind;
-  const items = found?.items ?? [];
+  const items = list.value.kinds[0]?.items ?? [];
   return (
     <>
       {head}
@@ -386,7 +312,7 @@ export function ConfigList({ kind }: { kind: string }) {
         <table className="list stack config-rows">
           <tbody>
             {items.map((file) => (
-              <ConfigRow key={file.id} kind={kind} folder={folder} file={file} onEdit={() => setOpen({ id: file.id })} />
+              <ConfigRow key={file.id} kind={kind} file={file} onEdit={() => setOpen({ id: file.id })} />
             ))}
           </tbody>
         </table>
@@ -396,16 +322,13 @@ export function ConfigList({ kind }: { kind: string }) {
   );
 }
 
-function ConfigRow(props: { kind: string; folder: string; file: Item; onEdit: () => void }) {
+function ConfigRow(props: { kind: string; file: Item; onEdit: () => void }) {
   const { kind, file } = props;
   const id = file.id;
   return (
     <tr data-item={`${kind}/${id}`}>
-      <td className="row-name">{id}</td>
-      <td className="muted" data-label="File">
-        <code>
-          {props.folder}/{id}.yaml
-        </code>
+      <td className="row-name">
+        {id}
         {file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
       </td>
       <td className="row-actions">

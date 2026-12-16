@@ -190,6 +190,11 @@ impl ConfigKind for Library {
         })
     }
 
+    /// #1854: deleting it drops every Media path at once, past the rule that keeps one.
+    fn refuse_delete() -> Option<String> {
+        Some("the Library is never deleted; remove a Media path from `media_paths`".to_owned())
+    }
+
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         if self.media_paths.is_empty() {

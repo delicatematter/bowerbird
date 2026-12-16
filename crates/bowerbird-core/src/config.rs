@@ -38,6 +38,11 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
     fn refuse_id(_id: &ConfigItemId) -> Option<String> {
         None
     }
+
+    /// Why no item of this kind may be deleted; `None` allows it.
+    fn refuse_delete() -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
