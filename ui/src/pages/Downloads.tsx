@@ -1,8 +1,10 @@
 // Settings > Downloads: whether the download client answers, and what Bowerbird holds in it.
+import type { ReactNode } from "react";
 import { call } from "../api";
 import { CancelDownload } from "../cancel-download";
-import { Empty, ErrorBox, Loading, Pager, useLoad, usePage } from "../common";
+import { Empty, ErrorBox, Loading } from "../common";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
+import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import type { ClientState, DownloadListOutput, DownloadSummary } from "../types";
 import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, PART_STATE_LABEL, type Tone, nameAndYear, percent, pillClass, seedingWords, sizeLabel, timeLabel } from "../words";
@@ -11,32 +13,36 @@ const CLIENT_TONE: Partial<Record<ClientState, Tone>> = { off: "off", refused: "
 
 const PAGE = 100;
 
-function useDownloads(page: number) {
-  return useLoad(
-    `download_list:${page}`,
-    () => call<DownloadListOutput>("download_list", { offset: page * PAGE, limit: PAGE }),
-    rereadsDownloadList,
-  );
+function useDownloads() {
+  return usePagedList<DownloadSummary, DownloadListOutput>({
+    key: "download_list",
+    page: PAGE,
+    read: (offset, limit) => call<DownloadListOutput>("download_list", { offset, limit }),
+    rereadOn: rereadsDownloadList,
+    idOf: (download) => download.client_download_id,
+  });
 }
 
 /** The client's state, for the page's head. */
-export function ClientPill() {
-  const loaded = useDownloads(usePage());
-  if (loaded.status !== "ready") return null;
-  const { client } = loaded.value;
+export function ClientPill({ client }: { client?: ClientState }) {
+  if (!client) return null;
   return <span className={pillClass(CLIENT_TONE[client])}>{CLIENT_STATE_WORDS[client]}</span>;
 }
 
-export function Downloads() {
-  const page = usePage();
-  const loaded = useDownloads(page);
+/** The list, and through `children` the client's state for the page's head: one read, since it asks the client. */
+export function Downloads({ children }: { children?: (client: ClientState | undefined, list: ReactNode) => ReactNode }) {
+  const list = useDownloads();
+  const drawn = <DownloadList list={list} />;
+  return children ? children(list.last?.client, drawn) : drawn;
+}
+
+function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
   // Each second, to draw the stream's newest figures.
   useNow();
-  if (loaded.status === "loading") return <Loading />;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { client, total } = loaded.value;
+  if (!list.items || !list.last) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
+  const { client, total } = list.last;
   if (client !== "ready") return null;
-  const downloads = loaded.value.items.map(liveSummary);
+  const downloads = list.items.map(liveSummary);
   if (total === 0) return <Empty title="No downloads" />;
   const seeding = downloads.some((download) => download.seeding_since);
   return (
@@ -59,7 +65,7 @@ export function Downloads() {
           </tbody>
         </table>
       </div>
-      <Pager path="/settings/downloads" page={page} pages={Math.ceil(total / PAGE)} />
+      <MoreOnScroll list={list.scroll} />
     </>
   );
 }

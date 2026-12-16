@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
-import { ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useLoad, usePage } from "./common";
+import { ErrorBox, Loading, announceChange, toOperationError, useAction, useLoad } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { type LiveMessage } from "./live";
+import { MoreOnScroll, ScrollBox, usePagedList } from "./paged-list";
 import { Candidates } from "./pick";
 import { Link, navigate, useLocation } from "./router";
 import type {
@@ -48,16 +49,16 @@ export const picksChanged = (change: LiveMessage) =>
   change.kind === "event" &&
   ["title_changed", "title_removed", "want_added", "library_scanned", "library_adopted"].includes(change.event.name);
 
-function loadPicks(page: number, limit = PICKS_PAGE) {
-  return call<MatchAttemptListOutput>("match_attempt_list", { needs_pick: true, offset: page * limit, limit });
+function loadPicks(offset: number, limit: number) {
+  return call<MatchAttemptListOutput>("match_attempt_list", { needs_pick: true, offset, limit });
 }
 
 /**
  * Films and shows taken in from disk the metadata source found nothing for. Not those whose
  * lookup failed: the worker asks again about those soon, and a person cannot help.
  */
-function loadNotFound(page: number, limit = PICKS_PAGE) {
-  return call<MatchAttemptListOutput>("match_attempt_list", { not_found: true, offset: page * limit, limit });
+function loadNotFound(offset: number, limit: number) {
+  return call<MatchAttemptListOutput>("match_attempt_list", { not_found: true, offset, limit });
 }
 
 /** What waits on a person from disk; `total` only once every count has loaded. */
@@ -81,21 +82,19 @@ export function UnmatchedTab({ tabs }: { tabs: ReactNode }) {
         {tabs}
         <Filters />
       </div>
-      <Picks />
-      <NotFound />
+      <Attempts heading="Needs a match" needsPick />
+      <Attempts heading="Not found" needsPick={false} />
       <Unrecognized />
     </>
   );
 }
 
-type Filter = "place" | "reason" | "files";
+type Filter = "place" | "reason";
 
-/** Another filter starts again at the first page. */
 function useFilter(): (name: Filter, value: string) => void {
   const { query } = useLocation();
   return (name, value) => {
     const next = new URLSearchParams(query);
-    if (name !== "files") next.delete("files");
     if (value) next.set(name, value);
     else next.delete(name);
     navigate(unmatchedAddress(next));
@@ -142,32 +141,26 @@ function Filters() {
   );
 }
 
-/** What the last scans could not place, a page at a time, by place and reason. */
+/** What the last scans could not place, by place and reason. */
 function Unrecognized() {
   const { query } = useLocation();
-  const filter = useFilter();
   const place = query.get("place") ?? "";
   const reason = (query.get("reason") ?? "") as Unmatchable | "";
-  const page = usePage("files");
-  const loaded = useLoad(
-    `library_unmatched:${place}:${reason}:${page}`,
-    () =>
+  const list = usePagedList<MediaPathUnmatched, LibraryUnmatchedOutput>({
+    key: `library_unmatched:${place}:${reason}`,
+    page: FILES_PAGE,
+    read: (offset, limit) =>
       call<LibraryUnmatchedOutput>("library_unmatched", {
         media_path_id: place || undefined,
         reasons: reason ? [reason] : [],
-        offset: page * FILES_PAGE,
-        limit: FILES_PAGE,
+        offset,
+        limit,
       }),
-    unmatchedChanged,
-  );
-  // Ignoring or adopting the last row of a later page empties it: go to the page now last.
-  const pages = loaded.status === "ready" ? Math.ceil(loaded.value.total / FILES_PAGE) : 0;
-  useEffect(() => {
-    if (loaded.status === "ready" && page > 0 && page >= pages) filter("files", pages <= 1 ? "" : String(pages));
-  }, [loaded.status, page, pages]);
-  if (loaded.status === "loading") return <Loading />;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { items, media_paths, total } = loaded.value;
+    rereadOn: unmatchedChanged,
+    idOf: (file) => `${file.media_path_id}/${file.path}`,
+  });
+  if (!list.items || !list.last) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
+  const { media_paths, total } = list.last;
   if (Object.keys(media_paths).length === 0) return null;
   return (
     <div className="panel">
@@ -175,13 +168,13 @@ function Unrecognized() {
         <h2>Not recognized</h2>
         <span className="muted">{total}</span>
       </div>
-      {items.length === 0 ? (
+      {list.items.length === 0 ? (
         <p className="muted">
           None here. <Link to="/?unmatched">Show every file</Link>
         </p>
       ) : (
         <ul className="disk-files">
-          {items.map((file) => (
+          {list.items.map((file) => (
             <FileRow
               key={`${file.media_path_id}/${file.path}`}
               mediaPathId={file.media_path_id}
@@ -191,72 +184,39 @@ function Unrecognized() {
           ))}
         </ul>
       )}
-      <Pager path="/" address={unmatchedAddress} param="files" page={page} pages={pages} />
+      <MoreOnScroll list={list.scroll} />
     </div>
   );
 }
 
-/** Films and shows taken in from disk whose name fits several in the catalog. */
-function Picks() {
-  const { query } = useLocation();
-  const page = usePage();
-  const loaded = useLoad(`match_attempt_list:${page}`, () => loadPicks(page), picksChanged);
-  // Picking the last row of a later page empties it: go to the page that is now last.
-  const pages = loaded.status === "ready" ? Math.ceil(loaded.value.total / PICKS_PAGE) : 0;
-  useEffect(() => {
-    if (loaded.status === "ready" && page > 0 && page >= pages) {
-      const next = new URLSearchParams(query);
-      if (pages <= 1) next.delete("page");
-      else next.set("page", String(pages));
-      navigate(unmatchedAddress(next));
-    }
-  }, [loaded.status, page, pages]);
-  if (loaded.status === "loading") return <Loading />;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { items: attempts, total } = loaded.value;
-  if (total === 0) return null;
+/** Films and shows taken in from disk: whose name fits several in the catalog, or none. */
+function Attempts({ heading, needsPick }: { heading: string; needsPick: boolean }) {
+  const list = usePagedList<MatchAttempt, MatchAttemptListOutput>({
+    key: `match_attempt_list:${needsPick ? "needs_pick" : "not_found"}`,
+    page: PICKS_PAGE,
+    read: (offset, limit) => (needsPick ? loadPicks : loadNotFound)(offset, limit),
+    rereadOn: picksChanged,
+    idOf: (attempt) => attempt.title_id,
+  });
+  if (!list.items) return list.error ? <ErrorBox error={list.error} /> : null;
+  if (list.total === 0) return null;
   return (
     <div className="panel">
       <div className="panel-head">
-        <h2>Needs a match</h2>
-        <span className="muted">{total}</span>
+        <h2>{heading}</h2>
+        <span className="muted">{list.total}</span>
       </div>
-      <ul className="disk-files picks">
-        {attempts.map((attempt) => (
-          <PickRow key={attempt.title_id} attempt={attempt} />
-        ))}
-      </ul>
-      <Pager path="/" address={unmatchedAddress} page={page} pages={pages} />
+      <ScrollBox list={list.scroll}>
+        <ul className="disk-files picks">
+          {list.items.map((attempt) => (
+            <PickRow key={attempt.title_id} attempt={attempt} />
+          ))}
+        </ul>
+      </ScrollBox>
     </div>
   );
 }
 
-const NOT_FOUND_SHOWN = 100;
-
-/** Films and shows taken in from disk whose details the metadata source does not have under that name. */
-function NotFound() {
-  const loaded = useLoad("match_attempt_list:not_found", () => loadNotFound(0, NOT_FOUND_SHOWN), picksChanged);
-  if (loaded.status === "loading") return null;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { items: attempts, total } = loaded.value;
-  if (total === 0) return null;
-  return (
-    <div className="panel">
-      <div className="panel-head">
-        <h2>Not found</h2>
-        <span className="muted">{total}</span>
-      </div>
-      <ul className="disk-files picks">
-        {attempts.map((attempt) => (
-          <PickRow key={attempt.title_id} attempt={attempt} />
-        ))}
-      </ul>
-      {total > attempts.length && (
-        <p className="muted">{total - attempts.length} more</p>
-      )}
-    </div>
-  );
-}
 
 /** The folder a Title's file names: a film's or show's own folder, or the file at a Media path's top. */
 function folderOf(path: string): string {

@@ -295,3 +295,9 @@ A list of things (Media paths, Profiles, Jellyfin servers, users) is rows with n
 **Over:** a linear scale; a scale fitted to the page's values; all three numbers under the bar.
 **Because:** linear squeezes a 700MB/h Level into a few pixels beside 200GB/h. A fitted scale moves under a dragged handle and differs page to page. Under the bar, a narrow Level's numbers (11, 16, 28GB/h) overlap on a phone. An arrow key moves a handle one two-digit value, since one step of the 1000 rounds back to where it was.
 **Revisit if:** Levels past 1TB/h become common.
+
+### The Library, Downloads, Unmatched and Activity load as you scroll; a list above another scrolls in its own box
+**Chose:** one `MoreOnScroll` at the end of every list read a page at a time: the next page is read 800px before the end comes into view. A list with another below it (Activity's Jobs ended; Unmatched's Needs a match and Not found) sits in a `ScrollBox`, 60vh tall, and grows only as that box is scrolled. Activity's lists read by cursor and offset with their own readers, not `usePagedList`. Wants, Warnings and Compare keep Next until #1833.
+**Over:** Previous and Next by address; a Show more button; stacked lists growing with the page, which made the list below unreachable once the one above kept loading.
+**Because:** the project asked for no Next control (#1827). Only the last list on a page can grow with the page and leave the rest in reach.
+**Revisit if:** a box inside the page scroll proves awkward on a phone.

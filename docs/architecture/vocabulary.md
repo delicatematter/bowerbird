@@ -273,6 +273,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Scan refusal | `ScanRefusal`, `ScanRefusalCause`, `GoneCounts` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path but not-found marks; `too_many_gone` and `empty` carry the gone counts. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |
 | Unmatched tab | `UnmatchedTab`, `useUnmatched` | `/?unmatched` | The Library's last tab: Titles taken in from disk that need a match or were not found, and files no Title holds; shown only when it has something. Not the Unmatchable reason. |
+| Complete, Incomplete (Title) | `TitleFilter::complete` | `complete` | A Title holding every Part out, or one with a Part out and not held. Skipped and not-yet-out Parts do not count. A Library filter, never stored. Not Incomplete, a too-short file (`file_incomplete`). |
 
 ## Plugin points
 
@@ -319,7 +320,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Unread archive | `Unread`, `Processed::Done::unread` | | An archive the Processor could not read: damaged, encrypted, or a form it does not read. Its size counts every volume. It refuses the Release only when it may hold a wanted video. ([why](process.md#an-archive-refuses-only-when-it-may-hold-a-wanted-video)) |
 | Verify | `verify` | `verify` | Checking each matched video's container before Place: readable, long enough for its running time (a film) or not a sample, and meeting a Level at its real resolution and length. |
 | Unchecked | `Unchecked`, `plugin::unchecked`, `ReadFailure` | `unchecked`, `engine.place_unchecked`, `cannot_open`, `empty`, `cut_short`, `declared_bytes` | A video whose container Bowerbird did not read. `empty`: 0 bytes. `cut_short`: its container says it is larger (`declared_bytes`) than it is, a download that never finished. |
-| Incomplete | `Incomplete`, `media_file::incomplete` | `file_incomplete` | A video too short, with no doubt in it: its container says more bytes should be there, or a film runs under half the time listed for its Parts. An empty one out of an unpack is a failed unpack. ([why](process.md#too-short-only-with-no-doubt-in-it-and-a-warning-when-it-is)) |
+| Incomplete | `Incomplete`, `media_file::incomplete` | `file_incomplete` | A video too short, with no doubt in it: its container says more bytes should be there, or a film runs under half the time listed for its Parts. An empty one out of an unpack is a failed unpack. ([why](process.md#too-short-only-with-no-doubt-in-it-and-a-warning-when-it-is)) Not the Library's Incomplete filter (`TitleFilter::complete`). |
 | Refuse | `Processed::Refused` | `rejected` | Giving up on a Release whose bytes are wrong or that cannot give its Parts what it claimed; it becomes a Refusal. |
 | Blame | `Blame`, `cannot_read` | | Who acts when a finished Download's file fails to read. `Release`: the bytes are wrong; a video's Release is refused, and an archive is left an Unread archive. `Person`: Bowerbird cannot read the file at all (not where the client says, a permission, the disk), and the Part needs help. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer`; `FakeFeed` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
@@ -478,6 +479,8 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Call context | `CallContext` | | Per-call input besides the arguments: the Caller. |
 | Operation error | `OperationError`, `ErrorKind` | `error`, `kind` | The one error shape: kind, message, hint. The hint is for agents. |
 | Page | `Page`, `Offset`, `Limit`, `bowerbird_core::page` | `offset`, `limit`, `items`, `total`, `next_offset` | How every list answers: `items`, `total`, `next_offset`. Not a UI page. |
+| Load on scroll | `usePagedList`, `MoreOnScroll` (UI) | | How every list read a page at a time grows: its next page is read as its end nears the window, or the end of its own box for a list with another below it. Wants, Warnings and Compare still page with Next until #1833. |
+| Filter chip | `FilterChips`, `chipsOf` (UI) | | One active filter shown above a list, removable alone; Clear removes them all. |
 | UI | | `ui` | The web app, served at `/`; a client of REST, not a Surface. |
 | Search bar | `SearchBar` (UI) | | The UI's one field for finding a film or show by name. Not the Search stage. |
 | Frame | `Frame`, `Frames`, `Bar`, `MAX_FRAMES` (UI) | | One cell per Part on a Library card and a season's strip. Not a video frame. |

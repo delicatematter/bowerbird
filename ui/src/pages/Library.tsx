@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { MAX_PAGE, call } from "../api";
+import { call } from "../api";
 import {
   Bar,
   Empty,
@@ -8,19 +8,28 @@ import {
   KindTag,
   Loading,
   Poster,
-  Tags,
   remember,
   remembered,
-  rereader,
-  toOperationError,
+  useChoices,
   useLoad,
   useNameFilter,
 } from "../common";
-import { liveDownload, onChange, rereadsLibrary, useNow } from "../live";
-import type { OperationError } from "../api";
+import { liveDownload, rereadsLibrary, useNow } from "../live";
 import { Link, redirect, useLocation } from "../router";
 import type { MediaPathTitles, TitleListOutput, TitleSort, TitleSummary } from "../types";
-import { QUALITIES, SORTS, addressOf, askOf, filterOf, type LibraryFilter } from "../library-filter";
+import {
+  KINDS,
+  QUALITIES,
+  SORTS,
+  STATES,
+  addressOf,
+  askOf,
+  chipsOf,
+  filterOf,
+  yearsOf,
+  type LibraryFilter,
+} from "../library-filter";
+import { FilterChips, MoreOnScroll, usePagedList } from "../paged-list";
 import { UnmatchedTab, useUnmatched } from "../unmatched";
 import { ONBOARDING_PATH } from "../onboarding";
 import { loadOnboarding, onboardingChanged } from "./Onboarding";
@@ -47,115 +56,63 @@ const TABS = "title_list:media_paths";
 /** The tabs' counts as `title_list` last served them. */
 type Tabs = { all: number; mediaPaths: MediaPathTitles[] };
 
-/** `all`: the whole Library's count, read beside a filtered list. */
-type Window = { titles: TitleSummary[]; total: number; all?: number };
+/** `library`: the whole Library's count, read beside a narrowed list. */
+type Answer = TitleListOutput & { library?: number };
+
+const DECADES = Array.from({ length: 11 }, (_, n) => `${2020 - n * 10}s`);
 
 // The Library is what is held (`title_list`'s default): a Want with nothing on disk is on
 // Wants only, and joins the grid when its first file is placed. The filters live in the
 // address, replaced rather than pushed, so a reload keeps them and Back from a Title
 // returns to them.
-// Not useLoad: 'Show more' grows the list past one read, which useLoad's cache cannot hold.
 export function Library() {
   const { query } = useLocation();
   const filters = filterOf(query);
   const address = addressOf(filters);
-  const filtered = Boolean(filters.name || filters.mediaPath || filters.tags.length || filters.quality);
+  const filtered = chipsOf(filters).length > 0 || !!filters.mediaPath;
   const setFilters = (next: Partial<LibraryFilter>) => redirect(addressOf({ ...filters, ...next }));
   const { typed, setTyped, clear: clearName } = useNameFilter(filters.name, (name) => setFilters({ name }));
 
-  const key = `title_list:${address}`;
-  const [list, setList] = useState<Window | undefined>(() => remembered<Window>(key));
-  const [loading, setLoading] = useState(list === undefined);
-  const [error, setError] = useState<OperationError>();
-  // Bumped when the filters change, so an answer for the old list is dropped.
-  const generation = useRef(0);
-  const shown = useRef(list?.titles.length ?? 0);
-  shown.current = list?.titles.length ?? 0;
-
-  const page = (offset: number, limit: number) =>
-    call<TitleListOutput>("title_list", {
-      ...askOf(filters),
-      offset,
-      limit,
-    });
-
-  const keep = (next: Window) => {
-    remember(key, next);
-    setList(next);
-  };
-
-  // Re-reads every Title shown, from the top: a new film lands in its place, a card that
-  // changed updates where it is, and one that no longer matches leaves.
-  const reread = (started: number) => {
-    const limit = Math.min(Math.max(shown.current, PAGE), MAX_PAGE);
-    const every = filtered
-      ? call<TitleListOutput>("title_list", { held: true, limit: 1 }).then((library) => library.total)
-      : Promise.resolve(undefined);
-    return Promise.all([page(0, limit), every]).then(
-      ([fresh, all]) => {
-        if (generation.current !== started) return;
-        setList((before) => {
-          // Keep what lies past MAX_PAGE; a short answer means the list ended, so no stale tail.
-          const tail = fresh.items.length === limit ? (before?.titles ?? []).slice(limit) : [];
-          const next = { titles: [...fresh.items, ...tail], total: fresh.total, all };
-          const tabs: Tabs = { all: fresh.all, mediaPaths: fresh.media_paths };
-          remember(TABS, tabs);
-          remember(key, next);
-          return next;
-        });
-        setError(undefined);
-      },
-      (e: unknown) => {
-        if (generation.current === started) setError(toOperationError(e));
-      },
-    );
-  };
-
-  useEffect(() => {
-    const started = ++generation.current;
-    const cached = remembered<Window>(key);
-    setList(cached);
-    setLoading(cached === undefined);
-    setError(undefined);
-    void reread(started).finally(() => generation.current === started && setLoading(false));
-    const again = rereader(() => void reread(generation.current));
-    const off = onChange((change) => {
-      const shown = (id: string) =>
-        !!remembered<Window>(key)?.titles.some((t) => t.downloads.some((d) => d.client_download_id === id));
-      if (!rereadsLibrary(change, shown)) return;
-      again.soon(change.kind === "nudge" ? 1000 : undefined);
-    });
-    return () => {
-      again.stop();
-      off();
-    };
-    // `page` reads exactly what `key` names.
-  }, [key]);
-
-  const more = () => {
-    const started = ++generation.current;
-    const current = () => generation.current === started;
-    setLoading(true);
-    page(list?.titles.length ?? 0, PAGE)
-      .then((next) => {
-        if (!current() || !list) return;
-        keep({ ...list, titles: [...list.titles, ...next.items], total: next.total });
-      })
-      .catch((e: unknown) => current() && setError(toOperationError(e)))
-      .finally(() => current() && setLoading(false));
-  };
+  const list = usePagedList<TitleSummary, Answer>({
+    key: `title_list:${address}`,
+    page: PAGE,
+    read: (offset, limit): Promise<Answer> => {
+      // The whole Library's count is read with the first page; a later page keeps it.
+      const library: Promise<number | undefined> =
+        filtered && offset === 0
+          ? call<TitleListOutput>("title_list", { held: true, limit: 1 }).then((every) => every.total)
+          : Promise.resolve(filtered ? list.last?.library : undefined);
+      const page = call<TitleListOutput>("title_list", { ...askOf(filters), offset, limit });
+      return Promise.all([page, library]).then(([answer, every]) => {
+        remember(TABS, { all: answer.all, mediaPaths: answer.media_paths } satisfies Tabs);
+        return { ...answer, library: every };
+      });
+    },
+    rereadOn: (change, titles) =>
+      rereadsLibrary(change, (id) => titles.some((t) => t.downloads.some((d) => d.client_download_id === id))),
+    idOf: (summary) => summary.title.id,
+  });
 
   const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
-  const titles = list?.titles ?? [];
+  const choices = useChoices();
+  const titles = list.items ?? [];
   // The last tabs served, so they hold still while another filter's list loads.
   const tabs = remembered<Tabs>(TABS);
-  const total = list?.total;
-  const all = list?.all;
+  const total = list.total;
+  const all = list.last?.library;
   const noMediaPath = onboarding.status === "ready" && onboarding.value.media_paths === 0 && total === 0 && !filtered;
   const clear = () => {
     clearName();
     redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort }));
   };
+  const chips = chipsOf(filters).map((chip) => ({
+    key: chip.key,
+    label: chip.label,
+    remove: () => {
+      if (chip.key === "name") clearName();
+      setFilters(chip.without);
+    },
+  }));
 
   const unmatched = useUnmatched();
   const onUnmatched = query.has("unmatched");
@@ -213,6 +170,10 @@ export function Library() {
     );
   }
 
+  // Not `ProfileSelect`: a filter needs "Any profile". The one in the address stays offered
+  // while the Profiles load, or after its Config item goes.
+  const profiles = new Set(choices.status === "ready" ? choices.value.profiles.map((profile) => profile.id) : []);
+  if (filters.profile) profiles.add(filters.profile);
   return (
     <section>
       <div className="page-head">
@@ -234,46 +195,49 @@ export function Library() {
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
         />
+        <Choice label="Kind" value={filters.kind} options={KINDS} onChange={(kind) => setFilters({ kind })} />
+        <Choice label="State" value={filters.state} options={STATES} onChange={(state) => setFilters({ state })} />
         <TagFilter
           tags={filters.tags}
           seen={titles.flatMap((summary) => summary.title.tags)}
           onChange={(tags) => setFilters({ tags })}
         />
-        <select
-          aria-label="Quality held"
+        <Choice
+          label="Quality held"
           value={filters.quality}
-          onChange={(event) => setFilters({ quality: event.target.value })}
-        >
-          {QUALITIES.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Sort"
+          options={QUALITIES}
+          onChange={(quality) => setFilters({ quality })}
+        />
+        <Choice
+          label="Profile"
+          value={filters.profile}
+          options={[{ label: "Any profile", value: "" }, ...[...profiles].map((id) => ({ label: id, value: id }))]}
+          onChange={(profile) => setFilters({ profile })}
+        />
+        <YearFilter year={filters.year} onChange={(year) => setFilters({ year })} />
+        <div className="segmented" role="group" aria-label="Only">
+          <Toggle
+            label="Never upgrade"
+            on={filters.neverUpgrade}
+            onChange={(neverUpgrade) => setFilters({ neverUpgrade })}
+          />
+          <Toggle label="Warning" on={filters.warned} onChange={(warned) => setFilters({ warned })} />
+        </div>
+        <Choice
+          label="Sort"
           value={filters.sort}
-          onChange={(event) => setFilters({ sort: event.target.value as TitleSort })}
-        >
-          {SORTS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        {filtered && total !== 0 && (
-          <button type="button" className="link clear-filters" onClick={clear}>
-            Clear filters
-          </button>
-        )}
+          options={SORTS}
+          onChange={(sort: TitleSort) => setFilters({ sort })}
+        />
       </div>
-      {error && <ErrorBox error={error} />}
+      <FilterChips chips={chips} clear={clear} />
+      {list.error && <ErrorBox error={list.error} />}
       {noMediaPath && (
         <p className="no-media-path">
           No media path · <Link to={ONBOARDING_PATH}>Add one</Link>
         </p>
       )}
-      {!error && !noMediaPath && total === 0 && !loading && (
+      {!list.error && !noMediaPath && total === 0 && !list.loading && (
         filtered ? (
           <Empty title="No matches">
             <button type="button" onClick={clear}>
@@ -289,19 +253,72 @@ export function Library() {
           <TitleCard key={summary.title.id} summary={summary} />
         ))}
       </ul>
-      {loading && titles.length === 0 && <Loading />}
-      {!loading && total !== undefined && titles.length < total && (
-        <div className="more">
-          <button onClick={more}>
-            Show more ({total - titles.length} left)
-          </button>
-        </div>
-      )}
+      {list.loading && titles.length === 0 && <Loading />}
+      {titles.length > 0 && <MoreOnScroll list={list.scroll} />}
     </section>
   );
 }
 
-/** Tags chosen, each removable, and a field offering the Tags on the cards shown. */
+function Choice<V extends string>(props: {
+  label: string;
+  value: V;
+  options: { label: string; value: V }[];
+  onChange: (value: V) => void;
+}) {
+  return (
+    <select aria-label={props.label} value={props.value} onChange={(event) => props.onChange(event.target.value as V)}>
+      {props.options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function Toggle(props: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      className={props.on ? "on" : undefined}
+      aria-pressed={props.on}
+      onClick={() => props.onChange(!props.on)}
+    >
+      {props.label}
+    </button>
+  );
+}
+
+/** `1994` or `1990s`, applied once the text reads as one. */
+function YearFilter({ year, onChange }: { year: string; onChange: (year: string) => void }) {
+  const [typed, setTyped] = useState(year);
+  useEffect(() => setTyped(year), [year]);
+  return (
+    <>
+      <input
+        type="search"
+        className="year-filter"
+        aria-label="Year"
+        placeholder="Year"
+        list="library-decades"
+        value={typed}
+        aria-invalid={typed.trim() !== "" && !yearsOf(typed.trim())}
+        onChange={(event) => {
+          const text = event.target.value;
+          setTyped(text);
+          if (text.trim() === "" || yearsOf(text.trim())) onChange(text.trim());
+        }}
+      />
+      <datalist id="library-decades">
+        {DECADES.map((decade) => (
+          <option key={decade} value={decade} />
+        ))}
+      </datalist>
+    </>
+  );
+}
+
+/** A field offering the Tags on the cards shown; the Tags chosen show among the filter chips. */
 function TagFilter(props: { tags: string[]; seen: string[]; onChange: (tags: string[]) => void }) {
   const { tags, onChange } = props;
   const [typed, setTyped] = useState("");
@@ -313,9 +330,6 @@ function TagFilter(props: { tags: string[]; seen: string[]; onChange: (tags: str
   };
   return (
     <div className="tag-filter">
-      {tags.length > 0 && (
-        <Tags tags={tags} onRemove={(tag) => onChange(tags.filter((t) => t !== tag))} />
-      )}
       <input
         type="search"
         aria-label="Filter by Tag"

@@ -169,9 +169,13 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       return <Trackers />;
     case "downloads":
       return (
-        <Subpage page={page} title="Downloads" head={<ClientPill />}>
-          <Downloads />
-        </Subpage>
+        <Downloads>
+          {(client, list) => (
+            <Subpage page={page} title="Downloads" head={<ClientPill client={client} />}>
+              {list}
+            </Subpage>
+          )}
+        </Downloads>
       );
     case "metadata":
       return (

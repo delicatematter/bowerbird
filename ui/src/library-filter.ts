@@ -1,5 +1,5 @@
 // Type-only imports: node --test has no bundler.
-import type { Resolution, TitleSort } from "./types";
+import type { Kind, Resolution, TitleSort } from "./types";
 
 /** The address's `quality`, and what it asks `title_list` for. */
 export const QUALITIES: {
@@ -16,6 +16,24 @@ export const QUALITIES: {
   { label: "Quality unknown", value: "unknown", ask: { resolution_unknown: true } },
 ];
 
+/** The address's `state`, and what it asks `title_list` for. */
+export const STATES: {
+  label: string;
+  value: string;
+  ask: { complete?: boolean; wants_better?: boolean };
+}[] = [
+  { label: "Any state", value: "", ask: {} },
+  { label: "Complete", value: "complete", ask: { complete: true } },
+  { label: "Incomplete", value: "incomplete", ask: { complete: false } },
+  { label: "Wants better", value: "wants-better", ask: { wants_better: true } },
+];
+
+export const KINDS: { label: string; value: Kind | "" }[] = [
+  { label: "Films and shows", value: "" },
+  { label: "Films", value: "film" },
+  { label: "Shows", value: "show" },
+];
+
 export const SORTS: { label: string; value: TitleSort }[] = [
   { label: "By name", value: "name" },
   { label: "By year", value: "year" },
@@ -24,15 +42,47 @@ export const SORTS: { label: string; value: TitleSort }[] = [
 ];
 
 /** The Library's filters and sort, as its address holds them (`/?media_path=movies&sort=added`). */
-export type LibraryFilter = { name: string; mediaPath: string; tags: string[]; quality: string; sort: TitleSort };
+export type LibraryFilter = {
+  name: string;
+  mediaPath: string;
+  tags: string[];
+  quality: string;
+  kind: Kind | "";
+  state: string;
+  profile: string;
+  /** `1994` or `1990s`; anything else is no year. */
+  year: string;
+  neverUpgrade: boolean;
+  warned: boolean;
+  sort: TitleSort;
+};
+
+/** The years `year` spans, both ends in: `1990s` is 1990 to 1999. */
+export function yearsOf(year: string): { min_year: number; max_year: number } | undefined {
+  const one = /^(\d{4})$/.exec(year);
+  if (one) return { min_year: Number(one[1]), max_year: Number(one[1]) };
+  const decade = /^(\d{3}0)s$/.exec(year);
+  if (decade) return { min_year: Number(decade[1]), max_year: Number(decade[1]) + 9 };
+  return undefined;
+}
 
 export function filterOf(query: URLSearchParams): LibraryFilter {
-  const quality = query.get("quality") ?? "";
+  const pick = <V extends string>(param: string, options: { value: V }[]): V | "" => {
+    const asked = query.get(param) ?? "";
+    return options.find((option) => option.value === asked)?.value ?? "";
+  };
+  const year = query.get("year") ?? "";
   return {
     name: query.get("name") ?? "",
     mediaPath: query.get("media_path") ?? "",
     tags: query.getAll("tag"),
-    quality: QUALITIES.some((q) => q.value === quality) ? quality : "",
+    quality: pick("quality", QUALITIES),
+    kind: pick("kind", KINDS),
+    state: pick("state", STATES),
+    profile: query.get("profile") ?? "",
+    year: yearsOf(year) ? year : "",
+    neverUpgrade: query.has("never_upgrade"),
+    warned: query.has("warned"),
     sort: SORTS.find((s) => s.value === query.get("sort"))?.value ?? "name",
   };
 }
@@ -44,9 +94,33 @@ export function addressOf(filter: LibraryFilter): string {
   if (filter.mediaPath) query.set("media_path", filter.mediaPath);
   for (const tag of filter.tags) query.append("tag", tag);
   if (filter.quality) query.set("quality", filter.quality);
+  if (filter.kind) query.set("kind", filter.kind);
+  if (filter.state) query.set("state", filter.state);
+  if (filter.profile) query.set("profile", filter.profile);
+  if (filter.year) query.set("year", filter.year);
+  if (filter.neverUpgrade) query.set("never_upgrade", "");
+  if (filter.warned) query.set("warned", "");
   if (filter.sort !== "name") query.set("sort", filter.sort);
-  const search = query.toString();
+  // `never_upgrade=` reads as `never_upgrade`.
+  const search = query.toString().replace(/=(?=&|$)/g, "");
   return search ? `/?${search}` : "/";
+}
+
+/** Each active filter as one chip, and the filter without it. The Media path is a tab, not a chip. */
+export function chipsOf(filter: LibraryFilter): { key: string; label: string; without: Partial<LibraryFilter> }[] {
+  const label = <V>(options: { label: string; value: V }[], value: V) =>
+    options.find((option) => option.value === value)?.label ?? String(value);
+  return [
+    filter.name && { key: "name", label: `“${filter.name}”`, without: { name: "" } },
+    filter.kind && { key: "kind", label: label(KINDS, filter.kind), without: { kind: "" as const } },
+    filter.state && { key: "state", label: label(STATES, filter.state), without: { state: "" } },
+    ...filter.tags.map((tag) => ({ key: `tag:${tag}`, label: tag, without: { tags: filter.tags.filter((t) => t !== tag) } })),
+    filter.quality && { key: "quality", label: label(QUALITIES, filter.quality), without: { quality: "" } },
+    filter.profile && { key: "profile", label: filter.profile, without: { profile: "" } },
+    filter.year && { key: "year", label: filter.year, without: { year: "" } },
+    filter.neverUpgrade && { key: "never_upgrade", label: "Never upgrade", without: { neverUpgrade: false } },
+    filter.warned && { key: "warned", label: "Warning", without: { warned: false } },
+  ].filter((chip) => !!chip);
 }
 
 /** `title_list`'s input for the filter, the Library being what is held. */
@@ -56,7 +130,13 @@ export function askOf(filter: LibraryFilter) {
     media_path_id: filter.mediaPath || undefined,
     name: filter.name || undefined,
     tags: filter.tags,
+    kinds: filter.kind ? [filter.kind] : [],
+    profile_id: filter.profile || undefined,
+    never_upgrade: filter.neverUpgrade || undefined,
+    warned: filter.warned || undefined,
     ...QUALITIES.find((q) => q.value === filter.quality)?.ask,
+    ...STATES.find((s) => s.value === filter.state)?.ask,
+    ...yearsOf(filter.year),
     sort: filter.sort,
   };
 }

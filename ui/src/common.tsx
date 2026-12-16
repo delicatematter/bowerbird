@@ -503,6 +503,8 @@ export function useNameFilter(name: string, write: (name: string) => void) {
   return { typed, setTyped, clear };
 }
 
+// #1833: Wants, Warnings and Compare take `MoreOnScroll`, and `usePage` and `Pager` go.
+
 /** The page the address names under `param`, counted from 0; a missing or bad one is the first. */
 export function usePage(param = "page"): number {
   const { query } = useLocation();

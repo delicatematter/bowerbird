@@ -3074,6 +3074,19 @@ pub struct TitleFilter {
     pub below_resolution: Option<Resolution>,
     /// Titles with a live file whose resolution is unknown.
     pub resolution_unknown: bool,
+    /// Titles upgraded with this Profile.
+    pub profile_id: Option<ProfileId>,
+    /// Titles of this year or later; one with no year is left out.
+    pub min_year: Option<u16>,
+    /// Titles of this year or earlier; one with no year is left out.
+    pub max_year: Option<u16>,
+    /// Only Never upgrade Titles.
+    pub never_upgrade: bool,
+    /// Only Titles with an open Warning, a dismissed one included.
+    pub warned: bool,
+    /// `Some(true)`: only Titles holding every Part out; `Some(false)`: only those with one
+    /// out and not held. Skipped Parts do not count.
+    pub complete: Option<bool>,
     /// Only these Titles: the wants crate cannot judge a file against a Profile, nor place a
     /// Title in a Media path, so the caller does.
     pub title_ids: Option<Vec<TitleId>>,
@@ -3257,7 +3270,16 @@ const TITLE_FILTER: &str = concat!(
              AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL
              AND json_extract(media_file.body, '$.quality.resolution') IS NULL))
-         AND (:title_ids IS NULL OR title.id IN (SELECT value FROM json_each(:title_ids)))"
+         AND (:title_ids IS NULL OR title.id IN (SELECT value FROM json_each(:title_ids)))
+         AND (:profile IS NULL OR json_extract(title.body, '$.profile_id') = :profile)
+         AND (:min_year IS NULL OR json_extract(title.body, '$.year') >= :min_year)
+         AND (:max_year IS NULL OR json_extract(title.body, '$.year') <= :max_year)
+         AND (NOT :never_upgrade OR json_extract(title.body, '$.never_upgrade'))
+         AND (NOT :warned OR EXISTS (SELECT 1 FROM warning WHERE warning.title_id = title.id))
+         -- `PartCounts`' rule: complete when `parts_available == parts_out`.
+         AND (:complete IS NULL OR :complete = NOT EXISTS (SELECT 1 FROM part
+             WHERE part.title_id = title.id
+             AND json_extract(part.body, '$.state') NOT IN ('available', 'skipped', 'unreleased')))"
 );
 
 /// A [`TitleFilter`]'s values as [`TITLE_FILTER`] binds them.
@@ -3269,6 +3291,7 @@ struct FilterParams<'a> {
     resolutions: Option<String>,
     below: Option<String>,
     title_ids: Option<String>,
+    profile: Option<String>,
 }
 
 impl<'a> FilterParams<'a> {
@@ -3301,10 +3324,11 @@ impl<'a> FilterParams<'a> {
                 .as_ref()
                 .map(serde_json::to_string)
                 .transpose()?,
+            profile: filter.profile_id.as_ref().map(|id| id.as_str().to_owned()),
         })
     }
 
-    fn bound(&self) -> [(&'static str, &dyn ToSql); 8] {
+    fn bound(&self) -> [(&'static str, &dyn ToSql); 14] {
         [
             (":kinds", &self.kinds),
             (":name", &self.name),
@@ -3314,6 +3338,12 @@ impl<'a> FilterParams<'a> {
             (":below", &self.below),
             (":unknown", &self.filter.resolution_unknown),
             (":title_ids", &self.title_ids),
+            (":profile", &self.profile),
+            (":min_year", &self.filter.min_year),
+            (":max_year", &self.filter.max_year),
+            (":never_upgrade", &self.filter.never_upgrade),
+            (":warned", &self.filter.warned),
+            (":complete", &self.filter.complete),
         ]
     }
 }

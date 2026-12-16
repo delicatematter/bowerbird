@@ -900,6 +900,25 @@ pub struct TitleListInput {
     /// search searches an upgrade for; `title_get` says which file.
     #[serde(default)]
     pub wants_better: bool,
+    /// Only Titles upgraded with this Profile.
+    #[serde(default)]
+    pub profile_id: Option<ProfileId>,
+    /// Only Titles of this year or later; one with no year is left out.
+    #[serde(default)]
+    pub min_year: Option<u16>,
+    /// Only Titles of this year or earlier; one with no year is left out.
+    #[serde(default)]
+    pub max_year: Option<u16>,
+    /// true: only Never upgrade Titles.
+    #[serde(default)]
+    pub never_upgrade: bool,
+    /// true: only Titles with an open Warning, a dismissed one included.
+    #[serde(default)]
+    pub warned: bool,
+    /// true: only Titles holding every Part out; false: only those with a Part out and not
+    /// held, missing, on its way or needing help. Skipped Parts do not count.
+    #[serde(default)]
+    pub complete: Option<bool>,
     /// `name` (default), `year` (newest first), `added` (latest first file first) or
     /// `size` (most bytes on disk first).
     #[serde(default)]
@@ -946,9 +965,10 @@ impl Operation for TitleList {
         in `sort` order (by name by default, a leading \"The\", \"A\" or \"An\" aside), or only \
         those whose name contains `name`; `held: false` lists the Titles with nothing on disk \
         instead (Wants nothing has arrived for), `held: null` both. `kinds`, `tags`, \
-        `media_path_id`, `min_resolution`, `below_resolution`, `resolution_unknown` and \
-        `wants_better` (what the backlog search would search an upgrade for, or a Feed may move up a Level) narrow it further, all \
-        together. Each comes with how \
+        `media_path_id`, `min_resolution`, `below_resolution`, `resolution_unknown`, \
+        `wants_better` (what the backlog search would search an upgrade for, or a Feed may move up a Level), \
+        `profile_id`, `min_year`, `max_year`, `never_upgrade`, `warned` and `complete` narrow it \
+        further, all together. Each comes with how \
         many of their Parts are out, how many of those are available, how many are not out \
         yet, the progress of their running Downloads, the `bytes` of their files on disk, the \
         lowest `resolution` among them, `unchecked` (`empty` or `cut_short`) when one of them \
@@ -977,6 +997,12 @@ impl Operation for TitleList {
             min_resolution: input.min_resolution,
             below_resolution: input.below_resolution,
             resolution_unknown: input.resolution_unknown,
+            profile_id: input.profile_id,
+            min_year: input.min_year,
+            max_year: input.max_year,
+            never_upgrade: input.never_upgrade,
+            warned: input.warned,
+            complete: input.complete,
             title_ids: None,
             sort: input.sort,
             offset: input.offset.get(),

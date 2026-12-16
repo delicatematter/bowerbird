@@ -5037,6 +5037,11 @@ export type TitleListInput = {
    */
   below_resolution?: Resolution | null;
   /**
+   * true: only Titles holding every Part out; false: only those with a Part out and not
+   * held, missing, on its way or needing help. Skipped Parts do not count.
+   */
+  complete?: boolean | null;
+  /**
    * true: only the Library, Titles with a file on disk; false: only those with none, as
    * a Want nothing has arrived for yet; null: both. Default true.
    */
@@ -5045,6 +5050,8 @@ export type TitleListInput = {
   kinds?: Kind[];
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
+  /** Only Titles of this year or earlier; one with no year is left out. */
+  max_year?: number | null;
   /**
    * Only Titles under this Media path: the one their files are in, else the one picked at
    * want_add, else the first with a placement rule they match.
@@ -5055,10 +5062,16 @@ export type TitleListInput = {
    * resolution is unknown is below every one.
    */
   min_resolution?: Resolution | null;
+  /** Only Titles of this year or later; one with no year is left out. */
+  min_year?: number | null;
   /** Only Titles whose name contains this, case aside. */
   name?: string | null;
+  /** true: only Never upgrade Titles. */
+  never_upgrade?: boolean;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
+  /** Only Titles upgraded with this Profile. */
+  profile_id?: ProfileId | null;
   /** true: only Titles with a file on disk whose resolution is unknown. */
   resolution_unknown?: boolean;
   /**
@@ -5073,6 +5086,8 @@ export type TitleListInput = {
    * search searches an upgrade for; `title_get` says which file.
    */
   wants_better?: boolean;
+  /** true: only Titles with an open Warning, a dismissed one included. */
+  warned?: boolean;
 };
 
 export type TitleLookupInput = {

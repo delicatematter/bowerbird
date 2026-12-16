@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{LibraryId, MediaPathId, ProfileId};
 use bowerbird_core::{
     CallContext, Caller, ExternalIds, FileNumbering, Kind, Library, LibraryPath, PartNumber,
-    Quality, Resolution, Revision, Scope, Tag, TagOrigin,
+    PartState, Quality, Resolution, Revision, Scope, Tag, TagOrigin,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::media_file::{self, NewMediaFile};
@@ -196,11 +196,10 @@ struct Held {
     resolution: Option<Resolution>,
 }
 
-/// Statement 1.11: the Library narrows by name, Media path, Tag and the quality held, as the
-/// page asks `title_list`, and sorts by name, year, arrival and size. A Title with no file is
-/// not in it.
+/// Statement 1.11: the Library narrows by every filter the page offers, as it asks
+/// `title_list`, and sorts by name, year, arrival and size. A Title with no file is not in it.
 #[tokio::test]
-async fn the_library_narrows_by_name_place_tag_and_quality_and_sorts_four_ways() {
+async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
     let mut world = World::new();
     let library: Library = serde_json::from_value(json!({"media_paths": [
         {"id": "films", "path": "/films", "placement": [{"kind": "film"}]},
@@ -256,9 +255,16 @@ async fn the_library_narrows_by_name_place_tag_and_quality_and_sorts_four_ways()
                 let ids = ExternalIds::default();
                 let (title, _) =
                     want::title_for(c, held.kind, held.name, Some(held.year), &ids)?.unwrap();
-                let change = want::TitleChange {
-                    profile_id: Some(ProfileId::new("hd")),
-                    ..want::TitleChange::default()
+                // Bravo is Never upgrade; Alpha upgrades with 4k.
+                let change = match held.name {
+                    "Bravo" => want::TitleChange {
+                        never_upgrade: Some(true),
+                        ..want::TitleChange::default()
+                    },
+                    name => want::TitleChange {
+                        profile_id: Some(ProfileId::new(if name == "Alpha" { "4k" } else { "hd" })),
+                        ..want::TitleChange::default()
+                    },
                 };
                 want::set_title_in(c, &title, &change)?;
                 for name in held.tags {
@@ -275,7 +281,7 @@ async fn the_library_narrows_by_name_place_tag_and_quality_and_sorts_four_ways()
                     }
                 };
                 let file = NewMediaFile {
-                    part_id,
+                    part_id: part_id.clone(),
                     media_path_id: MediaPathId::new(held.media_path),
                     path: LibraryPath::new(format!("{0}/{0}.mkv", held.name)),
                     bytes: held.bytes,
@@ -290,6 +296,23 @@ async fn the_library_narrows_by_name_place_tag_and_quality_and_sorts_four_ways()
                     piece: None,
                 };
                 media_file::record(c, &file)?;
+                want::set_part_state(c, &part_id, PartState::Available)?;
+                // Delta misses its second episode and has a Warning.
+                if held.name == "Delta" {
+                    let second = PartNumber {
+                        season: 1,
+                        number: 2,
+                    };
+                    let part = want::show_part(c, &title, &FileNumbering::Numbered(second))?;
+                    c.execute(
+                        "UPDATE part SET body = json_set(body, '$.state', 'missing') WHERE id = ?1",
+                        [&part],
+                    )?;
+                    c.execute(
+                        "INSERT INTO warning (id, title_id, body) VALUES ('warning_1', ?1, '{}')",
+                        [&title],
+                    )?;
+                }
             }
             let wanted = want::NewWant {
                 kind: Kind::Film,
@@ -336,6 +359,23 @@ async fn the_library_narrows_by_name_place_tag_and_quality_and_sorts_four_ways()
         ["Alpha"],
         "filters narrow together"
     );
+    let more = [
+        (json!({"kinds": ["show"]}), vec!["Delta"]),
+        (json!({"profile_id": "4k"}), vec!["Alpha"]),
+        (json!({"min_year": 1980, "max_year": 1989}), vec!["Bravo"]),
+        (json!({"min_year": 1997}), vec!["Charlie", "Delta"]),
+        (json!({"never_upgrade": true}), vec!["Bravo"]),
+        (json!({"warned": true}), vec!["Delta"]),
+        (json!({"complete": false}), vec!["Delta"]),
+        (json!({"complete": true}), vec!["Alpha", "Bravo", "Charlie"]),
+        (
+            json!({"profile_id": "hd", "min_year": 1990, "complete": true}),
+            vec!["Charlie"],
+        ),
+    ];
+    for (input, listed) in more {
+        assert_eq!(names(input.clone()).await, listed, "{input}");
+    }
     let sorts = [
         ("name", every),
         ("year", ["Delta", "Charlie", "Bravo", "Alpha"]),

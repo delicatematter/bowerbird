@@ -911,6 +911,37 @@ main {
   margin: 24px 0;
 }
 
+/* Kept 1px tall when empty so the observer has something to see. */
+.more-on-scroll {
+  display: flex;
+  justify-content: center;
+  min-height: 1px;
+  margin: 16px 0;
+}
+
+.more-on-scroll .loading {
+  margin: 0;
+}
+
+.scroll-box {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: -8px 0 20px;
+}
+
+.toolbar input.year-filter {
+  flex: 0 0 8rem;
+  min-width: 0;
+}
+
+
 /* ---- A state's one word; trouble and off in the word's own color. */
 
 .pill {

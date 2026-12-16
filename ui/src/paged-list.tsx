@@ -1,0 +1,218 @@
+// Every list read a page at a time loads its next page by itself near its end.
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { MAX_PAGE, type OperationError } from "./api";
+import { remember, remembered, rereader, toOperationError } from "./common";
+import type { LiveMessage } from "./live";
+import { onChange } from "./live";
+
+/** One page of a list operation's answer. */
+export type Paged<T> = { items: T[]; total: number };
+
+/** What `MoreOnScroll` needs of a list. */
+export type MoreList = {
+  /** How many are shown. */
+  count: number;
+  /** How many are left to read. */
+  left: number;
+  loading: boolean;
+  error?: OperationError;
+  more: () => void;
+};
+
+/** `ended`: a page brought nothing new, so the list is read to its end whatever `total` says. */
+type Read<T, P> = { items: T[]; last: P; ended?: boolean };
+
+/**
+ * Reads the first page, then one more at each `more`, appending. A change `rereadOn` takes
+ * re-reads every item shown from the top, so a new one lands in its place and one gone
+ * leaves. Remembered by `key`, so Back to the list draws what was read at once.
+ */
+export function usePagedList<T, P extends Paged<T>>(options: {
+  key: string;
+  read: (offset: number, limit: number) => Promise<P>;
+  rereadOn: (change: LiveMessage, items: T[]) => boolean;
+  idOf: (item: T) => string;
+  page: number;
+}) {
+  const { key, page } = options;
+  const cacheKey = `paged:${key}`;
+  const held = useRef<{ key: string; list?: Read<T, P> }>({ key, list: remembered(cacheKey) });
+  if (held.current.key !== key) held.current = { key, list: remembered(cacheKey) };
+  const [, redraw] = useState(0);
+  const [loading, setLoading] = useState(held.current.list === undefined);
+  const [error, setError] = useState<OperationError>();
+  const latest = useRef(options);
+  latest.current = options;
+  // Bumped by a new key and by `more`, so an answer for what was shown before is dropped.
+  const generation = useRef(0);
+  const reading = useRef(false);
+
+  const keep = (next: Read<T, P>) => {
+    held.current = { key, list: next };
+    remember(cacheKey, next);
+    redraw((n) => n + 1);
+  };
+
+  const reread = (started: number) => {
+    const shown = held.current.list?.items.length ?? 0;
+    const limit = Math.min(Math.max(shown, page), MAX_PAGE);
+    return latest.current.read(0, limit).then(
+      (fresh) => {
+        if (generation.current !== started) return;
+        // Keep what lies past MAX_PAGE; a short answer means the list ended, so no stale tail.
+        const tail = fresh.items.length === limit ? (held.current.list?.items ?? []).slice(limit) : [];
+        keep({ items: unique([...fresh.items, ...tail], latest.current.idOf), last: fresh });
+        setError(undefined);
+      },
+      (e: unknown) => {
+        if (generation.current === started) setError(toOperationError(e));
+      },
+    );
+  };
+
+  useEffect(() => {
+    const started = ++generation.current;
+    reading.current = false;
+    setLoading(held.current.list === undefined);
+    setError(undefined);
+    void reread(started).finally(() => generation.current === started && setLoading(false));
+    const again = rereader(() => void reread(generation.current));
+    const off = onChange((change) => {
+      const items = held.current.list?.items;
+      if (items && latest.current.rereadOn(change, items)) again.soon(change.kind === "nudge" ? 1000 : undefined);
+    });
+    return () => {
+      again.stop();
+      off();
+    };
+  }, [key]);
+
+  const list = held.current.list;
+  const total = list?.last.total;
+  const count = list?.items.length ?? 0;
+  const more = () => {
+    if (!list || list.ended || reading.current || total === undefined || count >= total) return;
+    const started = ++generation.current;
+    reading.current = true;
+    setLoading(true);
+    setError(undefined);
+    latest.current
+      .read(count, page)
+      .then((next) => {
+        if (generation.current !== started) return;
+        const before = held.current.list?.items ?? [];
+        const items = unique([...before, ...next.items], latest.current.idOf);
+        keep({ items, last: next, ended: items.length === before.length });
+      })
+      .catch((e: unknown) => generation.current === started && setError(toOperationError(e)))
+      .finally(() => {
+        if (generation.current !== started) return;
+        reading.current = false;
+        setLoading(false);
+      });
+  };
+  return {
+    items: list?.items,
+    /** The newest answer, for what the operation serves beside its items. */
+    last: list?.last,
+    total,
+    loading,
+    error,
+    more,
+    /** For `MoreOnScroll`. */
+    scroll: {
+      count,
+      left: total === undefined || list?.ended ? 0 : Math.max(0, total - count),
+      loading,
+      error,
+      more,
+    } satisfies MoreList,
+  };
+}
+
+/** A list moves while it is read: an item seen on an earlier page keeps its place. */
+function unique<T>(items: T[], idOf: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const id = idOf(item);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+/** How far below the window the end of a list is when its next page is asked for. */
+const AHEAD = "0px 0px 800px 0px";
+
+/**
+ * At the end of a list: asks for the next page as it nears the window, or the end of `root`
+ * for a list in its own box, shows a small sign while it loads, and nothing once the list is
+ * whole. A failed read waits for Retry.
+ */
+export function MoreOnScroll({ list, root }: { list: MoreList; root?: RefObject<HTMLElement | null> }) {
+  const sign = useRef<HTMLDivElement>(null);
+  const more = useRef(list.more);
+  more.current = list.more;
+  const waiting = list.left > 0 && !list.loading && !list.error;
+  useEffect(() => {
+    const element = sign.current;
+    if (!element || !waiting) return;
+    // A new observer after each page reports at once, so a page too short to scroll reads on.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) more.current();
+      },
+      { root: root?.current ?? null, rootMargin: AHEAD },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [waiting, list.count]);
+  if (list.left === 0) return null;
+  return (
+    <div ref={sign} className="more-on-scroll" aria-busy={list.loading}>
+      {list.loading && <span className="loading">Loading…</span>}
+      {list.error && !list.loading && (
+        <button type="button" onClick={list.more}>
+          Retry
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A list with another below it: it scrolls in its own box and grows only as that box is
+ * scrolled, so the list below stays in reach.
+ */
+export function ScrollBox({ list, children }: { list: MoreList; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={box} className="scroll-box">
+      {children}
+      <MoreOnScroll list={list} root={box} />
+    </div>
+  );
+}
+
+/** One active filter: what it shows, and how to take it off. */
+export type Chip = { key: string; label: string; remove: () => void };
+
+/** The active filters together, each removable in one click, and one Clear for all. */
+export function FilterChips({ chips, clear }: { chips: Chip[]; clear: () => void }) {
+  if (chips.length === 0) return null;
+  return (
+    <div className="filter-chips" role="group" aria-label="Filters">
+      {chips.map((chip) => (
+        <span key={chip.key} className="tag">
+          {chip.label}
+          <button type="button" className="link" aria-label={`Remove ${chip.label}`} onClick={chip.remove}>
+            ×
+          </button>
+        </span>
+      ))}
+      <button type="button" className="link clear-filters" onClick={clear}>
+        Clear
+      </button>
+    </div>
+  );
+}

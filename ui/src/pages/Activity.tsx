@@ -17,6 +17,7 @@ import type {
   WantGetOutput,
 } from "../types";
 import { CancelDownload } from "../cancel-download";
+import { MoreOnScroll, ScrollBox } from "../paged-list";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
 import { TrackerName, useNames } from "../tracker-names";
@@ -151,7 +152,9 @@ export function Activity() {
     endedIds.add(job.id);
     return true;
   });
-  const jobsLeft = jobs.value.endedTotal - ended.length;
+  // A Job started meanwhile shifts the offsets, so one ended Job may never be read: the
+  // server's end of the list, not the counts, says when to stop.
+  const jobsLeft = jobsBelow?.end ? 0 : Math.max(0, jobs.value.endedTotal - ended.length);
   const readOlderJobs = () => {
     const offset = jobsBelow?.offset ?? RECENT;
     setReadingJobs(true);
@@ -162,6 +165,7 @@ export function Activity() {
           key: jobsKey,
           jobs: [...(jobsBelow?.jobs ?? []), ...page.items.filter((job) => job.state !== "running")],
           offset: offset + RECENT,
+          end: page.next_offset === null || page.items.length === 0,
         }),
       )
       .catch((error: unknown) => setJobsError(toOperationError(error)))
@@ -203,20 +207,17 @@ export function Activity() {
         Jobs running {jobs.value.running.length === 0 && <span className="muted">none</span>}
       </h2>
       {jobs.value.running.length > 0 && <Jobs jobs={jobs.value.running} />}
-      {ended.length > 0 && (
+      {(ended.length > 0 || jobsLeft > 0) && (
         <>
           <h2 className="section-title">Jobs ended</h2>
-          <Jobs jobs={ended} />
+          <ScrollBox
+            list={{ count: ended.length, left: jobsLeft, loading: readingJobs, error: jobsError, more: readOlderJobs }}
+          >
+            <Jobs jobs={ended} />
+          </ScrollBox>
         </>
       )}
       {jobsError && <ErrorBox error={jobsError} />}
-      {jobsLeft > 0 && (
-        <div className="more">
-          <button onClick={readOlderJobs} disabled={readingJobs}>
-            Older ({jobsLeft} left)
-          </button>
-        </div>
-      )}
       <h2 className="section-title">
         Events
         <select aria-label="Event" value={eventName ?? ""} onChange={(e) => redirect(addressOf(titleId, e.target.value))}>
@@ -244,12 +245,8 @@ export function Activity() {
         </table>
       )}
       {readError && <ErrorBox error={readError} />}
-      {left > 0 && events.length > 0 && (
-        <div className="more">
-          <button onClick={readOlder} disabled={reading}>
-            Older ({left} left)
-          </button>
-        </div>
+      {events.length > 0 && (
+        <MoreOnScroll list={{ count: events.length, left, loading: reading, error: readError, more: readOlder }} />
       )}
       {read.value.oldest_at && <p className="muted">since {dateLabel(read.value.oldest_at)}</p>}
     </section>
@@ -259,8 +256,8 @@ export function Activity() {
 /** Events read past the first page, after the list as it stood when they were read. */
 type Older = { key: string; events: LoggedEvent[]; callers: EventListOutput["callers"]; left: number };
 
-/** Ended Jobs read past the first page; `offset` is where the next page starts. */
-type OlderJobs = { key: string; jobs: JobSummary[]; offset: number };
+/** Ended Jobs read past the first page; `offset` is where the next page starts, `end` that none is left. */
+type OlderJobs = { key: string; jobs: JobSummary[]; offset: number; end: boolean };
 
 type EventName = LoggedEvent["name"];
 
