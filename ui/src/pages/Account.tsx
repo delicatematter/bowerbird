@@ -119,7 +119,7 @@ function NameDialog({ user, onChanged, onClose }: { user: User; onChanged: () =>
             onChanged();
             onClose();
           },
-        )
+        ).then((worked) => worked && { name: name.trim() })
       }
       onClose={onClose}
     >
@@ -150,7 +150,7 @@ function PasswordDialog({ user, onChanged, onClose }: { user: User; onChanged: (
         onChanged();
         onClose();
       },
-    );
+    ).then((worked) => worked && {});
   return (
     <Dialog
       label="Password"
@@ -275,7 +275,7 @@ function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; o
       ready={!badEmail && (!passwordNeeded || password !== "") && again === password}
       busy={pending}
       actions={error && <ErrorBox error={error} />}
-      onSubmit={() => run(() => call<User>("user_add", password === "" ? { email } : { email, password }), onClose)}
+      onSubmit={() => run(() => call<User>("user_add", password === "" ? { email } : { email, password }), onClose).then((worked) => worked && { name: email })}
       onClose={onClose}
     >
       <Row id="user-email" label="Email" required refusal={emailLeft && email !== "" ? badEmail : undefined}>

@@ -330,9 +330,9 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** a confirm needs more than a sentence and two buttons, such as a choice of what to keep.
 
 ### An action's sign is one notice in the app's frame, fading by CSS
-**Chose:** `say` (`ui/src/notice.tsx`) sets one notice, a word and the Title as a link, drawn by `Notice` in the app's frame, fixed at the bottom. A CSS fade ends it; hovering pauses the fade.
-**Over:** each page's own notice line; a timer in script; a React context.
-**Because:** Remove leaves the page it acts on, so its sign has to outlive that page (#1909). Fixed, its going moves nothing. A page test reads it with no clock, since happy-dom never ends an animation. #1881 gives Add, Save and Cancel want the same sign.
+**Chose:** `say` (`ui/src/notice.tsx`) sets one notice, a word and what was touched (a Title as a link), drawn by `Notice` in the app's frame, fixed at the bottom. A CSS fade ends it; hovering pauses the fade. Save and Add say it for every page: the shared form code says Saved or Added with what the page's save answers. `CancelWantConfirm` says Canceled.
+**Over:** each page's own notice line; a timer in script; a React context; a `say` call left to each page.
+**Because:** Remove leaves the page it acts on, so its sign has to outlive that page (#1909). Fixed, its going moves nothing. A page test reads it with no clock, since happy-dom never ends an animation. #1881: Save, Add and Cancel want gave no sign. With the answer in the type, a new form cannot compile without saying what it saved. Add from search also empties the search field: the list reopened under the notice and re-sorted as it re-read.
 **Revisit if:** a sign needs more than a word and a link, such as Undo.
 
 ### Activity's Feeds lists only Trackers with a Feed

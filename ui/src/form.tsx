@@ -4,17 +4,19 @@ import { createPortal } from "react-dom";
 import { ErrorBox } from "./common";
 import { useDraft } from "./fields";
 import { Link, navigate } from "./router";
+import { sayDone, type Saved, type Submit } from "./notice";
 import { SaveCancel } from "./save-cancel";
 
 type FormProps = {
-  /** What Save reads: "Save", "Add". */
-  submit: string;
+  /** What Save reads; Saved or Added follows once it worked. */
+  submit: Submit;
   /** False keeps Save disabled. */
   ready?: boolean;
   busy?: boolean;
   /** Beside Save and Cancel: what refused the whole save. */
   actions?: ReactNode;
-  onSubmit: () => void;
+  /** What it saved, for the Notice, or false when it did not. */
+  onSubmit: () => Promise<Saved>;
   children: ReactNode;
 };
 
@@ -86,7 +88,7 @@ export function Dialog(props: FormProps & { label: string; head?: ReactNode; cla
         onKeyDown={formKeys(close)}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!props.busy && props.ready !== false) props.onSubmit();
+          if (!props.busy && props.ready !== false) void sayDone(props.submit, props.onSubmit());
         }}
       >
         {props.head ?? (
@@ -116,7 +118,7 @@ export function FormPage(props: FormProps & { title: ReactNode; side?: ReactNode
       onKeyDown={formKeys(cancel)}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!props.busy && props.ready !== false) props.onSubmit();
+        if (!props.busy && props.ready !== false) void sayDone(props.submit, props.onSubmit());
       }}
     >
       <p className="form-page-back">
@@ -144,7 +146,7 @@ export function Refusals() {
   );
 }
 
-type DraftForm = Omit<FormProps, "busy" | "actions" | "onSubmit">;
+type DraftForm = Omit<FormProps, "busy" | "actions" | "onSubmit"> & { /** What the Notice names once saved. */ name: string };
 
 /** A Dialog over a form `DraftProvider`: Save sends its Draft. */
 export function DraftDialog(props: DraftForm & { label: string; dirty?: boolean; onClose: () => void }) {
@@ -156,7 +158,7 @@ export function DraftDialog(props: DraftForm & { label: string; dirty?: boolean;
       ready={props.ready !== false && draft.changes > 0}
       busy={draft.saving}
       actions={<Refusals />}
-      onSubmit={draft.save}
+      onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
     />
   );
 }
@@ -170,7 +172,7 @@ export function DraftPage(props: DraftForm & { title: ReactNode; side?: ReactNod
       ready={props.ready !== false && draft.changes > 0}
       busy={draft.saving}
       actions={<Refusals />}
-      onSubmit={draft.save}
+      onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
     />
   );
 }

@@ -8,6 +8,7 @@ import { Refusals } from "../form";
 import { ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { Link, navigate, useLocation } from "../router";
+import { sayDone } from "../notice";
 import { SaveCancel } from "../save-cancel";
 import { Switch } from "../switch";
 import { Named, namesOf, useTrackerList } from "../tracker-names";
@@ -121,7 +122,7 @@ function TrackerStep({ onNext }: { onNext: () => void }) {
         </table>
       )}
       <DraftProvider key={round} onSaved={() => setRound(round + 1)}>
-        <TrackerAdd onCancel={() => setRound(round + 1)} />
+        <TrackerAdd nameOf={names.tracker} onCancel={() => setRound(round + 1)} />
       </DraftProvider>
       <p>
         <button type="button" className="primary" onClick={onNext}>
@@ -132,7 +133,7 @@ function TrackerStep({ onNext }: { onNext: () => void }) {
   );
 }
 
-function TrackerAdd({ onCancel }: { onCancel: () => void }) {
+function TrackerAdd({ nameOf, onCancel }: { nameOf: (id: string) => string; onCancel: () => void }) {
   const draft = useDraft();
   const [picked, setPicked] = useState<string>();
   const ready = picked !== undefined && draft.changes > 0 && !draft.saving;
@@ -142,7 +143,7 @@ function TrackerAdd({ onCancel }: { onCancel: () => void }) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (ready) draft.save();
+        if (ready) void sayDone("Add", draft.save().then((worked) => worked && { name: nameOf(picked) }));
       }}
     >
       <SecretNamesUnder value={`tracker.${picked ?? ""}.`}>

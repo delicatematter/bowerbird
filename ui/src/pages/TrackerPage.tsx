@@ -105,7 +105,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
     </span>
   );
   return (
-    <DraftPage title={title} side={side} back={{ to: "/settings/trackers", label: "Trackers" }} submit="Save" ready={ready} top>
+    <DraftPage title={title} side={side} back={{ to: "/settings/trackers", label: "Trackers" }} name={title} submit="Save" ready={ready} top>
       <ItemErrors file={file} errors={errors} fields={fields} />
       <SecretNamesUnder value={`tracker.${id}.`}>
         <div className="tracker-sections">

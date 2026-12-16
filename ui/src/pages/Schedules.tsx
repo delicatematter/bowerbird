@@ -1,10 +1,10 @@
-import type { KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { useDraft } from "../fields";
 import { type LiveMessage, useNow } from "../live";
 import type { Schedule, ScheduleListOutput } from "../types";
-import { everyError, shortTimeLabel, timeLabel } from "../words";
+import { RUNNING_LABEL, everyError, shortTimeLabel, timeLabel } from "../words";
 import { Help } from "../help";
 import { Switch } from "../switch";
 
@@ -57,7 +57,11 @@ function Row({ schedule }: { schedule: Schedule }) {
   const wrong = changed ? everyError(edit.when.trim()) : undefined;
   const refused = draft.scheduleErrors[schedule.id];
   const last = schedule.runs[0];
-  const running = schedule.running_since !== null || run.pending;
+  // Run now answers before the list is read again; that read shows the run going, or its result. If the
+  // worker has not started the run by then, the row shows the last run until the schedule nudge reads it again.
+  const [answered, setAnswered] = useState(false);
+  useEffect(() => setAnswered(false), [schedule]);
+  const running = schedule.running_since !== null || run.pending || answered;
   const name = schedule.name;
   const escape = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || !changed) return;
@@ -86,7 +90,7 @@ function Row({ schedule }: { schedule: Schedule }) {
       </td>
       <td className="muted" data-label="Last run">
         {running ? (
-          "running"
+          RUNNING_LABEL
         ) : last ? (
           <>
             <At at={last.started_at} /> · {last.failed ? "failed: " : ""}
@@ -100,7 +104,7 @@ function Row({ schedule }: { schedule: Schedule }) {
         {schedule.next_run_at ? <At at={schedule.next_run_at} /> : "off"}
       </td>
       <td className="nowrap row-actions">
-        <button type="button" disabled={running} onClick={() => run.run(() => call("schedule_run", { schedule_id: schedule.id }))}>
+        <button type="button" disabled={running} onClick={() => run.run(() => call("schedule_run", { schedule_id: schedule.id }), () => setAnswered(true))}>
           Run now
         </button>
         {run.error && <ErrorBox error={run.error} />}

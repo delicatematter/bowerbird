@@ -26,7 +26,7 @@ import { Confirm, useConfirm } from "../confirm";
 import { Dialog } from "../form";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link, navigate } from "../router";
-import { say } from "../notice";
+import { say, titleNamed } from "../notice";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
 import { episodesOf } from "../scope";
 import { asked, asks, scopeIsEmpty, seasonInScope, seasonToggled, showClick } from "../scope-adding";
@@ -229,10 +229,12 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
       adding={adding.pending}
       error={adding.error}
       onAdd={(chosen, profileId, scope, mediaPathId, tags, releaseName) =>
-        adding.run(
-          () => addWant(chosen, profileId, scope, mediaPathId, tags, releaseName),
-          () => setAsking(undefined),
-        )
+        adding
+          .run(
+            () => addWant(chosen, profileId, scope, mediaPathId, tags, releaseName),
+            () => setAsking(undefined),
+          )
+          .then((worked) => worked && titleNamed(title))
       }
       onClose={() => {
         adding.clear();
@@ -345,7 +347,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
               .map((group) => (
                 <Season
                   key={group.season ?? "none"}
-                  titleId={title.id}
+                  title={title}
                   group={group}
                   filesByPart={filesByPart}
                   downloadByPart={downloadByPart}
@@ -363,7 +365,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                 {folded.map((group) => (
                   <Season
                     key={group.season ?? "none"}
-                    titleId={title.id}
+                    title={title}
                     group={group}
                     filesByPart={filesByPart}
                     downloadByPart={downloadByPart}
@@ -507,7 +509,8 @@ function TagEditor({ title }: { title: Title }) {
   };
   const add = () => {
     const tag = typed.trim();
-    if (tag) adder.run(() => call<Title>("tag_add", { title_id: title.id, tag }), close);
+    if (!tag) return Promise.resolve(false as const);
+    return adder.run(() => call<Title>("tag_add", { title_id: title.id, tag }), close).then((worked) => worked && { name: tag });
   };
   const origins = useLoad(
     `tag_list:${title.id}:${title.tags.join(",")}`,
@@ -690,7 +693,7 @@ function Facts(props: {
         <>
           <dt>New episodes</dt>
           <dd>
-            <NewEpisodes want={want} downloads={downloads} onAsk={onAsk} />
+            <NewEpisodes title={title} want={want} downloads={downloads} onAsk={onAsk} />
           </dd>
         </>
       )}
@@ -747,8 +750,13 @@ export function MediaPathValue({ title }: { title: Title }) {
  * The Want's `future`. Without a Want, or with a canceled one, turning it on asks. Off when it
  * is all the Want asks cancels the Want, after the confirm a season's switch shows.
  */
-function NewEpisodes(props: { want: TitleGetOutput["want"]; downloads: DownloadProgress[]; onAsk?: (scope: Scope) => void }) {
-  const { want, downloads, onAsk } = props;
+function NewEpisodes(props: {
+  title: Title;
+  want: TitleGetOutput["want"];
+  downloads: DownloadProgress[];
+  onAsk?: (scope: Scope) => void;
+}) {
+  const { title, want, downloads, onAsk } = props;
   const action = useAction();
   const confirm = useConfirm();
   const [wanted, setWanted] = useState<boolean>();
@@ -758,11 +766,11 @@ function NewEpisodes(props: { want: TitleGetOutput["want"]; downloads: DownloadP
   const toggle = (on: boolean) => {
     if (asks(want)) {
       if (on) onAsk?.({ selection: { seasons: [], parts: [] }, future: true });
-      return;
+      return Promise.resolve(false);
     }
     setWanted(on);
     const scope = { ...want.scope, future: on };
-    action.run(
+    return action.run(
       (): Promise<unknown> =>
         scopeIsEmpty(scope)
           ? call<Want>("want_cancel", { want_id: want.id })
@@ -774,7 +782,7 @@ function NewEpisodes(props: { want: TitleGetOutput["want"]; downloads: DownloadP
   return (
     <>
       {confirm.asking ? (
-        <CancelWantConfirm downloads={downloads} busy={action.pending} onBack={confirm.back} onCancel={() => toggle(false)} />
+        <CancelWantConfirm title={title} downloads={downloads} busy={action.pending} onBack={confirm.back} onCancel={() => toggle(false)} />
       ) : (
         <label className="check">
           <Switch
@@ -842,7 +850,7 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
           throw e;
         }),
       () => {
-        say({ word: REMOVED_LABEL, title: { id: title.id, name: title.name, year: title.year } });
+        say({ word: REMOVED_LABEL, ...titleNamed(title) });
         navigate("/");
       },
     );
@@ -1018,7 +1026,7 @@ type EpisodeProps = {
 
 function Season(
   props: EpisodeProps & {
-    titleId: string;
+    title: Title;
     group: TitleSeason;
     open: boolean;
     wanted: boolean;
@@ -1027,7 +1035,8 @@ function Season(
     onWant?: (target: { season: number; number?: number }) => Asked;
   },
 ) {
-  const { titleId, group, open, wanted, cancels, onWant, ...episodes } = props;
+  const { title, group, open, wanted, cancels, onWant, ...episodes } = props;
+  const titleId = title.id;
   const [opened, setOpened] = useState(open);
   const parts = group.parts;
   const count = (state: PartState) => parts?.filter((part) => part.state === state).length ?? 0;
@@ -1039,7 +1048,7 @@ function Season(
       <summary>
         <h2>{seasonLabel(season)}</h2>
         {want && (
-          <SeasonSwitch label={`Want ${seasonLabel(season)}`} on={wanted} cancels={cancels} onClick={() => want()} />
+          <SeasonSwitch title={title} label={`Want ${seasonLabel(season)}`} on={wanted} cancels={cancels} onClick={() => want()} />
         )}
         {season != null && episodes.onPick && group.parts_out_all > 0 && (
           // Inside <summary>, a click would also fold the season.
@@ -1091,17 +1100,17 @@ function Season(
  * it answers; a click that only opens the Add dialog changes nothing yet. Off that `cancels`
  * the Want asks first, as the Want page's Cancel does.
  */
-function SeasonSwitch(props: { label: string; on: boolean; cancels?: DownloadProgress[]; onClick: () => Asked }) {
-  const { label, on, cancels, onClick } = props;
+function SeasonSwitch(props: { title: Title; label: string; on: boolean; cancels?: DownloadProgress[]; onClick: () => Asked }) {
+  const { title, label, on, cancels, onClick } = props;
   const action = useAction();
   const confirm = useConfirm();
   const [clicked, setClicked] = useState<boolean>();
   useEffect(() => setClicked(undefined), [on, action.error]);
   const click = (next: boolean) => {
     const asking = onClick();
-    if (!asking) return;
+    if (!asking) return Promise.resolve(false);
     setClicked(next);
-    action.run(() => asking, confirm.done);
+    return action.run(() => asking, confirm.done);
   };
   return (
     // Inside <summary>, a click would also fold the season. A label click is let through: the label, not the summary, takes
@@ -1113,7 +1122,7 @@ function SeasonSwitch(props: { label: string; on: boolean; cancels?: DownloadPro
       }}
     >
       {confirm.asking ? (
-        <CancelWantConfirm downloads={cancels ?? []} busy={action.pending} onBack={confirm.back} onCancel={() => click(false)} />
+        <CancelWantConfirm title={title} downloads={cancels ?? []} busy={action.pending} onBack={confirm.back} onCancel={() => click(false)} />
       ) : (
         <label className="check">
           <Switch

@@ -259,7 +259,7 @@
 **Revisit if:** the UI's `title_refresh` call stops being worth its request now the worker matches within minutes (#255).
 
 ### A running scan is a Nudge, not state
-**Chose:** a scan nudges `scan {media_path_id, running}` at the start and end of each Media path; pages show "Scanning" from that, and the last result or refusal from `media_path_list`, read again when the scan ends.
+**Chose:** a scan nudges `scan {media_path_id, running}` at the start and end of each Media path; pages show Running from that, and the last result or refusal from `media_path_list`, read again when the scan ends.
 **Over:** a `scanning` flag in `media_path_list`.
 **Because:** the worker and the operation each own a `LibraryScan`, so a flag needs state shared between them, for something that lasts a second on most Media paths. A page opened mid-scan misses the start; it sees the result when the scan ends.
 **Revisit if:** scans of large Media paths take long enough that a page opened mid-scan matters.

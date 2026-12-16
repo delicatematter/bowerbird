@@ -1,10 +1,24 @@
-// A sign that an action worked and outlives the page (#1909, #1881): a word, and the Title it
-// touched as a link. It lives in the app's frame, so one said before a page change shows on the next page.
+// A sign that an action worked and outlives the page (#1909, #1881): a word, and what it touched, linked where
+// it has a page. It lives in the app's frame, so one said before a page change shows on the next page.
 import { useEffect, useState } from "react";
 import { Link } from "./router";
-import { nameAndYear } from "./words";
+import { DONE_LABEL, nameAndYear } from "./words";
 
-export type Said = { word: string; title: { id: string; name: string; year?: number | null } };
+/** What an action touched: its name, and its page when it has one. */
+export type NoticeTarget = { name?: string; to?: string };
+
+export type Said = NoticeTarget & { word: string };
+
+/** What a save names once it worked; false when it did not, which says nothing. */
+export type Saved = NoticeTarget | false;
+
+/** What a Save button reads. */
+export type Submit = keyof typeof DONE_LABEL;
+
+export const titleNamed = (title: { id: string; name: string; year?: number | null }): NoticeTarget => ({
+  name: nameAndYear(title.name, title.year),
+  to: `/titles/${title.id}`,
+});
 
 type Shown = Said & { at: number };
 
@@ -20,6 +34,19 @@ export function say(said: Said) {
   show({ ...said, at: ++count });
 }
 
+/** Waits for a save, then says Saved or Added with what it names. */
+export async function sayDone(submit: Submit, saving: Promise<Saved>): Promise<Saved> {
+  // A rejected save says nothing, as a refused one does.
+  let saved: Saved;
+  try {
+    saved = await saving;
+  } catch {
+    saved = false;
+  }
+  if (saved) say({ word: DONE_LABEL[submit], ...saved });
+  return saved;
+}
+
 /** Mounted once; it fades out by CSS and goes when the fade ends. */
 export function Notice() {
   const [now, setNow] = useState<Shown>();
@@ -33,7 +60,9 @@ export function Notice() {
   // A new key restarts the fade.
   return (
     <p key={now.at} className="notice action-notice" role="status" onAnimationEnd={() => show(undefined)}>
-      {now.word} <Link to={`/titles/${now.title.id}`}>{nameAndYear(now.title.name, now.title.year)}</Link>
+      {now.word}
+      {now.name && " "}
+      {now.name && (now.to ? <Link to={now.to}>{now.name}</Link> : now.name)}
     </p>
   );
 }

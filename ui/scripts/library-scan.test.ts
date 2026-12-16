@@ -96,7 +96,7 @@ test("a Media path never scanned reads Not scanned", async () => {
   assert.match(head(page), / · Not scanned$/);
 });
 
-test("Scan scans what the tab shows, and reads Scanning… while a scan runs", async () => {
+test("Scan scans what the tab shows, and reads Running while a scan runs", async () => {
   // "Scan everything → Scan button at the end of the Library head"; "Per Media path: Scan → the same button on that Media path's tab"
   const every = await mount(Library, "/", answers([MOVIES, SERIES]));
   await every.click(every.find("Scan", "button"));
@@ -105,10 +105,9 @@ test("Scan scans what the tab shows, and reads Scanning… while a scan runs", a
   const page = await mount(Library, "/?media_path=movies", answers([MOVIES, SERIES]));
   await page.click(page.find("Scan", "button"));
   assert.deepEqual(sent("library_scan"), [{ media_path_id: "movies" }]);
-  // "head: `scanned 3 h ago`, or `Scanning…`, or `Not scanned`"
   await act(async () => emit({ kind: "nudge", nudge: { name: "scan", media_path_id: "movies", running: true } }));
   await settle();
-  const button = page.find<HTMLButtonElement>("Scanning…", "button");
+  const button = page.find<HTMLButtonElement>("Running", "button");
   assert.equal(button.disabled, true);
   await act(async () => emit({ kind: "nudge", nudge: { name: "scan", media_path_id: "movies", running: false } }));
   await settle();

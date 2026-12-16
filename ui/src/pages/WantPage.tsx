@@ -25,6 +25,7 @@ import { ProfileSetting } from "../profile-select";
 import type { PickAt } from "../release-pick";
 import { ReleasePicker, TakeButton, nothingWords, useReleaseList } from "../release-picker";
 import { Link, navigate } from "../router";
+import { titleNamed } from "../notice";
 import { SaveCancel } from "../save-cancel";
 import { ScopePicker, ScopePreview, episodesOf, type Episode } from "../scope";
 import { scopeIsEmpty } from "../scope-adding";
@@ -268,6 +269,7 @@ function WantActions(props: { want: Want; downloads: DownloadProgress[]; onChang
     <span className="want-actions">
       {confirm.asking ? (
         <CancelWantConfirm
+          title={want.title}
           downloads={downloads}
           busy={busy}
           onBack={confirm.back}
@@ -431,12 +433,18 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
 
   const save = () => {
     setSaving(true);
-    call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope })
-      .then((done) => (done.fulfilled ? navigate(`/titles/${want.title.id}`) : onDone()))
-      .catch((e: unknown) => {
+    return call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope }).then(
+      (done) => {
+        if (done.fulfilled) navigate(`/titles/${want.title.id}`);
+        else onDone();
+        return titleNamed(want.title);
+      },
+      (e: unknown) => {
         setError(toOperationError(e));
         setSaving(false);
-      });
+        return false as const;
+      },
+    );
   };
 
   return (

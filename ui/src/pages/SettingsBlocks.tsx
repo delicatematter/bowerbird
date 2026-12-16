@@ -452,13 +452,14 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const drafted = draft.items[`${kind}/${id}`];
   const dirty = adding ? name !== "" || (fields !== undefined && !same(drafted?.item, blank(fields))) : draft.changes > 0;
   const ready = !!fields && id !== "" && !problem;
-  const label = adding ? `Add ${one}` : configItemWords(kind, id) ?? id;
+  const named = configItemWords(kind, id) ?? id;
+  const label = adding ? `Add ${one}` : named;
   return back ? (
-    <DraftPage title={adding ? label : id} back={back} submit={adding ? "Add" : "Save"} ready={ready}>
+    <DraftPage title={adding ? label : id} back={back} name={named} submit={adding ? "Add" : "Save"} ready={ready}>
       {body}
     </DraftPage>
   ) : (
-    <DraftDialog label={label} dirty={dirty} submit={adding ? "Add" : "Save"} ready={ready} onClose={onDone}>
+    <DraftDialog label={label} name={named} dirty={dirty} submit={adding ? "Add" : "Save"} ready={ready} onClose={onDone}>
       {body}
     </DraftDialog>
   );
@@ -789,6 +790,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   return (
     <DraftDialog
       label={adding ? "Add Media path" : `Media path ${id}`}
+      name={id}
       dirty={adding ? !same(added, { id: "", path: "", placement: rulesOf(DEFAULT_TAKES) }) : draft.changes > 0}
       submit={adding ? "Add" : "Save"}
       ready={id !== "" && !taken}

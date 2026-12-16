@@ -7,6 +7,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNo
 import { Dialog } from "./form";
 import { call, type OperationError } from "./api";
 import { MetadataLine } from "./attribution";
+import { titleNamed, type Saved } from "./notice";
 import { Help } from "./help";
 import {
   ErrorBox,
@@ -184,17 +185,24 @@ export function SearchBar() {
     setOpen(true);
     input.current?.focus();
   };
-  const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string) => {
+  // Added, the search ends: the Notice names what was added, and a list reopened under it would re-sort as it re-reads.
+  const add = (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string): Promise<Saved> => {
     const key = keyOf(pick);
-    if (added[key]?.status === "adding" || added[key]?.status === "added") return;
+    if (added[key]?.status === "adding" || added[key]?.status === "added") return Promise.resolve(false);
     setAdded((now) => ({ ...now, [key]: { status: "adding" } }));
-    addWant(pick, profileId, scope, mediaPathId, tags, releaseName).then(
+    return addWant(pick, profileId, scope, mediaPathId, tags, releaseName).then(
       (done) => {
         setAdded((now) => ({ ...now, [key]: { status: "added", ...done } }));
-        closeDialog();
+        setAdding(undefined);
+        setOpen(false);
+        setText("");
         announceChange();
+        return titleNamed(done.want.title);
       },
-      (e: unknown) => setAdded((now) => ({ ...now, [key]: { status: "failed", error: toOperationError(e) } })),
+      (e: unknown) => {
+        setAdded((now) => ({ ...now, [key]: { status: "failed", error: toOperationError(e) } }));
+        return false;
+      },
     );
   };
   const open_ = (pick: Pick) => {
@@ -431,7 +439,7 @@ export function AddDialog(props: {
   profileId?: string;
   /** Episodes in the Library, from the Title page. */
   held?: PartNumber[];
-  onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string) => void;
+  onAdd: (pick: Pick, profileId: string, scope?: Scope, mediaPathId?: string, tags?: Tag[], releaseName?: string) => Promise<Saved>;
   onClose: () => void;
   adding: boolean;
   /** Why the last Add was refused. */
@@ -539,8 +547,9 @@ export function AddDialog(props: {
         </>
       }
       onSubmit={() =>
-        chosen &&
-        onAdd(pick, chosen, show ? scope : undefined, mediaPathId, tags, releaseChoice === "pick" ? releaseName : undefined)
+        chosen
+          ? onAdd(pick, chosen, show ? scope : undefined, mediaPathId, tags, releaseChoice === "pick" ? releaseName : undefined)
+          : Promise.resolve(false)
       }
       onClose={onClose}
     >

@@ -91,6 +91,12 @@ export const GONE_LABEL = "Gone";
 /** A Title taken out of the Library; asking for it again brings it back. */
 export const REMOVED_LABEL = "Removed";
 
+/** What a Save or Add button says once its save worked. */
+export const DONE_LABEL = { Save: "Saved", Add: "Added" } as const;
+
+/** A run under way: a Schedule's or a scan's, from its start until its result shows. */
+export const RUNNING_LABEL = "Running";
+
 /** Beside Missing: the last search found only Releases whose numbers read two ways. */
 export const UNSURE_LABEL = "Unsure";
 

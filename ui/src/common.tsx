@@ -188,15 +188,20 @@ export function announceChange() {
 export function useAction() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<OperationError>();
-  const run = <T,>(work: () => Promise<T>, done?: (value: T) => void) => {
+  /** True once it worked; a refusal shows as `error` instead. */
+  const run = <T,>(work: () => Promise<T>, done?: (value: T) => void): Promise<boolean> => {
     setPending(true);
     setError(undefined);
-    work()
+    return work()
       .then((value) => {
         done?.(value);
         announceChange();
+        return true;
       })
-      .catch((e: unknown) => setError(toOperationError(e)))
+      .catch((e: unknown) => {
+        setError(toOperationError(e));
+        return false;
+      })
       .finally(() => setPending(false));
   };
   return { pending, error, run, clear: () => setError(undefined) };

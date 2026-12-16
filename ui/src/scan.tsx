@@ -5,7 +5,7 @@ import { Ago, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { onChange } from "./live";
 import type { GoneCounts, ScanRefusal } from "./types";
-import { countOf, errorWords, sizeTextLabel, sizeLabel } from "./words";
+import { RUNNING_LABEL, countOf, errorWords, sizeTextLabel, sizeLabel } from "./words";
 
 type Running = Record<string, boolean>;
 
@@ -55,7 +55,7 @@ function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: (
     <Confirm back="Back" busy={busy} onBack={confirm.back} as="span">
       Mark {countOf(refused.gone, "file")} gone? Each raises a File gone Warning.{" "}
       <button type="button" className="danger" disabled={busy} onClick={onScanAnyway}>
-        {busy ? "Scanning…" : "Mark them gone"}
+        {busy ? RUNNING_LABEL : "Mark them gone"}
       </button>
     </Confirm>
   ) : (
@@ -157,7 +157,7 @@ export function ScanButton({ mediaPath }: { mediaPath: string }) {
         <ScanAnyway refused={refused} busy={scan.pending} onScanAnyway={() => start(true)} />
       ) : (
         <button type="button" disabled={scanning} onClick={() => start()}>
-          {scanning ? "Scanning…" : "Scan"}
+          {scanning ? RUNNING_LABEL : "Scan"}
         </button>
       )}
     </>

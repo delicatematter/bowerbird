@@ -235,11 +235,19 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
   const save = () => {
     setBusy(true);
     setFailed(undefined);
-    call<SettingsSaveOutput>("settings_save", connectionSave(source, url, key, stored?.keyName))
-      .then((saved) => {
-        setErrors(saved.errors);
-        if (saved.errors.length === 0) props.onDone(true);
-      }, (error: unknown) => setFailed(toOperationError(error)))
+    return call<SettingsSaveOutput>("settings_save", connectionSave(source, url, key, stored?.keyName))
+      .then(
+        (saved) => {
+          setErrors(saved.errors);
+          if (saved.errors.length > 0) return false;
+          props.onDone(true);
+          return { name };
+        },
+        (error: unknown) => {
+          setFailed(toOperationError(error));
+          return false as const;
+        },
+      )
       .finally(() => setBusy(false));
   };
   const row = (k: string, leaf: string, input: ReactNode) => (

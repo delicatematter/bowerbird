@@ -10,6 +10,7 @@ import { restarted } from "./live";
 import { setLeaveGuard } from "./router";
 import { Help } from "./help";
 import { marks, mustGive, scalar } from "./field-marks";
+import { sayDone } from "./notice";
 import { SaveCancel } from "./save-cancel";
 import { at, withAt } from "./tree";
 import {
@@ -82,7 +83,8 @@ type Draft = {
   saving: boolean;
   /** A save that failed as a whole, not by field. */
   failed?: OperationError;
-  save: () => void;
+  /** True once nothing refused it. */
+  save: () => Promise<boolean>;
 };
 
 const DraftContext = createContext<Draft | null>(null);
@@ -222,24 +224,31 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     return true;
   };
 
-  const save = () => {
+  const save = async (): Promise<boolean> => {
     // A cadence refused where it was typed is not sent; its row may be off screen.
     if (Object.values(schedules).some((edit) => everyError(edit.when.trim()))) {
       document.querySelector<HTMLInputElement>("tr[data-schedule] input[aria-invalid]")?.focus();
-      return;
+      return false;
     }
     setSaving(true);
     setFailed(undefined);
-    Promise.all([saveSchedules(), saveSettings()])
-      .then(([schedulesSaved, settingsSaved]) => {
-        if (schedulesSaved && settingsSaved) setDone((n) => n + 1);
-        // Once React has drawn the refusals.
-        else setTimeout(stopAt);
-        announceChange();
-      })
-      .catch((error: unknown) => setFailed(toOperationError(error)))
-      .finally(() => setSaving(false));
+    try {
+      const [schedulesSaved, settingsSaved] = await Promise.all([saveSchedules(), saveSettings()]);
+      const worked = schedulesSaved && settingsSaved;
+      if (worked) setDone((n) => n + 1);
+      // Once React has drawn the refusals.
+      else setTimeout(stopAt);
+      announceChange();
+      return worked;
+    } catch (error: unknown) {
+      setFailed(toOperationError(error));
+      return false;
+    } finally {
+      setSaving(false);
+    }
   };
+  // The page's own Save names nothing: the page it is on says what it holds.
+  const savePage = () => save().then((worked) => worked && {});
 
   /** Every field back to what is saved. */
   const cancel = () => {
@@ -257,7 +266,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     changes > 0 && (
       <div className={`save-bar ${where}`}>
         <span className="changed-count">{changes} changed</span>
-        <SaveCancel disabled={saving} onSave={save} onCancel={cancel} />
+        <SaveCancel disabled={saving} onSave={savePage} onCancel={cancel} />
       </div>
     );
 
@@ -268,7 +277,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     if ((event.key !== "Enter" && event.key !== "Escape") || event.defaultPrevented || event.nativeEvent.isComposing) return;
     if (!(input instanceof HTMLInputElement) || input.form || !input.closest(".field, tr[data-schedule]") || changes === 0 || saving) return;
     event.preventDefault();
-    if (event.key === "Enter") save();
+    if (event.key === "Enter") void sayDone("Save", savePage());
     else cancel();
   };
 
