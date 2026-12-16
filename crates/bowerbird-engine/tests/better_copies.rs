@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId, WantId};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadState};
 use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, PartState, Release, WantState};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
@@ -260,6 +261,63 @@ async fn a_canceled_wants_file_is_never_upgraded() {
     h.feed(start + DAY, offered).await;
     assert!(h.taken().is_empty());
     assert_eq!(h.indexer.searches(), 0);
+}
+
+/// #1933: canceling a done film while its upgrade downloads stops that Download at the next
+/// round, as for a first download; the held file stays.
+// Mutation: `stop_reason` ignoring `canceled` leaves the upgrade in the client.
+// Mutation: `let_go` not marking an available Part stopping reads it running.
+#[tokio::test(start_paused = true)]
+async fn a_canceled_wants_running_upgrade_stops_and_its_held_file_stays() {
+    let h = Harness::new();
+    let start = now();
+    let (_, title_id) = h.done_film().await;
+    let higher = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
+    h.indexer.find(vec![release(higher, 20)]);
+    h.ask(&title_id).await;
+    h.run(start).await;
+    assert_eq!(h.taken(), [higher]);
+    let upgrade = ClientDownloadId::new("fake-1");
+    let half = DownloadFigures {
+        bytes: Some(20 * GB),
+        bytes_done: Some(10 * GB),
+        ..DownloadFigures::default()
+    };
+    h.world
+        .client
+        .set_status(&upgrade, DownloadState::Downloading, 0.5, half);
+    h.run(start + MINUTE).await;
+
+    let registry = h.world.registry_with(&profiles(), &h.engine);
+    let call = |name: &'static str, input: Value| {
+        let context = CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let registry = &registry;
+        async move { registry.call(context, name, input).await.unwrap() }
+    };
+    let input = json!({ "title_id": title_id });
+    let got = call("title_get", input.clone()).await;
+    assert_eq!(got["downloads"][0]["stopping"], false, "upgrading");
+    let file = |got: &Value| {
+        let files = got["media_files"].as_array().unwrap();
+        assert_eq!(files.len(), 1, "{files:?}");
+        (files[0]["id"].clone(), files[0]["path"].clone())
+    };
+    let held = file(&got);
+
+    call("want_cancel", json!({ "want_id": got["want"]["id"] })).await;
+    let got = call("title_get", input.clone()).await;
+    assert_eq!(got["downloads"][0]["stopping"], true, "canceled");
+
+    h.run(start + 2 * MINUTE).await;
+    assert_eq!(h.world.client.removed(), [upgrade], "its Job stopped");
+    let got = call("title_get", input).await;
+    assert_eq!(got["downloads"], json!([]));
+    assert_eq!(file(&got), held, "the held file stays");
+    let on_disk = h.world.path("films").join(held.1.as_str().unwrap());
+    assert!(on_disk.exists());
+    assert_eq!(h.state(&title_id).await, WantState::Canceled);
 }
 
 /// A done film below the top Level wants better, since a Feed may still move it up; once

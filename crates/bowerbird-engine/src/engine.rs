@@ -2572,20 +2572,26 @@ impl Engine {
     ) -> Result<Advanced, StoreError> {
         let job = &running.job;
         let title_id = job.title_id.clone();
-        let (title, parts) = self
+        let (title, parts, canceled) = self
             .inner
             .store
-            .call(move |c| Ok((want::title(c, &title_id)?, want::parts(c, &title_id)?)))
+            .call(move |c| {
+                Ok((
+                    want::title(c, &title_id)?,
+                    want::parts(c, &title_id)?,
+                    want::is_canceled(c, &title_id)?,
+                ))
+            })
             .await?;
         let held: Vec<Part> = parts
             .iter()
             .filter(|part| job.part_ids.contains(&part.id))
             .cloned()
             .collect();
-        // Its Parts stay available during an upgrade: `stop_reason` misses a removal.
+        // First, so a removal reports its own reason rather than the cancel it also makes.
         let stop = if title.removed {
             Some(Stopping::Ended("its Title was removed from the Library"))
-        } else if let Some(reason) = stop_reason(job, &title, &held) {
+        } else if let Some(reason) = stop_reason(job, &title, &held, canceled) {
             Some(Stopping::Ended(reason))
         } else {
             match (&running.cancel, &running.release) {
@@ -7664,14 +7670,17 @@ fn held_on_disk(
 }
 
 /// Why a running Job stops at this Step boundary, if it does: it goes on while any Part
-/// it holds is still wanted. A canceled Want leaves its Parts `skipped`; a Title never
+/// it holds is still wanted. A `canceled` Want wants none: it leaves a Part with no file
+/// `skipped`, and a held one `available`, which an upgrade holds. A Title never
 /// upgraded wants no better file, unless a person picked one.
-fn stop_reason(job: &Job, title: &Title, held: &[Part]) -> Option<&'static str> {
+fn stop_reason(job: &Job, title: &Title, held: &[Part], canceled: bool) -> Option<&'static str> {
     let kept =
         |part: &Part| title.never_upgrade && !job.picked && part.state == PartState::Available;
-    held.iter()
-        .all(|part| part.state == PartState::Skipped || kept(part))
-        .then_some("no Part it holds is wanted any more")
+    let unwanted = canceled
+        || held
+            .iter()
+            .all(|part| part.state == PartState::Skipped || kept(part));
+    unwanted.then_some("no Part it holds is wanted any more")
 }
 
 /// [`stop_reason`] read again in the writing transaction: an Import may set never upgrade
@@ -7680,7 +7689,8 @@ fn stops_now(connection: &rusqlite::Connection, job: &Job) -> Result<bool, Store
     let title = want::title(connection, &job.title_id)?;
     let mut held = want::parts(connection, &job.title_id)?;
     held.retain(|part| job.part_ids.contains(&part.id));
-    Ok(stop_reason(job, &title, &held).is_some())
+    let canceled = want::is_canceled(connection, &job.title_id)?;
+    Ok(stop_reason(job, &title, &held, canceled).is_some())
 }
 
 /// What judging a choosing Job again did, for `want_changed`, when it stopped choosing.

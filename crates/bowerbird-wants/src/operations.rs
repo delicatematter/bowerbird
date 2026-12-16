@@ -957,8 +957,8 @@ pub struct WantCancel {
 impl Operation for WantCancel {
     const NAME: &'static str = "want_cancel";
     const DESCRIPTION: &'static str = "Withdraw a Want: its Scope becomes empty and it reads \
-        canceled, and a show's new episodes are no longer taken. A running Job stops at the \
-        worker's next round, which it wakes; an upgrade's does not yet (#1933). Then an \
+        canceled, and a show's new episodes are no longer taken. A running Job, an upgrade's \
+        included, stops at the worker's next round, which it wakes. Then an \
         unfinished Download leaves the client with its files, a finished one follows its \
         Tracker's seeding rule, and until then it reads `stopping`. Files already in the \
         Library stay. want_add for the Title widens it again. Returns the Want canceled; one canceled already logs nothing.";

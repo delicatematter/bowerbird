@@ -1151,7 +1151,6 @@ export const DOWNLOAD_WORDS = {
 } satisfies Record<DownloadState | "seeding" | "stopping", string>;
 
 /** Canceling a Want: what happens to its running Downloads and to the Library's files. A completed one follows its seeding rule, so it is not counted. */
-// #1933: an upgrade's Download keeps going, though this says deleted
 export function cancelWantQuestion(downloads: DownloadProgress[]): string {
   const running = downloads.filter((d) => !d.stopping && d.state !== "completed").length;
   const deleted = running === 0 ? "" : running === 1 ? " Its download is deleted." : ` Its ${running} downloads are deleted.`;

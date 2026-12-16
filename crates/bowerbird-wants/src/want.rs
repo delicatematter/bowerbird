@@ -2515,6 +2515,12 @@ fn set_scope(
     if want.matched_at.is_none() {
         return Ok((Vec::new(), Vec::new()));
     }
+    // Narrowed to nothing it is canceled, and an upgrade stops (#1933).
+    for part in parts(connection, &want.title_id)? {
+        if part.state == PartState::Available {
+            mark_stopping(connection, &part.id, scope.is_empty())?;
+        }
+    }
     rescope_parts(connection, &want.title_id, scope, today, moves)
 }
 
@@ -2808,8 +2814,9 @@ pub fn fulfill_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, S
 }
 
 /// Narrows the Want's Scope to nothing. A Part with a live file is `available`, whatever
-/// the Scope said, as for a Title nobody asked for; any other Part is `skipped`, and a
-/// running Job for it stops at its next Step. Its open Warnings close.
+/// the Scope said, as for a Title nobody asked for; any other Part is `skipped`. A running
+/// Job for any of them, an upgrade included, stops at its next Step, its Download stopping
+/// until then. Its open Warnings close.
 pub(crate) fn let_go(
     connection: &Connection,
     id: &WantId,
@@ -2824,6 +2831,7 @@ pub(crate) fn let_go(
     write_want(connection, &want)?;
     for part in parts(connection, title_id)? {
         if part.state == PartState::Available {
+            mark_stopping(connection, &part.id, true)?;
             continue;
         }
         let to = if has_file(connection, &part.id)? {
@@ -4207,6 +4215,19 @@ pub fn is_done(connection: &Connection, title_id: &TitleId) -> Result<bool, Stor
     )?)
 }
 
+/// Whether the Title's Want is canceled: then no Part of it is wanted, a held one included.
+pub fn is_canceled(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        concat!(
+            "SELECT EXISTS (SELECT 1 FROM want WHERE want.title_id = ?1 AND ",
+            canceled_want!(),
+            ")"
+        ),
+        [title_id],
+        |row| row.get(0),
+    )?)
+}
+
 fn wanted(
     connection: &Connection,
     state: PartState,
@@ -4991,7 +5012,7 @@ pub fn find_show_part(
 /// Any state but `downloading` or `skipped` forgets the Download progress: a Job settles its
 /// held Parts `available` at every step, which clears an upgrade's. `skipped` keeps it,
 /// stopping, since the Download stays in the client until the Job ends (#1905);
-/// [`forget_download`] clears it then.
+/// [`forget_download`] clears it then. [`mark_stopping`] marks an `available` one.
 pub fn set_part_state(
     connection: &Connection,
     id: &PartId,
@@ -5006,6 +5027,19 @@ pub fn set_part_state(
         // #1954: marked even when no running Job holds the Part any more
         (PartState::Skipped, Some(download)) => download.stopping = true,
         _ => part.download = None,
+    }
+    write_part(connection, &part)
+}
+
+/// Marks a held Part's Download progress stopping, or clears the mark when the Want is asked
+/// again before its Job stopped.
+fn mark_stopping(connection: &Connection, id: &PartId, stopping: bool) -> Result<(), StoreError> {
+    let Some(mut part) = read_part_if_any(connection, id)? else {
+        return Ok(());
+    };
+    match &mut part.download {
+        Some(download) if download.stopping != stopping => download.stopping = stopping,
+        _ => return Ok(()),
     }
     write_part(connection, &part)
 }
@@ -5043,7 +5077,14 @@ pub fn set_download(
             .as_ref()
             .is_some_and(|known| known.same_as(progress));
         if held && !same {
-            part.download = Some(progress.clone());
+            // The client never says stopping: a canceled Want's upgrade keeps the mark.
+            let stopping = part.download.as_ref().is_some_and(|known| {
+                known.stopping && known.client_download_id == progress.client_download_id
+            });
+            part.download = Some(DownloadProgress {
+                stopping,
+                ..progress.clone()
+            });
             write_part(connection, &part)?;
             changed = true;
         }
@@ -8469,6 +8510,59 @@ mod tests {
         })
         .await;
         assert_eq!(order, [("c".into(), 2), ("b".into(), 1), ("a".into(), 1)]);
+    }
+
+    /// #1933: a held episode's upgrade reads stopping from the cancel on, through the client's
+    /// next figures, until the Want is asked again.
+    // Mutation: `set_download` taking the client's `stopping` reads it running again.
+    // Mutation: `set_scope` not clearing the mark keeps it stopping once asked again.
+    #[tokio::test]
+    async fn a_canceled_wants_upgrade_reads_stopping_until_asked_again() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            match_title(
+                connection,
+                &bus,
+                &want.id,
+                &show_metadata(),
+                None,
+                TODAY,
+                date::now_seconds(),
+                &adopts_nothing(),
+                None,
+            )?;
+            let s1e1 = parts(connection, &want.title.id)?[0].id.clone();
+            place(connection, &s1e1)?;
+            let progress = |fraction: f64| {
+                serde_json::from_value(serde_json::json!({
+                    "client_download_id": "upgrade", "part_ids": [s1e1], "state": "downloading",
+                    "progress": fraction, "bytes": 1000, "bytes_done": null,
+                    "bytes_per_second": null, "seconds_left": null, "message": null,
+                    "reported_at": "2026-12-12T00:00:00Z"
+                }))
+            };
+            let stopping = |connection: &Connection| -> Result<Option<bool>, StoreError> {
+                let ids = std::slice::from_ref(&s1e1);
+                Ok(download_of(connection, ids)?.map(|progress| progress.stopping))
+            };
+            set_download(connection, &progress(0.25)?)?;
+            assert_eq!(stopping(connection)?, Some(false), "upgrading");
+
+            cancel(connection, &bus, &want.id, "local")?;
+            assert_eq!(stopping(connection)?, Some(true), "canceled");
+            set_download(connection, &progress(0.5)?)?;
+            assert_eq!(
+                stopping(connection)?,
+                Some(true),
+                "the client's next figures"
+            );
+
+            add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            assert_eq!(stopping(connection)?, Some(false), "asked again");
+            Ok(())
+        })
+        .await;
     }
 
     // Mutation: `known.stopping &= progress.stopping` alone keeps E1's frozen 0.25.
