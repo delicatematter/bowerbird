@@ -4201,7 +4201,7 @@ impl Engine {
                 }
                 let giving_way = match stuck {
                     Some(stuck) => stuck.giving_way(),
-                    None => self.ruled_out(job, title, held, release).await?,
+                    None => self.ruled_out(running, title, held, release).await?,
                 };
                 return self
                     .replace(running, title, held, release, giving_way, now)
@@ -4404,14 +4404,15 @@ impl Engine {
 
     /// Why the Title's Profile rules out the running Download's Release, judged once per Profile
     /// a Job runs under. The first judgment after a change searches at once for another. As in
-    /// [`job::judged_stale`], an edit to the same Profile's contents is seen only after a start.
+    /// [`job::judged_stale`], an edit to the same Profile's contents is not seen.
     async fn ruled_out(
         &self,
-        job: &Job,
+        running: &JobRow,
         title: &Title,
         held: &[Part],
         release: &Release,
     ) -> Option<GivingWay> {
+        let job = &running.job;
         let profile_id = title.profile_id.clone()?;
         let last = self.inner.judgments.lock().await.get(&job.id).cloned();
         let search_now = match last {
@@ -4426,7 +4427,21 @@ impl Engine {
                 });
             }
             Some(_) => true,
-            // First seen in this run: judged, but no ask. #1998: even with no Profile change.
+            // First seen in this run, under the Profile it last fit: nothing changed. A pick may
+            // have shrunk its Parts since, which judging would hold against it (#1998).
+            None if running.judged_under.as_ref() == Some(&profile_id) => {
+                let kept = ProfileJudgment::Judged {
+                    profile_id,
+                    out: None,
+                };
+                self.inner
+                    .judgments
+                    .lock()
+                    .await
+                    .insert(job.id.clone(), kept);
+                return None;
+            }
+            // First seen in this run under another Profile: judged, but the ask was lost.
             None => false,
         };
         let wanted: Vec<PartId> = held
@@ -4455,6 +4470,17 @@ impl Engine {
                 return None;
             }
         };
+        if out.is_none() && running.judged_under.as_ref() != Some(&profile_id) {
+            let (job_id, release_id, kept) =
+                (job.id.clone(), release.id.clone(), profile_id.clone());
+            let write = self
+                .inner
+                .store
+                .call(move |c| job::keep_judged_under(c, &job_id, &release_id, &kept));
+            if let Err(error) = write.await {
+                tracing::warn!(job_id = %job.id, %error, "keeping the Profile a Download fits");
+            }
+        }
         self.inner.judgments.lock().await.insert(
             job.id.clone(),
             ProfileJudgment::Judged {
@@ -4605,6 +4631,8 @@ impl Engine {
         if let Some(id) = &job.client_download_id {
             self.inner.stuck.lock().await.remove(id);
         }
+        // The verdict was the old Release's; the new one is judged at its next poll.
+        self.inner.judgments.lock().await.remove(&job.id);
         let removed = (self.let_go_refused(job, release, cause, Stage::Fetch).await)
             .unwrap_or_else(|error| left_in_client(Stage::Fetch, job, release, &error));
         let mut steps: Vec<NewStepResult> = removed.step.into_iter().collect();

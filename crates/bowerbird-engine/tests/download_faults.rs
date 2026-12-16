@@ -133,6 +133,7 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
                 "choose_after": "0s",
             },
             "low": { "levels": [{ "resolution": "720p" }], "choose_after": "0s" },
+            "high": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
             "also-up": {
                 "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
                 "choose_after": "0s",
@@ -203,12 +204,17 @@ impl Offered {
 
     /// The first Download downloading `bytes_done` of 4 GB, or in `state`.
     fn status(&self, state: DownloadState, bytes_done: u64) {
+        self.status_of(1, state, bytes_done);
+    }
+
+    /// The `n`th Download downloading `bytes_done` of 4 GB, or in `state`.
+    fn status_of(&self, n: usize, state: DownloadState, bytes_done: u64) {
         let figures = DownloadFigures {
             bytes: Some(4 * GB),
             bytes_done: Some(bytes_done),
             ..DownloadFigures::default()
         };
-        self.world.client.set_status(&id(1), state, 0.0, figures);
+        self.world.client.set_status(&id(n), state, 0.0, figures);
     }
 
     /// Each `download_replaced` since the last call: what, by what, cause and reason.
@@ -1704,5 +1710,96 @@ async fn a_ruled_out_download_with_nothing_else_stays_until_a_search_finds_one()
             "{of:?}"
         );
         assert_eq!(offered.added(), [first, second], "{of:?}");
+    }
+}
+
+/// #1998: a restart forgets the verdict but not the Profile the Download last fit, so a
+/// ruled-out Download is still ruled out.
+/// Mutation: `Engine::ruled_out` keeping the Profile whatever the verdict: the ruled-out
+/// Download reads as fitting after the restart and is never replaced.
+#[tokio::test]
+async fn a_restart_keeps_a_download_ruled_out_by_a_profile_change() {
+    for of in BOTH {
+        let only = vec![release(names(of)[0], None)];
+        let mut offered = offered_with(of, World::new(), only).await;
+        let [first, second] = offered.names;
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, GB);
+        offered.tick().await;
+        offered.set_profile("low").await;
+        offered.tick().await;
+        assert_eq!(offered.replaced(), [], "{of:?}");
+
+        offered.engine = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
+        offered
+            .feed
+            .find(vec![release(first, None), release(second, None)]);
+        offered.tick_after(25 * 3_600).await;
+        assert_eq!(
+            offered.replaced_by(),
+            [(first.to_owned(), second.to_owned(), RefusalCause::RuledOut)],
+            "{of:?}"
+        );
+    }
+}
+
+/// The Download put in place of a ruled-out one is judged afresh, not by the verdict on the
+/// one it replaced.
+/// Mutation: `Engine::replaced` keeping the Job's judgment: the 720p replacement reads as
+/// ruled out under `low`, and the daily search replaces it with another 720p.
+#[tokio::test]
+async fn a_replacement_for_a_ruled_out_download_keeps_downloading() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        let [first, second] = offered.names;
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, GB);
+        offered.tick().await;
+        offered.set_profile("low").await;
+        offered.tick().await;
+        assert_eq!(offered.replaced_by().len(), 1, "{of:?}");
+
+        offered.status_of(2, DownloadState::Downloading, GB);
+        let other = second.replace("GROUP", "OTHER");
+        let found = [first, second, &other].map(|name| release(name, None));
+        offered.feed.find(found.to_vec());
+        offered.tick_after(25 * 3_600).await;
+        assert_eq!(offered.replaced_by(), [], "{of:?}");
+        assert_eq!(offered.added(), [first, second], "{of:?}");
+    }
+}
+
+/// A Profile kept for one Release never passes the next unjudged: back on that Profile, a
+/// restart before the replacement was judged judges it, and replaces it once a search finds
+/// one that fits.
+/// Mutation: `job::apply` keeping `judged_under` on a new Release: the 720p replacement
+/// passes under `high` unjudged and is never replaced.
+#[tokio::test]
+async fn a_restart_judges_a_replacement_under_the_profile_its_release_never_fit() {
+    for of in BOTH {
+        let mut offered = offered(of, World::new(), None).await;
+        let [first, second] = offered.names;
+        offered.set_profile("high").await;
+        offered.tick().await;
+        offered.status(DownloadState::Downloading, GB);
+        offered.tick().await;
+        // Unlisted, the replacement is not judged before the restart.
+        offered.world.client.add_unlisted(true);
+        offered.set_profile("low").await;
+        offered.tick().await;
+        assert_eq!(offered.replaced_by().len(), 1, "{of:?}");
+
+        offered.set_profile("high").await;
+        offered.engine = (offered.world).engine(offered.world.settings(), offered.plugins.clone());
+        offered.status_of(2, DownloadState::Downloading, GB);
+        let other = first.replace("GROUP", "OTHER");
+        let found = [first, second, &other].map(|name| release(name, None));
+        offered.feed.find(found.to_vec());
+        offered.tick_after(25 * 3_600).await;
+        assert_eq!(
+            offered.replaced_by(),
+            [(second.to_owned(), other, RefusalCause::RuledOut)],
+            "{of:?}"
+        );
     }
 }

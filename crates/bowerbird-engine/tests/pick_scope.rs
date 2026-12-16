@@ -71,6 +71,15 @@ impl Harness {
             terms: Some("Fernhollow S02E01".into()),
             ..FakeFeed::default()
         });
+        let engine = Self::engine(&world, &tracker);
+        Self {
+            world,
+            tracker,
+            engine,
+        }
+    }
+
+    fn engine(world: &World, tracker: &Arc<FakeFeed>) -> Engine {
         let plugins = Plugins {
             metadata_source: Arc::new(FakeMetadataSource {
                 titles: vec![fernhollow()],
@@ -79,17 +88,17 @@ impl Harness {
             profiles: profiles(),
             ..world.plugins()
         };
-        let engine = world.engine_as(
+        world.engine_as(
             Mode::default(),
             world.settings(),
             plugins,
             world.library_config.clone(),
-        );
-        Self {
-            world,
-            tracker,
-            engine,
-        }
+        )
+    }
+
+    /// A fresh Engine over the same store, client and Tracker.
+    fn restart(&mut self) {
+        self.engine = Self::engine(&self.world, &self.tracker);
     }
 
     async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
@@ -235,6 +244,50 @@ async fn a_pick_of_one_episode_out_of_a_running_pack_leaves_it_the_rest() {
         .collect();
     assert!(jobs.contains(&(pack.to_owned(), 1)), "{jobs:?}");
     assert!(jobs.contains(&(single.to_owned(), 1)), "{jobs:?}");
+}
+
+/// #1998: a season pack Decide chose, shrunk by a pick to one episode, is not judged again
+/// after a restart: its Profile never changed, so it keeps downloading even once a single
+/// for its last episode turns up.
+/// Mutation: `Engine::ruled_out` judging a Job first seen after a start whatever its
+/// `judged_under`: the pack, now one episode, is ruled out and replaced by the single.
+#[tokio::test(start_paused = true)]
+async fn a_restart_leaves_a_pack_a_pick_shrank_downloading() {
+    let mut h = Harness::new();
+    let pack = "Fernhollow.S02.1080p.WEB-DL-GRP";
+    h.tracker.find(vec![common::release_from("tracker", pack)]);
+    let title_id = h.wanted().await;
+    let added = |h: &Harness| -> Vec<String> {
+        (h.world.client.added().into_iter())
+            .map(|release| release.name)
+            .collect()
+    };
+    assert_eq!(added(&h), [pack]);
+
+    let single = "Fernhollow.S02E01.1080p.WEB-DL-OTHER";
+    let last = "Fernhollow.S02E02.1080p.WEB-DL-OTHER";
+    h.tracker.find(vec![
+        common::release_from("tracker", pack),
+        common::release_from("tracker", single),
+    ]);
+    let input = json!({"title_id": title_id, "release_name": single});
+    h.call("want_search", input).await.unwrap();
+    let start = now();
+    for minute in 1..=3 {
+        h.run(start + minute * MINUTE).await;
+    }
+    assert_eq!(added(&h), [pack, single]);
+
+    h.restart();
+    h.tracker.publish([common::release_from("tracker", last)]);
+    for minute in 4..=6 {
+        h.run(start + minute * MINUTE).await;
+    }
+    assert_eq!(h.world.client.removed(), [], "the pack goes on");
+    assert_eq!(added(&h), [pack, single]);
+    let input = json!({"title_id": title_id});
+    let refusals = h.call("refusal_list", input).await.unwrap();
+    assert_eq!(refusals["refusals"], json!([]), "{refusals:#}");
 }
 
 /// #1856: a list that finds nothing says what each Tracker was asked; one that finds

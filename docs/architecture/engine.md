@@ -289,9 +289,9 @@
 **Revisit if:** a stuck pack waits long on singles that cover all but one episode.
 
 ### A Download the Profile rules out gives way as a stuck one does ([#1859](https://github.com/delicatematter/bowerbird/issues/1859))
-**Chose:** the worker judges a running Download's Release once per Profile id it runs under, keeping the verdict in memory by Job. One ruled out goes through the stuck path: replaced only once another fitting Release is found, and refused. A Profile change marks the Title's Downloads, so their first search is at once; later ones wait for the daily search.
-**Over:** stopping it at once; judging it at every poll; storing the verdict.
-**Because:** the project's ask was a Download that no longer fits, not one that leaves the Part with nothing. The Release does not change, so judging it at every poll would only repeat a Decide every few seconds per Download. A restart judges again from the Profile, so nothing stored is needed; it only loses the at-once search. As with `job::judged_stale`, an edit to the same Profile's contents is seen at the next start.
+**Chose:** the worker judges a running Download's Release once per Profile id it runs under, keeping the verdict in memory by Job. A Release that fits stores that Profile id on its Job (`judged_under`), cleared when the Release changes; a start judges again only a Download with none or another. One ruled out goes through the stuck path: replaced only once another fitting Release is found, and refused. A Profile change marks the Title's Downloads, so their first search is at once; later ones wait for the daily search.
+**Over:** stopping it at once; judging it at every poll; storing a ruled-out verdict; judging every Download again at a start.
+**Because:** the project's ask was a Download that no longer fits, not one that leaves the Part with nothing. The Release does not change, so judging it at every poll would only repeat a Decide every few seconds per Download. Judged again at a start, a season pack a pick shrank to one episode reads as a pack for one episode, ruled out with no Profile change (#1998). A ruled-out one stores nothing, so a start still rules it out; it only loses the at-once search. As with `job::judged_stale`, an edit to the same Profile's contents is not seen.
 **Revisit if:** Profile edits, not changes of Profile, are how people tighten a running Want.
 
 ### A pick over a running Download rides on its cancel record

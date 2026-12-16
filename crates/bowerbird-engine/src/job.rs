@@ -200,6 +200,10 @@ pub(crate) struct JobRecord {
     /// not read it again (#1749).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<ClientDownloadId>,
+    /// The Profile its running Download was last judged to fit; cleared when the Release
+    /// changes. A start judges it again only under another Profile (#1998).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judged_under: Option<ProfileId>,
 }
 
 /// A cancel a person asked for, of the one Download it names: a Job that has since moved
@@ -367,6 +371,7 @@ impl JobRecord {
             cancel: self.cancel,
             put_off: self.put_off,
             listed: self.listed,
+            judged_under: self.judged_under,
         }
     }
 }
@@ -577,6 +582,7 @@ pub(crate) struct JobRow {
     pub cancel: Option<DownloadCancel>,
     pub put_off: Option<ClientDownloadId>,
     pub listed: Option<ClientDownloadId>,
+    pub judged_under: Option<ProfileId>,
 }
 
 /// A Release a choosing Job keeps for one of its Parts until it chooses.
@@ -821,6 +827,7 @@ pub(crate) fn start_in(
                 cancel: None,
                 put_off: None,
                 listed: None,
+                judged_under: None,
             },
         )?;
         for (part_id, state) in parts {
@@ -893,6 +900,7 @@ pub(crate) fn start_picked(
             cancel: None,
             put_off: None,
             listed: None,
+            judged_under: None,
         },
     )?;
     for part_id in parts {
@@ -1056,6 +1064,7 @@ pub(crate) fn apply(
     if let Some(release) = &transition.release {
         record.release = Some(release.clone());
         record.offered.clear();
+        record.judged_under = None;
     }
     if searched {
         record.from_feed.clear();
@@ -1403,6 +1412,22 @@ pub(crate) fn add_replaced(replaced: &mut Vec<ReplacedFile>, file: ReplacedFile)
     {
         replaced.push(file);
     }
+}
+
+/// Keeps that the Job's Release, while it is still `release_id`, fits `profile_id`. A replace
+/// may land between the judgment and this write.
+pub(crate) fn keep_judged_under(
+    connection: &Connection,
+    job_id: &JobId,
+    release_id: &ReleaseId,
+    profile_id: &ProfileId,
+) -> Result<(), StoreError> {
+    let mut record = read(connection, job_id)?;
+    if record.release.as_ref().map(|release| &release.id) != Some(release_id) {
+        return Ok(());
+    }
+    record.judged_under = Some(profile_id.clone());
+    write(connection, &record)
 }
 
 /// Whether a Decide judged on `job` under `profile_id` no longer holds: the Title's Profile
