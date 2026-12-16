@@ -2,7 +2,7 @@
 import { chosenStart, cleared, episodeToggled, inScope, seasonOn, seasonToggled } from "./scope-adding";
 import { Switch } from "./switch";
 import type { Part, PartNumber, Scope } from "./types";
-import { PART_STATE_LABEL, countOf, episodeCode, episodeCount, pad, seasonLabel, specialsLast } from "./words";
+import { PART_STATE_LABEL, countOf, episodeCode, episodeCount, episodeName, pad, seasonLabel, specialsLast } from "./words";
 
 /** `held`: in the Library; it joins the Scope only when ticked. */
 export type Episode = PartNumber & { name?: string | null; held?: boolean };
@@ -153,7 +153,7 @@ export function ScopePicker(props: {
 function EpisodeName({ episode }: { episode: Episode }) {
   return (
     <span>
-      <code>{episodeCode(episode.season, episode.number) || pad(episode.number)}</code> {episode.name}
+      <code>{episodeCode(episode.season, episode.number) || pad(episode.number)}</code> {episode.name && episodeName(episode.name)}
     </span>
   );
 }

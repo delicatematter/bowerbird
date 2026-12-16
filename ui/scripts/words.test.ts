@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { Feed, LevelSummary, ListedTracker, Missed, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
   sizeTextLabel,
+  episodeName,
   spanMinutes,
   choiceWords,
   CLIENT_STATE_WORDS,
@@ -632,3 +633,13 @@ test("a time ahead reads as how long until it, past a day as the day", () => {
   assert.equal(untilLabel(ahead(2 * 86400), now), "16 Dec 12:00");
 });
 
+
+// #2006. Mutation: the single-word guard dropped ("UFO" reads "Ufo").
+test("an episode name all in capitals reads word by word; a mixed or one-word name is kept", () => {
+  assert.equal(episodeName("THE LONG WALK HOME (PART ONE)"), "The Long Walk Home (Part One)");
+  assert.equal(episodeName("DON'T LOOK BACK"), "Don't Look Back");
+  assert.equal(episodeName("THE RECKONING, PART II"), "The Reckoning, Part II");
+  assert.equal(episodeName("The FBI Files"), "The FBI Files");
+  assert.equal(episodeName("UFO"), "UFO");
+  assert.equal(episodeName("UFO 2"), "UFO 2");
+});

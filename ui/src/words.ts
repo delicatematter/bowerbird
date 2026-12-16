@@ -501,6 +501,18 @@ export function upgradeWord(file: TitleFile, profiled: boolean): { word: string;
 
 export const capitalized = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
+/**
+ * An episode's name in the case its neighbors use: a name the source gave all in capitals ("THE LONG NIGHT") reads
+ * "The Long Night". A single word is left, since it is more likely an acronym; so is a Roman numeral ("PART II").
+ */
+export function episodeName(name: string): string {
+  if (/\p{Ll}/u.test(name) || (name.match(/\p{L}{2,}/gu) ?? []).length < 2) return name;
+  return name
+    .split(/(\s+)/)
+    .map((word) => (/^[^\p{L}]*[IVX]+[^\p{L}]*$/u.test(word) ? word : word.toLowerCase().replace(/\p{L}/u, (letter) => letter.toUpperCase())))
+    .join("");
+}
+
 export const pad = (n: number) => String(n).padStart(2, "0");
 
 export function episodeCode(season?: number | null, number?: number | null): string {

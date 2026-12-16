@@ -66,6 +66,17 @@ test("Activity names the Tracker in its Feeds and its Events", async () => {
   assert.doesNotMatch(page.text(), /juniperbay/);
 });
 
+// #2006: the last read sat across an empty column from the name. Mutations: the name's width or the state's
+// dropped to null in `FEED_COLUMNS`.
+test("Activity's Feed row reads its state in the set column beside the name", async () => {
+  const page = await mount(Activity, "/activity", answers);
+  const feed = page.findAll((e) => e.tagName === "TABLE" && e.classList.contains("feeds"))[0] as HTMLTableElement;
+  const widths = [...feed.querySelectorAll("col")].map((col) => col.style.width);
+  assert.equal(widths.filter((width) => width === "").length, 1, "one free column");
+  assert.ok(widths[0] && widths[1], "name and state have set widths");
+  assert.match(feed.rows[0].cells[1].textContent ?? "", /^\s*Read /);
+});
+
 test("an id `tracker_list` lacks reads as itself", async () => {
   const { namesOf } = await load<typeof import("../src/tracker-names.tsx")>("tracker-names.tsx");
   const names = namesOf(answers.tracker_list as never);

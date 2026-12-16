@@ -683,7 +683,7 @@ function MediaPathRow(props: {
   return (
     <tr ref={row} data-media-path={id}>
       <td className="move" data-label="order">
-        {props.position !== undefined && <span className="position figure">{ordinal(props.position)}</span>}
+        <span className="position figure">{props.position !== undefined && ordinal(props.position)}</span>
         {props.editable && !(atTop && atBottom) && (
           <>
             <button ref={upButton} type="button" className="link" aria-label={`Move ${id} up`} title="Move up" disabled={atTop} onClick={up}>

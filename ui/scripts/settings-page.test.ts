@@ -188,6 +188,19 @@ test("each Media path shows its position in the order", async () => {
   assert.equal(page.find("Add Media path", "button").textContent, "Add");
 });
 
+// #2006: a hidden arrow left the order column ragged. Mutation: the end arrow `hidden` instead of disabled.
+test("every Media path row keeps both arrow slots, and an arrow that cannot move shows disabled", async () => {
+  const page = await mount(subpage("library"), "/settings/library", library());
+  const arrows = page.findAll((element) => element.matches("td.move")).map((cell) =>
+    [...cell.querySelectorAll("button")].map((button) => `${button.textContent}${button.disabled ? " disabled" : ""}`),
+  );
+  assert.deepEqual(arrows, [
+    ["↑ disabled", "↓"],
+    ["↑", "↓"],
+    ["↑", "↓ disabled"],
+  ]);
+});
+
 // #1823: a rule drawn as a chip read as the Title's own Tag `film`.
 test("a Media path's placement rules read as words, and none reads None", async () => {
   const answers = library();

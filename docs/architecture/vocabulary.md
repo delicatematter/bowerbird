@@ -511,6 +511,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | UI | | `ui` | The web app, served at `/`; a client of REST, not a Surface. |
 | Event group | `Group`, `GROUP_LABEL` (UI) | `?event=<group>` | Activity's Event filter groups: Wants, Downloads, Library, Warnings, Trackers, Settings. |
 | Search bar | `SearchBar` (UI) | | The UI's one field for finding a film or show by name. Not the Search stage. |
+| Column table | `ColumnTable`, `Columns` (UI) | | A list's table whose columns keep set widths whatever a row holds, so every table of one kind lines up. Its `Columns.name` is the kind, in `data-columns`, which `narrow.mjs` checks. |
 | Frame | `Frame`, `Frames`, `Bar`, `MAX_FRAMES` (UI) | | One cell per Part on a Library card and a season's strip. Not a video frame. |
 | Settings subpage | `SettingsPage` (UI), `ui/src/settings-homes.json` | `/settings/<page>` | One area of the UI's Settings, with the keys and Config kinds homed on it. |
 

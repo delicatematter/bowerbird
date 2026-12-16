@@ -4,7 +4,8 @@
 // side overlap (#715), or on a console error or uncaught exception. Pages: the Library and its
 // filters, Wants, every Want and every Title page, Activity with every Job's story open, Compare
 // with every row open, every Warning, every Settings page and Tracker page, the search panel and
-// the add dialog. It also fails when a Title card's poster does not load. `--shots <dir>` saves
+// the add dialog. It also fails when a Title card's poster does not load, and at each wider
+// `--widths` width when two `ColumnTable`s of one kind do not line up (#2006). `--shots <dir>` saves
 // each page at every `--widths` width; `--only <prefix>` checks only the pages whose name starts
 // with it, such as `settings` (the search pages call the metadata services). Needs a running
 // Bowerbird with something in it, such as a Local run (local/README.md).
@@ -160,6 +161,18 @@ const OVERLAPS = `[...document.querySelectorAll('.panel-head')].filter((head) =>
   return boxes(title).some((a) => sides.some((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
 }).map((head) => head.innerText.replace(/\\s+/g, ' ').trim().slice(0, 60))`;
 
+/** `ColumnTable`s of one kind whose columns start at different x: each kind with its lefts per table. */
+const MISALIGNED = `(() => {
+  const kinds = new Map();
+  for (const table of document.querySelectorAll('table.columns')) {
+    const row = [...table.rows].find((row) => row.offsetParent);
+    if (!row || getComputedStyle(table).display !== 'table') continue;
+    const lefts = [...row.cells].map((cell) => Math.round(cell.getBoundingClientRect().left));
+    kinds.set(table.dataset.columns, [...(kinds.get(table.dataset.columns) ?? []), lefts.join(',')]);
+  }
+  return [...kinds].filter(([, lefts]) => new Set(lefts).size > 1).map(([kind, lefts]) => kind + ': ' + [...new Set(lefts)].join(' | '));
+})()`;
+
 /** What is wrong with the add dialog at `width`, or "": past the window, something inside past its edge, or Add out of view. */
 const DIALOG = (width) => `(() => {
   const dialog = document.querySelector('.add-dialog');
@@ -280,6 +293,10 @@ async function main() {
           } else if (dialog) {
             failures.push(`${page.name} (${page.path}): ${dialog}`);
           } else console.log(`ok: ${page.name} fits ${width} px`);
+        }
+        if (width > NARROW) {
+          const misaligned = await tab.evaluate(MISALIGNED);
+          if (misaligned.length > 0) failures.push(`${page.name} (${page.path}) at ${width} px: columns apart: ${misaligned.join("; ")}`);
         }
         const posters = page.name === "library" && width === NARROW;
         if (posters || opts.shots) await tab.tall(page.path, width);

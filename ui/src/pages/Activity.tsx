@@ -21,6 +21,7 @@ import { MoreOnScroll, ScrollBox } from "../paged-list";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
 import { TrackerName, useNames } from "../tracker-names";
+import { ColumnTable, type Columns } from "../columns";
 import { Replaced } from "./TitleHistory";
 import { WarningPill, WarningSubject } from "./Warnings";
 import {
@@ -928,7 +929,7 @@ function Feeds() {
   return (
     <>
       <h2 className="section-title">Feeds</h2>
-      <table className="list feeds stack">
+      <ColumnTable columns={FEED_COLUMNS} className="list feeds stack">
         <tbody>
           {feeds.map((feed) => (
             <tr key={feed.indexer_id}>
@@ -937,13 +938,8 @@ function Feeds() {
                   <TrackerName id={feed.indexer_id} />
                 </b>
               </td>
-              <td>
-                {feed.error && <span className="pill pill-trouble">Failing</span>}
-                {feed.gap_open && <span className="cell-note">Gap: catching up</span>}
-                {feed.error && <span className="cell-note">{feed.error}</span>}
-                {feed.failing && feed.failing !== feed.error && <span className="cell-note">{feed.failing}</span>}
-              </td>
               <td className="muted">
+                {feed.error && <span className="pill pill-trouble">Failing</span>}{" "}
                 {feed.polled_at && feed.error ? (
                   <>
                     Tried <Ago at={feed.polled_at} />
@@ -956,10 +952,18 @@ function Feeds() {
                   "Not read yet"
                 )}
               </td>
+              <td>
+                {feed.gap_open && <span className="cell-note">Gap: catching up</span>}
+                {feed.error && <span className="cell-note">{feed.error}</span>}
+                {feed.failing && feed.failing !== feed.error && <span className="cell-note">{feed.failing}</span>}
+              </td>
             </tr>
           ))}
         </tbody>
-      </table>
+      </ColumnTable>
     </>
   );
 }
+
+/** Name, state and last read, then why: the state sits beside the name, not across the row. */
+const FEED_COLUMNS: Columns = { name: "feeds", widths: ["12rem", "22rem", null] };

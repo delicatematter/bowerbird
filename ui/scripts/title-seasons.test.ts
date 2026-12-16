@@ -2,6 +2,7 @@
 // #1888: a show's season rows: the switch says Want, a folded row counts its specials, the strip
 // numbers a short season only, and an episode's buttons keep their columns.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import { calls, done, load, mount, words } from "./page.ts";
@@ -16,7 +17,8 @@ const part = (season: number, number: number, state: string, out = true) => ({
   absolute: null,
   choosing: false,
   id: `part_s${season}e${number}`,
-  name: `Chapter ${number}`,
+  // Season 2's names run long, one all in capitals as some sources give them.
+  name: season !== 2 ? `Chapter ${number}` : number === 3 ? "THE LONG WALK HOME (PART ONE)" : `Chapter ${number}, where the tide comes in over the salt flats`,
   number,
   out,
   out_date: out ? "2021-03-02" : "2027-03-02",
@@ -138,6 +140,32 @@ test("an episode's Want and Pick release keep their own columns", async () => {
   assert.equal(at(row("S01E10"), "Want"), at(row("S01E09"), "Pick release") - 1);
   assert.equal(at(row("S01E10"), "Pick release"), -1, "not out: nothing to pick");
   assert.ok(at(row("S01E09"), "Pick release") < [...row("S01E09").cells].findIndex((cell) => cell.className === "value"));
+});
+
+// #2006: each table sized its columns to its own names. jsdom does no layout; narrow.mjs measures the x in Chrome.
+// Mutations: `ColumnTable` back to a plain <table>; Season 2 given its own widths; the fixed layout rule dropped.
+test("both seasons share one column set, Pick release in the same column", async () => {
+  const shown = await page();
+  const row = (code: string) => shown.find(code, "td").parentElement as HTMLTableRowElement;
+  const pick = (code: string) => [...row(code).cells].findIndex((cell) => words(cell) === "Pick release");
+  const [one, two] = ["S01E01", "S02E01"].map((code) => row(code).closest("table") as HTMLTableElement);
+  const widths = (table: HTMLTableElement) => [...table.querySelectorAll("col")].map((col) => col.style.width);
+  assert.notEqual(one, two);
+  assert.ok(widths(one).length > 0);
+  assert.deepEqual(widths(one), widths(two));
+  assert.equal(pick("S01E01"), pick("S02E01"));
+  for (const each of [...one.rows, ...two.rows]) assert.equal(each.cells.length, one.querySelectorAll("col").length, "a cell per column");
+  const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+  assert.match(css, /table\.columns\s*\{[^}]*table-layout:\s*fixed/);
+});
+
+// Mutations: the name's `title` dropped; `episodeName` not called.
+test("a cut episode name carries its full text, and one in capitals reads like its neighbors", async () => {
+  const shown = await page();
+  const name = (code: string) => (shown.find(code, "td").parentElement as HTMLTableRowElement).querySelector(".name span") as HTMLElement;
+  assert.equal(name("S02E01").title, "Chapter 1, where the tide comes in over the salt flats");
+  assert.equal(words(name("S02E03")), "The Long Walk Home (Part One)");
+  assert.equal(name("S02E03").title, "The Long Walk Home (Part One)");
 });
 
 // #1921. Mutations: `onWant` asking for the season whole (want_add names season 2); `onWantOf`

@@ -1672,9 +1672,11 @@ main {
   box-shadow: 0 0 0 1px var(--slate);
 }
 
+/* One grid for every season of every show (ui.md, "A list keeps fixed columns"): each part keeps its column whether
+ * or not the season before it has a switch or a Pick release. Episode columns are `EPISODE_COLUMNS` in TitlePage.tsx. */
 .season > summary {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 10px 8rem 6.5rem 8.5rem max-content minmax(0, 1fr);
   align-items: center;
   gap: 8px 14px;
   min-height: 60px;
@@ -1715,16 +1717,29 @@ main {
   background: var(--well);
 }
 
+.season > summary > h2 {
+  grid-column: 2;
+  white-space: nowrap;
+}
+
+/* "Seasons 1, 3, 5, 7, …" can outrun its columns. */
+.season.folded > summary > h2 {
+  grid-column: 2 / 5;
+  white-space: normal;
+}
+
 .season > summary .count {
+  grid-column: 5;
   color: var(--dim);
   font-size: 14px;
 }
 
 .season > summary .strip,
 .season > summary > .bar {
-  flex: 1 1 220px;
+  grid-column: 6;
+  justify-self: end;
+  width: 100%;
   max-width: 520px;
-  margin-left: auto;
 }
 
 .season:not([open]) > summary .strip,
@@ -1732,9 +1747,10 @@ main {
   display: none;
 }
 
-/* Inside the fold, its seasons sit flat: rows divided by a rule, not cards in a card. */
+/* Inside the fold, its seasons sit flat: rows divided by a rule, not cards in a card. No side margin, so their
+ * episodes keep the columns of the seasons outside the fold. */
 .season.folded > .season {
-  margin: 0 4px;
+  margin: 0;
   border-top: 1px solid var(--edge);
   border-radius: 0;
   background: none;
@@ -1821,11 +1837,14 @@ main {
   width: calc(100% - 8px);
 }
 
-/* Columns as wide as their content, the value cell taking the rest. */
 .episodes td {
-  width: 1%;
   height: 48px;
   white-space: nowrap;
+}
+
+.episodes .state,
+.episodes .value {
+  white-space: normal;
 }
 
 .episodes .code {
@@ -1834,18 +1853,12 @@ main {
 
 .episodes .name span {
   display: block;
-  max-width: 30rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .episodes .value {
-  width: auto;
   color: var(--dim);
-}
-
-.episodes .value .release {
-  white-space: normal;
 }
 
 .episodes tr.off td:not(.act),
@@ -1862,11 +1875,18 @@ main {
 
 .season-want {
   display: inline-flex;
+  grid-column: 3;
   align-items: center;
 }
 
+/* A confirm or an error needs the row. */
+.season-want:has(.confirm, .error-box) {
+  grid-column: 3 / -1;
+}
+
 .season-pick {
-  margin-left: 8px;
+  grid-column: 4;
+  justify-self: start;
   min-height: 28px;
   padding: 0 10px;
   font-size: 13px;
@@ -1918,6 +1938,16 @@ tbody tr:hover {
 td button,
 td time {
   white-space: nowrap;
+}
+
+/* `ColumnTable`: widths from its <colgroup>, never from what a row holds (ui.md, "A list keeps fixed columns"). */
+table.columns {
+  table-layout: fixed;
+}
+
+/* A set width does not grow for a long one-word name. */
+table.columns td {
+  overflow-wrap: anywhere;
 }
 
 .list {
@@ -2475,11 +2505,7 @@ td.move {
   border-radius: 4px;
 }
 
-.move button.link:disabled {
-  visibility: hidden;
-}
-
-.move button.link:hover {
+.move button.link:hover:not(:disabled) {
   background: var(--raised);
 }
 
@@ -3345,10 +3371,78 @@ button.help-mark:focus-visible {
     border-left: 0;
   }
 
+  .season > summary {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
   .season > summary .strip,
   .season > summary > .bar {
     flex-basis: 100%;
     max-width: none;
+  }
+
+  /* Stacked wherever the season head is: below 900 px the set columns leave a name no room. */
+  .episodes,
+  .episodes tbody {
+    display: block;
+  }
+
+  /* Code and name, then state, date or file, and the buttons. The break is a full-width item, not the name's basis, so
+   * a long code (S2016E231) cannot push the name onto a third line. */
+  .episodes tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--rule);
+  }
+
+  .episodes td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .episodes td:empty {
+    display: none;
+  }
+
+  .episodes tr::after {
+    content: "";
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .episodes .state,
+  .episodes .value {
+    order: 2;
+  }
+
+  .episodes .act {
+    order: 3;
+  }
+
+  .episodes .name {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .episodes .name,
+  .episodes .name span {
+    max-width: none;
+    white-space: normal;
+  }
+
+  /* Takes the room, so the buttons sit at the right. */
+  .episodes .value {
+    flex: 1 1 auto;
+    white-space: normal;
   }
 
   .grid {
@@ -3512,68 +3606,6 @@ button.help-mark:focus-visible {
   .story-steps .step-word,
   .story-steps .when {
     width: auto;
-  }
-
-  .episodes,
-  .episodes tbody {
-    display: block;
-  }
-
-  /* Code and name, then state, date or file, and the buttons. The break is a full-width item, not the name's basis, so
-   * a long code (S2016E231) cannot push the name onto a third line. */
-  .episodes tr {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 10px;
-    padding: 8px 10px;
-    border-top: 1px solid var(--rule);
-  }
-
-  .episodes td {
-    display: block;
-    width: auto;
-    min-width: 0;
-    height: auto;
-    padding: 0;
-    border: 0;
-    text-align: left;
-  }
-
-  .episodes td:empty {
-    display: none;
-  }
-
-  .episodes tr::after {
-    content: "";
-    order: 1;
-    flex-basis: 100%;
-  }
-
-  .episodes .state,
-  .episodes .value {
-    order: 2;
-  }
-
-  .episodes .act {
-    order: 3;
-  }
-
-  .episodes .name {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .episodes .name,
-  .episodes .name span {
-    max-width: none;
-    white-space: normal;
-  }
-
-  /* Takes the room, so the buttons sit at the right. */
-  .episodes .value {
-    flex: 1 1 auto;
-    white-space: normal;
   }
 
   .job-head {

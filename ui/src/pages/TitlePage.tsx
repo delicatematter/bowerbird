@@ -72,6 +72,7 @@ import {
   upgradeWord,
   downloadsLabel,
   episodeCode,
+  episodeName,
   episodesLabel,
   fileLabel,
   uncheckedLabel,
@@ -112,6 +113,7 @@ import { isWantable, offersRematch, rematchInput } from "../rematch";
 import { History } from "./TitleHistory";
 import { Help } from "../help";
 import { Switch } from "../switch";
+import { ColumnTable, type Columns } from "../columns";
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, or a Nudge `rereadsTitle` takes. */
 export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
@@ -1181,17 +1183,18 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
   return (
     <>
       {action.error && <ErrorBox error={action.error} />}
-      <table className="episodes">
+      <ColumnTable columns={EPISODE_COLUMNS} className="episodes">
         <tbody>
           {parts.map((part) => {
             const download = part.state === "downloading" ? downloadByPart.get(part.id) : undefined;
             const files = filesByPart.get(part.id) ?? [];
             const upcoming = !part.out;
+            const name = part.name == null ? undefined : episodeName(part.name);
             return (
               <tr key={part.id} className={part.state === "skipped" ? "off" : upcoming ? "upcoming" : undefined}>
                 <td className="code">{episodeCode(part.season, part.number)}</td>
                 <td className="name">
-                  <span title={part.name ?? undefined}>{part.name}</span>
+                  <span title={name}>{name}</span>
                 </td>
                 <td className="state">
                   <PartWord part={part} download={download} gone={gone} upgrade={upgrades.get(part.id)} />
@@ -1234,10 +1237,14 @@ function Episodes(props: EpisodeProps & { parts: DatedPart[]; want?: WantPart })
             );
           })}
         </tbody>
-      </table>
+      </ColumnTable>
     </>
   );
 }
+
+/** Code, name, state, Want, Pick release, file or date: every season of every show on one grid. Season
+ * head widths are `.season > summary` in style.css; below 900 px episodes stack instead. */
+const EPISODE_COLUMNS: Columns = { name: "episodes", widths: ["6.5rem", null, "9.5rem", "5.5rem", "8.5rem", "24%"] };
 
 const FRAME_OF: Record<PartState, Frame> = {
   available: "held",
