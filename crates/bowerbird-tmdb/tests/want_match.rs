@@ -138,8 +138,12 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     assert_eq!(parts[0]["state"], "missing", "out since 2021");
     assert_eq!(matched["want"]["matched"], true);
 
-    let again = call(&registry, "want_match", json!({"want_id": want["id"]})).await;
-    assert_eq!(again, Err(ErrorKind::Conflict));
+    assert_eq!(matched["change"], "matched");
+    let again = call(&registry, "want_match", json!({"want_id": want["id"]}))
+        .await
+        .unwrap();
+    assert_eq!(again["change"], json!(null), "a repeat changes nothing");
+    assert_eq!(again["want"]["matched"], true);
 
     // Asking again widens the one Want, canceled too: it stays matched.
     let same = call(&registry, "want_add", add.clone()).await.unwrap();

@@ -65,6 +65,12 @@
 **Because:** the wants crate does not reach the Metadata source, and a call that waits on the source fails when the source does. The UI follows `want_add` with `want_match` when it has an id.
 **Revisit if:** agents keep reading the answer as final.
 
+### `want_match` answers a Want matched meanwhile
+**Chose:** `want_match` on a Want already matched to the Title its ids name answers that Want with `change` null. Ids naming another Title are a conflict (#1871).
+**Over:** a conflict for every matched Want, and the UI skipping `want_match` while the worker is due.
+**Because:** `want_add` wakes the worker, which usually matches before the UI's `want_match` arrives. A conflict left the page reading Not matched beside a Matched Event. The page cannot tell from its clock whether the worker took the Want.
+**Revisit if:** the worker stops waking on `want_added`.
+
 ### `show`, not `series`, names the Kind
 **Chose:** the Kind is `show`; `series` is refused with an error naming `show`, never an alias.
 **Over:** `series`, Sonarr's word; accepting both.

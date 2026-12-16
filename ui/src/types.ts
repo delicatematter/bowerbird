@@ -4501,6 +4501,8 @@ export type WantListOutput = {
 };
 
 export type WantMatchOutput = {
+  /** `matched`; null when it was matched to that Title already: nothing is logged. */
+  change: string | null;
   parts: Part[];
   want: Want;
 };

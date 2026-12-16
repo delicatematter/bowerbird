@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::TitleId;
-use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
+use bowerbird_core::plugin::{MetadataSource, PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{CallContext, Caller, Event, ExternalIds, Kind};
 use bowerbird_engine::{EngineSettings, Plugins};
 use bowerbird_rules::Profiles;
@@ -104,4 +104,59 @@ async fn a_want_added_between_rounds_is_matched_at_once() {
     .await
     .expect("matched before the next poll");
     assert_eq!(json!(matched.id), added["id"]);
+}
+
+/// #1871: the add from search wakes the worker, which matches first; the page's `want_match`
+/// with the same id then answers the matched Want rather than a conflict.
+#[tokio::test(start_paused = true)]
+async fn want_match_after_the_workers_match_answers_the_matched_want() {
+    let world = World::new();
+    let mut registry = world.registry(&hd());
+    let source: Arc<dyn MetadataSource> = Arc::new(FakeMetadataSource {
+        titles: vec![dune()],
+    });
+    let plugins = Plugins {
+        metadata_source: Arc::clone(&source),
+        profiles: hd(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    bowerbird_metadata::register(
+        &mut registry,
+        &source,
+        &world.store,
+        &world.bus,
+        &world.library_config,
+        &bowerbird_cache::Caches::new(world.path("cache")),
+        &engine.served(),
+        world.mode,
+    )
+    .unwrap();
+    let call = async |name: &str, input: serde_json::Value| {
+        let caller = Caller::User(bowerbird_core::id::UserId::generate());
+        registry.call(CallContext { caller }, name, input).await
+    };
+    let input = json!({"kind": "film", "name": "Dune", "year": 2021,
+        "ids": {"tmdb_id": 438_631}, "profile_id": "hd"});
+    let added = call("want_add", input).await.unwrap();
+    engine.pace().await;
+    let got = call("want_get", json!({"want_id": added["id"]})).await;
+    assert_eq!(
+        got.unwrap()["want"]["matched"],
+        true,
+        "the worker matched it"
+    );
+
+    let asked = json!({"want_id": added["id"], "tmdb_id": 438_631});
+    let matched = call("want_match", asked).await.unwrap();
+    assert_eq!(matched["want"]["matched"], true, "{matched}");
+    assert_eq!(matched["change"], json!(null), "the worker matched it");
+    assert_eq!(matched["parts"].as_array().map(Vec::len), Some(1));
+    let other = json!({"want_id": added["id"], "tmdb_id": 1});
+    let refused = call("want_match", other).await.unwrap_err();
+    assert_eq!(
+        refused.kind,
+        bowerbird_core::ErrorKind::Conflict,
+        "{refused:?}"
+    );
 }

@@ -415,6 +415,8 @@ pub struct WantMatchInput {
 pub struct WantMatchOutput {
     pub want: Want,
     pub parts: Vec<Part>,
+    /// `matched`; null when it was matched to that Title already: nothing is logged.
+    pub change: Option<String>,
 }
 
 pub struct WantMatch {
@@ -426,7 +428,7 @@ pub struct WantMatch {
 
 impl Operation for WantMatch {
     const NAME: &'static str = "want_match";
-    const DESCRIPTION: &'static str = "Match an unmatched Want to a Title from the metadata source: fills in the Title's ids and adds its Parts with their release dates.";
+    const DESCRIPTION: &'static str = "Match an unmatched Want to a Title from the metadata source: fills in the Title's ids and adds its Parts with their release dates. A Want already matched to the Title its ids name answers with `change` null; ids for another Title are a conflict.";
     type Input = WantMatchInput;
     type Output = WantMatchOutput;
 
@@ -442,15 +444,16 @@ impl Operation for WantMatch {
             .store
             .call(move |connection| want::get(connection, &id))
             .await?;
+        let asked = picked(input.tmdb_id, input.tvdb_id, input.imdb_id);
         // Checked again when stored; this saves the fetch.
         if current.matched {
-            return Err(OperationError::new(
-                ErrorKind::Conflict,
-                format!("want {want_id} is already matched"),
-            ));
+            return Ok(self
+                .store
+                .call(move |connection| matched_already(connection, current, asked.as_ref()))
+                .await?);
         }
         let source = self.source.as_ref();
-        let matched = match picked(input.tmdb_id, input.tvdb_id, input.imdb_id) {
+        let matched = match asked.clone() {
             Some(ids) => {
                 let metadata = source.lookup(current.title.kind, &ids).await?;
                 // Without its place a namesake would take the plain folder of the first.
@@ -490,6 +493,11 @@ impl Operation for WantMatch {
         Ok(self
             .store
             .call(move |connection| {
+                // The add from search wakes the worker, which may have matched it meanwhile.
+                let now = want::get(connection, &want_id)?;
+                if now.matched {
+                    return matched_already(connection, now, asked.as_ref());
+                }
                 let want = want::match_title(
                     connection,
                     &bus,
@@ -501,10 +509,35 @@ impl Operation for WantMatch {
                     Some(&by),
                 )?;
                 let parts = want::parts(connection, &want.title.id)?;
-                Ok(WantMatchOutput { want, parts })
+                Ok(WantMatchOutput {
+                    want,
+                    parts,
+                    change: Some("matched".into()),
+                })
             })
             .await?)
     }
+}
+
+/// A matched Want answers as it stands, unless `asked` names another Title.
+fn matched_already(
+    connection: &Connection,
+    want: Want,
+    asked: Option<&ExternalIds>,
+) -> Result<WantMatchOutput, StoreError> {
+    let ids = &want.title.ids;
+    if asked.is_some_and(|asked| asked.conflicts(ids) || !asked.shares_any(ids)) {
+        return Err(StoreError::Conflict(format!(
+            "want {} is already matched to {}; title_refresh with an id moves it",
+            want.id, want.title.name
+        )));
+    }
+    let parts = want::parts(connection, &want.title.id)?;
+    Ok(WantMatchOutput {
+        want,
+        parts,
+        change: None,
+    })
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

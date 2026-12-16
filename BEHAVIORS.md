@@ -67,6 +67,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_lookup_keeps_the_genre_and_rating_and_title_get_and_title_list_serve_them`; `a_show_has_its_genre_and_rating_and_none_without_votes`; `a_film_has_its_genre_and_tmdbs_rating`; `a_film_has_its_genre_and_rating_and_a_trimmed_show_none`; `a_rating_is_stored_and_served_as_its_score`; `ui/scripts/title-card.test.ts`
   - Waits on #1838: real Skyhook and Radarr answers with ratings
   - Code: `fill_in` (`bowerbird-wants/src/want.rs`); `Rating`, `TitleFacts::genre` (`bowerbird-core/src/plugin/metadata_source.rs`); `TitleCard`, `KindMark` (`ui/src/title-card.tsx`)
+- **1.17** A film or show added from the search reads matched at once when Bowerbird knows which one it is. Bowerbird may match it before the page asks. The page then gets the match, not a refusal.
+  - Tests: `want_match_after_the_workers_match_answers_the_matched_want` (`crates/bowerbird-engine/tests/waking.rs`)
+  - Code: `matched_already` (`bowerbird-metadata/src/operations.rs`)
+  - Mutated: `matched_already` refusing every matched Want, as before #1871; `matched_already` taking ids of another Title
 
 ## 2. Quality and profiles
 
