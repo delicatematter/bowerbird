@@ -56,6 +56,7 @@ async fn surface() -> Surface {
         &bowerbird_wants::testing::default_languages(),
         &bowerbird_wants::testing::no_ask_again(),
         &bowerbird_wants::testing::no_match_at(),
+        &bowerbird_wants::testing::no_search_at(),
         &bowerbird_wants::want::adopts_nothing(),
         &bowerbird_wants::testing::no_picks(),
     )

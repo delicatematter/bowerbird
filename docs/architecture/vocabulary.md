@@ -9,7 +9,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Id | `WantId`, `bowerbird_core::id`, `made_at` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, sorting by creation; `made_at` reads when it was made. Things defined in Config are named by their file. |
-| Want | `Want`, `WantId`, `WantDetail`, `WantSort` | `want`, `want_id` | A Title's one request, for its whole life: a Scope, under the Title's Profile. `WantDetail` is a Want as `want_get` and `want_list` serve it. Crate `bowerbird-wants`, with Titles, Parts and Warnings. |
+| Want | `Want`, `WantId`, `WantDetail`, `WantSort`, `want::StateCount` | `want`, `want_id`, `by_state` | A Title's one request, for its whole life: a Scope, under the Title's Profile. `WantDetail` is a Want as `want_get` and `want_list` serve it. Crate `bowerbird-wants`, with Titles, Parts and Warnings. |
 | Change | `engine::Changed` | `change` | What a write changed and did, in a few words, on its Event and its answer; null when nothing changed. A write without one says why in `EXEMPT` (`repeats.rs`). Not a Config change. |
 | Not searched | `NotSearched` | `not_searched`, `no_tracker`, `read_only`, `no_place` | Why a Want's Parts cannot be searched now. |
 | Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only (never in Shadow), or no Media path takes it. Nothing is added, searched or placed for it. Its Want is `read_only` or `no_place`. |
@@ -73,10 +73,13 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | From feed | `JobRecord::from_feed`, `JobRow::unsearched` | `job.from_feed` | Releases a Feed brought a Job yet to search or judge, or that it was offered when a person asked for a search. It judges them with what it finds, and forgets them. |
 | Fold | `Job::searches` | `searches` | A failed Job that chose nothing replacing the same failed Job before it. |
 | Searched at | `WantDetail::searched_at`, `want::set_searched` | `part.searched_at`, `searched_at` | When a Job last asked the Trackers for a Part, or took a Feed's Releases for it. |
+| Last attempt | `Attempt`, `AttemptOutcome`, `WantDetail::last_attempt` | `last_attempt`, `outcome`, `none_fit`, `several`, `unanswered` | A Want's last search, from its newest Job not canceled, or while unmatched its Match attempt; with what came of it in one word. These words say what the search came to, not the Job's state, so they are not `jobWord`'s. |
+| Search at | `WantDetail::search_at`, `want::SearchAtOf`, `Engine::search_starts`, `BacklogSearch::starts` | `search_at` | When the worker's next search for one of a Want's Parts starts, foreseen from the search pacer and the backlog search's queue. Beside `match_at` for an unmatched Want; `want::Due` carries both. |
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step. |
 | Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest` | The typed facts of a Search or Decide step result. |
 | Missed | `Missed`, `MissCause`, `BestMissed`, `WantDetail::missed` | `missed`, `asked`, `causes`, `best`, `lacked`, `unsearched`, `unsure`, `lead`, `words`, `terms` | What a Decide that took nothing saw, and why. |
+| Best seen | `BestSeen`, `WantDetail::best_seen`, `want::with_best_seen` | `best_seen`, `why`, `indexers` | With nothing held, the `best` of a film's last Missed, or of each season's with no episode held, with the Trackers that offered it. |
 
 ## Kinds
 
@@ -175,7 +178,7 @@ Rust `PartState`, column `state`.
 | `needs_help` | A cause a person fixes: a Processor error, a Download's file Bowerbird cannot read, naming or the Placer failed, or the Guard would not place. Not searched until `refusal_clear`. Refused Releases never send a Part here. |
 | `skipped` | Outside the Want's Scope, or its file is gone. |
 
-**Out** (`part::is_out`, `part::out_day`, `ReleaseDates::out_day`, `out_date`): a Part is out once Releases can exist: its digital or physical date, the day after its air date (UTC), or 90 days after cinema. An episode with no date is out with the first later episode of its season (6.10). A stored Part in any state but `unreleased` and `skipped` is out whatever its dates.
+**Out** (`part::is_out`, `part::out_day`, `ReleaseDates::out_day`, `out_date`, `WantDetail::released`, `want::with_released`, the `released` sort): a Part is out once Releases can exist: its digital or physical date, the day after its air date (UTC), or 90 days after cinema. An episode with no date is out with the first later episode of its season (6.10). A stored Part in any state but `unreleased` and `skipped` is out whatever its dates. A Want's `released` is the soonest out day of its Parts in Scope, past or future; its `out_date` only of those not out yet.
 
 ## Job states
 

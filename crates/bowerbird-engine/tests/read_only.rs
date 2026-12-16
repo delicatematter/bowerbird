@@ -98,11 +98,20 @@ async fn a_want_for_a_read_only_media_path_is_refused_with_its_name() {
         .store
         .call(|c| {
             let served = bowerbird_wants::testing::served();
-            bowerbird_wants::want::list(c, None, None, Default::default(), &served, 0, 10)
+            bowerbird_wants::want::list(
+                c,
+                None,
+                None,
+                Default::default(),
+                &served,
+                &Default::default(),
+                0,
+                10,
+            )
         })
         .await
         .unwrap();
-    assert_eq!(wants.1, 0, "nothing was added");
+    assert_eq!(wants.total, 0, "nothing was added");
 
     // Picked into a writable Media path it is added; moved by a later pick to the read-only one,
     // refused.

@@ -24,10 +24,20 @@ export type AllWord = "all";
  */
 export type ApiKey = string;
 
+/** A Want's last search or match try. */
+export type Attempt = {
+  /** RFC 3339, UTC. */
+  at: string;
+  outcome: AttemptOutcome;
+};
+
 export type AttemptFile = {
   media_path_id: MediaPathId;
   path: LibraryPath;
 };
+
+/** What a search or match try came to, in one word. */
+export type AttemptOutcome = "searching" | "choosing" | "taken" | "none_fit" | "failed" | "not_found" | "several" | "unanswered";
 
 /** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
 export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
@@ -50,6 +60,30 @@ export type BestMissed = {
   /** The Rule, when `ruled_out` is `rules`. */
   rule: string | null;
   ruled_out: RuledOut;
+};
+
+/** The best Release one season's last search saw, or a film's, and why it was not taken. */
+export type BestSeen = {
+  /** The Trackers that offered it. Empty once Retention pruned its Job's judgments. */
+  indexers: IndexerId[];
+  job_id: JobId;
+  /**
+   * When it met no Level, why, read after its Quality, with the numbers for the Title in
+   * hand: `32.9GB/h, max 28GB/h`.
+   */
+  lacked: string | null;
+  /** Size per Part. */
+  quality: Quality;
+  /** In words, as its `rule chain` step says it. */
+  reason: string;
+  release_name: string;
+  /** The Rule, when `ruled_out` is `rules`. */
+  rule: string | null;
+  ruled_out: RuledOut;
+  /** Null for a film. */
+  season: number | null;
+  /** Why it was not taken, in a word or two. */
+  why: string;
 };
 
 export type BowerbirdCell = {
@@ -2729,6 +2763,12 @@ export type Stage = "search" | "decide" | "fetch" | "process" | "place";
 /** What Bowerbird holds of a Tracker's Access as it is now, without calling the site. */
 export type Standing = "none" | "signed_in" | "working" | "refused" | "sign_in_held";
 
+/** How many Wants are in one state. */
+export type StateCount = {
+  state: WantState;
+  wants: number;
+};
+
 /**
  * The facts of a Search or Decide Step, so a reader can group Releases and say why one
  * was chosen without parsing `reason`.
@@ -3405,9 +3445,16 @@ export type Want = {
 export type WantDetail = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /**
+   * While nothing is held, the best Release its last search saw and did not take: one for
+   * a film, and for a show one per season of which nothing is held.
+   */
+  best_seen: BestSeen[];
   /** Jobs collecting Releases better than what is held, to choose among at `choose_at`. */
   choosing: Choosing[];
   id: WantId;
+  /** Its last search, or while it is not matched its last match try. */
+  last_attempt: Attempt | null;
   /**
    * RFC 3339, UTC: when the worker's match of a pending Want is due. Absent once matched
    * and while it needs a match.
@@ -3437,7 +3484,17 @@ export type WantDetail = {
   read_only_media_path?: MediaPathId | null;
   /** Releases refused for its missing Parts, each counted once. */
   refusals: number;
+  /**
+   * `YYYY-MM-DD`, UTC: the day its first Part in Scope is out, or was. Absent when none
+   * is dated.
+   */
+  released?: string | null;
   scope: Scope;
+  /**
+   * RFC 3339, UTC: when the worker's next search for one of its Parts starts, as the
+   * pacing stands now. Absent while one runs and when nothing would search it.
+   */
+  search_at?: string | null;
   /** When a Job last searched for any of its Parts; RFC 3339, UTC. */
   searched_at?: string | null;
   /** One word for where it stands, the same in every answer and on every page. */
@@ -3478,9 +3535,9 @@ export type WantProgress = {
 
 /**
  * The order `want_list` gives Wants in. Unlike `TitleSort` it has no `order_by`: a
- * Want's state is worked out in Rust, not SQL.
+ * Want's state is worked out in Rust, not SQL. Ties go by `state`.
  */
-export type WantSort = "state" | "out";
+export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "next";
 
 /**
  * Where a Want stands, in one word: the first of these that holds, in this order, and
@@ -4517,6 +4574,11 @@ export type WantGetOutput = {
 };
 
 export type WantListOutput = {
+  /**
+   * Every Want whose name contains `name`, whatever `states` keeps: one row per state
+   * some Want is in, in `state` order.
+   */
+  by_state: StateCount[];
   items: WantDetail[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
@@ -5333,7 +5395,6 @@ export type WantListInput = {
   name?: string | null;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
-  /** `state` (default) or `out` (soonest `out_date` first). */
   sort?: WantSort;
   /**
    * Only Wants in these states. Default: every state but `available` (done) and

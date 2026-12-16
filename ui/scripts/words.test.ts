@@ -41,6 +41,7 @@ import {
   spanError,
   spanSeconds,
   titleState,
+  untilLabel,
   upgradeWord,
   wantLine,
   WANT_STATE_HELP,
@@ -525,5 +526,15 @@ test("a served Size and Span read as a page writes them", () => {
   assert.equal(spanMinutes("2h11m"), 131);
   assert.equal(spanMinutes("1h30s"), 61);
   assert.equal(spanMinutes(undefined), undefined);
+});
+
+test("a time ahead reads as how long until it, past a day as the day", () => {
+  const now = Date.parse("2026-12-14T12:00:00");
+  const ahead = (seconds: number) => new Date(now + seconds * 1000).toISOString();
+  assert.equal(untilLabel(ahead(-30), now), "now", "overdue reads now");
+  assert.equal(untilLabel(ahead(45), now), "in 45 s");
+  assert.equal(untilLabel(ahead(5 * 60), now), "in 5 min");
+  assert.equal(untilLabel(ahead(3 * 3600 + 60), now), "in 3 h");
+  assert.equal(untilLabel(ahead(2 * 86400), now), "16 Dec 12:00");
 });
 

@@ -4,6 +4,7 @@ import type {
   BowerbirdNothing,
   ChoiceKind,
   CompareDiff,
+  AttemptOutcome,
   CompareVerdict,
   CompareOutcome,
   GrabbedFrom,
@@ -199,6 +200,18 @@ export const WANT_STATE_HELP: Record<WantState, string> = {
   may_return: "All here, the show may get more episodes",
   available: "All here, and nothing more can come",
   canceled: "Nothing wanted, files kept",
+};
+
+/** What a Want's last search or match try came to. */
+export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
+  searching: "Searching",
+  choosing: "Choosing",
+  taken: "Taken",
+  none_fit: "None fit",
+  failed: "Failed",
+  not_found: "Not found",
+  several: "Several matches",
+  unanswered: "No answer",
 };
 
 /** A show's Parts by state after the one in the Library, the same words in lower case. */
@@ -599,6 +612,18 @@ export function agoLabel(rfc3339: string, now: number): string {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`;
   return timeLabel(rfc3339);
+}
+
+/** "now", "in 40 s", "in 5 min", "in 3 h"; further off reads as `shortTimeLabel`. */
+export function untilLabel(rfc3339: string, now: number): string {
+  const then = new Date(rfc3339).getTime();
+  if (Number.isNaN(then)) return rfc3339;
+  const seconds = Math.floor((then - now) / 1000);
+  if (seconds < 10) return "now";
+  if (seconds < 60) return `in ${seconds} s`;
+  if (seconds < 3600) return `in ${Math.floor(seconds / 60)} min`;
+  if (seconds < 86400) return `in ${Math.floor(seconds / 3600)} h`;
+  return shortTimeLabel(rfc3339, now);
 }
 
 /** "17:33" today, "13 Dec 16:31" this year, else "10 Apr 2038, 00:01". */

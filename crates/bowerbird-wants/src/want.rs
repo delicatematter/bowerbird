@@ -16,11 +16,12 @@ use bowerbird_core::plugin::{
 use bowerbird_core::tag::classify;
 use bowerbird_core::title::{comparable_without_year, name_and_year};
 use bowerbird_core::{
-    AbsoluteNumbers, Announced, Caller, Choosing, CollectedRelease, Event, EventBus, ExternalIds,
-    FileNumbering, Judged, Kind, Language, Languages, LoggedEvent, Missed, Namesakes, NotSearched,
-    Part, PartActivity, PartChange, PartNumber, PartState, Rate, Resolution, RunningJob, Scope,
-    Selection, Size, Tag, TagOrigin, Title, Upgrades, Want, WantDetail, WantFacts, WantProgress,
-    WantState, WarningKind, counts_toward_done, date,
+    AbsoluteNumbers, Announced, Attempt, AttemptOutcome, BestSeen, Caller, Choosing,
+    CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, Judged, Kind, Language,
+    Languages, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity, PartChange,
+    PartNumber, PartState, Rate, Resolution, RunningJob, Scope, Selection, Size, Tag, TagOrigin,
+    Title, Upgrades, Want, WantDetail, WantFacts, WantProgress, WantState, WarningKind,
+    counts_toward_done, date,
 };
 use bowerbird_rules::{Fit, Profiles, Rank, TrackerOrder};
 use rusqlite::types::Type;
@@ -222,21 +223,6 @@ pub type MatchAtOf = Arc<
         + Send
         + Sync,
 >;
-
-/// Sets `match_at` on each pending Want of `wants`; asks `match_at_of` only if one is.
-pub async fn with_match_at(
-    match_at_of: &MatchAtOf,
-    wants: &mut [WantDetail],
-) -> Result<(), StoreError> {
-    if wants.iter().all(|want| want.want.matched) {
-        return Ok(());
-    }
-    let due = match_at_of().await?;
-    for want in wants {
-        want.match_at = due.get(&want.want.id).cloned();
-    }
-    Ok(())
-}
 
 /// Finds why a Title is [`Unplaceable`]. The library area gives it: only it knows the Media paths,
 /// their rules and their probes.
@@ -916,6 +902,177 @@ pub fn unsure(missed: &[Missed]) -> HashSet<PartId> {
     (missed.iter())
         .flat_map(|missed| missed.unsure.iter().cloned())
         .collect()
+}
+
+/// Fills `best_seen` from `missed`, which must be filled: per season, or for a film, the
+/// newest search's best when no Part of it in Scope is held. The Trackers come from that
+/// Job's `rule chain` steps, which Retention may have pruned.
+pub fn with_best_seen(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
+    let mut parts = connection.prepare(
+        "SELECT id, json_extract(body, '$.season'), json_extract(body, '$.state') FROM part
+         WHERE title_id = ?1 AND json_extract(body, '$.state') != ?2",
+    )?;
+    let mut offered = connection.prepare(
+        "SELECT DISTINCT json_extract(body, '$.detail.indexer_id') FROM step_result
+         WHERE job_id = ?1 AND json_extract(body, '$.step') = 'rule chain'
+             AND lower(json_extract(body, '$.release_name')) = lower(?2)
+             AND json_extract(body, '$.detail.indexer_id') IS NOT NULL
+         ORDER BY 1",
+    )?;
+    for want in wants {
+        want.best_seen.clear();
+        if want.missed.iter().all(|missed| missed.best.is_none()) {
+            continue;
+        }
+        let mut season_of: HashMap<PartId, Option<u32>> = HashMap::new();
+        let mut held: HashSet<Option<u32>> = HashSet::new();
+        let rows = parts.query_map((&want.want.title.id, PartState::Skipped.as_str()), |row| {
+            Ok((
+                row.get::<_, PartId>(0)?,
+                row.get::<_, Option<u32>>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, season, state) = row?;
+            if state == PartState::Available.as_str() {
+                held.insert(season);
+            }
+            season_of.insert(id, season);
+        }
+        for missed in &want.missed {
+            let Some(best) = &missed.best else { continue };
+            let Some(season) = (missed.part_ids.iter()).find_map(|id| season_of.get(id).copied())
+            else {
+                continue;
+            };
+            if held.contains(&season) || want.best_seen.iter().any(|seen| seen.season == season) {
+                continue;
+            }
+            let indexers = offered
+                .query_map((&missed.job_id, &best.release_name), |row| {
+                    Ok(IndexerId::new(row.get::<_, String>(0)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            want.best_seen.push(BestSeen {
+                season,
+                job_id: missed.job_id.clone(),
+                best: best.clone(),
+                indexers,
+                why: best.ruled_out.short(best.rule.as_deref()).to_owned(),
+            });
+        }
+        want.best_seen.sort_by_key(|seen| seen.season);
+    }
+    Ok(())
+}
+
+/// Fills `last_attempt`: a matched Want's from its last updated Job that was not canceled,
+/// at that Job's time; an unmatched one's from its Title's match try.
+pub fn with_last_attempt(
+    connection: &Connection,
+    wants: &mut [WantDetail],
+) -> Result<(), StoreError> {
+    let mut job = connection.prepare(
+        "SELECT json_extract(job.body, '$.state'), json_extract(job.body, '$.stage'),
+             json_extract(job.body, '$.choose_at') IS NOT NULL,
+             EXISTS (SELECT 1 FROM step_result WHERE job_id = job.id
+                 AND json_extract(body, '$.step') = 'choose'
+                 AND json_extract(body, '$.outcome') = 'failed')
+             , json_extract(job.body, '$.updated_at')
+         FROM job WHERE json_extract(job.body, '$.state') != 'canceled' AND job.id IN (
+             SELECT job_part.job_id FROM part JOIN job_part ON job_part.part_id = part.id
+             WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') != ?2)
+         ORDER BY json_extract(job.body, '$.updated_at') DESC, job.id DESC LIMIT 1",
+    )?;
+    let mut tried = connection.prepare(
+        "SELECT json_extract(body, '$.attempted_at'), json_extract(body, '$.not_found'),
+             json_array_length(body, '$.candidates')
+         FROM match_attempt WHERE title_id = ?1",
+    )?;
+    for want in wants {
+        want.last_attempt = if want.want.matched {
+            job.query_row((&want.want.title.id, PartState::Skipped.as_str()), |row| {
+                let (state, stage): (String, String) = (row.get(0)?, row.get(1)?);
+                let (choosing, none_fit): (bool, bool) = (row.get(2)?, row.get(3)?);
+                let outcome = job_outcome(&state, &stage, choosing, none_fit);
+                Ok(Attempt {
+                    at: row.get(4)?,
+                    outcome,
+                })
+            })
+            .optional()?
+        } else {
+            tried
+                .query_row([&want.want.title.id], |row| {
+                    let (at, not_found, candidates): (String, bool, u32) =
+                        (row.get(0)?, row.get(1)?, row.get(2)?);
+                    let outcome = match (not_found, candidates) {
+                        (true, _) => AttemptOutcome::NotFound,
+                        (false, 0) => AttemptOutcome::Unanswered,
+                        (false, _) => AttemptOutcome::Several,
+                    };
+                    Ok(Attempt { at, outcome })
+                })
+                .optional()?
+        };
+    }
+    Ok(())
+}
+
+/// A Job's outcome in one word, from its `state` and `stage`, whether it collects to choose,
+/// and whether its `choose` step failed, which is a search that took nothing.
+fn job_outcome(state: &str, stage: &str, choosing: bool, none_fit: bool) -> AttemptOutcome {
+    match state {
+        "running" if choosing => AttemptOutcome::Choosing,
+        "running" if matches!(stage, "search" | "decide") => AttemptOutcome::Searching,
+        "running" | "succeeded" => AttemptOutcome::Taken,
+        _ if none_fit => AttemptOutcome::NoneFit,
+        _ => AttemptOutcome::Failed,
+    }
+}
+
+/// Fills `released`: the soonest out day of its Parts in Scope.
+pub fn with_released(connection: &Connection, wants: &mut [WantDetail]) -> Result<(), StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT json_group_array(json(json_extract(body, '$.release_dates'))) FROM part
+         WHERE title_id = ?1 AND json_extract(body, '$.state') != ?2",
+    )?;
+    for want in wants {
+        let dates: String = statement
+            .query_row((&want.want.title.id, PartState::Skipped.as_str()), |row| {
+                row.get(0)
+            })?;
+        want.released = soonest_out(&dates)?.and_then(|(_, dates)| dates.out_date());
+    }
+    Ok(())
+}
+
+/// When each Title's next search starts, RFC 3339, UTC. The engine area gives it: the
+/// pacers and the backlog search live in its memory.
+pub type SearchAtOf = Arc<
+    dyn Fn() -> futures::future::BoxFuture<'static, Result<HashMap<TitleId, String>, StoreError>>
+        + Send
+        + Sync,
+>;
+
+/// What `want_list` and `want_get` add to a Want beyond its state and when it is due.
+pub fn with_detail(
+    connection: &Connection,
+    order_of: &TrackerOrderOf,
+    languages: &[Language],
+    wants: &mut [WantDetail],
+) -> Result<(), StoreError> {
+    for want in wants.iter_mut() {
+        with_searched_at(connection, want)?;
+    }
+    with_missed(connection, wants)?;
+    with_best_seen(connection, wants)?;
+    with_last_attempt(connection, wants)?;
+    with_released(connection, wants)?;
+    with_refusals(connection, wants)?;
+    with_picked(connection, wants)?;
+    with_choosing(connection, order_of, languages, wants)
 }
 
 /// Fills `choosing` from the engine's choosing Jobs for each Want's Title, ranked as
@@ -2843,14 +3000,61 @@ pub fn last_logged(connection: &Connection, id: &WantId) -> Result<Want, StoreEr
 
 bowerbird_core::text_enum! {
     /// The order `want_list` gives Wants in. Unlike `TitleSort` it has no `order_by`: a
-    /// Want's state is worked out in Rust, not SQL.
+    /// Want's state is worked out in Rust, not SQL. Ties go by `state`.
     #[derive(Default)]
     pub enum WantSort ("want sort") {
-        /// By `state`, in the order of its values.
+        /// By `state`, in the order of its values: those needing a person first.
         #[default]
         State = "state",
-        /// Soonest `out_date` first; those without one after, by `state`.
-        Out = "out",
+        /// By the Title's name, A to Z.
+        Name = "name",
+        /// Newest `added_at` first.
+        Added = "added",
+        /// Newest `released` first; those without one after.
+        Released = "released",
+        /// Newest `last_attempt` first; those never tried after.
+        Attempted = "attempted",
+        /// Soonest `search_at`, or `match_at` while not matched, first; those with neither
+        /// after.
+        Next = "next",
+    }
+}
+
+/// How many Wants are in one state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct StateCount {
+    pub state: WantState,
+    pub wants: u32,
+}
+
+/// When each Want is next matched or searched, from the engine's [`MatchAtOf`] and
+/// [`SearchAtOf`].
+#[derive(Debug, Clone, Default)]
+pub struct Due {
+    pub matches: HashMap<WantId, String>,
+    pub searches: HashMap<TitleId, String>,
+}
+
+impl Due {
+    pub async fn of(
+        match_at_of: &MatchAtOf,
+        search_at_of: &SearchAtOf,
+    ) -> Result<Self, StoreError> {
+        Ok(Self {
+            matches: match_at_of().await?,
+            searches: search_at_of().await?,
+        })
+    }
+
+    /// Sets `match_at` on the unmatched and `search_at` on the matched.
+    pub fn fill(&self, wants: &mut [WantDetail]) {
+        for want in wants {
+            if want.want.matched {
+                want.search_at = self.searches.get(&want.want.title.id).cloned();
+            } else {
+                want.match_at = self.matches.get(&want.want.id).cloned();
+            }
+        }
     }
 }
 
@@ -2863,23 +3067,38 @@ fn shown(states: Option<&[WantState]>, state: WantState) -> bool {
     }
 }
 
+/// One page of [`list`].
+#[derive(Debug)]
+pub struct Listed {
+    pub wants: Vec<WantDetail>,
+    pub total: u32,
+    /// Every Want whose name contains `name`, whatever `states` keeps, in state order.
+    pub by_state: Vec<StateCount>,
+}
+
 /// The Wants whose name contains `name` and whose state is [`shown`], in `sort` order, each
-/// [`with_state`] and [`with_out_date`]; `limit` from `offset`, with how many there are in
-/// all.
+/// [`with_state`], [`with_out_date`] and `due` filled, and what `sort` reads; `limit` from
+/// `offset`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "want_list's input, with what other areas serve"
+)]
 pub fn list(
     connection: &Connection,
     name: Option<&str>,
     states: Option<&[WantState]>,
     sort: WantSort,
     served: &Served,
+    due: &Due,
     offset: u32,
     limit: u32,
-) -> Result<(Vec<WantDetail>, u32), StoreError> {
+) -> Result<Listed, StoreError> {
     let named = "(?1 IS NULL OR json_extract(title.body, '$.name') LIKE ?1 ESCAPE '\\')";
     // A state is worked out for every Want listed, so the many done ones are read only
     // when asked for. `fulfill` keeps `done_at` in step with the state, so a Want with it set
     // reads Done or Canceled, or the working word of a running upgrade.
-    let condition = if shown(states, WantState::Available) || shown(states, WantState::Canceled) {
+    let read_closed = shown(states, WantState::Available) || shown(states, WantState::Canceled);
+    let condition = if read_closed {
         named.to_owned()
     } else {
         format!(
@@ -2888,47 +3107,130 @@ pub fn list(
             open_want!()
         )
     };
-    let wants = wants_where(connection, &condition, [name.map(like_pattern)])?;
+    let pattern = name.map(like_pattern);
+    let wants = wants_where(connection, &condition, [&pattern])?;
     let mut wants: Vec<WantDetail> = wants.into_iter().map(WantDetail::from).collect();
     with_state(connection, served, &mut wants)?;
-    wants.retain(|want| shown(states, want.want.state));
-    if sort == WantSort::Out {
-        with_out_date(connection, &mut wants)?;
+    let mut counts: BTreeMap<usize, StateCount> = BTreeMap::new();
+    for want in &wants {
+        let state = want.want.state;
+        counts
+            .entry(state.rank())
+            .or_insert(StateCount { state, wants: 0 })
+            .wants += 1;
     }
-    wants.sort_by(|a, b| {
-        let by_state = |want: &WantDetail| (want.want.state.rank(), want.want.id.clone());
-        let by_out = |want: &WantDetail| (want.out_date.is_none(), want.out_date.clone());
-        match sort {
-            WantSort::State => by_state(a).cmp(&by_state(b)),
-            WantSort::Out => by_out(a)
-                .cmp(&by_out(b))
-                .then_with(|| by_state(a).cmp(&by_state(b))),
+    if !read_closed {
+        for (state, wants) in closed_counts(connection, named, &pattern)? {
+            if wants > 0 {
+                counts.insert(state.rank(), StateCount { state, wants });
+            }
         }
-    });
+    }
+    wants.retain(|want| shown(states, want.want.state));
+    due.fill(&mut wants);
+    match sort {
+        WantSort::Released => with_released(connection, &mut wants)?,
+        WantSort::Attempted => with_last_attempt(connection, &mut wants)?,
+        WantSort::State | WantSort::Name | WantSort::Added | WantSort::Next => {}
+    }
+    wants.sort_by(|a, b| sorted(sort, a, b).then_with(|| by_state(a).cmp(&by_state(b))));
     let total = u32::try_from(wants.len()).unwrap_or(u32::MAX);
     let mut page: Vec<WantDetail> = wants
         .into_iter()
         .skip(offset as usize)
         .take(limit as usize)
         .collect();
-    if sort == WantSort::State {
-        with_out_date(connection, &mut page)?;
+    with_out_date(connection, &mut page)?;
+    Ok(Listed {
+        wants: page,
+        total,
+        by_state: counts.into_values().collect(),
+    })
+}
+
+fn by_state(want: &WantDetail) -> (usize, &WantId) {
+    (want.want.state.rank(), &want.want.id)
+}
+
+/// `sort`'s own order of two Wants; `Equal` leaves them to [`by_state`].
+fn sorted(sort: WantSort, a: &WantDetail, b: &WantDetail) -> std::cmp::Ordering {
+    // Those with a value first; `newest` descending, `soonest` ascending.
+    fn soonest(a: Option<&String>, b: Option<&String>) -> std::cmp::Ordering {
+        (a.is_none(), a).cmp(&(b.is_none(), b))
     }
-    Ok((page, total))
+    fn newest(a: Option<&String>, b: Option<&String>) -> std::cmp::Ordering {
+        (a.is_none(), std::cmp::Reverse(a)).cmp(&(b.is_none(), std::cmp::Reverse(b)))
+    }
+    fn next(want: &WantDetail) -> Option<&String> {
+        want.search_at.as_ref().or(want.match_at.as_ref())
+    }
+    fn attempted(want: &WantDetail) -> Option<&String> {
+        want.last_attempt.as_ref().map(|attempt| &attempt.at)
+    }
+    let name = |want: &WantDetail| {
+        let title = &want.want.title;
+        (title.name.to_lowercase(), title.year)
+    };
+    match sort {
+        WantSort::State => std::cmp::Ordering::Equal,
+        WantSort::Name => name(a).cmp(&name(b)),
+        WantSort::Added => newest(Some(&a.want.added_at), Some(&b.want.added_at)),
+        WantSort::Released => newest(a.released.as_ref(), b.released.as_ref()),
+        WantSort::Attempted => newest(attempted(a), attempted(b)),
+        WantSort::Next => soonest(next(a), next(b)),
+    }
+}
+
+/// Done and Canceled Wants whose name fits `named`, counted in SQL, as [`list`] reads them
+/// only when asked for. A done Want whose upgrade runs reads its working word, so it is
+/// read with the open ones and not counted here.
+fn closed_counts(
+    connection: &Connection,
+    named: &str,
+    pattern: &Option<String>,
+) -> Result<[(WantState, u32); 2], StoreError> {
+    let (done, canceled): (u32, u32) = connection.query_row(
+        &format!(
+            "SELECT coalesce(sum({done} AND NOT {canceled} AND NOT EXISTS (
+                     SELECT 1 FROM part {UPGRADE} {WORKING_UPGRADE}
+                     AND part.title_id = want.title_id)), 0),
+                 coalesce(sum({canceled}), 0)
+             FROM want JOIN title ON title.id = want.title_id WHERE {named}",
+            canceled = canceled_want!(),
+            done = done_want!(),
+        ),
+        [pattern],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok([
+        (WantState::Available, done),
+        (WantState::Canceled, canceled),
+    ])
 }
 
 /// A Want neither done nor canceled (its Scope empty, as [`Scope::is_empty`]), read from
 /// `want.body`. A macro, not a const, so `concat!` can build on it.
 macro_rules! open_want {
     () => {
-        "(json_extract(want.body, '$.done_at') IS NULL
-         AND NOT (coalesce(json_extract(want.body, '$.future'), 0) = 0
-             AND coalesce(json_array_length(want.body, '$.selection.seasons'), 1) = 0
-             AND coalesce(json_array_length(want.body, '$.selection.parts'), 1) = 0
-             AND coalesce(json_extract(want.body, '$.selection.seasonless'), 0) = 0))"
+        concat!(
+            "(json_extract(want.body, '$.done_at') IS NULL AND NOT ",
+            $crate::want::canceled_want!(),
+            ")"
+        )
     };
 }
 pub(crate) use open_want;
+
+/// The SQL test of a canceled Want, `want` its row: its Scope empty, as [`Scope::is_empty`].
+macro_rules! canceled_want {
+    () => {
+        "(coalesce(json_extract(want.body, '$.future'), 0) = 0
+             AND coalesce(json_array_length(want.body, '$.selection.seasons'), 1) = 0
+             AND coalesce(json_array_length(want.body, '$.selection.parts'), 1) = 0
+             AND coalesce(json_extract(want.body, '$.selection.seasonless'), 0) = 0)"
+    };
+}
+pub(crate) use canceled_want;
 
 /// The SQL test of a done Want, `want` its row: `done_at` set, as [`open_want`] reads it.
 macro_rules! done_want {
@@ -5394,7 +5696,17 @@ mod tests {
         offset: u32,
     ) -> Result<Vec<WantDetail>, StoreError> {
         let served = testing::served();
-        Ok(list(connection, None, None, sort, &served, offset, 100)?.0)
+        Ok(list(
+            connection,
+            None,
+            None,
+            sort,
+            &served,
+            &Due::default(),
+            offset,
+            100,
+        )?
+        .wants)
     }
 
     fn edit_want(
@@ -6968,59 +7280,382 @@ mod tests {
         }
     }
 
+    /// A matched film named `name`, out on `digital`, added at `added_at`.
+    fn matched_film(
+        connection: &mut Connection,
+        name: &str,
+        tmdb_id: u64,
+        digital: &str,
+        added_at: &str,
+    ) -> Result<Want, StoreError> {
+        let bus = EventBus::default();
+        let input = NewWant {
+            name: name.into(),
+            ..input()
+        };
+        let want = add(connection, &bus, input, "local")?;
+        let metadata = TitleMetadata {
+            name: name.into(),
+            ids: ExternalIds {
+                tmdb_id: Some(tmdb_id),
+                ..ExternalIds::default()
+            },
+            ..film_metadata(digital)
+        };
+        let adopts = adopts_nothing();
+        match_title(
+            connection, &bus, &want.id, &metadata, None, TODAY, &adopts, None,
+        )?;
+        edit_want(connection, &want.id, |want| want.added_at = added_at.into())?;
+        get(connection, &want.id)
+    }
+
     #[tokio::test]
-    async fn wants_sort_by_the_day_their_first_part_is_out() {
+    async fn wants_sort_by_name_added_and_release_before_paging() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let named = |name: &str| NewWant {
-                name: name.into(),
-                ..input()
-            };
-            let unmatched = add(connection, &bus, named("Nameless"), "local")?;
-            let later = add(connection, &bus, input(), "local")?;
-            match_title(
+            let ember = matched_film(
                 connection,
-                &bus,
-                &later.id,
-                &film_metadata("2099-01-01"),
-                None,
-                TODAY,
-                &adopts_nothing(),
-                None,
+                "Ember Road",
+                1,
+                "2001-05-01",
+                "2026-03-01T00:00:00Z",
             )?;
-            let sooner = add(connection, &bus, named("Arrival"), "local")?;
-            let arrival = TitleMetadata {
-                name: "Arrival".into(),
-                ids: ExternalIds {
-                    tmdb_id: Some(329_865),
-                    ..ExternalIds::default()
-                },
-                ..film_metadata("2098-06-01")
-            };
-            match_title(
+            let lantern = matched_film(
                 connection,
-                &bus,
-                &sooner.id,
-                &arrival,
-                None,
-                TODAY,
-                &adopts_nothing(),
-                None,
+                "lantern Harbor",
+                2,
+                "2024-02-01",
+                "2026-01-01T00:00:00Z",
+            )?;
+            let quiet = matched_film(
+                connection,
+                "Quiet Meadow",
+                3,
+                "2012-09-01",
+                "2026-02-01T00:00:00Z",
             )?;
             let ids = |sort, offset| -> Result<Vec<WantId>, StoreError> {
                 let wants = listed(connection, sort, offset)?;
                 Ok(wants.into_iter().map(|want| want.want.id).collect())
             };
+            let (e, l, q) = (ember.id.clone(), lantern.id.clone(), quiet.id.clone());
             assert_eq!(
-                ids(WantSort::Out, 0)?,
-                [sooner.id.clone(), later.id.clone(), unmatched.id.clone()],
-                "none dated last"
+                ids(WantSort::Name, 0)?,
+                [e.clone(), l.clone(), q.clone()],
+                "case aside"
             );
-            assert_eq!(ids(WantSort::Out, 1)?[0], later.id, "paged after sorting");
-            assert_eq!(ids(WantSort::State, 0)?[0], unmatched.id);
-            let details = listed(connection, WantSort::Out, 0)?;
-            let dates: Vec<Option<&str>> = details.iter().map(|d| d.out_date.as_deref()).collect();
-            assert_eq!(dates, [Some("2098-06-01"), Some("2099-01-01"), None]);
+            assert_eq!(
+                ids(WantSort::Added, 0)?,
+                [e.clone(), q.clone(), l.clone()],
+                "newest first"
+            );
+            assert_eq!(
+                ids(WantSort::Released, 0)?,
+                [l.clone(), q.clone(), e.clone()],
+                "newest first"
+            );
+            assert_eq!(
+                ids(WantSort::Released, 2)?,
+                std::slice::from_ref(&e),
+                "paged after sorting"
+            );
+            let released = listed(connection, WantSort::Released, 0)?[0]
+                .released
+                .clone();
+            assert_eq!(released.as_deref(), Some("2024-02-01"));
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_next_and_last_attempt_orders_put_those_without_one_last() {
+        with_store(|connection| {
+            let ember = matched_film(
+                connection,
+                "Ember Road",
+                1,
+                "2001-05-01",
+                "2026-03-01T00:00:00Z",
+            )?;
+            let lantern = matched_film(
+                connection,
+                "Lantern Harbor",
+                2,
+                "2024-02-01",
+                "2026-01-01T00:00:00Z",
+            )?;
+            let quiet = matched_film(
+                connection,
+                "Quiet Meadow",
+                3,
+                "2012-09-01",
+                "2026-02-01T00:00:00Z",
+            )?;
+            let due = Due {
+                matches: HashMap::new(),
+                searches: HashMap::from([
+                    (ember.title.id.clone(), "2026-12-12T09:00:00Z".to_owned()),
+                    (quiet.title.id.clone(), "2026-12-12T08:00:00Z".to_owned()),
+                ]),
+            };
+            let served = testing::served();
+            let next = list(connection, None, None, WantSort::Next, &served, &due, 0, 10)?;
+            let ids: Vec<&WantId> = next.wants.iter().map(|want| &want.want.id).collect();
+            assert_eq!(ids, [&quiet.id, &ember.id, &lantern.id]);
+            assert_eq!(
+                next.wants[0].search_at.as_deref(),
+                Some("2026-12-12T08:00:00Z")
+            );
+            for (want, at) in [
+                (&ember, "2026-12-10T10:00:00Z"),
+                (&lantern, "2026-12-11T10:00:00Z"),
+            ] {
+                let part_id = parts(connection, &want.title.id)?[0].id.clone();
+                let title_id = &want.title.id;
+                insert_job(
+                    connection,
+                    title_id,
+                    &part_id,
+                    ("failed", "decide"),
+                    at,
+                    true,
+                )?;
+            }
+            let last = list(
+                connection,
+                None,
+                None,
+                WantSort::Attempted,
+                &served,
+                &due,
+                0,
+                10,
+            )?;
+            let ids: Vec<&WantId> = last.wants.iter().map(|want| &want.want.id).collect();
+            assert_eq!(
+                ids,
+                [&lantern.id, &ember.id, &quiet.id],
+                "newest first, never last"
+            );
+            let attempt = last.wants[0].last_attempt.clone().map(|a| a.outcome);
+            assert_eq!(attempt, Some(AttemptOutcome::NoneFit));
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A Job for `part_id` in `state` at `stage`, last updated at `updated_at`; with
+    /// `missed`, its `choose` step failed.
+    fn insert_job(
+        connection: &Connection,
+        title_id: &TitleId,
+        part_id: &PartId,
+        (state, stage): (&str, &str),
+        updated_at: &str,
+        missed: bool,
+    ) -> Result<JobId, StoreError> {
+        let job_id = JobId::generate();
+        let body = serde_json::json!({ "state": state, "stage": stage, "updated_at": updated_at });
+        connection.execute(
+            "INSERT INTO job (id, title_id, body) VALUES (?1, ?2, ?3)",
+            (&job_id, title_id, body.to_string()),
+        )?;
+        connection.execute(
+            "INSERT INTO job_part (job_id, part_id) VALUES (?1, ?2)",
+            (&job_id, part_id),
+        )?;
+        if missed {
+            let step = serde_json::json!({ "step": "choose", "outcome": "failed" });
+            connection.execute(
+                "INSERT INTO step_result (id, job_id, body) VALUES (?1, ?2, ?3)",
+                (JobId::generate().as_str(), &job_id, step.to_string()),
+            )?;
+        }
+        Ok(job_id)
+    }
+
+    #[tokio::test]
+    async fn the_last_attempt_reads_the_newest_job_not_canceled_or_the_match_try() {
+        with_store(|connection| {
+            let ember = matched_film(
+                connection,
+                "Ember Road",
+                1,
+                "2001-05-01",
+                "2026-03-01T00:00:00Z",
+            )?;
+            let part_id = parts(connection, &ember.title.id)?[0].id.clone();
+            let attempt = |connection: &Connection| -> Result<Option<Attempt>, StoreError> {
+                let mut want = WantDetail::from(get(connection, &ember.id)?);
+                with_last_attempt(connection, std::slice::from_mut(&mut want))?;
+                Ok(want.last_attempt)
+            };
+            let at = |at: &str, outcome| {
+                Some(Attempt {
+                    at: at.into(),
+                    outcome,
+                })
+            };
+            assert_eq!(attempt(connection)?, None, "no Job");
+            let job = |connection: &Connection, state, updated_at| {
+                insert_job(
+                    connection,
+                    &ember.title.id,
+                    &part_id,
+                    state,
+                    updated_at,
+                    false,
+                )
+            };
+            job(connection, ("running", "search"), "2026-12-10T10:00:00Z")?;
+            assert_eq!(
+                attempt(connection)?,
+                at("2026-12-10T10:00:00Z", AttemptOutcome::Searching),
+                "a first search, running: its own time"
+            );
+            job(connection, ("succeeded", "place"), "2026-12-11T10:00:00Z")?;
+            let taken = at("2026-12-11T10:00:00Z", AttemptOutcome::Taken);
+            assert_eq!(attempt(connection)?, taken);
+            job(connection, ("canceled", "search"), "2026-12-12T10:00:00Z")?;
+            assert_eq!(attempt(connection)?, taken, "canceled skipped");
+            job(connection, ("failed", "fetch"), "2026-12-13T10:00:00Z")?;
+            assert_eq!(
+                attempt(connection)?,
+                at("2026-12-13T10:00:00Z", AttemptOutcome::Failed)
+            );
+
+            let bus = EventBus::default();
+            let unmatched = add(
+                connection,
+                &bus,
+                NewWant {
+                    name: "Nameless".into(),
+                    ..input()
+                },
+                "local",
+            )?;
+            let tried = |connection: &Connection| -> Result<Option<Attempt>, StoreError> {
+                let mut want = WantDetail::from(get(connection, &unmatched.id)?);
+                with_last_attempt(connection, std::slice::from_mut(&mut want))?;
+                Ok(want.last_attempt)
+            };
+            assert_eq!(tried(connection)?, None, "never tried");
+            for (not_found, candidates, word) in [
+                (true, "[]", AttemptOutcome::NotFound),
+                (false, "[{}, {}]", AttemptOutcome::Several),
+                (false, "[]", AttemptOutcome::Unanswered),
+            ] {
+                connection.execute(
+                    "INSERT OR REPLACE INTO match_attempt (title_id, body) VALUES (?1,
+                         json_object('attempted_at', '2026-12-11T10:00:00Z',
+                             'not_found', json(?2), 'candidates', json(?3)))",
+                    (&unmatched.title.id, not_found.to_string(), candidates),
+                )?;
+                let attempt = tried(connection)?;
+                let expected = Attempt {
+                    at: "2026-12-11T10:00:00Z".into(),
+                    outcome: word,
+                };
+                assert_eq!(attempt, Some(expected));
+            }
+            Ok(())
+        })
+        .await;
+    }
+
+    #[test]
+    fn a_jobs_outcome_is_one_word() {
+        use AttemptOutcome::{Choosing, Failed, NoneFit, Searching, Taken};
+        for (state, stage, choosing, none_fit, word) in [
+            ("running", "decide", true, false, Choosing),
+            ("running", "search", false, false, Searching),
+            ("running", "decide", false, false, Searching),
+            ("running", "fetch", false, false, Taken),
+            ("succeeded", "place", false, false, Taken),
+            ("failed", "decide", false, true, NoneFit),
+            ("failed", "decide", false, false, Failed),
+            ("failed", "fetch", false, false, Failed),
+        ] {
+            assert_eq!(
+                job_outcome(state, stage, choosing, none_fit),
+                word,
+                "{state} {stage}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn every_state_is_counted_whatever_the_filter_keeps() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            add(
+                connection,
+                &bus,
+                NewWant {
+                    name: "Nameless".into(),
+                    ..input()
+                },
+                "local",
+            )?;
+            matched_film(
+                connection,
+                "Ember Road",
+                1,
+                "2099-05-01",
+                "2026-03-01T00:00:00Z",
+            )?;
+            let done = matched_film(
+                connection,
+                "Quiet Meadow",
+                3,
+                "2012-09-01",
+                "2026-02-01T00:00:00Z",
+            )?;
+            place(connection, &parts(connection, &done.title.id)?[0].id)?;
+            let gone = matched_film(
+                connection,
+                "Lantern Harbor",
+                2,
+                "2024-02-01",
+                "2026-01-01T00:00:00Z",
+            )?;
+            cancel(connection, &bus, &gone.id, "local")?;
+            let served = testing::served();
+            let counted =
+                |states: Option<&[WantState]>| -> Result<Vec<(WantState, u32)>, StoreError> {
+                    let listed = list(
+                        connection,
+                        None,
+                        states,
+                        WantSort::State,
+                        &served,
+                        &Due::default(),
+                        0,
+                        1,
+                    )?;
+                    Ok(listed
+                        .by_state
+                        .into_iter()
+                        .map(|count| (count.state, count.wants))
+                        .collect())
+                };
+            let every = [
+                (WantState::NotMatched, 1),
+                (WantState::Unreleased, 1),
+                (WantState::Available, 1),
+                (WantState::Canceled, 1),
+            ];
+            assert_eq!(
+                counted(None)?,
+                every,
+                "done and canceled counted though not read"
+            );
+            assert_eq!(counted(Some(&[WantState::Unreleased]))?, every);
+            assert_eq!(
+                counted(Some(&[WantState::Available, WantState::Canceled]))?,
+                every
+            );
             Ok(())
         })
         .await;

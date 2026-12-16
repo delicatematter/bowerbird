@@ -290,6 +290,7 @@ fn app(
         &languages_of,
         &engine.ask_again_of(),
         &engine.match_at_of(),
+        &engine.search_at_of(),
         &bowerbird_library::media_file::adopt_kept_of(library_config.clone()),
         &engine.pick_of(),
     )?;

@@ -67,7 +67,8 @@ export function useLocation(): { path: string; query: URLSearchParams } {
   return { path: url.pathname, query: url.searchParams };
 }
 
-export function Link(props: { to: string; className?: string; title?: string; children: ReactNode }) {
+/** `pointerOnly`: a second link beside one that names the place, skipped by the keyboard and screen readers. */
+export function Link(props: { to: string; className?: string; title?: string; pointerOnly?: boolean; children: ReactNode }) {
   const onClick = (event: MouseEvent) => {
     // Let the browser handle new-tab and other modified clicks.
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -77,7 +78,14 @@ export function Link(props: { to: string; className?: string; title?: string; ch
     navigate(props.to);
   };
   return (
-    <a href={props.to} className={props.className} title={props.title} onClick={onClick}>
+    <a
+      href={props.to}
+      className={props.className}
+      title={props.title}
+      onClick={onClick}
+      tabIndex={props.pointerOnly ? -1 : undefined}
+      aria-hidden={props.pointerOnly || undefined}
+    >
       {props.children}
     </a>
   );

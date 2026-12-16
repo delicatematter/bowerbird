@@ -362,10 +362,10 @@ export function WantPill({ state, to }: { state: WantState; to?: string }) {
   );
 }
 
-/** A Want's second line under its word. The refused count links to the Want's page, which lists them; on that page it is plain text. */
-export function WantLine({ want, linked = true }: { want: WantDetail; linked?: boolean }) {
+/** A Want's second line under its word. The refused count links to the Want's page, which lists them; on that page it is plain text. Without `searched`, no last search: a card labels it apart. */
+export function WantLine({ want, linked = true, searched = true }: { want: WantDetail; linked?: boolean; searched?: boolean }) {
   const now = useNow();
-  const { words, refused } = wantLine(want, now);
+  const { words, refused } = wantLine(searched ? want : { ...want, searched_at: null }, now);
   if (words.length === 0 && refused === 0) return null;
   return (
     <span className="cell-note">

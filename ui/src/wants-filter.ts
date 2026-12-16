@@ -1,32 +1,32 @@
 // Type-only imports, so `node --test` runs its test without a bundler.
 import type { WantSort, WantState } from "./types";
 
-/** Which Wants the list shows. Open is want_list's default: all but Done and Canceled. */
-export type Shown = "open" | "done" | "canceled" | "all";
-
-export const SHOWN: { label: string; value: Shown }[] = [
-  { label: "Open", value: "open" },
-  { label: "Done", value: "done" },
-  { label: "Canceled", value: "canceled" },
-  { label: "All", value: "all" },
-];
+/** Which Wants the list shows: Open (want_list's default: all but Done and Canceled), All, or one state. */
+export type Shown = "open" | "all" | WantState;
 
 export const SORTS: { label: string; value: WantSort }[] = [
   { label: "By state", value: "state" },
-  { label: "By out date", value: "out" },
+  { label: "By name", value: "name" },
+  { label: "By date added", value: "added" },
+  { label: "By release date", value: "released" },
+  { label: "By last search", value: "attempted" },
+  { label: "By next search", value: "next" },
 ];
 
 export type WantsFilter = { name: string; shown: Shown; sort: WantSort };
 
-export function filterOf(query: URLSearchParams): WantsFilter {
+/** `every` is each WantState, so an address naming no state reads as Open. */
+export function filterOf(query: URLSearchParams, every: readonly WantState[]): WantsFilter {
+  const state = query.get("state");
+  const shown: Shown = state === "all" || every.includes(state as WantState) ? (state as Shown) : "open";
   return {
     name: query.get("name") ?? "",
-    shown: SHOWN.find((s) => s.value === query.get("state"))?.value ?? "open",
+    shown,
     sort: SORTS.find((s) => s.value === query.get("sort"))?.value ?? "state",
   };
 }
 
-/** `/wants?name=…&state=done&sort=out`, the first page; defaults stay out of it. */
+/** `/wants?name=…&state=missing&sort=name`, the first page; defaults stay out of it. */
 export function addressOf(filter: WantsFilter): string {
   const query = new URLSearchParams();
   if (filter.name) query.set("name", filter.name);
@@ -37,15 +37,13 @@ export function addressOf(filter: WantsFilter): string {
 }
 
 /** want_list's `states`: none for Open, so the server's default holds. */
-export function statesOf(shown: Shown, every: WantState[]): WantState[] | undefined {
+export function statesOf(shown: Shown, every: readonly WantState[]): WantState[] | undefined {
   switch (shown) {
     case "open":
       return undefined;
-    case "done":
-      return ["available"];
-    case "canceled":
-      return ["canceled"];
     case "all":
-      return every;
+      return [...every];
+    default:
+      return [shown];
   }
 }

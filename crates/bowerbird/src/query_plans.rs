@@ -71,6 +71,13 @@ const WANTS: &[Walk] = &[
         "want",
         "WHERE json_extract(want.body, '$.matched_at') IS NULL",
     ),
+    // `by_state`'s Done and Canceled counts, once per call.
+    walk_of(
+        "title",
+        "0) FROM want JOIN title ON title.id = want.title_id WHERE",
+    ),
+    // The next search's forecast reads each Tracker's Feed: a row per Indexer.
+    walk_of("feed", "FROM feed ORDER BY"),
 ];
 
 /// The page and its count, in `updated_at` order from the body; Retention prunes the history.
@@ -161,8 +168,13 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             walks: WANTS,
         },
         Screen {
-            name: "Wants by out",
-            run: Run::Operation("want_list", json!({"name": "un", "sort": "out"})),
+            name: "Wants by release date",
+            run: Run::Operation("want_list", json!({"name": "un", "sort": "released"})),
+            walks: WANTS,
+        },
+        Screen {
+            name: "Wants by last search",
+            run: Run::Operation("want_list", json!({"name": "un", "sort": "attempted"})),
             walks: WANTS,
         },
         Screen {

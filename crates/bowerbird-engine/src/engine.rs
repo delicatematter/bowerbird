@@ -1346,6 +1346,88 @@ impl Engine {
         Ok(due.into_iter().map(|(_, id)| id).zip(starts).collect())
     }
 
+    /// When each Title's next search starts at `now`, Unix seconds: the sooner of the due
+    /// search, paced as `search_due` paces it, and the backlog search's turn, as its queue
+    /// stands. None for a Title no Job may start for, or whose every wanted Part is being
+    /// searched. A `missing_search` run not yet started is not foreseen: the backlog search
+    /// covers those Parts.
+    async fn search_starts(&self, now: i64) -> Result<HashMap<TitleId, i64>, StoreError> {
+        let settings = self.inner.indexer_settings.get();
+        let catch_up = self.catch_up(now).await?;
+        let since = *self.inner.missing_search_since.lock().await;
+        let profiles = self.inner.plugins.profiles.clone();
+        let languages = self.language_order();
+        let (wanted, history, asked) = self
+            .inner
+            .store
+            .call(move |c| {
+                let wanted = missing_or_wanting_better(c, &profiles, &languages)?;
+                let parts: Vec<PartId> = wanted.iter().map(|w| w.part.id.clone()).collect();
+                Ok((wanted, job::history(c, &parts)?, want::asked(c, &parts)?))
+            })
+            .await?;
+        let title_ids: BTreeSet<TitleId> = wanted.iter().map(|w| w.part.title_id.clone()).collect();
+        let unplaceable = self.unplaceable(title_ids.clone()).await?;
+        let untracked = self.untracked(title_ids).await?;
+        let wanted: Vec<WantedPart> = (wanted.into_iter())
+            .filter(|w| {
+                !unplaceable.contains_key(&w.part.title_id) && !untracked.contains(&w.part.title_id)
+            })
+            .collect();
+        let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
+        let group = |part: &Part| (part.title_id.clone(), part.season, part.state);
+        // The missing path: each group's soonest due Part, as the search pacer hands them out.
+        let mut due: HashMap<_, i64> = HashMap::new();
+        for w in wanted.iter().filter(|w| w.part.state == PartState::Missing) {
+            let id = &w.part.id;
+            if let Some(at) = pacing::search_due_at(searched(id), asked.contains(id), since) {
+                let soonest = due.entry(group(&w.part)).or_insert(at);
+                *soonest = (*soonest).min(at);
+            }
+        }
+        let mut due: Vec<(i64, TitleId)> = (due.into_iter())
+            .map(|((title_id, _, _), at)| (at, title_id))
+            .collect();
+        due.sort_by_key(|(at, _)| *at);
+        let ats: Vec<i64> = due.iter().map(|(at, _)| *at).collect();
+        let paced = self.inner.search_pacer.lock().await.starts(now, &ats);
+        let mut starts: HashMap<TitleId, i64> = HashMap::new();
+        let mut sooner = |title_id: TitleId, at: i64| {
+            let start = starts.entry(title_id).or_insert(at);
+            *start = (*start).min(at);
+        };
+        for ((_, title_id), at) in due.into_iter().zip(paced) {
+            sooner(title_id, at);
+        }
+        if let Some(spacing) = settings.backlog_spacing(catch_up.is_some()) {
+            let parts: Vec<_> = (wanted.iter())
+                .map(|w| (group(&w.part), w.part.id.clone(), searched(&w.part.id)))
+                .collect();
+            let min_interval = settings.backlog_min_interval();
+            let backlog = self.backlog_state().await?;
+            let backlogged = backlog.starts(now, spacing, min_interval, catch_up, &parts);
+            drop(backlog);
+            for ((title_id, _, _), at) in backlogged {
+                sooner(title_id, at);
+            }
+        }
+        Ok(starts)
+    }
+
+    /// [`Engine::search_starts`] for the Want reads, which the store area registers.
+    pub fn search_at_of(&self) -> want::SearchAtOf {
+        let engine = self.clone();
+        Arc::new(move || {
+            let engine = engine.clone();
+            Box::pin(async move {
+                let starts = engine.search_starts(date::now_seconds()).await?;
+                Ok((starts.into_iter())
+                    .map(|(id, at)| (id, date::timestamp(at)))
+                    .collect())
+            })
+        })
+    }
+
     /// What every page's Want read serves a Want's state with (`want::with_state`).
     pub fn served(&self) -> want::Served {
         let plugins = &self.inner.plugins;

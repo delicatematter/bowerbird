@@ -186,6 +186,7 @@ impl World {
             profiles,
             &bowerbird_wants::testing::no_ask_again(),
             &bowerbird_wants::testing::no_match_at(),
+            &bowerbird_wants::testing::no_search_at(),
             &bowerbird_wants::testing::no_picks(),
         )
     }
@@ -206,6 +207,7 @@ impl World {
             profiles,
             &engine.ask_again_of(),
             &engine.match_at_of(),
+            &engine.search_at_of(),
             pick_of,
         );
         bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
@@ -217,6 +219,7 @@ impl World {
         profiles: &Profiles,
         ask_again_of: &want::AskAgainOf,
         match_at_of: &want::MatchAtOf,
+        search_at_of: &want::SearchAtOf,
         pick_of: &want::PickOf,
     ) -> Registry {
         let mut registry = Registry::default();
@@ -242,6 +245,7 @@ impl World {
             &bowerbird_wants::testing::default_languages(),
             ask_again_of,
             match_at_of,
+            search_at_of,
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
             pick_of,
         )

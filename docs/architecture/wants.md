@@ -118,6 +118,24 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Because:** the state needs facts SQL cannot see (Trackers, Probes, file quality), and a page sorted or filtered on a guess shows the wrong Wants. Done Wants, most of a library, are skipped by default.
 **Revisit if:** a library with thousands of open Wants makes the Wants page slow.
 
+### `by_state` counts Done and Canceled in SQL
+**Chose:** while `states` leaves them out, `want_list` counts Done and Canceled Wants from `done_at` and an empty Scope, less a done one whose upgrade runs, which is read with the open ones (#1825).
+**Over:** reading every Want to count it.
+**Because:** a state costs its files judged, and Done is most of a library; `fulfill` keeps `done_at` in step with the word, so the count is exact.
+**Revisit if:** a done Want can read a word other than Done or a working upgrade's.
+
+### Best seen is read from the last search, not kept
+**Chose:** `best_seen` is the `best` of the `missed` a Want already serves, per season with nothing held, and its Trackers come from that Job's `rule chain` steps (#1825). `last_attempt` reads the newest Job not canceled, or the `match_attempt` row while unmatched. Both read the engine's tables directly, like Compare.
+**Over:** a stored best per Part; the Feed rejects, which keep Releases but no verdict.
+**Because:** the store keeps every fact already, so nothing new is written and the store stays frozen. The cost: past `retention.jobs` a Part's latest Job loses its `rule chain` steps, so its Trackers read empty while the rest stays.
+**Revisit if:** a missing film's latest Job routinely outlives `retention.jobs`.
+
+### The next search is foreseen at each read
+**Chose:** `Engine::search_starts` runs the search pacer and the backlog search's queue (`BacklogSearch::starts`) forward from now on each `want_list` and `want_get`, a season of one state as one search (#1825). It reads what the comb reads, so it judges the held files of open Wants.
+**Over:** the time a Part becomes due, `searched_at` plus the backlog search's rest; storing a schedule.
+**Because:** at 4 searches an hour a queue of hundreds drains over days, so a due time alone reads "now" long before the search. A stored time goes stale with every search, setting and Feed gap. The cost: a `missing_search` run not yet started is not foreseen, and the backlog search covers those Parts anyway.
+**Revisit if:** the Wants page gets slow, or a Tracker without a Feed is common.
+
 ### A merged-in Part takes the Want's Scope, but never back on
 **Chose:** a Part a match or Refresh merges in from another Title (#1575) resolves under the Want's Scope as an existing Part, counted `Before`. A held one outside the Scope reads `skipped`, its file kept. A `skipped` one with no live file stays `skipped` when its file is gone or the source does not list it.
 **Over:** keeping the moved Part's state; resolving every moved Part, as `apply_scope` does.

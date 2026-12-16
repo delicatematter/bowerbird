@@ -37,7 +37,9 @@ const title = {
 
 const want = {
   added_at: ago(600),
+  best_seen: [],
   choosing: [],
+  last_attempt: null,
   id: "want_harbourlights000",
   matched: true,
   missed: [],
@@ -73,7 +75,7 @@ const download = {
 };
 
 const answers: Answers = {
-  want_list: { items: [want], total: 1, next_offset: null },
+  want_list: { items: [want], total: 1, next_offset: null, by_state: [{ state: "downloading", wants: 1 }] },
   job_list: { items: [{ id: "job_harbour0000000000", want_id: want.id, download }], total: 1, next_offset: null },
 };
 

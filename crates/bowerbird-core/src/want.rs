@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::id::{IndexerId, JobId, MediaPathId, PartId, WantId};
-use crate::missed::Missed;
+use crate::missed::{BestMissed, Missed};
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
 use crate::plugin::ShowStatus;
@@ -61,6 +61,63 @@ pub struct WantDetail {
     /// and while it needs a match.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub match_at: Option<String>,
+    /// Its last search, or while it is not matched its last match try.
+    pub last_attempt: Option<Attempt>,
+    /// RFC 3339, UTC: when the worker's next search for one of its Parts starts, as the
+    /// pacing stands now. Absent while one runs and when nothing would search it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search_at: Option<String>,
+    /// `YYYY-MM-DD`, UTC: the day its first Part in Scope is out, or was. Absent when none
+    /// is dated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub released: Option<String>,
+    /// While nothing is held, the best Release its last search saw and did not take: one for
+    /// a film, and for a show one per season of which nothing is held.
+    pub best_seen: Vec<BestSeen>,
+}
+
+/// A Want's last search or match try.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Attempt {
+    /// RFC 3339, UTC.
+    pub at: String,
+    pub outcome: AttemptOutcome,
+}
+
+text_enum! {
+    /// What a search or match try came to, in one word.
+    pub enum AttemptOutcome ("attempt outcome") {
+        /// Its Job still searches or judges.
+        Searching = "searching",
+        /// Its Job collects Releases to choose among.
+        Choosing = "choosing",
+        /// A Release was taken.
+        Taken = "taken",
+        /// Releases were judged and none fit.
+        NoneFit = "none_fit",
+        /// Its Job failed after taking a Release, or could not judge.
+        Failed = "failed",
+        /// The metadata source answered and nothing fits the name and year.
+        NotFound = "not_found",
+        /// Several Titles fit the name and year: `needs_pick`.
+        Several = "several",
+        /// The metadata source did not answer.
+        Unanswered = "unanswered",
+    }
+}
+
+/// The best Release one season's last search saw, or a film's, and why it was not taken.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct BestSeen {
+    /// Null for a film.
+    pub season: Option<u32>,
+    pub job_id: JobId,
+    #[serde(flatten)]
+    pub best: BestMissed,
+    /// The Trackers that offered it. Empty once Retention pruned its Job's judgments.
+    pub indexers: Vec<IndexerId>,
+    /// Why it was not taken, in a word or two.
+    pub why: String,
 }
 
 impl From<Want> for WantDetail {
@@ -76,6 +133,10 @@ impl From<Want> for WantDetail {
             refusals: 0,
             picked: Vec::new(),
             match_at: None,
+            last_attempt: None,
+            search_at: None,
+            released: None,
+            best_seen: Vec::new(),
         }
     }
 }

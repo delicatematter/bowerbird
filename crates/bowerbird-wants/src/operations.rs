@@ -32,6 +32,7 @@ pub fn register(
     languages_of: &LanguagesOf,
     ask_again_of: &want::AskAgainOf,
     match_at_of: &want::MatchAtOf,
+    search_at_of: &want::SearchAtOf,
     adopt_kept_of: &want::AdoptKeptOf,
     pick_of: &want::PickOf,
 ) -> Result<(), RegistryError> {
@@ -61,6 +62,7 @@ pub fn register(
             order_of: order_of.clone(),
             languages_of: languages_of.clone(),
             match_at_of: match_at_of.clone(),
+            search_at_of: search_at_of.clone(),
         })?
         .register(WantGet {
             store: store.clone(),
@@ -68,6 +70,7 @@ pub fn register(
             order_of: order_of.clone(),
             languages_of: languages_of.clone(),
             match_at_of: match_at_of.clone(),
+            search_at_of: search_at_of.clone(),
         })?
         .register(WantRescope {
             store: store.clone(),
@@ -602,7 +605,6 @@ pub struct WantListInput {
     /// `canceled`.
     #[serde(default)]
     pub states: Option<Vec<WantState>>,
-    /// `state` (default) or `out` (soonest `out_date` first).
     #[serde(default)]
     pub sort: want::WantSort,
     #[serde(default)]
@@ -615,6 +617,9 @@ pub struct WantListInput {
 pub struct WantListOutput {
     #[serde(flatten)]
     pub page: Page<WantDetail>,
+    /// Every Want whose name contains `name`, whatever `states` keeps: one row per state
+    /// some Want is in, in `state` order.
+    pub by_state: Vec<want::StateCount>,
 }
 
 pub struct WantList {
@@ -623,6 +628,7 @@ pub struct WantList {
     order_of: want::TrackerOrderOf,
     languages_of: LanguagesOf,
     match_at_of: want::MatchAtOf,
+    search_at_of: want::SearchAtOf,
 }
 
 impl Operation for WantList {
@@ -630,10 +636,16 @@ impl Operation for WantList {
     const DESCRIPTION: &'static str = "List Wants in `state` order, needing a person \
         first; `states` keeps only those states, by default all but available (done) and \
         canceled. `name` \
-        keeps those whose name contains it; `sort: out` puts the soonest `out_date` first. \
+        keeps those whose name contains it. `sort` orders the whole list before paging: \
+        `state`, `name`, `added`, `released`, `attempted` \
+        (newest `last_attempt`) or `next` (soonest `search_at` or `match_at`). `by_state` \
+        counts every Want of that name by state. \
         `progress.wants_better` counts held files a better Release would replace. `needs_pick`: pass the chosen tmdb_id to want_match. `missed` says why the \
         last search of a missing one took nothing; `refusals` counts the Releases refused for \
-        those. `match_at`: when the worker matches next.";
+        those. `best_seen`: with nothing held, the best Release the last search saw, its \
+        Trackers and `why` it was not taken, per season for a show. `last_attempt`: the \
+        last search or match try and its outcome. `match_at`, `search_at`: when the worker \
+        matches or searches next.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
     type Output = WantListOutput;
@@ -648,31 +660,27 @@ impl Operation for WantList {
         let served = self.served.clone();
         let order_of = self.order_of.clone();
         let languages = (self.languages_of)();
-        let (mut wants, total) = self
+        let due = want::Due::of(&self.match_at_of, &self.search_at_of).await?;
+        let listed = self
             .store
             .call(move |connection| {
-                let (mut wants, total) = want::list(
+                let mut listed = want::list(
                     connection,
                     name.as_deref(),
                     input.states.as_deref(),
                     input.sort,
                     &served,
+                    &due,
                     offset.get(),
                     limit,
                 )?;
-                for want in &mut wants {
-                    want::with_searched_at(connection, want)?;
-                }
-                want::with_missed(connection, &mut wants)?;
-                want::with_refusals(connection, &mut wants)?;
-                want::with_picked(connection, &mut wants)?;
-                want::with_choosing(connection, &order_of, &languages, &mut wants)?;
-                Ok((wants, total))
+                want::with_detail(connection, &order_of, &languages, &mut listed.wants)?;
+                Ok(listed)
             })
             .await?;
-        want::with_match_at(&self.match_at_of, &mut wants).await?;
         Ok(WantListOutput {
-            page: Page::new(wants, total, offset),
+            page: Page::new(listed.wants, listed.total, offset),
+            by_state: listed.by_state,
         })
     }
 }
@@ -782,6 +790,7 @@ pub struct WantGet {
     order_of: want::TrackerOrderOf,
     languages_of: LanguagesOf,
     match_at_of: want::MatchAtOf,
+    search_at_of: want::SearchAtOf,
 }
 
 impl Operation for WantGet {
@@ -790,7 +799,7 @@ impl Operation for WantGet {
         progress, with the Parts in its Scope (`skipped: true` adds the rest), each with its \
         release dates, `out_date` and `running`; the Want's `out_date` is the soonest of its Parts not out yet. `needs_pick`: its name fits several Titles; \
         match_attempt_list has them, want_match with a tmdb_id picks one. \
-        `state`, `progress`, `refusals` and `match_at` as want_list serves them. \
+        `state`, `progress`, `refusals`, `best_seen`, `last_attempt`, `match_at` and `search_at` as want_list serves them. \
         `missed` says why the last search of a missing film or episode took nothing: \
         how many distinct releases, why each group was ruled out, and the best that missed. \
         A Want deleted when \
@@ -821,11 +830,7 @@ impl Operation for WantGet {
                     got => WantDetail::from(got?),
                 };
                 want::with_state(connection, &served, std::slice::from_mut(&mut want))?;
-                want::with_searched_at(connection, &mut want)?;
-                want::with_missed(connection, std::slice::from_mut(&mut want))?;
-                want::with_refusals(connection, std::slice::from_mut(&mut want))?;
-                want::with_picked(connection, std::slice::from_mut(&mut want))?;
-                want::with_choosing(
+                want::with_detail(
                     connection,
                     &order_of,
                     &languages,
@@ -850,7 +855,9 @@ impl Operation for WantGet {
                 })
             })
             .await?;
-        want::with_match_at(&self.match_at_of, std::slice::from_mut(&mut output.want)).await?;
+        want::Due::of(&self.match_at_of, &self.search_at_of)
+            .await?
+            .fill(std::slice::from_mut(&mut output.want));
         Ok(output)
     }
 }

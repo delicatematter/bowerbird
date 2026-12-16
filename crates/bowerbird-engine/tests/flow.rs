@@ -2660,6 +2660,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &bowerbird_wants::testing::default_languages(),
             &bowerbird_wants::testing::no_ask_again(),
             &bowerbird_wants::testing::no_match_at(),
+            &bowerbird_wants::testing::no_search_at(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
             &bowerbird_wants::testing::no_picks(),
         )
@@ -2767,6 +2768,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
             &bowerbird_wants::testing::default_languages(),
             &engine.ask_again_of(),
             &engine.match_at_of(),
+            &engine.search_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
             &engine.pick_of(),
         )

@@ -2095,20 +2095,93 @@ tr.arrived {
   margin-top: 8px;
 }
 
-.wants .profile {
-  font-family: var(--mono);
-  font-size: 13.5px;
-  white-space: nowrap;
-}
-
 .state-lines {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.wants .state-lines .download {
-  min-width: 16rem;
+/* A Want: the Library's card laid on its side, so its values have room beside the poster. Only
+   the poster and the name are links, so the help marks inside stay buttons. */
+.want-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(30rem, 100%), 1fr));
+  gap: 16px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.want-card {
+  display: flex;
+  min-width: 0;
+  border-radius: var(--radius);
+  background: var(--graphite);
+  box-shadow: 0 0 0 1px var(--edge);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 16rem;
+}
+
+.want-card > .gate {
+  display: block;
+  flex: none;
+  width: 8.5rem;
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.want-card > .gate:hover .poster {
+  filter: brightness(1.12);
+}
+
+.want-card .card-body {
+  min-width: 0;
+}
+
+.want-card .card-name {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.want-card .card-name:hover {
+  text-decoration: underline;
+}
+
+.want-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.want-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.want-facts dt {
+  color: var(--mute);
+}
+
+.want-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.want-facts .pill {
+  font-size: 13px;
+}
+
+.want-counts {
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-bottom: 12px;
+}
+
+.want-counts .trouble {
+  color: var(--redhi);
 }
 
 .releases .best {
@@ -3387,12 +3460,8 @@ button.help-mark:focus-visible {
     grid-column: 2;
   }
 
-  .wants .state-lines {
-    flex: 1;
-  }
-
-  .wants .state-lines .download {
-    min-width: 0;
+  .want-card > .gate {
+    width: 6rem;
   }
 
   .disk-file-head {

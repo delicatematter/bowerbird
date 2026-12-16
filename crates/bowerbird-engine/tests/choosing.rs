@@ -323,6 +323,7 @@ impl Harness {
             &bowerbird_wants::testing::default_languages(),
             &self.engine.ask_again_of(),
             &self.engine.match_at_of(),
+            &self.engine.search_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
             &self.engine.pick_of(),
         )

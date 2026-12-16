@@ -195,6 +195,7 @@ async fn with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_
         &bowerbird_wants::testing::default_languages(),
         &bowerbird_wants::testing::no_ask_again(),
         &bowerbird_wants::testing::no_match_at(),
+        &bowerbird_wants::testing::no_search_at(),
         &bowerbird_library::media_file::adopt_kept_of(world.library_config.clone()),
         &bowerbird_wants::testing::no_picks(),
     )
@@ -328,6 +329,7 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
         &bowerbird_wants::testing::default_languages(),
         &bowerbird_wants::testing::no_ask_again(),
         &bowerbird_wants::testing::no_match_at(),
+        &bowerbird_wants::testing::no_search_at(),
         &bowerbird_library::media_file::adopt_kept_of(world.library_config.clone()),
         &bowerbird_wants::testing::no_picks(),
     )

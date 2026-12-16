@@ -787,10 +787,11 @@ mod tests {
                 None,
                 want::WantSort::State,
                 &bowerbird_wants::testing::served(),
+                &want::Due::default(),
                 0,
                 u32::MAX,
             )?
-            .0;
+            .wants;
             let named: Vec<&str> = wants.iter().map(|w| w.want.title.name.as_str()).collect();
             assert_eq!(named, ["The Matrix", "Up", "Breaking Bad"]);
             let matrix = want::find(
@@ -857,10 +858,11 @@ mod tests {
                     None,
                     want::WantSort::State,
                     &bowerbird_wants::testing::served(),
+                    &want::Due::default(),
                     0,
                     u32::MAX,
                 )?
-                .0
+                .wants
                 .len(),
                 3
             );

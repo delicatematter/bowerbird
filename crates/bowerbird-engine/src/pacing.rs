@@ -1,6 +1,8 @@
 //! When the worker matches a Want or searches a Part on its own. Pure: every function
 //! takes the clock as Unix seconds.
 
+use std::collections::HashMap;
+
 use bowerbird_core::date;
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::ShowStatus;
@@ -77,18 +79,29 @@ pub(crate) fn backlog_queue<T>(
 ) -> Vec<T> {
     let mut queue: Vec<(i64, T)> = items
         .into_iter()
-        .filter_map(|(item, searched)| match searched {
-            Searched::Never => Some((i64::MIN, item)),
-            Searched::Running => None,
-            Searched::At(at) => {
-                let rested = at.saturating_add(min_interval) <= now;
-                let before_gap = gap_opened_at.is_some_and(|opened| at < opened);
-                (rested || before_gap).then_some((at, item))
-            }
+        .filter_map(|(item, searched)| {
+            let (order, due) = backlog_due(searched, now, min_interval, gap_opened_at)?;
+            (due <= now).then_some((order, item))
         })
         .collect();
-    queue.sort_by_key(|(at, _)| *at);
+    queue.sort_by_key(|(order, _)| *order);
     queue.into_iter().map(|(_, item)| item).collect()
+}
+
+/// A Part's place in the backlog search's queue and when it is due there, `now` at the
+/// earliest; None while a search runs.
+fn backlog_due(
+    searched: Searched,
+    now: i64,
+    min_interval: i64,
+    gap_opened_at: Option<i64>,
+) -> Option<(i64, i64)> {
+    match searched {
+        Searched::Never => Some((i64::MIN, now)),
+        Searched::Running => None,
+        Searched::At(at) if gap_opened_at.is_some_and(|opened| at < opened) => Some((at, now)),
+        Searched::At(at) => Some((at, at.saturating_add(min_interval).max(now))),
+    }
 }
 
 /// The backlog search's clock: when it last searched. The spacing is read at each check, so a gap's
@@ -156,6 +169,64 @@ impl BacklogSearch {
             self.last = Some(now);
         }
         ready
+    }
+
+    /// When the backlog search starts each group's first search from `now`, if nothing else
+    /// changes: the Parts [`BacklogSearch::next_alone`] holds first, then [`backlog_queue`]'s order, one search
+    /// per `spacing`, a group's Parts due by then in one search. `parts` gives each Part its
+    /// group, as [`search_groups`] would join it.
+    pub fn starts<G: Clone + Eq + std::hash::Hash>(
+        &self,
+        now: i64,
+        spacing: i64,
+        min_interval: i64,
+        gap_opened_at: Option<i64>,
+        parts: &[(G, PartId, Searched)],
+    ) -> HashMap<G, i64> {
+        let mut starts: HashMap<G, i64> = HashMap::new();
+        let mut slot = match self.last {
+            Some(last) if last <= now => last.saturating_add(spacing).max(now),
+            _ => now,
+        };
+        for left in &self.after_season {
+            let searched = parts.iter().find(|(_, id, _)| *id == left.part_id);
+            let Some((group, _, searched)) = searched else {
+                continue;
+            };
+            if left.at.saturating_add(min_interval) <= now || *searched == Searched::Running {
+                continue;
+            }
+            starts.entry(group.clone()).or_insert(slot);
+            slot = slot.saturating_add(spacing);
+        }
+        let mut queue: Vec<(i64, i64, &G)> = (parts.iter())
+            .filter_map(|(group, _, searched)| {
+                let (order, due) = backlog_due(*searched, now, min_interval, gap_opened_at)?;
+                Some((order, due, group))
+            })
+            .collect();
+        queue.sort_by_key(|(at, _, _)| *at);
+        // Each group's dues in queue order, and how many of them a search took.
+        let mut dues: HashMap<&G, (Vec<i64>, usize)> = HashMap::new();
+        for (_, due, group) in &queue {
+            dues.entry(*group).or_default().0.push(*due);
+        }
+        for (_, due, group) in &queue {
+            let Some((group_dues, taken)) = dues.get_mut(group) else {
+                continue;
+            };
+            if group_dues.get(*taken).is_none_or(|first| first != due) {
+                continue;
+            }
+            let at = slot.max(*due);
+            starts.entry((*group).clone()).or_insert(at);
+            *taken += group_dues[*taken..]
+                .iter()
+                .take_while(|d| **d <= at)
+                .count();
+            slot = at.saturating_add(spacing);
+        }
+        starts
     }
 }
 
@@ -420,6 +491,47 @@ mod tests {
             backlog_queue(now, parts, 24 * HOUR, Some(23 * HOUR + 1)),
             ["never", "last week", "yesterday", "an hour ago"],
             "searched before the gap opened: due again"
+        );
+    }
+
+    #[test]
+    fn the_backlog_search_foresees_one_search_per_spacing_in_its_queue_order() {
+        let (now, spacing, rest) = (1000, 100, 500);
+        let parts = [
+            ("a", part_id(1), Searched::At(400)),
+            ("a", part_id(2), Searched::At(450)),
+            ("b", part_id(3), Searched::Never),
+            ("c", part_id(4), Searched::At(900)),
+            ("d", part_id(5), Searched::Running),
+        ];
+        let starts = |backlog: &BacklogSearch, gap| {
+            let starts = backlog.starts(now, spacing, rest, gap, &parts);
+            let mut starts: Vec<(&str, i64)> = starts.into_iter().collect();
+            starts.sort_unstable();
+            starts
+        };
+        let idle = BacklogSearch::default();
+        assert_eq!(
+            starts(&idle, None),
+            [("a", 1100), ("b", 1000), ("c", 1400)],
+            "never searched first; a's second Part goes with its first; c waits out its rest"
+        );
+        assert_eq!(
+            starts(&idle, Some(950)),
+            [("a", 1100), ("b", 1000), ("c", 1200)],
+            "searched before the gap: due now"
+        );
+        let busy = BacklogSearch {
+            last: Some(980),
+            after_season: vec![SeasonLeftover {
+                part_id: part_id(4),
+                at: 990,
+            }],
+        };
+        assert_eq!(
+            starts(&busy, None),
+            [("a", 1280), ("b", 1180), ("c", 1080)],
+            "a Part a season search left goes first, a spacing after the last search"
         );
     }
 

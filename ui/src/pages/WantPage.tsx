@@ -61,6 +61,7 @@ import {
   shortTimeLabel,
   spanMinutes,
   timeLabel,
+  untilLabel,
   withoutYear,
 } from "../words";
 import { MediaPathValue, touchesTitle } from "./TitlePage";
@@ -331,7 +332,13 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
       {want.match_at && (
         <>
           <dt>Matches</dt>
-          <dd>{Date.parse(want.match_at) <= now ? "now" : shortTimeLabel(want.match_at, now)}</dd>
+          <dd>{untilLabel(want.match_at, now)}</dd>
+        </>
+      )}
+      {want.search_at && (
+        <>
+          <dt>Next search</dt>
+          <dd>{untilLabel(want.search_at, now)}</dd>
         </>
       )}
       {choosing && (
