@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use std::cmp::Ordering;
 
-use crate::rank::lower_first;
+use crate::rank::standing;
 use crate::running::Measured;
 
 const BYTES_PER_GB: f64 = 1e9;
@@ -114,6 +114,13 @@ pub struct Preferred {
     /// `None` when the file's Tracker is not known, as an adopted file's: the rung is skipped.
     pub held: Option<bool>,
     pub offered: bool,
+}
+
+/// What a done Want takes over its file, by `engine.upgrade_language_when_done`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhenDone {
+    LevelOnly,
+    LevelOrLanguage,
 }
 
 /// One Level's answer for one release, for `profile_check`.
@@ -263,37 +270,46 @@ impl CompiledProfile {
             }
     }
 
-    /// Whether a Release may still move the file up a Level, to any Level from none, or to an
-    /// earlier language: all a done Want takes, from a Feed only; an open Want's is
-    /// [`CompiledProfile::wants_better`].
+    /// Whether a Release may still move the file up a Level, to any Level from none, or, with
+    /// [`WhenDone::LevelOrLanguage`], to a better language standing: all a done Want takes,
+    /// from a Feed only; an open Want's is [`CompiledProfile::wants_better`].
     pub fn wants_better_when_done(
         &self,
         on_disk: &Quality,
         measured: Measured,
         held_in: Spoken,
+        when_done: WhenDone,
     ) -> bool {
-        in_a_later_language(held_in) || !self.fit(on_disk, measured).is_ok_and(|fit| fit.level == 0)
+        when_done == WhenDone::LevelOrLanguage && can_stand_better(held_in)
+            || !self.fit(on_disk, measured).is_ok_and(|fit| fit.level == 0)
     }
 
-    /// [`CompiledProfile::upgrade`] for a done Want: only a higher Level or an earlier
-    /// language is better, and any Level for a file that meets none.
+    /// [`CompiledProfile::upgrade`] for a done Want: only a higher Level is better, any Level
+    /// for a file that meets none, and with [`WhenDone::LevelOrLanguage`] a better language
+    /// standing.
     pub fn upgrade_when_done(
         &self,
         (on_disk, measured, held_in): (&Quality, Measured, Spoken),
         (candidate, candidate_in): (&Fit, Spoken),
         preferred: Preferred,
+        when_done: WhenDone,
     ) -> Upgrade {
         let upgrade = self.upgrade(
             (on_disk, measured, held_in),
             (candidate, candidate_in),
             preferred,
         );
-        let earlier = in_a_later_language(held_in)
-            && lower_first(candidate_in.place) > lower_first(held_in.place);
+        let better_language = when_done == WhenDone::LevelOrLanguage
+            && can_stand_better(held_in)
+            && standing(candidate_in) > standing(held_in);
         match self.fit(on_disk, measured) {
-            Ok(held) if upgrade.is_upgrade && candidate.level >= held.level && !earlier => {
+            Ok(held) if upgrade.is_upgrade && candidate.level >= held.level && !better_language => {
+                let only = match when_done {
+                    WhenDone::LevelOrLanguage => "only a higher Level or a better language",
+                    WhenDone::LevelOnly => "only a higher Level",
+                };
                 Upgrade::no(format!(
-                    "{}, as on disk, and the Want is done: only a higher Level or an earlier language",
+                    "{}, as on disk, and the Want is done: {only}",
                     self.level_name(candidate.level)
                 ))
             }
@@ -308,7 +324,7 @@ impl CompiledProfile {
     }
 
     /// Better ranks above the file as a Release ranks (`Rank`): a higher Level, then at the
-    /// same Level a language earlier on the list, then a preferred Tracker's over another's,
+    /// same Level a better language standing ([`standing`]), then a preferred Tracker's over another's,
     /// then on target while the file is not. A language the list does not take betters
     /// nothing, not even a CAM.
     pub fn upgrade(
@@ -343,7 +359,7 @@ impl CompiledProfile {
                 .unwrap_or_default()
         };
         // Rank's own language order, so choosing and replacing cannot disagree.
-        let language = lower_first(candidate_in.place).cmp(&lower_first(held_in.place));
+        let language = standing(candidate_in).cmp(&standing(held_in));
         if candidate.level < held.level {
             Upgrade::yes(format!("{new_name} is above {old_name} on disk"))
         } else if candidate.level > held.level {
@@ -351,14 +367,14 @@ impl CompiledProfile {
         } else if language == Ordering::Greater {
             Upgrade::yes(format!(
                 "{new_name}, as on disk, in {}, before {} on disk",
-                language_words(candidate_in.language),
-                language_words(held_in.language)
+                standing_words(candidate_in),
+                standing_words(held_in)
             ))
         } else if language == Ordering::Less {
             Upgrade::no(format!(
                 "{new_name}, as on disk, in {}, after {} on disk",
-                language_words(candidate_in.language),
-                language_words(held_in.language)
+                standing_words(candidate_in),
+                standing_words(held_in)
             ))
         } else if preferred.held == Some(true) && !preferred.offered {
             Upgrade::no(format!(
@@ -539,6 +555,22 @@ fn in_a_later_language(held_in: Spoken) -> bool {
     held_in.place.is_some_and(|place| place > 0)
 }
 
+/// A file a better language standing could replace: in a later language, or in a listed one
+/// beside another (#2103). One the list does not take is left alone, as above.
+fn can_stand_better(held_in: Spoken) -> bool {
+    in_a_later_language(held_in) || held_in.place.is_some() && !held_in.alone
+}
+
+/// `English`, or `English beside another` for a name stating more than one language.
+fn standing_words(spoken: Spoken) -> String {
+    let words = language_words(spoken.language);
+    if spoken.alone {
+        words
+    } else {
+        format!("{words} beside another")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bowerbird_core::ConfigKind;
@@ -549,6 +581,7 @@ mod tests {
     use super::*;
     use crate::builtin_profiles;
     use crate::running::Running;
+    use WhenDone::{LevelOnly, LevelOrLanguage};
     use bowerbird_core::Kind;
 
     const GB: u64 = 1_000_000_000;
@@ -560,6 +593,7 @@ mod tests {
     const ORIGINAL: Spoken = Spoken {
         language: bowerbird_core::Language::Original,
         place: Some(0),
+        alone: true,
     };
 
     fn compiled(profile: serde_json::Value) -> CompiledProfile {
@@ -707,7 +741,7 @@ mod tests {
             "removed": false, "needs_pick": false, "tags": [],
         }))
         .unwrap();
-        Languages::new(&[Language::Original, Language::Hungarian], &title).spoken(language)
+        Languages::new(&[Language::Original, Language::Hungarian], &title).spoken_of(&[language])
     }
 
     #[test]
@@ -745,7 +779,8 @@ mod tests {
         let held = (&hd(), film(10), spoken(Original));
         let upgrade = profile.upgrade(held, (&fit, spoken(Hungarian)), UNKNOWN);
         assert!(upgrade.is_upgrade, "{upgrade:?}");
-        let done = profile.upgrade_when_done(held, (&fit, spoken(Hungarian)), UNKNOWN);
+        let done =
+            profile.upgrade_when_done(held, (&fit, spoken(Hungarian)), UNKNOWN, LevelOrLanguage);
         assert!(done.is_upgrade, "{done:?}");
     }
 
@@ -762,18 +797,69 @@ mod tests {
             !profile.wants_better(&uhd(), on_target, spoken(French)),
             "not listed"
         );
-        assert!(!profile.wants_better_when_done(&uhd(), on_target, spoken(Original)));
-        assert!(profile.wants_better_when_done(&uhd(), on_target, spoken(Hungarian)));
+        assert!(!profile.wants_better_when_done(
+            &uhd(),
+            on_target,
+            spoken(Original),
+            LevelOrLanguage
+        ));
+        assert!(profile.wants_better_when_done(
+            &uhd(),
+            on_target,
+            spoken(Hungarian),
+            LevelOrLanguage
+        ));
         let fit = profile.fit(&uhd(), on_target).unwrap();
         let dub = (&uhd(), on_target, spoken(Hungarian));
-        let done = profile.upgrade_when_done(dub, (&fit, spoken(Original)), UNKNOWN);
+        let done =
+            profile.upgrade_when_done(dub, (&fit, spoken(Original)), UNKNOWN, LevelOrLanguage);
         assert!(done.is_upgrade, "{done:?}");
         let off_target = (&uhd(), film(26), spoken(Original));
-        let done = profile.upgrade_when_done(off_target, (&fit, spoken(Original)), UNKNOWN);
+        let done = profile.upgrade_when_done(
+            off_target,
+            (&fit, spoken(Original)),
+            UNKNOWN,
+            LevelOrLanguage,
+        );
         assert!(!done.is_upgrade, "{done:?}");
         let lower = profile.fit(&hd(), film(10)).unwrap();
-        let done = profile.upgrade_when_done(dub, (&lower, spoken(Original)), UNKNOWN);
+        let done =
+            profile.upgrade_when_done(dub, (&lower, spoken(Original)), UNKNOWN, LevelOrLanguage);
         assert!(!done.is_upgrade, "{done:?}");
+    }
+
+    /// #2103: with `engine.upgrade_language_when_done` off, a done Want takes no language swap,
+    /// an earlier language nor the same one alone, but still a higher Level.
+    ///
+    /// Mutation: `better_language` not reading `when_done`: both language upgrades are taken off.
+    #[test]
+    fn a_done_want_swaps_for_a_language_only_with_the_switch() {
+        use bowerbird_core::Language::{Hungarian, Original};
+        let profile = four_k();
+        let on_target = film(40);
+        let fit = profile.fit(&uhd(), on_target).unwrap();
+        let beside = Spoken {
+            alone: false,
+            ..spoken(Original)
+        };
+        for held_in in [spoken(Hungarian), beside] {
+            let held = (&uhd(), on_target, held_in);
+            for (when_done, takes) in [(LevelOrLanguage, true), (LevelOnly, false)] {
+                let done =
+                    profile.upgrade_when_done(held, (&fit, spoken(Original)), UNKNOWN, when_done);
+                assert_eq!(
+                    done.is_upgrade, takes,
+                    "{held_in:?} {when_done:?}: {done:?}"
+                );
+                assert_eq!(
+                    profile.wants_better_when_done(&uhd(), on_target, held_in, when_done),
+                    takes
+                );
+            }
+        }
+        let below = (&hd(), film(10), beside);
+        let done = profile.upgrade_when_done(below, (&fit, beside), UNKNOWN, LevelOnly);
+        assert!(done.is_upgrade, "{done:?}");
     }
 
     #[test]
@@ -885,7 +971,7 @@ mod tests {
             let rank = Rank {
                 parts: 1,
                 fit: Some(profile.fit(&hd(), at(size)).unwrap()),
-                language: Some(0),
+                language: ORIGINAL,
                 preferred: false,
                 revision: 1,
                 seeders: Some(10_u32.pow(4 - u32::try_from(index).unwrap())),
@@ -964,6 +1050,7 @@ mod tests {
             (&hd(), at(5.0), ORIGINAL),
             (&off_target, ORIGINAL),
             preferred(Some(false), true),
+            LevelOrLanguage,
         );
         assert!(
             !done.is_upgrade,
@@ -997,7 +1084,7 @@ mod tests {
         for size in [0.5, 12.0] {
             assert!(profile.wants_better(&hd(), at(size), ORIGINAL), "{size}");
             assert!(
-                profile.wants_better_when_done(&hd(), at(size), ORIGINAL),
+                profile.wants_better_when_done(&hd(), at(size), ORIGINAL, LevelOrLanguage),
                 "{size}"
             );
             let upgrade =
@@ -1006,18 +1093,28 @@ mod tests {
             assert!(upgrade.reason.contains("meets no Level"), "{upgrade:?}");
             assert!(
                 profile
-                    .upgrade_when_done((&hd(), at(size), ORIGINAL), (&offered, ORIGINAL), UNKNOWN)
+                    .upgrade_when_done(
+                        (&hd(), at(size), ORIGINAL),
+                        (&offered, ORIGINAL),
+                        UNKNOWN,
+                        LevelOrLanguage
+                    )
                     .is_upgrade
             );
         }
         let held = profile.fit(&hd(), at(2.7)).unwrap();
         assert!(
-            !profile.wants_better_when_done(&hd(), at(2.7), ORIGINAL),
+            !profile.wants_better_when_done(&hd(), at(2.7), ORIGINAL, LevelOrLanguage),
             "top Level"
         );
         assert!(
             !profile
-                .upgrade_when_done((&hd(), at(2.7), ORIGINAL), (&held, ORIGINAL), UNKNOWN)
+                .upgrade_when_done(
+                    (&hd(), at(2.7), ORIGINAL),
+                    (&held, ORIGINAL),
+                    UNKNOWN,
+                    LevelOrLanguage
+                )
                 .is_upgrade
         );
     }

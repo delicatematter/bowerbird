@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::EngineSettings;
 use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::SeedingRule;
 use bowerbird_core::id::{
@@ -17,7 +18,8 @@ use bowerbird_library::LibraryConfig;
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
-use bowerbird_rules::{LanguagesOf, Profiles};
+use bowerbird_rules::{Profiles, WhenDone};
+use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
 use bowerbird_wants::{DatedPart, PartGroup, by_season, want, warning};
@@ -58,13 +60,13 @@ pub fn register(
             library_config: engine.inner.library_config.clone(),
             served: engine.served(),
             profiles: engine.inner.plugins.profiles.clone(),
-            languages_of: crate::languages_of(engine.inner.settings.clone()),
+            settings: engine.inner.settings.clone(),
         })?
         .register(TitleGet {
             store: store.clone(),
             served: engine.served(),
             profiles: engine.inner.plugins.profiles.clone(),
-            languages_of: crate::languages_of(engine.inner.settings.clone()),
+            settings: engine.inner.settings.clone(),
         })?
         .register(FeedList {
             engine: engine.clone(),
@@ -999,7 +1001,7 @@ pub struct TitleList {
     library_config: LibraryConfig,
     served: Served,
     profiles: Profiles,
-    languages_of: LanguagesOf,
+    settings: Live<EngineSettings>,
 }
 
 impl Operation for TitleList {
@@ -1053,7 +1055,8 @@ impl Operation for TitleList {
         };
         let served = self.served.clone();
         let profiles = self.profiles.clone();
-        let languages = (self.languages_of)();
+        let settings = self.settings.get();
+        let (languages, when_done) = (settings.languages.clone(), settings.when_done());
         let order: Vec<MediaPathId> = library
             .iter()
             .flat_map(|library| library.media_path_ids().cloned())
@@ -1065,7 +1068,9 @@ impl Operation for TitleList {
                     let title_ids: BTreeSet<TitleId> =
                         wanting_better(connection, &profiles, &languages)?
                             .into_iter()
-                            .chain(wanting_better_when_done(connection, &profiles, &languages)?)
+                            .chain(wanting_better_when_done(
+                                connection, &profiles, &languages, when_done,
+                            )?)
                             .map(|wanted| wanted.part.title_id)
                             .collect();
                     filter.title_ids = Some(title_ids.into_iter().collect());
@@ -1220,7 +1225,7 @@ pub struct TitleGet {
     store: Store,
     served: Served,
     profiles: Profiles,
-    languages_of: LanguagesOf,
+    settings: Live<EngineSettings>,
 }
 
 impl Operation for TitleGet {
@@ -1258,7 +1263,8 @@ impl Operation for TitleGet {
         let id = input.title_id;
         let served = self.served.clone();
         let profiles = self.profiles.clone();
-        let languages = (self.languages_of)();
+        let settings = self.settings.get();
+        let (languages, when_done) = (settings.languages.clone(), settings.when_done());
         Ok(self
             .store
             .call(move |connection| {
@@ -1318,7 +1324,7 @@ impl Operation for TitleGet {
                 let media_files = judged(
                     connection,
                     &profiles,
-                    &languages,
+                    (&languages, when_done),
                     &summary.title,
                     &served,
                     &outside,
@@ -1363,7 +1369,7 @@ impl Operation for TitleGet {
 fn judged(
     connection: &Connection,
     profiles: &Profiles,
-    order: &[Language],
+    (order, when_done): (&[Language], WhenDone),
     title: &Title,
     parts: &[&DatedPart],
     outside: &HashSet<PartId>,
@@ -1385,8 +1391,7 @@ fn judged(
             let mut judgment = judge_held(connection, profiles, order, &mut compiled, &wanted)?;
             // Nothing looks for better outside the Scope (#1898).
             if outside.contains(&part.id) {
-                judgment.wants_better = false;
-                judgment.wants_better_when_done = false;
+                judgment.want_nothing_better();
             }
             judgments.insert(part.id.clone(), judgment);
         }
@@ -1403,7 +1408,7 @@ fn judged(
                 wants_better: if open {
                     judgment.wants_better
                 } else {
-                    done && judgment.wants_better_when_done
+                    done && judgment.wants_better_when_done(when_done)
                 },
                 unmet: judgment.unmet,
             }
@@ -1883,7 +1888,7 @@ mod tests {
                 store: store.clone(),
                 served: bowerbird_wants::testing::served(),
                 profiles: Profiles::builtin(),
-                languages_of: bowerbird_wants::testing::default_languages(),
+                settings: Live::fixed(crate::EngineSettings::default()),
             };
             let input = TitleGetInput {
                 title_id: title_id.clone(),
@@ -2063,7 +2068,7 @@ mod tests {
             store,
             served: bowerbird_wants::testing::served(),
             profiles: Profiles::builtin(),
-            languages_of: bowerbird_wants::testing::default_languages(),
+            settings: Live::fixed(crate::EngineSettings::default()),
         }
         .call(
             context,

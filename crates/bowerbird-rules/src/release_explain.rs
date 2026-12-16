@@ -106,8 +106,6 @@ pub struct ExplainedRelease {
     #[serde(skip)]
     level_name: String,
     #[serde(skip)]
-    language: Language,
-    #[serde(skip)]
     ranked: Rank,
 }
 
@@ -188,7 +186,7 @@ fn explain(
     let on_disk = input.on_disk_name.as_ref().map(|name| {
         let parsed = bowerbird_parser::for_kind(kind).parse(name);
         OnDisk {
-            stated: parsed.languages,
+            stated: parsed.languages.clone(),
             quality: parsed.quality.with_size(bytes),
             measured: Measured {
                 bytes,
@@ -257,7 +255,7 @@ pub fn judge(
     };
     let languages = Languages::new(languages, title);
     let on_disk = on_disk.map(|on_disk| {
-        let spoken = languages.spoken(languages.of(&on_disk.stated));
+        let spoken = languages.spoken_of(&on_disk.stated);
         (on_disk.quality, on_disk.measured, spoken)
     });
     let mut explained = Vec::with_capacity(releases.len());
@@ -291,11 +289,11 @@ pub fn judge(
             running: running(part_count),
         };
         let fit = profile.fit(&quality, measured);
-        let language = languages.of(&parsed.languages);
+        let spoken = languages.spoken_of(&parsed.languages);
         let ranked = Rank {
             parts: part_count,
             fit: fit.ok(),
-            language: languages.place(language),
+            language: spoken,
             preferred: given.preferred,
             revision: parsed.revision.version,
             seeders: release.seeders,
@@ -313,7 +311,7 @@ pub fn judge(
             .as_ref()
             .zip(fit.ok())
             .map(|((on_disk, held, held_in), fit)| {
-                let offered = (&fit, languages.spoken(language));
+                let offered = (&fit, spoken);
                 // The file's Tracker is not known here: the rung is skipped.
                 let preferred = Preferred {
                     held: None,
@@ -340,7 +338,6 @@ pub fn judge(
                 .ok()
                 .map(|fit| fit_words(profile, &fit))
                 .unwrap_or_default(),
-            language,
             ranked,
         });
     }
@@ -384,7 +381,15 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
             match best.ranked.decided_by(&next.ranked) {
                 DecidedBy::Distance | DecidedBy::Size if largest => ", the largest".into(),
                 DecidedBy::Parts => ", holds more Parts".into(),
-                DecidedBy::Language => format!(", {} audio", language_words(best.language)),
+                DecidedBy::Language => {
+                    let (best, next) = (best.ranked.language, next.ranked.language);
+                    let alone = if best.place == next.place {
+                        " alone"
+                    } else {
+                        ""
+                    };
+                    format!(", {} audio{alone}", language_words(best.language))
+                }
                 DecidedBy::Preferred => ", preferred".into(),
                 DecidedBy::Distance => ", closer to the target".into(),
                 DecidedBy::Size => ", as close to the target and larger".into(),

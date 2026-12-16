@@ -6,7 +6,7 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{HashMap, HashSet};
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::{Kind, Language, Languages, text_enum};
+use bowerbird_core::{Kind, Language, Languages, Spoken, text_enum};
 
 use crate::compiled_profile::Fit;
 
@@ -19,7 +19,7 @@ text_enum! {
         Parts = "parts",
         /// A better Level of the Profile.
         Level = "level",
-        /// In a language earlier on `engine.languages`.
+        /// In a better language standing: earlier on `engine.languages`, or alone.
         Language = "language",
         /// From a Tracker preferred for the Title.
         Preferred = "preferred",
@@ -66,8 +66,8 @@ pub struct Rank {
     pub parts: usize,
     /// The Level it meets.
     pub fit: Option<Fit>,
-    /// Its language's place on `engine.languages`, 0 first; `None` when not on it.
-    pub language: Option<usize>,
+    /// Its language standing, as [`standing`] orders it.
+    pub language: Spoken,
     /// From a Tracker preferred for the Title.
     pub preferred: bool,
     /// Higher for a PROPER or REPACK.
@@ -104,7 +104,7 @@ impl Rank {
         Rank {
             parts: 0,
             fit: Some(fit),
-            language: languages.place(languages.of(&parsed.languages)),
+            language: languages.spoken_of(&parsed.languages),
             preferred: order.preferred(indexer_id),
             revision: parsed.revision.version,
             seeders,
@@ -125,7 +125,7 @@ impl Rank {
             (self.parts.cmp(&other.parts), DecidedBy::Parts),
             (level(mine).cmp(&level(theirs)), DecidedBy::Level),
             (
-                lower_first(self.language).cmp(&lower_first(other.language)),
+                standing(self.language).cmp(&standing(other.language)),
                 DecidedBy::Language,
             ),
             (self.preferred.cmp(&other.preferred), DecidedBy::Preferred),
@@ -193,6 +193,13 @@ fn seeders(seeders: Option<u32>) -> u8 {
     }
 }
 
+/// Better language standing, greater first: a language earlier on `engine.languages`, then
+/// at the same place one held alone over one beside another (#2103). The one order both
+/// choosing and replacing compare.
+pub fn standing(spoken: Spoken) -> impl Ord {
+    (lower_first(spoken.place), spoken.alone)
+}
+
 /// Greater for a smaller value, least for none.
 pub(crate) fn lower_first<T: Ord>(value: Option<T>) -> Reverse<(bool, Option<T>)> {
     Reverse((value.is_none(), value))
@@ -215,7 +222,11 @@ mod tests {
                 distance: Some(5 * GB),
                 bytes_per_hour: Some(15 * GB),
             }),
-            language: Some(1),
+            language: Spoken {
+                language: Language::Hungarian,
+                place: Some(1),
+                alone: false,
+            },
             preferred: false,
             revision: 1,
             seeders: Some(50),
@@ -237,7 +248,8 @@ mod tests {
         let cases: &[(Change, DecidedBy)] = &[
             (|r| r.parts = 2, DecidedBy::Parts),
             (|r| fit(r).level = 0, DecidedBy::Level),
-            (|r| r.language = Some(0), DecidedBy::Language),
+            (|r| r.language.place = Some(0), DecidedBy::Language),
+            (|r| r.language.alone = true, DecidedBy::Language),
             (|r| r.preferred = true, DecidedBy::Preferred),
             (|r| fit(r).on_target = true, DecidedBy::OnTarget),
             (|r| fit(r).distance = Some(GB), DecidedBy::Distance),

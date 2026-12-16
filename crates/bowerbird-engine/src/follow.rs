@@ -633,6 +633,7 @@ impl Engine {
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), &target.title);
         let used = decide::used(self.inner.plugins.indexers.as_ref(), &target.title);
         let languages = self.languages(&title);
+        let when_done = self.when_done();
         // Decide parses and judges every Release: CPU work.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
@@ -649,6 +650,7 @@ impl Engine {
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
                 done: inputs.done,
+                when_done,
                 same_named: &inputs.same_named,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
@@ -718,12 +720,15 @@ impl Engine {
     async fn targets(&self) -> Result<Vec<Target>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
+        let when_done = self.when_done();
         self.inner
             .store
             .call(move |c| {
                 let joinable = job::joinable(c)?;
                 let mut wanted = missing_or_wanting_better(c, &profiles, &languages)?;
-                wanted.extend(wanting_better_when_done(c, &profiles, &languages)?);
+                wanted.extend(wanting_better_when_done(
+                    c, &profiles, &languages, when_done,
+                )?);
                 let mut by_title: Vec<(TitleId, Target)> = Vec::new();
                 for part in wanted {
                     let held = |row: &JobRow| row.job.part_ids.contains(&part.part.id);

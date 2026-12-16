@@ -2674,7 +2674,11 @@ mod tests {
                     let rank = Rank {
                         parts: 1,
                         fit: None,
-                        language: None,
+                        language: bowerbird_core::Spoken {
+                            language: bowerbird_core::Language::Original,
+                            place: None,
+                            alone: true,
+                        },
                         preferred: false,
                         revision: 1,
                         seeders: Some(12),
@@ -3070,9 +3074,12 @@ mod tests {
                         unmet: None,
                         lacked: None,
                         revision: 1,
-                        language: bowerbird_core::Language::Original,
+                        spoken: bowerbird_core::Spoken {
+                            language: bowerbird_core::Language::Original,
+                            place: Some(0),
+                            alone: true,
+                        },
                         audio: vec![bowerbird_core::Language::Original],
-                        language_place: Some(0),
                         quality: Quality::default(),
                         measured: bowerbird_rules::Measured {
                             bytes: None,

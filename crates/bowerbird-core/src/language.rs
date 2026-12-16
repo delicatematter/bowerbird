@@ -139,11 +139,15 @@ impl Languages {
         !self.own.is_empty() && self.own.iter().all(|own| *own == Language::English)
     }
 
-    /// `language` with its place on the list.
-    pub fn spoken(&self, language: Language) -> Spoken {
+    /// The language standing of a Release or file whose name states `stated`: the one place
+    /// Decide, an upgrade, `release_explain` and the Feed read it from.
+    pub fn spoken_of(&self, stated: &[Language]) -> Spoken {
+        let language = self.of(stated);
         Spoken {
             language,
             place: self.place(language),
+            // #2135: a name marked only MULTi or Dual Audio still counts as alone.
+            alone: self.audio(stated).len() <= 1,
         }
     }
 
@@ -245,6 +249,9 @@ pub struct Spoken {
     pub language: Language,
     /// 0 first; `None` when the list does not take it.
     pub place: Option<usize>,
+    /// Its name states no other language. Below the place, it betters one held beside
+    /// another (#2103).
+    pub alone: bool,
 }
 
 /// The languages a name `stated` by name. Every `original` is left out, the one `MULTi` or

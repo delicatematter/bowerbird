@@ -14,7 +14,7 @@ use bowerbird_core::{
 };
 use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Preferred, Rank, Running, SAME_NAMED,
-    TITLE_MATCH, TrackerOrder, Unmet, Upgrade,
+    TITLE_MATCH, TrackerOrder, Unmet, Upgrade, WhenDone,
 };
 use bowerbird_wants::want::TrackerOrderOf;
 
@@ -48,11 +48,10 @@ pub(crate) struct Judged {
     pub lacked: Option<String>,
     /// From the name: 2 and up for a PROPER or REPACK.
     pub revision: u8,
-    pub language: Language,
-    /// Every language it holds, `language` among them.
+    /// Its language standing on `engine.languages`.
+    pub spoken: Spoken,
+    /// Every language it holds, `spoken.language` among them.
     pub audio: Vec<Language>,
-    /// `language`'s place on `engine.languages`.
-    pub language_place: Option<usize>,
     /// Size per Part it holds; with none held, the whole Release.
     pub quality: Quality,
     /// Its whole size against the running time of every Part it holds.
@@ -72,7 +71,7 @@ impl Judged {
         Rank {
             parts: self.held.len(),
             fit: self.fit,
-            language: self.language_place,
+            language: self.spoken,
             preferred: order.preferred(indexer_id),
             revision: self.revision,
             seeders: self.release.seeders,
@@ -112,7 +111,7 @@ pub(crate) struct Held {
 impl Held {
     /// Its language, where the Title's list puts it.
     pub fn spoken(&self, languages: &Languages) -> Spoken {
-        languages.spoken(languages.of(&self.stated))
+        languages.spoken_of(&self.stated)
     }
 }
 
@@ -159,8 +158,9 @@ pub(crate) struct Wanted<'a> {
     /// Parts that do not count toward done (`counts_toward_done`): a Release that holds
     /// one leaves it alone.
     pub uncounted: &'a HashSet<PartId>,
-    /// Its Want is done: a held file is replaced only from a higher Level.
+    /// Its Want is done: a held file is replaced only by what `when_done` takes.
     pub done: bool,
+    pub when_done: WhenDone,
     /// The other known Titles a Release under its name may be (`want::same_named`).
     pub same_named: &'a [Title],
 }
@@ -497,9 +497,8 @@ fn judge(
     release: Release,
 ) -> Judged {
     let parsed = parser.parse_release(&release);
-    let language = wanted.languages.of(&parsed.languages);
+    let spoken = wanted.languages.spoken_of(&parsed.languages);
     let audio = wanted.languages.audio(&parsed.languages);
-    let language_place = wanted.languages.place(language);
     let refused = |release: Release, reason: String, ruled_out, held, quality, measured| Judged {
         release,
         outcome: StepOutcome::Rejected,
@@ -512,9 +511,8 @@ fn judge(
         unmet: None,
         lacked: None,
         revision: parsed.revision.version,
-        language,
+        spoken,
         audio: audio.clone(),
-        language_place,
         quality,
         measured,
     };
@@ -608,9 +606,8 @@ fn judge(
             .err()
             .map(|unmet: Unmet| profile.unmet_words(unmet, measured)),
         revision,
-        language,
+        spoken,
         audio: audio.clone(),
-        language_place,
         quality,
         measured,
     };
@@ -642,13 +639,13 @@ fn judge(
             );
         }
     };
-    let mut reason = chosen_words(profile, &fit, wanted.languages, language);
+    let mut reason = chosen_words(profile, &fit, wanted.languages, spoken.language);
     if revision > 1 {
         reason.push_str(&format!(", revision {revision}"));
     }
     let offered = Offered {
         fit: &fit,
-        spoken: wanted.languages.spoken(language),
+        spoken,
         indexer_id: &release.indexer_id,
         order,
     };
@@ -848,7 +845,8 @@ fn upgrade(
     if wanted.title.never_upgrade {
         return Err(named("its Title is never upgraded".into()));
     }
-    let upgrade = betters(profile, wanted.done, (on_disk, wanted.languages), offered);
+    let done = wanted.done.then_some(wanted.when_done);
+    let upgrade = betters(profile, done, (on_disk, wanted.languages), offered);
     if let Some(refusal) = upgrade.refusal() {
         return Err(named(refusal));
     }
@@ -856,21 +854,19 @@ fn upgrade(
 }
 
 /// Whether `fit` betters the file held. Placement asks this too, so a file is let in only
-/// as Decide would have taken it (#1210). A done Want takes only a higher Level or an
-/// earlier language.
+/// as Decide would have taken it (#1210). `done` is `None` for an open Want.
 pub(crate) fn betters(
     profile: &CompiledProfile,
-    done: bool,
+    done: Option<WhenDone>,
     (held, languages): (&Held, &Languages),
     offered: Offered<'_>,
 ) -> Upgrade {
     let preferred = offered.preferred(held);
     let held = (&held.quality, held.measured, held.spoken(languages));
     let offered = (offered.fit, offered.spoken);
-    if done {
-        profile.upgrade_when_done(held, offered, preferred)
-    } else {
-        profile.upgrade(held, offered, preferred)
+    match done {
+        Some(when_done) => profile.upgrade_when_done(held, offered, preferred, when_done),
+        None => profile.upgrade(held, offered, preferred),
     }
 }
 
@@ -1248,6 +1244,7 @@ mod tests {
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
             done: false,
+            when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
             orders: &Orders::default(),
         };
@@ -1300,6 +1297,7 @@ mod tests {
             holders: &HashMap::new(),
             uncounted: &HashSet::new(),
             done: false,
+            when_done: WhenDone::LevelOrLanguage,
             same_named: &[],
             orders: &Orders::default(),
         };
@@ -1358,6 +1356,7 @@ mod tests {
                 holders: &HashMap::from([(part_id(10), holder)]),
                 uncounted: &HashSet::new(),
                 done: false,
+                when_done: WhenDone::LevelOrLanguage,
                 same_named: &[],
                 orders: &Orders::default(),
             };

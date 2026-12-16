@@ -34,6 +34,7 @@ use bowerbird_library::{
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{
     CompiledProfile, LanguagesOf, Measured, OnDisk, Preferred, Profiles, Running, TrackerOrder,
+    WhenDone,
 };
 use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError, event_log};
@@ -2226,6 +2227,7 @@ impl Engine {
         self.check_placeable(&title_id).await?;
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
+        let when_done = self.when_done();
         let (mut jobs, started) = self
             .inner
             .store
@@ -2241,7 +2243,7 @@ impl Engine {
                         asked.push(job::get(&transaction, &row.job.id)?.job);
                     }
                 }
-                let groups = search_now(&transaction, &profiles, &languages, &title)?;
+                let groups = search_now(&transaction, &profiles, (&languages, when_done), &title)?;
                 let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
                 transaction.commit()?;
                 Ok((asked, started))
@@ -2278,10 +2280,18 @@ impl Engine {
         }
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
+        let when_done = self.when_done();
         let groups = self
             .inner
             .store
-            .call(move |c| search_now(c, &profiles, &languages, &want::title(c, &title_id)?))
+            .call(move |c| {
+                search_now(
+                    c,
+                    &profiles,
+                    (&languages, when_done),
+                    &want::title(c, &title_id)?,
+                )
+            })
             .await?;
         Ok((groups.into_iter().flatten().collect(), None))
     }
@@ -2435,6 +2445,7 @@ impl Engine {
         let search = asked && unsearched.is_none();
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
+        let when_done = self.when_done();
         let set = self
             .inner
             .store
@@ -2508,7 +2519,8 @@ impl Engine {
                     nudges.push(running.job.id);
                 }
                 let searched = if search {
-                    let groups = search_now(&transaction, &profiles, &languages, &title)?;
+                    let groups =
+                        search_now(&transaction, &profiles, (&languages, when_done), &title)?;
                     let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
                     did.extend(searching_words(&parts, &started));
                     nudges.extend(started.iter().map(|job| job.id.clone()));
@@ -2630,6 +2642,11 @@ impl Engine {
     /// `engine.languages`, earliest first.
     pub(crate) fn language_order(&self) -> Vec<Language> {
         self.inner.settings.get().languages.clone()
+    }
+
+    /// `engine.upgrade_language_when_done`.
+    pub fn when_done(&self) -> WhenDone {
+        self.inner.settings.get().when_done()
     }
 
     /// [`Engine::set_profile`], or with no Profile [`Engine::search_title`], for a repeated
@@ -2922,6 +2939,7 @@ impl Engine {
         let order = decide::tracker_order(plugins.indexers.as_ref(), title);
         let used = decide::used(plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
+        let when_done = self.when_done();
         let ranking = Ranking {
             kind: title.kind,
             languages: languages.clone(),
@@ -3073,6 +3091,7 @@ impl Engine {
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
                 done: inputs.done,
+                when_done,
                 same_named: &inputs.same_named,
             };
             let (judged, best) = decide::decide(parser, &profile, &wanted, &order, &used, releases);
@@ -3094,8 +3113,12 @@ impl Engine {
                     let (decided_by, acceptable) = decide::decided_by(&judged, best, &order);
                     let distinct = decide::distinct(&judged);
                     let others = decide::best_first(judged.clone(), &order);
-                    let level =
-                        decide::chosen_words(&profile, &fit, &languages, judged[best].language);
+                    let level = decide::chosen_words(
+                        &profile,
+                        &fit,
+                        &languages,
+                        judged[best].spoken.language,
+                    );
                     Choice::Chosen {
                         alternatives: alternatives(&others, Some(&judged[best].release)),
                         best,
@@ -3717,7 +3740,6 @@ impl Engine {
         let (judged, profile, order) = self
             .judge_kept(title, parts, &running.job.part_ids, None, releases)
             .await?;
-        let languages = self.languages(title);
         let (chosen, others): (Vec<Judged>, Vec<Judged>) = judged
             .into_iter()
             .partition(|judged| judged.release.id == choice.id);
@@ -3730,12 +3752,8 @@ impl Engine {
                 let fit = candidate.fit?;
                 let covers = (chosen.held.iter()).all(|part| candidate.held.contains(part));
                 let upgrade = profile.upgrade(
-                    (
-                        &chosen.quality,
-                        chosen.measured,
-                        languages.spoken(chosen.language),
-                    ),
-                    (&fit, languages.spoken(candidate.language)),
+                    (&chosen.quality, chosen.measured, chosen.spoken),
+                    (&fit, candidate.spoken),
                     Preferred {
                         held: Some(order.preferred(&chosen.release.indexer_id)),
                         offered: order.preferred(&candidate.release.indexer_id),
@@ -4648,6 +4666,7 @@ impl Engine {
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
         let used = decide::used(self.inner.plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
+        let when_done = self.when_done();
         let (title, parts, job_parts) = (title.clone(), parts.to_vec(), job_parts.to_vec());
         // Decide parses and judges every Release: CPU work.
         tokio::task::spawn_blocking(move || {
@@ -4665,6 +4684,7 @@ impl Engine {
                 holders: &inputs.holders,
                 uncounted: &inputs.uncounted,
                 done: inputs.done,
+                when_done,
                 same_named: &inputs.same_named,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
@@ -5870,7 +5890,8 @@ impl Engine {
             }
         };
         let languages = self.languages(title);
-        let release_in = languages.spoken(languages.of(&parser.parse_release(release).languages));
+        let when_done = self.when_done();
+        let release_in = languages.spoken_of(&parser.parse_release(release).languages);
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
         let running = &inputs.running;
         let release_running = decide::running_of(title.kind, running, &held_ids);
@@ -6057,7 +6078,7 @@ impl Engine {
                 let short = profile.and_then(|profile| {
                     falls_short(
                         profile,
-                        &inputs,
+                        (&inputs, when_done),
                         &part_ids,
                         claim,
                         (&languages, release_in, &release.indexer_id, &order),
@@ -7542,7 +7563,7 @@ pub(crate) fn decide_inputs_at(
 /// Let in, the next like Release would replace it, and so on without end (#1210).
 fn falls_short(
     profile: &CompiledProfile,
-    inputs: &DecideInputs,
+    (inputs, when_done): (&DecideInputs, WhenDone),
     parts: &[PartId],
     (claimed, claimed_measured): (Quality, Measured),
     (languages, release_in, indexer_id, order): (&Languages, Spoken, &IndexerId, &TrackerOrder),
@@ -7566,8 +7587,13 @@ fn falls_short(
             indexer_id,
             order,
         };
-        let refusal =
-            decide::betters(profile, inputs.done, (held, languages), offered).refusal()?;
+        let refusal = decide::betters(
+            profile,
+            inputs.done.then_some(when_done),
+            (held, languages),
+            offered,
+        )
+        .refusal()?;
         Some(format!("measured {quality}: {refusal}"))
     })
 }
@@ -7677,18 +7703,20 @@ pub(crate) fn wanting_better(
     Ok(wanted)
 }
 
-/// Every available Part of a done Want whose file a higher Level or an earlier language
-/// would better: what a Feed Release may still replace. The schedule never searches for it,
-/// so it costs no request to an Indexer.
+/// Every available Part of a done Want whose file `when_done` would better: what a Feed
+/// Release may still replace. The schedule never searches for it, so it costs no request to
+/// an Indexer.
 pub(crate) fn wanting_better_when_done(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
     order: &[Language],
+    when_done: WhenDone,
 ) -> Result<Vec<WantedPart>, StoreError> {
     let mut compiled = HashMap::new();
     let mut wanted = Vec::new();
     for part in want::available_done(connection)? {
-        if judge_held(connection, profiles, order, &mut compiled, &part)?.wants_better_when_done {
+        let judged = judge_held(connection, profiles, order, &mut compiled, &part)?;
+        if judged.wants_better_when_done(when_done) {
             wanted.push(part);
         }
     }
@@ -7702,13 +7730,30 @@ pub(crate) struct HeldJudgment {
     pub level: Option<usize>,
     /// [`CompiledProfile::wants_better`]: what an open Want looks for.
     pub wants_better: bool,
-    /// [`CompiledProfile::wants_better_when_done`]: what a done Want takes.
-    pub wants_better_when_done: bool,
+    /// [`CompiledProfile::wants_better_when_done`] by [`WhenDone::LevelOnly`].
+    pub level_when_done: bool,
+    /// The same by [`WhenDone::LevelOrLanguage`].
+    pub language_when_done: bool,
     /// Why it meets no Level; never set for a cam, which meets none either.
     pub unmet: Option<String>,
 }
 
 impl HeldJudgment {
+    /// What a done Want takes over the file.
+    pub fn wants_better_when_done(&self, when_done: WhenDone) -> bool {
+        match when_done {
+            WhenDone::LevelOnly => self.level_when_done,
+            WhenDone::LevelOrLanguage => self.language_when_done,
+        }
+    }
+
+    /// Nothing looks for better.
+    pub fn want_nothing_better(&mut self) {
+        self.wants_better = false;
+        self.level_when_done = false;
+        self.language_when_done = false;
+    }
+
     /// No file or no Profile leaves it good enough: nothing to judge.
     fn judged(&self) -> bowerbird_core::Judged {
         if self.wants_better {
@@ -7720,8 +7765,8 @@ impl HeldJudgment {
 }
 
 /// How the Part's Profile judges its file, in its language on `order`: the one judgment the
-/// backlog search, the Feed and `title_get` read. A Profile that is gone or broken only stops
-/// replacing. The store's thread only.
+/// backlog search, the Feed and `title_get` read. A Profile that is gone or broken only stops replacing.
+/// The store's thread only.
 pub(crate) fn judge_held(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
@@ -7735,8 +7780,7 @@ pub(crate) fn judge_held(
     let mut judged = judge_file(profiles, compiled, &part.profile_id, file, &languages);
     // As the Backlog search skips it: a pick, or a Title never upgraded, wants nothing better.
     if want::is_kept_as_is(connection, &part.part.id)? {
-        judged.wants_better = false;
-        judged.wants_better_when_done = false;
+        judged.want_nothing_better();
     }
     Ok(judged)
 }
@@ -7764,10 +7808,17 @@ fn judge_file(
     HeldJudgment {
         level,
         wants_better: profile.wants_better(&file.quality, file.measured, held_in),
-        wants_better_when_done: profile.wants_better_when_done(
+        level_when_done: profile.wants_better_when_done(
             &file.quality,
             file.measured,
             held_in,
+            WhenDone::LevelOnly,
+        ),
+        language_when_done: profile.wants_better_when_done(
+            &file.quality,
+            file.measured,
+            held_in,
+            WhenDone::LevelOrLanguage,
         ),
         unmet,
     }
@@ -7810,12 +7861,12 @@ pub fn judged_of(profiles: Profiles, languages_of: LanguagesOf) -> want::JudgedO
 
 /// What searching the Title now starts: its missing Parts, and each available Part its Want still
 /// takes better than its file, grouped as the backlog search groups them (#1645). While the Want is
-/// open, it takes what its Profile wants better; once done, only a higher Level or an earlier
-/// language (#1365). Parts a running Job holds are left out. The store's thread only.
+/// open, it takes what its Profile wants better; once done, what `when_done` takes (#1365).
+/// Parts a running Job holds are left out. The store's thread only.
 fn search_now(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    order: &[Language],
+    (order, when_done): (&[Language], WhenDone),
     title: &Title,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
     let parts = want::parts(connection, &title.id)?;
@@ -7835,7 +7886,7 @@ fn search_now(
             }
             PartState::Available => {
                 if let Some(file) = media_file::on_disk(connection, &part.id)?
-                    && looks_for_better(connection, profiles, order, &part.id, &file)?
+                    && looks_for_better(connection, profiles, (order, when_done), &part.id, &file)?
                 {
                     due.push(part.id.clone());
                 }
@@ -7847,13 +7898,12 @@ fn search_now(
 }
 
 /// Whether the Part's Want looks for better than `file`, a file the Part held: while open,
-/// what its Profile wants better; once done, only a higher Level or an earlier language. A
-/// pick still held, a Title never upgraded, or a Profile gone, looks for nothing. `order` is
-/// `engine.languages`. The store's thread only.
+/// what its Profile wants better; once done, what `when_done` takes. A pick still held,
+/// a Title never upgraded, or a Profile gone, looks for nothing. `order` is `engine.languages`. The store's thread only.
 pub fn looks_for_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
-    order: &[Language],
+    (order, when_done): (&[Language], WhenDone),
     part_id: &PartId,
     file: &media_file::MediaFile,
 ) -> Result<bool, StoreError> {
@@ -7881,7 +7931,7 @@ pub fn looks_for_better(
     Ok(if open {
         profile.wants_better(&held.quality, held.measured, held_in)
     } else {
-        profile.wants_better_when_done(&held.quality, held.measured, held_in)
+        profile.wants_better_when_done(&held.quality, held.measured, held_in, when_done)
     })
 }
 

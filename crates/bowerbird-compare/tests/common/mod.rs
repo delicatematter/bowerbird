@@ -250,7 +250,8 @@ impl World {
     ) -> Value {
         let (_dir, _saved, live) = bowerbird_settings::testing::started(&settings(sonarr, radarr));
         let mut registry = Registry::default();
-        let languages = Arc::new(|| vec![bowerbird_core::Language::Original]);
+        let engine_settings =
+            bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default());
         bowerbird_compare::register(
             &mut registry,
             live,
@@ -258,7 +259,7 @@ impl World {
             &self.secrets,
             &self.store,
             &bowerbird_rules::Profiles::builtin(),
-            languages,
+            engine_settings,
         )
         .unwrap();
         let context = CallContext {

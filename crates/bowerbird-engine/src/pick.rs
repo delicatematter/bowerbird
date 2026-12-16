@@ -470,6 +470,7 @@ fn judge(
         holders: &subject.inputs.holders,
         uncounted: &subject.inputs.uncounted,
         done: subject.inputs.done,
+        when_done: engine.when_done(),
         same_named: &subject.inputs.same_named,
     };
     let parser = bowerbird_parser::for_kind(subject.title.kind);

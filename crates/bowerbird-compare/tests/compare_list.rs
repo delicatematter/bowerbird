@@ -52,7 +52,8 @@ impl World {
         let mut registry = Registry::default();
         let http = HttpClient::new().unwrap();
         let profiles = bowerbird_rules::Profiles::builtin();
-        let languages = std::sync::Arc::new(|| vec![bowerbird_core::Language::Original]);
+        let engine_settings =
+            bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default());
         bowerbird_compare::register(
             &mut registry,
             live,
@@ -60,7 +61,7 @@ impl World {
             &secrets,
             &store,
             &profiles,
-            languages,
+            engine_settings,
         )
         .unwrap();
         Self {

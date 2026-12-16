@@ -207,7 +207,7 @@ fn app(
         &secrets,
         &store,
         &profiles,
-        languages_of.clone(),
+        engine_settings.clone(),
     )?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,

@@ -71,6 +71,12 @@
 **Because:** a product decision. Asked whether a name listing the original beside another language counts: "yes when both". A name that names two languages determines both; a `MULTi` beside one determines nothing more, save the German `ML` convention (Radarr reads it the same way). A person who accepts a dub lists its language.
 **Revisit if:** a Tracker states its Releases' audio tracks.
 
+### A language alone stands above it beside another; a done Want upgrades to it by a switch
+**Chose:** better language standing is one order, `rank::standing`: an earlier place on `engine.languages` first, then at the same place a name stating only that language over one stating another too. Choosing and replacing both compare it. `engine.upgrade_language_when_done` (default on) lets a done Want take a Feed copy of better standing at the same Level; off, a done Want takes only a higher Level. An open Want's search is the same either way: a file beside another language is good enough and is never searched for (#2103).
+**Over:** upgrading for it always; a stripper that removes the other audio track after download; searching open Wants for a file alone.
+**Because:** a product decision. On by default from that stated preference. A Feed costs no Tracker call; a search for a file alone would.
+**Revisit if:** people want the extra track kept, or ask open Wants to search for it as well.
+
 ### A Check that knows no film does not judge a stated language
 **Chose:** `profile_check` judges a name by the Rules that read it alone, through `release_explain`'s path. Without `own_languages`, a name or Category that states a language is not judged by it, nor a plain name when `engine.languages` lacks `original`; the answer says so in `language_judged`. The Profile page's Check reads that as "language not checked", never Taken (#2015).
 **Over:** judging it against a Title with no language Tag, which calls an English film's `ENG` Release English and turns it down; asking the Profile page for a film.

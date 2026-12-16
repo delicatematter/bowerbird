@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bowerbird_core::{Frequency, Language, Span, ValidationError};
-use bowerbird_rules::LanguagesOf;
+use bowerbird_rules::{LanguagesOf, WhenDone};
 use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,12 @@ pub struct EngineSettings {
     /// states, or in `original` when it states none. Inside one Level, earlier wins.
     #[schemars(schema_with = "chosen_languages")]
     pub languages: Vec<Language>,
+    /// Let a done film or show upgrade to a better language.
+    ///
+    /// A copy from a Feed at the same Level replaces the file when its language is earlier on
+    /// `languages`, or the same one alone where the file holds it beside another. When off, a
+    /// done Want takes only a higher Level. An open Want is the same either way.
+    pub upgrade_language_when_done: bool,
 }
 
 /// Every Language but `not_english`: only a Tracker Category says it (#1795), and a person
@@ -67,11 +73,21 @@ impl Default for EngineSettings {
             delete_removed_files: false,
             place_unchecked: false,
             languages: vec![Language::Original],
+            upgrade_language_when_done: true,
         }
     }
 }
 
 impl EngineSettings {
+    /// What a done Want takes, by `upgrade_language_when_done`.
+    pub fn when_done(&self) -> WhenDone {
+        if self.upgrade_language_when_done {
+            WhenDone::LevelOrLanguage
+        } else {
+            WhenDone::LevelOnly
+        }
+    }
+
     pub(crate) fn match_backoff(&self) -> Backoff {
         backoff(self.match_interval_minutes, self.match_max_interval_minutes)
     }
