@@ -2257,7 +2257,7 @@ export type ReleaseInput = {
    * the episodes the name lists, or 1, so give it for a season pack.
    */
   part_count?: number | null;
-  /** From a Tracker preferred for this film or show (a Tracker's `preferred_for`). */
+  /** From a Tracker preferred for this film or show (a Tracker's `searching.preferred_for`). */
   preferred?: boolean;
   seeders?: number | null;
 };
@@ -2511,9 +2511,9 @@ export type ScriptContractLimits = {
   regex: Size;
   /** The largest Site response body; a larger one fails the request. */
   response_body: Size;
-  /** The most pages one search reads, unless the Tracker's `max_pages` says otherwise. */
+  /** The most pages one search reads, unless the Tracker's `searching.max_pages` says otherwise. */
   search_pages: number;
-  /** The most a Tracker's `max_pages` may be. */
+  /** The most a Tracker's `searching.max_pages` may be. */
   search_pages_max: number;
   /** The longest selector. */
   selector: Size;

@@ -401,7 +401,7 @@ async fn the_public_example_polls_a_feed_and_searches_with_stable_ids() {
     );
 }
 
-/// `max_pages` is 2: a script that always has a next page is asked for two, and a Feed
+/// `searching.max_pages` is 2: a script that always has a next page is asked for two, and a Feed
 /// page is one request whatever the script says.
 #[tokio::test]
 async fn a_script_that_asks_for_more_is_not_given_more() {

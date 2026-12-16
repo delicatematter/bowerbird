@@ -222,7 +222,7 @@ The same for a built-in script and an added one. The numbers are in the contract
 
 | Limit | What happens |
 |---|---|
-| Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `url`. A request follows no redirect: the 3xx reaches `parse`. |
+| Hosts | A request or link reaches only the header's `hosts` and the host of the Tracker's `site.url`. A request follows no redirect: the 3xx reaches `parse`. |
 | Secrets | The script sees markers only. A Tracker names only Secrets under `tracker.<its id>.`. |
 | Rate limit | Every request, sign-in step and link fetch waits its turn. The Tracker's `rate_limit` wins, else the script's, else `limits.rate_limit`. It is written `{calls: 10/m, burst: 5, quota: 1000/d}`; the `quota` resets at 00:00 UTC. |
 | Proxy | A Tracker's `site.proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The script never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |

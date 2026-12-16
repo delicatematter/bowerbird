@@ -125,7 +125,7 @@ impl Tracker {
     }
 
     /// Whether it is searched for `title`, and its Feed counts for it. The script's `search`
-    /// Kinds bound it (Tracker One's lists only `show`) and `used_for` narrows them. A
+    /// Kinds bound it (Tracker One's lists only `show`) and `searching.used_for` narrows them. A
     /// script that lists none has a Feed alone, which counts for every Title.
     pub fn used_for(&self, title: &Title, searches: &[Kind]) -> bool {
         let searched = searches.is_empty() || searches.contains(&title.kind);

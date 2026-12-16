@@ -108,7 +108,7 @@ impl ScriptIndexer {
         })
     }
 
-    /// Pages until the script gives no `next` or the Indexer's `max_pages` is reached. A
+    /// Pages until the script gives no `next` or the Tracker's `searching.max_pages` is reached. A
     /// Kind the header does not list is not searched. With `every_category` the script is
     /// handed no categories in `query.categories`.
     pub async fn search_releases(

@@ -61,7 +61,7 @@ pub struct ReleaseInput {
     /// the episodes the name lists, or 1, so give it for a season pack.
     #[serde(default)]
     pub part_count: Option<u32>,
-    /// From a Tracker preferred for this film or show (a Tracker's `preferred_for`).
+    /// From a Tracker preferred for this film or show (a Tracker's `searching.preferred_for`).
     #[serde(default)]
     pub preferred: bool,
     /// The audio language its Tracker's Category states; counts when the name states none.

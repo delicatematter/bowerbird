@@ -80,9 +80,9 @@ pub struct ScriptContractLimits {
     /// The most Feed pages one poll reads, while paging back to the newest Release the
     /// last poll saw. A first poll reads one.
     pub feed_pages: u32,
-    /// The most pages one search reads, unless the Tracker's `max_pages` says otherwise.
+    /// The most pages one search reads, unless the Tracker's `searching.max_pages` says otherwise.
     pub search_pages: u32,
-    /// The most a Tracker's `max_pages` may be.
+    /// The most a Tracker's `searching.max_pages` may be.
     pub search_pages_max: u32,
     /// Form sign-ins a Tracker starts in a UTC day.
     pub sign_ins: Frequency,

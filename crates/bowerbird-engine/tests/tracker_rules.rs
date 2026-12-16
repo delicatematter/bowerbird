@@ -29,7 +29,7 @@ fn rule(kind: Kind, tags: &[&str]) -> PlacementRule {
     }
 }
 
-/// A Tracker with a Feed, and `used_for` and `preferred_for` as given.
+/// A Tracker with a Feed, and `searching.used_for` and `searching.preferred_for` as given.
 fn tracker(used_for: Vec<PlacementRule>, preferred_for: Vec<PlacementRule>) -> Arc<FakeFeed> {
     Arc::new(FakeFeed {
         has_feed: true,

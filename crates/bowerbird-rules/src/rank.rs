@@ -45,7 +45,7 @@ text_enum! {
 pub struct TrackerOrder {
     /// Where a Tracker set one.
     pub priorities: HashMap<IndexerId, u32>,
-    /// Its `preferred_for` matches the Title.
+    /// Its `searching.preferred_for` matches the Title.
     pub preferred: HashSet<IndexerId>,
 }
 

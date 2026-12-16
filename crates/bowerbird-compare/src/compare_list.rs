@@ -1097,7 +1097,7 @@ fn compare(
     Ok(groups.into_iter().map(Group::row).collect())
 }
 
-/// The reason of a Feed reject whose Tracker's `used_for` leaves the Title out.
+/// The reason of a Feed reject whose Tracker's `searching.used_for` leaves the Title out.
 const NOT_USED_FOR: &str = "Tracker not used for it";
 
 /// One row before it is served: one film, or a run of episodes.
