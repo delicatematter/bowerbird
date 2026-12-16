@@ -841,10 +841,10 @@ impl Operation for TitleSet {
     const DESCRIPTION: &'static str = "Change the Profile of a Title in the Library, its never \
         upgrade, or both; each leaves the other as it is. A new Profile is in effect at once, as with want_set: a choice being \
         collected for is judged again under it, and missing Parts and each held file it wants \
-        better than are searched for now. Leave out what stays. Answers the Title with what it \
+        better than are searched for now. Turning never upgrade off searches the same way. Leave out what stays. Answers the Title with what it \
         did as want_changed (with a Want) or title_changed says it (`change`, null when \
         nothing changed), the Jobs it judged again or started, and `not_searched` (`no_tracker`, \
-        `read_only`, `no_place`) when a new Profile searched nothing.";
+        `read_only`, `no_place`) when a new Profile, or never upgrade turned off, searched nothing.";
     type Input = TitleSetInput;
     type Output = TitleSetOutput;
 

@@ -2224,6 +2224,7 @@ impl Engine {
     /// once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet judged, is
     /// judged again under it and chooses at once, and what [`search_now`] gives is searched like
     /// any search, through the Indexers' rate limits, not when the backlog search reaches it.
+    /// Turning never upgrade off searches the same way under the same Profile (#1790).
     /// `want_changed` says what it did when the Title has a Want, `title_changed` otherwise; a call
     /// that changes nothing logs nothing. A running Download is left to finish.
     pub async fn set_title(
@@ -2332,12 +2333,15 @@ impl Engine {
                 rejudged.push((running, seen, transition));
             }
         }
-        let unsearched = match new_profile {
-            None => None,
-            Some(_) => self.not_searched(&title_id).await?,
+        // Turning never upgrade off is an ask, as a new Profile is (#1790).
+        let never_upgrade_off = before.never_upgrade && change.never_upgrade == Some(false);
+        let asked = new_profile.is_some() || never_upgrade_off;
+        let unsearched = if asked {
+            self.not_searched(&title_id).await?
+        } else {
+            None
         };
-        // #1790: upgrades switched back on under the same Profile search nothing here yet.
-        let search = new_profile.is_some() && unsearched.is_none();
+        let search = asked && unsearched.is_none();
         let profiles = self.inner.plugins.profiles.clone();
         let languages = self.language_order();
         let set = self
@@ -2419,17 +2423,24 @@ impl Engine {
                 };
                 did.extend(unsearched.map(|why| format!("not searched: {}", why.words())));
                 let settings = settings_words(&before, &title);
-                let said = new_profile.map(|to| {
-                    did.extend(settings.clone());
-                    if downloading > 0 {
-                        did.push(format!("{downloading} downloading, unchanged"));
+                let said = match new_profile {
+                    Some(to) => {
+                        did.extend(settings.clone());
+                        if downloading > 0 {
+                            did.push(format!("{downloading} downloading, unchanged"));
+                        }
+                        if did.is_empty() {
+                            did.push("nothing to do".into());
+                        }
+                        let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
+                        Some(format!("profile {from} → {to} · {}", did.join(" · ")))
                     }
-                    if did.is_empty() {
-                        did.push("nothing to do".into());
+                    None if never_upgrade_off => {
+                        did.splice(0..0, settings.clone());
+                        Some(did.join(" · "))
                     }
-                    let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
-                    format!("profile {from} → {to} · {}", did.join(" · "))
-                });
+                    None => None,
+                };
                 let want = want::of_title(&transaction, &title_id)?;
                 let by = Some(by);
                 let changed = Changed {

@@ -125,9 +125,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `an_open_wants_file_in_a_later_language_is_searched_for_the_first`; `a_done_wants_file_in_a_later_language_takes_the_first_from_a_feed`; `by_default_a_file_at_the_top_level_wants_nothing_better` (`crates/bowerbird-engine/tests/language_good_enough.rs`); `a_file_in_a_later_language_wants_the_first_one_open_or_done` (`crates/bowerbird-rules/src/compiled_profile.rs`)
   - Code: `CompiledProfile::wants_better`, `wants_better_when_done`, `upgrade_when_done`; `judge_held` (`bowerbird-engine/src/engine.rs`)
   - Mutated: a later language left out of `wants_better`; a done Want refusing an earlier language; a language off the list counted as later
-- **2.10** You can set a film or show never to upgrade. Its files are then never replaced. It keeps its profile. Anything missing is still fetched under that profile. Turned off, it is upgraded again. Its page shows the profile and the switch apart.
-  - Tests: `never_upgrade_keeps_the_profile_and_the_want` (`crates/bowerbird-engine/tests/held_picks.rs`); `ui/scripts/title-profile.test.ts`
-  - Code: `want::set_title_in`; `ProfileSetting` and `NeverUpgrade` (`ui/src/profile-select.tsx`)
+- **2.10** You can set a film or show never to upgrade. Its files are then never replaced. It keeps its profile. Anything missing is still fetched under that profile. Turned off, it is upgraded again. Turning it off searches at once, as a profile change does (2.8). Its page shows the profile and the switch apart.
+  - Tests: `never_upgrade_keeps_the_profile_and_the_want` (`crates/bowerbird-engine/tests/held_picks.rs`); `upgrades_turned_back_on_search_at_once` (`crates/bowerbird-engine/tests/source_upgrades.rs`); `ui/scripts/title-profile.test.ts`
+  - Code: `want::set_title_in`; `Engine::set_title` (`bowerbird-engine/src/engine.rs`); `ProfileSetting` and `NeverUpgrade` (`ui/src/profile-select.tsx`)
+  - Mutated: `upgrades_on` false (no Job, no search); `upgrades_on` without the Title's never upgrade before (a call that changes nothing starts a Job)
 - **2.11** A film or show in the library that was never asked for can be given a profile on its page. That asks for what it holds, under that profile. A film is done at once.
   - Tests: `a_profile_for_a_held_film_with_no_want_asks_for_it` (`crates/bowerbird-engine/tests/held_picks.rs`); `title_set_refuses_a_profile_for_a_title_with_no_want_and_no_file` (`crates/bowerbird-engine/tests/asked_again.rs`)
   - Code: `Engine::set_title`; `want::ask_held_in`

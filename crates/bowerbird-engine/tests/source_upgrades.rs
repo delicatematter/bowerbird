@@ -449,3 +449,43 @@ async fn an_upgrade_running_when_the_source_turns_upgrades_off_ends() {
     assert!(jobs.iter().all(|(state, _)| state != "running"), "{jobs:?}");
     assert_eq!(h.world.client.removed().len(), 1, "its Download let go");
 }
+
+/// #1790: turning upgrades back on under the same Profile is an ask, as a new Profile is. The
+/// season is searched at once; each episode it left wanting goes at the backlog search's
+/// spacing. A call that changes nothing searches nothing.
+/// Mutation: `upgrades_on` false: no Job, no search. `upgrades_on` without `before.never_upgrade`:
+/// the second call starts a Job.
+#[tokio::test(start_paused = true)]
+async fn upgrades_turned_back_on_search_at_once() {
+    let h = Harness::new(&[1, 2, 3], &[]);
+    h.import(Upgrades::Off).await;
+    let title_id = h.title_id().await;
+    let on = json!({ "title_id": title_id, "profile_id": "uhd", "never_upgrade": false });
+    let answer = h.call("title_set", on.clone()).await;
+    assert_eq!(answer["jobs"].as_array().unwrap().len(), 1, "{answer:#}");
+    assert_eq!(
+        answer["change"], "never upgrade off · searching 3 for better",
+        "{answer:#}"
+    );
+    h.engine.pace_at(now()).await;
+    h.engine.tick_at(now()).await.unwrap();
+    let queries = h.tracker.feed.queries();
+    assert_eq!(queries.len(), 1, "{queries:?}");
+    assert_eq!((queries[0].season, queries[0].number), (Some(1), None));
+    h.run(now(), 1).await;
+    assert_eq!(
+        h.tracker.feed.searches(),
+        4,
+        "the season, then each episode"
+    );
+
+    let again = h.call("title_set", on).await;
+    assert_eq!(again["jobs"], json!([]), "{again:#}");
+    assert_eq!(again["change"], Value::Null, "{again:#}");
+    h.run(now() + HOUR, 1).await;
+    assert_eq!(
+        h.tracker.feed.searches(),
+        4,
+        "nothing changed, nothing searched"
+    );
+}
