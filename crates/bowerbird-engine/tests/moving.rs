@@ -15,20 +15,22 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bowerbird_core::fake::FakeContainerReader;
-use bowerbird_core::id::{JobId, PartId, TitleId};
+use bowerbird_core::id::{JobId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
     DestinationPath, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
 };
-use bowerbird_core::{CallContext, Caller, Mode, OperationError, PartState, Registry};
+use bowerbird_core::{
+    CallContext, Caller, Kind, Mode, OperationError, PartState, PlacementRule, Registry,
+};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::gauges::Statting;
-use bowerbird_library::media_path_storage;
+use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_placer::FilePlacer;
 use common::{World, read};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 const FILM: &str = "Copper Harbor (2019)/Copper Harbor (2019).mkv";
 const SUBTITLE: &str = "Copper Harbor (2019)/Copper Harbor (2019).en.srt";
@@ -116,6 +118,11 @@ async fn lib_in(mode: Mode, placer: Arc<dyn Placer>) -> Lib {
         ]
     });
     world.mode = mode;
+    held(world, placer).await
+}
+
+/// The held film in `world`'s `films`.
+async fn held(world: World, placer: Arc<dyn Placer>) -> Lib {
     let engine = engine(&world, placer);
     let (want, part) = world
         .matched_film("Copper Harbor", 2019, "hd", PartState::Available, None)
@@ -632,4 +639,55 @@ async fn files_changed_since_the_plan_refuse_the_move() {
     assert!(refused.message.contains("changed"), "{refused:?}");
     lib.untouched();
     assert_eq!(lib.jobs().await, Vec::new());
+}
+
+/// `films` is the films default, `shows` has a rule for shows, `both` one for each Kind, and
+/// `series` no rule but is the shows default.
+async fn kinds_lib() -> Lib {
+    let ids = ["films", "shows", "both", "series"];
+    let mut world = World::with_media_paths(|dir| ids.map(|id| (id, dir.join(id))).to_vec());
+    let mut items = (*common::library(&ids.map(|id| (id, world.path(id))))).clone();
+    let library = items.values_mut().next().unwrap();
+    let rule = |kind| PlacementRule {
+        kind,
+        tags: Vec::new(),
+    };
+    library.media_paths[1].placement = vec![rule(Kind::Show)];
+    library.media_paths[2].placement = vec![rule(Kind::Film), rule(Kind::Show)];
+    library.default_for_films = Some(MediaPathId::new("films"));
+    library.default_for_shows = Some(MediaPathId::new("series"));
+    world.library_config = LibraryConfig::new(watch::channel(Arc::new(items)).1);
+    held(world, Arc::new(FilePlacer)).await
+}
+
+/// #2155: a Media path that takes only shows, by a rule or as their default, refuses a film in
+/// the plan and the move. Mutation: the Kind check dropped: both plans show no refusal.
+#[tokio::test]
+async fn a_media_path_for_shows_only_refuses_a_film() {
+    let lib = kinds_lib().await;
+    for to in ["shows", "series"] {
+        let plan = lib.plan(to).await;
+        assert_eq!(Lib::causes(&plan), ["other_kind"], "{to}");
+        assert_eq!(
+            plan["refused"][0]["reason"],
+            format!("Media path {to} takes no films")
+        );
+        assert!(lib.apply(to, &plan).await.is_err(), "{to}");
+        assert_eq!(read(&lib.path(format!("films/{FILM}"))), VIDEO);
+        assert_eq!(read(&lib.path(format!("films/{SUBTITLE}"))), TEXT);
+        assert!(!lib.path(format!("{to}/{FOLDER}")).exists(), "{to}");
+    }
+    assert_eq!(lib.jobs().await, Vec::new());
+    assert_eq!(lib.files().await, [format!("films:{FILM}")]);
+}
+
+/// Mutation: refusing on any rule of the other Kind instead of only that Kind: this fails.
+#[tokio::test]
+async fn a_media_path_for_both_kinds_takes_a_film() {
+    let lib = kinds_lib().await;
+    let plan = lib.plan("both").await;
+    assert_eq!(Lib::causes(&plan), Vec::<String>::new());
+    lib.apply("both", &plan).await.unwrap();
+    assert_eq!(read(&lib.path(format!("both/{FILM}"))), VIDEO);
+    assert_eq!(lib.files().await, [format!("both:{FILM}")]);
 }

@@ -1984,7 +1984,7 @@ export type MoveRefusal = {
 };
 
 /** Why Move to refuses. */
-export type MoveRefused = "read_only" | "shadow" | "busy" | "absent" | "overlap" | "taken" | "no_room" | "shared_folder" | "loose" | "split" | "changed";
+export type MoveRefused = "read_only" | "shadow" | "busy" | "absent" | "overlap" | "taken" | "no_room" | "other_kind" | "shared_folder" | "loose" | "split" | "changed";
 
 /**
  * Where the metadata source placed a Title among the results sharing its Kind, name and

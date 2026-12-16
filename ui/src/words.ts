@@ -1345,6 +1345,7 @@ export const MOVE_REFUSED_LABEL: Record<MoveRefused, string> = {
   overlap: "Overlap",
   taken: "Taken",
   no_room: "No room",
+  other_kind: "Other kind",
   shared_folder: "Shared folder",
   loose: "Loose",
   split: "Split",

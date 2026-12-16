@@ -49,6 +49,8 @@ bowerbird_core::text_enum! {
         Taken = "taken",
         /// Too little free space at the destination for the copy.
         NoRoom = "no_room",
+        /// The destination takes only the other Kind (`Library::takes_only`).
+        OtherKind = "other_kind",
         /// The Title's folder holds another Title's file.
         SharedFolder = "shared_folder",
         /// A file of the Title sits at the Media path's root, in no folder of its own.
@@ -933,6 +935,15 @@ fn read_for_move(
         },
     };
     let mut refused = Vec::new();
+    // `plan_move` already refused an unknown `to`.
+    if let Some(media_path) = library.media_path(&to)
+        && library.takes_only(media_path, !title.kind.is_show())
+    {
+        refused.push(MoveRefusal {
+            cause: MoveRefused::OtherKind,
+            reason: format!("Media path {to} takes no {}s", title.kind),
+        });
+    }
     let media_paths: HashSet<&MediaPathId> = live.iter().map(|f| &f.media_path_id).collect();
     let folders: HashSet<Option<&str>> = live
         .iter()
