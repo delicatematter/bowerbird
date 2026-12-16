@@ -25,10 +25,6 @@ The first start writes the key to `key/key`; without it the Secrets cannot be op
 
 qBittorrent needs no password from Bowerbird; from the host it wants the temporary one in `docker compose -f local/compose.yaml logs qbittorrent`.
 
-## A proof instance
-
-`local/proof.sh <port> <folder>` starts a proof instance: this checkout's `target/debug/bowerbird` with no Docker, no qBittorrent and no Tracker. It prints the PID to stop. It writes [`proof.yaml`](proof.yaml) as its `settings.yaml` at every start, so Library and Media paths saved in it are gone after a restart, and it ignores every `BOWERBIRD_` variable in the caller's environment. That file sends films and shows through the relay, with no relay address, so no Metadata source is called. Titles come from files a scan adopts; they have no poster, so the browser fetches none either. The Local run above stays live: it calls the real Metadata sources.
-
 ## Secrets
 
 Type a Secret on its field in Settings, or send one from a file without showing it, with a Session from `/auth/sign-in`:

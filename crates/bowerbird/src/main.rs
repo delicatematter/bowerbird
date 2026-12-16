@@ -25,8 +25,6 @@ mod new_want_profile;
 #[cfg(test)]
 mod onboarding;
 #[cfg(test)]
-mod proof_instance;
-#[cfg(test)]
 mod query_plans;
 #[cfg(test)]
 mod relay_source;
