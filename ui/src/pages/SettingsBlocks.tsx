@@ -715,7 +715,7 @@ function MediaPathRow(props: {
 }
 
 /**
- * Add (no `id`) or edit one Media path: it saves the Library item with it in place, or first when new. `onDone` has
+ * Add (no `id`) or edit one Media path: it saves the Library item with it in place, or last when new. `onDone` has
  * the Media paths saved, or nothing on Cancel.
  */
 function MediaPathDialog(props: { id?: string; field: Field; file?: Item; tags: string[]; onDone: (saved?: Record<string, unknown>[]) => void }) {

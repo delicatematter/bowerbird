@@ -105,6 +105,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** a product decision. A form apart from its list keeps a page to rows a person scans. A dialog is enough for a few fields, and leaves the list in view; a Profile's Levels and its Check need a page's width and an address to link to. A save per form means a half-edited second item never rides along with the first. #956: arrows work by keyboard and on a phone with no drag code.
 **Revisit if:** a thing outgrows its dialog; then it moves to a `FormPage`, not a taller dialog.
 
+### A new Media path goes last
+**Chose:** Settings > Library and onboarding add a Media path at the bottom of the order (`put`), its rule taking films and shows unless the person picks otherwise (#1945).
+**Over:** first in the order, which with that rule took every new film and show ahead of the Media paths set up before; first with no rule.
+**Because:** order is the only priority (placement.md), so last is the one place where a new Media path takes only what nothing before it takes. Adding one never moves where a Kind goes; ↑ does, when the person chooses it. A first Media path is also the last, so a one-folder Library still takes everything with no rule to write. With no rule, a second folder would take nothing until edited.
+**Revisit if:** people mostly add a narrow Media path, such as one for a Tag, that should come before the catch-alls.
+
 ### A Schedule edits in its row
 **Chose:** each Schedule row holds an `on` Switch and an `Every` box (`15m` as placeholder), under the Schedule's raw name in code. An edit joins the Settings page's Draft, so the one top-right Save, or Enter in the box, sends a `schedule_set` per edited row beside the page's `settings_save`; Escape puts the row back. A cadence that is not a Span of at least `1m` is refused in the row, with `spanError`'s words or `Under 1m`, and nothing is sent (#1807).
 **Over:** an Edit dialog per row; a Save per row; a checkbox, which the page rules leave to the Switch (#959).

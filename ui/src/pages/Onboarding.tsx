@@ -4,6 +4,7 @@ import { ErrorBox, ErrorWords, Loading, toOperationError, useAction, useChoices,
 import { restarted, type LiveMessage } from "../live";
 import { ADDRESS_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
 import { MediaPathForm, PlacementRules, type NewMediaPath } from "../media-path-form";
+import { put } from "../placement-rules";
 import { ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { navigate, useLocation } from "../router";
@@ -80,7 +81,8 @@ function Paths({ onNext }: { onNext: () => void }) {
   const item = (file?.item ?? {}) as Record<string, unknown>;
   const paths = Array.isArray(item.media_paths) ? (item.media_paths as { id?: string }[]) : [];
   const add = (mediaPath: NewMediaPath) => {
-    const saved = { ...item, media_paths: [mediaPath, ...paths] };
+    // `put` replaces a same-id entry; MediaPathForm's `taken` check refuses a taken id before `onAdd`.
+    const saved = { ...item, media_paths: put(paths, mediaPath) };
     setRefused([]);
     run(
       () => call<SettingsSaveOutput>("settings_save", { config: [{ ...LIBRARY, item: saved }] }),

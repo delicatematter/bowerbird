@@ -29,10 +29,10 @@ export function moved<T>(list: T[], index: number, by: -1 | 1): T[] {
   return next;
 }
 
-/** `mediaPaths` with `entry` in place of the one of its id; a new id goes first. */
+/** `mediaPaths` with `entry` in place of the one of its id; a new id goes last. */
 export function put<T extends { id?: unknown }>(mediaPaths: T[], entry: T): T[] {
   const index = mediaPaths.findIndex((other) => other.id === entry.id);
-  return index < 0 ? [entry, ...mediaPaths] : mediaPaths.map((other, at) => (at === index ? entry : other));
+  return index < 0 ? [...mediaPaths, entry] : mediaPaths.map((other, at) => (at === index ? entry : other));
 }
 
 /** Each Kind's catch-all: the first Media path with a rule naming that Kind and no Tag. */

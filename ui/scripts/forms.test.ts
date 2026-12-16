@@ -9,10 +9,10 @@ const library = [
   { id: "films", path: "/media/films" },
 ];
 
-test("adding a Media path puts it first and leaves the others as they were", () => {
+test("adding a Media path puts it last and leaves the others as they were", () => {
   assert.deepEqual(put(library, { id: "archive", path: "/media/archive" }), [
-    { id: "archive", path: "/media/archive" },
     ...library,
+    { id: "archive", path: "/media/archive" },
   ]);
 });
 

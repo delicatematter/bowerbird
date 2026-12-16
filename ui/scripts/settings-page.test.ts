@@ -202,6 +202,28 @@ test("a Media path's placement rules read as words, and none reads None", async 
   assert.equal(cells.flatMap((cell) => [...cell.querySelectorAll(".tag")]).length, 0);
 });
 
+// #1945
+test("adding a Media path puts it last, so each Kind's catch-all stays", async () => {
+  const answers = library();
+  const placed = { films: [{ kind: "film" }], shows: [{ kind: "show" }], extra: [] };
+  const saved = () => {
+    const last = saves().at(-1) as { item: unknown }[] | undefined;
+    return last?.[0]?.item ?? { media_paths: ["films", "shows", "extra"].map((id) => ({ ...path(id), placement: placed[id as keyof typeof placed] })) };
+  };
+  answers.config_list = () => ({ kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item: saved() }] }] });
+  const page = await mount(subpage("library"), "/settings/library", answers);
+  const summary = () => page.findAll((element) => element.parentElement?.classList.contains("placement-catch-alls") ?? false).map(words);
+  assert.deepEqual(summary(), ["Films → films", "Shows → shows"]);
+  await page.click(page.find("Add Media path", "button"));
+  await page.type(inDialog("id") as HTMLInputElement, "standup");
+  await page.type(inDialog("path") as HTMLInputElement, "/srv/standup");
+  await page.click(inDialog("Add"));
+  assert.deepEqual(orders(), [["films", "shows", "extra", "standup"]]);
+  const added = (saved() as { media_paths: { id: string; placement: unknown }[] }).media_paths.at(-1);
+  assert.deepEqual(added?.placement, [{ kind: "film" }, { kind: "show" }]);
+  assert.deepEqual(summary(), ["Films → films", "Shows → shows"]);
+});
+
 test("a Media path's Remove asks first, Keep sends nothing, and a confirmed Remove saves at once", async () => {
   const page = await mount(subpage("library"), "/settings/library", library());
   await page.click(page.find("Remove Media path shows", "button"));

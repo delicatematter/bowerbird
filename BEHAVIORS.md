@@ -521,6 +521,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/downloads-page.test.ts`
   - Code: `Downloads`, `ClientPill` (`ui/src/pages/Downloads.tsx`); the header in `ui/src/App.tsx`
   - Mutated: the header entry pointed elsewhere (the click test fails); the state drawn without the name (both head tests fail); Settings > Downloads drawing the list again (the settings test fails)
+- **5.31** A library place you add goes last in the order. So it takes only the films and shows that no place before it already takes.
+  - Tests: `ui/scripts/settings-page.test.ts`
+  - Mutated: `put` adding a new Media path first (the page test's summary reads `standup` for both Kinds); `choose` taking the last match: also 5.7
 
 ## 6. When things come out
 
