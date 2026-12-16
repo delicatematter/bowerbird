@@ -13,8 +13,7 @@ import { ConfigItems, MediaPaths, SettingValues, type SettingsPage } from "./Set
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "../onboarding";
-import { Warnings, useOpenWarnings } from "./Warnings";
-import { countOf } from "../words";
+import { Warnings } from "./Warnings";
 import { CompareConnections } from "./CompareConnections";
 
 type Entry = { page: SettingsPage; label: string };
@@ -39,21 +38,8 @@ export function isSettingsPage(page: string): page is SettingsPage {
   return SETTINGS.some((entry) => entry.page === page);
 }
 
-export type Waiting = { page: SettingsPage; count: number; words: string[] };
-
-/** What waits for a person in Settings: open Warnings; the header and the side list both read it. */
-export function useWaiting(): Waiting[] {
-  const warnings = useOpenWarnings();
-  return warnings > 0 ? [{ page: "warnings", count: warnings, words: [countOf(warnings, "Warning")] }] : [];
-}
-
-function Count({ count }: { count?: number }) {
-  return count ? <span className="nav-count">{count}</span> : null;
-}
-
 /** A side list of the subpages beside the one open; a list across the top on a narrow window. */
 export function SettingsLayout({ path, children }: { path: string; children: ReactNode }) {
-  const waiting = useWaiting();
   return (
     <div className="settings-layout">
       <nav className="settings-side" aria-label="Settings">
@@ -65,7 +51,6 @@ export function SettingsLayout({ path, children }: { path: string; children: Rea
               <li key={page}>
                 <Link to={to} className={on ? "on" : undefined}>
                   {label}
-                  <Count count={waiting.find((w) => w.page === page)?.count} />
                 </Link>
               </li>
             );

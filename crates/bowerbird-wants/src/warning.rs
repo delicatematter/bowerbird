@@ -262,10 +262,10 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
     })
 }
 
-/// Hides a Warning, or every open one when `id` is `None`, from the top of the Library,
-/// recording who and when; they stay open. With `undo`, restores dismissed ones. Logs
-/// `warning_dismissed` or `warning_restored` for each that changed, and answers those; one
-/// already as asked changes nothing.
+/// Sets a Warning aside, or every open one when `id` is `None`, recording who and when; they
+/// stay open. With `undo`, restores dismissed ones. Logs `warning_dismissed` or
+/// `warning_restored` for each that changed, and answers those; one already as asked changes
+/// nothing.
 pub fn dismiss(
     connection: &mut Connection,
     bus: &EventBus,

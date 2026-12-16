@@ -221,7 +221,7 @@ async fn a_refused_login_rewords_the_open_warning() {
     assert_eq!(open[0].reason.as_deref(), Some("wrong password"));
 }
 
-/// The ids `warning_list` serves with `dismissed: false`, as the Library's top asks.
+/// The ids `warning_list` serves with `dismissed: false`, as the Warnings count asks.
 async fn shown(world: &World) -> Vec<String> {
     let input = json!({ "dismissed": false, "newest_first": true });
     let listed = call(world, "warning_list", input).await;
@@ -239,7 +239,7 @@ async fn call(world: &World, operation: &str, input: serde_json::Value) -> serde
     registry.call(context, operation, input).await.unwrap()
 }
 
-/// BEHAVIORS.md 7.6: a dismissed Warning leaves the Library's top but stays open. The same
+/// BEHAVIORS.md 7.6: a dismissed Warning leaves the Warnings count but stays open. The same
 /// problem again keeps it dismissed; a changed one shows it again; once closed, the problem
 /// coming back shows a new one.
 #[tokio::test]

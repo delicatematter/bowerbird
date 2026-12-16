@@ -263,6 +263,25 @@ pub(crate) fn kept(
         .collect())
 }
 
+/// Media paths whose last scan refused them as Absent.
+pub fn absent_by_refusal(
+    connection: &Connection,
+    library: &Library,
+) -> Result<BTreeSet<MediaPathId>, StoreError> {
+    Ok(kept(connection, library)?
+        .into_iter()
+        .filter(|(_, refusal)| {
+            matches!(
+                refusal.cause,
+                ScanRefusalCause::Missing
+                    | ScanRefusalCause::Unreadable
+                    | ScanRefusalCause::Empty(_)
+            )
+        })
+        .map(|(id, _)| id)
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

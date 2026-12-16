@@ -54,7 +54,7 @@ pub struct Warning {
     pub answers: Vec<WarningAnswer>,
     /// RFC 3339, UTC.
     pub raised_at: String,
-    /// Hidden from the top of the Library, still open; raising it again clears this.
+    /// Left out of the Warnings count, still open; raising it again clears this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dismissed: Option<Dismissal>,
     /// The Titles a `no_media_path` holds back; the other Title a `not_merged` names.
@@ -72,7 +72,7 @@ pub struct WarningDetail {
     pub title_want: Option<Want>,
 }
 
-/// Who hid a Warning from the top of the Library, and when. Not an answer.
+/// Who set a Warning aside, and when. Not an answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Dismissal {
     /// The Caller, as `Caller` displays.

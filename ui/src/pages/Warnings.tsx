@@ -28,7 +28,6 @@ import {
   METADATA_SOURCE_LABEL,
   WARNING_ANSWER_LABEL,
   episodesLabel,
-  errorWords,
   nameAndYear,
   partNumbers,
   warningAnswerLabel,
@@ -44,7 +43,9 @@ const shownChanged = (change: LiveMessage, warnings: WarningDetail[]) =>
   (warnings.some((warning) => warning.title_want) &&
     (change.kind === "event" ? change.event.name !== "feed_gap" : change.kind === "nudge" && change.nudge.name === "job"));
 
-/** Open Warnings nobody dismissed: what the header and the side list count. */
+export const WARNINGS_PATH = "/settings/warnings";
+
+/** Open Warnings nobody dismissed: what the header's Warnings entry counts. */
 export function useOpenWarnings(): number {
   const shown = useLoad(
     "warning_list:shown",
@@ -91,7 +92,7 @@ function useHiddenAtClick<W extends Warning>(items: W[] | undefined, reset?: unk
 }
 
 const PAGE = 50;
-const PATH = "/settings/warnings";
+const PATH = WARNINGS_PATH;
 const DISMISSED = "dismissed";
 
 /** Open Warnings the navigation counts, or with the filter the dismissed ones. */
@@ -411,7 +412,7 @@ export function WarningPage({ warningId }: { warningId: string }) {
       {loaded.status === "failed" &&
         (loaded.error.kind === "not_found" ? (
           <Empty title="Warning closed">
-            <Link to="/settings/warnings">Open Warnings</Link>
+            <Link to={WARNINGS_PATH}>Open Warnings</Link>
           </Empty>
         ) : (
           <ErrorBox error={loaded.error} />
@@ -422,55 +423,6 @@ export function WarningPage({ warningId }: { warningId: string }) {
         </ul>
       )}
     </section>
-  );
-}
-
-const LINES = 4;
-
-/** Open Warnings not dismissed, newest first, a line each; nothing at all when there are none. */
-export function WarningLines() {
-  const loaded = useLoad(
-    "warning_list:lines",
-    () => call<WarningListOutput>("warning_list", { dismissed: false, newest_first: true, limit: LINES }),
-    (change, { items }) => shownChanged(change, items),
-  );
-  const names = useNames();
-  const { shown: lines, send, failed } = useHiddenAtClick(loaded.status === "ready" ? loaded.value.items : undefined);
-  if (loaded.status !== "ready") return null;
-  const more = loaded.value.total - loaded.value.items.length;
-  if (lines.length === 0 && more <= 0 && !failed) return null;
-  return (
-    <ul className="warning-lines" aria-label="Warnings">
-      {lines.map((warning) => (
-        <li key={warning.id} className="warning-line">
-          <Link to={`/settings/warnings/${warning.id}`}>{aboutWords(warning, names)}</Link>
-          <WarningPill warning={warning} />
-          <span className="muted">
-            <Ago at={warning.raised_at} />
-          </span>
-          <WarningAnswers warning={warning} />
-          <button
-            type="button"
-            className="link dismiss"
-            title="Dismiss"
-            aria-label={`Dismiss ${aboutWords(warning, names)} ${warningWord(warning)}`}
-            onClick={() => send([warning.id], { warning_id: warning.id })}
-          >
-            ×
-          </button>
-        </li>
-      ))}
-      {more > 0 && (
-        <li className="warning-line">
-          <Link to="/settings/warnings">{more} more</Link>
-        </li>
-      )}
-      {failed && (
-        <li className="warning-line trouble" role="alert">
-          Dismissing failed: {errorWords(failed)}
-        </li>
-      )}
-    </ul>
   );
 }
 

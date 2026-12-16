@@ -14,16 +14,15 @@ import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, Setup, SignIn } from "
 import { TitlePage, type LitTab } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
-import { FIRST_SETTINGS, SettingsLayout, SettingsSubpage, isSettingsPage, useWaiting } from "./pages/Settings";
-import { WarningPage } from "./pages/Warnings";
+import { FIRST_SETTINGS, SettingsLayout, SettingsSubpage, isSettingsPage } from "./pages/Settings";
+import { WARNINGS_PATH, WarningPage, useOpenWarnings } from "./pages/Warnings";
 import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar } from "./search";
 import { ONBOARDING_PATH, opensOnboarding } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
 import type { Mode, SessionState, SystemInfoOutput, User } from "./types";
 import { Help } from "./help";
-import { useUnmatched } from "./unmatched";
-import { unmatchedWords } from "./words";
+import { countOf } from "./words";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
 export function App() {
@@ -79,6 +78,9 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const [titleTab, setTitleTab] = useState<LitTab>();
   const tab = titleTab !== undefined && path === `/titles/${titleTab.titleId}` ? titleTab.tab : undefined;
   const on = (prefix: string) => (path === prefix || path.startsWith(`${prefix}/`) ? "on" : undefined);
+  const warnings = useOpenWarnings();
+  // With no Warnings entry, its page lights Settings, where its side list entry is.
+  const onWarnings = warnings > 0 && on(WARNINGS_PATH);
   return (
     <>
       <header className="site-header">
@@ -87,7 +89,9 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           Bowerbird
         </Link>
         <nav>
-          <LibraryLink className={path === "/" || tab === "library" ? "on" : undefined} />
+          <Link to="/" className={path === "/" || tab === "library" ? "on" : undefined}>
+            Library
+          </Link>
           <Link to="/wants" className={tab === "wants" ? "on" : on("/wants")}>
             Wants
           </Link>
@@ -100,7 +104,10 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
               Activity
             </Link>
           )}
-          <SettingsLink className={on("/settings")} />
+          {warnings > 0 && <WarningsLink open={warnings} className={on(WARNINGS_PATH)} />}
+          <Link to="/settings" className={onWarnings ? undefined : on("/settings")}>
+            Settings
+          </Link>
         </nav>
         <SearchBar />
         <span className="account">
@@ -152,36 +159,15 @@ function SignOut({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** The Library, with how many things on its Unmatched tab wait for a person. */
-function LibraryLink({ className }: { className?: string }) {
-  const unmatched = useUnmatched();
-  const words = unmatched.total ? unmatchedWords(unmatched).join(", ") : undefined;
+/** Shown while a Warning is open and not dismissed, with how many. */
+function WarningsLink({ open, className }: { open: number; className?: string }) {
+  const words = countOf(open, "open Warning");
   return (
-    <Link to="/" className={className}>
-      Library
-      {words && (
-        <span className="nav-count" title={words} aria-label={words}>
-          {unmatched.total}
-        </span>
-      )}
-    </Link>
-  );
-}
-
-/** Settings, with how many things wait for a person there; it opens the first subpage that has one. */
-function SettingsLink({ className }: { className?: string }) {
-  const waiting = useWaiting();
-  const count = waiting.reduce((sum, w) => sum + w.count, 0);
-  const words = count > 0 ? waiting.flatMap((w) => w.words).join(", ") : undefined;
-  const first = waiting[0]?.page;
-  return (
-    <Link to={first ? `/settings/${first}` : "/settings"} className={className}>
-      Settings
-      {words && (
-        <span className="nav-count" title={words} aria-label={words}>
-          {count}
-        </span>
-      )}
+    <Link to={WARNINGS_PATH} className={className}>
+      Warnings
+      <span className="nav-count alert" title={words} aria-label={words}>
+        {open}
+      </span>
     </Link>
   );
 }

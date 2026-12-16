@@ -1,8 +1,17 @@
 //! Operations about the running binary itself.
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use bowerbird_core::id::{IndexerId, MediaPathId, WarningId};
+use bowerbird_core::plugin::ClientState;
 use bowerbird_core::{
-    CallContext, Mode, NoInput, Operation, OperationError, Registry, RegistryError,
+    CallContext, Mode, NoInput, Operation, OperationError, Registry, RegistryError, Warning,
+    WarningKind,
 };
+use bowerbird_engine::Indexers;
+use bowerbird_library::LibraryConfig;
+use bowerbird_store::Store;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -13,8 +22,21 @@ pub const COMMIT: &str = match option_env!("BOWERBIRD_COMMIT") {
     None => "unknown",
 };
 
-pub fn register(registry: &mut Registry, mode: Mode, started_at: i64) -> Result<(), RegistryError> {
-    registry.register(SystemInfo { mode, started_at })?;
+pub fn register(
+    registry: &mut Registry,
+    mode: Mode,
+    started_at: i64,
+    store: &Store,
+    library: &LibraryConfig,
+    indexers: &Arc<Indexers>,
+) -> Result<(), RegistryError> {
+    registry.register(SystemInfo {
+        mode,
+        started_at,
+        store: store.clone(),
+        library: library.clone(),
+        indexers: Arc::clone(indexers),
+    })?;
     Ok(())
 }
 
@@ -29,26 +51,302 @@ pub struct SystemInfoOutput {
     /// RFC 3339, UTC: when this process started. `version`, `commit` and `mode` stay the
     /// same over a restart; this does not.
     pub started_at: String,
+    /// What keeps Bowerbird from its work until a person fixes it; empty when nothing does.
+    pub hard_errors: Vec<HardError>,
+}
+
+bowerbird_core::text_enum! {
+    /// What a Hard error says is broken.
+    pub enum HardErrorKind ("hard error kind") {
+        /// The download client is off or unavailable: its `client_unavailable` Warning is open.
+        DownloadClient = "download_client",
+        /// No Media path is set, or every one is not mounted or read-only.
+        MediaPaths = "media_paths",
+        /// No Tracker is on, or every one on has an open `indexer_failing` or
+        /// `tracker_unavailable` Warning.
+        Trackers = "trackers",
+    }
+}
+
+/// A state in which Bowerbird cannot do its work until a person fixes something.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct HardError {
+    pub kind: HardErrorKind,
+    /// The open Warnings that say why, dismissed ones too; empty when nothing is set.
+    pub warning_ids: Vec<WarningId>,
 }
 
 pub struct SystemInfo {
     mode: Mode,
     started_at: i64,
+    store: Store,
+    library: LibraryConfig,
+    indexers: Arc<Indexers>,
 }
 
 impl Operation for SystemInfo {
     const NAME: &'static str = "system_info";
-    const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and `started_at`, which changes at every start: after a save that restarts `serve`, retry until it differs.";
+    const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and `started_at`, which changes at every start: after a save that restarts `serve`, retry until it differs. `hard_errors` says what keeps it from its work until a person fixes it: the download client, the Media paths or the Trackers, each with the open Warnings behind it. Everything else is a Warning: warning_list.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SystemInfoOutput;
 
     async fn call(&self, _: CallContext, _: NoInput) -> Result<SystemInfoOutput, OperationError> {
+        let library = self.library.library();
+        let trackers: Vec<IndexerId> = (self.indexers)().into_keys().collect();
+        let hard_errors = self
+            .store
+            .call(move |connection| {
+                let open = bowerbird_wants::warning::list(connection)?;
+                let (media_paths, absent) = match &library {
+                    Some(library) => (
+                        library.media_paths.iter().map(|m| m.id.clone()).collect(),
+                        bowerbird_library::absent_by_refusal(connection, library)?,
+                    ),
+                    None => (Vec::new(), BTreeSet::new()),
+                };
+                Ok(hard_errors(&open, &media_paths, &absent, &trackers))
+            })
+            .await?;
         Ok(SystemInfoOutput {
             version: env!("CARGO_PKG_VERSION"),
             commit: COMMIT,
             mode: self.mode,
             started_at: bowerbird_core::date::timestamp(self.started_at),
+            hard_errors,
         })
+    }
+}
+
+/// Read off the open Warnings and what is set: a Hard error is never stored.
+fn hard_errors(
+    open: &[Warning],
+    media_paths: &[MediaPathId],
+    absent: &BTreeSet<MediaPathId>,
+    trackers: &[IndexerId],
+) -> Vec<HardError> {
+    let ids = |keep: &dyn Fn(&Warning) -> bool| -> Vec<WarningId> {
+        open.iter()
+            .filter(|w| keep(w))
+            .map(|w| w.id.clone())
+            .collect()
+    };
+    let mut errors = Vec::new();
+    // `error`: the client answers but stopped one Download or turned down one add.
+    let client =
+        ids(&|w| w.kind == WarningKind::ClientUnavailable && w.client != Some(ClientState::Error));
+    if !client.is_empty() {
+        errors.push(HardError {
+            kind: HardErrorKind::DownloadClient,
+            warning_ids: client,
+        });
+    }
+    let read_only = |id: &MediaPathId| {
+        open.iter()
+            .any(|w| w.kind == WarningKind::ReadOnly && w.media_path_id.as_ref() == Some(id))
+    };
+    if media_paths
+        .iter()
+        .all(|id| absent.contains(id) || read_only(id))
+    {
+        // A refusal for too many files gone is not why: that path is mounted.
+        errors.push(HardError {
+            kind: HardErrorKind::MediaPaths,
+            warning_ids: ids(&|w| {
+                w.media_path_id.as_ref().is_some_and(|id| match w.kind {
+                    WarningKind::ScanRefused => absent.contains(id),
+                    WarningKind::ReadOnly => media_paths.contains(id),
+                    _ => false,
+                })
+            }),
+        });
+    }
+    let failing = |w: &Warning| {
+        matches!(
+            w.kind,
+            WarningKind::IndexerFailing | WarningKind::TrackerUnavailable
+        )
+    };
+    if trackers.iter().all(|id| {
+        open.iter()
+            .any(|w| failing(w) && w.indexer_id.as_ref() == Some(id))
+    }) {
+        errors.push(HardError {
+            kind: HardErrorKind::Trackers,
+            warning_ids: ids(&|w| {
+                failing(w)
+                    && w.indexer_id
+                        .as_ref()
+                        .is_some_and(|id| trackers.contains(id))
+            }),
+        });
+    }
+    errors
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `wid("a")` is `warning_aaaaaaaaaaaaaaaaa`.
+    fn wid(letter: &str) -> WarningId {
+        format!("warning_{}", letter.repeat(17)).parse().unwrap()
+    }
+
+    fn warning(id: &str, kind: WarningKind) -> Warning {
+        Warning {
+            id: wid(id),
+            kind,
+            title: None,
+            media_path_id: None,
+            metadata_source: None,
+            indexer_id: None,
+            client: None,
+            want_id: None,
+            parts: Vec::new(),
+            paths: Vec::new(),
+            reason: None,
+            release_id: None,
+            release_name: None,
+            raised_at: String::new(),
+            message: String::new(),
+            dismissed: None,
+            answers: Vec::new(),
+            titles: Vec::new(),
+        }
+    }
+
+    fn about_media_path(id: &str, kind: WarningKind, media_path: &str) -> Warning {
+        Warning {
+            media_path_id: Some(MediaPathId::new(media_path)),
+            ..warning(id, kind)
+        }
+    }
+
+    fn about_tracker(id: &str, kind: WarningKind, tracker: &str) -> Warning {
+        Warning {
+            indexer_id: Some(IndexerId::new(tracker)),
+            ..warning(id, kind)
+        }
+    }
+
+    fn kinds(errors: &[HardError]) -> Vec<HardErrorKind> {
+        errors.iter().map(|e| e.kind).collect()
+    }
+
+    fn paths(ids: &[&str]) -> Vec<MediaPathId> {
+        ids.iter().map(|id| MediaPathId::new(*id)).collect()
+    }
+
+    fn trackers(ids: &[&str]) -> Vec<IndexerId> {
+        ids.iter().map(|id| IndexerId::new(*id)).collect()
+    }
+
+    #[test]
+    fn a_working_instance_has_none_whatever_its_warnings() {
+        let open = [
+            warning("a", WarningKind::FileGone),
+            warning("b", WarningKind::MetadataUnavailable),
+            about_media_path("c", WarningKind::ScanRefused, "films"),
+            about_tracker("d", WarningKind::IndexerFailing, "harbor"),
+        ];
+        let absent = BTreeSet::from([MediaPathId::new("films")]);
+        let errors = hard_errors(
+            &open,
+            &paths(&["films", "shows"]),
+            &absent,
+            &trackers(&["harbor", "lantern"]),
+        );
+        assert_eq!(errors, []);
+    }
+
+    #[test]
+    fn nothing_set_is_a_hard_error_with_no_warning() {
+        let errors = hard_errors(&[], &[], &BTreeSet::new(), &[]);
+        assert_eq!(
+            kinds(&errors),
+            [HardErrorKind::MediaPaths, HardErrorKind::Trackers]
+        );
+        assert!(errors.iter().all(|e| e.warning_ids.is_empty()));
+    }
+
+    #[test]
+    fn the_client_unavailable_is_a_hard_error_naming_its_warning() {
+        let open = [warning("a", WarningKind::ClientUnavailable)];
+        let errors = hard_errors(
+            &open,
+            &paths(&["films"]),
+            &BTreeSet::new(),
+            &trackers(&["harbor"]),
+        );
+        assert_eq!(
+            errors,
+            [HardError {
+                kind: HardErrorKind::DownloadClient,
+                warning_ids: vec![wid("a")],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_client_that_answers_but_stopped_a_download_is_no_hard_error() {
+        let open = [Warning {
+            client: Some(ClientState::Error),
+            ..warning("a", WarningKind::ClientUnavailable)
+        }];
+        let errors = hard_errors(
+            &open,
+            &paths(&["films"]),
+            &BTreeSet::new(),
+            &trackers(&["harbor"]),
+        );
+        assert_eq!(errors, []);
+    }
+
+    #[test]
+    fn every_media_path_absent_or_read_only_is_a_hard_error() {
+        let open = [
+            about_media_path("a", WarningKind::ScanRefused, "films"),
+            about_media_path("b", WarningKind::ReadOnly, "shows"),
+        ];
+        let absent = BTreeSet::from([MediaPathId::new("films")]);
+        let errors = hard_errors(
+            &open,
+            &paths(&["films", "shows"]),
+            &absent,
+            &trackers(&["harbor"]),
+        );
+        assert_eq!(kinds(&errors), [HardErrorKind::MediaPaths]);
+        assert_eq!(errors[0].warning_ids, [wid("a"), wid("b")]);
+        // A refusal for too many files gone leaves the Media path mounted.
+        let errors = hard_errors(
+            &open,
+            &paths(&["films", "shows"]),
+            &BTreeSet::new(),
+            &trackers(&["harbor"]),
+        );
+        assert_eq!(errors, []);
+    }
+
+    #[test]
+    fn every_tracker_on_failing_is_a_hard_error() {
+        let open = [
+            about_tracker("a", WarningKind::IndexerFailing, "harbor"),
+            about_tracker("b", WarningKind::TrackerUnavailable, "lantern"),
+            about_tracker("c", WarningKind::IndexerFailing, "switched-off"),
+        ];
+        let errors = hard_errors(
+            &open,
+            &paths(&["films"]),
+            &BTreeSet::new(),
+            &trackers(&["harbor", "lantern"]),
+        );
+        assert_eq!(
+            errors,
+            [HardError {
+                kind: HardErrorKind::Trackers,
+                warning_ids: vec![wid("a"), wid("b")],
+            }]
+        );
     }
 }

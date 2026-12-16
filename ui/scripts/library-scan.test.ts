@@ -1,11 +1,11 @@
 // node --test scripts/
-// #1434: the Library head's scan, the Library link's Unmatched count and a Media path Warning's
-// link, as design #967 has them.
+// #1434: the Library head's scan and a Media path Warning's link, as design #967 has them;
+// #1830: the Library link carries no count.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
 import { act } from "react";
-import { all, calls, done, load, mount, settle, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, settle, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -140,11 +140,10 @@ const SIGNED_IN = {
     setup: false,
     user: { added_at: hoursAgo(100), display_name: "Wren", email: "wren@example.invalid", id: "user_1", password: true },
   },
-  system_info: { mode: "live", started_at: hoursAgo(1) },
+  system_info: { hard_errors: [], mode: "live", started_at: hoursAgo(1) },
 };
 
-test("the Library link counts what waits on the Unmatched tab", async () => {
-  // "Page-head counts → Unmatched tab's head; their sum is the tab's count and the Library nav link's count"
+test("the Library link carries no count, with things waiting on the Unmatched tab", async () => {
   const page = await mount(
     App,
     "/wants",
@@ -161,15 +160,7 @@ test("the Library link counts what waits on the Unmatched tab", async () => {
       }),
     }),
   );
-  const link = page.find(/^Library/, "A");
-  const count = all(link, (element) => element.className === "nav-count")[0];
-  assert.equal(count?.textContent, "6");
-  assert.equal(count?.getAttribute("aria-label"), "2 to match, 1 not found, 3 not recognized");
-});
-
-test("the Library link shows no count with nothing unmatched", async () => {
-  const page = await mount(App, "/wants", answers([MOVIES], SIGNED_IN));
-  assert.equal(all(page.find(/^Library/, "A"), (element) => element.className === "nav-count").length, 0);
+  assert.equal(words(page.find(/^Library/, "A")), "Library");
 });
 
 test("a Media path Warning links to that Media path's tab", async () => {

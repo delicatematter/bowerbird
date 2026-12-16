@@ -429,7 +429,7 @@ export type DatedPart = {
 /** The first rung of the ranking on which the chosen Release beat the next best. */
 export type DecidedBy = "only" | "parts" | "level" | "language" | "preferred" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
-/** Who hid a Warning from the top of the Library, and when. Not an answer. */
+/** Who set a Warning aside, and when. Not an answer. */
 export type Dismissal = {
   /** RFC 3339, UTC. */
   at: string;
@@ -721,6 +721,16 @@ export type GoneCounts = {
 
 /** What found their grabbed Release: their `releaseSource`. */
 export type GrabbedFrom = "feed" | "search" | "pick" | "push";
+
+/** A state in which Bowerbird cannot do its work until a person fixes something. */
+export type HardError = {
+  kind: HardErrorKind;
+  /** The open Warnings that say why, dismissed ones too; empty when nothing is set. */
+  warning_ids: WarningId[];
+};
+
+/** What a Hard error says is broken. */
+export type HardErrorKind = "download_client" | "media_paths" | "trackers";
 
 /** Subtitles burned into the picture. */
 export type HardcodedSubs = "generic" | {
@@ -3465,7 +3475,7 @@ export type Warning = {
   answers: WarningAnswer[];
   /** Where the download client stands, for a `client_unavailable`. */
   client?: ClientState | null;
-  /** Hidden from the top of the Library, still open; raising it again clears this. */
+  /** Left out of the Warnings count, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
   /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
@@ -3518,7 +3528,7 @@ export type WarningDetail = {
   answers: WarningAnswer[];
   /** Where the download client stands, for a `client_unavailable`. */
   client?: ClientState | null;
-  /** Hidden from the top of the Library, still open; raising it again clears this. */
+  /** Left out of the Warnings count, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
   /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
@@ -4051,6 +4061,8 @@ export type SystemInfoOutput = {
    * `BOWERBIRD_COMMIT`.
    */
   commit: string;
+  /** What keeps Bowerbird from its work until a person fixes it; empty when nothing does. */
+  hard_errors: HardError[];
   /** The mode this process started in; a saved change applies at the restart it causes. */
   mode: Mode;
   /**
@@ -4567,7 +4579,7 @@ export type WarningGetOutput = {
   answers: WarningAnswer[];
   /** Where the download client stands, for a `client_unavailable`. */
   client?: ClientState | null;
-  /** Hidden from the top of the Library, still open; raising it again clears this. */
+  /** Left out of the Warnings count, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
   /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */

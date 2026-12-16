@@ -7,11 +7,10 @@ import {
   remember,
   remembered,
   useChoices,
-  useLoad,
   useNameFilter,
 } from "../common";
 import { rereadsLibrary } from "../live";
-import { Link, redirect, useLocation } from "../router";
+import { redirect, useLocation } from "../router";
 import type { MediaPathTitles, TitleListOutput, TitleSort, TitleSummary } from "../types";
 import {
   KINDS,
@@ -28,9 +27,7 @@ import {
 import { FilterChips, MoreOnScroll, usePagedList } from "../paged-list";
 import { TitleCard } from "../title-card";
 import { UnmatchedTab, useUnmatched } from "../unmatched";
-import { ONBOARDING_PATH } from "../onboarding";
-import { loadOnboarding, onboardingChanged } from "./Onboarding";
-import { WarningLines } from "./Warnings";
+import { HardErrors } from "../hard-errors";
 import { countOf, unmatchedWords } from "../words";
 import { tagOf } from "../placement-rules";
 import { ScanHead } from "../scan";
@@ -78,14 +75,12 @@ export function Library() {
     idOf: (summary) => summary.title.id,
   });
 
-  const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const choices = useChoices();
   const titles = list.items ?? [];
   // The last tabs served, so they hold still while another filter's list loads.
   const tabs = remembered<Tabs>(TABS);
   const total = list.total;
   const all = list.last?.library;
-  const noMediaPath = onboarding.status === "ready" && onboarding.value.media_paths === 0 && total === 0 && !filtered;
   const clear = () => {
     clearName();
     redirect(addressOf({ ...filterOf(new URLSearchParams()), sort: filters.sort }));
@@ -149,7 +144,7 @@ export function Library() {
           <span className="count">{unmatchedWords(unmatched).join(" · ")}</span>
           <ScanHead mediaPath="" figures={false} />
         </div>
-        <WarningLines />
+        <HardErrors />
         <UnmatchedTab tabs={tabRow} />
       </section>
     );
@@ -170,7 +165,7 @@ export function Library() {
         )}
         <ScanHead key={filters.mediaPath} mediaPath={filters.mediaPath} />
       </div>
-      <WarningLines />
+      <HardErrors />
       <div className="toolbar library-filters">
         {tabRow}
         <input
@@ -217,12 +212,7 @@ export function Library() {
       </div>
       <FilterChips chips={chips} clear={clear} />
       {list.error && <ErrorBox error={list.error} />}
-      {noMediaPath && (
-        <p className="no-media-path">
-          No media path · <Link to={ONBOARDING_PATH}>Add one</Link>
-        </p>
-      )}
-      {!list.error && !noMediaPath && total === 0 && !list.loading && (
+      {!list.error && total === 0 && !list.loading && (
         filtered ? (
           <Empty title="No matches">
             <button type="button" onClick={clear}>

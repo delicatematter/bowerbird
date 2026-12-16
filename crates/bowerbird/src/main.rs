@@ -312,7 +312,14 @@ fn app(
     );
     bowerbird_schedules::register(&mut registry, &schedules)?;
     let outlets = Outlets::new(jellyfin_sinks, store.clone(), bus, http, secrets);
-    system::register(&mut registry, mode, started_at)?;
+    system::register(
+        &mut registry,
+        mode,
+        started_at,
+        &store,
+        &library_config,
+        &indexers,
+    )?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     bowerbird_settings::register(&mut registry, &saved)?;

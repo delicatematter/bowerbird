@@ -468,7 +468,7 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
     assert_eq!(h.indexer.searches(), 1);
 }
 
-/// BEHAVIORS.md 7.6: a dismissed `file_gone` shows again at the Library's top when another
+/// BEHAVIORS.md 7.6: a dismissed `file_gone` counts again among the Warnings when another
 /// file of the show goes. Two show: the second file's new Warning, and the first raised
 /// again, which `warning::raise` un-dismisses.
 #[tokio::test(start_paused = true)]

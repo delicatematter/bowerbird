@@ -1133,9 +1133,9 @@ pub struct WarningDismiss {
 impl Operation for WarningDismiss {
     const NAME: &'static str = "warning_dismiss";
     const DESCRIPTION: &'static str = "Dismiss a Warning, or without warning_id every open one: it \
-        leaves the Library and warning_list's `dismissed: false`, but stays open and can still \
-        be answered. Records who and when. Raising it again (its condition back, or another of \
-        its kind about the same Title or Media path) clears this. With undo: true, restore \
+        leaves the Warnings count and warning_list's `dismissed: false`, but stays open and can \
+        still be answered. Records who and when. Raising it again (its condition back, or another \
+        of its kind about the same Title or Media path) clears this. With undo: true, restore \
         dismissed ones instead. One already as asked stays as it was.";
     type Input = WarningDismissInput;
     type Output = WarningDismissOutput;

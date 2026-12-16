@@ -35,6 +35,7 @@ const UNPAGED: &[(&str, &str)] = &[
     ("release_parse", "one name"),
     ("media_path_list", "Config, written by a person"),
     ("schedule_list", "one per built-in Schedule"),
+    ("system_info", "at most one Hard error of each kind"),
     ("script_check", "one script"),
     ("secret_list", "one per Secret, set by a person"),
     ("settings_get", "one Field per setting, a fixed set"),

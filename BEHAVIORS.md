@@ -547,18 +547,22 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_want_long_out_with_nothing_found_asks_if_still_wanted`; `a_still_wanted_warning_closes_when_it_no_longer_applies`; `nothing_acceptable_sends_the_part_back_to_missing`; `a_month_of_finding_nothing_keeps_one_job_per_part`
   - Code: `warning::ask_still_wanted` (`bowerbird-wants/src/warning.rs`); Decide sends the Part back to missing
   - Mutated: out-date compared to today, not the cutoff: survived until a case was added
-- **7.6** Open questions show at the top of the library. You can set one aside without answering it. It shows again when its problem comes back or grows.
+- **7.6** Open questions are Warnings. While one is open, the header shows Warnings with how many are open, in red. With none open, the entry is gone. The Warnings page stays in Settings. You can set a Warning aside without answering it. One set aside does not count. It counts again when its problem comes back or grows. No other header entry shows a number.
   - Tests: `a_restart_keeps_the_open_warning_until_the_client_answers`; `a_dismissed_warning_shows_again_when_its_problem_changes_or_comes_back`; `a_dismissed_file_gone_shows_again_when_another_file_goes`; `ui/scripts/library-warnings.test.ts`
-  - Code: `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-wants/src/warning.rs`); `WarningLines` (`ui/src/pages/Warnings.tsx`)
-  - Mutated: a reworded Warning keeping its dismissal; a new one of the same kind and subject keeping the open one's; the Library list asking without `dismissed: false`, and the Library without its Warning lines: each failed `ui/scripts/library-warnings.test.ts`
+  - Code: `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-wants/src/warning.rs`); `WarningsLink` (`ui/src/App.tsx`), `useOpenWarnings` (`ui/src/pages/Warnings.tsx`)
+  - Mutated: a reworded Warning keeping its dismissal; a new one of the same kind and subject keeping the open one's; the header counting without `dismissed: false` (the dismiss test in `ui/scripts/library-warnings.test.ts` failed)
 - **7.7** A tracker's open problem says its latest failure. It stays the same problem.
   - Tests: `an_open_failing_warning_follows_the_latest_failure` (`crates/bowerbird-engine/tests/script_errors.rs`)
   - Code: `warning::indexer_failing`, `raise_or_reword` (`bowerbird-wants/src/warning.rs`)
   - Mutated: new words alone rewording nothing (the second failure kept the first's words); the cause's words always put before the failure (the lead said twice)
-- **7.8** The Warnings page lists the open problems that are not set aside. The number beside Settings counts the same ones. Each problem has an × that sets it aside at once. Dismiss all sets aside every one listed, in one step. A filter lists the ones set aside. From there, one can be restored.
+- **7.8** The Warnings page lists the open problems that are not set aside. The header's Warnings entry counts the same ones. Each problem has an × that sets it aside at once. Dismiss all sets aside every one listed, in one step. A filter lists the ones set aside. From there, one can be restored.
   - Tests: `all_open_warnings_are_dismissed_at_once_and_one_is_restored` (`crates/bowerbird-engine/tests/client.rs`); `ui/scripts/warnings-page.test.ts`
   - Code: `warning::dismiss` (`bowerbird-wants/src/warning.rs`); `Warnings` (`ui/src/pages/Warnings.tsx`)
   - Mutated: dismissing all picking the dismissed ones (the dismiss-all test failed); the page's list read without `dismissed` (four page tests failed); Restore sent without `undo` (the restore page test failed)
+- **7.9** The top of the library shows only hard errors, never Warnings. A hard error means Bowerbird cannot do its work until a person fixes something. There are three. The download client is off or not answering. A client that answers but stopped a download is only a Warning. No library place is set, or every one is not mounted or is read-only. No tracker is on, or every one that is on is failing or not answering. Each names what is broken and links to the settings that fix it. An agent reads the same list, apart from the Warnings. Everything else is a Warning.
+  - Tests: `a_working_instance_has_none_whatever_its_warnings`; `nothing_set_is_a_hard_error_with_no_warning`; `the_client_unavailable_is_a_hard_error_naming_its_warning`; `a_client_that_answers_but_stopped_a_download_is_no_hard_error`; `every_media_path_absent_or_read_only_is_a_hard_error`; `every_tracker_on_failing_is_a_hard_error`; `ui/scripts/library-warnings.test.ts`
+  - Code: `hard_errors`, `system_info` (`crates/bowerbird/src/system.rs`); `scan_refusal::absent_by_refusal`; `HardErrors` (`ui/src/hard-errors.tsx`)
+  - Mutated: every Tracker read as failing once one is (`a_working_instance_has_none_whatever_its_warnings` and `nothing_set_is_a_hard_error_with_no_warning` failed); any open `scan_refused` read as not mounted (`every_media_path_absent_or_read_only_is_a_hard_error` failed); the Library's top drawing nothing (the Hard error test in `ui/scripts/library-warnings.test.ts` failed)
 
 ## 8. Your existing library
 

@@ -124,7 +124,7 @@ pub enum Event {
     WarningClosed {
         warning: Warning,
     },
-    /// Hidden from the top of the Library; still open and answerable.
+    /// Left out of the Warnings count; still open and answerable.
     WarningDismissed {
         /// The Caller, as `Caller` displays.
         by: String,

@@ -254,7 +254,6 @@ button.reset:hover {
 }
 
 button.remove,
-.warning-line .dismiss,
 .warning .panel-head .dismiss {
   width: 30px;
   min-height: 30px;
@@ -267,7 +266,6 @@ button.remove,
 }
 
 button.remove:hover,
-.warning-line .dismiss:hover,
 .warning .panel-head .dismiss:hover {
   background: var(--raised);
   color: var(--ink);
@@ -547,6 +545,12 @@ button.switch[aria-checked="true"]:hover:not(:disabled)::before {
   box-shadow: inset 0 0 0 1px var(--bezel);
   color: var(--ink);
   font: 500 12px/1 var(--mono);
+}
+
+.nav-count.alert {
+  background: var(--red);
+  box-shadow: none;
+  color: #fff;
 }
 
 .site-header .account {
@@ -1167,10 +1171,6 @@ main {
   flex-basis: 200px;
 }
 
-.no-media-path {
-  color: var(--dim);
-}
-
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
@@ -1392,98 +1392,45 @@ main {
   color: var(--redhi);
 }
 
-/* What waits for a person: Warnings and files on disk, one line each. */
-.warning-lines {
+/* What keeps Bowerbird from its work, one line each. */
+.hard-errors {
   margin: 0 0 16px;
   padding: 0;
   list-style: none;
   border-radius: var(--radius);
-  background: var(--graphite);
+  background: var(--red-ground);
   box-shadow:
     inset 2px 0 0 var(--red),
-    0 0 0 1px var(--edge);
+    0 0 0 1px var(--red-dim);
 }
 
-.warning-line {
+.hard-error {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 16px;
   min-height: 44px;
   padding: 4px 12px 4px 16px;
 }
 
-.warning-line + .warning-line {
-  border-top: 1px solid var(--rule);
+.hard-error + .hard-error {
+  border-top: 1px solid var(--red-dim);
 }
 
-.warning-line > a {
+.hard-error span {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
   color: var(--ink);
-  text-decoration: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.warning-line b {
   font-weight: 600;
 }
 
-.warning-line .pill {
-  flex: none;
-}
-
-.warning-line > a.line-action,
-.warning-line .line-action {
-  flex: none;
-  color: var(--dim);
+.hard-error a {
+  color: var(--redhi);
   font-weight: 500;
 }
 
-.warning-line .line-action:hover {
-  color: var(--ink);
-}
-
-/* A Warning's answers as in its panel, one size down to fit the line. */
 .warning-answers .actions {
   align-items: center;
   gap: 8px 12px;
-}
-
-.warning-line .warning-answers,
-.warning-line .actions,
-.warning-line .profile-pick {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 0;
-}
-
-.warning-line .warning-answers button {
-  min-height: 32px;
-  padding: 0 12px;
-}
-
-.warning-line .warning-answers p {
-  margin: 0;
-}
-
-/* An answer that asks first, or failed, takes a row of its own under the line. */
-.warning-line .warning-answers.open {
-  flex-basis: 100%;
-  order: 1;
-  padding: 0 0 8px;
-}
-
-/* The Profile's levels wrap at a phone's width instead of running off the line. */
-.warning-line .warning-answers.open > *,
-.warning-line .profile-select {
-  flex: 0 1 auto;
-  min-width: 0;
 }
 
 /* ---- Title page */
@@ -3407,22 +3354,6 @@ button.help-mark:focus-visible {
 
   .job-when {
     margin-left: auto;
-  }
-
-  .warning-line {
-    flex-wrap: wrap;
-    gap: 4px 12px;
-  }
-
-  /* Name and × on the first line: 42 px is the 30 px × and the 12 px gap. */
-  .warning-line > a:first-child {
-    order: -2;
-    flex-basis: calc(100% - 42px);
-    white-space: normal;
-  }
-
-  .warning-line > .dismiss {
-    order: -1;
   }
 
   .schedules tr {

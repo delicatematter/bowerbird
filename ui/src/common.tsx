@@ -97,8 +97,8 @@ export function rereader(run: (since: number) => void) {
   };
 }
 
-// Reads under way by key: the nav and a page both count what waits on disk, and each
-// re-reading at the same change would ask twice.
+// Reads under way by key: components sharing a key would each re-read at the same change and
+// ask twice.
 const reading = new Map<string, { started: number; read: Promise<unknown> }>();
 
 /** Joins a read of `key` started at or after `since`; an older one may miss the change. */
