@@ -7888,7 +7888,8 @@ fn held_on_disk(
 }
 
 /// Why a running Job stops at this Step boundary, if it does: it goes on while any Part
-/// it holds is still wanted. A `canceled` Want wants none: it leaves a Part with no file
+/// it holds is still wanted. A Re-scope leaving a Part out leaves it `skipped`, held or not
+/// (BEHAVIORS.md 1.28). A `canceled` Want wants none: it leaves a Part with no file
 /// `skipped`, and a held one `available`, which an upgrade holds. A Title never
 /// upgraded wants no better file, unless a person picked one.
 fn stop_reason(job: &Job, title: &Title, held: &[Part], canceled: bool) -> Option<&'static str> {

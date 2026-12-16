@@ -112,6 +112,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ask_again_offers_the_scope_a_canceled_want_had` (`crates/bowerbird-engine/tests/asked_again.rs`); `ui/scripts/want-state-actions.test.ts`; `ui/scripts/title-downloads.test.ts`
   - Code: `offers` (`ui/src/want-actions.ts`); `WantRecord::keep_canceled`, `with_ask_again` (`bowerbird-wants/src/want.rs`); `AskAgain`, `CancelWant` (`ui/src/cancel-want.tsx`); `RunningDownload` (`ui/src/cancel-download.tsx`)
   - Mutated: `keep_canceled` keeping nothing: the engine test reads the whole show; `offers` giving every state the open Want's actions: the canceled and done page tests fail; `RunningDownload` without the release: the release test fails
+- **1.28** Narrowing a request past a held episode stops that episode's running upgrade at once, as a cancel does (1.5). Until qBittorrent drops it, the pages show it as Stopping. The held file stays.
+  - Tests: `narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_file` (`crates/bowerbird-engine/tests/better_copies.rs`)
+  - Code: `stop_reason` (`bowerbird-engine/src/engine.rs`); `want::set_part_state` (`DownloadProgress::stopping`)
+  - Mutated: `stop_reason` not stopping when every Part is skipped (the upgrade stays in the client); `set_part_state` not marking a skipped Part stopping (the download reads running)
 
 ## 2. Quality and profiles
 

@@ -576,3 +576,74 @@ async fn two_hundred_episodes_wanting_better_keep_the_backlog_search_pace() {
         .unwrap();
     assert!(most <= 2, "with its season, then alone: {most}");
 }
+
+/// #1995: narrowing a Scope past a held episode while its upgrade downloads stops that
+/// Download, as a cancel does (BEHAVIORS.md 1.5); the held file stays.
+// Mutation: `stop_reason` not stopping on skipped Parts leaves the upgrade in the client.
+// Mutation: `set_part_state` not marking a skipped Part stopping reads it running.
+#[tokio::test(start_paused = true)]
+async fn narrowing_past_a_held_episode_stops_its_running_upgrade_and_keeps_its_file() {
+    let h = Harness::new();
+    let start = now();
+    let want = h
+        .world
+        .matched_show("Copper Street", 2019, "two", &[(1, 1), (1, 2)], Some(120))
+        .await;
+    let title_id = want.title.id.clone();
+    let id = title_id.clone();
+    let parts = h.world.store.call(move |c| want::parts(c, &id));
+    for part in parts.await.unwrap() {
+        let number = part.number.unwrap();
+        let path = format!("Copper Street (2019)/Season 01/Copper Street - S01E0{number}.mkv");
+        h.hold(part.id, &path).await;
+    }
+    let higher = "Copper.Street.S01E01.2160p.WEB-DL-GROUP";
+    h.indexer.find(vec![release(higher, 20)]);
+    h.ask(&title_id).await;
+    h.run(start).await;
+    assert_eq!(h.taken(), [higher]);
+    let upgrade = ClientDownloadId::new("fake-1");
+    let half = DownloadFigures {
+        bytes: Some(20 * GB),
+        bytes_done: Some(10 * GB),
+        ..DownloadFigures::default()
+    };
+    h.world
+        .client
+        .set_status(&upgrade, DownloadState::Downloading, 0.5, half);
+    h.run(start + MINUTE).await;
+
+    let registry = h.world.registry_with(&profiles(), &h.engine);
+    let call = |name: &'static str, input: Value| {
+        let context = CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let registry = &registry;
+        async move { registry.call(context, name, input).await.unwrap() }
+    };
+    let input = json!({ "title_id": title_id });
+    let got = call("title_get", input.clone()).await;
+    assert_eq!(got["downloads"][0]["stopping"], false, "upgrading");
+    assert_eq!(got["parts_available"], 2, "both held");
+
+    let second = json!({"parts": [{"season": 1, "number": 2}]});
+    let scope = json!({"selection": second, "future": false});
+    call(
+        "want_rescope",
+        json!({ "want_id": want.id, "scope": scope }),
+    )
+    .await;
+    let got = call("title_get", input.clone()).await;
+    assert_eq!(
+        got["downloads"][0]["stopping"], true,
+        "narrowed past: {got}"
+    );
+
+    h.run(start + 2 * MINUTE).await;
+    assert_eq!(h.world.client.removed(), [upgrade], "its Job stopped");
+    let got = call("title_get", input).await;
+    assert_eq!(got["downloads"], json!([]));
+    assert_eq!(got["parts_available"], 2, "both still held: {got}");
+    let first = "Copper Street (2019)/Season 01/Copper Street - S01E01.mkv";
+    assert!(h.world.path("films").join(first).exists());
+}
