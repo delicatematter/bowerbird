@@ -1,6 +1,8 @@
+use std::borrow::Cow;
+
 use futures::future::BoxFuture;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::date;
 use crate::frequency::Frequency;
@@ -151,10 +153,11 @@ pub struct OrderedEpisode {
     pub number: u32,
 }
 
-/// What the Classifier reads besides Kind and year, as the source words it.
+/// What the source says a Title is, as it words it. The Classifier reads all but `rating`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct TitleFacts {
+    /// In the source's order: the first is the Title's genre.
     pub genres: Vec<String>,
     /// Finer than genres: `stand-up comedy`, `based on novel`.
     pub keywords: Vec<String>,
@@ -166,6 +169,83 @@ pub struct TitleFacts {
     pub countries: Vec<String>,
     /// A show's; see ShowType.
     pub show_type: Option<ShowType>,
+    pub rating: Option<Rating>,
+}
+
+impl TitleFacts {
+    /// The Title's genre: the source's first.
+    pub fn genre(&self) -> Option<String> {
+        self.genres
+            .iter()
+            .find(|genre| !genre.trim().is_empty())
+            .cloned()
+    }
+}
+
+/// A source's users' score out of 10, to a tenth: `7.8`. Every built-in source that gives
+/// one scores out of 10, so no scale is stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Rating(u8);
+
+impl Rating {
+    /// `None` with no votes: a source reads 0 then, which is no score.
+    pub fn out_of_ten(score: f64, votes: u64) -> Option<Self> {
+        if votes == 0 || !(0.0..=10.0).contains(&score) {
+            return None;
+        }
+        // 0 to 100 after the check above.
+        Some(Self((score * 10.0).round() as u8))
+    }
+
+    /// From `{"value": 8.6, "count": 1200}`, either key capitalized and the score possibly
+    /// text, as Skyhook and Radarr's metadata service send it. Any other shape is no rating,
+    /// never a failed answer.
+    pub fn from_votes(votes: &serde_json::Value) -> Option<Self> {
+        let field = |lower: &str, upper: &str| votes.get(lower).or_else(|| votes.get(upper));
+        let score = match field("value", "Value")? {
+            serde_json::Value::Number(number) => number.as_f64()?,
+            serde_json::Value::String(text) => text.trim().parse().ok()?,
+            _ => return None,
+        };
+        Self::out_of_ten(score, field("count", "Count")?.as_u64()?)
+    }
+
+    pub fn score(self) -> f64 {
+        f64::from(self.0) / 10.0
+    }
+}
+
+impl Serialize for Rating {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_f64(self.score())
+    }
+}
+
+impl<'de> Deserialize<'de> for Rating {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let score = f64::deserialize(deserializer)?;
+        Self::out_of_ten(score, 1)
+            .ok_or_else(|| serde::de::Error::custom(format!("rating {score} is not 0 to 10")))
+    }
+}
+
+impl JsonSchema for Rating {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Rating".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "The metadata source's users' score out of 10, to a tenth.",
+        })
+    }
 }
 
 text_enum! {
@@ -314,5 +394,18 @@ mod tests {
     fn no_dates_is_not_out() {
         assert_eq!(ReleaseDates::default().out_day(), None, "nothing known");
         assert_eq!(dates(None, Some("2021"), None).out_day(), None, "bad date");
+    }
+
+    #[test]
+    fn a_rating_is_stored_and_served_as_its_score() {
+        let rating = Rating::out_of_ten(7.83, 12).unwrap();
+        assert_eq!(
+            serde_json::to_value(rating).unwrap(),
+            serde_json::json!(7.8)
+        );
+        let back: Rating = serde_json::from_value(serde_json::json!(7.8)).unwrap();
+        assert_eq!(back, rating);
+        assert!(serde_json::from_value::<Rating>(serde_json::json!(11)).is_err());
+        assert_eq!(Rating::out_of_ten(10.4, 5), None, "past the scale");
     }
 }

@@ -2866,6 +2866,8 @@ export type Title = {
    * titles. A Release under any of them is the Title's.
    */
   aliases?: string[];
+  /** The source's first genre, as it words it; as of the last match or refresh. */
+  genre?: string | null;
   id: TitleId;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
@@ -2891,6 +2893,8 @@ export type Title = {
    * is gone; `None` for a Title only adopted from disk, which is never upgraded.
    */
   profile_id: ProfileId | null;
+  /** As of the last match or refresh; absent when the source gives none. */
+  rating?: number | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
   /** See ShowType; as of the last match or refresh. */
@@ -2902,15 +2906,18 @@ export type Title = {
   year: number | null;
 };
 
-/** What the Classifier reads besides Kind and year, as the source words it. */
+/** What the source says a Title is, as it words it. The Classifier reads all but `rating`. */
 export type TitleFacts = {
   /** ISO 3166-1, e.g. `US`. */
   countries: string[];
+  /** In the source's order: the first is the Title's genre. */
   genres: string[];
   /** Finer than genres: `stand-up comedy`, `based on novel`. */
   keywords: string[];
   /** ISO 639-1, e.g. `en`. */
   original_language: string | null;
+  /** The metadata source's users' score out of 10, to a tenth. */
+  rating: number | null;
   /** A show's; see ShowType. */
   show_type: ShowType | null;
   /** A film's production companies, a show's networks. */
@@ -4015,6 +4022,8 @@ export type TagAddOutput = {
    * so: nothing is logged.
    */
   change: string | null;
+  /** The source's first genre, as it words it; as of the last match or refresh. */
+  genre?: string | null;
   id: TitleId;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
@@ -4040,6 +4049,8 @@ export type TagAddOutput = {
    * is gone; `None` for a Title only adopted from disk, which is never upgraded.
    */
   profile_id: ProfileId | null;
+  /** As of the last match or refresh; absent when the source gives none. */
+  rating?: number | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
   /** See ShowType; as of the last match or refresh. */
@@ -4070,6 +4081,8 @@ export type TagRemoveOutput = {
    * so: nothing is logged.
    */
   change: string | null;
+  /** The source's first genre, as it words it; as of the last match or refresh. */
+  genre?: string | null;
   id: TitleId;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
@@ -4095,6 +4108,8 @@ export type TagRemoveOutput = {
    * is gone; `None` for a Title only adopted from disk, which is never upgraded.
    */
   profile_id: ProfileId | null;
+  /** As of the last match or refresh; absent when the source gives none. */
+  rating?: number | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
   /** See ShowType; as of the last match or refresh. */

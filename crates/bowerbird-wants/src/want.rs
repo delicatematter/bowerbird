@@ -10,8 +10,8 @@ use std::sync::Arc;
 use bowerbird_core::id::{IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::part;
 use bowerbird_core::plugin::{
-    DownloadProgress, EpisodeOrder, PartMetadata, ReleaseDates, ShowStatus, ShowType, StuckKind,
-    TitleFacts, TitleMetadata, Unchecked,
+    DownloadProgress, EpisodeOrder, PartMetadata, Rating, ReleaseDates, ShowStatus, ShowType,
+    StuckKind, TitleFacts, TitleMetadata, Unchecked,
 };
 use bowerbird_core::tag::classify;
 use bowerbird_core::title::{comparable_without_year, name_and_year};
@@ -4122,6 +4122,8 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         namesakes: None,
         named_by_folder: false,
         orders: Vec::new(),
+        genre: None,
+        rating: None,
     };
     // What the Classifier can say from Kind and year alone, before any metadata.
     tag::replace_classified(
@@ -4156,6 +4158,8 @@ fn fill_in(title: &mut TitleRecord, metadata: &TitleMetadata) {
     }
     title.show_type = metadata.facts.show_type;
     title.status = metadata.status;
+    title.genre = metadata.facts.genre();
+    title.rating = metadata.facts.rating;
     // A source with no orders (Skyhook once the key is cleared, a local fill) says nothing of
     // them: the last stay until a rematch clears them (#1733).
     if !metadata.orders.is_empty() {
@@ -4830,6 +4834,11 @@ pub(crate) struct TitleRecord {
     /// which every Event holding one would copy whole.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub orders: Vec<EpisodeOrder>,
+    /// As of the last match or refresh; absent before either.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<Rating>,
 }
 
 impl TitleRecord {
@@ -4862,6 +4871,8 @@ impl TitleRecord {
             show_type: self.show_type,
             status: self.status,
             namesakes: self.namesakes,
+            genre: self.genre.clone(),
+            rating: self.rating,
         }
     }
 }
@@ -5351,6 +5362,8 @@ mod tests {
             namesakes: None,
             named_by_folder: false,
             orders: Vec::new(),
+            genre: None,
+            rating: None,
         }
     }
 
@@ -7193,6 +7206,8 @@ mod tests {
             namesakes: None,
             named_by_folder: false,
             orders: Vec::new(),
+            genre: None,
+            rating: None,
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,

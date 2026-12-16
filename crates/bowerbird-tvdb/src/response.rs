@@ -291,6 +291,8 @@ fn facts(
             .map(str::to_owned)
             .into_iter()
             .collect(),
+        // TheTVDB gives no users' score: its `score` counts popularity.
+        rating: None,
     }
 }
 

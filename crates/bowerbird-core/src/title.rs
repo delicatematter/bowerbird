@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::id::{ProfileId, TitleId};
-use crate::plugin::{ShowStatus, ShowType};
+use crate::plugin::{Rating, ShowStatus, ShowType};
 use crate::tag::Tag;
 use crate::text_enum;
 
@@ -90,6 +90,12 @@ pub struct Title {
     /// Set when a search placed it at its match; absent when it was only looked up by id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namesakes: Option<Namesakes>,
+    /// The source's first genre, as it words it; as of the last match or refresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre: Option<String>,
+    /// As of the last match or refresh; absent when the source gives none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<Rating>,
 }
 
 /// Where the metadata source placed a Title among the results sharing its Kind, name and

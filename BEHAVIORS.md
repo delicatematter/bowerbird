@@ -63,6 +63,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Code: `usePagedList`, `MoreOnScroll`, `ScrollBox` (`ui/src/paged-list.tsx`); the Back scroll in `useLocation` (`ui/src/router.tsx`)
   - Waits on #1833: Wants, Warnings and Compare still page with Next
   - Mutated: `MoreOnScroll` never asking for more: `library-scroll.test.ts` failed with 60 titles; `jobsLeft` ignoring the end of the list: `activity-scroll.test.ts` failed with 47 asks
+- **1.16** A film or show keeps its main genre and its rating from the metadata source's last answer. The genre is the source's first. The rating is the source's score out of 10. A source that gives no rating, or one nobody voted on, shows none. Films get TMDB's score, whichever film source is chosen. TheTVDB gives no score. A card in the library shows the genre, the rating and the year. It tells a film from a show by a mark and a tint, never by a word. It says a state only when there is something to know, so a film or show simply held says nothing.
+  - Tests: `a_lookup_keeps_the_genre_and_rating_and_title_get_and_title_list_serve_them`; `a_show_has_its_genre_and_rating_and_none_without_votes`; `a_film_has_its_genre_and_tmdbs_rating`; `a_film_has_its_genre_and_rating_and_a_trimmed_show_none`; `a_rating_is_stored_and_served_as_its_score`; `ui/scripts/title-card.test.ts`
+  - Waits on #1838: real Skyhook and Radarr answers with ratings
+  - Code: `fill_in` (`bowerbird-wants/src/want.rs`); `Rating`, `TitleFacts::genre` (`bowerbird-core/src/plugin/metadata_source.rs`); `TitleCard`, `KindMark` (`ui/src/title-card.tsx`)
 
 ## 2. Quality and profiles
 

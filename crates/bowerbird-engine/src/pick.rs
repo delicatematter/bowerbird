@@ -1031,6 +1031,8 @@ impl Engine {
             show_type: metadata.facts.show_type,
             status: metadata.status,
             namesakes: None,
+            genre: metadata.facts.genre(),
+            rating: metadata.facts.rating,
         };
         let mut running = HashMap::new();
         let mut parts = Vec::new();

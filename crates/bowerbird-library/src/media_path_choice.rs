@@ -218,6 +218,8 @@ media_paths:
             show_type: None,
             status: None,
             namesakes: None,
+            genre: None,
+            rating: None,
         }
     }
 

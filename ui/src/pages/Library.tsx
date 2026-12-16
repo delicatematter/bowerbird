@@ -1,20 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { call } from "../api";
 import {
-  Bar,
   Empty,
-  Frames,
   ErrorBox,
-  KindTag,
   Loading,
-  Poster,
   remember,
   remembered,
   useChoices,
   useLoad,
   useNameFilter,
 } from "../common";
-import { liveDownload, rereadsLibrary, useNow } from "../live";
+import { rereadsLibrary } from "../live";
 import { Link, redirect, useLocation } from "../router";
 import type { MediaPathTitles, TitleListOutput, TitleSort, TitleSummary } from "../types";
 import {
@@ -30,23 +26,12 @@ import {
   type LibraryFilter,
 } from "../library-filter";
 import { FilterChips, MoreOnScroll, usePagedList } from "../paged-list";
+import { TitleCard } from "../title-card";
 import { UnmatchedTab, useUnmatched } from "../unmatched";
 import { ONBOARDING_PATH } from "../onboarding";
 import { loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
-import {
-  PART_STATE_LABEL,
-  UNCHECKED_WORD,
-  countOf,
-  helpLabel,
-  notFoundLabel,
-  pillClass,
-  sizeLabel,
-  titleState,
-  unmatchedWords,
-  withoutYear,
-} from "../words";
-import { countedFrames } from "../frames";
+import { countOf, unmatchedWords } from "../words";
 import { tagOf } from "../placement-rules";
 import { ScanHead } from "../scan";
 
@@ -354,126 +339,5 @@ function TagFilter(props: { tags: string[]; seen: string[]; onChange: (tags: str
         ))}
       </datalist>
     </div>
-  );
-}
-
-function TitleCard({ summary }: { summary: TitleSummary }) {
-  return summary.downloads.length > 0 ? <DownloadingCard summary={summary} /> : <Card summary={summary} />;
-}
-
-/** Re-draws as the Live stream brings each Download's progress. */
-function DownloadingCard({ summary }: { summary: TitleSummary }) {
-  useNow();
-  return <Card summary={{ ...summary, downloads: summary.downloads.map(liveDownload) }} />;
-}
-
-function Card({ summary }: { summary: TitleSummary }) {
-  const { title, parts_available: available, downloads } = summary;
-  const film = title.kind === "film";
-  const base = film ? summary.parts_out : summary.parts_out_all;
-  const ratio = base === 0 ? 0 : available / base;
-  // Parts the running Downloads carry, and how many of them they have fetched, as the client last
-  // reported; a `processing` Part's Download is done and no longer on it.
-  const running = downloads.filter((d) => d.state !== "queued");
-  const processing = summary.parts_processing;
-  const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);
-  const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
-  const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
-  const state = titleState(summary);
-  // A held film with no Want: its "In library" says nothing its file does not.
-  const pill = !(film && state.word === PART_STATE_LABEL.available);
-  return (
-    <li>
-      <Link to={`/titles/${title.id}`} className="card">
-        <div className="gate">
-          <Poster name={title.name} url={title.poster} />
-        </div>
-        <div className="card-body">
-          <span className="card-name">{withoutYear(title.name, title.year)}</span>
-          <span className="card-meta">
-            <KindTag kind={title.kind} />
-            {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
-          </span>
-          <span className="card-state">
-            {pill && <span className={pillClass(state.tone)}>{state.word}</span>}
-            {film
-              ? summary.bytes > 0 && <FileLine summary={summary} />
-              : base > 0 && (
-                  <HeldOf key={`${available}/${base}/${summary.bytes}`} held={available} total={base} bytes={summary.bytes} />
-                )}
-          </span>
-          {!film && summary.parts_needs_help > 0 && (
-            <span className="card-note trouble">{helpLabel(summary.parts_needs_help)}</span>
-          )}
-          {summary.not_found > 0 && <span className="card-note">{notFoundLabel(title.kind, summary.not_found)}</span>}
-          {!film && summary.parts_unreleased > 0 && (
-            <span className="card-note">{summary.parts_unreleased} not out yet</span>
-          )}
-          {base > 0 &&
-            (available < base || fetchingParts > 0) &&
-            (frames ? (
-              <Frames frames={frames} done={fetchingParts > 0 ? fetched / fetchingParts : undefined} />
-            ) : (
-              <Bar held={ratio} fetching={fetched / base} />
-            ))}
-        </div>
-      </Link>
-    </li>
-  );
-}
-
-/**
- * "2160p · 2.7GB", or "cut short · 2.7GB"; the size alone when the line is short or the
- * resolution unknown.
- */
-function FileLine({ summary }: { summary: TitleSummary }) {
-  const size = sizeLabel(summary.bytes);
-  const lead = summary.unchecked ? UNCHECKED_WORD[summary.unchecked] : summary.resolution;
-  const forms = lead ? [`${lead} · ${size}`, size] : [size];
-  return <Fitted key={forms[0]} forms={forms} />;
-}
-
-/** "7 of 120 · 41.2GB" on every card; the size drops when the line is short. */
-function HeldOf({ held, total, bytes }: { held: number; total: number; bytes: number }) {
-  const count = (
-    <>
-      <span className="figure">{held}</span> of {total}
-    </>
-  );
-  const forms = bytes > 0 ? [<>{count} · {sizeLabel(bytes)}</>, count] : [count];
-  return <Fitted forms={forms} />;
-}
-
-/** Beside the state, the longest of `forms` its line has room for, so the line never wraps. */
-function Fitted({ forms }: { forms: ReactNode[] }) {
-  const [at, setAt] = useState(0);
-  const [resized, setResized] = useState(0);
-  const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const line = ref.current?.parentElement;
-    if (line && at < forms.length && line.scrollWidth > line.clientWidth) setAt(at + 1);
-  }, [at, resized]);
-  useLayoutEffect(() => {
-    const line = ref.current?.parentElement;
-    if (!line) return;
-    // A resize, or a web font loading after the first measure, starts over from the longest.
-    let live = true;
-    const restart = () => {
-      if (!live) return;
-      setAt(0);
-      setResized((n) => n + 1);
-    };
-    const observer = new ResizeObserver(restart);
-    observer.observe(line);
-    void document.fonts?.ready.then(restart);
-    return () => {
-      live = false;
-      observer.disconnect();
-    };
-  }, []);
-  return (
-    <span ref={ref} className="held-of">
-      {forms[at]}
-    </span>
   );
 }

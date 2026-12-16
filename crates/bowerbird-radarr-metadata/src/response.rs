@@ -2,7 +2,7 @@
 //! serde skips the rest. Lists may come as `null`, so each is an `Option`.
 
 use bowerbird_core::date::day;
-use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleFacts, TitleMetadata};
+use bowerbird_core::plugin::{PartMetadata, Rating, ReleaseDates, TitleFacts, TitleMetadata};
 use bowerbird_core::title::{aliases, non_empty, original_name};
 use bowerbird_core::{ExternalIds, Kind};
 use serde::Deserialize;
@@ -47,6 +47,10 @@ pub struct Movie {
     pub original_language: Option<String>,
     #[serde(default)]
     pub alternative_titles: Option<Vec<AlternativeTitle>>,
+    /// Each site's score by its name: `{"Tmdb": {"Count": 1200, "Value": 7.8}, "Imdb": ...}`,
+    /// in Radarr's shape; #1838 checks it against a recorded answer.
+    #[serde(default)]
+    pub movie_ratings: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,6 +119,10 @@ impl Movie {
                 original_language: non_empty(self.original_language),
                 countries: Vec::new(),
                 show_type: None,
+                // TMDB's, so a film scores the same whichever film source is chosen.
+                rating: (self.movie_ratings.as_ref())
+                    .and_then(|ratings| ratings.get("Tmdb"))
+                    .and_then(Rating::from_votes),
             },
             orders: Vec::new(),
         }
@@ -150,6 +158,32 @@ mod tests {
         assert!(dune.aliases.iter().all(|a| !a.contains('デ')), "Latin only");
         assert_eq!(dune.facts.original_language.as_deref(), Some("en"));
         assert!(dune.facts.countries.is_empty(), "the service gives none");
+    }
+
+    /// The recorded answers were trimmed of `MovieRatings`; this one is made up in Radarr's
+    /// shape.
+    #[test]
+    fn a_film_has_its_genre_and_tmdbs_rating() {
+        let film = |ratings: serde_json::Value| -> TitleMetadata {
+            serde_json::from_value::<Movie>(serde_json::json!({
+                "TmdbId": 900002,
+                "Title": "Quiet Orchard",
+                "Genres": ["Comedy", "Romance"],
+                "MovieRatings": ratings,
+            }))
+            .unwrap()
+            .into_metadata()
+        };
+        let rated = film(serde_json::json!({
+            "Tmdb": {"Count": 1200, "Value": 7.8, "Type": "User"},
+            "Imdb": {"Count": 90000, "Value": 8.1, "Type": "User"},
+        }));
+        assert_eq!(rated.facts.genre().as_deref(), Some("Comedy"));
+        assert_eq!(rated.facts.rating.map(Rating::score), Some(7.8));
+        let imdb_only = film(serde_json::json!({"Imdb": {"Count": 90000, "Value": 8.1}}));
+        assert_eq!(imdb_only.facts.rating, None, "only TMDB's counts");
+        let unrated = film(serde_json::json!({"Tmdb": {"Count": 0, "Value": 0}}));
+        assert_eq!(unrated.facts.rating, None, "no votes is no score");
     }
 
     #[test]

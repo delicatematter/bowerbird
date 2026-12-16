@@ -1,0 +1,154 @@
+// A Title's card, the one wherever a Title is shown as a poster.
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Bar, Frames, Poster } from "./common";
+import { countedFrames } from "./frames";
+import { liveDownload, useNow } from "./live";
+import { Link } from "./router";
+import type { Kind, TitleSummary } from "./types";
+import {
+  PART_STATE_LABEL,
+  UNCHECKED_WORD,
+  WANT_STATE_LABEL,
+  helpLabel,
+  kindWord,
+  notFoundLabel,
+  pillClass,
+  sizeLabel,
+  titleState,
+  withoutYear,
+} from "./words";
+
+const HELD_WORDS = [PART_STATE_LABEL.available, WANT_STATE_LABEL.available];
+
+export function TitleCard({ summary }: { summary: TitleSummary }) {
+  return summary.downloads.length > 0 ? <DownloadingCard summary={summary} /> : <Card summary={summary} />;
+}
+
+/** Re-draws as the Live stream brings each Download's progress. */
+function DownloadingCard({ summary }: { summary: TitleSummary }) {
+  useNow();
+  return <Card summary={{ ...summary, downloads: summary.downloads.map(liveDownload) }} />;
+}
+
+/** A film's reel or a show's screen: the kind told by shape, so it reads with color off. */
+function KindMark({ kind }: { kind: Kind }) {
+  const word = kindWord(kind);
+  return <span className={`kind-mark kind-mark-${kind}`} role="img" aria-label={word} title={word} />;
+}
+
+function Card({ summary }: { summary: TitleSummary }) {
+  const { title, parts_available: available, downloads } = summary;
+  const film = title.kind === "film";
+  const base = film ? summary.parts_out : summary.parts_out_all;
+  const ratio = base === 0 ? 0 : available / base;
+  // Parts the running Downloads carry, and how many of them they have fetched, as the client last
+  // reported; a `processing` Part's Download is done and no longer on it.
+  const running = downloads.filter((d) => d.state !== "queued");
+  const processing = summary.parts_processing;
+  const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);
+  const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
+  const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
+  const state = titleState(summary);
+  // Held is what the Library is, so held and done say nothing.
+  const pill = !HELD_WORDS.includes(state.word);
+  return (
+    <li>
+      <Link to={`/titles/${title.id}`} className={`card card-${title.kind}`}>
+        <div className="gate">
+          <Poster name={title.name} url={title.poster} />
+        </div>
+        <div className="card-body">
+          <span className="card-name">{withoutYear(title.name, title.year)}</span>
+          <span className="card-meta">
+            <KindMark kind={title.kind} />
+            {title.genre && <span className="genre">{title.genre}</span>}
+            {title.rating != null && (
+              <span className="rating" title={`${title.rating.toFixed(1)} of 10`}>
+                ★ <span className="figure">{title.rating.toFixed(1)}</span>
+              </span>
+            )}
+            {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
+          </span>
+          <span className="card-state">
+            {pill && <span className={pillClass(state.tone)}>{state.word}</span>}
+            {film
+              ? summary.bytes > 0 && <FileLine summary={summary} />
+              : base > 0 && (
+                  <HeldOf key={`${available}/${base}/${summary.bytes}`} held={available} total={base} bytes={summary.bytes} />
+                )}
+          </span>
+          {!film && summary.parts_needs_help > 0 && (
+            <span className="card-note trouble">{helpLabel(summary.parts_needs_help)}</span>
+          )}
+          {summary.not_found > 0 && <span className="card-note">{notFoundLabel(title.kind, summary.not_found)}</span>}
+          {!film && summary.parts_unreleased > 0 && (
+            <span className="card-note">{summary.parts_unreleased} not out yet</span>
+          )}
+          {base > 0 &&
+            (available < base || fetchingParts > 0) &&
+            (frames ? (
+              <Frames frames={frames} done={fetchingParts > 0 ? fetched / fetchingParts : undefined} />
+            ) : (
+              <Bar held={ratio} fetching={fetched / base} />
+            ))}
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+/**
+ * "2160p · 2.7GB", or "cut short · 2.7GB"; the size alone when the line is short or the
+ * resolution unknown.
+ */
+function FileLine({ summary }: { summary: TitleSummary }) {
+  const size = sizeLabel(summary.bytes);
+  const lead = summary.unchecked ? UNCHECKED_WORD[summary.unchecked] : summary.resolution;
+  const forms = lead ? [`${lead} · ${size}`, size] : [size];
+  return <Fitted key={forms[0]} forms={forms} />;
+}
+
+/** "7 of 120 · 41.2GB" on every card; the size drops when the line is short. */
+function HeldOf({ held, total, bytes }: { held: number; total: number; bytes: number }) {
+  const count = (
+    <>
+      <span className="figure">{held}</span> of {total}
+    </>
+  );
+  const forms = bytes > 0 ? [<>{count} · {sizeLabel(bytes)}</>, count] : [count];
+  return <Fitted forms={forms} />;
+}
+
+/** Beside the state, the longest of `forms` its line has room for, so the line never wraps. */
+function Fitted({ forms }: { forms: ReactNode[] }) {
+  const [at, setAt] = useState(0);
+  const [resized, setResized] = useState(0);
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const line = ref.current?.parentElement;
+    if (line && at < forms.length && line.scrollWidth > line.clientWidth) setAt(at + 1);
+  }, [at, resized]);
+  useLayoutEffect(() => {
+    const line = ref.current?.parentElement;
+    if (!line) return;
+    // A resize, or a web font loading after the first measure, starts over from the longest.
+    let live = true;
+    const restart = () => {
+      if (!live) return;
+      setAt(0);
+      setResized((n) => n + 1);
+    };
+    const observer = new ResizeObserver(restart);
+    observer.observe(line);
+    void document.fonts?.ready.then(restart);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, []);
+  return (
+    <span ref={ref} className="held-of">
+      {forms[at]}
+    </span>
+  );
+}

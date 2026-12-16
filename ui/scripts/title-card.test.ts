@@ -1,0 +1,79 @@
+// node --test scripts/
+// #1831, BEHAVIORS.md 1.16: a Library card tells a film from a show by its mark, shows the genre and
+// the source's rating, and says a state only when there is something to know.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import type { ComponentType } from "react";
+import { done, load, mount, words } from "./page.ts";
+
+after(done);
+
+const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
+
+const summary = (id: string, kind: "film" | "show", name: string, more: Record<string, unknown>) => ({
+  title: {
+    id,
+    kind,
+    name,
+    year: 2019,
+    ids: { tmdb_id: null, imdb_id: null, tvdb_id: null },
+    profile_id: null,
+    never_upgrade: false,
+    removed: false,
+    needs_pick: false,
+    tags: [],
+    ...more,
+  },
+  bytes: 2_000_000_000,
+  downloads: [],
+  held: true,
+  not_found: 0,
+  parts_available: kind === "film" ? 1 : 10,
+  parts_missing: 0,
+  parts_needs_help: 0,
+  parts_out: kind === "film" ? 1 : 10,
+  parts_out_all: kind === "film" ? 1 : 12,
+  parts_processing: 0,
+  parts_unreleased: 0,
+  resolution: "1080p",
+  unchecked: null,
+  upgrading: false,
+  want_state: null,
+});
+
+const facts = (card: HTMLElement) =>
+  [...card.querySelector(".card-meta")!.children].filter((fact) => !fact.classList.contains("kind-mark")).map(words);
+
+const answers = (items: unknown[]) => ({
+  title_list: { all: items.length, items, media_paths: [], total: items.length, next_offset: null },
+  onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
+  library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
+  match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, items: [], total: 0, next_offset: null },
+  media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
+  library_scan: { media_paths: {} },
+  warning_list: { items: [], total: 0, next_offset: null },
+});
+
+test("a card shows the genre and rating, tells the kind by its mark, and says no Film, Show or In library", async () => {
+  const film = summary("title_film", "film", "Quiet Orchard", { genre: "Science Fiction", rating: 7.8 });
+  const show = summary("title_show", "show", "Copper Harbor", { genre: "Drama" });
+  const page = await mount(Library, "/", answers([film, show]));
+  const cards = page.findAll((element) => element.classList.contains("card"));
+  assert.equal(cards.length, 2);
+  const [filmCard, showCard] = cards;
+  assert.deepEqual(facts(filmCard), ["Science Fiction", "★ 7.8", "2019"]);
+  assert.deepEqual(facts(showCard), ["Drama", "2019"], "a source with no rating shows none");
+  for (const card of cards) assert.doesNotMatch(words(card), /Film|Show|In library/i);
+  const mark = (card: HTMLElement) => card.querySelector(".kind-mark")?.getAttribute("aria-label");
+  assert.deepEqual([mark(filmCard), mark(showCard)], ["Film", "Show"]);
+  assert.ok(filmCard.classList.contains("card-film") && showCard.classList.contains("card-show"));
+});
+
+test("a card says a state only when there is something to know", async () => {
+  const held = summary("title_held", "show", "Paper Lantern", {});
+  const missing = { ...summary("title_missing", "show", "Salt Meadow", {}), parts_available: 4, parts_missing: 6 };
+  const finished = { ...summary("title_done", "film", "Iron Shore", {}), want_state: "available" };
+  const page = await mount(Library, "/", answers([held, missing, finished]));
+  const pills = page.findAll((element) => element.classList.contains("pill")).map(words);
+  assert.deepEqual(pills, ["Missing"]);
+});

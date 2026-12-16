@@ -319,6 +319,8 @@ mod tests {
             show_type: None,
             status: None,
             namesakes: None,
+            genre: None,
+            rating: None,
         };
         assert!(rule.matches(&title(Kind::Show, &["show", "anime"])));
         assert!(!rule.matches(&title(Kind::Film, &["anime"])));

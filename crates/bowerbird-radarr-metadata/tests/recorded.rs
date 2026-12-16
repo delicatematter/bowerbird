@@ -57,6 +57,8 @@ async fn a_film_matched_by_name_costs_one_request() {
         show_type: None,
         status: None,
         namesakes: None,
+        genre: None,
+        rating: None,
     };
     let matched = bowerbird_metadata::find(&running.radarr, &title, &[])
         .await

@@ -2,7 +2,9 @@
 //! rest. Lists may come as `null`, so each is an `Option`.
 
 use bowerbird_core::date::{day, year};
-use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleFacts, TitleMetadata};
+use bowerbird_core::plugin::{
+    PartMetadata, Rating, ReleaseDates, ShowStatus, TitleFacts, TitleMetadata,
+};
 use bowerbird_core::title::{aliases, non_empty};
 use bowerbird_core::{ExternalIds, Kind, Language};
 use bowerbird_tvdb::codes;
@@ -39,6 +41,10 @@ pub struct Show {
     pub original_country: Option<String>,
     #[serde(default)]
     pub genres: Option<Vec<String>>,
+    /// TheTVDB's users' score: `{"count": 1200, "value": 8.6}`, in Sonarr's shape; #1838
+    /// checks it against a recorded answer.
+    #[serde(default)]
+    pub rating: Option<serde_json::Value>,
     #[serde(default)]
     pub images: Option<Vec<Image>>,
     #[serde(default)]
@@ -151,6 +157,7 @@ impl Show {
                 original_language,
                 countries,
                 show_type,
+                rating: self.rating.as_ref().and_then(Rating::from_votes),
             },
             orders: Vec::new(),
         }
@@ -208,6 +215,30 @@ mod tests {
         assert!(first.name.is_some());
         assert!(first.running_minutes.is_some());
         assert_eq!(first.absolute, Some(1));
+    }
+
+    /// The recorded answers were trimmed of `rating`; these are made up in Sonarr's shape.
+    #[test]
+    fn a_show_has_its_genre_and_rating_and_none_without_votes() {
+        let show = |rating: serde_json::Value| -> TitleMetadata {
+            serde_json::from_value::<Show>(serde_json::json!({
+                "tvdbId": 900001,
+                "title": "Harbor Lights",
+                "genres": ["Drama", "Mini-Series"],
+                "rating": rating,
+            }))
+            .unwrap()
+            .into_metadata(Kind::Show)
+        };
+        let rated = show(serde_json::json!({"count": 1200, "value": "8.6"}));
+        assert_eq!(rated.facts.genre().as_deref(), Some("Drama"));
+        assert_eq!(rated.facts.rating.map(Rating::score), Some(8.6));
+        let number = show(serde_json::json!({"count": 3, "value": 7.25}));
+        assert_eq!(number.facts.rating.map(Rating::score), Some(7.3));
+        let unrated = show(serde_json::json!({"count": 0, "value": 0}));
+        assert_eq!(unrated.facts.rating, None, "no votes is no score");
+        let odd = show(serde_json::json!("8.6"));
+        assert_eq!(odd.facts.rating, None, "another shape is no rating");
     }
 
     /// The recorded answers were trimmed of `tvdbId`; this one is made up in their shape.

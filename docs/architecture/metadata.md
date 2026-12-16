@@ -169,6 +169,7 @@ Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `meta
 | Aliases | alternative titles | `aliases` and the English names marked `isAlias` | `alternativeTitles` (may be `null`) | `AlternativeTitles` |
 | Poster | yes | `image` | TheTVDB artwork URL | TMDB image, sized to `w342` |
 | Overview, genres | yes | yes; English overview where there is one; TheTVDB's genre names | yes; TheTVDB's genre names (`Anime`, `Talk Show`), so genre Tags differ from TMDB's | yes, TMDB's names |
+| Rating | `vote_average` | absent (`score` is popularity) | `rating`, TheTVDB's users' (#1838) | `MovieRatings.Tmdb` (#1838) |
 | Keywords | yes | absent | absent | yes |
 | Studios | production companies / networks | the original network, else the latest | the one network | the one `Studio` |
 | Countries | yes | `originalCountry`, alpha-3 mapped to alpha-2 | `originalCountry`, alpha-3 mapped to alpha-2 | absent |
@@ -180,6 +181,12 @@ Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `meta
 | Collection | not read | n/a | n/a | not read |
 
 Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bowerbird sends an honest user agent, keeps their rate limits and File caches, and credits them where TMDB's notice shows. TheTVDB asks apps that show its data to credit it with a link; the same place does.
+
+### A film's rating is TMDB's, from either film source
+**Chose:** from Radarr's metadata service, `MovieRatings.Tmdb`; one `Rating` out of 10, no scale stored; no score with no votes.
+**Over:** its IMDb score, better known; keeping every site's score.
+**Because:** a film then scores the same under `metadata.films: tmdb` and `radarr_metadata`. Every built-in source that scores at all scores out of 10, and TMDB answers 0 for a film nobody voted on.
+**Revisit if:** a source scoring on another scale is added.
 
 ### TheTVDB under `metadata.shows: skyhook`, picked by its key
 **Chose:** no new choice in `metadata.shows`. While `tvdb.api_key` names a Secret, `Sources` asks TheTVDB where it would ask Skyhook; with none, Skyhook as before. A key whose Secret is missing makes TheTVDB unusable, as TMDB's does, rather than falling back.

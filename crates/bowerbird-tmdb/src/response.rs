@@ -2,7 +2,7 @@
 
 use bowerbird_core::date::{day, year};
 use bowerbird_core::plugin::{
-    PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
+    PartMetadata, Rating, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
 };
 use bowerbird_core::title::{aliases, non_empty, original_name as original};
 use bowerbird_core::{ExternalIds, Kind};
@@ -95,6 +95,10 @@ pub struct About {
     /// `keywords` appended: the list is `keywords` for a film, `results` for a show.
     #[serde(default)]
     pub keywords: Option<Keywords>,
+    #[serde(default)]
+    pub vote_average: Option<f64>,
+    #[serde(default)]
+    pub vote_count: Option<u64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -124,6 +128,9 @@ impl About {
             original_language: non_empty(self.original_language),
             countries,
             show_type: None,
+            rating: self
+                .vote_average
+                .and_then(|score| Rating::out_of_ten(score, self.vote_count.unwrap_or(0))),
         }
     }
 }
@@ -559,6 +566,23 @@ mod tests {
             "{titles:?}"
         );
         assert_eq!(titles[0].ids.tmdb_id, Some(438631));
+    }
+
+    /// The recorded answers were trimmed of `vote_average`; the hand-written film keeps it.
+    #[test]
+    fn a_film_has_its_genre_and_rating_and_a_trimmed_show_none() {
+        let dune = fixture::<Movie>("movie_438631.json").into_metadata();
+        assert_eq!(dune.facts.genre().as_deref(), Some("Science Fiction"));
+        assert_eq!(dune.facts.rating.map(Rating::score), Some(7.8));
+        assert_eq!(severance().facts.rating, None);
+        let unvoted: Movie = serde_json::from_value(serde_json::json!({
+            "id": 900003,
+            "title": "Unseen Lantern",
+            "vote_average": 0.0,
+            "vote_count": 0,
+        }))
+        .unwrap();
+        assert_eq!(unvoted.into_metadata().facts.rating, None);
     }
 
     fn severance() -> TitleMetadata {

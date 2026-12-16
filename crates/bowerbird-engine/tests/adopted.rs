@@ -13,7 +13,7 @@ use std::time::Duration;
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{ProfileId, TitleId};
 use bowerbird_core::plugin::{
-    MetadataSource, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata, TitleQuery,
+    MetadataSource, PartMetadata, Rating, ReleaseDates, TitleFacts, TitleMetadata, TitleQuery,
 };
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, FileNumbering, Kind, Namesakes,
@@ -51,11 +51,17 @@ fn film(name: &str, year: u16, tmdb_id: u64, imdb_id: &str) -> TitleMetadata {
         original_name: None,
         overview: None,
         facts: TitleFacts {
-            genres: vec!["Science Fiction".into()],
+            genres: vec!["Science Fiction".into(), "Adventure".into()],
+            rating: Rating::out_of_ten(7.8, 1200),
             ..TitleFacts::default()
         },
         orders: Vec::new(),
     }
+}
+
+fn unrated(mut title: TitleMetadata) -> TitleMetadata {
+    title.facts.rating = None;
+    title
 }
 
 /// A show whose episodes are `(season, number)`, each aired in `year`.
@@ -100,7 +106,7 @@ fn catalog() -> Arc<dyn MetadataSource> {
             film("Halloween", 2007, 2082, "tt0373883"),
             film("Halloween", 2007, 900_001, "tt9000001"),
             film("Die Hard", 1988, 562, "tt0095016"),
-            film("Night Raid Second Strike", 2024, 900_002, "tt9000002"),
+            unrated(film("Night Raid Second Strike", 2024, 900_002, "tt9000002")),
             show(
                 "Copper Street",
                 1963,
@@ -274,6 +280,42 @@ async fn one_fit_by_name_and_year_gets_its_ids_poster_and_tags() {
         .await
         .unwrap();
     assert_eq!(listed["adopted_waiting"], 0, "{listed:#}");
+}
+
+#[tokio::test]
+async fn a_lookup_keeps_the_genre_and_rating_and_title_get_and_title_list_serve_them() {
+    let h = Harness::new(1);
+    let engine = h.engine();
+    let film = h.adopt("dune", 2021, ExternalIds::default()).await;
+    let unrated = h
+        .adopt("Night Raid Second Strike", 2024, ExternalIds::default())
+        .await;
+
+    engine.match_adopted_at(now()).await.unwrap();
+
+    let registry = h.registry(&engine);
+    let got = call(&registry, "title_get", json!({"title_id": film}))
+        .await
+        .unwrap();
+    assert_eq!(got["title"]["genre"], "Science Fiction", "{got}");
+    assert_eq!(got["title"]["rating"], 7.8, "{got}");
+    let listed = call(&registry, "title_list", json!({})).await.unwrap();
+    let served = |id: &TitleId| {
+        listed["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["title"]["id"] == id.as_str())
+            .unwrap()["title"]
+            .clone()
+    };
+    assert_eq!(served(&film)["genre"], "Science Fiction", "{listed}");
+    assert_eq!(served(&film)["rating"], 7.8, "{listed}");
+    let none = served(&unrated);
+    assert!(
+        none.get("rating").is_none(),
+        "a source with no score: {none}"
+    );
 }
 
 /// #1032: the folder's name finds nothing; the file's finds the film.

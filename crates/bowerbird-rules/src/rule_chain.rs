@@ -95,6 +95,8 @@ mod tests {
             show_type: None,
             status: None,
             namesakes: None,
+            genre: None,
+            rating: None,
         };
         let parsed = FilmParser.parse(name);
         ChainDecision::of(&Candidate {

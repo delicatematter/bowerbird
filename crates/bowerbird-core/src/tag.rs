@@ -195,6 +195,7 @@ mod tests {
                     countries: vec!["US".into()],
                     keywords: vec!["mafia".into()],
                     show_type: None,
+                    rating: None,
                 },
                 &[
                     "1970s",

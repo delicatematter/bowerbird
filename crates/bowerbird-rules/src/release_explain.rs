@@ -203,6 +203,8 @@ fn explain(
         show_type: None,
         status: None,
         namesakes: None,
+        genre: None,
+        rating: None,
     };
     let bytes = input.on_disk.map(Size::bytes);
     let on_disk = input.on_disk_name.as_ref().map(|name| {

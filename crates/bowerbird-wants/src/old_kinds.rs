@@ -159,6 +159,8 @@ mod tests {
             namesakes: None,
             named_by_folder: false,
             orders: Vec::new(),
+            genre: None,
+            rating: None,
         };
         want::write_title(&connection, &today).unwrap();
         connection

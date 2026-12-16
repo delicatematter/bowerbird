@@ -170,6 +170,8 @@ mod tests {
             show_type: None,
             status: None,
             namesakes,
+            genre: None,
+            rating: None,
         }
     }
 

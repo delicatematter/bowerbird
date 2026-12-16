@@ -328,6 +328,8 @@ impl Operation for TitleLookup {
             show_type: title.facts.show_type,
             status: title.status,
             namesakes: None,
+            genre: title.facts.genre(),
+            rating: title.facts.rating,
         };
         let metadata = title.clone();
         let served = self.served.clone();

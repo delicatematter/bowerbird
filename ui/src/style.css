@@ -1180,22 +1180,27 @@ main {
   list-style: none;
 }
 
+/* A film reads warm, a show cool; the mark's shape and a show's stacked edge carry it with
+   color off. */
+.card-film {
+  --kind: #d9a066;
+}
+
+.card-show {
+  --kind: #7fa6d6;
+}
+
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   border-radius: var(--radius);
-  background: var(--graphite);
-  box-shadow: 0 0 0 1px var(--edge);
   color: var(--ink);
   text-decoration: none;
   /* Off-screen cards skip layout and paint, so hundreds stay cheap. */
   content-visibility: auto;
   contain-intrinsic-size: auto 24rem;
-}
-
-.card:hover {
-  box-shadow: 0 0 0 1px var(--seam);
 }
 
 .card:hover .poster {
@@ -1211,7 +1216,77 @@ main {
   box-shadow: 0 0 0 2px var(--red);
 }
 
-/* The gate: black film gate around the cover, its corners an aperture's. */
+/* Room above every poster for a show's second sheet; content-visibility clips what overflows. */
+.card .gate {
+  position: relative;
+  padding: 6px 0 0;
+  border-radius: var(--radius);
+  background: none;
+}
+
+.card .poster {
+  border-radius: var(--radius);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
+}
+
+/* A show's seasons: a second sheet behind its poster. */
+.card-show .gate::before {
+  content: "";
+  position: absolute;
+  inset: 0 7% auto;
+  height: 20px;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: color-mix(in srgb, var(--kind) 30%, var(--slate));
+}
+
+.card .gate .poster {
+  position: relative;
+}
+
+/* A film's reel, a show's screen: shapes, so the kind reads with color off. */
+.kind-mark {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  background: var(--kind, var(--dim));
+  mask: center / contain no-repeat;
+}
+
+.kind-mark-film {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm0 2.2a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm-3.6 3.6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm7.2 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM8 9.8a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z'/%3E%3C/svg%3E");
+}
+
+.kind-mark-show {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M1 3.5A1.5 1.5 0 0 1 2.5 2h11A1.5 1.5 0 0 1 15 3.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 10.5v-7Zm2 .5v6h10V4H3Zm1.5 9.5h7v1.5h-7z'/%3E%3C/svg%3E");
+}
+
+.card .card-meta {
+  flex-wrap: nowrap;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.card-meta .genre {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A tinted rule under the poster, the words on the page ground. */
+.card .gate::after {
+  content: "";
+  position: absolute;
+  inset: auto 10% -6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--kind);
+  opacity: 0.7;
+}
+
+.card .card-body {
+  padding: 10px 2px 4px;
+}
+
+/* The gate: black film gate around the cover, its corners an aperture's. Library cards drop it (`.card .gate`). */
 .gate {
   container-type: inline-size;
   padding: 6px;

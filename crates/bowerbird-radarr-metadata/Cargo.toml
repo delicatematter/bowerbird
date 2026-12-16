@@ -12,6 +12,7 @@ bowerbird-core.workspace = true
 bowerbird-http.workspace = true
 futures.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 
 [features]
 # `testing::serve`, the recorded service, for other crates' tests.
