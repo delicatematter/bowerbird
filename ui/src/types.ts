@@ -37,7 +37,7 @@ export type AttemptFile = {
 };
 
 /** What a search or match try came to, in one word. */
-export type AttemptOutcome = "searching" | "choosing" | "taken" | "none_fit" | "failed" | "not_found" | "several" | "unanswered";
+export type AttemptOutcome = "searching" | "choosing" | "taken" | "none_fit" | "nothing_found_yet" | "failed" | "not_found" | "several" | "unanswered";
 
 /** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
 export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
@@ -924,6 +924,9 @@ export type JobCanceled = {
 /** A Job's id, `job_` and 17 letters or digits. */
 export type JobId = string;
 
+/** What a failed Job came to; served only for failed Jobs. Failed is only for the unexpected. */
+export type JobOutcome = "nothing_found" | "none_fit" | "failed";
+
 /** A Refusal recorded by a Job. */
 export type JobRefusal = {
   /** No Refusal of this Job names the Release now, so Decide may take it again (#1867). */
@@ -958,8 +961,10 @@ export type JobSummary = {
    * ended on, and why.
    */
   last_step: StepResult | null;
-  /** It left a Part `needs_help`: a failed Job reads Needs help, else Failed. */
+  /** It left a Part `needs_help`: a failed Job reads Needs help, else by `outcome`. */
   needs_help: boolean;
+  /** What a failed Job came to; null for any other. */
+  outcome: JobOutcome | null;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
   part_ids: PartId[];
   /** Where its Parts sit in a show, in order; empty for a film. */
@@ -1891,7 +1896,7 @@ export type Missed = {
   /**
    * Indexers that answered this search, or whose Releases were judged (by Feed or
    * collected earlier). 0 with none unsearched is no Indexer asked; `releases` 0 with
-   * some answering is nothing on offer.
+   * some answering is Nothing found.
    */
   asked: number;
   /** The best Release that missed, absent when none held the Parts. */
@@ -1901,6 +1906,8 @@ export type Missed = {
   job_id: JobId;
   /** Why none was taken, in a few words: `3 outside the Profile, 1 too few seeders`. */
   lead: string;
+  /** What the search came to: `failed` when no Tracker answered. */
+  outcome: JobOutcome | null;
   /** The Parts the Job looked for. */
   part_ids: PartId[];
   profile_id: ProfileId;
@@ -4022,6 +4029,8 @@ export type IndexerTestOutput = {
 
 export type JobGetOutput = {
   job: Job;
+  /** What a failed Job came to; null for any other. */
+  outcome: JobOutcome | null;
   /** Its Refusals, oldest first, forgotten ones too. */
   refusals: JobRefusal[];
   /** Every Step, in order: what each plugin did and why. */

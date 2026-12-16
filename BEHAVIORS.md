@@ -754,6 +754,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `want_get_names_why_a_film_needs_help_and_nothing_once_placed` (`crates/bowerbird-engine/tests/flow.rs`); `want_get_names_the_file_gone_a_deleted_episode_needs_help_for` (`crates/bowerbird-engine/tests/gone_files.rs`); `ui/scripts/state-help.test.ts`
   - Code: `want::needs_help` (`bowerbird-wants/src/want.rs`), `want_get`'s `needs_help`; `NeedsHelp`, `NeedsHelpCauses` (`ui/src/pages/WantPage.tsx`)
   - Mutated: the reason read from the bare `needs help` step (the flow test failed); a gone Part read as no cause (the gone_files test failed); the panel hidden when no Part is `needs_help` (the File gone page test failed)
+- **7.14** Failed means something unexpected happened. A search that takes nothing is no failure. When the trackers asked list nothing, the search reads Nothing found. When they list releases and none fits, it reads None fits. Activity and the title's history read these words. A request still looking reads Nothing found yet. A search reads Failed only when no tracker answered, or on an error. A job that fails later, like a download the client refuses, reads Failed with its reason. Agents get the same word as `outcome` on the job and on the request's last search.
+  - Tests: `every_reader_gives_one_search_outcome` (`crates/bowerbird-engine/tests/readers_agree.rs`); `a_jobs_outcome_is_one_word` (`crates/bowerbird-wants/src/want.rs`); `ui/scripts/nothing-found.test.ts`; `ui/scripts/words.test.ts`
+  - Code: `Missed::outcome` (`bowerbird-core/src/missed.rs`); `want::ended_outcome`, `want::with_last_attempt` (`bowerbird-wants/src/want.rs`); `JobSummary::outcome` (`bowerbird-engine/src/operations.rs`); `jobWord`, `JOB_OUTCOME_LABEL`, `ATTEMPT_OUTCOME_LABEL` (`ui/src/words.ts`)
+  - Mutated: `Missed::outcome` reading no release as failed (the empty and mixed rows fail); `Missed::outcome` reading no tracker answering as nothing found (the error row fails); `jobWord` leaving out `outcome` (every page test reads Failed); the line's miss read as failed (the Wants page test fails)
+- **7.15** One tracker can fail while another answers. If the search then takes nothing, it reads Nothing found, not Failed. The search names the tracker it could not ask. The tracker's own fault shows on its row, and as its Warning (7.4).
+  - Tests: `every_reader_gives_one_search_outcome` (`crates/bowerbird-engine/tests/readers_agree.rs`); `a_tracker_unanswered_for_an_hour_raises_one_warning_its_first_answer_closes` (`crates/bowerbird-engine/tests/unanswered.rs`)
+  - Code: `Missed::outcome` (`bowerbird-core/src/missed.rs`)
+  - Mutated: `Missed::outcome` failing on any tracker not searched (the mixed row reads failed)
 
 ## 8. Your existing library
 

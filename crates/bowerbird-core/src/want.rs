@@ -99,7 +99,10 @@ text_enum! {
         Taken = "taken",
         /// Releases were judged and none fit.
         NoneFit = "none_fit",
-        /// Its Job failed after taking a Release, or could not judge.
+        /// The Trackers asked listed nothing. A Want with a last search is not canceled, so
+        /// it still waits on its Feeds and searches.
+        NothingFoundYet = "nothing_found_yet",
+        /// Something unexpected: no Tracker answered, an error, or its Release failed.
         Failed = "failed",
         /// The metadata source answered and nothing fits the name and year.
         NotFound = "not_found",

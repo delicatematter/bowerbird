@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { call } from "../api";
-import { Empty, ErrorBox, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
+import { AttemptWord, Empty, ErrorBox, Loading, NoMatches, WantLine, When, mediaPathPage, remember, remembered } from "../common";
 import { type LiveMessage, wordChanged } from "../live";
 import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
@@ -20,7 +20,6 @@ import type {
 import { SORTS, addressOf, filterOf, statesOf, type Shown } from "../wants-filter";
 import { PageHead } from "../page-head";
 import {
-  ATTEMPT_OUTCOME_LABEL,
   WANT_STATE_LABEL,
   countOfWhole,
   dateLabel,
@@ -209,7 +208,7 @@ function WantFacts({ want }: { want: WantDetail }) {
           <dd>
             {attempt ? (
               <>
-                <When at={attempt.at} /> · {ATTEMPT_OUTCOME_LABEL[attempt.outcome]}
+                <When at={attempt.at} /> · <AttemptWord outcome={attempt.outcome} />
               </>
             ) : (
               "Never"

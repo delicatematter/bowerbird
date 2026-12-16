@@ -27,6 +27,18 @@ text_enum! {
     }
 }
 
+text_enum! {
+    /// What a failed Job came to; served only for failed Jobs. Failed is only for the unexpected.
+    pub enum JobOutcome ("job outcome") {
+        /// The Trackers asked listed nothing for its Parts.
+        NothingFound = "nothing_found",
+        /// Releases were judged and none fit.
+        NoneFit = "none_fit",
+        /// Something unexpected: an error, no Tracker answered, a file that would not place.
+        Failed = "failed",
+    }
+}
+
 /// What a Decide that took nothing saw: the failed `choose` step's detail, and what
 /// `want_get` and `want_list` answer for a Want's missing Parts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -39,7 +51,7 @@ pub struct Missed {
     pub releases: usize,
     /// Indexers that answered this search, or whose Releases were judged (by Feed or
     /// collected earlier). 0 with none unsearched is no Indexer asked; `releases` 0 with
-    /// some answering is nothing on offer.
+    /// some answering is Nothing found.
     pub asked: usize,
     /// Why none was taken, the cause of most Releases first.
     pub causes: Vec<MissCause>,
@@ -58,6 +70,10 @@ pub struct Missed {
     /// query it does not understand.
     #[serde(default)]
     pub terms: Vec<SearchTerms>,
+    /// What the search came to: `failed` when no Tracker answered.
+    // Rewritten on every read, like `lead`.
+    #[serde(default, skip_deserializing)]
+    pub outcome: Option<JobOutcome>,
 }
 
 /// The Search terms one Tracker was sent.
@@ -69,9 +85,22 @@ pub struct SearchTerms {
 }
 
 impl Missed {
-    /// Writes `lead` from its facts. Pages add `terms`, `best` and `unsearched` with Trackers
-    /// by name (`MissedWords` in the UI).
+    /// No Tracker answered: nothing was searched, so it failed. Some answered: a Tracker
+    /// that could not be asked beside them does not fail the search.
+    pub fn outcome(&self) -> JobOutcome {
+        if self.asked == 0 {
+            JobOutcome::Failed
+        } else if self.releases == 0 {
+            JobOutcome::NothingFound
+        } else {
+            JobOutcome::NoneFit
+        }
+    }
+
+    /// Writes `lead` and `outcome` from its facts. Pages add `terms`, `best` and `unsearched`
+    /// with Trackers by name (`MissedWords` in the UI).
     pub fn write_words(&mut self) {
+        self.outcome = Some(self.outcome());
         let holding: Vec<&MissCause> = (self.causes.iter())
             .filter(|cause| cause.ruled_out != RuledOut::Parts)
             .collect();
@@ -81,7 +110,7 @@ impl Missed {
         self.lead = match self.causes.as_slice() {
             _ if none_answered => format!("Not searched: {unsearched}"),
             _ if self.asked == 0 => "No Tracker".to_owned(),
-            _ if self.releases == 0 => "Nothing on offer".to_owned(),
+            _ if self.releases == 0 => "Nothing found".to_owned(),
             _ if matches!(holding.as_slice(), [only] if only.ruled_out == RuledOut::OneMissing) => {
                 "Only season packs, 1 episode missing".to_owned()
             }
@@ -191,6 +220,7 @@ mod tests {
             unsure: Vec::new(),
             lead: String::new(),
             terms: Vec::new(),
+            outcome: None,
         }
     }
 

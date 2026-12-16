@@ -94,7 +94,7 @@ test("the Title's History reads it Canceled by its person", async () => {
   const stalled = state(STALLED);
   assert.ok(canceled && stalled);
   assert.equal(words(canceled), "Canceled · by Ada");
-  assert.equal(words(stalled), "Failed");
+  assert.equal(words(stalled), "Failed?", "with its tip (#2104)");
 });
 
 // Mutation: the Job's story keeps only steps with no detail: the cancel's step is gone.

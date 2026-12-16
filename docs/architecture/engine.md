@@ -42,6 +42,12 @@
 **Because:** the backlog search reaches a Part nothing finds about daily, and Retention keeps every Job of a Wanted Title, so failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and pacing already read, and says how often it looked; a Part's `searched_at` lets `want_list` say when it last looked without reading Jobs below the engine. The backlog search still paces from Job history, which also knows a Job is running; the two can differ by a Job's run time. Any other outcome (a choice, a Refusal, a Part let go) breaks the run, so a new Job tells something new. Nothing found, every Release rejected or refused, and a Tracker down all fold: the kept step results say which.
 **Revisit if:** people need each fruitless search's results, e.g. to see when a Tracker started failing.
 
+### A search that takes nothing stays `failed`; its outcome is read from its last step
+**Chose:** the Job state stays `failed`. `want::ended_outcome` reads the newest step: a `choose` miss is `nothing_found` or `none_fit` once a Tracker answered, and anything else is `failed`. `job_list`, `job_get`, the Want's last attempt and the metric all ask it.
+**Over:** a `nothing_found` Job state.
+**Because:** folding, pacing, the backlog search and the canceled reading all key on `failed`. A new state would touch each of them. The miss's step already holds the facts, so Jobs stored before read right with no rewrite.
+**Revisit if:** something other than a page needs to filter Jobs by outcome in SQL.
+
 ### Matching is not a Job Step
 **Chose:** `want_search` refuses a Want not yet matched. The worker matches them on its own schedule, outside any Job, writing through `want::match_title` as `want_match` does.
 **Over:** a match Step at the start of every Job.

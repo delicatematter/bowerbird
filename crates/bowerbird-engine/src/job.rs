@@ -1304,6 +1304,11 @@ pub(crate) fn apply(
     if searched {
         want::set_searched(transaction, &job.part_ids, now)?;
     }
+    // Before a fold moves its steps.
+    let outcome = match transition.state {
+        JobState::Failed if ended => want::ended_outcome(transaction, &job.id)?.as_str(),
+        state => state.as_str(),
+    };
     let folded = if fruitless {
         fold(transaction, job)?
     } else {
@@ -1333,8 +1338,12 @@ pub(crate) fn apply(
     }
     events.extend(want::fulfill(transaction, &job.title_id)?);
     if ended {
-        metrics::counter!("bowerbird_jobs_finished_total", "state" => transition.state.as_str())
-            .increment(1);
+        metrics::counter!(
+            "bowerbird_jobs_finished_total",
+            "state" => transition.state.as_str(),
+            "outcome" => outcome,
+        )
+        .increment(1);
     }
     let started = match &transition.starts {
         Some(starts) => start_in(
@@ -1431,7 +1440,8 @@ fn take_from(
     record.state = JobState::Canceled;
     record.updated_at = date::timestamp(now);
     write(transaction, &record)?;
-    metrics::counter!("bowerbird_jobs_finished_total", "state" => JobState::Canceled.as_str())
+    let canceled = JobState::Canceled.as_str();
+    metrics::counter!("bowerbird_jobs_finished_total", "state" => canceled, "outcome" => canceled)
         .increment(1);
     Ok(fed)
 }

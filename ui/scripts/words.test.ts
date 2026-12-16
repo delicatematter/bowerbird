@@ -226,7 +226,7 @@ test("a Want's second line: what is missing, to upgrade and next", () => {
 });
 
 test("a missing Want's line says what its last search saw, and how many were refused", () => {
-  const missed = { releases: 14 } as Missed;
+  const missed = { releases: 14, outcome: "none_fit" } as Missed;
   const got = line("missing", {
     progress: progress({ parts: 10, available: 8, missing: 2 }),
     searched_at: "2026-12-14T09:12:00",
@@ -234,7 +234,11 @@ test("a missing Want's line says what its last search saw, and how many were ref
     refusals: 3,
   });
   assert.deepEqual(got, { words: ["2 missing", "searched 2 h ago", "14 seen, none fits"], refused: 3 });
-  assert.deepEqual(line("missing", { missed: [{ releases: 0 } as Missed] }).words, ["none seen"]);
+  // #2104: nothing listed reads as the Want's last search does; no Tracker answering failed.
+  const empty = { releases: 0, outcome: "nothing_found" } as Missed;
+  assert.deepEqual(line("missing", { missed: [empty] }).words, ["nothing found yet"]);
+  const unasked = { releases: 0, outcome: "failed" } as Missed;
+  assert.deepEqual(line("missing", { missed: [unasked] }).words, ["failed"]);
   assert.equal(line("downloading", { refusals: 3 }).refused, 0, "only while nothing runs for it");
 });
 
@@ -665,9 +669,9 @@ test("search and match outcomes, a stuck Download, a miss and a source each read
   const best = { quality: { source: "web_dl", resolution: "2160p", modifier: null }, lacked: "no Level for 2160p" };
   assert.equal(w.closestWords(best as Parameters<typeof w.closestWords>[0]), "closest: WEB-DL 2160p, no Level for 2160p");
   const names = (id: string) => ({ juniperbay: "Juniper Bay" })[id] ?? id;
-  const miss = (over: Partial<Missed>) => ({ releases: 0, asked: 0, unsearched: [], lead: "Nothing on offer", ...over }) as Missed;
+  const miss = (over: Partial<Missed>) => ({ releases: 0, asked: 0, unsearched: [], lead: "Nothing found", ...over }) as Missed;
   assert.equal(w.missedLead(miss({ unsearched: ["juniperbay"], lead: "Not searched: juniperbay" }), names), "Not searched: Juniper Bay");
-  assert.equal(w.missedLead(miss({ asked: 1 }), names), "Nothing on offer");
+  assert.equal(w.missedLead(miss({ asked: 1 }), names), "Nothing found");
   assert.deepEqual(w.unmatchedWords({ files: 7, picks: 1, notFound: 2 }), ["1 to match", "2 no match", "7 not recognized"]);
   assert.equal(w.dotJoined(["S01E01", "", null, false]), "S01E01");
   assert.equal(w.CURRENT_MATCH_LABEL, "Current match");

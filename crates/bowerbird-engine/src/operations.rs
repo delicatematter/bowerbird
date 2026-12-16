@@ -9,10 +9,10 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState, EpisodeOrder, Stuck};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Kind, Language, LibraryPath, Limit, NoInput, NotSearched,
-    Offset, Operation, OperationError, Page, Part, PartNumber, PartState, Quality, Registry,
-    RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want, Warning, WarningAnswer,
-    WarningKind, date,
+    CallContext, ErrorKind, EventBus, JobOutcome, Kind, Language, LibraryPath, Limit, NoInput,
+    NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber, PartState, Quality,
+    Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, Want, Warning,
+    WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::media_file::{self, MediaFile};
@@ -1450,8 +1450,10 @@ pub struct JobSummary {
     pub part_numbers: Vec<PartNumber>,
     /// Its Refusals, oldest first, forgotten ones too.
     pub refusals: Vec<job::JobRefusal>,
-    /// It left a Part `needs_help`: a failed Job reads Needs help, else Failed.
+    /// It left a Part `needs_help`: a failed Job reads Needs help, else by `outcome`.
     pub needs_help: bool,
+    /// What a failed Job came to; null for any other.
+    pub outcome: Option<JobOutcome>,
     /// A failed Job that ended on a person's cancel: the search after it found nothing to
     /// send. It reads Canceled, not Failed.
     pub canceled: Option<JobCanceled>,
@@ -1572,6 +1574,14 @@ fn taken_over(
     }))
 }
 
+/// A failed Job's [`want::ended_outcome`].
+fn outcome(connection: &Connection, job: &Job) -> Result<Option<JobOutcome>, StoreError> {
+    if job.state != JobState::Failed {
+        return Ok(None);
+    }
+    want::ended_outcome(connection, &job.id).map(Some)
+}
+
 /// The Title, read once per list.
 fn title_of(
     connection: &Connection,
@@ -1623,6 +1633,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
             canceled: canceled(connection, &job, needs_help)?,
             taken_over: taken_over(connection, &job, last_step.as_ref())?,
             needs_help,
+            outcome: outcome(connection, &job)?,
             last_step,
             part_numbers: part_numbers(connection, &job.part_ids)?,
             job,
@@ -1680,6 +1691,8 @@ pub struct JobGetInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct JobGetOutput {
     pub job: Job,
+    /// What a failed Job came to; null for any other.
+    pub outcome: Option<JobOutcome>,
     /// Every Step, in order: what each plugin did and why.
     pub steps: Vec<StepResult>,
     /// Its Refusals, oldest first, forgotten ones too.
@@ -1710,6 +1723,7 @@ impl Operation for JobGet {
                 let steps = job::steps(connection, &input.job_id)?;
                 let refusals = job::refusals(connection, &input.job_id)?;
                 Ok(JobGetOutput {
+                    outcome: outcome(connection, &job)?,
                     job,
                     steps,
                     refusals,

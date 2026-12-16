@@ -4,6 +4,7 @@ import type { Frame } from "./frames";
 import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
 import { Link } from "./router";
 import type {
+  AttemptOutcome,
   ConfigListOutput,
   DownloadProgress,
   Kind,
@@ -21,6 +22,8 @@ import {
   partWord,
   wantLine,
   wantStateHelp,
+  ATTEMPT_OUTCOME_HELP,
+  ATTEMPT_OUTCOME_LABEL,
   WANT_STATE_LABEL,
   clientSays,
   momentLabel,
@@ -414,6 +417,18 @@ export function StatePill({ state, label, to }: { state: PartState | WantState; 
     </Link>
   ) : (
     <span className={className}>{label}</span>
+  );
+}
+
+/** A last search's or match try's word, with its tip when it has one. */
+export function AttemptWord({ outcome }: { outcome: AttemptOutcome }) {
+  const word = ATTEMPT_OUTCOME_LABEL[outcome];
+  const help = ATTEMPT_OUTCOME_HELP[outcome];
+  return (
+    <>
+      {word}
+      {help && <Help text={help} about={word} />}
+    </>
   );
 }
 

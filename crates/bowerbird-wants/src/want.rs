@@ -19,10 +19,10 @@ use bowerbird_core::tag::classify;
 use bowerbird_core::title::{comparable, comparable_without_year, name_and_year};
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Attempt, AttemptOutcome, BestSeen, Caller, Choosing,
-    CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, Judged, Kind, Language,
-    Languages, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity, PartChange,
-    PartNumber, PartState, Rate, Resolution, RunningJob, Scope, Selection, Size, Tag, TagOrigin,
-    Title, Want, WantDetail, WantFacts, WantProgress, WantState, Warning, WarningKind,
+    CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, Judged, Kind,
+    Language, Languages, LoggedEvent, Missed, Namesakes, NotSearched, Part, PartActivity,
+    PartChange, PartNumber, PartState, Rate, Resolution, RunningJob, Scope, Selection, Size, Tag,
+    TagOrigin, Title, Want, WantDetail, WantFacts, WantProgress, WantState, Warning, WarningKind,
     counts_toward_done, date,
 };
 use bowerbird_rules::{Fit, Profiles, Rank, TrackerOrder};
@@ -1124,11 +1124,8 @@ pub fn with_last_attempt(
 ) -> Result<(), StoreError> {
     let mut job = connection.prepare(
         "SELECT json_extract(job.body, '$.state'), json_extract(job.body, '$.stage'),
-             json_extract(job.body, '$.choose_at') IS NOT NULL,
-             EXISTS (SELECT 1 FROM step_result WHERE job_id = job.id
-                 AND json_extract(body, '$.step') = 'choose'
-                 AND json_extract(body, '$.outcome') = 'failed')
-             , json_extract(job.body, '$.updated_at')
+             json_extract(job.body, '$.choose_at') IS NOT NULL, job.id,
+             json_extract(job.body, '$.updated_at')
          FROM job WHERE json_extract(job.body, '$.state') != 'canceled' AND job.id IN (
              SELECT job_part.job_id FROM part JOIN job_part ON job_part.part_id = part.id
              WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') != ?2)
@@ -1141,16 +1138,27 @@ pub fn with_last_attempt(
     )?;
     for want in wants {
         want.last_attempt = if want.want.matched {
-            job.query_row((&want.want.title.id, PartState::Skipped.as_str()), |row| {
-                let (state, stage): (String, String) = (row.get(0)?, row.get(1)?);
-                let (choosing, none_fit): (bool, bool) = (row.get(2)?, row.get(3)?);
-                let outcome = job_outcome(&state, &stage, choosing, none_fit);
-                Ok(Attempt {
-                    at: row.get(4)?,
-                    outcome,
+            let newest = job
+                .query_row((&want.want.title.id, PartState::Skipped.as_str()), |row| {
+                    let (state, stage): (String, String) = (row.get(0)?, row.get(1)?);
+                    let (choosing, id, at): (bool, JobId, String) =
+                        (row.get(2)?, row.get(3)?, row.get(4)?);
+                    Ok((state, stage, choosing, id, at))
                 })
-            })
-            .optional()?
+                .optional()?;
+            match newest {
+                Some((state, stage, choosing, id, at)) => {
+                    let ended = match state.as_str() {
+                        "failed" => Some(ended_outcome(connection, &id)?),
+                        _ => None,
+                    };
+                    Some(Attempt {
+                        at,
+                        outcome: job_outcome(&state, &stage, choosing, ended),
+                    })
+                }
+                None => None,
+            }
         } else {
             tried
                 .query_row([&want.want.title.id], |row| {
@@ -1170,15 +1178,50 @@ pub fn with_last_attempt(
 }
 
 /// A Job's outcome in one word, from its `state` and `stage`, whether it collects to choose,
-/// and whether its `choose` step failed, which is a search that took nothing.
-fn job_outcome(state: &str, stage: &str, choosing: bool, none_fit: bool) -> AttemptOutcome {
-    match state {
-        "running" if choosing => AttemptOutcome::Choosing,
-        "running" if matches!(stage, "search" | "decide") => AttemptOutcome::Searching,
-        "running" | "succeeded" => AttemptOutcome::Taken,
-        _ if none_fit => AttemptOutcome::NoneFit,
+/// and a failed one's [`ended_outcome`]. Nothing found reads Nothing found yet: a Want with
+/// a last search is not canceled, so its Feeds and searches go on looking.
+fn job_outcome(
+    state: &str,
+    stage: &str,
+    choosing: bool,
+    ended: Option<JobOutcome>,
+) -> AttemptOutcome {
+    match (state, ended) {
+        ("running", _) if choosing => AttemptOutcome::Choosing,
+        ("running", _) if matches!(stage, "search" | "decide") => AttemptOutcome::Searching,
+        ("running" | "succeeded", _) => AttemptOutcome::Taken,
+        (_, Some(JobOutcome::NothingFound)) => AttemptOutcome::NothingFoundYet,
+        (_, Some(JobOutcome::NoneFit)) => AttemptOutcome::NoneFit,
         _ => AttemptOutcome::Failed,
     }
+}
+
+/// What a failed Job came to, from its newest step but [`NEEDS_HELP_STEP`]: a `choose` that
+/// took nothing reads by its Missed ([`Missed::outcome`]); any other end failed. Every
+/// reader of a Job's outcome asks here (#2104).
+pub fn ended_outcome(connection: &Connection, job_id: &JobId) -> Result<JobOutcome, StoreError> {
+    // The same newest step as the engine's `job::last_step`; keep the two in step.
+    let newest: Option<(String, Option<String>)> = connection
+        .query_row(
+            "SELECT json_extract(body, '$.step'), json_extract(body, '$.detail')
+             FROM step_result WHERE job_id = ?1 AND json_extract(body, '$.step') != ?2
+             ORDER BY id DESC LIMIT 1",
+            (job_id, NEEDS_HELP_STEP),
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((step, Some(detail))) = newest else {
+        return Ok(JobOutcome::Failed);
+    };
+    if step != "choose" {
+        return Ok(JobOutcome::Failed);
+    }
+    let mut value: serde_json::Value = serde_json::from_str(&detail)?;
+    if value.get("name").and_then(serde_json::Value::as_str) != Some("missed") {
+        return Ok(JobOutcome::Failed);
+    }
+    let missed: Missed = serde_json::from_value(value["missed"].take())?;
+    Ok(missed.outcome())
 }
 
 /// Fills `released`: the soonest out day of its Parts in Scope.
@@ -7899,7 +7942,8 @@ mod tests {
     }
 
     /// A Job for `part_ids` in `state` at `stage`, last updated at `updated_at`, holding the
-    /// client's Download `held`; with `missed`, its `choose` step failed.
+    /// client's Download `held`; with `missed`, its `choose` step judged one Release and took
+    /// nothing.
     fn insert_job(
         connection: &Connection,
         title_id: &TitleId,
@@ -7926,7 +7970,14 @@ mod tests {
             )?;
         }
         if missed {
-            let step = serde_json::json!({ "step": "choose", "outcome": "failed" });
+            let missed = serde_json::json!({
+                "job_id": job_id, "part_ids": part_ids, "profile_id": "hd",
+                "releases": 1, "asked": 1, "causes": [], "unsearched": [],
+            });
+            let step = serde_json::json!({
+                "step": "choose", "outcome": "failed",
+                "detail": { "name": "missed", "missed": missed },
+            });
             connection.execute(
                 "INSERT INTO step_result (id, job_id, body) VALUES (?1, ?2, ?3)",
                 (JobId::generate().as_str(), &job_id, step.to_string()),
@@ -8027,21 +8078,27 @@ mod tests {
 
     #[test]
     fn a_jobs_outcome_is_one_word() {
-        use AttemptOutcome::{Choosing, Failed, NoneFit, Searching, Taken};
-        for (state, stage, choosing, none_fit, word) in [
-            ("running", "decide", true, false, Choosing),
-            ("running", "search", false, false, Searching),
-            ("running", "decide", false, false, Searching),
-            ("running", "fetch", false, false, Taken),
-            ("succeeded", "place", false, false, Taken),
-            ("failed", "decide", false, true, NoneFit),
-            ("failed", "decide", false, false, Failed),
-            ("failed", "fetch", false, false, Failed),
+        use AttemptOutcome::{Choosing, Failed, NoneFit, NothingFoundYet, Searching, Taken};
+        let (nothing, none_fit, failed) = (
+            Some(JobOutcome::NothingFound),
+            Some(JobOutcome::NoneFit),
+            Some(JobOutcome::Failed),
+        );
+        for (state, stage, choosing, ended, word) in [
+            ("running", "decide", true, None, Choosing),
+            ("running", "search", false, None, Searching),
+            ("running", "decide", false, None, Searching),
+            ("running", "fetch", false, None, Taken),
+            ("succeeded", "place", false, None, Taken),
+            ("failed", "decide", false, none_fit, NoneFit),
+            ("failed", "decide", false, nothing, NothingFoundYet),
+            ("failed", "decide", false, failed, Failed),
+            ("failed", "fetch", false, failed, Failed),
         ] {
             assert_eq!(
-                job_outcome(state, stage, choosing, none_fit),
+                job_outcome(state, stage, choosing, ended),
                 word,
-                "{state} {stage}"
+                "{state} {stage} {ended:?}"
             );
         }
     }

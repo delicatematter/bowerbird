@@ -2667,8 +2667,8 @@ fn three_trackers_down(down: usize) -> Arc<Indexers> {
 async fn a_miss_says_how_many_indexers_were_asked() {
     for (indexers, asked, words) in [
         (no_indexers(), 0, "No Tracker"),
-        (indexers(Vec::new()), 1, "Nothing on offer"),
-        (three_trackers_down(1), 2, "Nothing on offer"),
+        (indexers(Vec::new()), 1, "Nothing found"),
+        (three_trackers_down(1), 2, "Nothing found"),
         (
             three_trackers_down(3),
             0,

@@ -75,12 +75,13 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | From feed | `JobRecord::from_feed`, `JobRow::unsearched` | `job.from_feed` | Releases a Feed brought a Job yet to search or judge, or that it was offered when a person asked for a search. It judges them with what it finds, and forgets them. |
 | Fold | `Job::searches` | `searches` | A failed Job that chose nothing replacing the same failed Job before it. |
 | Searched at | `WantDetail::searched_at`, `want::set_searched` | `part.searched_at`, `searched_at` | When a Job last asked the Trackers for a Part, or took a Feed's Releases for it. |
-| Last attempt | `Attempt`, `AttemptOutcome`, `WantDetail::last_attempt` | `last_attempt`, `outcome`, `none_fit`, `several`, `unanswered` | A Want's last search, from its newest Job not canceled, or while unmatched its Match attempt; with what came of it in one word. These words say what the search came to, not the Job's state, so they are not `jobWord`'s. |
+| Last attempt | `Attempt`, `AttemptOutcome`, `WantDetail::last_attempt` | `last_attempt`, `outcome`, `none_fit`, `nothing_found_yet`, `several`, `unanswered` | A Want's last search, from its newest Job not canceled, or while unmatched its Match attempt; with what came of it in one word. A failed Job reads by its Job outcome; nothing found reads Nothing found yet, as a Want with a last search still looks. |
+| Job outcome | `JobOutcome`, `Missed::outcome`, `want::ended_outcome` | `outcome`, `nothing_found`, `none_fit`, `failed` | What a failed Job came to, from its newest step: a miss with Trackers answering and nothing listed is `nothing_found`, with Releases seen `none_fit`; no Tracker answering, or any other end, `failed`. Served on `job_list`, `job_get` and a Missed; the stored state stays `failed`. |
 | Search at | `WantDetail::search_at`, `want::SearchAtOf`, `Engine::search_starts`, `BacklogSearch::starts` | `search_at` | When the worker's next search for one of a Want's Parts starts, foreseen from the search pacer and the backlog search's queue. Beside `match_at` for an unmatched Want; `want::Due` carries both. |
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step. |
 | Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest`, `canceled` | The typed facts of a Search or Decide step result, and of a person's cancel's refuse step (`canceled`, who canceled). |
-| Missed | `Missed`, `MissCause`, `BestMissed`, `WantDetail::missed` | `missed`, `asked`, `causes`, `best`, `lacked`, `unsearched`, `unsure`, `lead`, `words`, `terms` | What a Decide that took nothing saw, and why. |
+| Missed | `Missed`, `MissCause`, `BestMissed`, `WantDetail::missed` | `missed`, `asked`, `causes`, `best`, `lacked`, `unsearched`, `unsure`, `lead`, `terms`, `outcome` | What a Decide that took nothing saw, and why, with its Job outcome. |
 | Best seen | `BestSeen`, `WantDetail::best_seen`, `want::with_best_seen` | `best_seen`, `why`, `indexers` | With nothing held, the `best` of a film's last Missed, or of each season's with no episode held, with the Trackers that offered it. |
 
 ## Kinds
@@ -192,10 +193,10 @@ Rust `JobState`, column `state`.
 |---|---|
 | `running` | Not done; the worker picks it up, also after a restart. |
 | `succeeded` | Every Part it holds that is still wanted is in the Library. |
-| `failed` | Ended without some of its Parts; the last step result says why. |
+| `failed` | Ended without some of its Parts; the last step result says why, its Job outcome what it came to. A search that took nothing ends here too, so the state alone never reads Failed on a page. |
 | `canceled` | Stopped at a Step boundary: no Part it holds is wanted any more, or a season pack another Job chose took them all (its `step aside` step). |
 
-**Job outcome words** (`jobWord`): the one word a page shows for a Job.
+**Job words** (`jobWord`): the one word a page shows for a Job.
 
 | Job | Word |
 |---|---|
@@ -203,6 +204,8 @@ Rust `JobState`, column `state`.
 | `succeeded` | In library |
 | `failed`, `needs_help` | Needs help |
 | `failed`, `canceled` (it ended in Decide and its newest refuse step is a person's cancel: the search after found nothing to send) | Canceled, then who canceled |
+| `failed`, outcome `nothing_found` | Nothing found |
+| `failed`, outcome `none_fit` | None fits |
 | `failed`, otherwise | Failed |
 | `canceled`, its Parts taken by another Job (`taken_over`) | Taken over, then who picked when a pick took them |
 | `canceled` | Canceled |

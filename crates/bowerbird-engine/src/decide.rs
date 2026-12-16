@@ -456,6 +456,7 @@ pub(crate) fn missed(
         unsure,
         lead: String::new(),
         terms,
+        outcome: None,
     };
     missed.write_words();
     missed
@@ -1790,7 +1791,7 @@ mod tests {
         assert!(lacked.starts_with("28.1GB/h, max 28GB/h"), "{lacked}");
     }
 
-    /// #476: when every Indexer asked failed, the miss names them, not "Nothing on offer".
+    /// #476: when every Indexer asked failed, the miss names them, not "Nothing found".
     #[test]
     fn a_miss_with_no_indexer_answering_names_them() {
         let profile = builtin("4k-bluray");
@@ -1825,7 +1826,7 @@ mod tests {
             Vec::new(),
             both,
         );
-        assert_eq!(miss.lead, "Nothing on offer");
+        assert_eq!(miss.lead, "Nothing found");
         assert_eq!(miss.terms.len(), 2);
     }
 

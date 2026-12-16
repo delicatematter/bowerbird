@@ -24,6 +24,7 @@ import type {
   ErrorKind,
   Feed,
   HoldWhy,
+  JobOutcome,
   JobState,
   JobSummary,
   Kind,
@@ -272,16 +273,37 @@ export function wantStateHelp(state: WantState, kind: Kind | undefined): string 
   return state === "unreleased" && kind === "film" ? "Waits for its digital or disc release" : WANT_STATE_HELP[state];
 }
 
+/** What a failed Job came to (vocabulary.md, Job outcome). */
+export const JOB_OUTCOME_LABEL: Record<JobOutcome, string> = {
+  nothing_found: "Nothing found",
+  none_fit: NONE_FITS_LABEL,
+  failed: "Failed",
+};
+
+export const JOB_OUTCOME_HELP: Record<JobOutcome, string> = {
+  nothing_found: "Nothing listed by the trackers asked",
+  none_fit: "Releases seen, none within the profile",
+  failed: "An error, or no tracker answered",
+};
+
 /** What a Want's last search or match try came to. */
 export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   searching: "Searching",
   choosing: "Choosing",
   taken: "Taken",
-  none_fit: NONE_FITS_LABEL,
-  failed: "Failed",
+  none_fit: JOB_OUTCOME_LABEL.none_fit,
+  nothing_found_yet: "Nothing found yet",
+  failed: JOB_OUTCOME_LABEL.failed,
   not_found: NO_MATCH_LABEL,
   several: "Several matches",
   unanswered: "No answer",
+};
+
+/** Behind a last search's word; a match try's words need none. */
+export const ATTEMPT_OUTCOME_HELP: Partial<Record<AttemptOutcome, string>> = {
+  none_fit: JOB_OUTCOME_HELP.none_fit,
+  nothing_found_yet: "Nothing listed so far; still looking",
+  failed: JOB_OUTCOME_HELP.failed,
 };
 
 /** A show's Parts by state after the one in the Library, the same words in lower case. */
@@ -349,13 +371,20 @@ export function wantLine(
   if (state !== "missing") return { words, refused: 0 };
   if (want.searched_at) words.push(`searched ${momentLabel(want.searched_at, now)}`);
   const missed = want.missed[0];
-  if (missed) words.push(missed.releases > 0 ? `${missed.releases} seen, ${NONE_FITS_LABEL.toLowerCase()}` : "none seen");
+  if (missed) words.push(missedWords(missed));
   return { words, refused: want.refusals };
 }
 
 /** Whether `wantLine` names the out date: never for a canceled Want or one not matched (#1907). */
 export function linesOutDate(want: Pick<WantDetail, "state" | "matched" | "out_date">): boolean {
   return want.matched && want.state !== "canceled" && !!want.out_date;
+}
+
+/** A missing Want's last miss on its line, in its last search's words: it still looks. */
+function missedWords(missed: Pick<Missed, "outcome" | "releases">): string {
+  if (missed.outcome === "none_fit") return `${missed.releases} seen, ${NONE_FITS_LABEL.toLowerCase()}`;
+  const outcome = missed.outcome === "nothing_found" ? "nothing_found_yet" : "failed";
+  return ATTEMPT_OUTCOME_LABEL[outcome].toLowerCase();
 }
 
 /** What `countsWords` lists after held of out, from the server's counts. */
@@ -1147,19 +1176,18 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
   return kind === "videos_beside" || kind === "parts_unlisted" ? "Keep them" : WARNING_ANSWER_LABEL.keep;
 }
 
-/** How a Job ended (vocabulary.md, Job outcome words). */
-const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
+/** How a Job ended (vocabulary.md, Job words); a failed one reads by its `outcome`. */
+const JOB_STATE_LABEL: Record<Exclude<JobState, "running" | "failed">, string> = {
   succeeded: PART_STATE_LABEL.available,
-  failed: "Failed",
   canceled: "Canceled",
 };
 
 /** A Job's one word and its tone: a running one's Stage, or in Fetch its `download`'s word; an ended one's outcome. */
 export function jobWord(
   job: Pick<JobSummary, "state" | "stage"> &
-    Partial<Pick<JobSummary, "needs_help" | "placed" | "shadowed_at" | "canceled" | "taken_over">>,
+    Partial<Pick<JobSummary, "needs_help" | "placed" | "shadowed_at" | "canceled" | "taken_over" | "outcome">>,
   download?: DownloadWordOf | null,
-): { word: string; tone?: Tone } {
+): { word: string; tone?: Tone; help?: string } {
   const placed = job.state === "succeeded" && job.placed ? PLACED_LABEL[job.placed] : undefined;
   if (placed) return placed;
   if (job.state === "running") {
@@ -1170,7 +1198,8 @@ export function jobWord(
   if (job.state === "failed") {
     if (job.needs_help) return { word: WANT_STATE_LABEL.needs_help, tone: tone("needs_help") };
     if (job.canceled) return { word: JOB_STATE_LABEL.canceled, tone: "off" };
-    return { word: JOB_STATE_LABEL.failed, tone: tone("missing") };
+    const outcome = job.outcome ?? "failed";
+    return { word: JOB_OUTCOME_LABEL[outcome], tone: tone("missing"), help: JOB_OUTCOME_HELP[outcome] };
   }
   if (job.state === "succeeded") return { word: JOB_STATE_LABEL.succeeded };
   if (job.taken_over) return { word: TAKEN_OVER_LABEL, tone: "off" };
@@ -1494,7 +1523,9 @@ export const closestWords = (best: BestMissed) => `closest: ${[qualityLead(best.
 
 /** Why a failed Job ended: a miss's lead, else its last step's reason. Its Steps show the rest of a miss. */
 export function endedReason(step: StepResult, tracker: (id: string) => string): string {
-  return step.detail?.name === "missed" ? missedLead(step.detail.missed, tracker) : step.reason;
+  if (step.detail?.name !== "missed") return step.reason;
+  // Nothing found is the Job's own word: the lead would say it twice.
+  return step.detail.missed.outcome === "nothing_found" ? "" : missedLead(step.detail.missed, tracker);
 }
 
 /** A Compare row's word. */

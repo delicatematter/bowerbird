@@ -1,5 +1,6 @@
 //! BEHAVIORS.md 4.52 (#2015): a search, the pick list, `release_explain` and a Profile's
-//! Check give one verdict and one reason for the same name, size and film.
+//! Check give one verdict and one reason for the same name, size and film. 7.14 (#2104):
+//! History, `job_get` and the Want give one outcome for a search.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -11,7 +12,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::UserId;
-use bowerbird_core::plugin::MetadataSource;
+use bowerbird_core::plugin::{IndexerProtocol, MetadataSource};
 use bowerbird_core::{CallContext, Caller, Language, PartState, Release, RuledOut, Tag, TagOrigin};
 use bowerbird_engine::Plugins;
 use bowerbird_rules::{LANGUAGES, NAME_RULES};
@@ -231,4 +232,98 @@ async fn every_reader_gives_one_verdict_and_reason() {
     }
     assert_eq!(tracker.searches(), searches, "the Check searched");
     assert_eq!(metadata.requests_sent(), metadata_calls, "the Check asked");
+}
+
+/// A stand-in Tracker listing `names`, or answering with an error when `down`.
+fn tracker(names: &[&str], down: bool) -> Arc<dyn IndexerProtocol> {
+    let feed = FakeFeed::finding(
+        (names.iter())
+            .map(|name| common::release_from("fake", name))
+            .collect(),
+    );
+    *feed.down.lock().unwrap() = down;
+    feed
+}
+
+/// What each reader serves for a film's one search on `trackers`: History's (`job_list`)
+/// state and outcome, `job_get`'s outcome, the Want's last attempt and its miss's outcome.
+async fn search_outcomes(trackers: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> [Value; 5] {
+    let world = World::new();
+    let profiles = common::profiles(json!({"uhd": {
+        "levels": [{ "resolution": "2160p" }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(trackers),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, _) = world
+        .matched_film("Lantern Field", 2019, "uhd", PartState::Missing, Some(120))
+        .await;
+    let registry = world.registry_with(&profiles, &engine);
+    let call = async |operation: &str, input: Value| {
+        (registry.call(context(), operation, input).await)
+            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
+    };
+    let jobs = engine.search_title(want.title.id.clone()).await.unwrap();
+    engine.tick_at(common::now()).await.unwrap();
+    let listed = call("job_list", json!({ "title_id": want.title.id })).await;
+    let job = &listed["items"][0];
+    assert_eq!(job["id"], jobs[0].id.as_str(), "{listed:#}");
+    let got = call("job_get", json!({ "job_id": jobs[0].id })).await;
+    let detail = call("want_get", json!({ "want_id": want.id })).await;
+    [
+        job["state"].clone(),
+        job["outcome"].clone(),
+        got["outcome"].clone(),
+        detail["want"]["last_attempt"]["outcome"].clone(),
+        detail["want"]["missed"][0]["outcome"].clone(),
+    ]
+}
+
+/// BEHAVIORS.md 7.14 and 7.15 (#2104). The stored state stays `failed`; the outcome tells
+/// the cases apart.
+///
+/// Mutations: `Missed::outcome` reading `releases` 0 as failed fails the empty and the
+/// mixed rows; reading `asked` 0 as nothing found fails the error row; failing on any
+/// `unsearched` fails the mixed row; never reading none fit fails the last row.
+/// `ended_outcome` reading the oldest step, or `job_outcome` ignoring `ended`, fails every
+/// row but the error one.
+#[tokio::test]
+async fn every_reader_gives_one_search_outcome() {
+    let seen = ["Lantern.Field.2019.720p.WEB-DL-GRP"];
+    let rows = [
+        ("lists nothing", vec![("fake", tracker(&[], false))]),
+        ("answers with an error", vec![("fake", tracker(&[], true))]),
+        (
+            "one answers, one down",
+            vec![
+                ("answers", tracker(&[], false)),
+                ("down", tracker(&[], true)),
+            ],
+        ),
+        ("lists none that fit", vec![("fake", tracker(&seen, false))]),
+    ];
+    let expected = [
+        ["nothing_found", "nothing_found", "nothing_found_yet"],
+        ["failed", "failed", "failed"],
+        ["nothing_found", "nothing_found", "nothing_found_yet"],
+        ["none_fit", "none_fit", "none_fit"],
+    ];
+    for ((case, trackers), [job, missed, attempt]) in rows.into_iter().zip(expected) {
+        let served = search_outcomes(trackers).await;
+        assert_eq!(
+            served,
+            [
+                json!("failed"),
+                json!(job),
+                json!(job),
+                json!(attempt),
+                json!(missed),
+            ],
+            "{case}"
+        );
+    }
 }
