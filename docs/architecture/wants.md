@@ -141,3 +141,9 @@ What goes, daily unless said; a setting of `0s` keeps for ever:
 **Over:** keeping the moved Part's state; resolving every moved Part, as `apply_scope` does.
 **Because:** a kept state left the Want blind to episodes it asked for, and upgraded held ones it did not. A file that is gone had its `file_gone` answered, or the merge would have been refused, so `missing` would undo a person's answer. An unlisted episode is never searched (BEHAVIORS 6.3).
 **Revisit if:** a person can skip a single Part by hand; that would need a stored mark, not the file rows.
+
+### A held Part outside the Scope is stored `skipped` and read `available`
+**Chose:** the stored state stays the Want's: a held Part outside its Scope is `skipped`. The Library's reads (`title_get`, `title_list`'s counts, the episodes gauge) take a `skipped` Part with a live file as `available` (#2014).
+**Over:** storing it `available` and checking the Scope wherever a Want reads its Parts.
+**Because:** every Want reader (progress, done, judging, upgrade search, Feeds, stopping) already ignores `skipped` (model.md); a Scope check would have to be remembered in each. The Library reads Part state in three places: `title_get` and `want::part_counts` through `held_state`, and the episodes gauge, which repeats it in SQL. Cancel (`let_go`) stores a held Part `available` (#1930); that split is intended.
+**Revisit if:** another Library read of Part state appears.

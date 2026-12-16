@@ -1244,8 +1244,16 @@ impl Operation for TitleGet {
                     .and_then(|detail| detail.read_only_media_path.clone());
                 let want = detail.map(|detail| detail.want);
                 let summary = want::summary(connection, &served, &id)?;
-                let parts = want::parts(connection, &id)?;
+                let mut parts = want::parts(connection, &id)?;
                 let files = media_file::live_of_title(connection, &id)?;
+                let outside: HashSet<PartId> = (parts.iter())
+                    .filter(|part| part.state == PartState::Skipped)
+                    .map(|part| part.id.clone())
+                    .collect();
+                let holding: HashSet<&PartId> = files.iter().map(|file| &file.part_id).collect();
+                for part in &mut parts {
+                    part.state = want::held_state(part, holding.contains(&part.id));
+                }
                 let running_minutes = want::running_minutes(connection, &id)?;
                 let activity = want::activity(connection, &id)?;
                 let unsure = want::unsure(&want::missed(connection, &id)?);
@@ -1288,6 +1296,7 @@ impl Operation for TitleGet {
                     &languages,
                     &summary.title,
                     &served,
+                    &outside,
                     files,
                 )?;
                 let upgrades = want::upgrades(connection, std::slice::from_ref(&id))?
@@ -1324,13 +1333,15 @@ impl Operation for TitleGet {
     }
 }
 
-/// `files`, live files of `parts`, each judged with its Part's file on disk.
+/// `files`, live files of `parts`, each judged with its Part's file on disk. `outside` are
+/// the Parts stored `skipped`, outside the Want's Scope.
 fn judged(
     connection: &Connection,
     profiles: &Profiles,
     order: &[Language],
     title: &Title,
     parts: &[&DatedPart],
+    outside: &HashSet<PartId>,
     files: Vec<MediaFile>,
 ) -> Result<Vec<TitleFile>, StoreError> {
     let mut judgments = HashMap::new();
@@ -1347,8 +1358,8 @@ fn judged(
                 part: part.clone(),
             };
             let mut judgment = judge_held(connection, profiles, order, &mut compiled, &wanted)?;
-            // Skipped: nothing looks for better (#1898).
-            if part.state == PartState::Skipped {
+            // Nothing looks for better outside the Scope (#1898).
+            if outside.contains(&part.id) {
                 judgment.wants_better = false;
                 judgment.wants_better_when_done = false;
             }

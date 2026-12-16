@@ -16,10 +16,14 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
+use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, UserId};
 use bowerbird_core::plugin::ShowStatus;
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind};
+use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, LibraryPath, PartNumber};
 use bowerbird_engine::{Engine, Plugins};
+use bowerbird_import::{
+    EpisodeMonitoring, FoundFile, Mapped, SeasonMonitoring, ShowMonitoring, SourceItem, Upgrades,
+    import_item,
+};
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want;
 use common::{World, now};
@@ -288,4 +292,145 @@ async fn an_ask_naming_the_titles_own_profile_leaves_it_and_another_changes_it()
     );
     let title = h.title(&title_id).await;
     assert_eq!(title["title"]["profile_id"], "two", "{title:#}");
+}
+
+impl Harness {
+    /// What the Library reads of the held show: each episode's state on `title_get`, its
+    /// season's held count, and its `title_list` row's.
+    async fn library(&self, title_id: &TitleId) -> (Vec<(u64, String)>, Value, Value) {
+        let title = self.title(title_id).await;
+        let season = &title["seasons"][0];
+        let states = (season["parts"].as_array().unwrap().iter())
+            .map(|part| {
+                let number = part["number"].as_u64().unwrap();
+                (number, part["state"].as_str().unwrap().to_owned())
+            })
+            .collect();
+        let listed = self.call("title_list", json!({})).await;
+        let row = (listed["items"].as_array().unwrap().iter())
+            .find(|item| item["title"]["id"] == title_id.as_str())
+            .unwrap();
+        (
+            states,
+            season["parts_available"].clone(),
+            row["parts_available"].clone(),
+        )
+    }
+}
+
+/// #2014: asking one more episode of a held show leaves its held episodes in the Library:
+/// on `title_get`, in their season's count and on the `title_list` row, once asked, matched,
+/// scanned and canceled. The ask searches the asked episode alone. Mutation: `held_state`
+/// keeping a `skipped` Part's state (the held episodes read `skipped`, the counts 0).
+#[tokio::test(start_paused = true)]
+async fn asking_one_episode_leaves_the_held_ones_in_the_library() {
+    let (h, title_id) = Harness::new().await;
+    let held = |fourth: &str| {
+        let mut states: Vec<(u64, String)> = (1..=3).map(|n| (n, "available".into())).collect();
+        states.push((4, fourth.into()));
+        (states, json!(3), json!(3))
+    };
+    assert_eq!(
+        h.library(&title_id).await,
+        held("skipped"),
+        "before the ask"
+    );
+
+    let added = h.ask_episode_4("two").await;
+    let want_id = added["id"].as_str().unwrap().to_owned();
+    assert_eq!(h.library(&title_id).await, held("missing"), "asked");
+    h.run_a_day(now()).await;
+    assert_eq!(h.library(&title_id).await, held("missing"), "matched");
+    h.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(h.library(&title_id).await, held("missing"), "scanned");
+    let queries = h.tracker.queries();
+    assert!(!queries.is_empty(), "episode 4 is searched");
+    for query in queries {
+        assert_eq!(
+            (query.season, query.number),
+            (Some(1), Some(4)),
+            "{query:?}"
+        );
+    }
+
+    h.call("want_cancel", json!({ "want_id": want_id })).await;
+    assert_eq!(h.library(&title_id).await, held("skipped"), "canceled");
+}
+
+/// #2014: an Import whose source holds the first three episodes but monitors only the
+/// fourth asks for the fourth alone, and the held three still read in the Library.
+/// Mutation: `held_state` keeping a `skipped` Part's state.
+#[tokio::test(start_paused = true)]
+async fn an_import_asking_one_episode_leaves_the_held_ones_in_the_library() {
+    let (h, title_id) = Harness::new().await;
+    let episode = |number| EpisodeMonitoring {
+        number,
+        monitored: number == 4,
+        has_file: number < 4,
+    };
+    let item = SourceItem {
+        kind: Kind::Show,
+        name: "Ember Cove".into(),
+        year: Some(2024),
+        ids: ExternalIds {
+            tmdb_id: Some(TMDB),
+            ..ExternalIds::default()
+        },
+        monitored: true,
+        show: Some(ShowMonitoring {
+            seasons: vec![SeasonMonitoring {
+                number: 1,
+                monitored: true,
+                episodes: (1..=4).map(episode).collect(),
+            }],
+            follow: false,
+        }),
+        files: Vec::new(),
+        tags: Vec::new(),
+        root_folder: None,
+        media_path_id: None,
+        quality_profile: None,
+    };
+    let found: Vec<FoundFile> = (1..=3)
+        .map(|number| FoundFile {
+            media_path_id: MediaPathId::new("films"),
+            path: LibraryPath::new(format!(
+                "Ember Cove (2024)/Season 01/Ember.Cove.S01E0{number}.1080p.WEB-DL-GRP.mkv"
+            )),
+            bytes: 5,
+            episodes: vec![PartNumber { season: 1, number }],
+        })
+        .collect();
+    let brought = h
+        .world
+        .store
+        .call(move |connection| {
+            let transaction = connection.transaction()?;
+            let mapped = Mapped {
+                profile_id: &ProfileId::new("two"),
+                upgrades: Upgrades::On,
+            };
+            let brought = import_item(&transaction, &item, &found, &[], mapped, Some("local"))?;
+            transaction.commit()?;
+            Ok(brought)
+        })
+        .await
+        .unwrap();
+    assert_eq!(brought.counts.wants_added, 1, "{brought:?}");
+    h.run_a_day(now()).await;
+
+    let title = h.title(&title_id).await;
+    assert_eq!(title["want"]["progress"]["parts"], 1, "{title:#}");
+    let mut held: Vec<(u64, String)> = (1..=3).map(|n| (n, "available".into())).collect();
+    held.push((4, "missing".into()));
+    assert_eq!(h.library(&title_id).await, (held, json!(3), json!(3)));
+    let queries = h.tracker.queries();
+    assert!(!queries.is_empty(), "episode 4 is searched");
+    for query in queries {
+        assert_eq!(
+            (query.season, query.number),
+            (Some(1), Some(4)),
+            "{query:?}"
+        );
+    }
 }

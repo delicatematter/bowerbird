@@ -3576,7 +3576,7 @@ const HELD_BYTES: &str = "(SELECT coalesce(sum(held_file.bytes), 0) FROM (
         AND json_extract(media_file.body, '$.gone_at') IS NULL) AS held_file)";
 
 /// A Title's Parts counted by the one rule `title_list`, `title_get` and each season on
-/// the Title page share.
+/// the Title page share. All of them read each Part by [`held_state`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct PartCounts {
     /// Parts out and not `skipped`, whether a Want covers them or they are already in the
@@ -3620,6 +3620,33 @@ impl PartCounts {
         self.parts_processing += one(part.state == PartState::Processing);
         self.parts_missing += one(part.state == PartState::Missing);
     }
+}
+
+/// A Part's state as the Library reads it: one holding a live file is `available`, though
+/// its Want's Scope leaves it `skipped`. The stored state is the Want's, so the Want never
+/// counts, judges or searches it (#2014).
+pub fn held_state(part: &Part, holds_file: bool) -> PartState {
+    if holds_file && part.state == PartState::Skipped {
+        PartState::Available
+    } else {
+        part.state
+    }
+}
+
+/// The `skipped` Parts of `title_ids` that hold a live file.
+fn skipped_holding_files(
+    connection: &Connection,
+    title_ids: &[&str],
+) -> Result<HashSet<PartId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT part.id FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+         WHERE part.title_id IN (SELECT value FROM json_each(?1))
+         AND json_extract(part.body, '$.state') = 'skipped'
+         AND json_extract(media_file.body, '$.replaced_by') IS NULL
+         AND json_extract(media_file.body, '$.gone_at') IS NULL",
+    )?;
+    let rows = statement.query_map([serde_json::to_string(title_ids)?], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// A Title with counts of its Parts and Wants, as `title_list` and `title_get` give it.
@@ -4092,17 +4119,21 @@ fn counted_out(part: &Part, listed: &[&Part], today: &str) -> bool {
         && (part.season != Some(0) || part.state != PartState::Skipped)
 }
 
-/// Each Title's [`PartCounts`].
+/// Each Title's [`PartCounts`], its Parts read by [`held_state`].
 fn part_counts(
     connection: &Connection,
     title_ids: &[TitleId],
 ) -> Result<HashMap<TitleId, PartCounts>, StoreError> {
     let ids: Vec<&str> = title_ids.iter().map(|id| id.as_str()).collect();
-    let parts = parts_where(
+    let mut parts = parts_where(
         connection,
         "title_id IN (SELECT value FROM json_each(?1))",
         [serde_json::to_string(&ids)?],
     )?;
+    let holding = skipped_holding_files(connection, &ids)?;
+    for part in &mut parts {
+        part.state = held_state(part, holding.contains(&part.id));
+    }
     let today = date::today();
     let mut of_title: HashMap<&TitleId, Vec<&Part>> = HashMap::new();
     for part in &parts {

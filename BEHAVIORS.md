@@ -101,6 +101,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_pick_replaces_the_running_download` (`crates/bowerbird-engine/tests/picks.rs`); `listing_an_episode_a_running_job_holds_lists_it_running` (`crates/bowerbird-engine/tests/pick_scope.rs`); `ui/scripts/pick-replace.test.ts`
   - Code: `Subject::free_for_pick` (`bowerbird-engine/src/pick.rs`); `job::ask_pick_over`, `job::give_to_pick` (`bowerbird-engine/src/job.rs`); `Engine::picked_over` (`bowerbird-engine/src/engine.rs`); `TakeButton` (`ui/src/release-picker.tsx`)
   - Mutated: `Subject::free_for_pick` freeing nothing: all three engine tests fail; the worker canceling as `cancel_download` does: `a_pick_replaces_the_running_download` fails; `give_to_pick` taking nothing: `a_pick_of_one_episode_out_of_a_running_pack_leaves_it_the_rest` fails; Take never asking: `ui/scripts/pick-replace.test.ts` fails
+- **1.25** A held episode the request leaves out reads In library on the Title page, in its season count and in the Library counts. It never reads Not wanted. The request does not count, judge or search it. This holds for an import too.
+  - Tests: `asking_one_episode_leaves_the_held_ones_in_the_library`, `an_import_asking_one_episode_leaves_the_held_ones_in_the_library` (`crates/bowerbird-engine/tests/held_asks.rs`)
+  - Code: `want::held_state` in `want::part_counts` and `title_get`; `gauges::set` (`bowerbird-wants/src/gauges.rs`), which repeats the rule in SQL; `judged` (`bowerbird-engine/src/operations.rs`)
+  - Mutated: `held_state` keeping a skipped Part's state: both tests fail; `judged` judging by the state served, not `outside`: `asking_one_episode_of_a_held_show_takes_that_episode_alone` fails
 
 ## 2. Quality and profiles
 

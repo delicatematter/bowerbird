@@ -87,9 +87,14 @@ pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
         let count = titles.get(kind.as_str()).copied().unwrap_or(0);
         metrics::gauge!("bowerbird_library_titles", "kind" => kind.as_str()).set(count as f64);
     }
+    // `want::held_state`: a `skipped` Part holding a live file is held too.
     let episodes: i64 = connection.query_row(
         "SELECT count(*) FROM part
-         WHERE json_extract(body, '$.state') = 'available'
+         WHERE (json_extract(body, '$.state') = 'available'
+                 OR (json_extract(body, '$.state') = 'skipped' AND EXISTS (SELECT 1
+                     FROM media_file WHERE media_file.part_id = part.id
+                     AND json_extract(media_file.body, '$.replaced_by') IS NULL
+                     AND json_extract(media_file.body, '$.gone_at') IS NULL)))
              AND title_id IN (SELECT id FROM title
                  WHERE json_extract(title.body, '$.removed_at') IS NULL
                      AND json_extract(title.body, '$.kind') != 'film')",
