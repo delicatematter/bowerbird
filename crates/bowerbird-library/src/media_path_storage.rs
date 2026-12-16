@@ -338,7 +338,8 @@ pub struct MediaPathStatus {
     /// Which Titles go here, as Config gives them.
     pub placement: Vec<PlacementRule>,
     /// The earlier Media paths that take every Title its rules match, so none goes here by
-    /// rule; it still takes a pick and keeps its files. Empty when its rules take some Title.
+    /// rule; it still takes a pick and keeps its files. Empty when its rules take some Title, or
+    /// it is a default.
     pub covered_by: Vec<MediaPathId>,
     /// The Kinds it is the default for: where a Title no rule takes goes. Empty while either
     /// default is missing.

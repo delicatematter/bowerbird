@@ -225,11 +225,15 @@ impl Library {
     }
 
     /// The earlier Media paths that take every Title `id`'s rules match, in order. Empty when a
-    /// rule of `id` would still take some Title, it has no rules, or it is first or unknown.
+    /// rule of `id` would still take some Title, it has no rules, it is a default, or it is
+    /// first or unknown.
     ///
     /// A Title with exactly a rule's Tags matches an earlier rule only if that rule's Tags are a
     /// subset, so comparing rule with rule misses no union of earlier rules.
     pub fn covered_by(&self, id: &MediaPathId) -> Vec<MediaPathId> {
+        if !self.defaults_of(id).is_empty() {
+            return Vec::new();
+        }
         let Some((at, own)) = self
             .media_paths
             .iter()
@@ -447,6 +451,13 @@ mod tests {
             ..standup
         });
         assert_eq!(covered(&bare, "standup"), ids(&[]));
+
+        // #2144: a default is never Covered, but only once both defaults are set.
+        checked.media_paths.rotate_left(1);
+        checked.default_for_films = Some(MediaPathId::new("standup"));
+        assert_eq!(covered(&checked, "standup"), ids(&["films", "shows"]));
+        checked.default_for_shows = Some(MediaPathId::new("shows"));
+        assert_eq!(covered(&checked, "standup"), ids(&[]));
     }
 
     #[test]

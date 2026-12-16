@@ -827,7 +827,8 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const id = adding ? idOf(added) : (props.id ?? "");
   const before = was.find((entry) => idOf(entry) === id);
   const value = adding ? added : (drafted?.find((entry) => idOf(entry) === id) ?? before);
-  const taken = adding && was.some((entry) => idOf(entry) === id);
+  const listed = (name: unknown) => was.some((entry) => idOf(entry) === name);
+  const taken = adding && listed(id);
   const write = (next: Record<string, unknown>) => {
     if (adding) setAdded(next);
     const media_paths = put(was, next);
@@ -845,13 +846,13 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
     pinned: (key) => at(value, key) !== undefined,
     ...lookup,
   };
-  // A save without both defaults is refused (#2127): one the Library lacks is picked here, or the first Media path could never be added.
-  const unset = adding ? props.defaults.filter((child) => !was.some((entry) => idOf(entry) === at(base, child.key))) : [];
+  // A save without both defaults is refused (#2127), so one the Library lacks is picked here, adding or editing (#2144).
+  const unset = props.defaults.filter((child) => !listed(at(base, child.key)));
   const library: Access = {
     read: (key) => ({ value: at(current, key), original: at(base, key) }),
     write: (key, next) => draft.setItem(LIBRARY, LIBRARY, withAt(current, key, next) as Record<string, unknown>, file ? base : undefined),
     ...errorLookup(errors),
-    media_paths: [...was.map(idOf), ...(id === "" || taken ? [] : [id])],
+    media_paths: [...was.map(idOf), ...(id === "" || listed(id) ? [] : [id])],
   };
   const storage = field.fields.find((child) => child.key === "storage");
   const placementField = field.fields.find((child) => child.key === "placement");

@@ -288,6 +288,35 @@ test("adding a Media path to a Library without defaults picks them in the same d
   assert.deepEqual(orders(), [["films", "shows", "extra", "media"]]);
 });
 
+// #2144: an edit is refused while a default is missing, so a Media path's own dialog picks the missing one; a set one
+// is not drawn. Mutation: `unset` empty unless adding.
+test("editing a Media path in a Library missing a default picks it in the same dialog", async () => {
+  const answers = library();
+  const defaults = [field("default_for_films", "media_path", { nullable: true }), field("default_for_shows", "media_path", { nullable: true })];
+  answers.config_schema = {
+    fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) }), ...defaults] },
+    kinds: {},
+  };
+  let item: Record<string, unknown> = { media_paths: ["films", "shows", "extra"].map(path), default_for_shows: "shows" };
+  answers.config_list = () => ({ kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item }] }] });
+  answers.settings_save = (args: Record<string, unknown>) => {
+    item = (args.config as { item: Record<string, unknown> }[])[0].item;
+    return SAVED;
+  };
+  const page = await mount(subpage("library"), "/settings/library", answers);
+  await page.click(page.find("Edit Media path extra", "button"));
+  const select = (key: string) => dialog()?.querySelector<HTMLSelectElement>(`select[aria-label="${key}"]`);
+  assert.equal(select("default_for_shows"), null);
+  const films = select("default_for_films") as HTMLSelectElement;
+  assert.deepEqual(
+    [...films.options].map((option) => option.value).filter((value) => value !== ""),
+    ["films", "shows", "extra"],
+  );
+  await page.choose(films, "extra");
+  await page.click(inDialog("Save"));
+  assert.deepEqual([item.default_for_films, item.default_for_shows], ["extra", "shows"]);
+});
+
 test("a Media path's Remove asks first, Keep sends nothing, and a confirmed Remove saves at once", async () => {
   const page = await mount(subpage("library"), "/settings/library", library());
   await page.click(page.find("Remove Media path shows", "button"));

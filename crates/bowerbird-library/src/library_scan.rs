@@ -4644,6 +4644,99 @@ mod tests {
         assert!(covered("shows").is_empty());
     }
 
+    /// #2144: a default whose rules an earlier Media path takes first still takes what no rule
+    /// takes, so `media_path_list` does not read it Covered and `placement_explain` places there.
+    #[tokio::test]
+    async fn a_default_behind_earlier_rules_is_not_covered_and_takes_what_no_rule_takes() {
+        use crate::media_path_choice::MediaPathReason;
+        use crate::media_path_storage::MediaPathList;
+        use crate::operations::{PlacementExplain, PlacementExplainInput};
+        use bowerbird_core::{CallContext, Caller, NoInput};
+
+        let dir = tempfile::tempdir().unwrap();
+        let anime_rule = || PlacementRule {
+            kind: Kind::Show,
+            tags: vec![Tag::new("anime").unwrap()],
+        };
+        let mut media_paths = Vec::new();
+        for id in ["anime", "media"] {
+            let path = dir.path().join(id);
+            fs::create_dir_all(&path).unwrap();
+            media_paths.push(MediaPath {
+                id: MediaPathId::new(id),
+                path,
+                storage: Default::default(),
+                placement: vec![anime_rule()],
+            });
+        }
+        let media = MediaPathId::new("media");
+        let library = Library {
+            media_paths,
+            max_gone: bowerbird_core::Percent::whole(10),
+            auto_adopt: true,
+            adopted_profile: None,
+            adopted_follow: false,
+            default_for_films: Some(media.clone()),
+            default_for_shows: Some(media.clone()),
+        };
+        let store = store_in(dir.path());
+        let library_config = scanner_of(&store, library, Tagged(BTreeMap::new())).library_config;
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let listed = MediaPathList {
+            store: store.clone(),
+            library_config: library_config.clone(),
+            statting: Default::default(),
+        }
+        .call(context(), NoInput {})
+        .await
+        .unwrap();
+        assert!(listed.status("media").covered_by.is_empty());
+
+        let wanted = store
+            .call(|connection| {
+                let input = NewWant {
+                    kind: Kind::Film,
+                    name: "Cedar Hollow".into(),
+                    year: Some(2011),
+                    ids: ExternalIds::default(),
+                    scope: Scope::default(),
+                    profile_id: ProfileId::new("hd"),
+                };
+                let (placeable, adopts) = (want::all_placeable(), want::adopts_nothing());
+                want::add_picked(
+                    connection,
+                    &EventBus::default(),
+                    input,
+                    &want::Picked::default(),
+                    &placeable,
+                    &adopts,
+                    "local",
+                )
+            })
+            .await
+            .unwrap();
+        let choice = PlacementExplain {
+            store,
+            library_config,
+        }
+        .call(
+            context(),
+            PlacementExplainInput {
+                title_id: wanted.title.id,
+            },
+        )
+        .await
+        .unwrap()
+        .choice
+        .unwrap();
+        assert_eq!(
+            (choice.media_path_id, choice.reason),
+            (media, MediaPathReason::Default)
+        );
+    }
+
     #[test]
     fn marking_gone_stops_at_too_many() {
         assert!(check_gone(0, 100, 10).is_ok(), "nothing gone");

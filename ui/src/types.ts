@@ -1850,7 +1850,8 @@ export type MediaPathReason = "already_there" | "picked" | "rule" | "default";
 export type MediaPathStatus = {
   /**
    * The earlier Media paths that take every Title its rules match, so none goes here by
-   * rule; it still takes a pick and keeps its files. Empty when its rules take some Title.
+   * rule; it still takes a pick and keeps its files. Empty when its rules take some Title, or
+   * it is a default.
    */
   covered_by: MediaPathId[];
   /**
