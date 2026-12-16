@@ -337,6 +337,68 @@ async fn every_reader_gives_one_search_outcome() {
     }
 }
 
+/// BEHAVIORS.md 5.34 (#2147): a Job ended by a person's Cancel and remove reads
+/// canceled on History (`job_list`), `job_get` and the Want's last search, never failed.
+///
+/// Mutation: `ended_outcome` ignoring the cancel's detail: every outcome reads failed and
+/// `canceled` is null.
+#[tokio::test]
+async fn every_reader_gives_a_canceled_download_s_job_one_outcome() {
+    let world = World::new();
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}));
+    let found = Release {
+        bytes: Some(BYTES),
+        ..common::release_from("fake", "Lantern.Field.2019.1080p.WEB-DL-GRP")
+    };
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", FakeFeed::finding(vec![found]))]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, _) = world
+        .matched_film("Lantern Field", 2019, "hd", PartState::Missing, Some(120))
+        .await;
+    let registry = world.registry_with(&profiles, &engine);
+    let call = async |operation: &str, input: Value| {
+        (registry.call(context(), operation, input).await)
+            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
+    };
+    let jobs = engine.search_title(want.title.id.clone()).await.unwrap();
+    let job_id = jobs[0].id.clone();
+    for _ in 0..3 {
+        engine.tick_at(common::now()).await.unwrap();
+    }
+    assert_eq!(world.client.added().len(), 1, "sent");
+    call("download_cancel", json!({ "job_id": job_id })).await;
+    for _ in 0..3 {
+        engine.tick_at(common::now()).await.unwrap();
+    }
+    let listed = call("job_list", json!({ "title_id": want.title.id })).await;
+    let job = &listed["items"][0];
+    let got = call("job_get", json!({ "job_id": job_id })).await;
+    let detail = call("want_get", json!({ "want_id": want.id })).await;
+    assert_eq!(
+        [
+            &job["state"],
+            &job["outcome"],
+            &got["outcome"],
+            &detail["want"]["last_attempt"]["outcome"],
+        ],
+        [
+            &json!("failed"),
+            &json!("canceled"),
+            &json!("canceled"),
+            &json!("canceled"),
+        ],
+        "{listed:#} {detail:#}"
+    );
+    assert!(job["canceled"].is_object(), "who canceled: {listed:#}");
+}
+
 /// #2106's band: an episode held at 3 GB/h under a target of 5 GB/h and a band of 0.5 GB/h.
 /// `(name, GB/h in tenths, replaces the file)`.
 const BAND: [(&str, u64, bool); 4] = [

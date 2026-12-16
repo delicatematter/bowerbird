@@ -34,6 +34,8 @@ text_enum! {
         NothingFound = "nothing_found",
         /// Releases were judged and none fit.
         NoneFit = "none_fit",
+        /// A person's Cancel and remove ended it.
+        Canceled = "canceled",
         /// Something unexpected: an error, no Tracker answered, a file that would not place.
         Failed = "failed",
     }

@@ -291,10 +291,12 @@ export function wantStateHelp(state: WantState, kind: Kind | undefined): string 
 export const JOB_OUTCOME_LABEL: Record<JobOutcome, string> = {
   nothing_found: "Nothing found",
   none_fit: NONE_FITS_LABEL,
+  canceled: "Canceled",
   failed: "Failed",
 };
 
-export const JOB_OUTCOME_HELP: Record<JobOutcome, string> = {
+/** Canceled needs none: who canceled sits beside it. */
+export const JOB_OUTCOME_HELP: Partial<Record<JobOutcome, string>> = {
   nothing_found: "Nothing listed by the trackers asked",
   none_fit: "Releases seen, none within the profile",
   failed: "An error, or no tracker answered",
@@ -307,6 +309,7 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   taken: "Taken",
   none_fit: JOB_OUTCOME_LABEL.none_fit,
   nothing_found_yet: "Nothing found yet",
+  canceled: JOB_OUTCOME_LABEL.canceled,
   failed: JOB_OUTCOME_LABEL.failed,
   not_found: NO_MATCH_LABEL,
   several: "Several matches",
@@ -1273,7 +1276,7 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
 /** How a Job ended (vocabulary.md, Job words); a failed one reads by its `outcome`. */
 export const JOB_STATE_LABEL: Record<Exclude<JobState, "running" | "failed">, string> = {
   succeeded: PART_STATE_LABEL.available,
-  canceled: "Canceled",
+  canceled: JOB_OUTCOME_LABEL.canceled,
 };
 
 /** A Job's one word and its tone: a running one's Stage, or in Fetch its `download`'s word; an ended one's outcome. */
@@ -1291,8 +1294,8 @@ export function jobWord(
   }
   if (job.state === "failed") {
     if (job.needs_help) return { word: WANT_STATE_LABEL.needs_help, tone: tone("needs_help") };
-    if (job.canceled) return { word: JOB_STATE_LABEL.canceled, tone: "off" };
     const outcome = job.outcome ?? "failed";
+    if (outcome === "canceled") return { word: JOB_OUTCOME_LABEL.canceled, tone: "off" };
     return { word: JOB_OUTCOME_LABEL[outcome], tone: tone("missing"), help: JOB_OUTCOME_HELP[outcome] };
   }
   if (job.state === "succeeded") return { word: job.stage === "move" ? MOVED_LABEL : JOB_STATE_LABEL.succeeded };

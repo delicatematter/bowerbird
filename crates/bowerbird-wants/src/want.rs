@@ -1192,13 +1192,15 @@ fn job_outcome(
         ("running" | "succeeded", _) => AttemptOutcome::Taken,
         (_, Some(JobOutcome::NothingFound)) => AttemptOutcome::NothingFoundYet,
         (_, Some(JobOutcome::NoneFit)) => AttemptOutcome::NoneFit,
+        (_, Some(JobOutcome::Canceled)) => AttemptOutcome::Canceled,
         _ => AttemptOutcome::Failed,
     }
 }
 
-/// What a failed Job came to, from its newest step but [`NEEDS_HELP_STEP`]: a `choose` that
-/// took nothing reads by its Missed ([`Missed::outcome`]); any other end failed. Every
-/// reader of a Job's outcome asks here (#2104).
+/// What a failed Job came to, from its newest step but [`NEEDS_HELP_STEP`]: a person's
+/// cancel's `refuse` step reads canceled; a `choose` that took nothing reads by its Missed
+/// ([`Missed::outcome`]); any other end failed. Every reader of a Job's outcome asks here
+/// (#2104).
 pub fn ended_outcome(connection: &Connection, job_id: &JobId) -> Result<JobOutcome, StoreError> {
     // The same newest step as the engine's `job::last_step`; keep the two in step.
     let newest: Option<(String, Option<String>)> = connection
@@ -1213,12 +1215,18 @@ pub fn ended_outcome(connection: &Connection, job_id: &JobId) -> Result<JobOutco
     let Some((step, Some(detail))) = newest else {
         return Ok(JobOutcome::Failed);
     };
-    if step != "choose" {
+    if step != "choose" && step != "refuse" {
         return Ok(JobOutcome::Failed);
     }
     let mut value: serde_json::Value = serde_json::from_str(&detail)?;
-    if value.get("name").and_then(serde_json::Value::as_str) != Some("missed") {
-        return Ok(JobOutcome::Failed);
+    match (
+        step.as_str(),
+        value.get("name").and_then(serde_json::Value::as_str),
+    ) {
+        // The engine's `StepDetail::Canceled`.
+        ("refuse", Some("canceled")) => return Ok(JobOutcome::Canceled),
+        ("choose", Some("missed")) => {}
+        _ => return Ok(JobOutcome::Failed),
     }
     let missed: Missed = serde_json::from_value(value["missed"].take())?;
     Ok(missed.outcome())
@@ -8108,11 +8116,14 @@ mod tests {
 
     #[test]
     fn a_jobs_outcome_is_one_word() {
-        use AttemptOutcome::{Choosing, Failed, NoneFit, NothingFoundYet, Searching, Taken};
-        let (nothing, none_fit, failed) = (
+        use AttemptOutcome::{
+            Canceled, Choosing, Failed, NoneFit, NothingFoundYet, Searching, Taken,
+        };
+        let (nothing, none_fit, failed, canceled) = (
             Some(JobOutcome::NothingFound),
             Some(JobOutcome::NoneFit),
             Some(JobOutcome::Failed),
+            Some(JobOutcome::Canceled),
         );
         for (state, stage, choosing, ended, word) in [
             ("running", "decide", true, None, Choosing),
@@ -8124,6 +8135,7 @@ mod tests {
             ("failed", "decide", false, nothing, NothingFoundYet),
             ("failed", "decide", false, failed, Failed),
             ("failed", "fetch", false, failed, Failed),
+            ("failed", "fetch", false, canceled, Canceled),
         ] {
             assert_eq!(
                 job_outcome(state, stage, choosing, ended),

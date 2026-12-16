@@ -18,7 +18,7 @@
 | `bowerbird_jobs_running` | `stage` | Where is work? |
 | `bowerbird_jobs_oldest_age_seconds` | `stage` | How old is the oldest running Job in each Stage? From its first search (a folded Job's, the earliest Job's it folded), not from when it entered the Stage; 0 with none. |
 | `bowerbird_jobs_started_total` | | Is work getting started? |
-| `bowerbird_jobs_finished_total` | `state`: Job state; `outcome`: a failed Job's outcome (`nothing_found`, `none_fit`, `failed`), else its state | Is work getting done, and how does it end? Only `outcome="failed"` is something breaking. |
+| `bowerbird_jobs_finished_total` | `state`: Job state; `outcome`: a failed Job's outcome (`nothing_found`, `none_fit`, `canceled`, `failed`), else its state | Is work getting done, and how does it end? Only `outcome="failed"` is something breaking. |
 | `bowerbird_worker_rounds_total` | | Is the worker still going round (match, search, advance Jobs)? |
 | `bowerbird_downloads` | `state`: `queued`, `downloading`, `paused` | What is the download client doing for us? |
 | `bowerbird_downloads_remaining_bytes` | | How much is left to download? |

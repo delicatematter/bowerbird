@@ -102,6 +102,8 @@ text_enum! {
         /// The Trackers asked listed nothing. A Want with a last search is not canceled, so
         /// it still waits on its Feeds and searches.
         NothingFoundYet = "nothing_found_yet",
+        /// Its Job ended on a person's Cancel and remove; the Want stays open.
+        Canceled = "canceled",
         /// Something unexpected: no Tracker answered, an error, or its Release failed.
         Failed = "failed",
         /// The metadata source answered and nothing fits the name and year.

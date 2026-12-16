@@ -33,6 +33,7 @@ const job = (id: string, release: string, canceled: unknown) => ({
   indexer_id: null,
   last_step: MISSED,
   needs_help: false,
+  outcome: canceled ? "canceled" : "failed",
   part_ids: [],
   part_numbers: [],
   picked: false,
@@ -75,7 +76,7 @@ const answers = {
   },
 };
 
-// Mutation: `jobWord` leaves out `canceled`: the first row reads Failed.
+// Mutation: `jobWord` reads the first row's outcome as failed: it reads Failed.
 // Mutation: `jobPhrase` leaves out `canceledByLabel`: no "by Ada".
 test("Activity reads a Job ended on a cancel as Canceled by its person", async () => {
   const page = await mount(Activity, "/activity", answers);

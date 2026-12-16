@@ -77,8 +77,8 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | From feed | `JobRecord::from_feed`, `JobRow::unsearched` | `job.from_feed` | Releases a Feed brought a Job yet to search or judge, or that it was offered when a person asked for a search. It judges them with what it finds, and forgets them. |
 | Fold | `Job::searches` | `searches` | A failed Job that chose nothing replacing the same failed Job before it. |
 | Searched at | `WantDetail::searched_at`, `want::set_searched` | `part.searched_at`, `searched_at` | When a Job last asked the Trackers for a Part, or took a Feed's Releases for it. |
-| Last attempt | `Attempt`, `AttemptOutcome`, `WantDetail::last_attempt` | `last_attempt`, `outcome`, `none_fit`, `nothing_found_yet`, `several`, `unanswered` | A Want's last search, from its newest Job not canceled, or while unmatched its Match attempt; with what came of it in one word. A failed Job reads by its Job outcome; nothing found reads Nothing found yet, as a Want with a last search still looks. |
-| Job outcome | `JobOutcome`, `Missed::outcome`, `want::ended_outcome` | `outcome`, `nothing_found`, `none_fit`, `failed` | What a failed Job came to, from its newest step: a miss with Trackers answering and nothing listed is `nothing_found`, with Releases seen `none_fit`; no Tracker answering, or any other end, `failed`. Served on `job_list`, `job_get` and a Missed; the stored state stays `failed`. |
+| Last attempt | `Attempt`, `AttemptOutcome`, `WantDetail::last_attempt` | `last_attempt`, `outcome`, `none_fit`, `nothing_found_yet`, `canceled`, `several`, `unanswered` | A Want's last search, from its newest Job whose state is not canceled, or while unmatched its Match attempt; with what came of it in one word. A failed Job reads by its Job outcome; nothing found reads Nothing found yet, as a Want with a last search still looks. |
+| Job outcome | `JobOutcome`, `Missed::outcome`, `want::ended_outcome` | `outcome`, `nothing_found`, `none_fit`, `canceled`, `failed` | What a failed Job came to, from its newest step: a person's cancel's refuse step is `canceled`; a miss with Trackers answering and nothing listed is `nothing_found`, with Releases seen `none_fit`; no Tracker answering, or any other end, `failed`. Served on `job_list`, `job_get` and a Missed; the stored state stays `failed`. The outcome `canceled` is not the Job state `canceled`, which stopped at a Step boundary. |
 | Search at | `WantDetail::search_at`, `want::SearchAtOf`, `Engine::search_starts`, `BacklogSearch::starts` | `search_at` | When the worker's next search for one of a Want's Parts starts, foreseen from the search pacer and the backlog search's queue. Beside `match_at` for an unmatched Want; `want::Due` carries both. |
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step. |
@@ -208,7 +208,7 @@ Rust `JobState`, column `state`.
 | `running` | Its Stage's Want state: Searching, Choosing, Processing, or Moving in Move; in Fetch its Download's word (Download words), Shadowed while it holds a Shadow choice |
 | `succeeded` | In library; Moved in Move |
 | `failed`, `needs_help` | Needs help |
-| `failed`, `canceled` (its newest step is a person's cancel's refuse step) | Canceled, then who canceled |
+| `failed`, outcome `canceled` | Canceled, then who canceled |
 | `failed`, outcome `nothing_found` | Nothing found |
 | `failed`, outcome `none_fit` | None fits |
 | `failed`, otherwise | Failed |

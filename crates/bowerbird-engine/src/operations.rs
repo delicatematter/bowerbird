@@ -1585,6 +1585,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
         let parser = bowerbird_parser::for_kind(title.kind);
         let needs_help = job::left_needs_help(connection, &job.id)?;
         let last_step = job::last_step(connection, &job.id)?;
+        let outcome = outcome(connection, &job)?;
         summaries.push(JobSummary {
             placed: placed(connection, &job)?,
             indexer_id: release.as_ref().map(|release| release.indexer_id.clone()),
@@ -1607,7 +1608,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
             canceled: canceled(connection, &job, needs_help, last_step.as_ref())?,
             taken_over: taken_over(connection, &job, last_step.as_ref())?,
             needs_help,
-            outcome: outcome(connection, &job)?,
+            outcome,
             last_step,
             part_numbers: part_numbers(connection, &job.part_ids)?,
             job,

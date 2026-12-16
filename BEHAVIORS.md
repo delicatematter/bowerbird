@@ -631,10 +631,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_download_another_job_still_holds_does_not_read_stopping`; `a_cancel_drops_progress_no_running_job_holds`
   - Code: `held_by` (`crates/bowerbird-engine/src/operations.rs`); `want::set_stopping`
   - Mutated: `held_by` keeping the last running Job per download (the row reads Stopping); `set_stopping` marking without a running Job (both Parts read Stopping)
-- **5.34** A job can end on your cancel. Cancel and remove ends it there (5.15). The job then reads Canceled, not Failed, in Activity and in the title's history. It names who canceled. It still names them after the release is forgotten.
-  - Tests: `a_job_canceled_and_removed_names_who_canceled` (`crates/bowerbird-engine/tests/download_faults.rs`); `ui/scripts/job-canceled.test.ts`
-  - Code: `canceled` (`bowerbird-engine/src/operations.rs`), `jobWord` and `canceledByLabel` (`ui/src/words.ts`), `ui/src/job-story.tsx`
-  - Mutated: the cancel's step naming no one (no name once forgotten); `jobWord` leaving out `canceled` (it reads Failed); History leaving out `canceledByLabel` (no name); the Job's story dropping the cancel's step
+- **5.34** A job can end on your cancel. Cancel and remove ends it there (5.15). The job then reads Canceled, not Failed, in Activity and in the title's history. It names who canceled. It still names them after the release is forgotten. The request's last search reads Canceled too. Agents get `canceled` as `outcome` on the job and on the request's last search. The jobs-ended metric counts it as canceled.
+  - Tests: `a_job_canceled_and_removed_names_who_canceled` (`crates/bowerbird-engine/tests/download_faults.rs`); `every_reader_gives_a_canceled_download_s_job_one_outcome` (`crates/bowerbird-engine/tests/readers_agree.rs`); `a_jobs_outcome_is_one_word` (`crates/bowerbird-wants/src/want.rs`); `ui/scripts/job-canceled.test.ts`; `ui/scripts/words.test.ts`
+  - Code: `want::ended_outcome` (`bowerbird-wants/src/want.rs`), `canceled` (`bowerbird-engine/src/operations.rs`), `jobWord` and `canceledByLabel` (`ui/src/words.ts`), `ui/src/job-story.tsx`
+  - Mutated: the cancel's step naming no one (no name once forgotten); `jobWord` reading Canceled from `canceled`, not `outcome` (it reads Failed); History leaving out `canceledByLabel` (no name); the Job's story dropping the cancel's step; `ended_outcome` ignoring the cancel's detail (every reader reads failed)
 - **5.35** A library place that the places above it always take first reads Covered. No new film or show goes there by its rules. Its question mark names the places that take them. Saving such an order is allowed. A film or show picked for it still goes there.
   - Tests: `a_media_path_earlier_rules_take_everything_from_is_covered`; `media_path_list_names_the_media_paths_that_cover_one`; `ui/scripts/media-path-covered.test.ts`
   - Code: `Library::covered_by` (`crates/bowerbird-core/src/library.rs`)

@@ -37,7 +37,7 @@ export type AttemptFile = {
 };
 
 /** What a search or match try came to, in one word. */
-export type AttemptOutcome = "searching" | "choosing" | "taken" | "none_fit" | "nothing_found_yet" | "failed" | "not_found" | "several" | "unanswered";
+export type AttemptOutcome = "searching" | "choosing" | "taken" | "none_fit" | "nothing_found_yet" | "canceled" | "failed" | "not_found" | "several" | "unanswered";
 
 /** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
 export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
@@ -931,7 +931,7 @@ export type JobCanceled = {
 export type JobId = string;
 
 /** What a failed Job came to; served only for failed Jobs. Failed is only for the unexpected. */
-export type JobOutcome = "nothing_found" | "none_fit" | "failed";
+export type JobOutcome = "nothing_found" | "none_fit" | "canceled" | "failed";
 
 /** A Refusal recorded by a Job. */
 export type JobRefusal = {

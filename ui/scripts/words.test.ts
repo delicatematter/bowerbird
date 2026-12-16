@@ -21,6 +21,7 @@ import {
   trackerOn,
   trackerState,
   jobWord,
+  ATTEMPT_OUTCOME_LABEL,
   TRACKER_STATE_WORDS,
   levelWords,
   nameAndYear,
@@ -600,6 +601,12 @@ test("an ended Job reads what became of its files (#906)", () => {
     ["In library", "Replaced", "Gone", "In library"],
   );
   assert.equal(jobWord({ state: "failed", stage: "place", placed: "replaced" }, false).word, "Failed");
+});
+
+// #2147, mutation: `jobWord` reading Canceled from `canceled`, not `outcome`: the Job reads Failed.
+test("a canceled download's Job and the Want's last search read one word", () => {
+  const job = jobWord({ state: "failed", stage: "fetch", outcome: "canceled" });
+  assert.deepEqual([job.word, ATTEMPT_OUTCOME_LABEL.canceled], ["Canceled", "Canceled"]);
 });
 
 test("a film's one missing file reads Not found, a show's are counted, none reads nothing", () => {
