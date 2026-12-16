@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNo
 import { ApiError, call, type OperationError } from "./api";
 import type { Frame } from "./frames";
 import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
-import { Link, useLocation } from "./router";
+import { Link } from "./router";
 import type {
   ConfigListOutput,
   DownloadProgress,
@@ -518,47 +518,4 @@ export function useNameFilter(name: string, write: (name: string) => void) {
     setTyped("");
   };
   return { typed, setTyped, clear };
-}
-
-// #1833: Wants, Warnings and Compare take `MoreOnScroll`, and `usePage` and `Pager` go.
-
-/** The page the address names under `param`, counted from 0; a missing or bad one is the first. */
-export function usePage(param = "page"): number {
-  const { query } = useLocation();
-  return Math.max(0, Number(query.get(param) ?? 1) - 1) || 0;
-}
-
-/**
- * Previous and next for a list read a page at a time; `page` counts from 0, the URL's from 1.
- * `param` names the page in the query, so two lists on one page page apart; the rest of the
- * query (a list's filters) is kept.
- */
-export function Pager(props: {
-  path: string;
-  /** Writes the address in place of `path?query`, for one whose query has a bare key. */
-  address?: (query: URLSearchParams) => string;
-  page: number;
-  pages: number;
-  param?: string;
-}) {
-  const { path, address, page, pages, param = "page" } = props;
-  const { query } = useLocation();
-  if (pages <= 1) return null;
-  const to = (index: number) => {
-    const next = new URLSearchParams(query);
-    if (index === 0) next.delete(param);
-    else next.set(param, String(index + 1));
-    if (address) return address(next);
-    const search = next.toString();
-    return search ? `${path}?${search}` : path;
-  };
-  return (
-    <div className="more">
-      {page > 0 && <Link to={to(page - 1)}>Previous</Link>}{" "}
-      <span className="muted">
-        Page {page + 1} of {pages}
-      </span>{" "}
-      {page + 1 < pages && <Link to={to(page + 1)}>Next</Link>}
-    </div>
-  );
 }

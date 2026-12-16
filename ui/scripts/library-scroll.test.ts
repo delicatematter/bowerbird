@@ -4,39 +4,10 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
-import { act } from "react";
-import { calls, done, load, mount, settle, type Page } from "./page.ts";
+import { calls, done, load, mount, type Page } from "./page.ts";
+import { scrollToEnd, scrollToTop } from "./scroll.ts";
 
 after(done);
-
-/** Stands in for the browser's: the end of the list is in view when `inView` says so. */
-const observers = new Set<FakeObserver>();
-let inView = false;
-class FakeObserver {
-  readonly callback: (entries: { isIntersecting: boolean }[]) => void;
-  constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
-    this.callback = callback;
-  }
-  observe() {
-    observers.add(this);
-    // As the browser does: a new observer reports at once.
-    if (inView) queueMicrotask(() => observers.has(this) && this.callback([{ isIntersecting: true }]));
-  }
-  disconnect() {
-    observers.delete(this);
-  }
-  report() {
-    this.callback([{ isIntersecting: inView }]);
-  }
-}
-Object.assign(globalThis, { IntersectionObserver: FakeObserver });
-
-/** Scrolls the end of the list into view, and lets every page it asks for arrive. */
-async function scrollToEnd() {
-  inView = true;
-  await act(async () => [...observers].forEach((observer) => observer.report()));
-  for (let round = 0; round < 10; round++) await settle();
-}
 
 const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
 
@@ -83,7 +54,7 @@ const cards = (page: Page) => page.findAll((element) => element.className === "c
 const pagesRead = () => calls.filter((call) => call.name === "title_list" && call.args.limit !== 1).map((call) => call.args.offset);
 
 test("the Library loads its next pages as its end nears, with no button", async () => {
-  inView = false;
+  scrollToTop();
   const page = await mount(Library, "/", answers(130));
   assert.equal(cards(page), 60, "one page at first");
   assert.equal(page.findAll((element) => element.tagName === "BUTTON" && /Next|Show more/.test(element.textContent ?? "")).length, 0);
@@ -93,7 +64,7 @@ test("the Library loads its next pages as its end nears, with no button", async 
 });
 
 test("at the end of the list nothing more is asked for and no sign shows", async () => {
-  inView = false;
+  scrollToTop();
   const page = await mount(Library, "/", answers(130));
   await scrollToEnd();
   const read = pagesRead().length;
@@ -105,7 +76,7 @@ test("at the end of the list nothing more is asked for and no sign shows", async
 });
 
 test("filters from the address combine in one ask, show as chips, and each comes off alone", async () => {
-  inView = false;
+  scrollToTop();
   const page = await mount(Library, "/?kind=show&state=incomplete&profile=hd&year=1990s&warned", answers(3));
   const asked = calls.find((call) => call.name === "title_list" && call.args.limit !== 1)?.args;
   assert.deepEqual(
@@ -121,7 +92,7 @@ test("filters from the address combine in one ask, show as chips, and each comes
 });
 
 test("a filter chosen on the page is written to the address", async () => {
-  inView = false;
+  scrollToTop();
   const page = await mount(Library, "/?sort=year", answers(3));
   await page.choose(page.find<HTMLSelectElement>("Kind", "SELECT"), "film");
   await page.choose(page.find<HTMLSelectElement>("State", "SELECT"), "wants-better");

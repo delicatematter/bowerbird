@@ -503,7 +503,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Call context | `CallContext` | | Per-call input besides the arguments: the Caller. |
 | Operation error | `OperationError`, `ErrorKind` | `error`, `kind` | The one error shape: kind, message, hint. The hint is for agents. |
 | Page | `Page`, `Offset`, `Limit`, `bowerbird_core::page` | `offset`, `limit`, `items`, `total`, `next_offset` | How every list answers: `items`, `total`, `next_offset`. Not a UI page. |
-| Load on scroll | `usePagedList`, `MoreOnScroll` (UI) | | How every list read a page at a time grows: its next page is read as its end nears the window, or the end of its own box for a list with another below it. Wants, Warnings and Compare still page with Next until #1833. |
+| Load on scroll | `usePagedList`, `MoreOnScroll` (UI) | | How every list read a page at a time grows: its next page is read as its end nears the window, or the end of its own box for a list with another below it. |
 | Filter chip | `FilterChips`, `chipsOf` (UI) | | One active filter shown above a list, removable alone; Clear removes them all. |
 | UI | | `ui` | The web app, served at `/`; a client of REST, not a Surface. |
 | Search bar | `SearchBar` (UI) | | The UI's one field for finding a film or show by name. Not the Search stage. |

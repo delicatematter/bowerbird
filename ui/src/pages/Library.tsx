@@ -214,7 +214,7 @@ export function Library() {
       {list.error && <ErrorBox error={list.error} />}
       {!list.error && total === 0 && !list.loading && (
         filtered ? (
-          <Empty title="No matches">
+          <Empty title="Nothing matches">
             <button type="button" onClick={clear}>
               Clear filters
             </button>

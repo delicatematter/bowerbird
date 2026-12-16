@@ -940,14 +940,6 @@ main {
   }
 }
 
-.more {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 16px;
-  margin: 24px 0;
-}
-
 /* Kept 1px tall when empty so the observer has something to see. */
 .more-on-scroll {
   display: flex;

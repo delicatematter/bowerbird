@@ -6,7 +6,6 @@ import {
   ErrorBox,
   Loading,
   NotFound,
-  Pager,
   WantPill,
   announceChange,
   libraryTab,
@@ -15,11 +14,11 @@ import {
   useChoices,
   useLoad,
   useMediaPaths,
-  usePage,
 } from "../common";
 import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
 import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
+import { MoreOnScroll, usePagedList } from "../paged-list";
 import { ProfileSelect } from "../profile-select";
 import { pickAtParts } from "../release-pick";
 import { isWantable } from "../rematch";
@@ -103,18 +102,19 @@ const DISMISSED = "dismissed";
 
 /** Open Warnings the navigation counts, or with the filter the dismissed ones. */
 export function Warnings() {
-  const page = usePage();
   const { query } = useLocation();
   const dismissed = query.get("show") === DISMISSED;
-  const loaded = useLoad(
-    `warning_list:${dismissed}:${page}`,
-    () => call<WarningListOutput>("warning_list", { dismissed, offset: page * PAGE, limit: PAGE }),
-    (change, { items }) => shownChanged(change, items),
-  );
+  const list = usePagedList<WarningDetail, WarningListOutput>({
+    key: `warning_list:${dismissed}`,
+    page: PAGE,
+    read: (offset, limit) => call<WarningListOutput>("warning_list", { dismissed, offset, limit }),
+    rereadOn: shownChanged,
+    idOf: (warning) => warning.id,
+  });
   const open = useOpenWarnings();
   const aside = useDismissedWarnings();
   const names = useNames();
-  const { shown, send, failed } = useHiddenAtClick(loaded.status === "ready" ? loaded.value.items : undefined, dismissed);
+  const { shown, send, failed } = useHiddenAtClick(list.items, dismissed);
   const filters = [
     { on: !dismissed, label: "Shown", count: open, to: PATH },
     { on: dismissed, label: "Dismissed", count: aside, to: `${PATH}?show=${DISMISSED}` },
@@ -138,9 +138,9 @@ export function Warnings() {
         )}
       </div>
       {failed && <ErrorBox error={failed} />}
-      {loaded.status === "loading" && <Loading />}
-      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
-      {loaded.status === "ready" &&
+      {list.error && <ErrorBox error={list.error} />}
+      {!list.items && list.loading && <Loading />}
+      {list.items &&
         (shown.length === 0 ? (
           <Empty title={dismissed ? "Nothing dismissed" : "Nothing to answer"} />
         ) : (
@@ -173,7 +173,7 @@ export function Warnings() {
             })}
           </ul>
         ))}
-      {loaded.status === "ready" && <Pager path={PATH} page={page} pages={Math.ceil(loaded.value.total / PAGE)} />}
+      {shown.length > 0 && <MoreOnScroll list={list.scroll} />}
     </section>
   );
 }

@@ -2,9 +2,9 @@
 import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { call } from "../api";
 import { useNow } from "../live";
-import { Empty, ErrorBox, Loading, Pager, useLoad, usePage } from "../common";
+import { Empty, ErrorBox, Loading, useLoad } from "../common";
+import { type MoreList, MoreOnScroll, usePagedList } from "../paged-list";
 import {
-  COMPARE_PATH,
   GO_ACTIVE,
   OUTCOMES,
   addressOf,
@@ -69,22 +69,23 @@ const PAGE = 100;
 
 export function Compare() {
   const { query } = useLocation();
-  const page = usePage();
   const filter = filterOf(query);
-  const loaded = useLoad(
-    `compare_list:${filter.since ?? ""}:${filter.outcome ?? ""}:${filter.differs ?? ""}:${page}`,
-    () =>
+  const list = usePagedList<CompareRow, CompareListOutput>({
+    key: `compare_list:${filter.since ?? ""}:${filter.outcome ?? ""}:${filter.differs ?? ""}`,
+    page: PAGE,
+    read: (offset, limit) =>
       call<CompareListOutput>("compare_list", {
         since: sinceInput(filter.since),
         outcome: filter.outcome,
         differs: filter.differs,
-        offset: page * PAGE,
-        limit: PAGE,
+        offset,
+        limit,
       }),
-    (change) =>
+    rereadOn: (change) =>
       (change.kind === "event" && change.event.name === "release_shadowed") ||
       (change.kind === "nudge" && change.nudge.name === "compare"),
-  );
+    idOf: rowKey,
+  });
   const set = (next: Partial<CompareFilter>) => redirect(addressOf({ ...filter, ...next }));
   return (
     <section className="compare">
@@ -102,20 +103,24 @@ export function Compare() {
           Go Active
         </button>
       </div>
-      {loaded.status === "loading" && <Loading />}
-      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
-      {loaded.status === "ready" && <Listed list={loaded.value} filter={filter} page={page} onFilter={set} />}
+      {list.error && <ErrorBox error={list.error} />}
+      {!list.last && list.loading && <Loading />}
+      {list.last && list.items && (
+        <Listed list={list.last} rows={list.items} scroll={list.scroll} filter={filter} onFilter={set} />
+      )}
     </section>
   );
 }
 
 function Listed(props: {
+  /** The newest answer, for its counts; `rows` are every page read. */
   list: CompareListOutput;
+  rows: CompareRow[];
+  scroll: MoreList;
   filter: CompareFilter;
-  page: number;
   onFilter: (next: Partial<CompareFilter>) => void;
 }) {
-  const { list, filter, page, onFilter } = props;
+  const { list, rows, scroll, filter, onFilter } = props;
   const { counts } = list;
   const now = useNow();
   const theirs = theirHead(list.connected);
@@ -210,12 +215,12 @@ function Listed(props: {
             <span>{theirs}</span>
             <span>{BOWERBIRD}</span>
           </div>
-          {list.items.map((row) => (
+          {rows.map((row) => (
             <Row key={rowKey(row)} row={row} theirs={theirs} now={now} />
           ))}
         </div>
       )}
-      <Pager path={COMPARE_PATH} page={page} pages={Math.ceil(list.total / PAGE)} />
+      <MoreOnScroll list={scroll} />
     </>
   );
 }

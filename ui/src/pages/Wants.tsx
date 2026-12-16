@@ -7,7 +7,6 @@ import {
   ErrorBox,
   KindTag,
   Loading,
-  Pager,
   Poster,
   ReadOnlyMediaPathLink,
   WantLine,
@@ -16,9 +15,9 @@ import {
   remembered,
   useLoad,
   useNameFilter,
-  usePage,
 } from "../common";
-import { wordChanged, useNow } from "../live";
+import { type LiveMessage, wordChanged, useNow } from "../live";
+import { FilterChips, MoreOnScroll, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
 import { TrackerNames } from "../tracker-names";
@@ -60,48 +59,41 @@ const COUNTS = "want_list:by_state";
 
 export function Wants() {
   const { query } = useLocation();
-  const page = usePage();
   const filter = filterOf(query, EVERY);
   const { name, shown, sort } = filter;
   const { typed, setTyped, clear } = useNameFilter(name, (next) => redirect(addressOf({ ...filter, name: next })));
-  const loaded = useLoad(
-    `wants:${name}:${shown}:${sort}:${page}`,
-    async () => {
-      const states = statesOf(shown, EVERY);
-      const [listed, { items: jobs }] = await Promise.all([
-        call<WantListOutput>("want_list", { name: name || undefined, states, sort, offset: page * PAGE, limit: PAGE }),
-        call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
-      ]);
-      remember(`${COUNTS}:${name}`, listed.by_state);
-      const downloads = new Map<string, DownloadProgress[]>();
-      for (const job of jobs) {
-        if (job.download && job.want_id) {
-          downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
-        }
-      }
-      return { wants: listed.items, total: listed.total, downloads };
-    },
-    (change, { downloads }) => {
-      if (change.kind === "event") return change.event.name !== "feed_gap";
-      if (change.kind !== "nudge") return false;
-      if (change.nudge.name === "job") return true;
-      // A shown Download's figures move by themselves; its new word moves the Want's state.
-      return change.nudge.name === "download" && wordChanged(change.nudge.download, [...downloads.values()].flat());
-    },
-  );
+  const downloads = useRunningDownloads();
+  const list = usePagedList<WantDetail, WantListOutput>({
+    key: `want_list:${name}:${shown}:${sort}`,
+    page: PAGE,
+    read: (offset, limit) =>
+      call<WantListOutput>("want_list", { name: name || undefined, states: statesOf(shown, EVERY), sort, offset, limit }).then(
+        (listed) => {
+          remember(`${COUNTS}:${name}`, listed.by_state);
+          return listed;
+        },
+      ),
+    rereadOn: (change) => rereadsWants(change, downloads),
+    idOf: (want) => want.id,
+  });
   const counts = remembered<StateCount[]>(`${COUNTS}:${name}`);
   const filtered = !!name || shown !== "open";
   const show = (next: Shown) => redirect(addressOf({ ...filter, shown: next }));
+  const clearTo = (next: typeof filter) => () => {
+    clear();
+    redirect(addressOf(next));
+  };
+  // The state is shown by the counts, not a chip.
+  const chips = name ? [{ key: "name", label: `“${name}”`, remove: clearTo({ ...filter, name: "" }) }] : [];
+  const clearAll = clearTo({ name: "", shown: "open", sort });
+  const wants = list.items ?? [];
+  const total = list.total;
 
   return (
     <section>
       <div className="page-head">
         <h1>Wants</h1>
-        {loaded.status === "ready" && (
-          <span className="count">
-            {countOf(loaded.value.total, "want")}
-          </span>
-        )}
+        {total !== undefined && <span className="count">{countOf(total, "want")}</span>}
       </div>
       {counts && <StateCounts counts={counts} shown={shown} onShow={show} />}
       <div className="toolbar">
@@ -123,39 +115,64 @@ export function Wants() {
             </option>
           ))}
         </select>
-        {filtered && (
-          <button
-            type="button"
-            className="link clear-filters"
-            onClick={() => {
-              clear();
-              redirect(addressOf({ name: "", shown: "open", sort }));
-            }}
-          >
-            Clear
-          </button>
-        )}
       </div>
-      {loaded.status === "loading" && <Loading />}
-      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
-      {loaded.status === "ready" &&
-        (loaded.value.total === 0 && filtered ? (
-          <Empty title="Nothing matches" />
-        ) : loaded.value.total === 0 ? (
+      <FilterChips chips={chips} clear={clearAll} />
+      {list.error && <ErrorBox error={list.error} />}
+      {!list.error &&
+        total === 0 &&
+        !list.loading &&
+        (filtered ? (
+          <Empty title="Nothing matches">
+            <button type="button" onClick={clearAll}>
+              Clear filters
+            </button>
+          </Empty>
+        ) : (
           <Empty title="Nothing wanted">
             <SearchLink>Search</SearchLink>
           </Empty>
-        ) : (
-          <ul className="want-cards">
-            {loaded.value.wants.map((want) => (
-              <WantCard key={want.id} want={want} downloads={loaded.value.downloads.get(want.id) ?? []} />
-            ))}
-          </ul>
         ))}
-      {loaded.status === "ready" && <Pager path="/wants" page={page} pages={Math.ceil(loaded.value.total / PAGE)} />}
+      {wants.length > 0 && (
+        <ul className="want-cards">
+          {wants.map((want) => (
+            <WantCard key={want.id} want={want} downloads={downloads.get(want.id) ?? []} />
+          ))}
+        </ul>
+      )}
+      {list.loading && wants.length === 0 && <Loading />}
+      {wants.length > 0 && <MoreOnScroll list={list.scroll} />}
     </section>
   );
 }
+
+/** Running Downloads by Want, read apart from the list so a page read on scroll does not read them again. */
+function useRunningDownloads(): Map<string, DownloadProgress[]> {
+  const loaded = useLoad(
+    "job_list:running:by_want",
+    async () => {
+      const { items: jobs } = await call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE });
+      const downloads = new Map<string, DownloadProgress[]>();
+      for (const job of jobs) {
+        if (job.download && job.want_id) {
+          downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
+        }
+      }
+      return downloads;
+    },
+    rereadsWants,
+  );
+  return loaded.status === "ready" ? loaded.value : NONE_RUNNING;
+}
+
+function rereadsWants(change: LiveMessage, downloads: Map<string, DownloadProgress[]>): boolean {
+  if (change.kind === "event") return change.event.name !== "feed_gap";
+  if (change.kind !== "nudge") return false;
+  if (change.nudge.name === "job") return true;
+  // A shown Download's figures move by themselves; its new word moves the Want's state.
+  return change.nudge.name === "download" && wordChanged(change.nudge.download, [...downloads.values()].flat());
+}
+
+const NONE_RUNNING = new Map<string, DownloadProgress[]>();
 
 /** Open, each state with its count, then All: each a filter. */
 function StateCounts({ counts, shown, onShow }: { counts: StateCount[]; shown: Shown; onShow: (shown: Shown) => void }) {
