@@ -390,9 +390,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 - **4.35** A pack whose fit would place a special inside a season is Unsure.
   - Tests: `a_pack_whose_fit_would_place_a_special_is_held` (`crates/bowerbird-engine/tests/readings.rs`)
   - Mutated: `places_a_special` always false: `a_pack_whose_fit_would_place_a_special_is_held` fails
-- **4.36** A pack can be a whole season of another order but only part of an aired season. It is Unsure when that aired season is Closed, with every episode in it aired.
-  - Tests: `a_whole_season_of_another_order_inside_a_finished_aired_season_is_unsure`; `a_half_pack_of_a_season_still_airing_is_taken_as_today` (`crates/bowerbird-engine/tests/readings.rs`)
-  - Mutated: `part_of_finished` always false: `a_whole_season_of_another_order_inside_a_finished_aired_season_is_unsure` fails; its later-season check removed: `a_half_pack_of_a_season_still_airing_is_taken_as_today` fails
+- **4.36** A pack can be a whole season of another order but only part of an aired season. It is Unsure when that aired season is Closed, with every episode in it out (6.10).
+  - Tests: `a_whole_season_of_another_order_inside_a_finished_aired_season_is_unsure`; `a_half_pack_of_a_season_still_airing_is_taken_as_today`; `an_undated_episode_between_aired_ones_leaves_its_season_finished` (`crates/bowerbird-engine/tests/readings.rs`)
+  - Mutated: `part_of_finished` always false: `a_whole_season_of_another_order_inside_a_finished_aired_season_is_unsure` fails; its later-season check removed: `a_half_pack_of_a_season_still_airing_is_taken_as_today` fails; reading the bare air date instead of `part::out_day`: `an_undated_episode_between_aired_ones_leaves_its_season_finished` fails
 - **4.37** An Unsure pack is not added. The job's steps and the episode's release list say Unsure.
   - Tests: `a_pack_that_fits_two_other_orders_is_unsure_until_a_pick` (`crates/bowerbird-engine/tests/readings.rs`)
   - Code: the `unsure` Refusal in `decide::judge`

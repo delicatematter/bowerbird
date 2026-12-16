@@ -1325,9 +1325,14 @@ async fn a_pack_that_fits_two_other_orders_is_unsure_until_a_pick() {
 /// Mutation: `part_of_finished` always false: aired S6E01 to E16 are placed.
 #[tokio::test]
 async fn a_whole_season_of_another_order_inside_a_finished_aired_season_is_unsure() {
+    s06_pack_is_unsure(parcel_planet(false)).await;
+}
+
+/// The 16-file S6 pack is Unsure and nothing is added.
+async fn s06_pack_is_unsure(metadata: TitleMetadata) {
     let name = "Parcel.Planet.S06.720p.WEB-DL-GRP";
     let pack = Pack::new(name, 1..=16, true);
-    let lib = Lib::with_packs(parcel_planet(false), Vec::new(), vec![pack]).await;
+    let lib = Lib::with_packs(metadata, Vec::new(), vec![pack]).await;
     assert!(lib.added().is_empty(), "{:?}", lib.added());
     let reasons = lib.reasons(name).await;
     let unsure = "unsure: S06E01 to S06E16 or alternate S06E01 to alternate S06E16".to_owned();
@@ -1353,6 +1358,19 @@ async fn a_half_pack_of_a_season_still_airing_is_taken_as_today() {
     }
     assert_eq!(seen[0].0, placed_season(6, 1..=16, name));
     assert_eq!(seen[1], seen[0]);
+}
+
+/// [`parcel_planet`]'s finished S6 with S6E20 undated (#1842): between aired ones, it is out
+/// by 6.10, so S6 is finished and the 16 files are Unsure.
+///
+/// Mutation: `part_of_finished` reading the bare air date: S6E01 to E16 are placed.
+#[tokio::test]
+async fn an_undated_episode_between_aired_ones_leaves_its_season_finished() {
+    let mut metadata = parcel_planet(false);
+    (metadata.parts.iter_mut())
+        .filter(|part| part.season == Some(6) && part.number == Some(20))
+        .for_each(|part| part.release_dates = ReleaseDates::default());
+    s06_pack_is_unsure(metadata).await;
 }
 
 /// Aired S3 has 5, `dvd`'s S3 has 6 and starts with the special: the fit would place the
