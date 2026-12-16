@@ -60,3 +60,15 @@ export function addedWith(choice: ReleaseChoice, listed: Listed): ReleaseChoice 
 export function canAdd(choice: ReleaseChoice, listed: Listed, picked: string | undefined): boolean {
   return addedWith(choice, listed) === "best" || (listed === "some" && picked !== undefined);
 }
+
+/**
+ * What Add waits for on Pick release, in a word; null when it may go. `at` is undefined when a
+ * show's Scope is nothing or more than one season or episode: Pick release stays chosen there
+ * rather than turn back into Best release unseen.
+ */
+export function pickWaits(choice: ReleaseChoice, at: PickAt | undefined, wanted: number, listed: Listed, picked: string | undefined): string | null {
+  if (choice !== "pick") return null;
+  if (at === undefined) return wanted === 0 ? "Nothing to pick" : "Too many";
+  if (canAdd(choice, listed, picked)) return null;
+  return listed === "loading" ? "Searching" : "Unpicked";
+}

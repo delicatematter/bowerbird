@@ -95,7 +95,8 @@ export function Dialog(props: FormProps & { label: string; head?: ReactNode; cla
           </div>
         )}
         <div className="dialog-scroll">{props.children}</div>
-        <Buttons {...props} onCancel={close} />
+        {/* The dialog's own className is not the buttons'. */}
+        <Buttons {...props} className={undefined} onCancel={close} />
       </form>
     </div>,
     document.body,

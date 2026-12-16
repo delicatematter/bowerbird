@@ -1,0 +1,156 @@
+// node --test scripts/
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { act, createElement, type ComponentType } from "react";
+import { done, load, mount, settle, words } from "./page.ts";
+
+after(done);
+
+const { AddDialog } = await load<{ AddDialog: ComponentType<Record<string, unknown>> }>("search.tsx");
+
+// Two specials, three episodes in season 1, two in season 2, all out.
+const numbers: [number, number][] = [
+  [0, 1],
+  [0, 2],
+  [1, 1],
+  [1, 2],
+  [1, 3],
+  [2, 1],
+  [2, 2],
+];
+const ids = { tmdb_id: null, tvdb_id: 41, imdb_id: null };
+const title_lookup = {
+  known: null,
+  media_path_choice: null,
+  media_paths: [],
+  out: numbers.map(() => true),
+  suggested_tags: [],
+  tags: ["show"],
+  title: {
+    kind: "show",
+    name: "Larkspur Lane",
+    year: 2011,
+    ids,
+    parts: numbers.map(([season, number]) => ({ season, number, name: `Part ${number}`, running_minutes: 30 })),
+  },
+};
+const release_list = {
+  out: true,
+  unsearched: [],
+  releases: [
+    { best: true, held: false, indexer_id: "made-up", name: "Larkspur.Lane.S01.1080p.WEB-DL-X", pickable: true, quality: {}, ruled_out: null, seeders: 4, size: null },
+  ],
+};
+
+async function open() {
+  const added: unknown[] = [];
+  await mount(
+    () =>
+      createElement(AddDialog, {
+        pick: { kind: "show", name: "Larkspur Lane", year: 2011, ids },
+        onAdd: (...args: unknown[]) => added.push(args),
+        onClose: () => {},
+        adding: false,
+      }),
+    "/",
+    { title_lookup, release_list, profile_list: { profiles: [], new_want_profile_id: "hd", titles: {} } },
+  );
+  const dialog = () => document.querySelector<HTMLElement>("[role=dialog]")!;
+  const named = (name: string) => {
+    const found = [...dialog().querySelectorAll<HTMLElement>("button")].filter(
+      (b) => b.getAttribute("aria-label") === name || words(b) === name,
+    );
+    assert.equal(found.length, 1, `one button named ${name}`);
+    return found[0]!;
+  };
+  const click = async (name: string) => {
+    await act(async () => named(name).click());
+    await settle();
+  };
+  return {
+    added,
+    click,
+    named,
+    on: (name: string) => named(name).getAttribute("aria-checked") === "true",
+    // Beside Add and Cancel.
+    footer: () =>
+      [...dialog().querySelector(".form-actions")!.children]
+        .filter((element) => element.tagName !== "BUTTON")
+        .map(words)
+        .join(" "),
+    add: () => named("Add") as HTMLButtonElement,
+  };
+}
+
+// Mutation: `chosenStart` keeps season 0: the summary reads "5 episodes and 2 specials wanted".
+test("choosing seasons leaves the specials off, and one episode counts no special", async () => {
+  const dialog = await open();
+  assert.match(dialog.footer(), /5 episodes wanted, 2 specials not/);
+  await dialog.click("Choose seasons or episodes");
+  assert.match(dialog.footer(), /5 episodes wanted, 2 specials not/);
+  assert.equal(dialog.on("Specials"), false);
+  await dialog.click("Clear");
+  await dialog.click("S02E01");
+  assert.match(dialog.footer(), /^1 episode wanted, 4 episodes and 2 specials not$/);
+  await dialog.click("Add");
+  assert.deepEqual((dialog.added[0] as unknown[])[2], { selection: { seasons: [], parts: [{ season: 2, number: 1 }] }, future: true });
+});
+
+// Mutation: `cleared` keeps the seasons: the footer still reads 5 episodes wanted.
+test("Clear switches every season off at once, and Add refuses Nothing", async () => {
+  const dialog = await open();
+  await dialog.click("Choose seasons or episodes");
+  await dialog.click("New episodes");
+  await dialog.click("Clear");
+  assert.equal(dialog.on("Season 1"), false);
+  assert.equal(dialog.on("Season 2"), false);
+  assert.match(dialog.footer(), /^Nothing$/);
+  assert.equal(dialog.add().disabled, true);
+  assert.equal(dialog.named("Clear").hasAttribute("disabled"), true);
+  // New episodes alone are still something to ask for.
+  await dialog.click("New episodes");
+  assert.match(dialog.footer(), /New episodes only/);
+  assert.equal(dialog.add().disabled, false);
+});
+
+// Mutation: `episodeToggled` ignores a whole season: S01E02 stays on and 5 episodes are wanted.
+test("an episode of a whole season goes off without switching the season off first", async () => {
+  const dialog = await open();
+  await dialog.click("Choose seasons or episodes");
+  await dialog.click("S01E02");
+  assert.equal(dialog.on("S01E02"), false);
+  assert.equal(dialog.on("S01E01"), true);
+  assert.equal(dialog.on("S01E03"), true);
+  assert.equal(dialog.on("Season 1"), false);
+  assert.match(dialog.footer(), /4 episodes wanted/);
+  // Ticked back one by one, the season's switch reads on again.
+  await dialog.click("S01E02");
+  assert.equal(dialog.on("Season 1"), true);
+});
+
+// Mutation: `kept` is false: Release reads Best release once nothing is chosen, and Add goes.
+test("Pick release stays chosen when nothing is chosen, and Add names what it waits for", async () => {
+  const dialog = await open();
+  await dialog.click("Choose seasons or episodes");
+  await dialog.click("Clear");
+  await dialog.click("New episodes");
+  await dialog.click("Season 1");
+  assert.equal(dialog.on("Pick release"), false);
+  await dialog.click("Pick release");
+  assert.equal(dialog.on("Pick release"), true);
+  assert.match(dialog.footer(), /Unpicked/);
+  assert.equal(dialog.add().disabled, true);
+  await dialog.click("Season 1");
+  assert.equal(dialog.on("Pick release"), true);
+  assert.match(dialog.footer(), /^Nothing$/);
+  assert.equal(dialog.add().disabled, true);
+  await dialog.click("New episodes");
+  assert.match(dialog.footer(), /^New episodes only\s*Nothing to pick$/);
+  assert.equal(dialog.add().disabled, true);
+  await dialog.click("Season 1");
+  await dialog.click("Season 2");
+  assert.equal(dialog.on("Pick release"), true);
+  assert.match(dialog.footer(), /Too many/);
+  await dialog.click("Best release");
+  assert.equal(dialog.add().disabled, false);
+});

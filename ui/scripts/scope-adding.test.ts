@@ -186,8 +186,8 @@ test("inScope agrees with the server's Scope::includes", () => {
 
 test("ticking an episode in the picker keeps the seasonless Parts", () => {
   const scope: Scope = { selection: { seasons: [1], parts: [], seasonless: true }, future: false };
-  const on = episodeToggled(scope, { season: 2, number: 3 }, true);
+  const on = episodeToggled(scope, { season: 2, number: 3 }, true, []);
   assert.deepEqual(on.selection, { seasons: [1], parts: [{ season: 2, number: 3 }], seasonless: true });
-  const off = episodeToggled(on, { season: 2, number: 3 }, false);
+  const off = episodeToggled(on, { season: 2, number: 3 }, false, []);
   assert.deepEqual(off.selection, { seasons: [1], parts: [], seasonless: true });
 });

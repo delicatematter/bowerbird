@@ -2896,6 +2896,10 @@ button.help-mark:focus-visible {
   align-items: center;
 }
 
+.dialog .actions .preview {
+  margin: 0;
+}
+
 .dialog-scroll {
   display: grid;
   gap: 12px;

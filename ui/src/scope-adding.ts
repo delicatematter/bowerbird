@@ -69,12 +69,55 @@ export function chosenAs(scope: Scope, seasons: number[], parts: PartNumber[]): 
   return { ...scope, selection: { ...chosen, seasons, parts } };
 }
 
-/** A chosen Scope with one episode ticked on or off in the picker. */
-export function episodeToggled(scope: Scope, episode: PartNumber, on: boolean): Scope {
+type EpisodeHeld = PartNumber & { held?: boolean };
+
+export const numbered = ({ season, number }: PartNumber): PartNumber => ({ season, number });
+
+/**
+ * A chosen Scope with one episode ticked on or off in the picker. `season`: every episode of its
+ * season, so ticking one off a whole season keeps the others.
+ */
+export function episodeToggled(scope: Scope, episode: PartNumber, on: boolean, season: EpisodeHeld[]): Scope {
   if (scope.selection === "all") return scope;
   const { seasons, parts } = scope.selection;
-  const others = parts.filter((p) => !(p.season === episode.season && p.number === episode.number));
-  return chosenAs(scope, seasons, on ? [...others, { season: episode.season, number: episode.number }] : others);
+  const same = (p: PartNumber) => p.season === episode.season && p.number === episode.number;
+  if (seasons.includes(episode.season)) {
+    if (on) return scope;
+    const rest = season.filter((e) => !same(e)).map(numbered);
+    return chosenAs(
+      scope,
+      seasons.filter((s) => s !== episode.season),
+      [...parts.filter((p) => p.season !== episode.season), ...rest],
+    );
+  }
+  const others = parts.filter((p) => !same(p));
+  return chosenAs(scope, seasons, on ? [...others, numbered(episode)] : others);
+}
+
+/**
+ * The Scope "Choose seasons or episodes" starts from: each season not all held, whole; a held
+ * one by its episodes. Specials only when `specials` brought them into every episode.
+ */
+export function chosenStart(scope: Scope, episodes: EpisodeHeld[]): Scope {
+  const seasons = [...new Set(episodes.map((e) => e.season))].filter((s) => s !== 0 || !!scope.specials);
+  const held = (s: number) => episodes.every((e) => e.season !== s || e.held);
+  return chosenAs(
+    scope,
+    seasons.filter((s) => !held(s)).sort((a, b) => a - b),
+    episodes.filter((e) => seasons.includes(e.season) && held(e.season)).map(numbered),
+  );
+}
+
+/** Every season switched off at once: only the held episodes in it stay. */
+export function cleared(scope: Scope, episodes: EpisodeHeld[]): Scope {
+  return chosenAs(scope, [], episodes.filter((e) => e.held && inScope(scope, e)).map(numbered));
+}
+
+/** A season's switch: on when the season is whole, or each episode not held is ticked. */
+export function seasonOn(scope: Scope, season: number, episodes: EpisodeHeld[]): boolean {
+  if (scope.selection !== "all" && scope.selection.seasons.includes(season)) return true;
+  const open = episodes.filter((e) => e.season === season && !e.held);
+  return open.length > 0 && open.every((e) => inScope(scope, e));
 }
 
 /** What a click on a show's season Switch does to its Want. */

@@ -23,7 +23,7 @@ import {
 import { numberingBox } from "./numbering-tag";
 import { mediaPathPick } from "./media-path-pick";
 import { ProfileSelect } from "./profile-select";
-import { addedWith, canAdd, pickAtOf, scopeAt, type ReleaseChoice } from "./release-pick";
+import { addedWith, pickAtOf, pickWaits, scopeAt, type ReleaseChoice } from "./release-pick";
 import { ReleasePicker, nothingWords, useReleaseList } from "./release-picker";
 import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf } from "./scope";
@@ -497,12 +497,17 @@ export function AddDialog(props: {
     pickAt,
     release === "pick" && !!chosen,
   );
-  const asked: ReleaseChoice = pickAt ? release : "best";
-  const releaseChoice = addedWith(asked, list.listed);
+  // On a show's Scope of nothing or several, Pick release stays chosen and Add waits.
+  const kept = show && !notOut && release === "pick";
+  const asked: ReleaseChoice = pickAt || kept ? release : "best";
+  const releaseChoice = pickAt ? addedWith(asked, list.listed) : asked;
   const listed = JSON.stringify([pickAt, chosen, tags]);
   const releaseName = taken?.listed === listed ? taken.name : undefined;
-  const ready =
-    !!chosen && lookup.status !== "loading" && !adding && !unwritable && canAdd(asked, list.listed, releaseName);
+  const summary = show && episodes.length > 0;
+  // The summary then reads Nothing, which is the reason.
+  const none = summary && wanted.length === 0 && !scope.future;
+  const waits = none ? "Nothing" : pickWaits(releaseChoice, pickAt, wanted.length, list.listed, releaseName);
+  const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable && waits === null;
   const nothing = notOut ? PART_STATE_LABEL.unreleased : asked === "pick" ? nothingWords(list) : null;
   return (
     <Dialog
@@ -523,17 +528,20 @@ export function AddDialog(props: {
       submit="Add"
       ready={ready}
       actions={
-        /* Files already in a read-only Media path: its pill is the reason, though others may be writable. */
-        unwritable ? (
-          !offered?.fixed && <span className="field-error">No writable Media path</span>
-        ) : (
-          error &&
-          !adding && (
-            <span className="field-error" role="alert">
-              {errorWords(error)}
-            </span>
-          )
-        )
+        <>
+          {/* Beside Add, so a long season list never scrolls it out of sight. */}
+          {summary && <ScopePreview wanted={wanted} skipped={skipped} future={scope.future} />}
+          {waits && !none && <span className="muted">{waits}</span>}
+          {/* Files already in a read-only Media path: its pill is the reason, though others may be writable. */}
+          {unwritable
+            ? !offered?.fixed && <span className="field-error">No writable Media path</span>
+            : error &&
+              !adding && (
+                <span className="field-error" role="alert">
+                  {errorWords(error)}
+                </span>
+              )}
+        </>
       }
       onSubmit={() =>
         chosen &&
@@ -587,7 +595,7 @@ export function AddDialog(props: {
                 role="radio"
                 aria-checked={releaseChoice === one}
                 className={releaseChoice === one ? "on" : undefined}
-                disabled={one === "pick" && (!pickAt || (asked === "pick" && list.listed === "nothing"))}
+                disabled={one === "pick" && releaseChoice !== "pick" && (!pickAt || (asked === "pick" && list.listed === "nothing"))}
                 onClick={() => setRelease(one)}
               >
                 {RELEASE_CHOICE_LABEL[one]}
@@ -618,7 +626,6 @@ export function AddDialog(props: {
         <>
           {lookup.status === "loading" && <Loading />}
           {lookup.status !== "loading" && <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />}
-          {episodes.length > 0 && <ScopePreview wanted={wanted} skipped={skipped} />}
         </>
       )}
       {asked === "pick" && list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}

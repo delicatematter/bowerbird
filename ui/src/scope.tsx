@@ -1,5 +1,5 @@
 // The Scope picker, shared by adding a Want and changing one on the show page.
-import { chosenAs, episodeToggled, inScope } from "./scope-adding";
+import { chosenAs, chosenStart, cleared, episodeToggled, inScope, numbered, seasonOn } from "./scope-adding";
 import { Switch } from "./switch";
 import type { Part, PartNumber, Scope } from "./types";
 import { PART_STATE_LABEL, countOf, episodeCode, episodeCount, pad, seasonLabel, specialsLast } from "./words";
@@ -47,12 +47,14 @@ export function ScopePicker(props: {
     // A whole season replaces its single episodes; unticking it leaves only the held ones.
     const parts = chosen.parts.filter((p) => p.season !== season.season);
     if (on) choose([...rest, season.season].sort((a, b) => a - b), parts);
-    else choose(rest, [...parts, ...season.episodes.filter((e) => e.held).map(({ season, number }) => ({ season, number }))]);
+    else choose(rest, [...parts, ...season.episodes.filter((e) => e.held).map(numbered)]);
   };
 
-  const toggleEpisode = (episode: Episode, on: boolean) => {
-    if (chosen) onChange(episodeToggled(scope, episode, on));
+  const toggleEpisode = (season: Season, episode: Episode, on: boolean) => {
+    if (chosen) onChange(episodeToggled(scope, episode, on, season.episodes));
   };
+
+  const empty = !!chosen && chosen.seasons.length === 0 && !episodes.some((e) => !e.held && inScope(scope, e));
 
   return (
     <div className="scope">
@@ -65,19 +67,7 @@ export function ScopePicker(props: {
           >
             Every episode
           </button>
-          <button
-            type="button"
-            className={chosen ? "on" : undefined}
-            onClick={() => {
-              if (chosen) return;
-              // As scopeAdding: a held season goes by its episodes.
-              const held = (s: Season) => s.episodes.every((e) => e.held);
-              choose(
-                seasons.filter((s) => !held(s)).map((s) => s.season),
-                seasons.filter(held).flatMap((s) => s.episodes.map(({ season, number }) => ({ season, number }))),
-              );
-            }}
-          >
+          <button type="button" className={chosen ? "on" : undefined} onClick={() => chosen || onChange(chosenStart(scope, episodes))}>
             Choose seasons or episodes
           </button>
         </div>
@@ -86,70 +76,79 @@ export function ScopePicker(props: {
         <p className="muted">Not matched yet: every episode</p>
       )}
       {chosen && (
-        <ul className="scope-seasons">
-          {seasons.map((season) => {
-            const whole = chosen.seasons.includes(season.season);
-            const open = season.episodes.filter((e) => !e.held);
-            const held = season.episodes.length - open.length;
-            const picked = open.filter((e) => inScope(scope, e)).length;
-            if (!whole && open.length === 0) {
+        <>
+          <button type="button" className="link" disabled={empty} onClick={() => onChange(cleared(scope, episodes))}>
+            Clear
+          </button>
+          <ul className="scope-seasons">
+            {seasons.map((season) => {
+              const whole = chosen.seasons.includes(season.season);
+              const open = season.episodes.filter((e) => !e.held);
+              const held = season.episodes.length - open.length;
+              const picked = open.filter((e) => inScope(scope, e)).length;
+              if (!whole && open.length === 0) {
+                return (
+                  <li key={season.season}>
+                    <span className="check held">
+                      <span className="pill">{PART_STATE_LABEL.available}</span>
+                      <span>
+                        {seasonLabel(season.season)} <span className="muted">{countOf(held, "episode")}</span>
+                      </span>
+                    </span>
+                  </li>
+                );
+              }
               return (
                 <li key={season.season}>
-                  <span className="check held">
-                    <span className="pill">{PART_STATE_LABEL.available}</span>
+                  <label className="check">
+                    <Switch
+                      on={seasonOn(scope, season.season, season.episodes)}
+                      label={seasonLabel(season.season)}
+                      onChange={(on) => toggleSeason(season, on)}
+                    />
                     <span>
-                      {seasonLabel(season.season)} <span className="muted">{countOf(held, "episode")}</span>
+                      {seasonLabel(season.season)}{" "}
+                      <span className="muted">
+                        {whole
+                          ? `all ${season.episodes.length} episodes, and any added later`
+                          : picked
+                            ? `${picked} of ${countOf(open.length, "episode")}`
+                            : countOf(open.length, "episode")}
+                        {!whole && held > 0 && ` · ${held} ${PART_STATE_LABEL.available.toLowerCase()}`}
+                      </span>
                     </span>
-                  </span>
+                  </label>
+                  {open.length > 0 && (
+                    <details open={!whole && picked > 0 && picked < open.length}>
+                      <summary>Episodes</summary>
+                      <ul className="scope-episodes">
+                        {season.episodes.map((episode) => (
+                          <li key={episode.number}>
+                            {episode.held ? (
+                              <span className="check held">
+                                <span className="pill">{PART_STATE_LABEL.available}</span>
+                                <EpisodeName episode={episode} />
+                              </span>
+                            ) : (
+                              <label className="check">
+                                <Switch
+                                  on={inScope(scope, episode)}
+                                  label={episodeCode(episode.season, episode.number) || pad(episode.number)}
+                                  onChange={(on) => toggleEpisode(season, episode, on)}
+                                />
+                                <EpisodeName episode={episode} />
+                              </label>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                 </li>
               );
-            }
-            return (
-              <li key={season.season}>
-                <label className="check">
-                  <Switch on={whole} label={seasonLabel(season.season)} onChange={(on) => toggleSeason(season, on)} />
-                  <span>
-                    {seasonLabel(season.season)}{" "}
-                    <span className="muted">
-                      {whole
-                        ? `all ${season.episodes.length} episodes, and any added later`
-                        : picked
-                          ? `${picked} of ${countOf(open.length, "episode")}`
-                          : countOf(open.length, "episode")}
-                      {!whole && held > 0 && ` · ${held} ${PART_STATE_LABEL.available.toLowerCase()}`}
-                    </span>
-                  </span>
-                </label>
-                {!whole && (
-                  <details open={picked > 0}>
-                    <summary>Pick episodes</summary>
-                    <ul className="scope-episodes">
-                      {season.episodes.map((episode) => (
-                        <li key={episode.number}>
-                          {episode.held ? (
-                            <span className="check held">
-                              <span className="pill">{PART_STATE_LABEL.available}</span>
-                              <EpisodeName episode={episode} />
-                            </span>
-                          ) : (
-                            <label className="check">
-                              <Switch
-                                on={inScope(scope, episode)}
-                                label={episodeCode(episode.season, episode.number) || pad(episode.number)}
-                                onChange={(on) => toggleEpisode(episode, on)}
-                              />
-                              <EpisodeName episode={episode} />
-                            </label>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+            })}
+          </ul>
+        </>
       )}
       <label className="check future">
         <Switch on={scope.future} label="New episodes" onChange={(future) => onChange({ ...scope, future })} />
@@ -168,8 +167,14 @@ function EpisodeName({ episode }: { episode: Episode }) {
 }
 
 /** What saving does: for a new Want counted here, for an existing one from `want_rescope`'s plan. */
-export function ScopePreview(props: { wanted: { season: number | null }[]; skipped: { season: number | null }[]; existing?: boolean }) {
-  const { wanted, skipped, existing } = props;
+export function ScopePreview(props: {
+  wanted: { season: number | null }[];
+  skipped: { season: number | null }[];
+  existing?: boolean;
+  /** A new Want's `future`: with nothing wanted now, it still waits for new episodes. */
+  future?: boolean;
+}) {
+  const { wanted, skipped, existing, future } = props;
   if (existing) {
     if (wanted.length === 0 && skipped.length === 0) return <p className="preview muted">No change</p>;
     const moves = [
@@ -183,6 +188,7 @@ export function ScopePreview(props: { wanted: { season: number | null }[]; skipp
       </p>
     );
   }
+  if (wanted.length === 0) return <p className="preview">{future ? "New episodes only" : "Nothing"}</p>;
   return (
     <p className="preview">
       {episodeCount(wanted)} wanted{skipped.length > 0 && `, ${episodeCount(skipped)} not`}
