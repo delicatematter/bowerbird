@@ -2739,7 +2739,8 @@ input.span {
   border-color: var(--red);
 }
 
-td.nowrap {
+td.nowrap,
+span.nowrap {
   white-space: nowrap;
 }
 
@@ -2761,12 +2762,49 @@ td.nowrap {
   margin-bottom: 12px;
 }
 
-.media-paths td[data-label="Placement"] {
-  min-width: 16rem;
+/* The path under the id lets the table fit a 641px window (#2190). */
+.media-paths .row-name code.path {
+  display: block;
+  flex-basis: 100%;
+  width: fit-content;
+  color: var(--dim);
+  font-weight: 400;
 }
 
-.media-path-path {
-  overflow-wrap: anywhere;
+.media-paths td[data-label="Method"] {
+  white-space: nowrap;
+}
+
+/* Only when tight: wrapping always let a long path take the room the short columns need whole. */
+.media-paths-fit {
+  container-type: inline-size;
+}
+
+@container (max-width: 52rem) {
+  .media-paths td.move,
+  .media-paths td[data-label="Method"],
+  .media-paths td.row-actions {
+    width: auto;
+    white-space: normal;
+  }
+}
+
+/* `PathName` wraps only at its <wbr>s; `anywhere` let the column shrink to a letter (#2190). A folder name wider
+   than the line scrolls inside the path, so the page never does. */
+code.path {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  vertical-align: top;
+}
+
+code.path > span {
+  white-space: nowrap;
+}
+
+/* The buttons keep their room under the confirm row, so no column moves. */
+.row-actions.asking > * {
+  visibility: hidden;
 }
 
 .placement-catch-alls {
@@ -2778,9 +2816,13 @@ td.nowrap {
 }
 
 td.move {
-  width: 108px;
   padding-inline: 6px;
   white-space: nowrap;
+}
+
+/* When tight, the arrows go under the position, both together. */
+.move .arrows {
+  display: inline-flex;
 }
 
 .move .position {

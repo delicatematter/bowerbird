@@ -483,6 +483,11 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Over:** `word-break: break-all` or `overflow-wrap: anywhere`.
 **Because:** #2019: either lets a table column shrink to one letter, so `DETAiLS` split as `DETAi` / `LS`. `break-word` still breaks a piece wider than a phone.
 
+### A Media path wraps only after a slash
+**Chose:** `PathName` (`ui/src/common.tsx`) draws a Media path's or a root folder's path, a `<wbr>` after each `/` and each folder name unbroken; a folder name wider than the line scrolls inside the path. Remove's confirm opens in a row of its own. `ui/scripts/media-path-widths.test.ts` fails on a path broken inside a folder name or a row that moves when the confirm opens.
+**Over:** `overflow-wrap: anywhere`; breaking at `-` as a Release name does; the confirm in the actions cell; cutting the path in the middle with the whole in a `title`.
+**Because:** #2190: `anywhere` let the path column shrink to one letter at 768 and 1024, and the confirm in its cell took the path column's width at 1440. Short cells that always wrapped gave a long path their room even at 1440. A folder name is one name, and a cut path hides the part that tells two apart.
+
 ### Pick Release groups its rows by the served verdict
 **Chose:** Best, then the rows with no `ruled_out`, then those ruled out, one `tbody` each. A ruled-out row is dimmed as in a Job's story (`tr.off`), under Ruled out, its reason's question mark holding `reason`. With no Best and no row that fits, the head reads None fits.
 **Over:** a red pill for a reason a pick cannot overrule and a plain one for the rest; a verdict column.

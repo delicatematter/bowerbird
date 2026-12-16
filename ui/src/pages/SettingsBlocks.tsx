@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
-import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { PlacementRules, ruleWords } from "../placement-rule-list";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
@@ -590,33 +590,35 @@ export function MediaPaths(props: { titled?: boolean }) {
         {ids.length === 0 ? (
           <Empty title="No Media paths" />
         ) : (
-          <table className="list stack media-paths">
-            <tbody>
-              {ids.map((id) => {
-                const status = statuses.find((s) => s.media_path_id === id);
-                const entry = media_paths?.find((e) => idOf(e) === id);
-                return (
-                  <MediaPathRow
-                    key={id}
-                    id={id}
-                    position={order.includes(id) ? order.indexOf(id) + 1 : undefined}
-                    path={typeof at(entry, "path") === "string" ? (at(entry, "path") as string) : status?.path}
-                    rules={entry ? rulesIn(entry) : (status?.placement ?? [])}
-                    up={order.indexOf(id) > 0 ? () => move(id, -1) : undefined}
-                    down={order.includes(id) && order.indexOf(id) < order.length - 1 ? () => move(id, 1) : undefined}
-                    moved={moving?.id === id ? moving : undefined}
-                    onFocused={() => setMoving(undefined)}
-                    status={status}
-                    coveredBy={servedAsShown ? status?.covered_by : undefined}
-                    editable={entry !== undefined && mediaPathField !== undefined}
-                    onEdit={() => setOpen({ id })}
-                    onRemove={() => save((media_paths ?? []).filter((other) => idOf(other) !== id))}
-                    shown={shown === id}
-                  />
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="media-paths-fit">
+            <table className="list stack media-paths">
+              <tbody>
+                {ids.map((id) => {
+                  const status = statuses.find((s) => s.media_path_id === id);
+                  const entry = media_paths?.find((e) => idOf(e) === id);
+                  return (
+                    <MediaPathRow
+                      key={id}
+                      id={id}
+                      position={order.includes(id) ? order.indexOf(id) + 1 : undefined}
+                      path={typeof at(entry, "path") === "string" ? (at(entry, "path") as string) : status?.path}
+                      rules={entry ? rulesIn(entry) : (status?.placement ?? [])}
+                      up={order.indexOf(id) > 0 ? () => move(id, -1) : undefined}
+                      down={order.includes(id) && order.indexOf(id) < order.length - 1 ? () => move(id, 1) : undefined}
+                      moved={moving?.id === id ? moving : undefined}
+                      onFocused={() => setMoving(undefined)}
+                      status={status}
+                      coveredBy={servedAsShown ? status?.covered_by : undefined}
+                      editable={entry !== undefined && mediaPathField !== undefined}
+                      onEdit={() => setOpen({ id })}
+                      onRemove={() => save((media_paths ?? []).filter((other) => idOf(other) !== id))}
+                      shown={shown === id}
+                    />
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
         {open && mediaPathField && (
           <MediaPathDialog
@@ -720,42 +722,64 @@ function MediaPathRow(props: {
   const detail = probe?.error || (known && first ? PLACEMENT_METHOD_WORDS[first] : undefined);
   const placementWord = readOnly ? "Read-only" : known ? PLACEMENT_METHOD_LABEL[first] : "Check failed";
   return (
-    <tr ref={row} data-media-path={id}>
-      <td className="move" data-label="Order">
-        <span className="position figure">{props.position !== undefined && ordinal(props.position)}</span>
-        {props.editable && !(atTop && atBottom) && (
-          <>
-            <button ref={upButton} type="button" className="link" aria-label={`Move ${id} up`} title="Move up" disabled={atTop} onClick={up}>
-              ↑
-            </button>
-            <button ref={downButton} type="button" className="link" aria-label={`Move ${id} down`} title="Move down" disabled={atBottom} onClick={down}>
-              ↓
-            </button>
-          </>
-        )}
-      </td>
-      <td className="row-name">{id}</td>
-      <td data-label="Path">{props.path && <code className="media-path-path">{props.path}</code>}</td>
-      <td data-label="Placement">
-        <PlacementRules rules={props.rules} />
-        {props.coveredBy && props.coveredBy.length > 0 && (
-          <span className="nowrap">
-            <span className="pill pill-trouble">{COVERED_LABEL}</span>
-            <Help text={coveredHelp(props.coveredBy)} about={`${id} covered`} />
-          </span>
-        )}
-      </td>
-      <td className="nowrap" data-label="Method">
-        {status && placement && (
-          <>
-            <span className="placement">{placement}</span>
-            <Help text={detail || undefined} about={`${placementWord} on ${id}`} />
-          </>
-        )}
-      </td>
-      <td className="row-actions">
-        {props.editable &&
-          (confirm.asking ? (
+    <>
+      <tr ref={row} data-media-path={id}>
+        <td className="move" data-label="Order">
+          <span className="position figure">{props.position !== undefined && ordinal(props.position)}</span>
+          {props.editable && !(atTop && atBottom) && (
+            <span className="arrows">
+              <button ref={upButton} type="button" className="link" aria-label={`Move ${id} up`} title="Move up" disabled={atTop} onClick={up}>
+                ↑
+              </button>
+              <button ref={downButton} type="button" className="link" aria-label={`Move ${id} down`} title="Move down" disabled={atBottom} onClick={down}>
+                ↓
+              </button>
+            </span>
+          )}
+        </td>
+        <td className="row-name">
+          {id}
+          {props.path && <PathName path={props.path} />}
+        </td>
+        <td data-label="Placement">
+          <PlacementRules rules={props.rules} />
+          {props.coveredBy && props.coveredBy.length > 0 && (
+            <span className="nowrap">
+              <span className="pill pill-trouble">{COVERED_LABEL}</span>
+              <Help text={coveredHelp(props.coveredBy)} about={`${id} covered`} />
+            </span>
+          )}
+        </td>
+        {/* It wraps between words when tight, the mark held to the last one. */}
+        <td data-label="Method">
+          {/* One span: in a stacked cell each child is a flex item, and the gap doubled the space between words. */}
+          {status && placement && (
+            <span>
+              {typeof placement === "string" && placement.slice(0, placement.lastIndexOf(" ") + 1)}
+              <span className="nowrap">
+                {typeof placement === "string" ? placement.slice(placement.lastIndexOf(" ") + 1) : placement}
+                <Help text={detail || undefined} about={`${placementWord} on ${id}`} />
+              </span>
+            </span>
+          )}
+        </td>
+        {/* The confirm opens in a row of its own: in this cell it took the path column's width (#2190). */}
+        <td className={confirm.asking ? "row-actions asking" : "row-actions"}>
+          {props.editable && (
+            <>
+              <button type="button" aria-label={`Edit Media path ${id}`} onClick={props.onEdit}>
+                Edit
+              </button>
+              <button ref={confirm.opener} type="button" aria-label={`Remove Media path ${id}`} onClick={() => confirm.ask(true)}>
+                Remove
+              </button>
+            </>
+          )}
+        </td>
+      </tr>
+      {props.editable && confirm.asking && (
+        <tr className="confirm-row">
+          <td colSpan={5}>
             <Confirm
               as="span"
               action="Remove"
@@ -773,18 +797,10 @@ function MediaPathRow(props: {
                 </>
               )}
             </Confirm>
-          ) : (
-            <>
-              <button type="button" aria-label={`Edit Media path ${id}`} onClick={props.onEdit}>
-                Edit
-              </button>
-              <button ref={confirm.opener} type="button" aria-label={`Remove Media path ${id}`} onClick={() => confirm.ask(true)}>
-                Remove
-              </button>
-            </>
-          ))}
-      </td>
-    </tr>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 

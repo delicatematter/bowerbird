@@ -562,6 +562,23 @@ export function ReleaseName({ name, className }: { name: string; className?: "in
   );
 }
 
+/**
+ * A folder path in a table cell. It wraps only after a `/`, never at a `-`, so its column never shrinks below its
+ * longest folder name (#2190).
+ */
+export function PathName({ path }: { path: string }) {
+  return (
+    <code className="path">
+      {path.split(/(?<=\/)/).map((piece, at) => (
+        <Fragment key={at}>
+          {at > 0 && <wbr />}
+          <span>{piece}</span>
+        </Fragment>
+      ))}
+    </code>
+  );
+}
+
 /** Past MAX_FRAMES: `held` and `fetching` are shares of the whole. */
 export function Bar({ held, fetching }: { held: number; fetching: number }) {
   return (

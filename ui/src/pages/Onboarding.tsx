@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
-import { ErrorBox, ErrorWords, fieldOf, Loading, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, ErrorWords, fieldOf, Loading, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { restarted, type LiveMessage } from "../live";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
 import { DraftProvider, FieldError, HelpMark, SecretNamesUnder, useDraft } from "../fields";
@@ -433,7 +433,7 @@ function ImportStep({ onNext }: { onNext: () => void }) {
                 {found[source].root_folders.map((folder) => (
                   <tr key={folder.path}>
                     <td>
-                      <code>{folder.path}</code>
+                      <PathName path={folder.path} />
                     </td>
                     <td className="count">{folder.titles}</td>
                     <td>
