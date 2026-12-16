@@ -37,7 +37,7 @@ async function saved(refused: Refused[], name: string, text: string): Promise<Pa
   const page = await mount(MadeUp, "/settings/profiles/made-up", answers(refused));
   await page.type(page.find<HTMLInputElement>(name, "input"), text);
   await page.click(page.find("Save", "button"));
-  assert.match(page.text(), /1 not saved/);
+  assert.equal(page.findAll((element) => element.className === "field-error").length, 1, "one refusal");
   return page;
 }
 
@@ -45,15 +45,24 @@ async function saved(refused: Refused[], name: string, text: string): Promise<Pa
 const level = (page: Page, n: number) => words(page.findAll((element) => element.tagName === "TR")[n]);
 
 test("min over max reads on that Level's row and no other", async () => {
-  const page = await saved([{ field: "levels.0", message: "min is over max" }], "levels 1 min", "20GB/h");
-  assert.match(level(page, 1), /min is over max/);
-  assert.doesNotMatch(level(page, 2), /min is over max/);
+  const page = await saved([{ field: "levels.0", message: "min over max" }], "levels 1 min", "20GB/h");
+  assert.match(level(page, 1), /Min over max/);
+  assert.doesNotMatch(level(page, 2), /Min over max/);
+});
+
+// #1886: as the ends cross, before any Save.
+test("a min typed over its max is refused on its row at once", async () => {
+  const page = await mount(MadeUp, "/settings/profiles/made-up", answers([]));
+  await page.type(page.find<HTMLInputElement>("levels 1 min", "input"), "20GB/h");
+  assert.match(level(page, 1), /Min over max/);
+  await page.type(page.find<HTMLInputElement>("levels 1 min", "input"), "5GB/h");
+  assert.doesNotMatch(level(page, 1), /Min over max/);
 });
 
 test("a refused target reads beside that Level's target", async () => {
   const page = await saved([{ field: "levels.1.target", message: RATE }], "levels 2 target", "lots");
   const cell = page.find<HTMLInputElement>("levels 2 target", "input").closest("td");
   assert.ok(cell);
-  assert.equal(words(cell), RATE);
-  assert.doesNotMatch(level(page, 1), /size per hour/);
+  assert.equal(words(cell), "A size per hour, like 1.8GB/h");
+  assert.doesNotMatch(level(page, 1), /size per hour/i);
 });

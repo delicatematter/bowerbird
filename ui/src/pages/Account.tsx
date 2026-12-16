@@ -4,7 +4,7 @@ import { ListHead, PageHead } from "../page-head";
 import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
-import { RequiredMark } from "../fields";
+import { FieldError, RequiredMark } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
@@ -53,7 +53,7 @@ function Row(props: { id: string; label: string; required?: boolean; refusal?: s
       </label>
       <div className="field-value">
         {children}
-        {refusal && <span className="field-error">{refusal}</span>}
+        {refusal && <FieldError>{refusal}</FieldError>}
       </div>
     </div>
   );

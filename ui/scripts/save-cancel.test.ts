@@ -182,8 +182,8 @@ test("Save stops at an emptied required text, saying required at the field", asy
   const page = await mount(() => createElement(TrackerPage, { id: "lanternhall" }), "/settings/trackers/lanternhall", tracker);
   await page.type(page.find<HTMLInputElement>("site.url", "input"), "");
   const error = () => page.findAll((element) => element.dataset.key === "site.url")[0]?.querySelector(".field-error")?.textContent;
-  assert.equal(error(), "required");
+  assert.equal(error(), "Required");
   await page.click(page.findAll((element) => element.textContent === "Save")[0] as HTMLElement);
-  assert.equal(error(), "required");
+  assert.equal(error(), "Required");
   assert.equal(document.activeElement?.getAttribute("aria-label"), "site.url", "focus at the refused field");
 });

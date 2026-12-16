@@ -349,10 +349,19 @@ select[aria-invalid="true"] {
   border-color: var(--red);
 }
 
+/* #2008: dashed and groundless, so a disabled field never reads as a default or an example. */
 input:disabled,
 select:disabled,
 textarea:disabled {
   opacity: 0.5;
+  border-style: dashed;
+  background-color: transparent;
+  cursor: not-allowed;
+}
+
+/* A stored Secret's mask is a value, not an example. */
+.secret input.stored::placeholder {
+  color: var(--ink);
 }
 
 select {
@@ -973,6 +982,19 @@ main {
 .config-errors {
   color: var(--redhi);
   font-size: var(--type-s);
+}
+
+/* #1886: one place on every form, under its input, which keeps its width. */
+.field-error {
+  display: block;
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* A refusal in a table cell adds no width, so no column moves when it shows. */
+td .field-error {
+  contain: inline-size;
 }
 
 .config-errors {
@@ -2279,10 +2301,6 @@ tr.arrived {
   margin-left: 12px;
 }
 
-.setting-origin {
-  font: 400 var(--type-s) var(--mono);
-}
-
 /* ---- Want page, Choosing, Activity */
 
 .actions {
@@ -2941,8 +2959,10 @@ tr.changed {
   padding-top: 10px;
 }
 
+/* Two lines, a key and its Origin mark, fit the row's least height, so the mark never moves the input. */
 .field-key {
   min-width: 0;
+  line-height: 20px;
 }
 
 /* A key breaks only after a `.` (`FieldKey`): never inside a name, and its marks never wrap away from it (#2007). */
@@ -3036,6 +3056,29 @@ button.help-mark:focus-visible {
   white-space: nowrap;
 }
 
+.origin-mark {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+.origin-word {
+  color: var(--mute);
+  font: 500 var(--type-xs) var(--text);
+}
+
+.origin-mark[data-origin="locked"] .origin-word {
+  color: var(--dim);
+}
+
+/* A refusal under the input makes the row taller: the key stays level with the input. */
+.field.invalid {
+  align-items: start;
+}
+
+.field.invalid .field-key {
+  padding-top: 10px;
+}
+
 .locked-value {
   font-family: var(--mono);
   font-size: var(--type-m);
@@ -3049,11 +3092,6 @@ button.help-mark:focus-visible {
 
 .any-input {
   flex: 1;
-}
-
-.any-input .field-error {
-  display: block;
-  overflow-wrap: anywhere;
 }
 
 .field-value textarea,
@@ -3137,6 +3175,7 @@ button.help-mark:focus-visible {
 
 .list.rows td.row-end > .field-error {
   display: inline;
+  white-space: nowrap;
   margin-left: 8px;
 }
 

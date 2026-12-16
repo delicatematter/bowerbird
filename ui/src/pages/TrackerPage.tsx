@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { ErrorBox, Loading, NotFound, When, announceChange, toOperationError, useAction, useLoad, useMediaPaths } from "../common";
 import { Confirm, useConfirm } from "../confirm";
-import { type Access, DraftProvider, FieldEditor, HelpMark, Input, type InputProps, RemoveButton, SecretNamesUnder, useDraft } from "../fields";
+import { type Access, DraftProvider, FieldEditor, FieldError, HelpMark, Input, type InputProps, RemoveButton, SecretNamesUnder, useDraft } from "../fields";
 import { same } from "../draft";
 import { DraftPage } from "../form";
 import { Help } from "../help";
@@ -204,7 +204,7 @@ function AccessRows({ field, item, names, value, disabled, errors, onChange }: I
               {!names.includes(name) && (
                 <RemoveButton label={key} disabled={disabled} onRemove={() => onChange(Object.fromEntries(Object.entries(map).filter(([k]) => k !== name)))} />
               )}
-              {error && <span className="field-error">{error}</span>}
+              {error && <FieldError>{error}</FieldError>}
             </span>
           </div>
         );
@@ -278,7 +278,7 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
         // The schema leaves the default out, as the file does: `any` is never written.
         <FieldEditor field={{ ...removeWhen, default: "any" }} access={own} label={removeWhen.key} />
       )}
-      {error && <p className="field-error">{error}</p>}
+      {error && <FieldError>{error}</FieldError>}
     </>
   );
 }

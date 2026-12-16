@@ -74,7 +74,7 @@ test("a refused save says nothing", async () => {
   const page = await settings(true);
   await page.type(page.find<HTMLInputElement>("tmdb.language", "input"), "xx");
   await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0]!);
-  assert.match(page.text(), /not a language/);
+  assert.match(page.text(), /Not a language/);
   assert.equal(notice(page), undefined);
 });
 

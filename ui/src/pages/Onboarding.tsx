@@ -4,7 +4,7 @@ import { PageHead } from "../page-head";
 import { ErrorBox, ErrorWords, fieldOf, Loading, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
 import { restarted, type LiveMessage } from "../live";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
-import { DraftProvider, HelpMark, SecretNamesUnder, useDraft } from "../fields";
+import { DraftProvider, FieldError, HelpMark, SecretNamesUnder, useDraft } from "../fields";
 import { Refusals } from "../form";
 import { ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
@@ -226,7 +226,7 @@ function FirstScan({ skip }: { skip: ReactNode }) {
               setWrong(undefined);
             }}
           />
-          {wrong && <span className="field-error">{wrong}</span>}
+          {wrong && <FieldError>{wrong}</FieldError>}
         </span>
       </label>
       {save.error && <ErrorBox error={save.error} />}
@@ -348,7 +348,7 @@ function ImportStep({ onNext }: { onNext: () => void }) {
   const errorAt = (key: string) => (shown && field?.[0] === key ? <ErrorWords error={{ ...shown, message: field[1] }} /> : undefined);
   const beside = (key: string) => {
     const error = errorAt(key);
-    return error && <span className="field-error">{error}</span>;
+    return error && <FieldError>{error}</FieldError>;
   };
   const besideAny = field !== undefined && SOURCES.some(({ source }) => field[0].startsWith(`${source}_`));
   const act = (what: "check" | "import") => {

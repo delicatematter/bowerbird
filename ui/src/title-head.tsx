@@ -5,6 +5,7 @@ import { call } from "./api";
 import { AskAgain, CancelWant } from "./cancel-want";
 import { ErrorBox, KindTag, Poster, ReleaseName, Tags, mediaPathPage, useAction, useLoad, useMediaPaths, Year } from "./common";
 import { Confirm, useConfirm } from "./confirm";
+import { FieldError } from "./fields";
 import { named } from "./live";
 import { MissedWords } from "./missed-words";
 import { say, titleNamed } from "./notice";
@@ -423,7 +424,7 @@ export function TagEditor({ title }: { title: Title }) {
         <button type="submit" disabled={!form || tooLong || adder.pending}>
           Add
         </button>
-        {tooLong && <span className="field-error">At most {TAG_MAX_CHARS} characters</span>}
+        {tooLong && <FieldError>At most {TAG_MAX_CHARS} characters</FieldError>}
       </form>
       {adder.error && <ErrorBox error={adder.error} />}
       {action.error && <ErrorBox error={action.error} />}

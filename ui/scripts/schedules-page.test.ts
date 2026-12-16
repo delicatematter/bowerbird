@@ -83,7 +83,7 @@ test("a wrong cadence is refused where it is typed and never sent", async () => 
   assert.ok(page.find("A length of time, like 1w2d, 6h or 90s"));
   assert.equal(every.getAttribute("aria-invalid"), "true");
   await page.type(every, "30s");
-  assert.ok(page.find("Under 1m"));
+  assert.ok(page.find("At least 1m"));
   await key(every, "Enter");
   await page.click(saveButtons(page)[0]!);
   assert.deepEqual(sets(), []);

@@ -127,7 +127,7 @@ export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
           Asked <AskedTerms terms={terms} />
         </p>
       )}
-      {unsearched.length > 0 && <p className="field-error">Search failed: <TrackerNames ids={unsearched} /></p>}
+      {unsearched.length > 0 && <p className="trouble">Search failed: <TrackerNames ids={unsearched} /></p>}
     </div>
   );
 }

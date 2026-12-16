@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { ErrorBox, Joined, Loading, useAction, useLoad, useMediaPaths, When } from "../common";
-import { useDraft } from "../fields";
+import { FieldError, useDraft } from "../fields";
 import type { LiveMessage } from "../live";
 import type { Schedule, ScheduleListOutput, ScheduleRun } from "../types";
 import { NO_TRACKER_OUTCOME, RUNNING_LABEL, everyError } from "../words";
@@ -86,8 +86,8 @@ function Row({ schedule }: { schedule: Schedule }) {
             invalid={wrong !== undefined}
             onEvery={(when) => draft.setSchedule(schedule.id, { ...edit, when }, original)}
           />
-          {wrong && <span className="field-error">{wrong}</span>}
         </span>
+        {wrong && <FieldError>{wrong}</FieldError>}
       </td>
       <td className="muted" data-label="Last run">
         {running ? (

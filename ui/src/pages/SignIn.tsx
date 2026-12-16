@@ -3,7 +3,8 @@ import { call, type OperationError } from "../api";
 import { agent, consent, setup, signIn, startOidc } from "../auth";
 import { ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
 import type { SessionState, User } from "../types";
-import { displayNameProblem, passwordMismatch } from "../words";
+import { FieldError } from "../fields";
+import { displayNameProblem, emailProblem, passwordMismatch, REQUIRED } from "../words";
 
 /** A small centered card: the pages shown before the app. */
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -21,14 +22,31 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** Runs `work` on submit, showing its error; `done` after it succeeds. */
-function useSubmit(work: () => Promise<unknown>, done: () => void) {
+/**
+ * Runs `work` on submit, showing its error; `done` after it succeeds. A submit with a value in `needed` empty sends
+ * nothing, and `missing` then says Required under that field: the forms take no browser bubbles (#1886).
+ */
+function useSubmit(work: () => Promise<unknown>, done: () => void, needed: string[]) {
   const { pending: busy, error, run } = useAction();
+  const [tried, setTried] = useState(false);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    run(work, done);
+    setTried(true);
+    if (needed.every((value) => value.trim() !== "")) run(work, done);
   };
-  return { busy, error, submit };
+  const missing = (value: string) => (tried && value.trim() === "" ? REQUIRED : undefined);
+  return { busy, error, submit, missing };
+}
+
+/** A label over its input, and the input's refusal under it. */
+function Labeled({ label, refusal, children }: { label: string; refusal?: string; children: ReactNode }) {
+  return (
+    <label>
+      {label}
+      {children}
+      {refusal && <FieldError>{refusal}</FieldError>}
+    </label>
+  );
 }
 
 /** Where every address leads while nobody can sign in yet. */
@@ -39,30 +57,19 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
-  const { busy, error, submit } = useSubmit(() => setup(email, password), onDone);
-  const differs = passwordMismatch(password, again);
+  const { busy, error, submit, missing } = useSubmit(() => setup(email, password), onDone, [email, password, again]);
   return (
     <Card title="Set up Bowerbird">
-      <form className="sign-in-form" onSubmit={submit}>
-        <label>
-          Your email
+      <form className="sign-in-form" noValidate onSubmit={submit}>
+        <Labeled label="Your email" refusal={missing(email) ?? (email.trim() === "" ? undefined : emailProblem(email))}>
           <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <label>
-          Confirm password
+        </Labeled>
+        <Labeled label="Password" refusal={missing(password)}>
+          <input type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Labeled>
+        <Labeled label="Confirm password" refusal={missing(again) ?? passwordMismatch(password, again)}>
           <input type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
-          {differs && <span className="field-error">{differs}</span>}
-        </label>
+        </Labeled>
         {error && <ErrorBox error={error} />}
         <button type="submit" className="primary" disabled={busy || again !== password}>
           Create and sign in
@@ -81,27 +88,19 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
 export function SignIn({ state, onDone }: { state: SessionState; onDone: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const { busy, error, submit } = useSubmit(() => signIn(email, password), onDone);
+  const { busy, error, submit, missing } = useSubmit(() => signIn(email, password), onDone, [email, password]);
   // A failed OIDC sign-in comes back with ?error=.
   const oidcError = new URLSearchParams(location.search).get("error");
   return (
     <Card title="Sign in">
       {oidcError && <ErrorBox error={{ kind: "unauthenticated", message: oidcError }} />}
-      <form className="sign-in-form" onSubmit={submit}>
-        <label>
-          Email
+      <form className="sign-in-form" noValidate onSubmit={submit}>
+        <Labeled label="Email" refusal={missing(email)}>
           <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
+        </Labeled>
+        <Labeled label="Password" refusal={missing(password)}>
+          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Labeled>
         {error && <ErrorBox error={error} />}
         <button type="submit" className="primary" disabled={busy}>
           Sign in
@@ -128,17 +127,15 @@ function OidcButton({ provider }: { provider: string }) {
 /** Asked once, at a user's first sign-in. */
 export function ChooseName({ user, onDone }: { user: User; onDone: () => void }) {
   const [name, setName] = useState("");
-  const { busy, error, submit } = useSubmit(() => call("user_set", { display_name: name }), onDone);
+  const { busy, error, submit, missing } = useSubmit(() => call("user_set", { display_name: name }), onDone, [name]);
   const refusal = displayNameProblem(name);
   return (
     <Card title="Welcome">
       <p className="muted">{user.email}</p>
-      <form className="sign-in-form" onSubmit={submit}>
-        <label>
-          Name
+      <form className="sign-in-form" noValidate onSubmit={submit}>
+        <Labeled label="Name" refusal={missing(name) ?? refusal}>
           <input autoComplete="nickname" required autoFocus value={name} onChange={(e) => setName(e.target.value)} />
-          {refusal && <span className="field-error">{refusal}</span>}
-        </label>
+        </Labeled>
         {error && <ErrorBox error={error} />}
         <button type="submit" className="primary" disabled={busy || refusal !== undefined}>
           Continue

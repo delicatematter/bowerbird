@@ -1,7 +1,7 @@
 // A Level's size range drawn as a bar: minimum, target and maximum per hour on a log scale
 // every bar of a page shares, so Profiles compare at a glance.
 import type { CSSProperties, ReactNode } from "react";
-import { AddEntryButton, HelpMark, Input, RemoveButton, type InputProps } from "./fields";
+import { AddEntryButton, FieldError, HelpMark, Input, RemoveButton, type InputProps } from "./fields";
 import { rowAdded, rowRemoved, rowSet } from "./draft";
 import { at, withAt } from "./tree";
 import type { LevelSummary } from "./types";
@@ -160,6 +160,11 @@ export function LevelsInput({ field, value, disabled, errors, onChange }: InputP
   const scale = scaleOf(rows.flatMap((row) => ENDS.map((end) => written(row, end))));
   const label = field.key;
   const errorAt = (index: number, key?: string) => errors.errorOf(key ? `${label}.${index}.${key}` : `${label}.${index}`);
+  // As Profile::validate refuses it, shown as the handles cross rather than after Save (#1886).
+  const rowError = (row: unknown, index: number) => {
+    const [min, max] = [written(row, "min"), written(row, "max")];
+    return errorAt(index) ?? (min != null && max != null && min > max ? "min over max" : undefined);
+  };
   const cell = (row: unknown, index: number, key: string) => {
     const column = columns[key];
     if (!column) return null;
@@ -173,7 +178,7 @@ export function LevelsInput({ field, value, disabled, errors, onChange }: InputP
           label={`${label} ${index + 1} ${key}`}
           onChange={(v) => onChange(rowSet(rows, index, withAt(row, key, v)))}
         />
-        {error && <span className="field-error">{error}</span>}
+        {error && <FieldError>{error}</FieldError>}
       </td>
     );
   };
@@ -201,10 +206,10 @@ export function LevelsInput({ field, value, disabled, errors, onChange }: InputP
               {ENDS.map((end) => cell(row, index, end))}
               <td className="level-bar-cell">
                 <Handles row={row} name={`${label} ${index + 1}`} scale={scale} disabled={disabled} onChange={(next) => onChange(rowSet(rows, index, next))} />
+                {rowError(row, index) && <FieldError>{rowError(row, index)}</FieldError>}
               </td>
               <td className="row-end">
                 <RemoveButton label={`${label} ${index + 1}`} disabled={disabled} onRemove={() => onChange(rowRemoved(rows, index))} />
-                {errorAt(index) && <span className="field-error">{errorAt(index)}</span>}
               </td>
             </tr>
           ))}

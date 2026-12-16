@@ -6,7 +6,7 @@ import { everyError, spanError } from "../src/words.ts";
 
 test("a minute and up is a Schedule's time; less, or not a length of time, is refused", () => {
   for (const when of ["1m", "15m", "6h", "1d", "60s", "1w2d"]) assert.equal(everyError(when), undefined, when);
-  assert.equal(everyError("59s"), "Under 1m");
-  assert.equal(everyError("0s"), "Under 1m");
+  assert.equal(everyError("59s"), "At least 1m");
+  assert.equal(everyError("0s"), "At least 1m");
   for (const when of ["", "6", "6 hours", "1.5h"]) assert.equal(everyError(when), spanError(when), when);
 });

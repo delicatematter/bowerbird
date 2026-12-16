@@ -58,7 +58,7 @@ test("a running time the server refuses reads at the Running time field, in the 
   await page.type(labeled(page, "Release name"), "Film.2020.1080p.WEB-DL-A");
   await page.type(labeled(page, "Running time"), "two hours");
   await page.click(page.find("Check", "button"));
-  assert.equal(shownAt(page, "Running time"), "a length of time, like 1w2d, 6h or 90s");
+  assert.equal(shownAt(page, "Running time"), "A length of time, like 1w2d, 6h or 90s");
   assert.equal(shownAt(page, "Release name"), undefined);
   assert.equal(alerts(page), 0);
   assert.doesNotMatch(page.text(), /Running:/);

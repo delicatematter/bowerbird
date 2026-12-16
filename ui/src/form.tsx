@@ -131,15 +131,10 @@ export function FormPage(props: FormProps & { title: ReactNode; summary?: ReactN
   );
 }
 
-/** What refused a Draft's save as a whole, and how many fields it refused. */
+/** What refused a Draft's save as a whole. A refused field says so under its input, so no count repeats it (#1886). */
 export function Refusals() {
   const draft = useDraft();
-  return (
-    <>
-      {draft.errors.length > 0 && <span className="trouble">{draft.errors.length} not saved</span>}
-      {draft.failed && <ErrorBox error={draft.failed} />}
-    </>
-  );
+  return draft.failed ? <ErrorBox error={draft.failed} /> : null;
 }
 
 type DraftForm = Omit<FormProps, "busy" | "actions" | "onSubmit"> & { /** What the Notice names once saved. */ name: string };

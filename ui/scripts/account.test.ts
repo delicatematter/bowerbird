@@ -33,7 +33,7 @@ test("Change password names its fields and refuses two different new passwords",
   await page.type(input("Current password"), "correct horse");
   await page.type(input("New password"), "new horse");
   await page.type(input("Confirm new password"), "new hose");
-  assert.equal(refusal("Confirm new password"), "Mismatch");
+  assert.equal(refusal("Confirm new password"), "Passwords differ");
   assert.equal(button("Save").disabled, true);
   await act(async () => dialog()?.querySelector("form")?.requestSubmit());
   assert.deepEqual(
@@ -46,11 +46,11 @@ test("Change password names its fields and refuses two different new passwords",
   assert.equal(button("Save").disabled, false);
 });
 
-test("a display name over 64 characters reads Too long and keeps Save off", async () => {
+test("a display name over 64 characters reads At most 64 characters and keeps Save off", async () => {
   const page = await open();
   await page.click(page.find("Edit", "button"));
   await page.type(input("Name"), "é".repeat(65));
-  assert.equal(refusal("Name"), "Too long");
+  assert.equal(refusal("Name"), "At most 64 characters");
   assert.equal(button("Save").disabled, true);
   await page.type(input("Name"), "é".repeat(64));
   assert.equal(refusal("Name"), undefined);
@@ -63,7 +63,7 @@ test("Add user says a bad email at the field once it is left", async () => {
   await page.type(input("Email"), "bob");
   assert.equal(refusal("Email"), undefined, "nothing while typing");
   await act(async () => input("Email").dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
-  assert.equal(refusal("Email"), "Invalid");
+  assert.equal(refusal("Email"), "An email address, like ada@example.org");
   await page.type(input("Password"), "bobs horse");
   await page.type(input("Confirm password"), "bobs horse");
   assert.equal(button("Add").disabled, true);

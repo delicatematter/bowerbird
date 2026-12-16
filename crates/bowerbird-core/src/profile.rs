@@ -29,14 +29,17 @@ pub struct Profile {
     /// How long a Feed's release waits for better before choosing.
     ///
     /// Counted from the first better release's publish time. A search never waits: it chooses
-    /// at once. 0s takes the first release that meets a Level. If empty, 1h.
+    /// at once. 0s takes the first release that meets a Level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    // Served, so a form shows the value in force and marks it default (#2008).
+    #[schemars(extend("default" = "1h"))]
     pub choose_after: Option<Span>,
     /// How far off target a file may be.
     ///
     /// Measured from a Level's `target`. A file on target is never replaced by another of the
-    /// same Level. If empty, 10%.
+    /// same Level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = "10%"))]
     pub tolerance: Option<Percent>,
 }
 
@@ -227,7 +230,7 @@ impl ConfigKind for Profile {
             {
                 errors.push(ValidationError::new(
                     format!("levels.{index}"),
-                    "min is over max",
+                    "min over max",
                 ));
             }
         }
@@ -244,6 +247,20 @@ mod tests {
     fn fields(profile: serde_json::Value) -> Vec<String> {
         let profile: Profile = serde_json::from_value(profile).unwrap();
         profile.validate().into_iter().map(|e| e.field).collect()
+    }
+
+    #[test]
+    fn the_schema_serves_the_defaults_in_force() {
+        let schema = schemars::schema_for!(Profile);
+        let default = |key: &str| schema.as_value()["properties"][key]["default"].clone();
+        assert_eq!(
+            default("choose_after"),
+            json!(Profile::DEFAULT_CHOOSE_AFTER.to_string())
+        );
+        assert_eq!(
+            default("tolerance"),
+            json!(Profile::DEFAULT_TOLERANCE.to_string())
+        );
     }
 
     #[test]

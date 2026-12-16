@@ -2117,7 +2117,7 @@ export type Profile = {
    * How long a Feed's release waits for better before choosing.
    * 
    * Counted from the first better release's publish time. A search never waits: it chooses
-   * at once. 0s takes the first release that meets a Level. If empty, 1h.
+   * at once. 0s takes the first release that meets a Level.
    */
   choose_after?: Span | null;
   /**
@@ -2137,7 +2137,7 @@ export type Profile = {
    * How far off target a file may be.
    * 
    * Measured from a Level's `target`. A file on target is never replaced by another of the
-   * same Level. If empty, 10%.
+   * same Level.
    */
   tolerance?: Percent | null;
 };
@@ -2154,7 +2154,7 @@ export type ProfileInput = {
    * How long a Feed's release waits for better before choosing.
    * 
    * Counted from the first better release's publish time. A search never waits: it chooses
-   * at once. 0s takes the first release that meets a Level. If empty, 1h.
+   * at once. 0s takes the first release that meets a Level.
    */
   choose_after?: Span | null;
   /**
@@ -2174,7 +2174,7 @@ export type ProfileInput = {
    * How far off target a file may be.
    * 
    * Measured from a Level's `target`. A file on target is never replaced by another of the
-   * same Level. If empty, 10%.
+   * same Level.
    */
   tolerance?: Percent | null;
 };

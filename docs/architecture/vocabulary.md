@@ -606,7 +606,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Secret input | | `writeOnly` | An Operation input sent, never answered back. |
 | URL field | `url_field::check` | `url`, `qbittorrent.url`, `auth.public_url`, `auth.oidc.issuer` | An address held in Config or settings: http or https, no userinfo, query or fragment. |
 | Effective settings | `Effective` | | The Settings after every section is claimed. |
-| Origin | `Origin`, `Settings::set_by_flag` | `origin` | Where a setting's value came from: default, file, environment or flag. |
+| Origin | `Origin`, `Settings::set_by_flag`; UI `originMark`, `ORIGIN_WORDS` | `origin`, `origins` | Where a setting's value came from: default, file, environment or flag. A form shows it in one word beside the key, or locked in its place; a Config item's key it leaves out reads default. |
 | Saved settings | `SavedSettings`, `SETTINGS_FILE`, `Event::SettingsSaved`, `Exit::Restart` | `settings_get`, `settings_save`, `settings.yaml`, `settings_saved`, `restarting` | Settings, Config and Secrets changed through `settings_save`. |
 | Restart hold | `RESTART_HOLD`, `Nudge::Restarting`, `SavedSettings::restart_in` | `restart_in`, `restarting` (Nudge), `started_at` (`system_info`) | The 3 seconds between a save that needs a restart and the restart, counted down on every open page. |
 | Restart line | `RestartWatch`, `useRestartLine`, `restarted` (UI) | | The line under the header on every open page: the restart countdown, "Connecting…", "Offline" and "Back online". |

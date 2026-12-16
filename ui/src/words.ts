@@ -725,7 +725,7 @@ export function spanError(text: string): string | undefined {
 export function everyError(typed: string): string | undefined {
   const wrong = spanError(typed);
   if (wrong) return wrong;
-  return (spanSeconds(typed) ?? 0) < 60 ? "Under 1m" : undefined;
+  return (spanSeconds(typed) ?? 0) < 60 ? "At least 1m" : undefined;
 }
 
 /**
@@ -903,17 +903,26 @@ export const typedName = (typed: string) =>
 /** `DISPLAY_NAME_MAX` in bowerbird-auth's user.rs, counted in characters as Rust does. */
 export const DISPLAY_NAME_MAX = 64;
 
-export const displayNameProblem = (name: string) => ([...name.trim()].length > DISPLAY_NAME_MAX ? "Too long" : undefined);
+export const displayNameProblem = (name: string) => ([...name.trim()].length > DISPLAY_NAME_MAX ? `At most ${DISPLAY_NAME_MAX} characters` : undefined);
 
 /** `Email::from_str`'s loose check: one `@` with something on either side, no spaces. */
 export function emailProblem(email: string) {
   const [local, domain, ...more] = email.trim().split("@");
   const valid = local !== "" && domain !== undefined && domain !== "" && more.length === 0 && !/\s/.test(email.trim());
-  return valid ? undefined : "Invalid";
+  return valid ? undefined : "An email address, like ada@example.org";
 }
 
 /** A typed-again password that differs; nothing while the second box is empty. */
-export const passwordMismatch = (password: string, again: string) => (again !== "" && again !== password ? "Mismatch" : undefined);
+export const passwordMismatch = (password: string, again: string) => (again !== "" && again !== password ? "Passwords differ" : undefined);
+
+/** What an empty field that must be filled says, on every form. */
+export const REQUIRED = "Required";
+
+/** The one mark beside a Field's key (#2008). An environment or flag Origin locks its key, so it reads locked. */
+export type FieldMark = "default" | "file" | "locked";
+
+/** Behind the default's mark; the other marks name their file or reason. */
+export const DEFAULT_HELP = "Nothing saved: Bowerbird's own value applies";
 
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",

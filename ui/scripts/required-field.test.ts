@@ -1,5 +1,5 @@
 // node --test scripts/
-// #1473: an emptied required field reads "required", as settings_save answers it.
+// #1473: an emptied required field reads Required, as settings_save answers it.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
@@ -41,7 +41,7 @@ test("emptying a required number reads required beside it", async () => {
   const page = await mount(() => createElement(TrackerPage, { id: "lanternhall" }), "/settings/trackers/lanternhall", answers);
   await page.type(page.find<HTMLInputElement>("rate_limit.burst", "input"), "");
   const row = page.findAll((element) => element.dataset.key === "rate_limit.burst")[0];
-  assert.equal(row?.querySelector(".field-error")?.textContent, "required");
+  assert.equal(row?.querySelector(".field-error")?.textContent, "Required");
 });
 
 test("Add Tracker shows each refusal beside its field, a key's under access", async () => {
@@ -70,6 +70,6 @@ test("Add Tracker shows each refusal beside its field, a key's under access", as
   await page.choose(page.find<HTMLSelectElement>("Site", "select"), "quietarchive");
   await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0] as HTMLElement);
   const errorAt = (key: string, under = "") => page.findAll((element) => element.dataset.key === key)[0]?.querySelector(`${under} .field-error`)?.textContent;
-  assert.equal(errorAt("site.url"), "required");
-  assert.equal(errorAt("site.access", ".access-row"), "required");
+  assert.equal(errorAt("site.url"), "Required");
+  assert.equal(errorAt("site.access", ".access-row"), "Required");
 });

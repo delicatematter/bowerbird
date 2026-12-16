@@ -4,10 +4,9 @@ import { ApiError, call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
 import { Confirm, useConfirm } from "../confirm";
-import { FieldKey, HelpMark, useSecretList } from "../fields";
+import { FieldError, FieldKey, HelpMark, OriginWord, useSecretList } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { ListHead } from "../page-head";
-import { Help } from "../help";
 import { at } from "../tree";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "../types";
 import { CLIENT_STATE_WORDS, REACHED_WORDS, TESTING_WORD, pillClass } from "../words";
@@ -165,10 +164,7 @@ function ConnectionRow(props: {
               Test
             </button>
             {connection.locked ? (
-              <span className="field-mark">
-                <span className="pill pill-off">locked</span>
-                <Help text={connection.locked} about={`${name} locked`} />
-              </span>
+              <OriginWord mark={{ origin: "locked", why: connection.locked }} name={name} />
             ) : (
               <>
                 <button type="button" aria-label={`Edit ${name}`} onClick={props.onEdit}>
@@ -195,7 +191,7 @@ export function ConnectionField(props: { fields: Field[]; setting: string; leaf:
       <FieldKey name={props.leaf}>{field && <HelpMark field={field} name={props.leaf} />}</FieldKey>
       <div className="field-value">
         {props.children}
-        {props.error && <span className="field-error">{props.error}</span>}
+        {props.error && <FieldError>{props.error}</FieldError>}
       </div>
     </div>
   );
@@ -254,9 +250,9 @@ function ConnectionDialog(props: { stored?: Stored; choices: Source[]; fields: F
       onClose={() => props.onDone(false)}
     >
       {elsewhere.map((error, index) => (
-        <p key={index} className="field-error">
+        <FieldError key={index}>
           {error.message}
-        </p>
+        </FieldError>
       ))}
       {adding && props.choices.length > 1 && (
         <div className="field" data-key="app">

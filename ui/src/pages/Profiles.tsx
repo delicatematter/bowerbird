@@ -2,7 +2,7 @@ import { useState, type ChangeEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { ErrorBox, fieldOf, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
-import type { InputProps } from "../fields";
+import { FieldError, type InputProps } from "../fields";
 import { AddButton } from "../form";
 import { Help } from "../help";
 import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from "../level-bar";
@@ -191,7 +191,7 @@ function Check({ profile }: { profile: string }) {
       </label>
       <div className="field-value">
         {input}
-        {refused && <span className="field-error">{refused}</span>}
+        {refused && <FieldError>{refused}</FieldError>}
       </div>
     </div>
   );

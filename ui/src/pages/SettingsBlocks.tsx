@@ -8,7 +8,7 @@ import { PlacementRules, ruleWords } from "../placement-rule-list";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
-import { DraftProvider, FieldEditor, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
+import { DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { ListHead } from "../page-head";
@@ -116,7 +116,7 @@ function Values({ page, only }: { page: SettingsPage; only?: string[] }) {
     pinned: (key) => !!origins[key]?.startsWith("file ") && !(key in draft.settings),
     ...errorLookup(draft.errors.filter((error) => error.kind == null)),
     shows: (field) => homedOn(field, page),
-    note: (field) => <Origin origin={origins[field.key]} />,
+    origin: (key) => origins[key] ?? null,
   };
   if (only) {
     return (
@@ -180,14 +180,9 @@ const idOf = (mediaPath: unknown) => {
 /** A built-in item a Config item of the same id would replace, such as a built-in Profile. */
 export type Seed = { id: string; item: unknown };
 
-/** A new item of `fields`: each key with a default, or one it needs. */
+/** A new item of `fields`: only the keys it needs. The rest follow their defaults, and read so (#2008). */
 function blank(fields: Field[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const field of fields) {
-    const value = defaults(field);
-    if (value !== null || field.required) out[field.key] = value;
-  }
-  return out;
+  return Object.fromEntries(fields.filter((field) => field.required).map((field) => [field.key, defaults(field)]));
 }
 
 /** Config items saved at once, without the page's Draft; a refusal throws its words. */
@@ -294,9 +289,9 @@ export function ItemErrors({ file, errors, fields }: { file?: Item; errors: Save
       {errors
         .filter((error) => !fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`)))
         .map((error, index) => (
-          <p key={index} className="field-error">
+          <FieldError key={index}>
             {error.field && <code>{error.field}</code>} {error.message}
-          </p>
+          </FieldError>
         ))}
     </>
   );
@@ -471,7 +466,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
           </label>
           <div className="field-value">
             <input id={`${kind}-new-name`} type="text" autoFocus required value={name} onChange={(event) => rename(event.target.value)} />
-            {problem && <span className="field-error">{problem}</span>}
+            {problem && <FieldError>{problem}</FieldError>}
           </div>
         </div>
       )}
@@ -874,7 +869,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
           </FieldKey>
           <div className="field-value">
             <input type="text" aria-label="id" autoFocus required value={id} onChange={(event) => write({ ...added, id: typedName(event.target.value) })} />
-            {nameError && <span className="field-error">{nameError}</span>}
+            {nameError && <FieldError>{nameError}</FieldError>}
           </div>
         </div>
       )}
@@ -953,9 +948,9 @@ export function Rules(props: {
           </button>
         )}
         {props.errors.map((error) => (
-          <span key={error} className="field-error">
+          <FieldError key={error}>
             {error}
-          </span>
+          </FieldError>
         ))}
       </div>
     </div>
@@ -1002,15 +997,5 @@ function RuleForm(props: { id: string; tags: string[]; onAdd: (rule: PlacementRu
         ×
       </button>
     </div>
-  );
-}
-/** Where a setting's value comes from, its file by name; the full path on hover. */
-function Origin({ origin }: { origin: string | undefined }) {
-  if (!origin) return null;
-  const short = origin.replace(/\S*\/(?=[^/\s]+$)/, "");
-  return (
-    <span className="muted setting-origin" title={short === origin ? undefined : origin}>
-      {short}
-    </span>
   );
 }

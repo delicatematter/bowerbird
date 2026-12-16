@@ -6,6 +6,7 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AskAgain } from "./cancel-want";
 import { Dialog } from "./form";
+import { FieldError } from "./fields";
 import { call, type OperationError } from "./api";
 import { MetadataLine } from "./attribution";
 import { titleNamed, type Saved } from "./notice";
@@ -558,12 +559,10 @@ export function AddDialog(props: {
           {waits && !none && <span className="muted">{waits}</span>}
           {/* Files already in a read-only Media path: its pill is the reason, though others may be writable. */}
           {unwritable
-            ? !offered?.fixed && <span className="field-error">No writable Media path</span>
+            ? !offered?.fixed && <FieldError>No writable Media path</FieldError>
             : error &&
               !adding && (
-                <span className="field-error" role="alert">
-                  {errorWords(error)}
-                </span>
+                <FieldError role="alert">{errorWords(error)}</FieldError>
               )}
         </>
       }

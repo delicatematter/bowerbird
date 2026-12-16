@@ -84,6 +84,16 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** the project (#389): everything a field, keys as in YAML, one Save; group names (#842) and choice values (#872) in words, keys whole as in the schema. Folding keeps a page with many sections within a few screens. Built-in Profiles show as rows too: saving one makes a Config Profile of its id. #1302: a restart is the named exception, so the page names it; the reason comes from `settings_get`, so a person and an agent read the same words. A list row's error sits on its row because `settings_save` names the row or its key (`levels.0`), never the list.
 **Revisit if:** a key needs an input its shape does not give (a duration typed as `1h`); then a shape, not a page.
 
+### A Field's Origin is one word beside its key
+**Chose:** `originMark` (`ui/src/field-marks.ts`) gives each simple Field one word after its key: default, file or locked, with the file's path or the reason behind a question mark. An environment or flag Origin locks its key, so it reads locked. A Config item serves no Origins, so a key it leaves out reads default. A Field serves its `default` wherever Rust has one, as a Profile's `choose_after` does, so the input shows the value in force. A new item holds only its required keys. A disabled input is dashed and groundless.
+**Over:** the Origin as a caption beside the input; a default drawn as placeholder gray; a new item written with every default.
+**Because:** #2008: the caption wrapped under the input and moved it. Placeholder gray read the same as an example and a disabled field, and a placeholder showed `1d12h` where `1h` applied. Defaults written into a new item stop following the default and lose the mark. Two lines in the key cell fit the row's least height, so a mark coming or going moves nothing.
+
+### A refused value is one `FieldError`, under its input
+**Chose:** `FieldError` (`ui/src/fields.tsx`) draws every refused value on Settings pages, in dialogs and on sign-in: under its input, capitalized, the input keeping its width; in a table cell it adds no width, so no column moves. Each says what the field takes, with its bound ("At most 64 characters"). Every form with a required input sets `noValidate`, and sign-in says Required itself. Save shows no count of refusals. `ui/scripts/field-error.test.ts` fails on a refusal drawn anywhere else.
+**Over:** each form's own place and case; the browser's bubbles; "N not saved" beside Save.
+**Because:** #1886: one refusal read three ways across forms, and the count named the edits "N changed" was already counting. Each refusal shows at its field and Save stops at the first.
+
 ### Red is a refusal; changed and on are ink
 **Chose:** the error tokens (`--red`, `--redhi`) draw only a refusal, trouble or danger. A Draft's edit and a pressed filter are ink.
 **Over:** red for changed; a lighter shade for pressed.
@@ -102,7 +112,7 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** the project (#1822): a page showed "1 changed" and Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view, and asking would make it two clicks.
 
 ### A Secret is one masked field; a required value has an asterisk
-**Chose:** a stored Secret's field is an empty password input whose placeholder is a fixed mask, gone on focus; typing drafts a new value, empty keeps the stored one, and × removes it (`SecretInput`). A value the person must give (`mustGive`: the schema's `required`, with no default, not nullable, not locked) has an asterisk after its key; an emptied required text is refused as missing on both sides.
+**Chose:** a stored Secret's field is an empty password input whose placeholder is a fixed mask in ink, gone on focus; typing drafts a new value, empty keeps the stored one, and × removes it (`SecretInput`). A value the person must give (`mustGive`: the schema's `required`, with no default, not nullable, not locked) has an asterisk after its key; an emptied required text is refused as missing on both sides.
 **Over:** Set, Replace and Remove as separate controls; a mask the length of the value.
 **Because:** a product decision. `secret_list` serves only whether a Secret is set, so a fixed mask needs nothing more from the server, and its length tells nothing.
 
@@ -153,7 +163,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** people mostly add a narrow Media path, such as one for a Tag, that should come before the catch-alls.
 
 ### A Schedule edits in its row
-**Chose:** each Schedule row holds an `on` Switch and an `Every` box (`15m` as placeholder), under the Schedule's raw name in code. An edit joins the Settings page's Draft, so the one top-right Save, or Enter in the box, sends a `schedule_set` per edited row beside the page's `settings_save`; Escape puts the row back. A cadence that is not a Span of at least `1m` is refused in the row, with `spanError`'s words or `Under 1m`, and nothing is sent (#1807).
+**Chose:** each Schedule row holds an `on` Switch and an `Every` box (`15m` as placeholder), under the Schedule's raw name in code. An edit joins the Settings page's Draft, so the one top-right Save, or Enter in the box, sends a `schedule_set` per edited row beside the page's `settings_save`; Escape puts the row back. A cadence that is not a Span of at least `1m` is refused in the row, with `spanError`'s words or `At least 1m`, and nothing is sent (#1807).
 **Over:** an Edit dialog per row; a Save per row; a checkbox, which the page rules leave to the Switch (#959).
 **Because:** a product decision. One Draft keeps one Save on a page that also holds `trackers.backlog_search`.
 

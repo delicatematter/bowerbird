@@ -11,7 +11,7 @@ import { setLeaveGuard } from "./router";
 import { Help } from "./help";
 import { Confirm } from "./confirm";
 import { Modal } from "./modal";
-import { marks, mustGive, scalar } from "./field-marks";
+import { marks, mustGive, originMark, scalar, type OriginMark } from "./field-marks";
 import { sayDone } from "./notice";
 import { SaveCancel } from "./save-cancel";
 import { at, withAt } from "./tree";
@@ -34,15 +34,15 @@ import {
   type SettingsDraft,
 } from "./draft";
 import type { Field, SaveFieldError, SecretListOutput, SettingsSaveOutput } from "./types";
-import { choiceWords, everyError, groupWords, isFrequency, percentValue, rateBytes, spanSeconds } from "./words";
+import { capitalized, choiceWords, DEFAULT_HELP, everyError, groupWords, isFrequency, percentValue, rateBytes, REQUIRED, spanSeconds } from "./words";
 
 
 /** Why a simple field refuses `value`, before any save: what it takes. */
 function invalid(field: Field, value: unknown): string | undefined {
   if (value === undefined) return undefined;
-  if (value === null) return field.nullable ? undefined : field.required ? "required" : field.expects;
+  if (value === null) return field.nullable ? undefined : field.required ? REQUIRED : field.expects;
   // As settings_save refuses it: an emptied required text is missing, not text.
-  if (value === "" && field.required && field.shape === "text") return "required";
+  if (value === "" && field.required && field.shape === "text") return REQUIRED;
   const within = (n: number) => (field.minimum == null || n >= field.minimum) && (field.maximum == null || n <= field.maximum);
   const fits =
     field.shape === "integer"
@@ -329,7 +329,6 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
           {bar("top")}
           {failed && <ErrorBox error={failed} />}
           {children}
-          {errors.length > 0 && <p className="trouble">{errors.length} not saved</p>}
           {bar("bottom")}
         </div>
       )}
@@ -349,8 +348,8 @@ export type Access = {
   errorOf: (key: string) => string | undefined;
   /** Every refusal strictly under `key`, for an input that cannot draw each beside its own place. */
   errorsUnder: (key: string) => SaveFieldError[];
-  /** Origin: values beside the input. */
-  note?: (field: Field) => ReactNode;
+  /** settings_get's Origin of a key, null for the default; a Config item has none. */
+  origin?: (key: string) => string | null;
   /** Whether to draw a Field: a page draws only the keys it holds. */
   shows?: (field: Field) => boolean;
   /** What an unset group holds instead, such as a Rate limit from elsewhere: in words, and the value Edit starts from. */
@@ -393,24 +392,29 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const value = fallback(read.value);
   const original = fallback(read.original);
   const marked = marks(field, above);
-  const lock = marked.locked && <LockedPill why={marked.locked} name={name} />;
   const restarts = marked.restarts && <RestartsPill why={marked.restarts} name={name} />;
-  if (field.shape === "group") return <Group field={field} access={access} name={name} value={value} about={described} lock={lock} restarts={restarts} />;
+  if (field.shape === "group") {
+    const lock = marked.locked && <OriginWord mark={{ origin: "locked", why: marked.locked }} name={name} />;
+    return <Group field={field} access={access} name={name} value={value} about={described} lock={lock} restarts={restarts} />;
+  }
   const changed = !same(value, original);
   const disabled = access.disabled || field.locked != null;
   const off = check && !check.on;
   const error = off ? undefined : ((changed ? invalid(field, value) : undefined) ?? access.errorOf(field.key));
+  const origin = simple(field) || field.locked ? originMark(field, read.value, changed, access.origin?.(field.key), above) : undefined;
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key}>
       <FieldKey name={name}>
         <RequiredMark when={mustGive(field)} />
         <HelpMark field={field} name={name} id={described} />
         {changed && <span className="visually-hidden"> changed</span>}
+        {/* Beside the key, so a mark coming or going never moves the input (#2008). */}
+        {origin && <OriginWord mark={origin} name={name} />}
       </FieldKey>
       <div className="field-value">
         {check && <Switch on={check.on} label={`Use ${name}`} disabled={disabled} onChange={check.onChange} />}
-        {/* A locked value reads whole: an input would clip it. Unset, its own pill is all. */}
-        {off || (lock && (value === null || value === undefined)) ? null : field.locked && lockedText(field, value) !== undefined ? (
+        {/* A locked value reads whole: an input would clip it. */}
+        {off ? null : field.locked && lockedText(field, value) !== undefined ? (
           <span className="locked-value">{lockedText(field, value)}</span>
         ) : (
           (access.input?.({ field, value, disabled, errors: access, onChange: (v) => access.write(field.key, v) }) ?? (
@@ -429,22 +433,27 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
         {!check && simple(field) && !field.locked && (!field.required || field.default != null) && (
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
-        {lock}
         {restarts}
-        {access.note?.(field)}
-        {error && <span className="field-error">{error}</span>}
+        {error && <FieldError>{error}</FieldError>}
       </div>
     </div>
   );
 }
 
-function LockedPill({ why, name }: { why: string; name: string }) {
+/** default, file or locked in one word; the file or the reason behind its question mark. */
+export function OriginWord({ mark, name }: { mark: OriginMark; name: string }) {
+  const word = mark.origin;
   return (
-    <span className="field-mark">
-      <span className="pill pill-off">locked</span>
-      <Help text={why} about={`${name} locked`} />
+    <span className="field-mark origin-mark" data-origin={mark.origin}>
+      <span className="origin-word">{word}</span>
+      <Help text={mark.why ?? DEFAULT_HELP} about={`${name} ${word}`} />
     </span>
   );
+}
+
+/** The one look of a refused value, under its input on every form (#1886). */
+export function FieldError({ children, role }: { children: ReactNode; role?: "alert" }) {
+  return <span className="field-error" role={role}>{typeof children === "string" ? capitalized(children) : children}</span>;
 }
 
 /** The word and its mark wrap as one, so the mark never lands alone on the next line. */
@@ -548,7 +557,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
   const unset = value === null || value === undefined;
   const disabled = access.disabled || field.locked != null;
   const error = access.errorOf(field.key);
-  const refusal = error && <span className="field-error">{error}</span>;
+  const refusal = error && <FieldError>{error}</FieldError>;
   // Unset: one row like any key.
   if (unset) {
     const held = access.inForce?.(field);
@@ -556,18 +565,16 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
       <div className="field" data-key={field.key}>
         <FieldKey name={name}>
           <HelpMark field={field} name={name} id={about} />
+          {lock}
         </FieldKey>
         <div className="field-value">
-          {/* Locked here shows only its pill; under a locked group, the plain word. */}
-          {held?.words ??
-            (field.locked ? !lock && <span className="locked-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
+          {held?.words ?? (field.locked ? <span className="locked-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
           {/* Not "Set": that is a Secret's state word. */}
           {field.nullable && !field.locked && (
             <button type="button" aria-label={`Edit ${name}`} disabled={disabled} onClick={() => access.write(field.key, held?.value ?? defaults(field))}>
               Edit
             </button>
           )}
-          {lock}
           {restarts}
           {refusal}
         </div>
@@ -805,6 +812,8 @@ function SecretInput(props: {
         aria-describedby={props.describedBy}
         value={pending ?? ""}
         placeholder={isSet && !focused ? SECRET_MASK : undefined}
+        // The mask is a value held, not an example: it reads in ink, not placeholder gray (#2008).
+        className={isSet ? "stored" : undefined}
         disabled={props.disabled}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -882,12 +891,12 @@ function ListInput(props: {
                       label={`${props.label} ${index + 1} ${column.key}`}
                       onChange={(v) => set(index, withAt(row, column.key, v))}
                     />
-                    {errorAt(index, column.key) && <span className="field-error">{errorAt(index, column.key)}</span>}
+                    {errorAt(index, column.key) && <FieldError>{errorAt(index, column.key)}</FieldError>}
                   </td>
                 ))}
                 <td className="row-end">
                   <RemoveButton label={`${props.label} ${index + 1}`} disabled={props.disabled} onRemove={() => remove(index)} />
-                  {errorAt(index) && <span className="field-error">{errorAt(index)}</span>}
+                  {errorAt(index) && <FieldError>{errorAt(index)}</FieldError>}
                 </td>
               </tr>
             ))}
@@ -903,7 +912,7 @@ function ListInput(props: {
         <span key={index} className="list-row">
           <Input field={item} value={entry} disabled={props.disabled} label={`${props.label} ${index + 1}`} onChange={(v) => set(index, v)} />
           <RemoveButton label={`${props.label} ${index + 1}`} disabled={props.disabled} onRemove={() => remove(index)} />
-          {errorAt(index) && <span className="field-error">{errorAt(index)}</span>}
+          {errorAt(index) && <FieldError>{errorAt(index)}</FieldError>}
         </span>
       ))}
       {add}
@@ -940,7 +949,7 @@ function MapInput(props: {
               disabled={props.disabled}
               onRemove={() => props.onChange(Object.fromEntries(entries.filter(([k]) => k !== key)))}
             />
-            {error && <span className="field-error">{error}</span>}
+            {error && <FieldError>{error}</FieldError>}
           </div>
         );
       })}
@@ -1010,11 +1019,11 @@ function AnyInput(props: { value: unknown; disabled: boolean; label: string; des
           }
         }}
       />
-      {bad && <span className="field-error">not JSON</span>}
+      {bad && <FieldError>Not JSON</FieldError>}
       {props.errors?.errorsUnder(props.label).map((error, index) => (
-        <span key={index} className="field-error">
+        <FieldError key={index}>
           <code>{error.field}</code> {error.message}
-        </span>
+        </FieldError>
       ))}
     </span>
   );
