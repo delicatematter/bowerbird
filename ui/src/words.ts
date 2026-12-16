@@ -1084,7 +1084,7 @@ const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
 
 /** A Job's one word and its tone: a running one's Stage, or in Fetch its `download`'s word; an ended one's outcome. */
 export function jobWord(
-  job: Pick<JobSummary, "state" | "stage"> & Partial<Pick<JobSummary, "needs_help" | "placed" | "shadowed_at">>,
+  job: Pick<JobSummary, "state" | "stage"> & Partial<Pick<JobSummary, "needs_help" | "placed" | "shadowed_at" | "canceled">>,
   download?: DownloadWordOf | null,
 ): { word: string; tone?: Tone } {
   const placed = job.state === "succeeded" && job.placed ? PLACED_LABEL[job.placed] : undefined;
@@ -1096,10 +1096,17 @@ export function jobWord(
   }
   if (job.state === "failed") {
     if (job.needs_help) return { word: WANT_STATE_LABEL.needs_help, tone: tone("needs_help") };
+    if (job.canceled) return { word: JOB_STATE_LABEL.canceled, tone: "off" };
     return { word: JOB_STATE_LABEL.failed, tone: tone("missing") };
   }
   if (job.state === "succeeded") return { word: JOB_STATE_LABEL.succeeded };
   return { word: JOB_STATE_LABEL[job.state], tone: "off" };
+}
+
+/** "by Ada": who canceled the Download a Job ended on; "" when no one is named. */
+export function canceledByLabel(job: Pick<JobSummary, "canceled">): string {
+  const name = job.canceled?.by?.name;
+  return name ? `by ${name}` : "";
 }
 
 /** "try 3": the send a succeeded Job placed, counting forgotten refusals; "" on its first. */

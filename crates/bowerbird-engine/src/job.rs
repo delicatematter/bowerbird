@@ -495,6 +495,8 @@ pub enum StepDetail {
     /// Written before #1055, when a Part gave up after too many Refusals in a row: the
     /// Releases, newest first.
     NeedsHelp { release_names: Vec<String> },
+    /// On the refuse step of a person's cancel: the Caller who canceled.
+    Canceled { by: String },
 }
 
 impl StepDetail {
@@ -2047,6 +2049,20 @@ pub(crate) fn left_needs_help(connection: &Connection, id: &JobId) -> Result<boo
         |row| row.get(0),
     )?;
     Ok(found)
+}
+
+/// Who canceled, when the Job's newest refuse step is a person's cancel. Its caller also
+/// checks the Job ended in Decide: a Release sent after the cancel can fail with no refuse
+/// step of its own.
+pub(crate) fn ended_on_cancel(
+    connection: &Connection,
+    id: &JobId,
+) -> Result<Option<String>, StoreError> {
+    let newest = steps_of(connection, id, Some(REFUSE_STEP))?.pop();
+    Ok(match newest.and_then(|step| step.detail) {
+        Some(StepDetail::Canceled { by }) => Some(by),
+        _ => None,
+    })
 }
 
 /// Whether a Job of the Title started after `id` placed the Part. Ids are in order of

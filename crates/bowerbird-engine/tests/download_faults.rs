@@ -1480,6 +1480,40 @@ async fn a_restart_tries_once_and_keeps_the_warning() {
 impl Offered {
     /// `download_cancel` on the Title's running Job.
     async fn cancel_download(&self) -> Result<serde_json::Value, OperationError> {
+        self.cancel_download_as(Caller::User(UserId::generate()))
+            .await
+    }
+
+    /// A User named `name`, as `user_add` stores one.
+    async fn person(&self, name: &'static str) -> Caller {
+        let id = UserId::generate();
+        let user = id.clone();
+        (self.world.store)
+            .call(move |c| {
+                let body = serde_json::json!({
+                    "id": user,
+                    "email": "someone@example.test",
+                    "display_name": name,
+                    "password_hash": null,
+                    "new_want_profile_id": null,
+                    "added_at": "2026-12-01T00:00:00Z",
+                });
+                c.execute(
+                    "INSERT INTO user (id, email, body) VALUES (?1, ?2, ?3)",
+                    (&user, "someone@example.test", body.to_string()),
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        Caller::User(id)
+    }
+
+    /// `download_cancel` on the Title's running Job, by `caller`.
+    async fn cancel_download_as(
+        &self,
+        caller: Caller,
+    ) -> Result<serde_json::Value, OperationError> {
         let title_id = self.title_id.clone();
         let job_id: String = self
             .world
@@ -1496,12 +1530,130 @@ impl Offered {
             .unwrap();
         let mut registry = Registry::default();
         bowerbird_engine::register(&mut registry, &self.engine, &self.world.store).unwrap();
+        let input = serde_json::json!({ "job_id": job_id });
+        registry
+            .call(CallContext { caller }, "download_cancel", input)
+            .await
+    }
+
+    /// `job_list`'s newest Job of the Title.
+    async fn newest_job(&self) -> serde_json::Value {
+        let mut registry = Registry::default();
+        bowerbird_engine::register(&mut registry, &self.engine, &self.world.store).unwrap();
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };
-        let input = serde_json::json!({ "job_id": job_id });
-        registry.call(context, "download_cancel", input).await
+        let input = serde_json::json!({ "title_id": self.title_id });
+        let listed = registry.call(context, "job_list", input).await.unwrap();
+        listed["items"][0].clone()
     }
+}
+
+/// #1879: a person cancels each Release in turn and the search after finds nothing: the Job
+/// names the cancel and who made it, after a Forget too.
+/// Mutation: the cancel's refuse step names no one: null once forgotten.
+#[tokio::test]
+async fn a_job_whose_cancel_left_nothing_to_send_names_who_canceled() {
+    for of in BOTH {
+        let offered = offered(of, World::new(), None).await;
+        let [first, second] = offered.names;
+        let ada = offered.person("Ada").await;
+        offered.tick().await;
+        offered.cancel_download_as(ada.clone()).await.unwrap();
+        offered.tick().await;
+        offered.tick().await;
+        assert_eq!(offered.added(), [first, second], "{of:?}");
+        assert_eq!(
+            offered.newest_job().await["canceled"],
+            serde_json::Value::Null,
+            "{of:?}: it goes on with the next"
+        );
+        offered.cancel_download_as(ada).await.unwrap();
+        offered.tick().await;
+        offered.tick().await;
+
+        let job = offered.newest_job().await;
+        assert_eq!(job["state"], "failed", "{of:?}: {job:#}");
+        let by_ada = serde_json::json!({ "by": { "name": "Ada", "removed": false } });
+        assert_eq!(job["canceled"], by_ada, "{of:?}: {job:#}");
+
+        offered.forget_refusals().await;
+        let job = offered.newest_job().await;
+        assert_eq!(job["canceled"], by_ada, "{of:?}: forgotten");
+    }
+}
+
+/// #1879: after a cancel the next Release is sent, then fails in Fetch on its Tracker
+/// switched off, which writes no refuse step: the Job failed on that Release, not on the
+/// cancel. Mutation: `canceled` leaves out the Decide guard: it reads canceled.
+#[tokio::test]
+async fn a_job_whose_next_release_failed_after_a_cancel_names_no_cancel() {
+    let mut offered = offered(Of::Film, World::new(), None).await;
+    offered.tick().await;
+    offered.cancel_download().await.unwrap();
+    let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
+    offered.world.client.fail_adds(Some(down));
+    offered.tick().await;
+    offered.tick().await;
+    let tried = offered.added();
+    assert_eq!(
+        tried.last().map(String::as_str),
+        Some(offered.names[1]),
+        "{tried:?}"
+    );
+    offered.world.client.fail_adds(None);
+    let off = Plugins {
+        indexers: common::indexers(Vec::new()),
+        ..offered.plugins.clone()
+    };
+    offered.engine = (offered.world).engine(offered.world.settings(), off);
+    offered.tick_after(1).await;
+    offered.tick_after(2).await;
+    let job = offered.newest_job().await;
+    assert_eq!(job["state"], "failed", "{job:#}");
+    assert_eq!(job["stage"], "fetch", "{job:#}");
+    assert_eq!(job["canceled"], serde_json::Value::Null, "{job:#}");
+}
+
+impl Offered {
+    /// `refusal_clear` for each of the Title's Parts.
+    async fn forget_refusals(&self) {
+        let title_id = self.title_id.clone();
+        let parts = (self.world.store)
+            .call(move |c| want::parts(c, &title_id))
+            .await
+            .unwrap();
+        let mut registry = Registry::default();
+        bowerbird_engine::register(&mut registry, &self.engine, &self.world.store).unwrap();
+        for part in parts {
+            let context = CallContext {
+                caller: Caller::User(UserId::generate()),
+            };
+            let input = serde_json::json!({ "part_id": part.id });
+            registry
+                .call(context, "refusal_clear", input)
+                .await
+                .unwrap();
+        }
+    }
+}
+
+/// #1879: a Job whose next Download vanished after a person's cancel failed on that, not on
+/// the cancel. Mutation: `ended_on_cancel` reads the oldest refuse step: it reads canceled.
+#[tokio::test]
+async fn a_job_refused_after_a_cancel_names_no_cancel() {
+    let offered = offered(Of::Film, World::new(), None).await;
+    offered.tick().await;
+    offered.cancel_download().await.unwrap();
+    offered.tick().await;
+    offered.tick().await;
+    assert_eq!(offered.added(), offered.names);
+    offered.world.client.forget(&id(2));
+    offered.tick().await;
+    offered.tick().await;
+    let job = offered.newest_job().await;
+    assert_eq!(job["state"], "failed", "{job:#}");
+    assert_eq!(job["canceled"], serde_json::Value::Null, "{job:#}");
 }
 
 /// BEHAVIORS.md 5.15: a canceled Download is removed with its files, its Release is blocked,

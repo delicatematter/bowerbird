@@ -904,6 +904,12 @@ export type Job = {
   want_id: WantId | null;
 };
 
+/** Who canceled the Download a Job ended on. */
+export type JobCanceled = {
+  /** Absent when the Caller is no longer known by name. */
+  by: CallerName | null;
+};
+
 /** A Job's id, `job_` and 17 letters or digits. */
 export type JobId = string;
 
@@ -919,6 +925,11 @@ export type JobState = "running" | "succeeded" | "failed" | "canceled";
 
 /** A Job with what it is for, so a list can name it without reading each Title. */
 export type JobSummary = {
+  /**
+   * A failed Job that ended on a person's cancel: the search after it found nothing to
+   * send. It reads Canceled, not Failed.
+   */
+  canceled: JobCanceled | null;
   /**
    * RFC 3339, UTC: when it chooses among the Releases it collects, set once something
    * better than what is held appeared. A running Job in Search or Decide with this set
@@ -2958,6 +2969,9 @@ export type StepDetail = {
 } | {
   name: "needs_help";
   release_names: string[];
+} | {
+  by: string;
+  name: "canceled";
 };
 
 export type StepOutcome = "ok" | "accepted" | "rejected" | "failed";

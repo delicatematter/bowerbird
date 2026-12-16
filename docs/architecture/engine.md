@@ -276,6 +276,12 @@
 **Because:** the stored Refusal is what Decide skips, so it is what "refused" means; step names that take a Release would be a second list to keep in step. The cost: a Job that refused a Release, had it forgotten, took it again and refused it again reads both refusals as kept.
 **Revisit if:** that case turns up on a real Job.
 
+### A Job that ended on a cancel stays `failed` and reads Canceled (#1879)
+**Chose:** the Job stays `failed`. `job_list` serves `canceled` when it ended in Decide and its newest refuse step is a person's cancel. The step names who canceled (`StepDetail::Canceled`).
+**Over:** ending such a Job in state `canceled`.
+**Because:** `canceled` means no search ran: pacing skips such a Job when it reads when a Part was last searched, and the fold reads `failed`.
+**Revisit if:** another reader needs to tell such a Job apart from a failed one.
+
 ### Stall clocks live in memory, their start in the stored progress
 **Chose:** the worker keeps each running Download's last progress and when it last moved, by Job, in memory. The clock runs only while the client says `downloading`. Once a Download has been stuck 10 minutes, its kind and start go into the stored `DownloadProgress.stuck`; a restart resumes the clock from there.
 **Over:** a column per Download; restarting the clock at each start.

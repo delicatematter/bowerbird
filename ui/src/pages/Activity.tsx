@@ -28,6 +28,7 @@ import {
   CONFIG_ACTION_LABEL,
   WANT_STATE_LABEL,
   WARNING_CLOSED_LABEL,
+  canceledByLabel,
   configItemWords,
   countOf,
   dateLabel,
@@ -487,7 +488,7 @@ function jobPhrase(job: JobSummary): string {
     return choosing && job.choose_at ? `chooses ${shortTimeLabel(job.choose_at, Date.now())}` : "";
   }
   const last = job.last_step;
-  if (job.state === "failed" && last) return endedReason(last);
+  if (job.state === "failed" && last) return [canceledByLabel(job), endedReason(last)].filter(Boolean).join(" · ");
   return triesLabel(job);
 }
 

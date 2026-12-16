@@ -4785,6 +4785,7 @@ impl Engine {
         let mut step =
             NewStepResult::new(stage, job::REFUSE_STEP, StepOutcome::Failed, reason.clone());
         step.release_name = Some(release.name.clone());
+        step.detail = (blocked_by.clone()).map(|by| Box::new(StepDetail::Canceled { by }));
         steps.push(step);
         let events = vec![Event::ReleaseRefused {
             by: blocked_by.clone(),

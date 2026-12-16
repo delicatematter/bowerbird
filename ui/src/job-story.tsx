@@ -72,7 +72,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
   const ruledOut = offered.filter((o) => o.step.outcome !== "accepted");
   // Decide's own failures, then Fetch, Process and Place.
   const rest = steps.filter(
-    (step) => step.detail == null || step.detail.name === "missed" || step.detail.name === "needs_help",
+    (step) => step.detail == null || ["missed", "needs_help", "canceled"].includes(step.detail.name),
   );
   return (
     <>

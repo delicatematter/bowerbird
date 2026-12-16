@@ -597,6 +597,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_download_another_job_still_holds_does_not_read_stopping`; `a_cancel_drops_progress_no_running_job_holds`
   - Code: `held_by` (`crates/bowerbird-engine/src/operations.rs`); `want::set_stopping`
   - Mutated: `held_by` keeping the last running Job per download (the row reads Stopping); `set_stopping` marking without a running Job (both Parts read Stopping)
+- **5.34** A job can end on your cancel. That is when the search after the cancel finds nothing else to send. The job then reads Canceled, not Failed, in Activity and in the title's history. It names who canceled. It still names them after the release is forgotten. A job that sent another release after the cancel and failed on it reads Failed.
+  - Tests: `a_job_whose_cancel_left_nothing_to_send_names_who_canceled`; `a_job_refused_after_a_cancel_names_no_cancel`; `a_job_whose_next_release_failed_after_a_cancel_names_no_cancel` (`crates/bowerbird-engine/tests/download_faults.rs`); `ui/scripts/job-canceled.test.ts`
+  - Code: `job::ended_on_cancel` (`bowerbird-engine/src/job.rs`), `canceled` (`bowerbird-engine/src/operations.rs`), `jobWord` and `canceledByLabel` (`ui/src/words.ts`), `ui/src/job-story.tsx`
+  - Mutated: the cancel's step naming no one (no name once forgotten); `ended_on_cancel` reading the oldest refuse step (a later refusal reads Canceled); `canceled` not requiring the Job ended in Decide (a later Fetch failure reads Canceled); `jobWord` leaving out `canceled` (it reads Failed); History leaving out `canceledByLabel` (no name); the Job's story dropping the cancel's step
 
 ## 6. When things come out
 

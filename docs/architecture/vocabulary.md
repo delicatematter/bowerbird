@@ -77,7 +77,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Search at | `WantDetail::search_at`, `want::SearchAtOf`, `Engine::search_starts`, `BacklogSearch::starts` | `search_at` | When the worker's next search for one of a Want's Parts starts, foreseen from the search pacer and the backlog search's queue. Beside `match_at` for an unmatched Want; `want::Due` carries both. |
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step. |
-| Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest` | The typed facts of a Search or Decide step result. |
+| Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `ruled_out`, `ruled_out_words`, `decided_by`, `refusals`, `running_assumed`, `largest`, `canceled` | The typed facts of a Search or Decide step result, and of a person's cancel's refuse step (`canceled`, who canceled). |
 | Missed | `Missed`, `MissCause`, `BestMissed`, `WantDetail::missed` | `missed`, `asked`, `causes`, `best`, `lacked`, `unsearched`, `unsure`, `lead`, `words`, `terms` | What a Decide that took nothing saw, and why. |
 | Best seen | `BestSeen`, `WantDetail::best_seen`, `want::with_best_seen` | `best_seen`, `why`, `indexers` | With nothing held, the `best` of a film's last Missed, or of each season's with no episode held, with the Trackers that offered it. |
 
@@ -200,6 +200,7 @@ Rust `JobState`, column `state`.
 | `running` | Its Stage's Want state: Searching, Choosing, Processing; in Fetch its Download's word (Download words), Shadowed while it holds a Shadow choice |
 | `succeeded` | In library |
 | `failed`, `needs_help` | Needs help |
+| `failed`, `canceled` (it ended in Decide and its newest refuse step is a person's cancel: the search after found nothing to send) | Canceled, then who canceled |
 | `failed`, otherwise | Failed |
 | `canceled` | Canceled |
 

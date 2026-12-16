@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+bowerbird-auth.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-library.workspace = true
 bowerbird-metadata.workspace = true

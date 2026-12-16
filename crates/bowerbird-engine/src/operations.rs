@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::SeedingRule;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId, WarningId,
@@ -26,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{Changed, Engine, judge_held, wanting_better, wanting_better_when_done};
 use crate::feed::Feed;
-use crate::job::{self, Job, JobRow, JobState, StepResult};
+use crate::job::{self, Job, JobRow, JobState, Stage, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
 use crate::plugins::SeedingRules;
 use crate::refusal::{self, Refusal};
@@ -1428,6 +1429,9 @@ pub struct JobSummary {
     pub refusals: Vec<job::JobRefusal>,
     /// It left a Part `needs_help`: a failed Job reads Needs help, else Failed.
     pub needs_help: bool,
+    /// A failed Job that ended on a person's cancel: the search after it found nothing to
+    /// send. It reads Canceled, not Failed.
+    pub canceled: Option<JobCanceled>,
     /// Its newest step result other than the bare `needs help` marker: what an ended Job
     /// ended on, and why.
     pub last_step: Option<StepResult>,
@@ -1441,6 +1445,13 @@ pub struct JobSummary {
     pub replaced: Vec<ReplacedFile>,
     /// A succeeded Job's files now; null for any other.
     pub placed: Option<Placed>,
+}
+
+/// Who canceled the Download a Job ended on.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct JobCanceled {
+    /// Absent when the Caller is no longer known by name.
+    pub by: Option<CallerName>,
 }
 
 /// What became of the files a succeeded Job placed.
@@ -1478,6 +1489,26 @@ fn placed(connection: &Connection, job: &Job) -> Result<Option<Placed>, StoreErr
     }))
 }
 
+/// A Job that failed in Decide, where nothing else to send ends it, after a person's cancel.
+/// A Release sent after the cancel that fails later writes no refuse step of its own, so the
+/// stage tells the two apart.
+fn canceled(
+    connection: &Connection,
+    job: &Job,
+    needs_help: bool,
+) -> Result<Option<JobCanceled>, StoreError> {
+    if job.state != JobState::Failed || job.stage != Stage::Decide || needs_help {
+        return Ok(None);
+    }
+    let Some(by) = job::ended_on_cancel(connection, &job.id)? else {
+        return Ok(None);
+    };
+    let mut names = caller_names(connection, date::now_seconds(), Some(by.as_str()))?;
+    Ok(Some(JobCanceled {
+        by: names.remove(&by),
+    }))
+}
+
 /// The Title, read once per list.
 fn title_of(
     connection: &Connection,
@@ -1505,6 +1536,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
     {
         let title = title_of(connection, &mut titles, &job.title_id)?;
         let parser = bowerbird_parser::for_kind(title.kind);
+        let needs_help = job::left_needs_help(connection, &job.id)?;
         summaries.push(JobSummary {
             placed: placed(connection, &job)?,
             indexer_id: release.as_ref().map(|release| release.indexer_id.clone()),
@@ -1524,7 +1556,8 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
                 replaced_files
             },
             refusals: job::refusals(connection, &job.id)?,
-            needs_help: job::left_needs_help(connection, &job.id)?,
+            canceled: canceled(connection, &job, needs_help)?,
+            needs_help,
             last_step: job::last_step(connection, &job.id)?,
             part_numbers: part_numbers(connection, &job.part_ids)?,
             job,
