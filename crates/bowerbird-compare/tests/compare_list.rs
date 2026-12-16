@@ -3,7 +3,7 @@
 
 use bowerbird_compare::{CompareRecord, CompareSettings, ComparedPart, Connection, RecordKind};
 use bowerbird_core::id::{
-    EventId, IndexerId, JobId, MediaPathId, ProfileId, ReleaseId, StepResultId,
+    EventId, IndexerId, JobId, MediaPathId, ProfileId, ReleaseId, StepResultId, TitleId,
 };
 use bowerbird_core::plugin::PartMetadata;
 use bowerbird_core::want::Announced;
@@ -246,19 +246,19 @@ impl World {
 
     /// A Feed reject of `release` for `title`, seen `hours` ago, with `info_url`.
     async fn feed_reject(&self, hours: f64, title: &Title, release: &str, info_url: &str) {
-        self.kept_reject(hours, title, release, info_url, false, None)
+        self.kept_reject(hours, title, release, info_url, FeedReject::of, None)
             .await;
     }
 
-    /// [`World::feed_reject`], `passed_over` when its Tracker is not used for `title`, from
-    /// a Category that states `category_language`.
+    /// [`World::feed_reject`], kept as `kept` keeps it, from a Category that states
+    /// `category_language`.
     async fn kept_reject(
         &self,
         hours: f64,
         title: &Title,
         release: &str,
         info_url: &str,
-        passed_over: bool,
+        kept: fn(&TitleId, &Release, i64) -> FeedReject,
         category_language: Option<bowerbird_core::Language>,
     ) {
         let indexer_id = IndexerId::new("tracker");
@@ -276,10 +276,7 @@ impl World {
             info_hash: None,
             category_language,
         };
-        let reject = FeedReject {
-            passed_over,
-            ..FeedReject::of(&title.id, &found, self.ago(hours))
-        };
+        let reject = kept(&title.id, &found, self.ago(hours));
         self.with(move |c| feed_reject::keep(c, &[reject]).unwrap())
             .await;
     }
@@ -1077,7 +1074,7 @@ async fn a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out() {
             &title,
             name,
             "https://tracker.example/t/24",
-            true,
+            FeedReject::passed_over,
             None,
         )
         .await;
@@ -1091,6 +1088,38 @@ async fn a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out() {
         json!({"cause": "ruled_out",
             "by": {"kind": "feed", "indexer_id": "tracker", "seen_at": seen_at},
             "judged_at": seen_at, "reason": "Tracker not used for it", "beaten_by": null}),
+    );
+}
+
+/// #1773: a Feed showed an episode the source did not list, even looked up again. By the
+/// time Compare reads, the source lists it and today's rules take the name. The row gives
+/// the reason as it stood when the Feed showed it.
+#[tokio::test]
+async fn a_grab_a_feed_kept_as_not_listed_reads_ruled_out_for_that_reason() {
+    let world = World::new(true);
+    let (title, _) = world.show("Silver Reach", 76, 2).await;
+    let name = "Silver.Reach.S02E02.1080p.WEB-DL-GRP";
+    world
+        .kept_reject(
+            10.0,
+            &title,
+            name,
+            "https://tracker.example/t/76",
+            FeedReject::not_listed,
+            None,
+        )
+        .await;
+    world.grab(1.0, episode(76, 2), name).await;
+
+    let list = world.list(json!({"differs": "bowerbird_nothing"})).await;
+
+    let seen_at = json!(date::timestamp(world.ago(10.0)));
+    assert_eq!(list["items"][0]["parts"], "S02E02", "{list}");
+    assert_eq!(
+        list["items"][0]["bowerbird"]["nothing"],
+        json!({"cause": "ruled_out",
+            "by": {"kind": "feed", "indexer_id": "tracker", "seen_at": seen_at},
+            "judged_at": seen_at, "reason": "Source did not list it", "beaten_by": null}),
     );
 }
 
@@ -1196,7 +1225,7 @@ async fn a_feed_rejects_category_language_gives_its_reason() {
     let link = "https://tracker.example/t/42";
     let hungarian = Some(bowerbird_core::Language::Hungarian);
     world
-        .kept_reject(20.0, &title, name, link, false, hungarian)
+        .kept_reject(20.0, &title, name, link, FeedReject::of, hungarian)
         .await;
     world.grab(2.0, film(42), name).await;
 

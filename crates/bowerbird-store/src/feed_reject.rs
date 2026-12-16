@@ -16,7 +16,7 @@ pub const KEPT_FOR: i64 = 14 * 86_400;
 pub const PER_TITLE: u32 = 200;
 
 /// What `release_explain` needs to judge the Release again, and what finds it: its
-/// Tracker, links and name. No verdict but `passed_over`: the rest is judged at read time.
+/// Tracker, links and name. No verdict but `passed_over` and `not_listed`: the rest is judged at read time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeedReject {
     pub title_id: TitleId,
@@ -37,7 +37,6 @@ pub struct FeedReject {
     pub passed_over: bool,
     /// It names a season or episode the source did not list, even when looked up again at
     /// the poll (#1770). A later judgment cannot tell, since the source may list it by then.
-    // #1773: compare_list gives it as the reason.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub not_listed: bool,
 }

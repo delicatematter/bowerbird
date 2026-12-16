@@ -146,13 +146,15 @@ export type BowerbirdNothing = {
   cause: "ruled_out";
   /**
    * When it was judged, RFC 3339. A Feed's is judged now, by today's Rules; one its
-   * Tracker was not used for, when the Feed showed it.
+   * Tracker was not used for, or naming an episode the source did not list, when the
+   * Feed showed it.
    */
   judged_at: string;
   /**
-   * Why it lost: a Job's Rule, `release_explain`'s answer for a Feed's, or that its
-   * Tracker is not used for the Title. Absent when a Job accepted it, today's Rules
-   * take it, or the Title's Profile is gone.
+   * Why it lost: a Job's Rule, `release_explain`'s answer for a Feed's, that its
+   * Tracker is not used for the Title, or that the source did not list its episode.
+   * Absent when a Job accepted it, today's Rules take it, or the Title's Profile is
+   * gone.
    */
   reason: string | null;
 } | {

@@ -112,11 +112,13 @@ pub enum BowerbirdNothing {
     RuledOut {
         by: RuledOutBy,
         /// When it was judged, RFC 3339. A Feed's is judged now, by today's Rules; one its
-        /// Tracker was not used for, when the Feed showed it.
+        /// Tracker was not used for, or naming an episode the source did not list, when the
+        /// Feed showed it.
         judged_at: String,
-        /// Why it lost: a Job's Rule, `release_explain`'s answer for a Feed's, or that its
-        /// Tracker is not used for the Title. Absent when a Job accepted it, today's Rules
-        /// take it, or the Title's Profile is gone.
+        /// Why it lost: a Job's Rule, `release_explain`'s answer for a Feed's, that its
+        /// Tracker is not used for the Title, or that the source did not list its episode.
+        /// Absent when a Job accepted it, today's Rules take it, or the Title's Profile is
+        /// gone.
         reason: Option<String>,
         /// The Release the Job took instead.
         beaten_by: Option<String>,
@@ -1100,6 +1102,9 @@ fn compare(
 /// The reason of a Feed reject whose Tracker's `searching.used_for` leaves the Title out.
 const NOT_USED_FOR: &str = "Tracker not used for it";
 
+/// The reason of a Feed reject naming an episode the source did not list at the poll.
+const NOT_LISTED_THEN: &str = "Source did not list it";
+
 /// One row before it is served: one film, or a run of episodes.
 struct Group {
     first: Key,
@@ -1169,14 +1174,20 @@ impl Group {
                 });
                 (Some(BowerbirdNothing::NotSeen { verdict: None }), pending)
             }
-            Some(WhyNothing::Feed(reject)) if reject.passed_over => {
+            // Passed over first: such a Release was never judged.
+            Some(WhyNothing::Feed(reject)) if reject.passed_over || reject.not_listed => {
+                let reason = if reject.passed_over {
+                    NOT_USED_FOR
+                } else {
+                    NOT_LISTED_THEN
+                };
                 let cause = BowerbirdNothing::RuledOut {
                     by: RuledOutBy::Feed {
                         indexer_id: reject.indexer_id,
                         seen_at: date::timestamp(reject.seen_at),
                     },
                     judged_at: date::timestamp(reject.seen_at),
-                    reason: Some(NOT_USED_FOR.to_owned()),
+                    reason: Some(reason.to_owned()),
                     beaten_by: None,
                 };
                 (Some(cause), Pending::Nothing)

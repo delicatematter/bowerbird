@@ -210,10 +210,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_release_the_source_still_does_not_list_is_kept_and_costs_one_lookup_an_hour`
   - Code: `Engine::refresh_past_the_cache`
   - Mutated: the hour cut to nothing failed it ("once an hour, not once a poll")
-- **3.15** When the show still does not list it, Bowerbird keeps the release as turned down (3.9). It marks the release as naming an episode the source did not list.
-  - Tests: `a_release_the_source_still_does_not_list_is_kept_and_costs_one_lookup_an_hour`
-  - Code: `FeedReject::not_listed` (`bowerbird-store/src/feed_reject.rs`)
-  - Mutated: kept as a plain turned-down release failed it
+- **3.15** When the show still does not list it, Bowerbird keeps the release as turned down (3.9). It marks the release as naming an episode the source did not list. The Compare page reads such a release as ruled out for that reason. The source may list the episode by then, but the reason stays.
+  - Tests: `a_release_the_source_still_does_not_list_is_kept_and_costs_one_lookup_an_hour`; `a_grab_a_feed_kept_as_not_listed_reads_ruled_out_for_that_reason` (`crates/bowerbird-compare/tests/compare_list.rs`)
+  - Code: `FeedReject::not_listed` (`bowerbird-store/src/feed_reject.rs`); `Group::row` (`bowerbird-compare/src/compare_list.rs`)
+  - Mutated: kept as a plain turned-down release failed it; `not_listed` not read by `compare_list` failed the Compare test (the reason read null)
 - **3.16** A restart costs no backlog search. After one, the backlog search asks each tracker just what it would have asked without it.
   - Tests: `a_restart_repeats_no_backlog_search` (`crates/bowerbird-engine/tests/season_upgrades.rs`)
   - Code: `pacing::BacklogSearch`, `backlog_search::read`, `backlog_search::write`, `Engine::backlog_state`
