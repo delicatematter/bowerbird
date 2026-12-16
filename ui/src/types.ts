@@ -1435,6 +1435,24 @@ export type LoggedEvent = {
   name: "title_removed";
   title: Title;
 } | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  /** Copied to another file system, then the old files deleted; else one rename. */
+  copied: boolean;
+  files: number;
+  from: MediaPathId;
+  /** The Title's folder before and after the move, absolute. */
+  from_folder: string;
+  /**
+   * What stayed in the old place, each with why: a file the Guard kept, a folder not
+   * empty.
+   */
+  kept: string[];
+  name: "title_moved";
+  title: Title;
+  to: MediaPathId;
+  to_folder: string;
+} | {
   name: "warning_raised";
   warning: Warning;
 } | {
@@ -1934,6 +1952,31 @@ export type Missed = {
 export type Mode = "active" | "shadow";
 
 export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
+
+/** A file Move to takes. */
+export type MoveFile = {
+  bytes: number;
+  method: MoveMethod;
+  /** The same in both Media paths. */
+  path: LibraryPath;
+  /**
+   * Its Part's Download seeds and it is hard-linked: a copy costs its size until the
+   * Download leaves.
+   */
+  seeding: boolean;
+};
+
+/** How a file gets to the other Media path. */
+export type MoveMethod = "rename" | "copy";
+
+export type MoveRefusal = {
+  cause: MoveRefused;
+  /** The values behind it, e.g. the space needed and free; empty when the cause says all. */
+  reason: string;
+};
+
+/** Why Move to refuses. */
+export type MoveRefused = "read_only" | "shadow" | "busy" | "absent" | "overlap" | "taken" | "no_room" | "shared_folder" | "loose" | "split" | "changed";
 
 /**
  * Where the metadata source placed a Title among the results sharing its Kind, name and
@@ -2994,7 +3037,7 @@ export type SourceFound = {
 
 export type Span = string;
 
-export type Stage = "search" | "decide" | "fetch" | "process" | "place";
+export type Stage = "search" | "decide" | "fetch" | "process" | "place" | "move";
 
 /** What Bowerbird holds of a Tracker's Access as it is now, without calling the site. */
 export type Standing = "none" | "signed_in" | "working" | "refused" | "sign_in_held";
@@ -4639,6 +4682,40 @@ export type TitleLookupOutput = {
   title: TitleMetadata;
 };
 
+export type TitleMoveOutput = {
+  /** False for a plan. */
+  applied: boolean;
+  /** The Media path the placement rules pick for it now; null when none does. */
+  by_rules: MediaPathId | null;
+  /** Another filesystem: each file is copied, checked, then deleted from `from`. */
+  copies: boolean;
+  /** The old folder, absolute, removed once its files are deleted; null for a rename. */
+  deletes_folder: string | null;
+  /** Every file in the folder with a UTF-8 name. */
+  files: MoveFile[];
+  /** The Title's folder, the same name in both. */
+  folder: LibraryPath;
+  /** `to`'s free space; null when it could not be read. */
+  free_bytes: number | null;
+  /** Where its files are. */
+  from: MediaPathId;
+  /** The Move to Job; null for a plan. */
+  job_id: JobId | null;
+  /** What stayed at `from`, each with why: a file the Guard kept, a folder not empty. */
+  kept: string[];
+  /** What a copy needs at `to`; 0 for a rename. */
+  needs_bytes: number;
+  /**
+   * The Media paths it may move to, in Config's order; `from` and those only for the other
+   * Kind are left out.
+   */
+  offered: MediaPathId[];
+  /** Empty when it may move. */
+  refused: MoveRefusal[];
+  title: Title;
+  to: MediaPathId;
+};
+
 export type TitleRefreshOutput = {
   /** The Title asked for; empty without `title_id`. */
   refreshed: RefreshedTitle[];
@@ -5511,6 +5588,16 @@ export type TitleLookupInput = {
   tmdb_id?: number | null;
   /** TheTVDB's, which Skyhook knows every show by. */
   tvdb_id?: number | null;
+};
+
+export type TitleMoveInput = {
+  /** The plan's `files`, required to apply: refused when they differ now. */
+  files?: MoveFile[] | null;
+  /** Required to apply; a plan without one plans for the rules' pick. */
+  media_path_id?: MediaPathId | null;
+  /** Say what moving would do, change nothing. */
+  plan?: boolean;
+  title_id: TitleId;
 };
 
 export type TitleRefreshInput = {

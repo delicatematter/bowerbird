@@ -262,7 +262,7 @@ pub fn add_picked(
 }
 
 /// The Media path `title_id`'s files go to unless its live files are elsewhere.
-pub(crate) fn pick_media_path(
+pub fn pick_media_path(
     connection: &Connection,
     title_id: &TitleId,
     media_path_id: &MediaPathId,

@@ -163,12 +163,15 @@ pub(crate) struct Inner {
     /// The client's category as `/metrics` shows it.
     pub(crate) transfer: Mutex<Transfer>,
     /// The one Job whose Process and Place runs off the round (engine.md).
-    file_work: Mutex<Option<FileWork>>,
+    pub(crate) file_work: Mutex<Option<FileWork>>,
+    /// The Titles Move to is moving now. Not `file_work`: a copy may take hours, and holding
+    /// that slot would stop every other Title's placing.
+    pub(crate) moving: std::sync::Mutex<HashSet<TitleId>>,
 }
 
 /// One Job's Process and Place, in a task of its own so the round goes on meanwhile.
-struct FileWork {
-    job_id: JobId,
+pub(crate) struct FileWork {
+    pub(crate) job_id: JobId,
     /// Set when the Job is to stop: the task places nothing once it reads it.
     stop: Arc<AtomicBool>,
     task: FileTask,
@@ -554,6 +557,7 @@ impl Engine {
                 statting,
                 transfer: Mutex::default(),
                 file_work: Mutex::default(),
+                moving: std::sync::Mutex::default(),
                 settings,
                 downloads,
                 wants,
@@ -624,6 +628,7 @@ impl Engine {
         tokio::spawn(async move { live.read_live_progress().await });
         let engine = self.clone();
         tokio::spawn(async move {
+            engine.end_interrupted_moves().await;
             engine.remove_placing_leftovers().await;
             engine.remove_unpack_folders(None).await;
             engine.check_client_configured().await;
@@ -4991,7 +4996,7 @@ impl Engine {
                     Err(_) => false,
                 },
                 Stage::Process | Stage::Place => true,
-                Stage::Search | Stage::Decide => false,
+                Stage::Search | Stage::Decide | Stage::Move => false,
             };
             let needs_help = false; // a canceled Job asks nobody
             match self
@@ -5497,9 +5502,10 @@ impl Engine {
             id.clone(),
         );
         let job_id = job.id.clone();
-        // Two rounds at once (a test's `tick` while the worker runs) start one task.
+        // Two rounds at once (a test's `tick` while the worker runs) start one task. A Title
+        // that is moving places nothing until the move ends.
         let mut slot = self.inner.file_work.lock().await;
-        if slot.is_some() {
+        if slot.is_some() || self.is_moving(&title.id) {
             return;
         }
         let task = {
@@ -6788,8 +6794,9 @@ impl Engine {
         }
     }
 
-    /// Removes `job`'s Unpack folder from every Media path, or with `None`, every one there:
-    /// only at startup, before the worker places anything, when any is a crash's leftover.
+    /// Removes `job`'s Unpack folder from every Media path, or with `None`, every one there and
+    /// every Move to copy's folder: only at startup, before the worker places anything, when
+    /// any is a crash's leftover.
     pub async fn remove_unpack_folders(&self, job: Option<&JobId>) {
         let Some(library) = self.inner.library_config.library() else {
             return;
@@ -6805,7 +6812,11 @@ impl Engine {
                         .into_iter()
                         .flatten()
                         .filter_map(Result::ok)
-                        .filter(|entry| is_unpack_folder_name(&entry.file_name()))
+                        .filter(|entry| {
+                            let name = entry.file_name();
+                            is_unpack_folder_name(&name)
+                                || crate::moving::is_move_folder_name(&name)
+                        })
                         .map(|entry| entry.path())
                         .collect(),
                 };

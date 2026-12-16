@@ -29,6 +29,13 @@ pub trait Placer: Send + Sync {
     /// Tries each method once with a small file it writes and removes inside `dir`: what
     /// placing a file there can do. An error when `dir` cannot be written at all.
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>>;
+
+    /// Whether `a` and `b` are on one filesystem, so a rename moves a folder between them:
+    /// the same device. Two ZFS datasets of one pool are two. Blocks: call it off the runtime.
+    fn same_filesystem(&self, a: &Path, b: &Path) -> std::io::Result<bool> {
+        use std::os::unix::fs::MetadataExt;
+        Ok(std::fs::metadata(a)?.dev() == std::fs::metadata(b)?.dev())
+    }
 }
 
 /// Renames the given placing file over the file the Guard cleared at the destination, in

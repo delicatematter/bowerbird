@@ -13,6 +13,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Change | `engine::Changed` | `change` | What a write changed and did, in a few words, on its Event and its answer; null when nothing changed. A write without one says why in `EXEMPT` (`repeats.rs`). Not a Config change. |
 | Not searched | `NotSearched` | `not_searched`, `no_tracker`, `read_only`, `no_place`, `canceled` | Why a Want's Parts cannot be searched now. `canceled` is answered only by `want_search`; a canceled Want's state already says Canceled. |
 | Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only (never in Shadow), or no Media path takes it, which happens only while a Default is missing. Nothing is added, searched or placed for it. Its Want is `read_only` or `no_place`. |
+| Move to | `Engine::move_title`, `TitleMoveOutput`, `MoveFile`, `MoveMethod`, `MoveRefused`, `Stage::Move` | `title_move`, `title_moved`, `move`, `rename`, `copy`, `by_rules`, `offered` | A person's ask to move one Title's folder to another Media path: renamed on one filesystem, copied and checked to another. Its refusals: Shadow, Busy, Not mounted (`absent`), Read-only, Overlap, Taken, No room, Shared folder, Loose (a file at the Media path's root), Split (files in two folders or Media paths: no one folder to move), Changed (the files differ from the plan's; not `engine::Changed`). |
 | Held | `TitleSummary::held`, `want::IN_LIBRARY` | `held` | A Title with at least one live media file: what the Library is (#340). |
 | Removed | `Title::removed`, `Known::removed` | `removed`, `removed_at`, `title_remove`, `title_removed`, `files_not_found` | A Title taken out of the Library: hidden from lists (search finds it as Removed, with Add) and never taken in again by a scan or an Import. Asked for again, or a Want matched to it, it is brought back and adopts at once the files it left on disk that are still as recorded. |
 | Title | `Title`, `TitleId`, `TitleSummary`, `PartCounts`, `TitleSort` | `title`, `title_id`, `title_list`, `title_get`, `metadata_at` | The film or show a Want points at, or one a scan adopted. `TitleSummary` is a Title with its `PartCounts` as `title_list` and `title_get` serve it. |
@@ -71,7 +72,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Rank | `Rank` | `decided_by` | How Decide orders acceptable Releases, best first. |
 | Release id | `ReleaseId`, `ReleaseId::with_site_id` | `release_id` | A Release's stable id, hashed from its Tracker's id, name and Site id. |
 | Download | | `download` | A Release handed to a download client. |
-| Job | `Job`, `JobId`, `JobSummary`, `Placed` | `job`, `job_id`, `job_part` | One attempt to get Parts through the Stages. `JobSummary` is a Job as `job_list` serves it. |
+| Job | `Job`, `JobId`, `JobSummary`, `Placed` | `job`, `job_id`, `job_part` | One attempt to get Parts through the Stages, or a Move to: one Title's folder to another Media path, with no Want or Parts (Stage `move`). `JobSummary` is a Job as `job_list` serves it. |
 | Offered | `JobRow::fed` | `job.offered`, `job.found_by` | Releases a Job judges instead of searching: a Feed's, or those the Job `found_by` names found. Only a Feed's wait before choosing. |
 | From feed | `JobRecord::from_feed`, `JobRow::unsearched` | `job.from_feed` | Releases a Feed brought a Job yet to search or judge, or that it was offered when a person asked for a search. It judges them with what it finds, and forgets them. |
 | Fold | `Job::searches` | `searches` | A failed Job that chose nothing replacing the same failed Job before it. |
@@ -204,8 +205,8 @@ Rust `JobState`, column `state`.
 
 | Job | Word |
 |---|---|
-| `running` | Its Stage's Want state: Searching, Choosing, Processing; in Fetch its Download's word (Download words), Shadowed while it holds a Shadow choice |
-| `succeeded` | In library |
+| `running` | Its Stage's Want state: Searching, Choosing, Processing, or Moving in Move; in Fetch its Download's word (Download words), Shadowed while it holds a Shadow choice |
+| `succeeded` | In library; Moved in Move |
 | `failed`, `needs_help` | Needs help |
 | `failed`, `canceled` (its newest step is a person's cancel's refuse step) | Canceled, then who canceled |
 | `failed`, outcome `nothing_found` | Nothing found |
@@ -248,7 +249,7 @@ A last search's word (`AttemptOutcome`): Taken, None fits (a search that took no
 
 ## Stages
 
-Rust `Stage`, column `stage`. Fixed, in this order.
+Rust `Stage`, column `stage`. Search to Place are fixed, in this order; Move stands outside that order.
 
 | Stage | snake_case | Meaning |
 |---|---|---|
@@ -257,6 +258,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Fetch | `fetch` | Hand the chosen Release to the download client. |
 | Process | `process` | Run the Processor, if one applies, over the finished Download. |
 | Place | `place` | Match files to Parts, verify them, and put them in the Library. |
+| Move | `move` | A Move to Job's only Stage: no Want and no Parts; never canceled. |
 
 ## Engine
 
@@ -370,6 +372,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Placer | `Placer` | `placer` | Puts files in the Library. |
 | Sink | | `sink` | Sends Events out from the event log, by its own cursor: the Jellyfin sink. |
 | Unpack folder | `Engine::remove_unpack_folders` | | The hidden `.bowerbird-unpack-<job id>` at the root of a Job's Media path, where its Processor writes. |
+| Move folder | `moving::move_folder_name` | | The hidden `.bowerbird-move-<job id>` at the destination Media path's root, where a copying Move to writes before the rename; removed on failure and at start. |
 | Unpack | `Unpack` | `unpack` | The Processor that extracts videos from RAR and zip archives. |
 | Unread archive | `Unread`, `Processed::Done::unread` | | An archive the Processor could not read: damaged, encrypted, or a form it does not read. Its size counts every volume. It refuses the Release only when it may hold a wanted video. ([why](process.md#an-archive-refuses-only-when-it-may-hold-a-wanted-video)) |
 | Verify | `verify` | `verify` | Checking each matched video's container before Place: readable, long enough for its running time (a film) or not a sample, and meeting a Level at its real resolution and length. |

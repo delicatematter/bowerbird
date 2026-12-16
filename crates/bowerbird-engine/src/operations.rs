@@ -31,6 +31,7 @@ use crate::engine::{Changed, Engine, judge_held, wanting_better, wanting_better_
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepDetail, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
+use crate::moving::{MoveFile, TitleMoveOutput};
 use crate::plugins::SeedingRules;
 use crate::refusal::{self, Refusal};
 
@@ -88,6 +89,9 @@ pub fn register(
             bus: engine.inner.bus.clone(),
         })?
         .register(TitleRemove {
+            engine: engine.clone(),
+        })?
+        .register(TitleMove {
             engine: engine.clone(),
         })?
         .register(DownloadList {
@@ -1823,6 +1827,54 @@ impl Operation for TitleRemove {
             applied: removal.applied,
             change: removal.change,
         })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TitleMoveInput {
+    pub title_id: TitleId,
+    /// Required to apply; a plan without one plans for the rules' pick.
+    pub media_path_id: Option<MediaPathId>,
+    /// Say what moving would do, change nothing.
+    #[serde(default)]
+    pub plan: bool,
+    /// The plan's `files`, required to apply: refused when they differ now.
+    pub files: Option<Vec<MoveFile>>,
+}
+
+pub struct TitleMove {
+    engine: Engine,
+}
+
+impl Operation for TitleMove {
+    const NAME: &'static str = "title_move";
+    const DESCRIPTION: &'static str = "Move a Title's folder to another Media path. Call \
+        with plan: true first; apply with the plan's files, which refuses when they changed. \
+        Same filesystem renames, keeping hard links; another copies, checks each file, then \
+        deletes the old ones.";
+    type Input = TitleMoveInput;
+    type Output = TitleMoveOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: TitleMoveInput,
+    ) -> Result<TitleMoveOutput, OperationError> {
+        let commit = if input.plan {
+            want::Commit::Plan
+        } else {
+            want::Commit::Apply
+        };
+        self.engine
+            .move_title(
+                input.title_id,
+                input.media_path_id,
+                commit,
+                input.files,
+                context.caller.to_string(),
+            )
+            .await
     }
 }
 

@@ -27,6 +27,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::decide::{self, Holder};
+use crate::moving::Moving;
 use crate::pacing::PastJob;
 use crate::refusal::{self, NewRefusal};
 
@@ -59,6 +60,8 @@ text_enum! {
         Fetch = "fetch",
         Process = "process",
         Place = "place",
+        /// Move to: a Title's folder to another Media path (#2128). Holds no Part.
+        Move = "move",
     }
 }
 
@@ -204,6 +207,9 @@ pub(crate) struct JobRecord {
     /// changes. A start judges it again only under another Profile (#1998).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub judged_under: Option<ProfileId>,
+    /// A Move to Job's move: what a restart needs to finish it or undo it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moving: Option<Moving>,
 }
 
 /// A cancel a person asked for, of the one Download it names: a Job that has since moved
@@ -840,6 +846,7 @@ pub(crate) fn start_in(
                 put_off: None,
                 listed: None,
                 judged_under: None,
+                moving: None,
             },
         )?;
         for (part_id, state) in parts {
@@ -922,6 +929,7 @@ pub(crate) fn start_picked(
             put_off: None,
             listed: None,
             judged_under: None,
+            moving: None,
         },
     )?;
     for part_id in parts {
@@ -1978,13 +1986,109 @@ fn with_download(connection: &Connection, job: &mut Job) -> Result<(), StoreErro
     Ok(())
 }
 
-/// Oldest first, so the worker takes Jobs in the order they started.
+/// Oldest first, so the worker takes Jobs in the order they started. A Move to Job is not
+/// the worker's: its own task runs it, and a start finishes or ends it ([`moves`]).
 pub(crate) fn running(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
     rows(
         connection,
-        "WHERE json_extract(body, '$.state') = ?1 ORDER BY id",
-        [JobState::Running.as_str()],
+        "WHERE json_extract(body, '$.state') = ?1 AND json_extract(body, '$.stage') != ?2
+         ORDER BY id",
+        [JobState::Running.as_str(), Stage::Move.as_str()],
     )
+}
+
+/// The running Move to Jobs, each with its move.
+pub(crate) fn moves(connection: &Connection) -> Result<Vec<(JobId, TitleId, Moving)>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id FROM job WHERE json_extract(body, '$.state') = ?1
+             AND json_extract(body, '$.stage') = ?2 ORDER BY id",
+    )?;
+    let ids = statement
+        .query_map([JobState::Running.as_str(), Stage::Move.as_str()], |row| {
+            row.get::<_, JobId>(0)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut moves = Vec::new();
+    for id in ids {
+        let job = read(connection, &id)?;
+        if let Some(moving) = job.moving {
+            moves.push((id, job.title_id, moving));
+        }
+    }
+    Ok(moves)
+}
+
+/// A running Move to Job for `moving`, its first Step `step`.
+pub(crate) fn start_move(
+    connection: &Connection,
+    title_id: &TitleId,
+    moving: Moving,
+    step: &NewStepResult,
+) -> Result<Job, StoreError> {
+    let id = JobId::generate();
+    let now = date::timestamp(date::now_seconds());
+    write(
+        connection,
+        &JobRecord {
+            id: id.clone(),
+            title_id: title_id.clone(),
+            want_id: None,
+            stage: Stage::Move,
+            state: JobState::Running,
+            release: None,
+            offered: Vec::new(),
+            found_by: None,
+            from_feed: Vec::new(),
+            picked: false,
+            client_download_id: None,
+            seeding_since: None,
+            placed: false,
+            searches: 0,
+            started_at: now.clone(),
+            updated_at: now,
+            choose_at: None,
+            replaced: Vec::new(),
+            replaced_files: Vec::new(),
+            seeding_out: Vec::new(),
+            alternatives: Vec::new(),
+            shadowed_at: None,
+            shadowed_over: None,
+            cancel: None,
+            put_off: None,
+            listed: None,
+            judged_under: None,
+            moving: Some(moving),
+        },
+    )?;
+    record_step(connection, &id, step)?;
+    Ok(get(connection, &id)?.job)
+}
+
+/// Stores the move's progress, so a restart reads what it reached.
+pub(crate) fn set_moving(
+    connection: &Connection,
+    id: &JobId,
+    moving: Moving,
+) -> Result<(), StoreError> {
+    let mut job = read(connection, id)?;
+    job.moving = Some(moving);
+    job.updated_at = date::timestamp(date::now_seconds());
+    write(connection, &job)
+}
+
+/// Ends a Move to Job `state` with `step`; the Job as it ends.
+pub(crate) fn end_move(
+    connection: &Connection,
+    id: &JobId,
+    state: JobState,
+    step: &NewStepResult,
+) -> Result<Job, StoreError> {
+    let mut job = read(connection, id)?;
+    job.state = state;
+    job.updated_at = date::timestamp(date::now_seconds());
+    write(connection, &job)?;
+    record_step(connection, id, step)?;
+    Ok(get(connection, id)?.job)
 }
 
 /// A Part's latest Jobs that pacing reads: enough to find its last search behind canceled

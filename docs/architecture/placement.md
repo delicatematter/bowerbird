@@ -9,8 +9,8 @@
 ### A Title stays in the Media path it is in
 **Chose:** a Title with a live file in a Media path gets its next files there, whatever its Tags, the rules, their order or a pick say now.
 **Over:** choosing again for every file.
-**Because:** a Tag edited later would otherwise split a show across Media paths, and Bowerbird never moves what exists (BEHAVIORS.md 8.11).
-**Revisit if:** people want a re-placement operation that moves a Title.
+**Because:** a Tag edited later would otherwise split a show across Media paths, and Bowerbird moves what exists only when a person asks with Move to (BEHAVIORS.md 8.11, 8.33).
+**Revisit if:** people want a rule edit to re-place Titles.
 
 ### A Title no rule takes goes to its Kind's default
 **Chose:** the Library names a default Media path for films (`default_for_films`) and one for shows (`default_for_shows`); one may be both. A Title with no files in a Media path, no pick and no rule it matches goes to its Kind's default (reason `default`). A save with Media paths and without both is refused, so a default cannot be removed while it is one (#2127).

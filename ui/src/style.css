@@ -1867,6 +1867,13 @@ td .field-error {
   margin: 0;
 }
 
+/* Move to's plan takes the row; Move and Keep it sit under it. */
+.confirm > .move-to {
+  flex-basis: 100%;
+  display: grid;
+  gap: 8px;
+}
+
 /* Collapsible items: a season, an Activity Job. */
 .season {
   margin-bottom: 8px;

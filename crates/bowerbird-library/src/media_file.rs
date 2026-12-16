@@ -1663,6 +1663,62 @@ pub fn live_of_title(
     )
 }
 
+/// The Titles other than `title_id`, removed ones too, with a live file under `folder` in the
+/// Media path: a move of that folder would take their files along.
+pub fn other_titles_in(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    folder: &LibraryPath,
+    title_id: &TitleId,
+) -> Result<Vec<TitleId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT part.title_id FROM media_file JOIN part ON part.id = media_file.part_id
+         WHERE media_file.media_path_id = ?1
+             AND substr(media_file.path, 1, length(?2) + 1) = ?2 || '/'
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL
+             AND part.title_id != ?3
+         ORDER BY part.title_id",
+    )?;
+    let rows = statement.query_map((media_path_id.as_str(), folder.as_str(), title_id), |row| {
+        row.get(0)
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Points the Title's live rows under `folder` in Media path `from` at the same paths in `to`,
+/// once a move put the folder there. A gone or replaced row of the same Part at a new path is
+/// deleted: it would break the path's uniqueness.
+pub fn move_folder(
+    connection: &Connection,
+    title_id: &TitleId,
+    from: &MediaPathId,
+    folder: &LibraryPath,
+    to: &MediaPathId,
+) -> Result<(), StoreError> {
+    let moving = read(
+        connection,
+        "SELECT media_file.id, media_file.body
+         FROM part CROSS JOIN media_file ON media_file.part_id = part.id
+         WHERE part.title_id = ?1 AND media_file.media_path_id = ?2
+             AND substr(media_file.path, 1, length(?3) + 1) = ?3 || '/'
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL",
+        (title_id, from.as_str(), folder.as_str()),
+    )?;
+    for row in &moving {
+        clear_retired(connection, to, &row.path, &row.part_id)?;
+        write(
+            connection,
+            &MediaFile {
+                media_path_id: to.clone(),
+                ..row.clone()
+            },
+        )?;
+    }
+    Ok(())
+}
+
 /// Whether no file was ever recorded in the Media path, live, replaced or gone.
 pub fn media_path_is_new(
     connection: &Connection,

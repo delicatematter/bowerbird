@@ -39,6 +39,7 @@ import {
   episodesLabel,
   jobReleaseName,
   jobWord,
+  MOVED_LABEL,
   nameAndYear,
   pillClass,
   partNumbers,
@@ -297,6 +298,7 @@ export const EVENTS: Record<EventName, Described> = {
   tag_added: { label: "Tagged", group: "library" },
   tag_removed: { label: "Untagged", group: "library" },
   title_removed: { label: "Removed", group: "library" },
+  title_moved: { label: MOVED_LABEL, group: "library" },
   warning_raised: { label: "Warning raised", group: "warnings" },
   warning_answered: { label: "Warning answered", group: "warnings" },
   warning_closed: { label: "Warning closed", group: "warnings" },
@@ -650,6 +652,13 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           {who(event.by)} removed <TitleName title={event.title} />
           {event.files_deleted ? ", files deleted" : ""}
+        </>
+      );
+    case "title_moved":
+      return (
+        <>
+          {who(event.by)} moved <TitleName title={event.title} /> from <b>{event.from}</b> to <b>{event.to}</b>
+          {event.kept.length > 0 && " · old folder kept"}
         </>
       );
     case "warning_raised":

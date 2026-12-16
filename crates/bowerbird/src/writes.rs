@@ -11,6 +11,7 @@ const WRITES: &[&str] = &[
     "want_search",
     "title_set",
     "title_remove",
+    "title_move",
     "title_refresh",
     "tag_add",
     "tag_remove",

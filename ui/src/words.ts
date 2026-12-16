@@ -32,6 +32,8 @@ import type {
   ListedTracker,
   ListedScript,
   MetadataSourceName,
+  MoveMethod,
+  MoveRefused,
   OperationError,
   Part,
   PartGroup,
@@ -1242,7 +1244,7 @@ export function jobWord(
     const outcome = job.outcome ?? "failed";
     return { word: JOB_OUTCOME_LABEL[outcome], tone: tone("missing"), help: JOB_OUTCOME_HELP[outcome] };
   }
-  if (job.state === "succeeded") return { word: JOB_STATE_LABEL.succeeded };
+  if (job.state === "succeeded") return { word: job.stage === "move" ? MOVED_LABEL : JOB_STATE_LABEL.succeeded };
   if (job.taken_over) return { word: TAKEN_OVER_LABEL, tone: "off" };
   return { word: JOB_STATE_LABEL[job.state], tone: "off" };
 }
@@ -1281,7 +1283,35 @@ const STAGE_LABEL: Record<Stage, string> = {
   fetch: "Downloading",
   process: "Processing",
   place: "Processing",
+  move: "Moving",
 };
+
+/** A Move to Job that ended with the Title in its new Media path. */
+export const MOVED_LABEL = "Moved";
+
+/** How Move to takes each file: a rename on one filesystem, a checked copy to another. */
+export const MOVE_METHOD_LABEL: Record<MoveMethod, string> = {
+  rename: "Rename",
+  copy: "Copy",
+};
+
+/** Why Move to refuses, one word each; the served reason follows it. */
+export const MOVE_REFUSED_LABEL: Record<MoveRefused, string> = {
+  shadow: "Shadow",
+  busy: "Busy",
+  absent: "Not mounted",
+  read_only: "Read-only",
+  overlap: "Overlap",
+  taken: "Taken",
+  no_room: "No room",
+  shared_folder: "Shared folder",
+  loose: "Loose",
+  split: "Split",
+  changed: "Changed",
+};
+
+/** The Media path the placement rules pick now, beside its name in Move to. */
+export const BY_RULES_LABEL = "By rules";
 
 /**
  * A Title's one state, on its card and a show's page: trouble first, then a Download, then the

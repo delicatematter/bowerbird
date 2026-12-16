@@ -115,10 +115,19 @@ pub enum Overwrite {
     Refused(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Identity {
+/// A file's or folder's device and inode. A move records it of each file it copies and of the
+/// folder it renames, so a later step, after a restart too, acts on that one and nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Identity {
     dev: u64,
     ino: u64,
+}
+
+impl Identity {
+    /// Of what is at `path` itself: a symlink is not followed.
+    pub fn of(path: &Path) -> io::Result<Self> {
+        fs::symlink_metadata(path).map(|metadata| Self::from(&metadata))
+    }
 }
 
 impl From<&Metadata> for Identity {
@@ -244,6 +253,106 @@ pub fn replace_all(pieces: &[(Cleared, PathBuf)]) -> io::Result<()> {
         fs::rename(with, &cleared.path)?;
     }
     Ok(())
+}
+
+/// Where the Title folder `folder` of a Media path is on disk, its folders resolved, while the
+/// Media path is not refused and the folder stays inside it.
+pub fn folder(
+    guard: &Guard,
+    media_path_id: &MediaPathId,
+    folder: &LibraryPath,
+) -> Result<PathBuf, String> {
+    locate(guard, media_path_id, folder).map(|located| located.path)
+}
+
+/// Renames the folder `from` to `folder` in the Media path, in one rename that never replaces
+/// anything there (#2128). `from` is a Title folder [`folder`] gave, or a move's copy of one.
+/// Where the filesystem has no rename that refuses to replace, nothing is renamed.
+pub fn move_folder(
+    guard: &Guard,
+    from: &Path,
+    media_path_id: &MediaPathId,
+    folder: &LibraryPath,
+) -> io::Result<()> {
+    let to = locate(guard, media_path_id, folder)
+        .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, reason))?;
+    if !fs::symlink_metadata(from)?.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not a folder", from.display()),
+        ));
+    }
+    if let Some(parent) = to.path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    rustix::fs::renameat_with(
+        rustix::fs::CWD,
+        from,
+        rustix::fs::CWD,
+        &to.path,
+        rustix::fs::RenameFlags::NOREPLACE,
+    )
+    .map_err(io::Error::from)
+}
+
+/// After a move has recorded its files in their new place: whether the old file at `path`,
+/// which the move copied, may be deleted. Only while it is still the file copied
+/// (`identity`), a regular file inside its Media path, and the file of no live row.
+pub fn clear_copied(
+    connection: &Connection,
+    guard: &Guard,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    identity: Identity,
+) -> Result<Clearance, StoreError> {
+    let located = match locate(guard, media_path_id, path) {
+        Ok(located) => located,
+        Err(reason) => return Ok(Clearance::Refused(reason)),
+    };
+    let metadata = match fs::symlink_metadata(&located.path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Clearance::Keep),
+        Err(error) => return Ok(Clearance::Refused(format!("{path}: {error}"))),
+    };
+    if let Some(reason) = not_a_file(path, &metadata) {
+        return Ok(Clearance::Refused(reason));
+    }
+    if Identity::from(&metadata) != identity {
+        return Ok(Clearance::Refused(format!(
+            "{path} changed since it was copied"
+        )));
+    }
+    if let Some((_, holder)) = same_file(connection, &guard.library, path, identity, &[])?
+        .into_iter()
+        .next()
+    {
+        return Ok(Clearance::Refused(format!(
+            "{path} is the file of {holder}"
+        )));
+    }
+    Ok(Clearance::Delete(Cleared {
+        path: located.path,
+        media_path: located.media_path,
+        identity,
+    }))
+}
+
+/// Removes the folder `folder` of a Media path once a move emptied it: `remove_dir`, which fails
+/// while anything is left in it. A symlink is never removed.
+pub fn remove_emptied_folder(
+    guard: &Guard,
+    media_path_id: &MediaPathId,
+    folder: &LibraryPath,
+) -> io::Result<()> {
+    let located = locate(guard, media_path_id, folder)
+        .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, reason))?;
+    if !fs::symlink_metadata(&located.path)?.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{folder} is not a folder"),
+        ));
+    }
+    fs::remove_dir(&located.path)
 }
 
 /// Whether the cleared file is still there, unchanged. Anything else at its path, or its

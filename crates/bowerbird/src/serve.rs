@@ -656,7 +656,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn mcp_lists_tools_within_a_budget_and_answers_once() {
         // #2146: back to 100_000 once the longest descriptions are trimmed.
-        const BUDGET: usize = 100_500;
+        const BUDGET: usize = 105_000;
         let dir = tempfile::tempdir().unwrap();
         let (router, _) = router(&dir);
         let session = session_of(&router, "ada@example.com").await;

@@ -11,6 +11,7 @@ const EXEMPT: &[(&str, &[&str])] = &[
             "library_adopt",
             "secret_remove",
             "sign_in_hold_clear",
+            "title_move",
             "token_remove",
             "user_add",
             "user_remove",

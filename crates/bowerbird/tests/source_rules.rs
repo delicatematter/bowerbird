@@ -249,6 +249,11 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
          a pick is recorded and waits, in Active one goes back to Search",
     ),
     (
+        "crates/bowerbird-engine/src/moving.rs",
+        1,
+        "Move to is refused in Shadow",
+    ),
+    (
         "crates/bowerbird-library/src/media_path_storage.rs",
         1,
         "read_only_media_paths answers none",

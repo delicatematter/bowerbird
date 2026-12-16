@@ -23,6 +23,7 @@ import type {
   Title,
   TitleMetadata,
   TitleRefreshOutput,
+  TitleMoveOutput,
   TitleRemoveOutput,
   Want,
   WantDetail,
@@ -34,6 +35,11 @@ import { TitleSearch, picksChanged } from "./unmatched";
 import { asks } from "./scope-adding";
 import { offers } from "./want-actions";
 import {
+  BY_RULES_LABEL,
+  DOWNLOAD_WORDS,
+  MOVED_LABEL,
+  MOVE_METHOD_LABEL,
+  MOVE_REFUSED_LABEL,
   NUMBERING_TAGS,
   RELEASE_CHOICE_LABEL,
   REMOVED_LABEL,
@@ -43,7 +49,9 @@ import {
   isShow,
   minutesLabel,
   partNumbers,
+  nameAndYear,
   removeTitleQuestion,
+  sizeLabel,
   withoutYear,
 } from "./words";
 
@@ -138,6 +146,7 @@ export function HeadActions(props: {
       )}
       {wantable && <ChangeMatch title={title} open={rematching} onToggle={() => onPanel(rematching ? undefined : { rematch: true })} />}
       {want && offers(want.state, "cancel") && <CancelWant want={want} downloads={downloads} onChanged={onCanceled} />}
+      {parts.some((part) => part.state === "available") && <MoveTo title={title} />}
       <Remove title={title} wanted={!asks(want)} />
     </>
   );
@@ -248,6 +257,116 @@ export function Rematch({ title, onDone }: { title: Title; onDone: () => void })
       <TitleSearch kinds={[title.kind]} first={{ kind: title.kind, name: title.name, year: "" }} onPick={choose} onClose={onDone} busy={pick.pending} matchedTitleId={title.id} />
       {pick.error && <ErrorBox error={pick.error} />}
     </section>
+  );
+}
+
+/** Move to: `title_move`'s plan, for the Media path picked in it, then the move it showed (#2128). */
+function MoveTo({ title }: { title: Title }) {
+  const confirm = useConfirm<TitleMoveOutput>();
+  const plan = confirm.asking;
+  const action = useAction();
+  const busy = action.pending;
+  const preview = (to?: string) =>
+    action.run(() => call<TitleMoveOutput>("title_move", { title_id: title.id, plan: true, ...(to ? { media_path_id: to } : {}) }), confirm.ask);
+  // A refused apply closes the confirm, so "Move to…" plans again.
+  const apply = (shown: TitleMoveOutput) =>
+    action.run(
+      () =>
+        call<TitleMoveOutput>("title_move", { title_id: title.id, media_path_id: shown.to, files: shown.files }).catch((e: unknown) => {
+          confirm.done();
+          throw e;
+        }),
+      () => {
+        confirm.done();
+        say({ word: MOVED_LABEL, ...titleNamed(title) });
+      },
+    );
+  return (
+    <>
+      {plan ? (
+        <Confirm
+          as="div"
+          action={busy ? "Moving…" : "Move"}
+          busy={busy}
+          refused={plan.refused.length > 0}
+          onConfirm={() => apply(plan)}
+          onBack={confirm.back}
+        >
+          <div className="move-to">
+            <label>
+              Move {nameAndYear(title.name, title.year)} to{" "}
+              <select value={plan.to} disabled={busy} onChange={(e) => preview(e.target.value)}>
+                {plan.offered.map((id) => (
+                  <option key={id} value={id}>
+                    {id === plan.by_rules ? `${id} · ${BY_RULES_LABEL}` : id}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="table-scroll">
+              <table className="data stack">
+                <thead>
+                  <tr>
+                    <th>File</th>
+                    <th>Size</th>
+                    <th>How</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plan.files.map((file) => (
+                    <tr key={file.path}>
+                      <td data-label="File">
+                        {file.path}
+                        {file.seeding && (
+                          <>
+                            {" "}
+                            <span className="pill">{DOWNLOAD_WORDS.seeding}</span>
+                          </>
+                        )}
+                      </td>
+                      <td data-label="Size" className="figure">
+                        {sizeLabel(file.bytes)}
+                      </td>
+                      <td data-label="How">{MOVE_METHOD_LABEL[file.method]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {plan.copies && (
+              <dl className="facts">
+                <dt>Needs</dt>
+                <dd className="figure">{sizeLabel(plan.needs_bytes)}</dd>
+                <dt>Free</dt>
+                <dd className="figure">{plan.free_bytes == null ? "Unknown" : sizeLabel(plan.free_bytes)}</dd>
+                {plan.deletes_folder && (
+                  <>
+                    <dt>Deletes</dt>
+                    <dd>
+                      <code>{plan.deletes_folder}</code>
+                    </dd>
+                  </>
+                )}
+              </dl>
+            )}
+            {plan.refused.length > 0 && (
+              <ul>
+                {plan.refused.map((refusal) => (
+                  <li key={`${refusal.cause}:${refusal.reason}`}>
+                    <span className="pill pill-trouble">{MOVE_REFUSED_LABEL[refusal.cause]}</span> {refusal.reason}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </Confirm>
+      ) : (
+        <button ref={confirm.opener} type="button" disabled={busy} onClick={() => preview()}>
+          Move to…
+        </button>
+      )}
+      {action.error && <ErrorBox error={action.error} />}
+    </>
   );
 }
 

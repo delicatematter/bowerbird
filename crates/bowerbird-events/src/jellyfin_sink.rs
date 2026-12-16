@@ -101,6 +101,16 @@ pub(crate) fn changes(event: &Event) -> Vec<(PathBuf, Update)> {
     let (files, update) = match event {
         Event::ReleasePlaced { files, .. } => (files, Update::Created),
         Event::TitleRemoved { files, .. } => (files, Update::Deleted),
+        Event::TitleMoved {
+            from_folder,
+            to_folder,
+            ..
+        } => {
+            return vec![
+                (from_folder.clone(), Update::Deleted),
+                (to_folder.clone(), Update::Created),
+            ];
+        }
         _ => return Vec::new(),
     };
     let mut folders: Vec<(PathBuf, Update)> = Vec::new();

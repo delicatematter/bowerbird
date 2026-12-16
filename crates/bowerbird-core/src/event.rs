@@ -111,6 +111,23 @@ pub enum Event {
         /// Files the Guard refused to delete, each with why; they stay on disk.
         kept: Vec<String>,
     },
+    /// Moved to another Media path by Move to (#2128).
+    TitleMoved {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        title: Title,
+        from: MediaPathId,
+        to: MediaPathId,
+        /// The Title's folder before and after the move, absolute.
+        from_folder: PathBuf,
+        to_folder: PathBuf,
+        files: u32,
+        /// Copied to another file system, then the old files deleted; else one rename.
+        copied: bool,
+        /// What stayed in the old place, each with why: a file the Guard kept, a folder not
+        /// empty.
+        kept: Vec<String>,
+    },
     WarningRaised {
         warning: Warning,
     },
@@ -481,6 +498,7 @@ impl Event {
             Self::TagAdded { .. } => "tag_added",
             Self::TagRemoved { .. } => "tag_removed",
             Self::TitleRemoved { .. } => "title_removed",
+            Self::TitleMoved { .. } => "title_moved",
             Self::WarningRaised { .. } => "warning_raised",
             Self::WarningAnswered { .. } => "warning_answered",
             Self::WarningClosed { .. } => "warning_closed",
@@ -545,6 +563,7 @@ impl Event {
             | Self::OnboardingSkipped { by }
             | Self::WantCanceled { by, .. }
             | Self::TitleRemoved { by, .. }
+            | Self::TitleMoved { by, .. }
             | Self::ShowsRefreshed { by, .. }
             | Self::WarningAnswered { by, .. } => Some(by),
             Self::ScheduleRan { by, .. }
