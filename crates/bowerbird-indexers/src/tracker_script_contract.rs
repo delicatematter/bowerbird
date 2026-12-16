@@ -1,7 +1,7 @@
 //! `tracker_script_contract`: what an agent writes an Indexer script against, built from
 //! the tables and constants the host enforces, so it cannot drift from them.
 
-use bowerbird_core::id::TrackerScriptId;
+use bowerbird_core::id::AdapterId;
 use bowerbird_core::{CallContext, ErrorKind, Frequency, Operation, OperationError, Size, Span};
 use bowerbird_http::RateLimit;
 use bowerbird_script::ScriptLimits;
@@ -9,17 +9,17 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::adapter::{Adapter, BUILT_IN, FUNCTIONS, read_schema};
 use crate::host_functions::{FAILURES, HOST_FUNCTIONS, REGEX_BYTES, UNTYPED_ERROR};
 use crate::sign_in::{SIGN_IN_STEPS, SIGN_INS_PER_DAY};
 use crate::tracker::{MAX_PAGES, default_max_pages};
-use crate::tracker_script::{BUILT_IN, FUNCTIONS, TrackerScript, read_schema};
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrackerScriptContractInput {
     /// A built-in script whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none.
     #[serde(default)]
-    pub built_in: Option<TrackerScriptId>,
+    pub built_in: Option<AdapterId>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -104,7 +104,7 @@ pub struct ScriptContractLimits {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ScriptContractBuiltIn {
-    pub id: TrackerScriptId,
+    pub id: AdapterId,
     pub name: Option<String>,
     /// Of `yaml`.
     pub size: Size,
@@ -139,7 +139,7 @@ impl Operation for TrackerScriptContract {
 impl TrackerScriptContract {
     fn contract(
         &self,
-        asked: Option<&TrackerScriptId>,
+        asked: Option<&AdapterId>,
     ) -> Result<TrackerScriptContractOutput, OperationError> {
         let built_in = built_in_scripts(asked)?;
         let script = self.script_limits.clone();
@@ -186,7 +186,7 @@ impl TrackerScriptContract {
                 selector: bytes(crate::html::MAX_SELECTOR),
                 regex: bytes(REGEX_BYTES),
             },
-            header: read_schema::<TrackerScript>(),
+            header: read_schema::<Adapter>(),
             built_in,
         })
     }
@@ -197,7 +197,7 @@ fn bytes(count: usize) -> Size {
 }
 
 fn built_in_scripts(
-    asked: Option<&TrackerScriptId>,
+    asked: Option<&AdapterId>,
 ) -> Result<Vec<ScriptContractBuiltIn>, OperationError> {
     if let Some(id) = asked
         && !BUILT_IN
@@ -210,10 +210,10 @@ fn built_in_scripts(
                 .with_hint(format!("the built-in scripts: {}", ids.join(", "))),
         );
     }
-    let built_in = crate::tracker_script::built_in();
+    let built_in = crate::adapter::built_in();
     let scripts = BUILT_IN.iter().map(|&(id, yaml)| ScriptContractBuiltIn {
-        id: TrackerScriptId::new(id),
-        name: (built_in.get(&TrackerScriptId::new(id))).and_then(|script| script.name.clone()),
+        id: AdapterId::new(id),
+        name: (built_in.get(&AdapterId::new(id))).and_then(|script| script.name.clone()),
         size: bytes(yaml.len()),
         yaml: asked
             .is_some_and(|asked| asked.as_str() == id)
@@ -244,7 +244,7 @@ mod tests {
             script_limits: ScriptLimits::default(),
             feed_pages: 10,
         };
-        operation.contract(asked.map(TrackerScriptId::new).as_ref())
+        operation.contract(asked.map(AdapterId::new).as_ref())
     }
 
     /// `name` and its parameter count from `name(a: A, b: B) -> R` or a property's
@@ -333,7 +333,7 @@ mod tests {
             assert_eq!(function.input, input, "{name}");
             assert_eq!(function.output, output, "{name}");
         }
-        assert_eq!(served.header, read_schema::<TrackerScript>());
+        assert_eq!(served.header, read_schema::<Adapter>());
     }
 
     #[test]

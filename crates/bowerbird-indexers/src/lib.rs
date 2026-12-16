@@ -1,6 +1,7 @@
-//! Indexers: Indexer scripts that turn a site's answers into the contract (Listing,
+//! Indexers: Adapters that turn a site's answers into the contract (Listing,
 //! Listing page).
 
+mod adapter;
 mod gauges;
 mod host_functions;
 mod html;
@@ -18,9 +19,9 @@ mod sign_in_hold;
 mod site_request;
 mod stored_rate_limits;
 mod tracker;
-mod tracker_script;
 mod tracker_script_contract;
 
+pub use adapter::{Adapter, Adapters, SignIn, built_in, check_source, validate_adapter};
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
 pub use indexers::{Indexers, TrackersOnDisk};
@@ -35,15 +36,12 @@ pub use operations::{
 };
 pub use recent_responses::{RecentResponse, RecentResponses};
 pub use recorded::{RecordedResponse, RequestFunction, TestedResponse, Yield, run_recorded};
-pub use script_protocol::ScriptIndexer;
+pub use script_protocol::AdapterIndexer;
 pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions, Standing};
 pub use sign_in_hold::{HoldWhy, SignInHold};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{StoredRateLimits, TABLES};
 pub use tracker::{Searching, Site, Tracker};
-pub use tracker_script::{
-    IndexerScripts, SignIn, TrackerScript, built_in, check_source, validate_indexer_script,
-};
 pub use tracker_script_contract::{
     ScriptContractBuiltIn, ScriptContractFailure, ScriptContractFunction,
     ScriptContractHostFunction, ScriptContractLimits, TrackerScriptContract,
@@ -55,11 +53,11 @@ use bowerbird_core::{InSave, SaveItems, ValidationError};
 /// For `Config::kind_validated`: an Indexer names a script that exists, saved or in the same
 /// save, and gives the Access of the script and of one of its Sign-ins.
 pub fn validate_indexer(
-    scripts: IndexerScripts,
+    scripts: Adapters,
 ) -> impl Fn(&Tracker, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
     move |indexer, save_items| {
         let script_id = &indexer.script;
-        let script = match save_items.get::<TrackerScript>(script_id) {
+        let script = match save_items.get::<Adapter>(script_id) {
             Some(InSave::Saved(script)) => Some(script),
             Some(InSave::Deleted) => scripts.built_in(script_id),
             Some(InSave::Refused) => return Vec::new(),

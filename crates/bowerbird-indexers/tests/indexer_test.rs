@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use bowerbird_core::id::{IndexerId, TrackerScriptId, UserId};
+use bowerbird_core::id::{AdapterId, IndexerId, UserId};
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::{IndexerScripts, Indexers, TABLES, Tracker, TrackerScript, built_in};
+use bowerbird_indexers::{Adapter, Adapters, Indexers, TABLES, Tracker, built_in};
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_store::Store;
 use serde_json::{Value, json};
@@ -27,10 +27,10 @@ fn registry() -> (Registry, EventBus, TempDir) {
     .unwrap();
     let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());
-    let none: BTreeMap<TrackerScriptId, TrackerScript> = BTreeMap::new();
+    let none: BTreeMap<AdapterId, Adapter> = BTreeMap::new();
     let indexers = Indexers::new(
         watch::channel(Arc::new(BTreeMap::from([(IndexerId::new("alpha"), indexer)]))).1,
-        IndexerScripts::new(watch::channel(Arc::new(none)).1),
+        Adapters::new(watch::channel(Arc::new(none)).1),
         Arc::new(host),
         HttpClient::new().unwrap(),
         bowerbird_secrets::testing::secrets().1,

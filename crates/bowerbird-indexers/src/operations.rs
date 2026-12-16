@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::config::ItemOrigin;
-use bowerbird_core::id::{IndexerId, TrackerScriptId};
+use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, NoInput, Operation, OperationError, Registry, RegistryError,
@@ -14,6 +14,7 @@ use bowerbird_store::event_log;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::adapter::{Adapter, SignIn, check_source};
 use crate::indexers::Indexers;
 use crate::listing::ListingReport;
 use crate::recent_responses::RecentResponse;
@@ -21,7 +22,6 @@ use crate::recorded::{RecordedResponse, TestedResponse, run_recorded};
 use crate::sign_in::{Standing, StandingDetail};
 use crate::sign_in_hold::SignInHold;
 use crate::tracker::Tracker;
-use crate::tracker_script::{SignIn, TrackerScript, check_source};
 use crate::tracker_script_contract::TrackerScriptContract;
 
 /// `feed_pages`: the most Feed pages one poll reads, which the engine holds.
@@ -61,7 +61,7 @@ pub struct TrackerListOutput {
 /// What a new Tracker using the script starts from.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedScript {
-    pub id: TrackerScriptId,
+    pub id: AdapterId,
     pub name: Option<String>,
     pub url: Option<String>,
     /// What a new Tracker using it is held to: the script's, else 10 a minute, 5 at once.
@@ -165,7 +165,7 @@ impl Operation for TrackerList {
         }
         let (saved, callers) = (self.indexers.store())
             .call(|connection| {
-                let saved = event_log::config_saved(connection, TrackerScript::KEY)?;
+                let saved = event_log::config_saved(connection, Adapter::KEY)?;
                 let bys = saved.values().map(|saved| saved.by.as_str());
                 let callers = caller_names(connection, date::now_seconds(), bys)?;
                 Ok((saved, callers))
@@ -215,7 +215,7 @@ pub struct IndexerTestInput {
     /// An unsaved Tracker script, as a `tracker_script` Config item holds it: the header
     /// and `source`.
     #[serde(default)]
-    pub script: Option<TrackerScript>,
+    pub script: Option<Adapter>,
     /// An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`.
     #[serde(default)]
     pub tracker: Option<Tracker>,

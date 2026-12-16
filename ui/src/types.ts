@@ -1,6 +1,76 @@
 // Generated from the operations' JSON Schemas by `cargo test -p bowerbird ui_types`.
 // Do not edit: change the Rust type and rerun the test.
 
+/**
+ * A script per site: a header of data and the Rhai functions of the script protocol, in
+ * `config/tracker_scripts/<id>.yaml` or built in. The header is data so it can be checked
+ * before anything runs.
+ */
+export type Adapter = {
+  /**
+   * Other keys or passwords the script needs, by name.
+   * 
+   * Those for `sign_in` are not listed here. Each Tracker that uses this script fills them in.
+   */
+  access?: string[];
+  /** The site's own categories, each for films or shows. */
+  categories?: Record<string, Kind>;
+  /**
+   * The only other hosts the script may reach.
+   * 
+   * It may contact or link to these and the host of the Tracker's `site.url`. Write each name in
+   * full, like `api.tracker.example`.
+   */
+  hosts?: string[];
+  /**
+   * Secrets the site puts in its download links, like a passkey.
+   * 
+   * Each is written `name=value`. They are read from the site's answers and hidden like any
+   * other Secret.
+   */
+  link_access?: string[];
+  /**
+   * The site's name as pages show it, like `Tracker One`.
+   * 
+   * A script with a name is offered under Trackers. One without is not.
+   */
+  name?: string | null;
+  /** Non-secret query values in links and pages, like `id`. */
+  plain_params?: string[];
+  /**
+   * The default limit for Trackers that use this script.
+   * 
+   * If empty, 10 requests a minute with at most 5 at once.
+   */
+  rate_limit?: RateLimit | null;
+  /**
+   * What the site can be searched for: films, shows or both.
+   * 
+   * If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.used_for` narrows them.
+   */
+  search?: Kind[];
+  /** The cookie a working sign-in sets, like `session`. */
+  session_cookie?: string | null;
+  /** `[form]` when the site wants a user name and password. */
+  sign_in?: SignIn[];
+  /**
+   * The script itself, in Rhai.
+   * 
+   * `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
+   * reads its answers.
+   */
+  source: string;
+  /**
+   * The site's address, filled in for each new Tracker.
+   * 
+   * It becomes the `site.url` of each new Tracker that uses this script.
+   */
+  url?: string | null;
+};
+
+/** An Adapter's id: its Config item's name, or a built-in Adapter's. */
+export type AdapterId = string;
+
 /** A file the scan recorded as a media file. */
 export type Adopted = {
   media_file_id: MediaFileId;
@@ -1206,7 +1276,7 @@ export type ListedScript = {
    * Absent for a built-in script, and once Retention pruned that Event.
    */
   by?: CallerName | null;
-  id: TrackerScriptId;
+  id: AdapterId;
   name: string | null;
   origin: ItemOrigin;
   /** What a new Tracker using it is held to: the script's, else 10 a minute, 5 at once. */
@@ -2672,7 +2742,7 @@ export type ScriptCheckCall = {
 };
 
 export type ScriptContractBuiltIn = {
-  id: TrackerScriptId;
+  id: AdapterId;
   name: string | null;
   /** Of `yaml`. */
   size: Size;
@@ -3551,7 +3621,7 @@ export type Tracker = {
    * 
    * A built-in one or one of your own.
    */
-  script: TrackerScriptId;
+  script: AdapterId;
   /** What it is searched for, and how. */
   searching?: Searching;
   /**
@@ -3563,76 +3633,6 @@ export type Tracker = {
   /** The site and how to reach it. */
   site: Site;
 };
-
-/**
- * A script per site: a header of data and the Rhai functions of the script protocol, in
- * `config/tracker_scripts/<id>.yaml` or built in. The header is data so it can be checked
- * before anything runs.
- */
-export type TrackerScript = {
-  /**
-   * Other keys or passwords the script needs, by name.
-   * 
-   * Those for `sign_in` are not listed here. Each Tracker that uses this script fills them in.
-   */
-  access?: string[];
-  /** The site's own categories, each for films or shows. */
-  categories?: Record<string, Kind>;
-  /**
-   * The only other hosts the script may reach.
-   * 
-   * It may contact or link to these and the host of the Tracker's `site.url`. Write each name in
-   * full, like `api.tracker.example`.
-   */
-  hosts?: string[];
-  /**
-   * Secrets the site puts in its download links, like a passkey.
-   * 
-   * Each is written `name=value`. They are read from the site's answers and hidden like any
-   * other Secret.
-   */
-  link_access?: string[];
-  /**
-   * The site's name as pages show it, like `Tracker One`.
-   * 
-   * A script with a name is offered under Trackers. One without is not.
-   */
-  name?: string | null;
-  /** Non-secret query values in links and pages, like `id`. */
-  plain_params?: string[];
-  /**
-   * The default limit for Trackers that use this script.
-   * 
-   * If empty, 10 requests a minute with at most 5 at once.
-   */
-  rate_limit?: RateLimit | null;
-  /**
-   * What the site can be searched for: films, shows or both.
-   * 
-   * If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.used_for` narrows them.
-   */
-  search?: Kind[];
-  /** The cookie a working sign-in sets, like `session`. */
-  session_cookie?: string | null;
-  /** `[form]` when the site wants a user name and password. */
-  sign_in?: SignIn[];
-  /**
-   * The script itself, in Rhai.
-   * 
-   * `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
-   * reads its answers.
-   */
-  source: string;
-  /**
-   * The site's address, filled in for each new Tracker.
-   * 
-   * It becomes the `site.url` of each new Tracker that uses this script.
-   */
-  url?: string | null;
-};
-
-/** A Tracker script's id: its Config item's name, or a built-in script's. */
-export type TrackerScriptId = string;
 
 /**
  * A Level's Rates as sizes for a two-hour film; absent for no limit or no target (a Level
@@ -5243,7 +5243,7 @@ export type IndexerTestInput = {
    * An unsaved Tracker script, as a `tracker_script` Config item holds it: the header
    * and `source`.
    */
-  script?: TrackerScript | null;
+  script?: Adapter | null;
   /** An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`. */
   tracker?: Tracker | null;
 };
@@ -5696,7 +5696,7 @@ export type TrackerListInput = Record<string, never>;
 
 export type TrackerScriptContractInput = {
   /** A built-in script whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none. */
-  built_in?: TrackerScriptId | null;
+  built_in?: AdapterId | null;
 };
 
 export type UserAddInput = {

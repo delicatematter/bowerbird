@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use bowerbird_core::KindReceiver;
 use bowerbird_core::config::{foreign_secrets, nests};
-use bowerbird_core::id::{ConfigItemId, IndexerId, TrackerScriptId};
+use bowerbird_core::id::{AdapterId, ConfigItemId, IndexerId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{ConfigKind, ErrorKind, OperationError, ValidationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
@@ -11,11 +11,11 @@ use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_store::Store;
 
+use crate::adapter::{Adapter, Adapters, check_source};
 use crate::recent_responses::RecentResponses;
-use crate::script_protocol::{ScriptIndexer, WithAccess, config_access};
+use crate::script_protocol::{AdapterIndexer, WithAccess, config_access};
 use crate::sign_in::{SiteSessions, StandingDetail};
 use crate::tracker::Tracker;
-use crate::tracker_script::{IndexerScripts, TrackerScript, check_source};
 
 type Built = BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
 
@@ -27,7 +27,7 @@ pub type TrackersOnDisk = Arc<dyn Fn() -> Option<BTreeSet<IndexerId>> + Send + S
 /// replaces the Indexers or the Indexer scripts, so a search does not compile scripts.
 pub struct Indexers {
     config: KindReceiver<Tracker>,
-    scripts: IndexerScripts,
+    scripts: Adapters,
     host: Arc<ScriptHost>,
     http: HttpClient,
     secrets: Secrets,
@@ -39,7 +39,7 @@ pub struct Indexers {
 
 struct BuiltFrom {
     items: Arc<BTreeMap<IndexerId, Tracker>>,
-    scripts: Arc<BTreeMap<TrackerScriptId, TrackerScript>>,
+    scripts: Arc<BTreeMap<AdapterId, Adapter>>,
     indexers: Built,
 }
 
@@ -48,7 +48,7 @@ impl Indexers {
     /// grab fetches its link through that limit without building an Indexer (#201).
     pub fn new(
         config: KindReceiver<Tracker>,
-        scripts: IndexerScripts,
+        scripts: Adapters,
         host: Arc<ScriptHost>,
         http: HttpClient,
         secrets: Secrets,
@@ -144,7 +144,7 @@ impl Indexers {
         &self.responses
     }
 
-    pub fn scripts(&self) -> &IndexerScripts {
+    pub fn scripts(&self) -> &Adapters {
         &self.scripts
     }
 
@@ -199,7 +199,7 @@ impl Indexers {
         &self,
         id: &IndexerId,
         indexer: &Tracker,
-    ) -> Result<ScriptIndexer, OperationError> {
+    ) -> Result<AdapterIndexer, OperationError> {
         let script_id = &indexer.script;
         let script = self.scripts.get(script_id).ok_or_else(|| {
             OperationError::new(
@@ -219,8 +219,8 @@ impl Indexers {
         &self,
         id: &IndexerId,
         item: Option<Tracker>,
-        script: Option<TrackerScript>,
-    ) -> Result<Result<ScriptIndexer, Vec<ValidationError>>, OperationError> {
+        script: Option<Adapter>,
+    ) -> Result<Result<AdapterIndexer, Vec<ValidationError>>, OperationError> {
         let saved = self.get(id);
         let mut errors = Vec::new();
         if let Some(item) = &item {
@@ -286,15 +286,15 @@ impl Indexers {
         &self,
         id: &IndexerId,
         indexer: &Tracker,
-        script: TrackerScript,
-    ) -> Result<ScriptIndexer, OperationError> {
+        script: Adapter,
+    ) -> Result<AdapterIndexer, OperationError> {
         let values = indexer
             .site
             .access
             .iter()
             .map(|(access, name)| Ok((access.clone(), self.secret(name)?)))
             .collect::<Result<BTreeMap<String, Plaintext>, OperationError>>()?;
-        // Every Site request and link fetch goes out through the ScriptIndexer's client.
+        // Every Site request and link fetch goes out through the AdapterIndexer's client.
         let http = match &indexer.site.proxy {
             Some(proxy) => self.http.through(proxy)?,
             None => self.http.clone(),
@@ -304,7 +304,7 @@ impl Indexers {
             indexer: indexer.clone(),
             values,
         };
-        ScriptIndexer::new(
+        AdapterIndexer::new(
             with_access,
             script,
             Arc::clone(&self.host),
@@ -320,8 +320,8 @@ impl Indexers {
 /// A file that fails to load keeps its session (#1993).
 async fn follow_config(
     mut config: KindReceiver<Tracker>,
-    mut script_config: KindReceiver<TrackerScript>,
-    scripts: IndexerScripts,
+    mut script_config: KindReceiver<Adapter>,
+    scripts: Adapters,
     http: HttpClient,
     sessions: SiteSessions,
     files: TrackersOnDisk,
@@ -359,7 +359,7 @@ fn apply_rate_limits(
     http: &HttpClient,
     applied: &BTreeSet<IndexerId>,
     items: &BTreeMap<IndexerId, Tracker>,
-    scripts: &IndexerScripts,
+    scripts: &Adapters,
 ) -> BTreeSet<IndexerId> {
     for id in applied.iter().filter(|id| !items.contains_key(*id)) {
         http.set_rate_limit(&RateLimitKey::Indexer(id.clone()), None);
@@ -389,8 +389,8 @@ mod tests {
         (dir, store)
     }
 
-    fn scripts() -> IndexerScripts {
-        IndexerScripts::new(watch::channel(Arc::new(BTreeMap::new())).1)
+    fn scripts() -> Adapters {
+        Adapters::new(watch::channel(Arc::new(BTreeMap::new())).1)
     }
 
     fn host() -> Arc<ScriptHost> {
@@ -419,7 +419,7 @@ mod tests {
                 proxy: None,
                 access: BTreeMap::new(),
             },
-            script: TrackerScriptId::new("tracker_one"),
+            script: AdapterId::new("tracker_one"),
             rate_limit: None,
             seeding: None,
             searching: Searching {
@@ -494,7 +494,7 @@ mod tests {
                     proxy: None,
                     access: BTreeMap::new(),
                 },
-                script: TrackerScriptId::new("tracker_one"),
+                script: AdapterId::new("tracker_one"),
                 rate_limit,
                 seeding: None,
                 searching: Searching {
@@ -520,7 +520,7 @@ mod tests {
         assert_eq!(http.rate_limit(&key), own, "at load");
 
         let script = scripts
-            .get(&TrackerScriptId::new("tracker_one"))
+            .get(&AdapterId::new("tracker_one"))
             .and_then(|script| script.rate_limit)
             .unwrap();
         for (step, items, expected) in [
@@ -548,7 +548,7 @@ mod tests {
                 proxy: None,
                 access: BTreeMap::new(),
             },
-            script: TrackerScriptId::new("tracker_one"),
+            script: AdapterId::new("tracker_one"),
             rate_limit: None,
             seeding: None,
             searching: Searching {

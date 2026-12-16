@@ -214,18 +214,17 @@ fn app(
         &profiles,
         engine_settings.clone(),
     )?;
-    let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
-        config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
+    let adapters = bowerbird_indexers::Adapters::new(
+        config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
     );
-    config
-        .builtins::<bowerbird_indexers::TrackerScript>(bowerbird_indexers::built_in().into_keys());
+    config.builtins::<bowerbird_indexers::Adapter>(bowerbird_indexers::built_in().into_keys());
     let indexers = config.kind_validated::<bowerbird_indexers::Tracker>(
-        bowerbird_indexers::validate_indexer(indexer_scripts.clone()),
+        bowerbird_indexers::validate_indexer(adapters.clone()),
     )?;
     let trackers_on_disk = config.clone();
     let built = Arc::new(bowerbird_indexers::Indexers::new(
         indexers,
-        indexer_scripts,
+        adapters,
         Arc::clone(&scripts),
         http.clone(),
         secrets.clone(),

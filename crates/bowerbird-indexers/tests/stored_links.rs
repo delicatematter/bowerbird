@@ -11,11 +11,11 @@ use axum::Router;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::routing::get;
-use bowerbird_core::id::{IndexerId, TrackerScriptId, UserId};
+use bowerbird_core::id::{AdapterId, IndexerId, UserId};
 use bowerbird_core::plugin::{DropReason, FetchedLink, IndexerProtocol};
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::{IndexerScripts, Indexers, TABLES, Tracker, TrackerScript};
+use bowerbird_indexers::{Adapter, Adapters, Indexers, TABLES, Tracker};
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_store::Store;
@@ -95,18 +95,14 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
         "rate_limit": {"calls": "6000/m", "burst": 100},
     }))
     .unwrap();
-    let script: TrackerScript = serde_saphyr::from_str(SCRIPT).unwrap();
+    let script: Adapter = serde_saphyr::from_str(SCRIPT).unwrap();
     let config = watch::channel(Arc::new(BTreeMap::from([(
         IndexerId::new("site"),
         indexer,
     )])))
     .1;
-    let scripts = IndexerScripts::new(
-        watch::channel(Arc::new(BTreeMap::from([(
-            TrackerScriptId::new("site"),
-            script,
-        )])))
-        .1,
+    let scripts = Adapters::new(
+        watch::channel(Arc::new(BTreeMap::from([(AdapterId::new("site"), script)]))).1,
     );
     let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());

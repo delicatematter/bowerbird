@@ -4,7 +4,7 @@
 //! or more is left as written, so the load refuses it by its key.
 
 use bowerbird_core::{Frequency, Span};
-use bowerbird_indexers::{Tracker, TrackerScript};
+use bowerbird_indexers::{Adapter, Tracker};
 use serde_json::Value;
 
 use crate::folders::Folders;
@@ -36,7 +36,7 @@ pub(crate) fn run(folders: &Folders) -> anyhow::Result<Rewritten> {
     Ok(Rewritten {
         settings: bowerbird_settings::rewrite_section_before_load(&folders.state, "tmdb", item)?,
         trackers: bowerbird_config::rewrite_each_before_load::<Tracker>(&config, item)?,
-        scripts: bowerbird_config::rewrite_each_before_load::<TrackerScript>(&config, item)?,
+        scripts: bowerbird_config::rewrite_each_before_load::<Adapter>(&config, item)?,
     })
 }
 

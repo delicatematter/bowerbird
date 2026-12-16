@@ -23,6 +23,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use url::Url;
 
+use crate::adapter::Adapter;
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage};
 use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
 use crate::recent_responses::RecentResponses;
@@ -30,15 +31,14 @@ use crate::sign_in::{Jar, KeyAnswer, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessio
 use crate::sign_in_hold::{Hold, HoldWhy};
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 use crate::tracker::Tracker;
-use crate::tracker_script::TrackerScript;
 
 const REPAIR: &str = "the Tracker script is out of step with its site: check it with indexer_test";
 
 /// One configured Indexer, built with its script.
-pub struct ScriptIndexer {
+pub struct AdapterIndexer {
     indexer_id: IndexerId,
     indexer: Tracker,
-    script: TrackerScript,
+    script: Adapter,
     compiled: Arc<Script>,
     host: Arc<ScriptHost>,
     http: HttpClient,
@@ -66,14 +66,14 @@ pub(crate) fn config_access(values: &BTreeMap<String, Plaintext>) -> Access {
     })
 }
 
-impl ScriptIndexer {
+impl AdapterIndexer {
     pub fn new(
         WithAccess {
             id: indexer_id,
             indexer,
             values,
         }: WithAccess,
-        script: TrackerScript,
+        script: Adapter,
         host: Arc<ScriptHost>,
         http: HttpClient,
         responses: RecentResponses,
@@ -1016,7 +1016,7 @@ fn field_error(field: &str, value: &Value) -> Option<String> {
     })
 }
 
-impl IndexerProtocol for ScriptIndexer {
+impl IndexerProtocol for AdapterIndexer {
     fn search<'a>(
         &'a self,
         query: &'a SearchQuery,

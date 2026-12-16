@@ -12,13 +12,11 @@ use axum::Router;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{AppendHeaders, IntoResponse};
 use axum::routing::{get, post};
-use bowerbird_core::id::{IndexerId, TrackerScriptId, UserId};
+use bowerbird_core::id::{AdapterId, IndexerId, UserId};
 use bowerbird_core::plugin::FeedPage;
 use bowerbird_core::{CallContext, Caller, EventBus, OperationError, Registry};
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::{
-    IndexerScripts, Indexers, SIGN_INS_PER_DAY, TABLES, Tracker, TrackerScript,
-};
+use bowerbird_indexers::{Adapter, Adapters, Indexers, SIGN_INS_PER_DAY, TABLES, Tracker};
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_store::Store;
@@ -187,9 +185,9 @@ impl Instance {
     fn with(folders: &Folders, url: &str, loaded: &[&str], files: &[&str]) -> Self {
         let mut host = ScriptHost::new(ScriptLimits::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
-        let script: TrackerScript = serde_saphyr::from_str(SCRIPT).unwrap();
-        let scripts = BTreeMap::from([(TrackerScriptId::new("form"), script)]);
-        let scripts = IndexerScripts::new(watch::channel(Arc::new(scripts)).1);
+        let script: Adapter = serde_saphyr::from_str(SCRIPT).unwrap();
+        let scripts = BTreeMap::from([(AdapterId::new("form"), script)]);
+        let scripts = Adapters::new(watch::channel(Arc::new(scripts)).1);
         let (config, receiver) = watch::channel(items(url, loaded));
         let files: Files = Arc::new(Mutex::new(ids(files)));
         let on_disk = Arc::clone(&files);

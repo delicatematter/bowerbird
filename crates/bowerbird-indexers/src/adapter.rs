@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::config::{ItemOrigin, with_origins};
-use bowerbird_core::id::TrackerScriptId;
+use bowerbird_core::id::AdapterId;
 use bowerbird_core::{ConfigKind, Kind, KindReceiver, SaveItems, ValidationError, url_field};
 use bowerbird_http::RateLimit;
 use bowerbird_script::ScriptHost;
@@ -40,7 +40,7 @@ impl SignIn {
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct TrackerScript {
+pub struct Adapter {
     /// The site's name as pages show it, like `Tracker One`.
     ///
     /// A script with a name is offered under Trackers. One without is not.
@@ -97,7 +97,7 @@ pub struct TrackerScript {
     pub source: String,
 }
 
-impl TrackerScript {
+impl Adapter {
     /// Whether a Tracker using it signs in with the site's form.
     pub fn signs_in(&self) -> bool {
         self.sign_in.contains(&SignIn::Form)
@@ -119,10 +119,10 @@ impl TrackerScript {
     }
 }
 
-impl ConfigKind for TrackerScript {
+impl ConfigKind for Adapter {
     const KEY: &'static str = "tracker_script";
     const FOLDER: &'static str = "tracker_scripts";
-    type Id = TrackerScriptId;
+    type Id = AdapterId;
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
@@ -267,7 +267,7 @@ fn schema<T: JsonSchema>(settings: SchemaSettings) -> serde_json::Value {
 }
 
 /// The source compiles and defines each function the header calls for, with one parameter.
-pub fn check_source(scripts: &ScriptHost, script: &TrackerScript) -> Vec<ValidationError> {
+pub fn check_source(scripts: &ScriptHost, script: &Adapter) -> Vec<ValidationError> {
     let compiled = match scripts.compile(&script.source) {
         Ok(compiled) => compiled,
         Err(error) => return vec![ValidationError::new("source", error.to_string())],
@@ -310,9 +310,9 @@ pub fn check_source(scripts: &ScriptHost, script: &TrackerScript) -> Vec<Validat
 }
 
 /// For `Config::kind_validated`.
-pub fn validate_indexer_script(
+pub fn validate_adapter(
     scripts: &Arc<ScriptHost>,
-) -> impl Fn(&TrackerScript, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
+) -> impl Fn(&Adapter, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
     let scripts = Arc::clone(scripts);
     move |script, _: &SaveItems| check_source(&scripts, script)
 }
@@ -334,48 +334,48 @@ pub(crate) const BUILT_IN: [(&str, &str); 3] = [
 /// The built-in scripts and those in Config; a Config item replaces the built-in one of
 /// its id.
 #[derive(Clone)]
-pub struct IndexerScripts {
-    config: KindReceiver<TrackerScript>,
-    built_in: Arc<BTreeMap<TrackerScriptId, TrackerScript>>,
+pub struct Adapters {
+    config: KindReceiver<Adapter>,
+    built_in: Arc<BTreeMap<AdapterId, Adapter>>,
 }
 
-impl IndexerScripts {
-    pub fn new(config: KindReceiver<TrackerScript>) -> Self {
+impl Adapters {
+    pub fn new(config: KindReceiver<Adapter>) -> Self {
         Self {
             config,
             built_in: Arc::new(built_in()),
         }
     }
 
-    pub fn get(&self, id: &TrackerScriptId) -> Option<TrackerScript> {
+    pub fn get(&self, id: &AdapterId) -> Option<Adapter> {
         let configured = self.config.borrow().get(id).cloned();
         configured.or_else(|| self.built_in(id))
     }
 
-    pub(crate) fn built_in(&self, id: &TrackerScriptId) -> Option<TrackerScript> {
+    pub(crate) fn built_in(&self, id: &AdapterId) -> Option<Adapter> {
         self.built_in.get(id).cloned()
     }
 
     /// Changes whenever a save replaces the Config items.
-    pub fn config(&self) -> &KindReceiver<TrackerScript> {
+    pub fn config(&self) -> &KindReceiver<Adapter> {
         &self.config
     }
 
     /// Every script by id, a Config item over the built-in one of its id.
-    pub fn all(&self) -> BTreeMap<TrackerScriptId, (TrackerScript, ItemOrigin)> {
+    pub fn all(&self) -> BTreeMap<AdapterId, (Adapter, ItemOrigin)> {
         with_origins(&self.built_in, &self.config.borrow())
     }
 }
 
 /// A built-in script that fails to read is left out and logged; a test holds them all.
-pub fn built_in() -> BTreeMap<TrackerScriptId, TrackerScript> {
+pub fn built_in() -> BTreeMap<AdapterId, Adapter> {
     let mut scripts = BTreeMap::new();
     for (id, yaml) in BUILT_IN {
-        match serde_saphyr::from_str::<TrackerScript>(yaml) {
+        match serde_saphyr::from_str::<Adapter>(yaml) {
             Ok(script) => {
-                scripts.insert(TrackerScriptId::new(id), script);
+                scripts.insert(AdapterId::new(id), script);
             }
-            Err(error) => tracing::error!(script = id, %error, "a built-in Indexer script"),
+            Err(error) => tracing::error!(script = id, %error, "a built-in Adapter"),
         }
     }
     scripts
@@ -403,14 +403,13 @@ mod tests {
     #[test]
     fn a_header_naming_a_removed_kind_is_refused() {
         assert!(
-            serde_saphyr::from_str::<TrackerScript>("search: [show, daily_show]\nsource: ''")
-                .is_err()
+            serde_saphyr::from_str::<Adapter>("search: [show, daily_show]\nsource: ''").is_err()
         );
     }
 
     #[test]
     fn an_indexer_gives_the_scripts_access_and_its_sign_ins() {
-        let tracker_two = &built_in()[&TrackerScriptId::new("tracker_two")];
+        let tracker_two = &built_in()[&AdapterId::new("tracker_two")];
         let given = |names: &'static [&'static str]| move |name: &str| names.contains(&name);
         let cases: [(&[&str], &[&str]); 4] = [
             (&["username", "password", "cookie"], &[]),
@@ -425,7 +424,7 @@ mod tests {
                 "{names:?}"
             );
         }
-        let one = &built_in()[&TrackerScriptId::new("tracker_one")];
+        let one = &built_in()[&AdapterId::new("tracker_one")];
         assert_eq!(
             one.missing_access(given(&[])),
             ["api_key"],
@@ -437,7 +436,7 @@ mod tests {
     #[test]
     fn the_header_calls_for_its_functions() {
         let host = ScriptHost::new(ScriptLimits::default());
-        let script = TrackerScript {
+        let script = Adapter {
             name: None,
             url: None,
             rate_limit: None,
@@ -469,7 +468,7 @@ mod tests {
                 "source: define fn login(input): the header calls for it",
             ]
         );
-        let no_form = TrackerScript {
+        let no_form = Adapter {
             sign_in: Vec::new(),
             session_cookie: Some("session".to_owned()),
             ..script

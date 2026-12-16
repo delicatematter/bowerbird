@@ -1132,6 +1132,13 @@ async fn starts_with_trackers(dir: &Path) {
     for old in ["state/config/indexers", "state/config/indexer_scripts"] {
         assert!(!dir.join(old).exists(), "{old} is left");
     }
+    // Stores already hold these folders; a renamed Config kind would lose them (#1812).
+    for kept in ["trackers/example.yaml", "tracker_scripts/example.yaml"] {
+        assert!(
+            dir.join("state/config").join(kept).exists(),
+            "{kept} is gone"
+        );
+    }
     let old_secrets: Vec<String> = std::fs::read_dir(dir.join("secrets"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

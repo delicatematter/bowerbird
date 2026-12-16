@@ -9,7 +9,7 @@ use std::path::Path;
 
 use anyhow::Context as _;
 use bowerbird_core::{ConfigKind, SeedingRule, Span, confined};
-use bowerbird_indexers::{Tracker, TrackerScript};
+use bowerbird_indexers::{Adapter, Tracker};
 use serde_json::{Map, Value};
 
 use crate::folders::Folders;
@@ -48,7 +48,7 @@ pub(crate) fn run(folders: &Folders) -> anyhow::Result<Renamed> {
         secrets: rename_secrets(&folders.secrets)?,
         trackers: bowerbird_config::move_before_load::<Tracker>(&config, "indexers", tracker)?
             .len(),
-        scripts: bowerbird_config::move_before_load::<TrackerScript>(
+        scripts: bowerbird_config::move_before_load::<Adapter>(
             &config,
             "indexer_scripts",
             |_, _| None,

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use bowerbird_core::id::{IndexerId, TrackerScriptId};
+use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::{ConfigKind, Kind, Title, ValidationError, url_field};
 use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
@@ -22,7 +22,7 @@ pub struct Tracker {
     /// A built-in one or one of your own.
     // #1810: named under a section with the Adapter rename.
     #[schemars(example = "tracker_three".to_owned())]
-    pub script: TrackerScriptId,
+    pub script: AdapterId,
     /// How often to call this site.
     ///
     /// If empty, the limit its script sets, or else 10 requests a minute with at most 5 at once.

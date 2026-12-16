@@ -11,12 +11,12 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, TrackerScriptId};
+use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{Event, PartState, WarningKind};
 use bowerbird_engine::{Engine, Feed, Plugins};
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::{IndexerScripts, TABLES, Tracker, TrackerScript};
+use bowerbird_indexers::{Adapter, Adapters, TABLES, Tracker};
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_store::Store;
 use serde_json::json;
@@ -47,11 +47,11 @@ fn parse(response) {
 }
 "#;
 
-fn script(feed_request: &str, parse: &str) -> TrackerScript {
+fn script(feed_request: &str, parse: &str) -> Adapter {
     serde_json::from_value(json!({ "source": format!("{feed_request}\n{parse}") })).unwrap()
 }
 
-fn latest(parse: &str) -> TrackerScript {
+fn latest(parse: &str) -> Adapter {
     script(
         r#"fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }"#,
         parse,
@@ -62,7 +62,7 @@ struct Site {
     world: common::World,
     engine: Engine,
     events: broadcast::Receiver<bowerbird_core::LoggedEvent>,
-    scripts: watch::Sender<Arc<BTreeMap<TrackerScriptId, TrackerScript>>>,
+    scripts: watch::Sender<Arc<BTreeMap<AdapterId, Adapter>>>,
     _dir: TempDir,
 }
 
@@ -87,7 +87,7 @@ impl Site {
         bowerbird_indexers::register_host_functions(host.engine_mut());
         let indexers = Arc::new(bowerbird_indexers::Indexers::new(
             config,
-            IndexerScripts::new(scripts_rx),
+            Adapters::new(scripts_rx),
             Arc::new(host),
             HttpClient::new().unwrap(),
             secrets,
@@ -123,8 +123,8 @@ impl Site {
     }
 
     /// Saves `script` as the Indexer's and polls its Feed.
-    async fn poll(&mut self, script: &TrackerScript, now: i64) -> Feed {
-        let saved = BTreeMap::from([(TrackerScriptId::new("tracker"), script.clone())]);
+    async fn poll(&mut self, script: &Adapter, now: i64) -> Feed {
+        let saved = BTreeMap::from([(AdapterId::new("tracker"), script.clone())]);
         self.scripts.send_replace(Arc::new(saved));
         self.engine.follow(now).await;
         self.feed("tracker").await

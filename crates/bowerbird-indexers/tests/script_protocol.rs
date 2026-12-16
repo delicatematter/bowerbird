@@ -13,14 +13,14 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::get;
 use bowerbird_core::id::UserId;
-use bowerbird_core::id::{IndexerId, ReleaseId, TrackerScriptId};
+use bowerbird_core::id::{AdapterId, IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, FailingCause, FetchedLink, IndexerProtocol, SearchQuery};
 use bowerbird_core::{
     Access, CallContext, Caller, ErrorKind, EventBus, ExternalIds, Kind, OperationError, Registry,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::{
-    Contract, Hosts, IndexerScripts, Indexers, Listing, SiteText, TABLES, Tracker, TrackerScript,
+    Adapter, Adapters, Contract, Hosts, Indexers, Listing, SiteText, TABLES, Tracker,
 };
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName};
@@ -269,17 +269,12 @@ impl Run {
         let secret = |name: &str| json!(name);
         let mut host = ScriptHost::new(ScriptLimits::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
-        let configured: BTreeMap<TrackerScriptId, TrackerScript> = [("public-json", PUBLIC_JSON)]
+        let configured: BTreeMap<AdapterId, Adapter> = [("public-json", PUBLIC_JSON)]
             .iter()
             .chain(scripts)
-            .map(|(id, yaml)| {
-                (
-                    TrackerScriptId::new(*id),
-                    serde_saphyr::from_str(yaml).unwrap(),
-                )
-            })
+            .map(|(id, yaml)| (AdapterId::new(*id), serde_saphyr::from_str(yaml).unwrap()))
             .collect();
-        let scripts = IndexerScripts::new(watch::channel(Arc::new(configured)).1);
+        let scripts = Adapters::new(watch::channel(Arc::new(configured)).1);
         let mut indexers = BTreeMap::new();
         let keyed = json!({ "api_key": secret("key") });
         let form = json!({ "username": secret("username"), "password": secret("password") });
@@ -1069,10 +1064,10 @@ async fn a_listing_still_filling_seed_rule_is_refused_naming_it() {
 /// field and the value, and `indexer_response` keeps the response to repair it from.
 #[tokio::test]
 async fn a_broken_script_names_the_field_and_value() {
-    let public: TrackerScript = serde_saphyr::from_str(PUBLIC_JSON).unwrap();
+    let public: Adapter = serde_saphyr::from_str(PUBLIC_JSON).unwrap();
     let yaml = |source: String| {
         // JSON is YAML.
-        serde_json::to_string(&TrackerScript {
+        serde_json::to_string(&Adapter {
             source,
             ..public.clone()
         })
@@ -1490,7 +1485,7 @@ fn unsaved(run: &Run, more: Value) -> Value {
 }
 
 fn script(yaml: &str) -> Value {
-    serde_json::to_value(serde_saphyr::from_str::<TrackerScript>(yaml).unwrap()).unwrap()
+    serde_json::to_value(serde_saphyr::from_str::<Adapter>(yaml).unwrap()).unwrap()
 }
 
 /// The site always offers a next search page; one turn per 200 ms with no burst.

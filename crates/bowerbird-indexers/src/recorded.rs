@@ -11,10 +11,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
 
+use crate::adapter::Adapter;
 use crate::listing::{Contract, Hosts, Listing, ListingPage, ListingReport};
 use crate::script_protocol::{request_url, wrong_field};
 use crate::site_request::{SiteRequest, SiteResponse};
-use crate::tracker_script::TrackerScript;
 
 bowerbird_core::text_enum! {
     /// The script function whose Site request a response answered.
@@ -68,7 +68,7 @@ pub struct TestedResponse {
 pub fn run_recorded(
     host: &ScriptHost,
     compiled: &Script,
-    script: &TrackerScript,
+    script: &Adapter,
     url: Option<&str>,
     recorded: &RecordedResponse,
 ) -> TestedResponse {

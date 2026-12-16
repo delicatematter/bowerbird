@@ -389,8 +389,8 @@ impl ReleaseId {
 config_id! {
     /// A Tracker's id: its Config item's name.
     IndexerId,
-    /// A Tracker script's id: its Config item's name, or a built-in script's.
-    TrackerScriptId,
+    /// An Adapter's id: its Config item's name, or a built-in Adapter's.
+    AdapterId,
     /// A Profile's id: its Config item's name, or a built-in Profile's.
     ProfileId,
     /// The Library's id: its Config item's name.

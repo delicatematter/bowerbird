@@ -61,14 +61,14 @@ fn config(dir: &Path, store: &Store) -> Config {
         .unwrap();
     config.kind::<bowerbird_core::Profile>().unwrap();
     let scripts = Arc::new(ScriptHost::new(ScriptLimits::default()));
-    let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
+    let adapters = bowerbird_indexers::Adapters::new(
         config
-            .kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))
+            .kind_validated(bowerbird_indexers::validate_adapter(&scripts))
             .unwrap(),
     );
     config
         .kind_validated::<bowerbird_indexers::Tracker>(bowerbird_indexers::validate_indexer(
-            indexer_scripts,
+            adapters,
         ))
         .unwrap();
     config.kind::<bowerbird_events::JellyfinSink>().unwrap();

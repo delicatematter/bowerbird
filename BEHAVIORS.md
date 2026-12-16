@@ -277,7 +277,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Mutated: also 3.20; `settle` not taking the kept cookies failed it
 - **3.18** A kept session the site no longer accepts is dropped, and Bowerbird signs in once.
   - Tests: `a_kept_session_the_site_ended_costs_one_sign_in`
-  - Code: `ScriptIndexer::session_ended` (`bowerbird-indexers/src/script_protocol.rs`)
+  - Code: `AdapterIndexer::session_ended` (`bowerbird-indexers/src/script_protocol.rs`)
   - Mutated: the ended session not dropped failed it
 - **3.19** A kept session made with another user name or password is dropped unread.
   - Tests: `a_kept_session_made_with_another_password_is_dropped`
