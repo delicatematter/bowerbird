@@ -750,6 +750,51 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     }
 
+    /// Whether the stream carries a Nudge named `name` within `wait`.
+    async fn nudged_within(
+        stream: &mut axum::body::BodyDataStream,
+        name: &str,
+        wait: Duration,
+    ) -> bool {
+        use futures::StreamExt as _;
+        tokio::time::timeout(wait, async {
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.unwrap();
+                for line in String::from_utf8_lossy(&chunk).lines() {
+                    let Some(data) = line.strip_prefix("data: ") else {
+                        continue;
+                    };
+                    let data: serde_json::Value = serde_json::from_str(data).unwrap();
+                    if data["name"] == name {
+                        return;
+                    }
+                }
+            }
+        })
+        .await
+        .is_ok()
+    }
+
+    /// #1880: Make default nudges every open page to read the new Default.
+    #[tokio::test]
+    async fn make_default_nudges_open_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let (router, _) = router(&dir);
+        let session = session_of(&router, "ada@example.com").await;
+        let mut stream = open_live(&router, &session).await;
+        let set = post(
+            &format!("{}/new_want_profile_set", bowerbird_rest::OPERATIONS_PATH),
+            &session,
+            json!({"profile_id": "1080p"}),
+        );
+        let (status, body) = send(&router, set).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(
+            nudged_within(&mut stream, "new_want_profile", Duration::from_secs(10)).await,
+            "no new_want_profile Nudge"
+        );
+    }
+
     /// The `seconds` of each `restarting` Nudge the stream carries within `wait`, and when
     /// it came in tenths of a second: timers round up to the millisecond.
     async fn countdown_within(

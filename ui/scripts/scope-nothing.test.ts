@@ -4,21 +4,9 @@
 import assert from "node:assert/strict";
 import { after, mock, test } from "node:test";
 import { createElement, type ComponentType } from "react";
-import { calls, done, load, mount, settle, until } from "./page.ts";
+import { calls, done, load, mount, settle, stopped } from "./page.ts";
 
 after(done);
-
-/** Runs `step` with the clock stopped: only timers already due fire (#2057). */
-async function stopped(step: Promise<void>) {
-  let finished = false;
-  const run = step.finally(() => (finished = true));
-  const tick = async () => {
-    mock.timers.tick(0);
-    await new Promise((resolve) => setImmediate(resolve));
-  };
-  await until("the step to finish", () => finished, tick);
-  await run;
-}
 
 const { WantPage } = await load<{ WantPage: ComponentType<{ wantId: string }> }>("pages/WantPage.tsx");
 const { TitlePage } = await load<{ TitlePage: ComponentType<{ titleId: string; onTab: () => void }> }>("pages/TitlePage.tsx");

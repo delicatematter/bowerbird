@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { ErrorBox, ErrorWords, Loading, useAction, useChoices } from "./common";
 import { Link } from "./router";
 import { Switch } from "./switch";
-import { profileWords } from "./words";
+import { DEFAULT_PROFILE_LABEL, profileWords } from "./words";
 
 export function ProfileSelect(props: {
   value: string;
@@ -21,6 +21,7 @@ export function ProfileSelect(props: {
   const choices = useChoices();
   if (choices.status === "loading") return <Loading />;
   const profiles = choices.status === "ready" ? choices.value.profiles : [];
+  const defaultId = choices.status === "ready" ? choices.value.new_want_profile_id : undefined;
   // The current one stays listed when Config no longer has it, or the list did not load.
   const ids = profiles.map((p) => p.id);
   if (value !== "" && !ids.includes(value)) ids.unshift(value);
@@ -42,7 +43,7 @@ export function ProfileSelect(props: {
           {value === "" && <option value="">None</option>}
           {ids.map((profileId) => (
             <option key={profileId} value={profileId}>
-              {profileId}
+              {profileId === defaultId ? `${profileId} · ${DEFAULT_PROFILE_LABEL}` : profileId}
             </option>
           ))}
         </select>

@@ -101,7 +101,7 @@ pub(crate) struct UserRecord {
     pub display_name: Option<String>,
     /// `None`: the user signs in through OIDC only.
     pub password_hash: Option<String>,
-    /// The Profile their last want_add named.
+    /// The Profile their last new_want_profile_set named.
     pub new_want_profile_id: Option<ProfileId>,
     /// RFC 3339, UTC.
     pub added_at: String,

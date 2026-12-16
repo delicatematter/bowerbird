@@ -323,12 +323,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 ### Adding opens a dialog preselecting the New Want Profile
 **Chose:** a search result Bowerbird neither holds nor wants opens a dialog: Profile, for a show its Kind and episodes, the Media path when there are several; Enter adds, Escape cancels. The Profile is the user's New Want Profile, read from `profile_list`; on a Title that has a Profile, that one. On a Title that holds files, a pick other than its Profile reads Sets Profile (#1906). Nothing offers new episodes of an ended show (`offersNewEpisodes`); a saved `future` stays, so a show that returns still takes them.
 **Over:** adding in one click with the default Profile and an expander for the rest; the Title page's dialog starting on the New Want Profile too.
-**Because:** one click with the default added Wants under the wrong Profile; the last pick is what a person adding several in a row means. A Title's own Profile wins there because `want_add` replaces it: starting elsewhere would silently change a whole show's Profile to add one episode.
+**Because:** one click with the default added Wants under the wrong Profile. A pick in the dialog is for that Title only (#1880): the last pick moving the Default made one episode's Profile that user's next. A Title's own Profile wins there because `want_add` replaces it: starting elsewhere would silently change a whole show's Profile to add one episode.
 **Revisit if:** people want a Profile per Kind remembered.
 
 ### The New Want Profile is on the user row, read through `profile_list`
-**Chose:** a `user` column the store's `want_add` and `new_want_profile_set` set and `want_add` reads, resolved on the server (deleted means `4k-preferred`) and named by `profile_list`, which every Profile picker already loads.
-**Over:** a store table keyed by user (one more place a user's data lives); a field on `/auth/session`'s `user` (read once at sign-in, so stale after the first add, and auth cannot see Profiles to resolve a deleted one); browser storage (per browser, not per person).
+**Chose:** a `user` column `new_want_profile_set` sets and `want_add` reads, resolved on the server (deleted means `4k-preferred`) and named by `profile_list`, which every Profile picker already loads.
+**Over:** a store table keyed by user (one more place a user's data lives); a field on `/auth/session`'s `user` (read once at sign-in, so stale after Make default, and auth cannot see Profiles to resolve a deleted one); browser storage (per browser, not per person).
 **Because:** one value, one row, one resolver. The cost: the store's SQL reaches the auth area's table, whose tables `testing::store` already creates.
 **Revisit if:** a second per-user preference appears; then auth should own a preferences read.
 

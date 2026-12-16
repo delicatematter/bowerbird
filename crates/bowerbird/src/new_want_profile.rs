@@ -1,5 +1,5 @@
-//! Each user's New Want Profile through the operations: set by the Profile their
-//! want_add names, used by one that names none.
+//! Each user's New Want Profile through the operations: set only by new_want_profile_set,
+//! used by a want_add that names none.
 
 use std::path::Path;
 
@@ -70,20 +70,36 @@ fn profile_of(want: &Value) -> &str {
     want["title"]["profile_id"].as_str().expect("profile_id")
 }
 
+/// #1880: an ask naming a Profile gets it and leaves the default; only Make default moves it.
 #[tokio::test]
-async fn each_user_starts_on_4k_then_their_own_last_pick() {
+async fn each_user_starts_on_4k_and_only_make_default_moves_it() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let ada = first_user(&app).await;
     let bob = user(&app, &ada, "bob@example.com").await;
     assert_eq!(preferred(&app, &ada).await, "4k-preferred");
+    assert_eq!(
+        profile_of(&add(&app, &ada, "Made Up One", None).await),
+        "4k-preferred"
+    );
 
-    add(&app, &ada, "Alien", Some("1080p")).await;
-    let bobs = add(&app, &bob, "Brazil", Some("any")).await;
-    assert_eq!(preferred(&app, &ada).await, "1080p");
-    assert_eq!(preferred(&app, &bob).await, "any");
-    assert_eq!(profile_of(&add(&app, &ada, "Cube", None).await), "1080p");
-    assert_eq!(profile_of(&add(&app, &bob, "Dune", None).await), "any");
+    let adas = add(&app, &ada, "Made Up Two", Some("1080p")).await;
+    assert_eq!(profile_of(&adas), "1080p");
+    let bobs = add(&app, &bob, "Made Up Three", Some("any")).await;
+    assert_eq!(preferred(&app, &ada).await, "4k-preferred");
+    assert_eq!(preferred(&app, &bob).await, "4k-preferred");
+    assert_eq!(
+        profile_of(&add(&app, &ada, "Made Up Four", None).await),
+        "4k-preferred"
+    );
+
+    let set = json!({"profile_id": "1080p"});
+    call(&app, &ada, "new_want_profile_set", set).await;
+    assert_eq!(
+        profile_of(&add(&app, &ada, "Made Up Five", None).await),
+        "1080p"
+    );
+    assert_eq!(preferred(&app, &bob).await, "4k-preferred");
 
     // Changing an existing Want or Title is not a pick for the next one.
     let want_id = bobs["id"].clone();
@@ -103,7 +119,7 @@ async fn each_user_starts_on_4k_then_their_own_last_pick() {
     )
     .await;
     assert_eq!(preferred(&app, &ada).await, "1080p");
-    assert_eq!(preferred(&app, &bob).await, "any");
+    assert_eq!(preferred(&app, &bob).await, "4k-preferred");
 }
 
 #[tokio::test]
@@ -120,7 +136,13 @@ async fn a_deleted_new_want_profile_falls_back_to_4k() {
     )
     .await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
-    add(&app, &ada, "Alien", Some("small")).await;
+    call(
+        &app,
+        &ada,
+        "new_want_profile_set",
+        json!({"profile_id": "small"}),
+    )
+    .await;
     assert_eq!(preferred(&app, &ada).await, "small");
 
     let saved = call(

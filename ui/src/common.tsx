@@ -316,7 +316,9 @@ export function useChoices(): Loaded<ProfileListOutput> {
   return useLoad(
     "profile_list",
     () => call<ProfileListOutput>("profile_list"),
-    (change) => change.kind === "event" && PROFILE_CHANGES.includes(change.event.name),
+    (change) =>
+      (change.kind === "event" && PROFILE_CHANGES.includes(change.event.name)) ||
+      (change.kind === "nudge" && change.nudge.name === "new_want_profile"),
   );
 }
 

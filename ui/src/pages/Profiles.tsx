@@ -8,7 +8,7 @@ import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from 
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
 import type { ConfigListOutput, Item, NewWantProfileSetOutput, ProfileCheckOutput, ProfileSummary } from "../types";
-import { countOf, qualityLabel } from "../words";
+import { countOf, DEFAULT_PROFILE_LABEL, qualityLabel } from "../words";
 import { ConfigItemForm, RemoveItem, type Seed } from "./SettingsBlocks";
 
 const PROFILES = "/settings/profiles";
@@ -96,7 +96,7 @@ function ProfileRow(props: { id: string; profile?: ProfileSummary; file?: Item; 
       <td className="row-name">
         <span className="profile-name">
           {id}
-          {props.isDefault && <span className="badge">Default</span>}
+          {props.isDefault && <span className="badge">{DEFAULT_PROFILE_LABEL}</span>}
         </span>
         {file && file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
       </td>

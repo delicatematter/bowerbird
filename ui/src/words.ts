@@ -112,6 +112,9 @@ export const RUNNING_LABEL = "Running";
 /** `missing_search`'s outcome with no Tracker, as `MissingSearch::NoTracker` in `bowerbird-core/src/want.rs` words it. */
 export const NO_TRACKER_OUTCOME = "no Tracker";
 
+/** The signed-in user's New Want Profile, which only Make default changes. */
+export const DEFAULT_PROFILE_LABEL = "Default";
+
 /** Beside Missing: the last search found only Releases whose numbers read two ways. */
 export const UNSURE_LABEL = "Unsure";
 

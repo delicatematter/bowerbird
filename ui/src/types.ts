@@ -5607,7 +5607,7 @@ export type WantAddInput = {
   name: string;
   /**
    * Default: the caller's New Want Profile, which profile_list names; a Want keeps
-   * its own. Naming one makes it the New Want Profile of the caller's user, if any.
+   * its own. Naming one sets this Want's Profile only.
    */
   profile_id?: ProfileId | null;
   /**
@@ -5812,6 +5812,8 @@ export type Nudge = {
 } | {
   name: "restarting";
   seconds: number;
+} | {
+  name: "new_want_profile";
 };
 
 /**

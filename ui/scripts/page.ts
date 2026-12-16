@@ -2,6 +2,7 @@
 // from a table, and every call kept (docs/architecture/ui.md).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import { act, createElement, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { createServer, type ViteDevServer } from "vite";
@@ -102,6 +103,18 @@ export async function until(what: string, ready: () => boolean, round: () => Pro
     await round();
   }
   throw new Error(`"${currentTest}": waited ${MOST_ROUNDS} rounds for ${what}`);
+}
+
+/** Runs `step` with the clock stopped: only timers already due fire (#2057). */
+export async function stopped(step: Promise<void>) {
+  let finished = false;
+  const run = step.finally(() => (finished = true));
+  const tick = async () => {
+    mock.timers.tick(0);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await until("the step to finish", () => finished, tick);
+  await run;
 }
 
 /** Every element under `element` that `keep` takes, in document order. */

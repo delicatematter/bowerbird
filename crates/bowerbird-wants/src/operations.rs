@@ -4,7 +4,7 @@ use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, WantId, Warnin
 use bowerbird_core::part;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
-    NotSearched, Offset, Operation, OperationError, Page, Part, PartActivity, PartChange,
+    NotSearched, Nudge, Offset, Operation, OperationError, Page, Part, PartActivity, PartChange,
     PartState, Registry, RegistryError, Scope, Span, Tag, Want, WantDetail, WantState, Warning,
     WarningDetail, date,
 };
@@ -54,6 +54,7 @@ pub fn register(
         })?
         .register(NewWantProfileSet {
             store: store.clone(),
+            bus: bus.clone(),
             profiles: profiles.clone(),
         })?
         .register(WantList {
@@ -115,7 +116,7 @@ pub struct WantAddInput {
     #[serde(default)]
     pub scope: Option<Scope>,
     /// Default: the caller's New Want Profile, which profile_list names; a Want keeps
-    /// its own. Naming one makes it the New Want Profile of the caller's user, if any.
+    /// its own. Naming one sets this Want's Profile only.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
     /// The Media path its files go to: any Media path, usually one of title_lookup's `media_paths`.
@@ -281,24 +282,10 @@ impl Operation for WantAdd {
         };
         let took = asked_pick.then_some(pick.is_some());
         let fresh = named.is_none();
-        let picked = input.profile_id.clone();
         let mut output = match named {
             Some(want_id) => self.again(&context, want_id, input).await?,
             None => self.add(&context, input).await?,
         };
-        if let Some(profile_id) = picked {
-            let user = context.caller.user_id().clone();
-            // The Want is already written and published; failing here would report it as not.
-            let set = self
-                .store
-                .call(move |connection| {
-                    bowerbird_auth::new_want_profile::set(connection, &user, &profile_id)
-                })
-                .await;
-            if let Err(error) = set {
-                tracing::warn!(%error, "could not set the New Want Profile");
-            }
-        }
         if let Some(name) = pick
             && let Err(error) =
                 (self.pick_of.take)(output.want.id.clone(), name, context.caller.clone()).await
@@ -518,8 +505,8 @@ impl Operation for ProfileList {
         with its Levels (best first) as written and what each comes to for a two-hour film, \
         and its choose_after and tolerance. A Config Profile replaces a built-in \
         one of the same id. new_want_profile_id is the caller's New Want Profile: the one \
-        new_want_profile_set or their last want_add named, while it exists, else \
-        4k-preferred; titles counts the Titles (not removed) that have it.";
+        new_want_profile_set last named, while it exists, else 4k-preferred; titles \
+        counts the Titles (not removed) that have it.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ProfileListOutput;
@@ -563,6 +550,7 @@ pub struct NewWantProfileSetOutput {
 
 pub struct NewWantProfileSet {
     store: Store,
+    bus: EventBus,
     profiles: Profiles,
 }
 
@@ -570,7 +558,7 @@ impl Operation for NewWantProfileSet {
     const NAME: &'static str = "new_want_profile_set";
     const DESCRIPTION: &'static str = "Make a Profile the caller's New Want Profile: the one \
         want_add uses when given none, which the web UI calls Default. Other users keep theirs. \
-        want_add naming a Profile sets it too.";
+        Nothing else changes it.";
     type Input = NewWantProfileSetInput;
     type Output = NewWantProfileSetOutput;
 
@@ -594,6 +582,9 @@ impl Operation for NewWantProfileSet {
                 Ok(Some(format!("New Want Profile {was} → {profile_id}")))
             })
             .await?;
+        if change.is_some() {
+            self.bus.nudge(Nudge::NewWantProfile);
+        }
         Ok(NewWantProfileSetOutput {
             new_want_profile_id: input.profile_id,
             change,

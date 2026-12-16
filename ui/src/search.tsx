@@ -17,7 +17,6 @@ import {
   Poster,
   StatePill,
   announceChange,
-  forget,
   toOperationError,
   useChoices,
   useLoad,
@@ -118,8 +117,6 @@ export async function addWant(
     tags,
     release_name: releaseName,
   });
-  // The add may have changed the user's New Want Profile: the next Add dialog must not start on the old one.
-  forget("profile_list");
   const ids = idsOf(pick);
   // #763: start_spacing_seconds spaces the worker's matches apart, so a second quick add would wait.
   if (ids == null || want.matched) return { want };
@@ -446,7 +443,7 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
 }
 
 /**
- * Adding a Want: the Profile this person used last (else the Library's default), for a show its
+ * Adding a Want: the Title's own Profile, else this person's Default, for a show its
  * episodes (`scope` when opened from a season or episode), and the Media path when there is more
  * than one or it is read-only, and for a show its Numbering Tags, as `title_lookup` offers them.
  * Enter adds, Escape cancels; closing returns focus to what opened it.
