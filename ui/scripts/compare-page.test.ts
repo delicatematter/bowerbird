@@ -27,7 +27,9 @@ const list = (warnings: number, reads: CompareReads = { radarr: null, sonarr: nu
   warnings,
 });
 
-test("#1640: a source read four minutes ago says how far, one that stopped reads Late", async () => {
+test("#1640: a source read four minutes ago says how far, one that stopped reads Late", async (t) => {
+  // Local midday: a read just before midnight carries its date (#1894).
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 15, 12, 0).getTime() });
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const read: CompareReads = {
     sonarr: { read_at: ago(4), read_to: ago(30), late: false },
@@ -35,8 +37,7 @@ test("#1640: a source read four minutes ago says how far, one that stopped reads
   };
   const page = await mount(Compare, "/compare", { compare_list: list(0, read) });
   const sonarr = page.find(/^Sonarr read to/, "span");
-  // Within 30 minutes of midnight the read point is yesterday, so it carries its day.
-  assert.match(words(sonarr), /^Sonarr read to (\d\d? \w{3} )?\d\d:\d\d, 4 min ago$/);
+  assert.match(words(sonarr), /^Sonarr read to \d\d:\d\d, 4 min ago$/);
   const radarr = page.find("Radarr Late", "span");
   assert.equal(radarr.querySelector(".pill-trouble")?.textContent, "Late");
   assert.equal(sonarr.querySelector(".pill"), null);
