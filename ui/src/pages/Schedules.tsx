@@ -5,7 +5,7 @@ import { ErrorBox, Joined, Loading, useAction, useLoad, useMediaPaths, When } fr
 import { FieldError, useDraft } from "../fields";
 import type { LiveMessage } from "../live";
 import type { Schedule, ScheduleListOutput, ScheduleRun } from "../types";
-import { NO_TRACKER_OUTCOME, RUNNING_LABEL, everyError } from "../words";
+import { NO_TRACKER_OUTCOME, RUN_CAUSE_LABEL, RUNNING_LABEL, everyError } from "../words";
 import { Help } from "../help";
 import { Switch } from "../switch";
 import { useTrackerList } from "../tracker-names";
@@ -119,7 +119,7 @@ function Row({ schedule }: { schedule: Schedule }) {
   );
 }
 
-/** "3 h ago · 2 new": the run's start and outcome; struck through with `stale`'s tip. */
+/** "3 h ago · Tracker · 2 new": the run's start, its cause and outcome; struck through with `stale`'s tip. */
 function LastRun({ last, stale }: { last: ScheduleRun | undefined; stale?: string }) {
   if (!last) return <>never</>;
   const outcome = `${last.failed ? "failed: " : ""}${last.outcome ?? ""}`;
@@ -127,6 +127,7 @@ function LastRun({ last, stale }: { last: ScheduleRun | undefined; stale?: strin
     <Joined
       parts={[
         <When at={last.started_at} />,
+        ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []),
         stale ? (
           <>
             <s>{outcome}</s>
@@ -140,7 +141,7 @@ function LastRun({ last, stale }: { last: ScheduleRun | undefined; stale?: strin
   );
 }
 
-/** "no Tracker" would stand until the next run, a day off: once a Tracker is listed it is struck through (#1910). */
+/** The first Tracker runs `missing_search` (#2216), but not while it is off: then "no Tracker" stands, struck through once a Tracker is listed (#1910). */
 function LastSearch({ last }: { last: ScheduleRun | undefined }) {
   const trackers = useTrackerList();
   const listed = trackers.status === "ready" && trackers.value.trackers.length > 0;

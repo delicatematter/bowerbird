@@ -61,7 +61,12 @@ fn harness() -> Harness {
             }
         })
     };
-    let schedules = Schedules::new(store.clone(), EventBus::default(), works);
+    let schedules = Schedules::new(
+        store.clone(),
+        EventBus::default(),
+        works,
+        Arc::new(|| false),
+    );
     Harness {
         _dir: dir,
         store,
@@ -329,6 +334,7 @@ async fn a_run_unfinished_at_start_ends_interrupted() {
         failed: false,
         outcome: None,
         by: None,
+        cause: None,
     };
     h.store
         .call(move |c| {

@@ -843,6 +843,11 @@ impl Engine {
             .map(Some)
     }
 
+    /// Whether any Tracker is on and built: with none, nothing searches.
+    pub fn any_tracker(&self) -> bool {
+        !(self.inner.plugins.indexers)().is_empty()
+    }
+
     /// The `missing_search` run started at `since`: every missing Part last searched before
     /// it is due, started as the pacer allows. Run on time, it does nothing while every
     /// Indexer has a usable Feed: the Feed and the backlog search find those.
@@ -851,7 +856,7 @@ impl Engine {
         since: i64,
         asked: bool,
     ) -> Result<MissingSearch, StoreError> {
-        if (self.inner.plugins.indexers)().is_empty() {
+        if !self.any_tracker() {
             return Ok(MissingSearch::NoTracker);
         }
         if !asked && !self.without_feed().await? {

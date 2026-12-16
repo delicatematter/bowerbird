@@ -222,6 +222,7 @@ fn app(
         bowerbird_indexers::validate_indexer(adapters.clone()),
     )?;
     let trackers_on_disk = config.clone();
+    let trackers_saved = indexers.clone();
     let built = Arc::new(bowerbird_indexers::Indexers::new(
         indexers,
         adapters,
@@ -323,11 +324,22 @@ fn app(
     bowerbird_onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
     bowerbird_config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store)?;
+    let any_tracker = engine.clone();
     let schedules = Schedules::new(
         store.clone(),
         bus.clone(),
         schedule_work::works(engine.clone(), retention),
+        Arc::new(move || any_tracker.any_tracker()),
     );
+    // `app` also runs in plain tests, outside any runtime.
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        let (mut saved, schedules) = (trackers_saved, schedules.clone());
+        runtime.spawn(async move {
+            while saved.changed().await.is_ok() {
+                schedules.wake();
+            }
+        });
+    }
     bowerbird_schedules::register(&mut registry, &schedules)?;
     let outlets = Outlets::new(jellyfin_sinks, store.clone(), bus.clone(), http, secrets);
     system::register(

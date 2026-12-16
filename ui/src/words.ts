@@ -45,6 +45,7 @@ import type {
   PlacementMethod,
   Quality,
   Revision,
+  RunCause,
   ItemOrigin,
   SeedingRule,
   Title,
@@ -131,6 +132,11 @@ export const KEEP_LABEL = "Keep";
 
 /** A run under way: a Schedule's or a scan's, from its start until its result shows. */
 export const RUNNING_LABEL = "Running";
+
+/** What started a Schedule's run other than its time or a person (#2216). */
+export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
+  first_tracker: "Tracker",
+};
 
 /** `missing_search`'s outcome with no Tracker, as `MissingSearch::NoTracker` in `bowerbird-core/src/want.rs` words it. */
 export const NO_TRACKER_OUTCOME = "no Tracker";

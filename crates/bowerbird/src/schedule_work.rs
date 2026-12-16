@@ -26,7 +26,9 @@ fn missing_search(e: Engine) -> Work {
     work(move |run: Run| {
         let engine = e.clone();
         async move {
-            match engine.search_missing(run.started_at, run.asked).await {
+            // The first Tracker's Feed brings nothing wanted before it: that run searches.
+            let searches = run.asked || run.cause.is_some();
+            match engine.search_missing(run.started_at, searches).await {
                 Ok(MissingSearch::NoTracker) => Ok(Outcome::nothing_if(true, "no Tracker")),
                 Ok(MissingSearch::Fed) => Ok(Outcome::nothing_if(
                     true,
@@ -243,5 +245,81 @@ mod tests {
             refused["errors"][0]["field"], "media_paths.inside.path",
             "{refused}"
         );
+    }
+
+    /// A Tracker on a closed port: nothing here reaches a site.
+    async fn add_tracker(registry: &Registry, id: &str) {
+        let secret = |field: &str| format!("tracker.{id}.access.{field}");
+        let saved = call(
+            registry,
+            "settings_save",
+            json!({
+                "config": [{"kind": "tracker", "id": id, "item": {
+                    "script": "tracker_three",
+                    "site": {"url": "http://127.0.0.1:9/", "access": {
+                        "username": secret("username"), "password": secret("password"),
+                    }},
+                }}],
+                "secrets": {secret("username"): "x", secret("password"): "x"},
+            }),
+        )
+        .await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+    }
+
+    /// `missing_search`'s runs, newest first, as `schedule_list` answers them.
+    async fn missing_search_runs(registry: &Registry) -> Vec<Value> {
+        let listed = call(registry, "schedule_list", json!({})).await;
+        let schedules = listed["schedules"].as_array().cloned().unwrap_or_default();
+        let missing = schedules.iter().find(|s| s["name"] == "missing_search");
+        missing.and_then(|s| s["runs"].as_array().cloned()).unwrap()
+    }
+
+    /// #2216: the first Tracker on runs `missing_search` once, on the test clock; a
+    /// second Tracker and a restart run nothing.
+    #[tokio::test]
+    async fn the_first_tracker_on_runs_the_missing_search_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = bowerbird_core::date::now_seconds();
+        let app = crate::app_in(dir.path());
+        let registry = &app.registry;
+        app.schedules.run_due_at(now).await.unwrap();
+        let runs = missing_search_runs(registry).await;
+        assert_eq!(
+            runs.len(),
+            1,
+            "a new Schedule runs at first start: {runs:?}"
+        );
+        assert_eq!(
+            (&runs[0]["outcome"], &runs[0]["cause"]),
+            (&json!("no Tracker"), &json!(null))
+        );
+        app.schedules.run_due_at(now + 60).await.unwrap();
+        assert_eq!(missing_search_runs(registry).await.len(), 1, "none before");
+
+        add_tracker(registry, "one").await;
+        app.schedules.run_due_at(now + 120).await.unwrap();
+        let runs = missing_search_runs(registry).await;
+        assert_eq!(runs.len(), 2, "{runs:?}");
+        assert_eq!(
+            (&runs[0]["outcome"], &runs[0]["cause"], &runs[0]["by"]),
+            (
+                &json!("0 missing Parts"),
+                &json!("first_tracker"),
+                &json!(null)
+            )
+        );
+        app.schedules.run_due_at(now + 180).await.unwrap();
+        assert_eq!(missing_search_runs(registry).await.len(), 2, "once");
+
+        add_tracker(registry, "two").await;
+        app.schedules.run_due_at(now + 240).await.unwrap();
+        assert_eq!(missing_search_runs(registry).await.len(), 2, "not again");
+        drop(app);
+
+        let app = crate::app_in(dir.path());
+        app.schedules.run_due_at(now + 300).await.unwrap();
+        let runs = missing_search_runs(&app.registry).await;
+        assert_eq!(runs.len(), 2, "a restart runs nothing: {runs:?}");
     }
 }

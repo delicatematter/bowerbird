@@ -12,14 +12,20 @@
 **Because:** Schedules are fixed and Trackers are Config. A slow tracker says so in its own Rate limit.
 
 ### `missing_search` skips when every Tracker has a Feed
-**Chose:** an on-time run that finds a usable Feed on every Tracker does nothing (`skipped: every Tracker has a Feed`); `schedule_run` always searches. With no Tracker neither runs (`no Tracker`): a search would ask nobody. A run sets a threshold in memory: a missing Part last searched before the run started is due, and the worker starts them at its own pace.
+**Chose:** an on-time run that finds a usable Feed on every Tracker does nothing (`skipped: every Tracker has a Feed`); `schedule_run` and the first Tracker's run always search. With no Tracker neither runs (`no Tracker`): a search would ask nobody. A run sets a threshold in memory: a missing Part last searched before the run started is due, and the worker starts them at its own pace.
 **Over:** queueing every missing Part at each run.
 **Because:** engine.md's "Follow Feeds" decision: with Feeds, timed searches only cost requests. The threshold is lost on restart; the next run sets it again.
 
+### The first Tracker on starts `missing_search` once
+**Chose:** when no Tracker is on and then one is, `Schedules` starts `missing_search`'s own run, with `cause` `first_tracker`. It searches like `schedule_run` but moves the next run on like an on-time one. The edge is read against the Tracker set the process started with, in memory: a restart or a second Tracker starts nothing. An off Schedule stays off.
+**Over:** a search outside the Schedule; leaving it to the next daily run (#1910's call, reversed in #2216); a stored flag.
+**Because:** one code path keeps the grouping, the pacer and the page's Last run. Moving the next run keeps the day from being searched twice. Never-searched Parts were already searched at once; the run adds the Parts searched before, under a Tracker since gone, and shows the run.
+**Revisit if:** another event should start a Schedule; then `RunCause` grows, not a second trigger.
+
 ### A stale Last run is marked on the page, not run again
 **Chose:** the Schedules page strikes through `missing_search`'s "no Tracker" once `tracker_list` lists one, and shows a Media path's scan newer than `library_scan`'s last run in its place.
-**Over:** running `missing_search` when the first Tracker is added; recording a Library scan as a `library_scan` run.
-**Because:** #1910. A run on adding a Tracker could search it hours before its daily run, a Tracker call nobody asked for. A scan of one Media path is not the Schedule's run of all, and `media_path_list` already serves each scan.
+**Over:** recording a Library scan as a `library_scan` run.
+**Because:** #1910. "no Tracker" still stands while `missing_search` is off. A scan of one Media path is not the Schedule's run of all, and `media_path_list` already serves each scan.
 **Revisit if:** another outcome goes stale before its next run; then `schedule_list` should mark it.
 
 ### Kept in the store; defaults built in

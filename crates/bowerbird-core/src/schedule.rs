@@ -18,6 +18,14 @@ text_enum! {
     }
 }
 
+text_enum! {
+    /// What started a run that neither its time nor a Caller started.
+    pub enum RunCause ("run cause") {
+        /// The first Tracker on: `missing_search` runs once (#2216).
+        FirstTracker = "first_tracker",
+    }
+}
+
 /// The shortest `when`: no Schedule's work is worth running more often.
 pub const SHORTEST: Span = Span::minutes(1);
 

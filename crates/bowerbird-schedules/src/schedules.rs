@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bowerbird_core::Span;
 use bowerbird_core::id::{ScheduleId, ScheduleRunId};
-use bowerbird_core::schedule::{self, ScheduleName};
+use bowerbird_core::schedule::{self, RunCause, ScheduleName};
 use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date};
 use bowerbird_store::{Store, StoreError, event_log, record};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -29,6 +29,7 @@ pub struct Run {
     pub started_at: i64,
     /// Asked for with `schedule_run`, rather than on time.
     pub asked: bool,
+    pub cause: Option<RunCause>,
 }
 
 /// What a run did, in a few words.
@@ -132,6 +133,8 @@ pub struct ScheduleRun {
     pub outcome: Option<String>,
     /// The Caller of `schedule_run`; absent when it ran on time.
     pub by: Option<String>,
+    /// What started it, when neither its time nor a Caller did.
+    pub cause: Option<RunCause>,
 }
 
 /// A Schedule as stored; [`Schedule`] adds its description and runs.
@@ -161,11 +164,28 @@ struct Inner {
     /// second run.
     running: Mutex<HashMap<ScheduleName, i64>>,
     wake: Notify,
+    any_tracker: AnyTracker,
+    first_tracker: Mutex<FirstTracker>,
+}
+
+/// Whether any Tracker is on now: the one check `missing_search` answers `no Tracker` by.
+pub type AnyTracker = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// `missing_search` runs once when no Tracker is on and then one is (#2216). `were` starts
+/// as the start found it, so a restart runs nothing.
+struct FirstTracker {
+    were: bool,
+    due: bool,
 }
 
 impl Schedules {
     /// `works` gives each built-in Schedule its work.
-    pub fn new(store: Store, bus: EventBus, works: impl Fn(ScheduleName) -> Work) -> Self {
+    pub fn new(
+        store: Store,
+        bus: EventBus,
+        works: impl Fn(ScheduleName) -> Work,
+        any_tracker: AnyTracker,
+    ) -> Self {
         let defaults = BUILT_IN
             .iter()
             .copied()
@@ -178,6 +198,11 @@ impl Schedules {
                 defaults,
                 running: Mutex::default(),
                 wake: Notify::new(),
+                first_tracker: Mutex::new(FirstTracker {
+                    were: any_tracker(),
+                    due: false,
+                }),
+                any_tracker,
             }),
         }
     }
@@ -232,21 +257,33 @@ impl Schedules {
         now: i64,
     ) -> Result<(Vec<JoinHandle<ScheduleRun>>, Option<i64>), StoreError> {
         let rows = self.records(now).await?;
+        let first_tracker = self.first_tracker_due();
         let mut started = Vec::new();
         let mut next = None::<i64>;
         for (record, (_, work)) in rows {
+            let cause = (first_tracker && record.name == ScheduleName::MissingSearch)
+                .then_some(RunCause::FirstTracker);
             let Some(at) = record.next_run_at.filter(|_| record.on) else {
+                if cause.is_some() {
+                    self.first_tracker_ran();
+                }
                 continue;
             };
+            // Kept due: it starts once the run going on ends.
             if self.is_running(record.name) {
                 continue;
             }
-            if at > now {
+            if at > now && cause.is_none() {
                 next = Some(next.map_or(at, |next| next.min(at)));
                 continue;
             }
-            match self.begin(&record, work, now, None).await {
-                Ok((_, handle)) => started.push(handle),
+            match self.begin(&record, work, now, None, cause).await {
+                Ok((_, handle)) => {
+                    if cause.is_some() {
+                        self.first_tracker_ran();
+                    }
+                    started.push(handle);
+                }
                 // `schedule_run` started it since `is_running`; looked at again within `LOOK_AGAIN`.
                 Err(error) if error.kind == ErrorKind::Conflict => {
                     tracing::debug!(schedule = %record.name, %error, "due, running already");
@@ -255,6 +292,30 @@ impl Schedules {
             }
         }
         Ok((started, next))
+    }
+
+    /// Whether `missing_search` is owed its first Tracker's run. A Tracker gone again
+    /// before it starts owes none.
+    fn first_tracker_due(&self) -> bool {
+        let any = (self.inner.any_tracker)();
+        let Ok(mut first) = self.inner.first_tracker.lock() else {
+            return false;
+        };
+        first.due = any && (first.due || !first.were);
+        first.were = any;
+        first.due
+    }
+
+    fn first_tracker_ran(&self) {
+        if let Ok(mut first) = self.inner.first_tracker.lock() {
+            first.due = false;
+        }
+    }
+
+    /// Looks again now. A saved Tracker counts once the Indexers rebuild, so the run may
+    /// wait for the next look.
+    pub fn wake(&self) {
+        self.inner.wake.notify_one();
     }
 
     fn is_running(&self, name: ScheduleName) -> bool {
@@ -272,20 +333,21 @@ impl Schedules {
         work: &Work,
         now: i64,
         by: Option<String>,
+        cause: Option<RunCause>,
     ) -> Result<(ScheduleRun, JoinHandle<ScheduleRun>), OperationError> {
         let work = Arc::clone(work);
-        let run_id = ScheduleRunId::generate();
         let claim = self.claim(schedule.name, now)?;
         let asked = by.is_some();
         let next = (!asked && schedule.on).then(|| schedule::next_after(schedule.when, now));
         let run = ScheduleRun {
-            id: run_id.clone(),
+            id: ScheduleRunId::generate(),
             schedule_id: schedule.id.clone(),
             started_at: date::timestamp(now),
             finished_at: None,
             failed: false,
             outcome: None,
-            by: by.clone(),
+            by,
+            cause,
         };
         let started = run.clone();
         let (schedule_id, when) = (schedule.id.clone(), schedule.when);
@@ -315,7 +377,7 @@ impl Schedules {
             schedule = %schedule.name,
             asked,
             late = (schedule.next_run_at)
-                .filter(|_| !asked)
+                .filter(|_| !asked && cause.is_none())
                 .map(|at| now.saturating_sub(at)),
             next,
             next_not_written = next.is_some() && !moved_on,
@@ -326,32 +388,36 @@ impl Schedules {
             running: true,
         });
         let schedules = self.clone();
-        let schedule_id = schedule.id.clone();
+        let begun = started.clone();
         let handle = tokio::spawn(async move {
             let job = tokio::spawn(work(Run {
                 started_at: now,
                 asked,
+                cause,
             }));
             let result = match job.await {
                 Ok(result) => result,
                 Err(error) => Err(format!("the run panicked: {error}")),
             };
-            schedules
-                .finish(schedule_id, claim, run_id, now, by, result)
-                .await
+            schedules.finish(claim, begun, result).await
         });
         Ok((started, handle))
     }
 
     async fn finish(
         &self,
-        schedule_id: ScheduleId,
         claim: Claim,
-        run_id: ScheduleRunId,
-        started_at: i64,
-        by: Option<String>,
+        started: ScheduleRun,
         result: Result<Outcome, String>,
     ) -> ScheduleRun {
+        let ScheduleRun {
+            id: run_id,
+            schedule_id,
+            started_at,
+            by,
+            cause,
+            ..
+        } = started;
         let name = claim.name;
         let finished_at = date::now_seconds();
         let (failed, outcome, nothing) = match result {
@@ -366,17 +432,19 @@ impl Schedules {
         let run = ScheduleRun {
             id: run_id.clone(),
             schedule_id: schedule_id.clone(),
-            started_at: date::timestamp(started_at),
+            started_at,
             finished_at: Some(date::timestamp(finished_at)),
             failed,
             outcome: Some(outcome.clone()),
             by: by.clone(),
+            cause,
         };
         let event = (!nothing).then(|| Event::ScheduleRan {
             schedule_id: schedule_id.clone(),
             schedule: name,
             run_id,
             by,
+            cause,
             started_at: run.started_at.clone(),
             failed,
             outcome,
@@ -541,7 +609,7 @@ impl Schedules {
     pub async fn run(&self, id: &ScheduleRef, by: String) -> Result<ScheduleRun, OperationError> {
         let (schedule, (_, work)) = self.record(id).await?;
         let (started, _) = self
-            .begin(&schedule, work, date::now_seconds(), Some(by))
+            .begin(&schedule, work, date::now_seconds(), Some(by), None)
             .await?;
         Ok(started)
     }
@@ -795,8 +863,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let nothing = work(|_| async { Ok(Outcome::nothing_if(true, "")) });
-        let schedules =
-            Schedules::new(store.clone(), EventBus::default(), move |_| nothing.clone());
+        let schedules = Schedules::new(
+            store.clone(),
+            EventBus::default(),
+            move |_| nothing.clone(),
+            Arc::new(|| false),
+        );
         let rows = schedules.records(date::now_seconds()).await.unwrap();
         let (record, (_, work)) = &rows[0];
 
@@ -809,7 +881,7 @@ mod tests {
         });
         let holder = tokio::spawn(holder);
         held.await.unwrap();
-        let begun = schedules.begin(record, work, date::now_seconds(), Some("user".into()));
+        let begun = schedules.begin(record, work, date::now_seconds(), Some("user".into()), None);
         let dropped = tokio::time::timeout(Duration::from_millis(50), begun).await;
         assert!(dropped.is_err(), "the write waits on the held store");
         assert!(!schedules.is_running(record.name));
@@ -829,8 +901,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let nothing = work(|_| async { Ok(Outcome::nothing_if(true, "")) });
-        let schedules =
-            Schedules::new(store.clone(), EventBus::default(), move |_| nothing.clone());
+        let schedules = Schedules::new(
+            store.clone(),
+            EventBus::default(),
+            move |_| nothing.clone(),
+            Arc::new(|| false),
+        );
         let listed = schedules.list().await.unwrap();
         let (id, name) = (listed[0].id.clone(), listed[0].name);
         let now = date::now_seconds();
@@ -847,7 +923,17 @@ mod tests {
         held.await.unwrap();
         let run_id = ScheduleRunId::generate();
         let ok = Ok(Outcome::nothing_if(true, ""));
-        let finish = schedules.finish(id, claim, run_id.clone(), now, None, ok);
+        let started = ScheduleRun {
+            id: run_id.clone(),
+            schedule_id: id,
+            started_at: date::timestamp(now),
+            finished_at: None,
+            failed: false,
+            outcome: None,
+            by: None,
+            cause: None,
+        };
+        let finish = schedules.finish(claim, started, ok);
         let mut finish = std::pin::pin!(finish);
         let first = std::future::poll_fn(|cx| Poll::Ready(finish.as_mut().poll(cx))).await;
         assert!(first.is_pending());
@@ -877,8 +963,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let nothing = work(|_| async { Ok(Outcome::nothing_if(true, "")) });
-        let schedules =
-            Schedules::new(store.clone(), EventBus::default(), move |_| nothing.clone());
+        let schedules = Schedules::new(
+            store.clone(),
+            EventBus::default(),
+            move |_| nothing.clone(),
+            Arc::new(|| false),
+        );
         let listed = schedules.list().await.unwrap();
         let name = listed[0].name;
         let claim = schedules.claim(name, date::now_seconds()).unwrap();

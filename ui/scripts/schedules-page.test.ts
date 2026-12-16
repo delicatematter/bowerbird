@@ -101,7 +101,7 @@ const lastRun = (page: Page, name: string) => {
 const RAN = "2026-12-10T05:43:00Z";
 const ran = (name: string, id: string, outcome: string) => ({
   ...schedule(name, id, "6h"),
-  runs: [{ id: "schedule_run_1", schedule_id: id, started_at: RAN, finished_at: RAN, failed: false, outcome, by: null }],
+  runs: [{ id: "schedule_run_1", schedule_id: id, started_at: RAN, finished_at: RAN, failed: false, outcome, by: null, cause: null }],
 });
 const HELD = { titles: 0, files: 0, bytes: 0 };
 const mediaPath = (id: string, at: string) => ({
@@ -142,4 +142,15 @@ test("no Tracker is struck through once a Tracker is listed", async () => {
     tracker_list: { scripts: [], trackers: [{ id: "lantern", name: "Lantern" }] },
   });
   assert.deepEqual(page.findAll((element) => element.tagName === "S").map(words), [NO_TRACKER_OUTCOME]);
+});
+
+// Mutation: `LastRun` without the cause: the first Tracker's run reads as an on-time one.
+test("the first Tracker's run says its cause in one word", async () => {
+  const run = ran("missing_search", "schedule_missing", "3 missing Parts");
+  const caused = { ...run, runs: [{ ...run.runs[0], cause: "first_tracker" }] };
+  const page = await mount(Page, "/settings/schedules", {
+    schedule_list: { schedules: [caused] },
+    tracker_list: { scripts: [], trackers: [{ id: "lantern", name: "Lantern" }] },
+  });
+  assert.match(lastRun(page, "missing_search"), / · Tracker · 3 missing Parts$/);
 });

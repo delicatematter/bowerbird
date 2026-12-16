@@ -339,6 +339,73 @@ async fn without_a_feed_missing_parts_are_searched_daily() {
     assert_eq!(h.indexer.searches(), 2, "again after a day");
 }
 
+/// #2216: a `missing_search` run over 50 missing episodes in 12 seasons is 12 season
+/// searches, one start a minute.
+#[tokio::test(start_paused = true)]
+async fn fifty_missing_episodes_in_twelve_seasons_are_a_search_a_season_a_minute_apart() {
+    let mut world = World::new();
+    world.indexer_settings = TrackerSettings {
+        backlog_search: Span::ZERO,
+        ..TrackerSettings::default()
+    };
+    let tracker = FakeFeed::new(false);
+    let added = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (on, listed) = (Arc::clone(&added), tracker.clone());
+    let indexers: Arc<Indexers> = Arc::new(move || {
+        let mut all: BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> = BTreeMap::new();
+        if on.load(std::sync::atomic::Ordering::SeqCst) {
+            all.insert(IndexerId::new("tracker"), listed.clone());
+        }
+        all
+    });
+    // The default spacing, not the World's one a second.
+    let settings = EngineSettings {
+        place_unchecked: true,
+        ..EngineSettings::default()
+    };
+    let engine = world.engine(settings, plugins(&world, indexers));
+    let episodes: Vec<(u32, u32, &str)> = (1..=12u32)
+        .flat_map(|season| {
+            let count = if season <= 2 { 5 } else { 4 };
+            (1..=count).map(move |number| (season, number, "2020-01-01"))
+        })
+        .collect();
+    assert_eq!(episodes.len(), 50);
+    let metadata = common::show(
+        "Slow River",
+        2216,
+        bowerbird_core::plugin::ShowStatus::Ended,
+        &episodes,
+    );
+    world.wanted_show(&metadata, "hd").await;
+    let start = now();
+    run(&engine, start).await;
+    assert_eq!(
+        engine.search_missing(start, false).await.unwrap(),
+        MissingSearch::NoTracker
+    );
+    assert_eq!(tracker.searches(), 0, "no Tracker, no search");
+
+    added.store(true, std::sync::atomic::Ordering::SeqCst);
+    let ran = start + MINUTE;
+    assert_eq!(
+        engine.search_missing(ran, false).await.unwrap(),
+        MissingSearch::Due { missing: 50 }
+    );
+    let mut each_minute = Vec::new();
+    for minute in 0..14 {
+        for half in [0, 30] {
+            run(&engine, ran + minute * MINUTE + half).await;
+        }
+        each_minute.push(tracker.searches());
+    }
+    assert_eq!(
+        each_minute,
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12],
+        "a season each, one a minute"
+    );
+}
+
 impl Harness {
     /// The `missing_search` run started at `since`, then ten minutes of the worker.
     async fn missing_search(&self, since: i64) -> MissingSearch {

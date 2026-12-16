@@ -50,6 +50,7 @@ import {
   MOVED_LABEL,
   nameAndYear,
   pillClass,
+  RUN_CAUSE_LABEL,
   partNumbers,
   scopeLabel,
   scanWords,
@@ -854,7 +855,8 @@ function describe(event: LoggedEvent, who: Who) {
     case "schedule_ran":
       return (
         <>
-          {who(event.by)} ran <code>{event.schedule}</code>: {event.failed ? "failed, " : ""}
+          {who(event.by)} ran <code>{event.schedule}</code>
+          {event.cause && <> · {RUN_CAUSE_LABEL[event.cause]}</>}: {event.failed ? "failed, " : ""}
           {event.outcome}
         </>
       );

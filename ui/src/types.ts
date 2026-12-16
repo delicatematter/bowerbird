@@ -1802,6 +1802,8 @@ export type LoggedEvent = {
 } | {
   /** The Caller of `schedule_run`; none when it ran on time. */
   by: string | null;
+  /** What started it, when neither its time nor a Caller did. */
+  cause: RunCause | null;
   failed: boolean;
   name: "schedule_ran";
   /** What the run did, or why it failed, in a few words. */
@@ -2633,6 +2635,9 @@ export type RuledOutBy = {
   kind: "search";
 };
 
+/** What started a run that neither its time nor a Caller started. */
+export type RunCause = "first_tracker";
+
 /**
  * The running time a size is measured against: a film's, or the sum of the episodes a
  * release holds.
@@ -2705,6 +2710,8 @@ export type ScheduleRef = ScheduleName | ScheduleId;
 export type ScheduleRun = {
   /** The Caller of `schedule_run`; absent when it ran on time. */
   by: string | null;
+  /** What started it, when neither its time nor a Caller did. */
+  cause: RunCause | null;
   failed: boolean;
   /** RFC 3339, UTC; absent while it runs. */
   finished_at: string | null;
@@ -4400,6 +4407,8 @@ export type ScheduleListOutput = {
 export type ScheduleRunOutput = {
   /** The Caller of `schedule_run`; absent when it ran on time. */
   by: string | null;
+  /** What started it, when neither its time nor a Caller did. */
+  cause: RunCause | null;
   failed: boolean;
   /** RFC 3339, UTC; absent while it runs. */
   finished_at: string | null;

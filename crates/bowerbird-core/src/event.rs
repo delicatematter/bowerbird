@@ -13,7 +13,7 @@ use crate::parsed_release::Quality;
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
 use crate::refusal_cause::RefusalCause;
-use crate::schedule::ScheduleName;
+use crate::schedule::{RunCause, ScheduleName};
 use crate::span::Span;
 use crate::tag::Tag;
 use crate::title::Title;
@@ -428,6 +428,8 @@ pub enum Event {
         run_id: ScheduleRunId,
         /// The Caller of `schedule_run`; none when it ran on time.
         by: Option<String>,
+        /// What started it, when neither its time nor a Caller did.
+        cause: Option<RunCause>,
         /// RFC 3339, UTC.
         started_at: String,
         failed: bool,
