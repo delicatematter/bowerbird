@@ -61,3 +61,24 @@ test("typing narrows the choices, and Enter takes the one left", async () => {
   await page.press(box(page), "Enter");
   assert.deepEqual(rows(page), ["english", "hungarian"]);
 });
+
+// #2078. Mutation: `choiceWords` ignoring the Field's `choice_names`: "Portuguese br" is offered and shown.
+test("a choice reads by the name the server serves, in its row and in the Add box", async () => {
+  const named = field("engine.languages", "list", {
+    item: field("", "choice", { choices: ["english", "portuguese_br"], choice_names: ["English", "Portuguese (Brazil)"] }),
+  });
+  const page = await mount(() => createElement(SettingsSubpage, { page: "profiles", user: USER, onChanged: () => {} }), "/settings/profiles", {
+    settings_get: { fields: [field("engine", "group", { fields: [named] })], values: { engine: { languages: ["english"] } }, origins: {} },
+    profile_list: { profiles: [], new_want_profile_id: "made-up", titles: {} },
+    config_list: { kinds: [] },
+  });
+  assert.deepEqual(offered(page), ["Portuguese (Brazil)"]);
+  await page.type(box(page), "Portuguese (Brazil)");
+  await page.click(page.find("Add", "button"));
+  assert.deepEqual(rows(page), ["english", "portuguese_br"]);
+  const shown = page.findAll((element) => element.matches("[aria-label='engine.languages'] select")).map((select) => {
+    const chosen = select as HTMLSelectElement;
+    return chosen.options[chosen.selectedIndex]?.textContent;
+  });
+  assert.deepEqual(shown, ["English", "Portuguese (Brazil)"]);
+});

@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
-import { ErrorBox, fieldOf, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
+import { ErrorBox, fieldOf, ItemTrouble, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
 import { FieldError, type InputProps } from "../fields";
 import { AddButton } from "../form";
 import { Help } from "../help";
@@ -101,7 +101,7 @@ function ProfileRow(props: { id: string; profile?: ProfileSummary; file?: Item; 
           {id}
           {props.isDefault && <span className="badge">{DEFAULT_PROFILE_LABEL}</span>}
         </span>
-        {file && file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
+        {file && <ItemTrouble file={file} />}
       </td>
       <td className="level-bar-cell">
         {profile?.levels.map((level, index) => (

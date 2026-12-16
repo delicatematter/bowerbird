@@ -36,7 +36,7 @@ impl bowerbird_settings::SettingsSection for RetentionSettings {
         }
         vec![bowerbird_core::ValidationError::new(
             "retention.events",
-            "must be 0s or at least 1d",
+            "0s, or a length of time of at least 1d",
         )]
     }
 }

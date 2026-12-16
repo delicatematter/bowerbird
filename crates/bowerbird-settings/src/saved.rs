@@ -622,7 +622,7 @@ mod tests {
 
         fn validate(&self) -> Vec<ValidationError> {
             if self.workers > 10 {
-                return vec![ValidationError::new("radarr.workers", "10 at most")];
+                return vec![ValidationError::new("radarr.workers", "at most 10")];
             }
             Vec::new()
         }

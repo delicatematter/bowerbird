@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use bowerbird_core::{Frequency, Language, Span, ValidationError};
+use bowerbird_core::{Frequency, Language, Span, ValidationError, language_words};
 use bowerbird_rules::{LanguagesOf, WhenDone};
 use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
@@ -54,12 +54,15 @@ pub struct EngineSettings {
 
 /// Every Language but `not_english`: only a Tracker Category says it (#1795), and a person
 /// listing it would take a dub of every English Title. Out of the choices, a save refuses it.
+/// Each choice's `title` is its [`language_words`], so a page names it as a reason does.
 fn chosen_languages(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    let words: Vec<&str> = (Language::ALL.iter())
-        .filter(|language| **language != Language::NotEnglish)
-        .map(|language| language.as_str())
+    let choices: Vec<serde_json::Value> = (Language::ALL.iter().copied())
+        .filter(|language| *language != Language::NotEnglish)
+        .map(|language| {
+            serde_json::json!({ "const": language.as_str(), "title": language_words(language) })
+        })
         .collect();
-    schemars::json_schema!({ "type": "array", "items": { "type": "string", "enum": words } })
+    schemars::json_schema!({ "type": "array", "items": { "type": "string", "oneOf": choices } })
 }
 
 impl Default for EngineSettings {
@@ -131,16 +134,13 @@ impl SettingsSection for EngineSettings {
         let key = format!("{}.languages", Self::KEY);
         let mut errors = Vec::new();
         if self.languages.is_empty() {
-            errors.push(ValidationError::new(
-                &key,
-                "must list at least one language",
-            ));
+            errors.push(ValidationError::new(&key, "at least one language"));
         }
         for (index, language) in self.languages.iter().enumerate() {
             if self.languages[..index].contains(language) {
                 errors.push(ValidationError::new(
                     format!("{key}.{index}"),
-                    format!("{language} is listed twice"),
+                    format!("{} is listed twice", language_words(*language)),
                 ));
             }
         }

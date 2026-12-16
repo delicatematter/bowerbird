@@ -40,7 +40,10 @@ impl SettingsSection for DownloadSettings {
             ),
         ] {
             if span.is_zero() {
-                errors.push(ValidationError::new(key, "must be longer than 0s"));
+                errors.push(ValidationError::new(
+                    key,
+                    "a length of time over 0s, like 6h",
+                ));
             }
         }
         errors

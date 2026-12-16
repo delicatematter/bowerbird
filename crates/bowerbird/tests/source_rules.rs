@@ -618,3 +618,44 @@ fn unlimited_sends_are_found() {
         ]
     );
 }
+
+/// The lines of `code` holding a string that starts with "must": a command, where a refusal
+/// says what its field takes.
+fn commanding(code: &str) -> Vec<&str> {
+    (code.lines().map(str::trim))
+        .filter(|line| !line.starts_with("//"))
+        .filter(|line| line.contains("\"must ") || line.contains("\"Must "))
+        .collect()
+}
+
+/// A refusal says what its field takes, with its bound, in the voice of a Field's `expects`
+/// ("a whole number, at least 0"), never "must be" (#2102).
+#[test]
+fn a_refusal_says_what_its_field_takes() {
+    let mut found = Vec::new();
+    for (relative, text) in sources(&["src"]) {
+        let product = tests_start(&text).map_or(text.as_str(), |start| &text[..start]);
+        for line in commanding(product) {
+            found.push(format!("{relative}: {line}"));
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "say what the field takes, like \"an absolute path, like /library/movies\": {found:#?}"
+    );
+}
+
+#[test]
+fn commanding_refusals_are_found() {
+    let code = r#"ValidationError::new("path", "must be absolute");
+        format!("must be from 1 to {MAX_PAGES}"),
+        // "must be" in a comment
+        ValidationError::new("path", "an absolute path, like /library/movies");"#;
+    assert_eq!(
+        commanding(code),
+        [
+            r#"ValidationError::new("path", "must be absolute");"#,
+            r#"format!("must be from 1 to {MAX_PAGES}"),"#,
+        ]
+    );
+}

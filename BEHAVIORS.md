@@ -987,10 +987,18 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/field-origin.test.ts`; `the_schema_serves_the_defaults_in_force`
   - Code: `originMark` (`ui/src/field-marks.ts`); `FieldEditor` (`ui/src/fields.tsx`); `Profile` (`bowerbird-core/src/profile.rs`)
   - Mutated: the mark drawn beside the input instead of the key failed both tests in `ui/scripts/field-origin.test.ts`; an item value never read as the default, and a setting's Origin ignored, each failed one
-- **9.29** A refused value looks the same on every form: on a settings page, in a dialog and on sign-in. It shows under its field in red, starting with a capital, and the field keeps its width. Sign-in sent with a field empty says Required under that field. A profile level whose min is over its max says so on its row as you type.
-  - Tests: `ui/scripts/field-error.test.ts`; `ui/scripts/profile-levels.test.ts`
-  - Code: `FieldError` (`ui/src/fields.tsx`); `useSubmit` (`ui/src/pages/SignIn.tsx`); `LevelsInput` (`ui/src/level-bar.tsx`)
-  - Mutated: a refusal drawn outside `FieldError`, a refusal not capitalized, and sign-in without `noValidate` each failed `ui/scripts/field-error.test.ts`; the crossing check dropped failed `ui/scripts/profile-levels.test.ts`
+- **9.29** A refused value looks the same on every form: on a settings page, in a dialog and on sign-in. It shows under its field in red, starting with a capital, and the field keeps its width. Sign-in sent with a field empty says Required under that field. A profile level whose min is over its max says so on its row as you type. A refusal from the server reads like the form's own. It says what the field takes, such as an absolute path, like /library/movies.
+  - Tests: `ui/scripts/field-error.test.ts`; `ui/scripts/profile-levels.test.ts`; `a_refusal_says_what_its_field_takes`; `commanding_refusals_are_found`
+  - Code: `FieldError` (`ui/src/fields.tsx`); `useSubmit` (`ui/src/pages/SignIn.tsx`); `LevelsInput` (`ui/src/level-bar.tsx`); `ValidationError` (`bowerbird-core/src/config.rs`)
+  - Mutated: a refusal drawn outside `FieldError`, a refusal not capitalized, and sign-in without `noValidate` each failed `ui/scripts/field-error.test.ts`; the crossing check dropped failed `ui/scripts/profile-levels.test.ts`; a Library path refused with "must be absolute" again failed `a_refusal_says_what_its_field_takes`
+- **9.30** A regional language reads by its region, such as Portuguese (Brazil) and Spanish (Latin America). It reads the same in the language list, in the reasons and in every agent's answer.
+  - Tests: `a_regional_language_reads_by_its_region`; `a_choice_titled_in_the_schema_is_served_by_name`; `ui/scripts/choice-list-add.test.ts`
+  - Code: `language_words` (`bowerbird-core/src/language.rs`); `Field.choice_names` (`bowerbird-settings/src/field.rs`); `choiceWords` (`ui/src/words.ts`)
+  - Mutated: `choiceWords` ignoring the served names failed `ui/scripts/choice-list-add.test.ts`; `language_words` without its two names failed `a_regional_language_reads_by_its_region`
+- **9.31** A tracker, profile or other item Bowerbird leaves out reads Ignored beside its name or state, with a space between. A file that is not valid YAML reads Not valid YAML.
+  - Tests: `ui/scripts/item-trouble.test.ts`
+  - Code: `ItemTrouble` (`ui/src/common.tsx`); `itemTroubleWord` (`ui/src/words.ts`)
+  - Mutated: `ItemTrouble` without its space failed both tests in `ui/scripts/item-trouble.test.ts`; `itemTroubleWord` reading `errors` first failed the YAML test
 
 ## 10. Not yet
 

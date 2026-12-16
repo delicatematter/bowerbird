@@ -67,13 +67,13 @@ impl ConfigKind for JellyfinSink {
             if !mapping.local.is_absolute() {
                 errors.push(ValidationError::new(
                     format!("path_mappings.{index}.local"),
-                    "must be absolute",
+                    "an absolute path, like /data/movies",
                 ));
             }
             if !mapping.jellyfin.is_absolute() {
                 errors.push(ValidationError::new(
                     format!("path_mappings.{index}.jellyfin"),
-                    "must be absolute",
+                    "an absolute path, like /data/movies",
                 ));
             }
         }

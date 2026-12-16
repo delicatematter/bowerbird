@@ -283,13 +283,13 @@ impl ConfigKind for Library {
         if self.media_paths.is_empty() {
             errors.push(ValidationError::new(
                 "media_paths",
-                "must name at least one Media path",
+                "at least one Media path",
             ));
         }
         if self.max_gone.whole_to_100().is_none() {
             errors.push(ValidationError::new(
                 "max_gone",
-                "must be a whole percentage, at most 100%",
+                "a whole percentage, at most 100%",
             ));
         }
         let mut seen: Vec<&MediaPathId> = Vec::new();
@@ -308,7 +308,7 @@ impl ConfigKind for Library {
             if !media_path.path.is_absolute() {
                 errors.push(ValidationError::new(
                     format!("{field}.path"),
-                    "must be absolute",
+                    "an absolute path, like /library/movies",
                 ));
             }
         }

@@ -54,7 +54,7 @@ impl SeedingRule {
         {
             errors.push(ValidationError::new(
                 "seeding.ratio",
-                "must be a number above 0, like 2",
+                "a number above 0, like 2",
             ));
         }
         // #1217: Managed with nothing checked would remove every

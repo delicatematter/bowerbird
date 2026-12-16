@@ -164,7 +164,7 @@ impl ConfigKind for Tracker {
         if !(1..=MAX_PAGES).contains(&self.searching.max_pages) {
             errors.push(ValidationError::new(
                 "searching.max_pages",
-                format!("must be from 1 to {MAX_PAGES}"),
+                format!("a whole number from 1 to {MAX_PAGES}"),
             ));
         }
         if let Some(seeding) = &self.seeding {

@@ -710,6 +710,8 @@ export type Feed = {
  * draws an input for it without naming the key.
  */
 export type Field = {
+  /** What a person reads for each of `choices`, in order; empty when the schema names none. */
+  choice_names: string[];
   /** For `choice`. */
   choices: string[];
   /** The value when the key is left out; absent when it has none. */
@@ -3683,6 +3685,11 @@ export type UserId = string;
 export type ValidationError = {
   /** Dotted path inside the item; empty for the item as a whole. */
   field: string;
+  /**
+   * What the field takes, with its bound, as its form says it: "an absolute path, like
+   * /library/movies", "at least one Level". Never "must": a page shows it beside the
+   * form's own refusals (#2102).
+   */
   message: string;
 };
 

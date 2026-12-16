@@ -49,6 +49,9 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
 pub struct ValidationError {
     /// Dotted path inside the item; empty for the item as a whole.
     pub field: String,
+    /// What the field takes, with its bound, as its form says it: "an absolute path, like
+    /// /library/movies", "at least one Level". Never "must": a page shows it beside the
+    /// form's own refusals (#2102).
     pub message: String,
 }
 

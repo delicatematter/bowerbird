@@ -632,7 +632,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Record | `record::encode`, `record::decode`, `ScheduleRecord`, `UserRecord`, `RateLimitRecord`, `JobRecord`, `StepRecord`, `CollectedRecord`, `MatchAttemptRecord`, `FeedRecord`, `TitleRecord`, `PartRecord`, `WantRecord`, `WarningRecord`, `SignInHoldRecord`, `CompareRecord` | | The struct a Document's `body` holds. |
 | Config | `Config` | `config` | The declarative files agents manage through `settings_save`. Crate `bowerbird-config`. |
 | Config kind | `ConfigKind`, `KindItems` | `kind` | One sort of Config item, e.g. `library`. Not a media Kind. |
-| Config item | `Item`, `ConfigItemId` | `item`, `id` | One file in a Config kind's folder; its id is the file name. |
+| Config item | `Item`, `ConfigItemId`; UI `ItemTrouble` | `item`, `id` | One file in a Config kind's folder; its id is the file name. One the running process leaves out reads Ignored, or Not valid YAML; not an Ignored path. |
 | Kind receiver | `KindReceiver` | | A kind's valid items, replaced on every save that touches it. |
 | Plan, apply | `Commit` | `plan`, `applied` | A dry run that answers what a change would do, then the change. |
 | Config change | `Change`, `Written`, `ConfigChange`, `changed_fields` | `config`, `changes`, `config_applied`, `changed` | An item to create, replace or delete; what was written; the record in `config_applied`. `changed`: the dotted fields an update changed, not a `change`. |

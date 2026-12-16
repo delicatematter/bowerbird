@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { When, ErrorBox, Loading, SeedingWords, useAction, useLoad } from "../common";
+import { When, ErrorBox, ItemTrouble, Loading, SeedingWords, useAction, useLoad } from "../common";
 import { AddButton } from "../form";
 import { Help } from "../help";
 import type { LiveMessage } from "../live";
@@ -118,7 +118,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; sc
       </td>
       <td data-label="State">
         <StateWord listed={listed} feed={feed} on={switchedOn(file.item)} />
-        {file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
+        <ItemTrouble file={file} />
       </td>
       <td data-label="Script">
         {typeof scriptId === "string" && <Named id={scriptId} name={names.script(scriptId)} />}{" "}
@@ -208,7 +208,7 @@ function ScriptRow({ file, name, script, reset }: { file: Item; name: string; sc
         {script ? (
           <span className="pill">{ITEM_ORIGIN_WORDS[script.origin]}</span>
         ) : (
-          <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>
+          <ItemTrouble file={file} />
         )}
       </td>
       <td className="muted" data-label="Saved">

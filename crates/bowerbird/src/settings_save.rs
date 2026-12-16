@@ -258,7 +258,7 @@ async fn an_empty_tracker_field_is_refused_as_required() {
         (
             json!({"script": "tracker_three", "site": {"url": "tracker.example"}}),
             "site.url",
-            "must start with http:// or https://",
+            "an address starting http:// or https://",
         ),
         (
             json!({"script": null, "site": {"url": "https://tracker.example/"}}),

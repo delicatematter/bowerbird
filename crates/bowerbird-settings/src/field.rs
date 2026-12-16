@@ -67,6 +67,8 @@ pub struct Field {
     pub default: Option<Value>,
     /// For `choice`.
     pub choices: Vec<String>,
+    /// What a person reads for each of `choices`, in order; empty when the schema names none.
+    pub choice_names: Vec<String>,
     pub minimum: Option<f64>,
     pub maximum: Option<f64>,
     /// A regular expression a `text` value matches.
@@ -586,6 +588,7 @@ impl Walker<'_> {
             required: false,
             default,
             choices: Vec::new(),
+            choice_names: Vec::new(),
             minimum: None,
             maximum: None,
             pattern: None,
@@ -648,6 +651,7 @@ impl Walker<'_> {
         if let Some(choices) = choices(schema) {
             field.shape = Shape::Choice;
             field.choices = choices;
+            field.choice_names = choice_names(schema);
             return field;
         }
         field.minimum = schema.get("minimum").and_then(Value::as_f64);
@@ -754,6 +758,18 @@ fn choices(schema: &Value) -> Option<Vec<String>> {
     Some(out)
 }
 
+/// Each `oneOf` branch's `title`, when every branch is one `const` with a title.
+fn choice_names(schema: &Value) -> Vec<String> {
+    let branches = schema.get("oneOf").and_then(Value::as_array);
+    let titles = branches.and_then(|branches| {
+        (branches.iter())
+            .map(|branch| branch.get("const").and(branch.get("title"))?.as_str())
+            .map(|title| title.map(str::to_owned))
+            .collect::<Option<Vec<String>>>()
+    });
+    titles.unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -815,6 +831,19 @@ mod tests {
         assert_eq!(limit.fields[0].key, "s.limit.burst");
         assert_eq!(limit.fields[0].default, Some(json!(5)));
         assert_eq!(by_key("s.when").shape, Shape::Any);
+        assert!(by_key("s.mode").choice_names.is_empty(), "no titles");
+    }
+
+    /// #2078: a choice's name comes from its schema, so every reader of `settings_get` sees it.
+    #[test]
+    fn a_choice_titled_in_the_schema_is_served_by_name() {
+        let schema = json!({ "properties": { "language": { "oneOf": [
+            { "const": "portuguese_br", "title": "Portuguese (Brazil)" },
+            { "const": "english", "title": "English" },
+        ]}}});
+        let fields = fields_of(&schema, &Map::new(), "s", None);
+        assert_eq!(fields[0].choices, ["portuguese_br", "english"]);
+        assert_eq!(fields[0].choice_names, ["Portuguese (Brazil)", "English"]);
     }
 
     #[test]

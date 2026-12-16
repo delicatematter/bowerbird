@@ -1272,7 +1272,10 @@ mod tests {
             if self.path.is_absolute() {
                 Vec::new()
             } else {
-                vec![ValidationError::new("path", "must be absolute")]
+                vec![ValidationError::new(
+                    "path",
+                    "an absolute path, like /library/movies",
+                )]
             }
         }
     }

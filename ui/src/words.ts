@@ -23,7 +23,9 @@ import type {
   StuckKind,
   ErrorKind,
   Feed,
+  Field,
   HoldWhy,
+  Item,
   JobOutcome,
   JobState,
   JobSummary,
@@ -870,8 +872,13 @@ const CHOICE_NAMES: Record<string, string> = {
   zfs: "ZFS",
 };
 
-/** A settings group's name or a choice's value in words: `radarr_metadata` reads "Radarr's metadata service". */
-export function choiceWords(value: string): string {
+/**
+ * A settings group's name or a choice's value in words: `radarr_metadata` reads "Radarr's metadata service".
+ * A name `field` serves wins: `portuguese_br` reads "Portuguese (Brazil)" as the server names it (#2078).
+ */
+export function choiceWords(value: string, field?: Pick<Field, "choices" | "choice_names">): string {
+  const served = field?.choice_names?.[field.choices.indexOf(value)];
+  if (served) return served;
   if (Object.hasOwn(CHOICE_NAMES, value)) return CHOICE_NAMES[value];
   if (Object.hasOwn(METADATA_SOURCE_LABEL, value)) return METADATA_SOURCE_LABEL[value as keyof typeof METADATA_SOURCE_LABEL];
   return capitalized(value.replaceAll("_", " "));
@@ -1147,6 +1154,14 @@ export const ITEM_ORIGIN_WORDS: Record<ItemOrigin, string> = {
   added: "Added",
   replaces_builtin: "Replaces built-in",
 };
+
+/** A Config item the running process leaves out: its file is not valid YAML, or a field is refused. */
+export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | null {
+  if (file.item === null) return NOT_VALID_YAML;
+  return file.errors.length > 0 ? "Ignored" : null;
+}
+
+export const NOT_VALID_YAML = "Not valid YAML";
 
 /** Who saved a Config script and when; null for a built-in one, or once its Event is pruned. */
 export function scriptSavedWords(script: Pick<ListedScript, "by" | "saved_at">, now: number): string | null {

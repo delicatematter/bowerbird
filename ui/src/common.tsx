@@ -6,6 +6,7 @@ import { Link } from "./router";
 import type {
   AttemptOutcome,
   ConfigListOutput,
+  Item,
   DownloadProgress,
   Kind,
   DatedPart,
@@ -35,6 +36,7 @@ import {
   seedingWords,
   timeLabel,
   UNMANAGED_HELP,
+  itemTroubleWord,
   pillClass,
   tone,
 } from "./words";
@@ -417,6 +419,21 @@ export function StatePill({ state, label, to }: { state: PartState | WantState; 
     </Link>
   ) : (
     <span className={className}>{label}</span>
+  );
+}
+
+/**
+ * A Config item's mark when the running process leaves it out, on every row that lists one. It
+ * brings its own space: it follows a name or a state word, never flush against it (#2117).
+ */
+export function ItemTrouble({ file }: { file: Pick<Item, "item" | "errors"> }) {
+  const word = itemTroubleWord(file);
+  if (!word) return null;
+  return (
+    <>
+      {" "}
+      <span className="pill pill-trouble">{word}</span>
+    </>
   );
 }
 

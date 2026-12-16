@@ -7,7 +7,7 @@ use url::Url;
 
 use crate::ValidationError;
 
-const NOT_HTTP: &str = "must start with http:// or https://";
+const NOT_HTTP: &str = "an address starting http:// or https://";
 
 /// Why `value` cannot be `field`'s URL: empty, unparsable, not http(s), or holding userinfo, a
 /// query or a fragment. `secret_field` names where a key or password goes instead. The
@@ -30,16 +30,16 @@ pub fn check(field: &str, value: &str, secret_field: Option<&str>) -> Option<Val
     let message = if !matches!(url.scheme(), "http" | "https") {
         NOT_HTTP.to_owned()
     } else if !url.username().is_empty() || url.password().is_some() {
-        format!("must not hold a user name or password{goes_in}")
+        format!("an address with no user name or password{goes_in}")
     } else if url.query().is_some() || url.fragment().is_some() {
-        format!("must not hold a query (?) or fragment (#){goes_in}")
+        format!("an address with no query (?) or fragment (#){goes_in}")
     } else {
         return None;
     };
     Some(ValidationError::new(field, message))
 }
 
-const NOT_PROXY: &str = "must be http://host:port, an HTTP proxy's address";
+const NOT_PROXY: &str = "an HTTP proxy's address, http://host:port";
 
 /// Why `value` cannot be `field`'s proxy: anything but `http://host:port` with an optional
 /// `/`. A proxy holds no credential: userinfo is refused. The message never repeats any part
@@ -50,7 +50,7 @@ pub fn check_proxy(field: &str, value: &str) -> Option<ValidationError> {
         return refused(NOT_PROXY);
     };
     if !url.username().is_empty() || url.password().is_some() {
-        return refused("must not hold a user name or password");
+        return refused("an address with no user name or password");
     }
     // `Url` drops a default port, so `:80` is looked for in the text.
     let authority = (value.strip_prefix("http://"))
@@ -100,7 +100,7 @@ mod tests {
             );
         }
         let error = check_proxy("proxy", "http://someone:s3cr3t@proxy.example:3128").unwrap();
-        assert_eq!(error.message, "must not hold a user name or password");
+        assert_eq!(error.message, "an address with no user name or password");
         assert!(!format!("{error:?}").contains("s3cr3t"));
     }
 

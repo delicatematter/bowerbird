@@ -49,10 +49,9 @@ impl SettingsSection for AuthSettings {
                 Some("auth.oidc.client_secret"),
             )
         });
-        let lifetime = self
-            .token_lifetime
-            .is_zero()
-            .then(|| ValidationError::new("auth.token_lifetime", "must be longer than 0s"));
+        let lifetime = self.token_lifetime.is_zero().then(|| {
+            ValidationError::new("auth.token_lifetime", "a length of time over 0s, like 6h")
+        });
         lifetime.into_iter().chain(public).chain(issuer).collect()
     }
 }

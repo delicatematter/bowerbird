@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
-import { Empty, ErrorBox, Loading, NotFound, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { PlacementRules, ruleWords } from "../placement-rule-list";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
@@ -28,6 +28,7 @@ import type {
 } from "../types";
 import {
   COVERED_LABEL,
+  NOT_VALID_YAML,
   PLACEMENT_METHOD_LABEL,
   PLACEMENT_METHOD_WORDS,
   ordinal,
@@ -311,7 +312,7 @@ function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: I
           ))}
         </SecretNamesUnder>
       )}
-      {file && file.item === null && !drafted && <p className="trouble">not valid YAML</p>}
+      {file && file.item === null && !drafted && <p className="trouble">{NOT_VALID_YAML}</p>}
     </>
   );
 }
@@ -358,7 +359,7 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void }) {
     <tr data-item={`${kind}/${id}`}>
       <td className="row-name">
         {id}
-        {file.errors.length > 0 && <span className="pill pill-trouble">{file.item === null ? "not valid YAML" : "ignored"}</span>}
+        <ItemTrouble file={file} />
       </td>
       <td className="row-actions">
         <button type="button" aria-label={`Edit ${id}`} onClick={props.onEdit}>

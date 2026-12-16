@@ -215,13 +215,13 @@ impl ConfigKind for Profile {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         if self.levels.is_empty() {
-            errors.push(ValidationError::new(
-                "levels",
-                "must list at least one Level",
-            ));
+            errors.push(ValidationError::new("levels", "at least one Level"));
         }
         if self.tolerance.is_some_and(|t| t.value() >= 100.0) {
-            errors.push(ValidationError::new("tolerance", "must be under 100%"));
+            errors.push(ValidationError::new(
+                "tolerance",
+                "a percentage under 100%, like 10%",
+            ));
         }
         for (index, level) in self.levels.iter().enumerate() {
             let (min, max) = level.range();

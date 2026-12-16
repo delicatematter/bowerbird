@@ -521,7 +521,7 @@ export function FieldKey(props: { name: string; children?: ReactNode }) {
 function shownValue(field: Field, value: unknown): string {
   if (value === null || value === undefined) return unsetWord(field);
   if (field.shape === "switch") return value === true ? "on" : "off";
-  if (field.shape === "choice" && typeof value === "string") return choiceWords(value);
+  if (field.shape === "choice" && typeof value === "string") return choiceWords(value, field);
   return String(value);
 }
 
@@ -670,7 +670,7 @@ export function Input(props: {
           {((field.nullable && field.default == null) || typeof value !== "string") && <option value="">{unsetWord(field)}</option>}
           {field.choices.map((choice) => (
             <option key={choice} value={choice}>
-              {choiceWords(choice)}
+              {choiceWords(choice, field)}
             </option>
           ))}
         </select>
@@ -851,9 +851,9 @@ function ListInput(props: {
       <AddBox
         label={`Add to ${props.label}`}
         placeholder="Choose"
-        taken={items.flatMap((entry) => (typeof entry === "string" ? [choiceWords(entry)] : []))}
-        choices={item.choices.map(choiceWords)}
-        onAdd={(words) => props.onChange([...items, item.choices.find((choice) => choiceWords(choice) === words)])}
+        taken={items.flatMap((entry) => (typeof entry === "string" ? [choiceWords(entry, item)] : []))}
+        choices={item.choices.map((choice) => choiceWords(choice, item))}
+        onAdd={(words) => props.onChange([...items, item.choices.find((choice) => choiceWords(choice, item) === words)])}
         className="list-row"
         disabled={props.disabled}
       />

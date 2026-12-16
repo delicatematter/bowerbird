@@ -318,7 +318,7 @@ async fn a_check_refused_says_why_in_words() {
     );
     assert_eq!(
         refused(json!({"radarr_url": "radarr", "radarr_api_key": KEY})).await,
-        words("radarr_url: must start with http:// or https://")
+        words("radarr_url: an address starting http:// or https://")
     );
     assert_eq!(
         refused(json!({"radarr_url": "http://radarr:99999", "radarr_api_key": KEY})).await,

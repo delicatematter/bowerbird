@@ -277,9 +277,14 @@ fn base(language: Language) -> Language {
     }
 }
 
-/// `Hungarian`, `Original`, `Portuguese br`: for a reason, with no table to keep.
+/// `Hungarian`, `Original`, `Portuguese (Brazil)`: the one name a person reads, in a reason and
+/// as a choice of `engine.languages` (#2078).
 pub fn language_words(language: Language) -> String {
-    crate::words::capitalized(&language.as_str().replace('_', " "))
+    match language {
+        Language::PortugueseBr => "Portuguese (Brazil)".to_owned(),
+        Language::SpanishLatino => "Spanish (Latin America)".to_owned(),
+        language => crate::words::capitalized(&language.as_str().replace('_', " ")),
+    }
 }
 
 #[cfg(test)]
@@ -321,6 +326,19 @@ mod tests {
                 assert_eq!(Languages::own(&tags), [language], "{code}");
             }
         }
+    }
+
+    /// #2078: a regional Language reads as a person names it, not as half its code.
+    #[test]
+    fn a_regional_language_reads_by_its_region() {
+        assert_eq!(
+            languages_words(&[
+                Language::PortugueseBr,
+                Language::SpanishLatino,
+                Language::English
+            ]),
+            "Portuguese (Brazil), Spanish (Latin America), English"
+        );
     }
 
     fn title_in(language: &str) -> Title {

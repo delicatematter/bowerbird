@@ -167,15 +167,15 @@ test("a refused edit stays while another field changes, and goes once it changes
 });
 
 test("a refused Remove's banner goes once a later save of the Media paths succeeds", async () => {
-  const page = await mount(subpage("library"), "/settings/library", library([[refused("media_paths", "must name at least one Media path")]]));
+  const page = await mount(subpage("library"), "/settings/library", library([[refused("media_paths", "at least one Media path")]]));
   await page.click(page.find("Remove Media path library", "button"));
   await page.click(page.findAll((element) => element.matches(".confirm button.danger"))[0] as HTMLElement);
-  assert.match(page.text(), /must name at least one Media path/i);
+  assert.match(page.text(), /at least one Media path/i);
   await page.click(page.find("Edit Media path library", "button"));
   await page.type(inDialog("path") as HTMLInputElement, "/srv/elsewhere");
   await page.click(inDialog("Save"));
   assert.equal(dialog(), null);
-  assert.doesNotMatch(page.text(), /must name at least one Media path/i);
+  assert.doesNotMatch(page.text(), /at least one Media path/i);
 });
 
 test("a section folded away opens when a save refuses a key in it", async () => {
