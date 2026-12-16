@@ -120,6 +120,12 @@
 **Because:** the wants crate writes Titles and cannot depend on the library crate; the rules are a table over metadata words, tested in one place.
 **Revisit if:** people want their own Tag rules; then a script over `TitleFacts`.
 
+### Tags say what a Title is, not where it comes from or who made it
+**Chose:** the Classifier tags no country, studio or network (#1947). Stored ones go at the Title's next refresh; a film already out is refreshed only when a person refreshes or rematches it.
+**Over:** keeping them as Tags, or showing them apart from the descriptive ones; filtering stored ones where Tags are read.
+**Because:** beside `documentary` or `standup`, `us` and a studio slug read as noise, and no placement rule or `used_for` in the fixtures matches one. A stored Tag does not say which fact gave it, so a reader cannot filter them.
+**Revisit if:** someone wants a Media path or a Tracker for one network or country; then a Placement rule field over the facts, not Tags.
+
 ### What a scan could not match is a table
 **Chose:** a `library_unmatched` table each scan replaces for its Media path, in the transaction that appends `library_scanned`; the Event keeps only the count.
 **Over:** carrying the paths and reasons in the Event, or keeping the list in the memory of the process that scanned.

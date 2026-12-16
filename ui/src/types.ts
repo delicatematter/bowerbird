@@ -2989,7 +2989,7 @@ export type StuckKind = "not_started" | "stalled";
 
 /**
  * A plain lowercase word about a Title: `standup`, `comedy`, `japanese`, `1990s`. Letters
- * and digits, with `-` between words (`science-fiction`, `warner-bros-pictures`).
+ * and digits, with `-` between words (`science-fiction`, `talk-show`).
  */
 export type Tag = string;
 

@@ -12,7 +12,7 @@ use crate::text_enum;
 use crate::title::{Kind, Numbering};
 
 /// A plain lowercase word about a Title: `standup`, `comedy`, `japanese`, `1990s`. Letters
-/// and digits, with `-` between words (`science-fiction`, `warner-bros-pictures`).
+/// and digits, with `-` between words (`science-fiction`, `talk-show`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
 #[serde(transparent)]
 pub struct Tag(String);
@@ -83,8 +83,9 @@ text_enum! {
     }
 }
 
-/// The Classifier: every Tag the metadata supports. Kind and decade always; the rest only
-/// when the metadata names them. Never `daily` or `anime`: see `suggested`.
+/// The Classifier: what a Title is, from its metadata. Kind and decade always; genres,
+/// language and the descriptive words below when the metadata names them. Never where it
+/// comes from or who made it (#1947), and never `daily` or `anime`: see `suggested`.
 pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<Tag> {
     let mut tags = BTreeSet::new();
     let mut add = |raw: &str| tags.extend(Tag::new(raw));
@@ -94,12 +95,6 @@ pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<T
     }
     for genre in &facts.genres {
         add(genre);
-    }
-    for studio in &facts.studios {
-        add(studio);
-    }
-    for country in &facts.countries {
-        add(country);
     }
     if let Some(code) = &facts.original_language {
         add(Language::from_code(code).map_or(code.as_str(), |language| language.as_str()));
@@ -123,7 +118,7 @@ pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<T
         add("kids");
     }
     // `daily` and `anime` change how a show is searched and numbered, so they are only
-    // ever `suggested`, whatever genre or studio carries the word.
+    // ever `suggested`, whatever genre carries the word.
     tags.retain(|tag| !tag.is_numbering());
     tags
 }
@@ -171,7 +166,7 @@ mod tests {
         for (raw, tag) in [
             ("Science Fiction", Some("science-fiction")),
             ("Action & Adventure", Some("action-adventure")),
-            ("Warner Bros. Pictures", Some("warner-bros-pictures")),
+            ("Copper Gate Pictures.", Some("copper-gate-pictures")),
             ("  Stand-Up  ", Some("stand-up")),
             ("US", Some("us")),
             ("Amélie", Some("amélie")),
@@ -198,15 +193,7 @@ mod tests {
                     rating: None,
                     votes: None,
                 },
-                &[
-                    "1970s",
-                    "crime",
-                    "drama",
-                    "english",
-                    "film",
-                    "paramount",
-                    "us",
-                ],
+                &["1970s", "crime", "drama", "english", "film"],
             ),
             (
                 Kind::Film,
@@ -244,10 +231,7 @@ mod tests {
             (
                 Kind::Show,
                 None,
-                TitleFacts {
-                    studios: vec!["Daily".into()],
-                    ..facts(&["Anime"], &["anime"])
-                },
+                facts(&["Anime"], &["anime"]),
                 &["animation", "show"],
             ),
             (
@@ -292,6 +276,49 @@ mod tests {
                 words(classify(*kind, *year, facts)),
                 *expected,
                 "{kind} {year:?} {facts:?}"
+            );
+        }
+    }
+
+    /// #1947: where a Title comes from and who made it are not what it is. Made-up answers.
+    #[test]
+    fn no_country_studio_or_network_is_a_tag() {
+        let cases: &[(Kind, TitleFacts, &[&str])] = &[
+            (
+                Kind::Film,
+                TitleFacts {
+                    studios: vec!["Lantern Hill Pictures".into(), "Copper Gate".into()],
+                    countries: vec!["US".into(), "GB".into()],
+                    original_language: Some("en".into()),
+                    ..facts(&["Documentary", "Music"], &["concert film", "copper gate"])
+                },
+                &["2000s", "documentary", "english", "film", "music"],
+            ),
+            (
+                Kind::Film,
+                TitleFacts {
+                    studios: vec!["Stand-Up Studios".into()],
+                    countries: vec!["FR".into()],
+                    ..facts(&["Comedy"], &["stand-up special"])
+                },
+                &["2000s", "comedy", "film", "standup"],
+            ),
+            (
+                Kind::Show,
+                TitleFacts {
+                    studios: vec!["Kids Channel One".into()],
+                    countries: vec!["JP".into()],
+                    original_language: Some("ja".into()),
+                    ..facts(&["Animation"], &[])
+                },
+                &["2000s", "animation", "japanese", "show"],
+            ),
+        ];
+        for (kind, facts, expected) in cases {
+            assert_eq!(
+                words(classify(*kind, Some(2004), facts)),
+                *expected,
+                "{kind} {facts:?}"
             );
         }
     }
