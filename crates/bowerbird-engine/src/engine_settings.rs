@@ -42,7 +42,18 @@ pub struct EngineSettings {
     ///
     /// `original` is the film's or show's own. A release is in the first language its name
     /// states, or in `original` when it states none. Inside one Level, earlier wins.
+    #[schemars(schema_with = "chosen_languages")]
     pub languages: Vec<Language>,
+}
+
+/// Every Language but `not_english`: only a Tracker Category says it (#1795), and a person
+/// listing it would take a dub of every English Title. Out of the choices, a save refuses it.
+fn chosen_languages(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let words: Vec<&str> = (Language::ALL.iter())
+        .filter(|language| **language != Language::NotEnglish)
+        .map(|language| language.as_str())
+        .collect();
+    schemars::json_schema!({ "type": "array", "items": { "type": "string", "enum": words } })
 }
 
 impl Default for EngineSettings {
@@ -138,5 +149,18 @@ mod tests {
         assert_eq!(fields(with(Vec::new())), ["engine.languages"]);
         let twice = vec![Language::Original, Language::Hungarian, Language::Original];
         assert_eq!(fields(with(twice)), ["engine.languages.2"]);
+    }
+
+    /// #1795: `not_english` is no choice, and a save listing it is refused.
+    #[test]
+    fn not_english_is_no_language_a_person_lists() {
+        let schema = schemars::schema_for!(EngineSettings).to_value();
+        let fields = bowerbird_settings::fields_of(&schema, &serde_json::Map::new(), "", None);
+        let field = fields.iter().find(|f| f.key == "languages").unwrap();
+        let choices = &field.item.as_ref().unwrap().choices;
+        assert!(choices.iter().any(|c| c == "original"), "{choices:?}");
+        assert!(!choices.iter().any(|c| c == "not_english"), "{choices:?}");
+        let refused = field.errors("engine.languages", &serde_json::json!(["not_english"]));
+        assert_eq!(refused.len(), 1, "{refused:?}");
     }
 }

@@ -65,6 +65,9 @@ text_enum! {
         Ukrainian = "ukrainian",
         Urdu = "urdu",
         Vietnamese = "vietnamese",
+        /// Some language but English: a Tracker Category that names none (#1795). No name
+        /// states it.
+        NotEnglish = "not_english",
     }
 }
 
@@ -111,11 +114,18 @@ impl Languages {
     }
 
     /// [`Languages::of`] from the first language a name states.
+    /// `not_english` is a dub only of a Title whose own languages are all English, the original
+    /// of any other, an untagged Title included.
     pub fn of_first(&self, first: Option<Language>) -> Language {
         match first {
+            Some(Language::NotEnglish) if !self.only_english() => Language::Original,
             Some(language) if !self.own.contains(&base(language)) => language,
             _ => Language::Original,
         }
+    }
+
+    fn only_english(&self) -> bool {
+        !self.own.is_empty() && self.own.iter().all(|own| *own == Language::English)
     }
 
     /// `language` with its place on the list.
@@ -250,7 +260,9 @@ mod tests {
     #[test]
     fn every_language_with_a_word_has_codes_that_reach_its_tag() {
         for language in Language::ALL.iter().copied() {
-            if language == Language::Original || base(language) != language {
+            if matches!(language, Language::Original | Language::NotEnglish)
+                || base(language) != language
+            {
                 continue;
             }
             let codes = CODES
@@ -330,5 +342,19 @@ mod tests {
         let languages = Languages::new(&[Language::Hungarian], &title_in("hungarian"));
         let hun = languages.of(&parsed(&[Language::Hungarian]));
         assert_eq!(languages.place(hun), Some(0));
+    }
+
+    /// #1795: a Category saying only "not English" dubs an English Title and may be the
+    /// original of any other.
+    #[test]
+    fn not_english_is_a_dub_only_of_an_english_title() {
+        for (own, is) in [
+            ("english", Language::NotEnglish),
+            ("korean", Language::Original),
+            ("drama", Language::Original),
+        ] {
+            let languages = Languages::new(&[Language::Original], &title_in(own));
+            assert_eq!(languages.of_first(Some(Language::NotEnglish)), is, "{own}");
+        }
     }
 }

@@ -305,23 +305,17 @@ async fn multi_beside_a_language_is_that_language() {
     assert_eq!(decided.taken, [multi]);
 }
 
-/// A Release in the film's own language is in the original: its language Tag, from the
-/// metadata source's original language, says so (#1449). A German one is still turned down.
-#[tokio::test]
-async fn a_release_in_the_films_own_language_is_the_original() {
+/// What one search for Quiet Harbor (2019), its original language `code`, took, and its
+/// Job's steps.
+async fn in_own_language(code: &str, releases: Vec<Release>) -> (Vec<String>, Value) {
     use bowerbird_core::id::ProfileId;
     use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleFacts, TitleMetadata};
     use bowerbird_core::{ExternalIds, Kind, Scope};
     use bowerbird_wants::want::{self, NewWant};
 
-    let korean = "Quiet.Harbor.2019.KOREAN.1080p.BluRay.x264-GRP";
-    let german = "Quiet.Harbor.2019.GERMAN.1080p.BluRay.x264-GRP";
     let world = World::new();
     let plugins = Plugins {
-        indexers: common::indexers(vec![(
-            "fake",
-            FakeFeed::finding(vec![release(german, 500), release(korean, 20)]),
-        )]),
+        indexers: common::indexers(vec![("fake", FakeFeed::finding(releases))]),
         profiles: common::profiles(json!({"hd": {
             "levels": [{ "resolution": "1080p" }],
             "choose_after": "0s",
@@ -330,6 +324,7 @@ async fn a_release_in_the_films_own_language_is_the_original() {
     };
     let engine = world.engine(world.settings(), plugins);
     let bus = world.bus.clone();
+    let code = code.to_owned();
     let want = world
         .store
         .call(move |c| {
@@ -360,7 +355,7 @@ async fn a_release_in_the_films_own_language_is_the_original() {
                 overview: None,
                 status: None,
                 facts: TitleFacts {
-                    original_language: Some("ko".into()),
+                    original_language: Some(code),
                     ..TitleFacts::default()
                 },
                 orders: Vec::new(),
@@ -383,9 +378,49 @@ async fn a_release_in_the_films_own_language_is_the_original() {
         .unwrap();
     let jobs = engine.search_title(want.title.id).await.unwrap();
     engine.tick_at(common::now()).await.unwrap();
-    let taken: Vec<String> = world.client.added().into_iter().map(|r| r.name).collect();
+    let taken = world.client.added().into_iter().map(|r| r.name).collect();
     let output = world.job_output(&engine, &jobs[0]).await;
-    assert_eq!(taken, [korean], "{:#}", output["steps"]);
+    (taken, output["steps"].clone())
+}
+
+/// A Release in the film's own language is in the original: its language Tag, from the
+/// metadata source's original language, says so (#1449). A German one is still turned down.
+#[tokio::test]
+async fn a_release_in_the_films_own_language_is_the_original() {
+    let korean = "Quiet.Harbor.2019.KOREAN.1080p.BluRay.x264-GRP";
+    let german = "Quiet.Harbor.2019.GERMAN.1080p.BluRay.x264-GRP";
+    let (taken, steps) =
+        in_own_language("ko", vec![release(german, 500), release(korean, 20)]).await;
+    assert_eq!(taken, [korean], "{steps:#}");
+}
+
+/// BEHAVIORS.md 4.50 (#1795): a bare name from a Category saying only "not English" is a dub
+/// of an English film, so `[original]` refuses it; of a Korean film it may be the original.
+#[tokio::test]
+async fn a_not_english_category_is_a_dub_only_of_an_english_film() {
+    let foreign = "Quiet.Harbor.2019.1080p.WEB-DL.H264-GRP";
+    let plain = "Quiet.Harbor.2019.1080p.BluRay.x264-GRP";
+    let releases = || {
+        vec![
+            Release {
+                category_language: Some(Language::NotEnglish),
+                ..release(foreign, 500)
+            },
+            release(plain, 20),
+        ]
+    };
+    let (taken, steps) = in_own_language("en", releases()).await;
+    assert_eq!(taken, [plain], "{steps:#}");
+    let judged = (steps.as_array().unwrap().iter())
+        .find(|s| s["release_name"] == foreign && s["detail"]["name"] == "judged")
+        .unwrap();
+    let rule = (judged["detail"]["rules"].as_array().unwrap().iter())
+        .find(|r| r["rule"] == "languages")
+        .unwrap();
+    assert_eq!(rule["reason"], "Not english audio, not in languages");
+
+    let (taken, steps) = in_own_language("ko", releases()).await;
+    assert_eq!(taken, [foreign], "{steps:#}");
 }
 
 /// A Release naming another year is another film (a remake, the 1984 Dune), and its

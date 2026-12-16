@@ -365,6 +365,10 @@
                         {
                           "const": "original",
                           "type": "string"
+                        },
+                        {
+                          "const": "not_english",
+                          "type": "string"
                         }
                       ]
                     },

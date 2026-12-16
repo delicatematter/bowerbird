@@ -319,6 +319,12 @@
 **Because:** the name is the Release's id and what a person and the Download client see, so it stays the site's. A category means nothing outside its site; only the script knows which ones state a language.
 **Revisit if:** a site's category states more than one audio track.
 
+### A category that says only "not English" is the language `not_english` ([#1795](https://github.com/delicatematter/bowerbird/issues/1795))
+**Chose:** a Language `not_english`, set by a Listing's `language`. It is a dub of a Title whose own languages are all English, and the original of any other. `engine.languages` does not offer it.
+**Over:** a second Listing and Release field beside `language`.
+**Because:** every reader (the Rule, the ranking, an upgrade, Compare, a placed file) already takes a Release's language from `category_language` through `Languages::of_first`: one judging place, no new stored field. The cost: one Language a person cannot pick.
+**Revisit if:** a category names a few languages but not which, such as "Nordic".
+
 ### Used for and Preferred for are Placement rules ([#1526](https://github.com/delicatematter/bowerbird/issues/1526))
 **Chose:** a Tracker's `searching.used_for` and `searching.preferred_for` are lists of Placement rules, as a Media path's `placement`. The Kinds its script's `search` lists bound it; a person's rule narrows it. Preferred is a rung of the ranking right after Level, before size and seeders. A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
 **Over:** a rule shape of their own; folding Preferred into `searching.priority`; dropping such a Feed Release unkept.
