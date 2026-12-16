@@ -186,7 +186,7 @@
 **Because:** a tracker bans an account, not a test run, so every real call is one a person chose.
 
 ### The last Site responses live in memory, for repair
-**Chose:** each script Indexer keeps its last 4 Site requests and responses, bodies cut at 256 KiB, read by `indexer_response`; `indexer_test` adds, per Listing, the fields read and for a dropped one its reason, field and value. A Listing page serde refuses, or one mostly dropped, fails naming the script, `parse`, the field and the value. `date` hands back text it cannot read, so the contract names it. A search Listing with such a date is dropped as `bad_published_at`, not kept undated.
+**Chose:** each script Indexer keeps its last 4 Site requests and responses, bodies cut at 256KB, read by `indexer_response`; `indexer_test` adds, per Listing, the fields read and for a dropped one its reason, field and value. A Listing page serde refuses, or one mostly dropped, fails naming the script, `parse`, the field and the value. `date` hands back text it cannot read, so the contract names it. A search Listing with such a date is dropped as `bad_published_at`, not kept undated.
 **Over:** storing responses; `date` returning `()`, which drops a Listing as `no_published_at` with no value to show.
 **Because:** repair needs the exact bytes `parse` saw, and a stored copy would outlive the reason to keep it. Responses are marked before anything sees them, and what is kept also has every secret-named parameter (`passkey=`, `rsskey=`) redacted, since a page can carry a key no Access names. A key under any other name can still be there, so a fixture still goes through the scrubber.
 **Revisit if:** repair needs a response from before a restart.

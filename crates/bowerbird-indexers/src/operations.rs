@@ -404,7 +404,7 @@ pub struct IndexerResponse {
 
 impl Operation for IndexerResponse {
     const NAME: &'static str = "indexer_response";
-    const DESCRIPTION: &'static str = "The last few Site requests a Tracker sent and the Site responses it got, newest first, also for an unsaved Tracker `indexer_test` called, with the Tracker's values as markers, any other secret-named parameter (`passkey=`) REDACTED and bodies cut at 256 KiB. Kept in memory since start, never stored. A response's `response` is what `parse` read, but for the redactions: save it as a fixture to repair or test a script, after scrubbing any key under another name.";
+    const DESCRIPTION: &'static str = "The last few Site requests a Tracker sent and the Site responses it got, newest first, also for an unsaved Tracker `indexer_test` called, with the Tracker's values as markers, any other secret-named parameter (`passkey=`) REDACTED and bodies cut at 256KB. Kept in memory since start, never stored. A response's `response` is what `parse` read, but for the redactions: save it as a fixture to repair or test a script, after scrubbing any key under another name.";
     const READ_ONLY: bool = true;
     type Input = IndexerResponseInput;
     type Output = IndexerResponseOutput;

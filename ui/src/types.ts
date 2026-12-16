@@ -2422,7 +2422,7 @@ export type Reached = "ready" | "down" | "refused" | "wrong_app";
 export type RecentResponse = {
   /** RFC 3339, UTC. */
   at: string;
-  /** The body was cut at 256 KiB. */
+  /** The body was cut at 256KB. */
   cut: boolean;
   /** `feed_request`, `search_request` or `login`. */
   function: string;

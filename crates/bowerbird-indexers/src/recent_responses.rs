@@ -12,7 +12,7 @@ use crate::site_request::{SiteRequest, SiteResponse};
 /// Per Indexer; enough to see a poll and a search side by side.
 const KEPT: usize = 4;
 /// A body past this is cut: enough for a page to copy into a fixture, not a memory sink.
-const BODY_CAP: usize = 256 * 1024;
+const BODY_CAP: usize = 256_000;
 
 /// One Site request and what came back, as the script wrote and saw them: markers, never
 /// values.
@@ -24,7 +24,7 @@ pub struct RecentResponse {
     pub at: String,
     pub request: SiteRequest,
     pub response: SiteResponse,
-    /// The body was cut at 256 KiB.
+    /// The body was cut at 256KB.
     pub cut: bool,
 }
 

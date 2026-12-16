@@ -54,7 +54,8 @@ const SERVED = new Set(
     .filter((name) => name !== "length" && name !== "total"),
 );
 
-// Mutations: a size written by hand (`${bytes / 1e9}GB`); `{release.size ?? ""}` back in release-picker.tsx.
+// Mutations: a size written by hand (`${bytes / 1e9}GB`); `{release.size ?? ""}` back in release-picker.tsx;
+// `sizeLabel(download.bytes / 1048576 * 1e6)` in Downloads.tsx.
 test("no page writes a size or a duration itself: words.ts's helpers, never a unit after a number or a served value as is", () => {
   assert.ok(SERVED.has("seed_time") && SERVED.has("size"), "types.ts still names its Spans and Sizes");
   const wrong: string[] = [];
@@ -67,7 +68,9 @@ test("no page writes a size or a duration itself: words.ts's helpers, never a un
       const line = code.slice(code.lastIndexOf("\n", match.index) + 1, code.indexOf("\n", match.index));
       wrong.push(`${name}: ${line.trim()}`);
     }
-    for (const match of code.matchAll(/\/ ?(?:1e[369]|1024)\b/g)) wrong.push(`${name}: ${match[0]}`);
+    // Bytes divided by hand, or a binary unit (#2207): `/ 1_000_000`, `/ 1048576`, `/ 2 ** 20`, `>> 20`, `MiB`.
+    const divided = /\/ ?(?:1e[369]|1024|1_?048_?576|1_?000_?000(?:_?000)*|2 ?\*\* ?\d+)\b|>> ?[123]0\b|\b[KMGT]iB\b/g;
+    for (const match of code.matchAll(divided)) wrong.push(`${name}: ${match[0]}`);
     // A served Span or Size put on the page as is: `{first.by}`, `${rule.seed_time}`, `{size ?? ""}`.
     for (const match of code.matchAll(/(?<![=\w])\$?\{\s*[\w?.]*\.(\w+)\s*(?:\?\?\s*"")?\s*\}/g)) {
       if (SERVED.has(match[1]) || /\brunning\??\.length\b/.test(match[0])) wrong.push(`${name}: ${match[0]}`);

@@ -35,7 +35,7 @@ impl Default for ScriptLimits {
             max_operations: 1_000_000,
             max_call_depth: 32,
             max_expression_depth: 64,
-            max_string_size: Size::from_bytes(4 * 1024 * 1024),
+            max_string_size: Size::from_bytes(4_000_000),
             max_array_size: 100_000,
             max_map_size: 100_000,
             max_wall_time: Span::from_seconds(2),

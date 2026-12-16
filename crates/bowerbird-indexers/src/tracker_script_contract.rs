@@ -363,8 +363,8 @@ mod tests {
         let served = serde_json::to_value(contract(None).unwrap()).unwrap();
         let per_call = &served["limits"]["per_call"];
         assert_eq!(per_call["max_wall_time"], "2s");
-        assert_eq!(per_call["max_string_size"], "4.194304MB");
-        assert_eq!(served["limits"]["response_body"], "4.194304MB");
+        assert_eq!(per_call["max_string_size"], "4MB");
+        assert_eq!(served["limits"]["response_body"], "4MB");
     }
 
     /// An agent reads the whole answer in one call.

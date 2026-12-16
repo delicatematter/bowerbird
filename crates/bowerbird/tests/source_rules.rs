@@ -659,3 +659,49 @@ fn commanding_refusals_are_found() {
         ]
     );
 }
+
+/// The lines of `code` with a binary unit inside a string.
+fn binary_units(code: &str) -> Vec<&str> {
+    (code.lines().map(str::trim))
+        .filter(|line| !line.starts_with("//"))
+        .filter(|line| {
+            line.split_once('"').is_some_and(|(_, string)| {
+                ["KiB", "MiB", "GiB", "TiB"]
+                    .iter()
+                    .any(|unit| string.contains(unit))
+            })
+        })
+        .collect()
+}
+
+/// A served word writes a size as `Size::measured` does, in powers of 1,000 like every page
+/// (#2207). `host_functions.rs` reads a Tracker's own `1.4 GiB`.
+#[test]
+fn a_served_size_is_in_powers_of_1000() {
+    let mut found = Vec::new();
+    for (relative, text) in sources(&["src"]) {
+        if relative.ends_with("host_functions.rs") {
+            continue;
+        }
+        let product = tests_start(&text).map_or(text.as_str(), |start| &text[..start]);
+        for line in binary_units(product) {
+            found.push(format!("{relative}: {line}"));
+        }
+    }
+    assert!(found.is_empty(), "write it with Size::measured: {found:#?}");
+}
+
+#[test]
+fn binary_units_are_found() {
+    let code = r#"#[error("{host} answered more than {} KiB", .limit / 1024)]
+        format!("the {} MiB read", BUDGET >> 20),
+        // a 4 GiB file in a comment
+        format!("more than {}", Size::measured(limit)),"#;
+    assert_eq!(
+        binary_units(code),
+        [
+            r#"#[error("{host} answered more than {} KiB", .limit / 1024)]"#,
+            r#"format!("the {} MiB read", BUDGET >> 20),"#,
+        ]
+    );
+}

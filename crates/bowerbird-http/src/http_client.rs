@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bowerbird_core::plugin::{FetchedLink, TorrentFile};
-use bowerbird_core::{Access, DownloadLink, ErrorKind, FilledLink, OperationError};
+use bowerbird_core::{Access, DownloadLink, ErrorKind, FilledLink, OperationError, Size};
 use reqwest::header::{HeaderMap, LOCATION, RETRY_AFTER};
 use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirect};
 
@@ -44,7 +44,7 @@ pub enum HttpError {
     Challenge { host: String },
     #[error(transparent)]
     RateLimited(#[from] RateLimitError),
-    #[error("{host} answered more than {} KiB", .limit / 1024)]
+    #[error("{host} answered more than {}", Size::from_bytes(*.limit as u64))]
     TooLarge { host: String, limit: usize },
 }
 
@@ -207,10 +207,10 @@ impl From<reqwest::Error> for HttpError {
 
 /// Far past any real answer about one Title, short of filling memory: reqwest would
 /// inflate a gzip bomb whole.
-pub const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
-/// For a whole library or download list: Radarr's films run to a few KiB each, and a
+pub const MAX_BODY_BYTES: usize = 16_000_000;
+/// For a whole library or download list: Radarr's films run to a few KB each, and a
 /// large library must still import.
-pub const MAX_LIST_BYTES: usize = 256 * 1024 * 1024;
+pub const MAX_LIST_BYTES: usize = 256_000_000;
 
 /// The body, decompressed, refused once it passes `limit` bytes.
 pub async fn read_body(mut response: Response, limit: usize) -> Result<Vec<u8>, HttpError> {
@@ -336,8 +336,8 @@ fn clients(proxy: Option<&str>) -> Result<(reqwest::Client, reqwest::Client), Ht
 /// As many as reqwest's default policy follows.
 const MAX_REDIRECTS: usize = 10;
 
-/// Real torrent files are kilobytes; a season pack's can reach a few MiB.
-const MAX_TORRENT_BYTES: usize = 16 * 1024 * 1024;
+/// Real torrent files are kilobytes; a season pack's can reach a few MB.
+const MAX_TORRENT_BYTES: usize = 16_000_000;
 
 impl HttpClient {
     pub fn new() -> Result<Self, HttpError> {
@@ -597,8 +597,8 @@ async fn read_torrent(response: Response) -> Result<FetchedLink, OperationError>
         Err(HttpError::TooLarge { .. }) => Err(OperationError::new(
             ErrorKind::InvalidInput,
             format!(
-                "the Release link gave more than {} MiB, too much for a torrent file",
-                MAX_TORRENT_BYTES / 1024 / 1024
+                "the Release link gave more than {}, too much for a torrent file",
+                Size::from_bytes(MAX_TORRENT_BYTES as u64)
             ),
         )),
         Err(error) => Err(error.into()),

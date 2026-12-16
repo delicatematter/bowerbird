@@ -3,8 +3,10 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
+use bowerbird_core::Size;
+
 /// Most bytes one file may make Bowerbird read; a real head is kilobytes.
-const BUDGET: u64 = 16 << 20;
+const BUDGET: u64 = 16_000_000;
 /// Most element or box headers one file may make Bowerbird look at; a real head has tens.
 const VISITS: u32 = 10_000;
 
@@ -39,7 +41,10 @@ impl<R: Read + Seek> BoundedFile<R> {
             ));
         }
         if length > self.budget {
-            return Err(format!("headers larger than the {} MiB read", BUDGET >> 20));
+            return Err(format!(
+                "headers larger than the {} read",
+                Size::from_bytes(BUDGET)
+            ));
         }
         self.budget -= length;
         let mut bytes = vec![0; usize::try_from(length).map_err(|e| e.to_string())?];
