@@ -120,6 +120,7 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
             http.clone(),
             secrets.clone(),
             Store::open(dir.path().join("bowerbird.db"), &[TABLES]).unwrap(),
+            Arc::new(|| None),
         ))
     };
     let id = IndexerId::new("site");

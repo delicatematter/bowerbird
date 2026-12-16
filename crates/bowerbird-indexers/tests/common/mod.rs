@@ -78,6 +78,7 @@ pub fn open_trackers(
         http,
         secrets.clone(),
         Store::open(dir.join("bowerbird.db"), &[TABLES]).unwrap(),
+        Arc::new(|| None),
     );
     (indexers, secrets)
 }

@@ -235,6 +235,15 @@ impl Config {
         Ok(())
     }
 
+    /// The id of every `K` item on disk, loaded or not. Blocks on file I/O.
+    pub fn ids_on_disk<K: ConfigKind>(&self) -> Result<BTreeSet<K::Id>, ConfigError> {
+        let files = item_files(&self.dir.join(K::FOLDER))?;
+        let ids = files
+            .into_iter()
+            .map(|(stem, _)| ConfigItemId::try_new(&stem));
+        Ok(ids.filter_map(Result::ok).map(K::Id::from).collect())
+    }
+
     /// Each key in an item on disk that no field of its kind names, as `<folder>/<id>.yaml:
     /// <key>`: what a load leaves out. Blocks on file I/O.
     pub fn unknown_keys(&self) -> Result<Vec<String>, ConfigError> {
@@ -1326,6 +1335,18 @@ mod tests {
         assert!(!rewrite_before_load::<Library>(&config_dir, "gone", rewrite).unwrap());
         let (_, libraries) = config(&dir);
         assert!(libraries.borrow().contains_key(&LibraryId::new("films")));
+    }
+
+    #[test]
+    fn ids_on_disk_counts_a_file_that_fails_to_load() {
+        let dir = TempDir::new().unwrap();
+        write(&dir, "films", "path: /films\n");
+        write(&dir, "broken", "path: relative\n");
+        let (config, libraries) = config(&dir);
+        assert_eq!(libraries.borrow().len(), 1);
+        let ids = config.ids_on_disk::<Library>().unwrap();
+        let expected = [LibraryId::new("broken"), LibraryId::new("films")];
+        assert_eq!(ids, BTreeSet::from(expected));
     }
 
     #[test]

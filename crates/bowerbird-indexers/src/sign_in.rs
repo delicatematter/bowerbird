@@ -208,8 +208,7 @@ impl SiteSessions {
         Ok(())
     }
 
-    /// Drops the Site session of every Indexer but `ids`, the kept one included: a Tracker
-    /// removed, or left out for a Secret no longer set.
+    /// Drops the Site session of every Indexer but `ids`, the kept one included.
     pub(crate) async fn forget_all_but(&self, ids: BTreeSet<IndexerId>) {
         (self.sessions.lock().unwrap_or_else(PoisonError::into_inner))
             .retain(|id, _| ids.contains(id));

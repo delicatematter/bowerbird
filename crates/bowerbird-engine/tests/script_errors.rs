@@ -92,6 +92,7 @@ impl Site {
             HttpClient::new().unwrap(),
             secrets,
             Store::open(dir.path().join("indexers.db"), &[TABLES]).unwrap(),
+            Arc::new(|| None),
         ));
         let world = common::World::new();
         let others = common::indexers(others);

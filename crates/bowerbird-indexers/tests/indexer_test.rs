@@ -35,6 +35,7 @@ fn registry() -> (Registry, EventBus, TempDir) {
         HttpClient::new().unwrap(),
         bowerbird_secrets::testing::secrets().1,
         Store::open(dir.path().join("bowerbird.db"), &[TABLES]).unwrap(),
+        Arc::new(|| None),
     );
     let bus = EventBus::default();
     let mut registry = Registry::default();

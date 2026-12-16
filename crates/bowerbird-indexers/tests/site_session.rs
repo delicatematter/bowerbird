@@ -134,33 +134,65 @@ impl Folders {
             })
             .unwrap()
     }
+
+    /// Whether Tracker `id` has a kept session in the Store.
+    fn kept_of(&self, id: &str) -> bool {
+        let connection = rusqlite::Connection::open(&self.db).unwrap();
+        connection
+            .query_row(
+                "SELECT count(*) FROM indexer_site_session WHERE indexer_id = ?1",
+                [id],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+            == 1
+    }
 }
 
-/// A started instance: the Indexers, with Tracker `td` in Config unless `removed`.
+type Files = Arc<Mutex<BTreeSet<IndexerId>>>;
+
+/// A started instance: the Indexers over a Config the test sets.
 struct Instance {
     indexers: Arc<Indexers>,
-    _config: watch::Sender<Arc<BTreeMap<IndexerId, Tracker>>>,
+    url: String,
+    config: watch::Sender<Arc<BTreeMap<IndexerId, Tracker>>>,
+    files: Files,
+}
+
+fn ids(ids: &[&str]) -> BTreeSet<IndexerId> {
+    ids.iter().map(|id| IndexerId::new(*id)).collect()
+}
+
+/// A form Tracker at `url` for each of `loaded`.
+fn items(url: &str, loaded: &[&str]) -> Arc<BTreeMap<IndexerId, Tracker>> {
+    let tracker: Tracker = serde_json::from_value(json!({
+        "script": "form",
+        "site": {"url": url, "access": {"username": "username", "password": "password"}},
+        "rate_limit": {"calls": "6000/m", "burst": 100},
+    }))
+    .unwrap();
+    let items = ids(loaded).into_iter().map(|id| (id, tracker.clone()));
+    Arc::new(items.collect())
 }
 
 impl Instance {
+    /// With Tracker `td` in Config, or none.
     fn start(folders: &Folders, url: &str, with_td: bool) -> Self {
+        let td: &[&str] = if with_td { &["two"] } else { &[] };
+        Self::with(folders, url, td, td)
+    }
+
+    /// The Trackers `loaded`, and those with a file in Config: a file that fails to load is
+    /// in `files` alone.
+    fn with(folders: &Folders, url: &str, loaded: &[&str], files: &[&str]) -> Self {
         let mut host = ScriptHost::new(ScriptLimits::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
         let script: TrackerScript = serde_saphyr::from_str(SCRIPT).unwrap();
         let scripts = BTreeMap::from([(TrackerScriptId::new("form"), script)]);
         let scripts = IndexerScripts::new(watch::channel(Arc::new(scripts)).1);
-        let tracker: Tracker = serde_json::from_value(json!({
-            "script": "form",
-            "site": {"url": url, "access": {"username": "username", "password": "password"}},
-            "rate_limit": {"calls": "6000/m", "burst": 100},
-        }))
-        .unwrap();
-        let items = if with_td {
-            BTreeMap::from([(IndexerId::new("two"), tracker)])
-        } else {
-            BTreeMap::new()
-        };
-        let (config, receiver) = watch::channel(Arc::new(items));
+        let (config, receiver) = watch::channel(items(url, loaded));
+        let files: Files = Arc::new(Mutex::new(ids(files)));
+        let on_disk = Arc::clone(&files);
         let indexers = Indexers::new(
             receiver,
             scripts,
@@ -168,11 +200,20 @@ impl Instance {
             HttpClient::new().unwrap(),
             Secrets::open(&folders.key, &folders.secrets).unwrap(),
             Store::open(folders.db.clone(), &[TABLES]).unwrap(),
+            Arc::new(move || Some(on_disk.lock().unwrap().clone())),
         );
         Self {
             indexers: Arc::new(indexers),
-            _config: config,
+            url: url.to_owned(),
+            config,
+            files,
         }
+    }
+
+    /// A save: Config now loads `loaded`, and holds a file for each of `files`.
+    fn save(&self, loaded: &[&str], files: &[&str]) {
+        *self.files.lock().unwrap() = ids(files);
+        self.config.send_replace(items(&self.url, loaded));
     }
 
     async fn poll(&self) {
@@ -180,7 +221,11 @@ impl Instance {
     }
 
     async fn feed(&self) -> Result<FeedPage, OperationError> {
-        let id = IndexerId::new("two");
+        self.feed_of("two").await
+    }
+
+    async fn feed_of(&self, id: &str) -> Result<FeedPage, OperationError> {
+        let id = IndexerId::new(id);
         let tracker = self.indexers.get(&id).unwrap();
         let indexer = self.indexers.script_indexer(&id, &tracker).unwrap();
         bowerbird_core::plugin::IndexerProtocol::feed_page(&indexer, None).await
@@ -261,8 +306,7 @@ async fn a_kept_session_made_with_another_password_is_dropped() {
     assert_eq!(sign_ins(&site), 2);
 }
 
-/// Config leaves a Tracker out when it is removed, and when a Secret it names is no
-/// longer set.
+/// Its file removed while Bowerbird was stopped.
 #[tokio::test]
 async fn a_tracker_left_out_of_config_loses_its_kept_session() {
     let (url, site) = stand_in().await;
@@ -278,6 +322,46 @@ async fn a_tracker_left_out_of_config_loses_its_kept_session() {
     assert_eq!(back.standing().await, "none");
     back.poll().await;
     assert_eq!(sign_ins(&site), 2);
+}
+
+/// `gone`'s file is removed and `td`'s fails to load (#1993). Fixing `td` costs no sign-in.
+#[tokio::test]
+async fn a_tracker_file_that_fails_to_load_keeps_its_session() {
+    let (url, site) = stand_in().await;
+    let folders = Folders::new();
+    let both = &["gone", "two"];
+    let first = Instance::with(&folders, &url, both, both);
+    first.poll().await;
+    first.feed_of("gone").await.unwrap();
+    assert_eq!(sign_ins(&site), 2);
+    drop(first);
+
+    let broken = Instance::with(&folders, &url, &[], &["two"]);
+    // One delete drops every forgotten session: `gone`'s going proves the cleanup ran.
+    let cleaned = tokio::time::timeout(Duration::from_secs(5), async {
+        while folders.kept_of("gone") {
+            tokio::task::yield_now().await;
+        }
+    });
+    assert!(cleaned.await.is_ok(), "gone's session was kept");
+    assert!(folders.kept_of("two"), "td's session was forgotten");
+
+    broken.save(&["two"], &["two"]);
+    assert_eq!(broken.standing().await, "signed_in");
+    broken.poll().await;
+    assert_eq!(sign_ins(&site), 2, "fixing the file cost a sign-in");
+}
+
+#[tokio::test]
+async fn a_tracker_deleted_by_a_save_loses_its_session() {
+    let (url, _site) = stand_in().await;
+    let folders = Folders::new();
+    let instance = Instance::start(&folders, &url, true);
+    instance.poll().await;
+    assert_eq!(folders.kept(), 1);
+
+    instance.save(&[], &[]);
+    until_kept(&folders, 0).await;
 }
 
 #[tokio::test]

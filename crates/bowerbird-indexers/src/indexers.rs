@@ -19,6 +19,10 @@ use crate::tracker_script::{IndexerScripts, TrackerScript, check_source};
 
 type Built = BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
 
+/// The id of every Tracker item on disk, loaded or not. `None` (the folder cannot be read)
+/// forgets no Site session. Blocks on file I/O.
+pub type TrackersOnDisk = Arc<dyn Fn() -> Option<BTreeSet<IndexerId>> + Send + Sync>;
+
 /// The Indexers in Config, each built with its script. Rebuilt only when a save
 /// replaces the Indexers or the Indexer scripts, so a search does not compile scripts.
 pub struct Indexers {
@@ -49,6 +53,7 @@ impl Indexers {
         http: HttpClient,
         secrets: Secrets,
         store: Store,
+        files: TrackersOnDisk,
     ) -> Self {
         let items = Arc::clone(&config.borrow());
         let applied = apply_rate_limits(&http, &BTreeSet::new(), &items, &scripts);
@@ -60,6 +65,7 @@ impl Indexers {
                 scripts.clone(),
                 http.clone(),
                 sessions.clone(),
+                files,
                 applied,
             ));
         }
@@ -303,16 +309,18 @@ impl Indexers {
 }
 
 /// Applies the Rate limits again whenever the Indexers or the Indexer scripts change, and
-/// drops the Site session of each Indexer no longer in Config, now and after each change.
+/// drops the Site session of each Tracker whose file is gone, now and after each change.
+/// A file that fails to load keeps its session (#1993).
 async fn follow_config(
     mut config: KindReceiver<Tracker>,
     scripts: IndexerScripts,
     http: HttpClient,
     sessions: SiteSessions,
+    files: TrackersOnDisk,
     mut applied: BTreeSet<IndexerId>,
 ) {
     let mut script_config = scripts.config().clone();
-    sessions.forget_all_but(applied.clone()).await;
+    forget_removed(&sessions, &files).await;
     loop {
         // Scripts whose sender is gone only stop being followed.
         let changed = tokio::select! {
@@ -325,7 +333,16 @@ async fn follow_config(
         script_config.mark_unchanged();
         let items = Arc::clone(&config.borrow_and_update());
         applied = apply_rate_limits(&http, &applied, &items, &scripts);
-        sessions.forget_all_but(applied.clone()).await;
+        forget_removed(&sessions, &files).await;
+    }
+}
+
+async fn forget_removed(sessions: &SiteSessions, files: &TrackersOnDisk) {
+    let files = Arc::clone(files);
+    match tokio::task::spawn_blocking(move || files()).await {
+        Ok(Some(on_disk)) => sessions.forget_all_but(on_disk).await,
+        Ok(None) => {}
+        Err(error) => tracing::warn!(%error, "tracker items unreadable"),
     }
 }
 
@@ -384,6 +401,7 @@ mod tests {
             HttpClient::new().unwrap(),
             bowerbird_secrets::testing::secrets().1,
             store,
+            Arc::new(|| None),
         );
         assert!(indexers.indexers().is_empty());
 
@@ -434,6 +452,7 @@ mod tests {
             http.clone(),
             bowerbird_secrets::testing::secrets().1,
             store,
+            Arc::new(|| None),
         );
         let key = RateLimitKey::Indexer(id);
         let hour = Duration::from_secs(60 * 60);
@@ -489,6 +508,7 @@ mod tests {
             http.clone(),
             bowerbird_secrets::testing::secrets().1,
             store,
+            Arc::new(|| None),
         );
         assert_eq!(http.rate_limit(&key), own, "at load");
 
@@ -540,6 +560,7 @@ mod tests {
             HttpClient::new().unwrap(),
             bowerbird_secrets::testing::secrets().1,
             store,
+            Arc::new(|| None),
         );
 
         let first = indexers.indexers();

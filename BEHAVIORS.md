@@ -234,10 +234,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_kept_session_is_unreadable_without_the_key`
   - Code: `KeptSession::seal` (`bowerbird-indexers/src/kept_session.rs`), `Secrets::seal_value` (`bowerbird-secrets/src/secrets.rs`)
   - Mutated: the cookies stored unsealed failed it
-- **3.21** A tracker left out of Config loses its kept session: removed, or not loaded at start for a missing key.
-  - Tests: `a_tracker_left_out_of_config_loses_its_kept_session`
-  - Code: `SiteSessions::forget_all_but`, `follow_config` (`bowerbird-indexers/src/indexers.rs`)
-  - Mutated: `forget_all_but` deleting nothing failed it
+- **3.21** A tracker whose file is removed from Config loses its kept session, at a save or at the next start.
+  - Tests: `a_tracker_left_out_of_config_loses_its_kept_session`, `a_tracker_deleted_by_a_save_loses_its_session`
+  - Code: `SiteSessions::forget_all_but`, `follow_config` (`bowerbird-indexers/src/indexers.rs`), `Config::ids_on_disk`
+  - Mutated: `forget_all_but` deleting nothing failed it; no forget after a change failed `a_tracker_deleted_by_a_save_loses_its_session`
 - **3.22** Bowerbird signs in to a tracker at most three times a UTC day. A restart does not reset that count.
   - Tests: `a_restart_keeps_the_days_sign_ins` (`crates/bowerbird-indexers/tests/site_session.rs`); `sign_ins_are_counted_per_day`, `a_sign_in_that_never_reached_the_site_is_given_back` (`crates/bowerbird-indexers/src/sign_in.rs`)
   - Code: `SiteSessions::count_sign_in`, `SiteSessions::settle` (`bowerbird-indexers/src/sign_in.rs`), `KeptSession.sign_ins` (`bowerbird-indexers/src/kept_session.rs`)
@@ -262,6 +262,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/tracker-page.test.ts`
   - Code: `accessRows`, `AccessRows` (`ui/src/pages/TrackerPage.tsx`)
   - Mutated: the map editor kept for `site.access`; a remove button on every name: each failed `tracker-page.test.ts`
+- **3.28** A tracker whose file is in Config but does not load keeps its kept session. Once the file is fixed, the tracker reads Signed in with no new sign-in.
+  - Tests: `a_tracker_file_that_fails_to_load_keeps_its_session` (`crates/bowerbird-indexers/tests/site_session.rs`); `ids_on_disk_counts_a_file_that_fails_to_load`
+  - Code: `follow_config`, `TrackersOnDisk` (`bowerbird-indexers/src/indexers.rs`), `Config::ids_on_disk` (`bowerbird-config/src/config.rs`)
+  - Mutated: the start forgetting all but the loaded Trackers failed it ("td's session was forgotten")
 
 ## 4. Choosing a release
 

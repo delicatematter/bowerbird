@@ -23,7 +23,7 @@ mod tracker_script_contract;
 
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
-pub use indexers::Indexers;
+pub use indexers::{Indexers, TrackersOnDisk};
 pub use listing::{
     Checked, Contract, Hosts, Listing, ListingDrop, ListingIds, ListingPage, ListingReport,
     SiteText,

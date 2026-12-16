@@ -214,6 +214,7 @@ fn app(
     let indexers = config.kind_validated::<bowerbird_indexers::Tracker>(
         bowerbird_indexers::validate_indexer(indexer_scripts.clone()),
     )?;
+    let trackers_on_disk = config.clone();
     let built = Arc::new(bowerbird_indexers::Indexers::new(
         indexers,
         indexer_scripts,
@@ -221,6 +222,13 @@ fn app(
         http.clone(),
         secrets.clone(),
         store.clone(),
+        Arc::new(move || {
+            let ids = trackers_on_disk.ids_on_disk::<bowerbird_indexers::Tracker>();
+            (ids.inspect_err(|error| {
+                tracing::warn!(%error, "tracker items unreadable");
+            }))
+            .ok()
+        }),
     ));
     bowerbird_indexers::register(
         &mut registry,
