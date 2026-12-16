@@ -3654,7 +3654,7 @@ export type TwoHours = {
  */
 export type Unchecked = "disc" | "container" | "cannot_open" | "unreadable" | "empty" | "cut_short";
 
-export type Unmatchable = "no_title" | "no_year" | "no_video" | "titles_below" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "auto_adopt_off" | "removed";
+export type Unmatchable = "no_title" | "no_year" | "no_video" | "titles_below" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "auto_adopt_off" | "unscanned" | "removed";
 
 /** Whether a Release replaces the file on disk, and why. */
 export type Upgrade = {

@@ -29,6 +29,7 @@ const IDENTIFIABLE: Unmatchable[] = [
   "no_episode",
   "no_show_folder",
   "auto_adopt_off",
+  "unscanned",
 ];
 
 const PICKS_PAGE = 20;

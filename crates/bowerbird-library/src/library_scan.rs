@@ -1135,7 +1135,7 @@ fn record_scan(
                 "split files no longer certainly one film");
         }
     }
-    leave_out_settled(&transaction, media_path_id, &mut walked)?;
+    leave_out_settled(&transaction, media_path_id, &mut walked, options.auto_adopt)?;
     let (in_place, replaced) =
         record_resized(&transaction, media_path_id, media_path, &mut walked)?;
     for found in &walked.resolutions_found {
@@ -1377,21 +1377,58 @@ fn scan_logged(connection: &Connection, media_path_id: &MediaPathId) -> Result<b
 }
 
 /// What a person already settled from the unmatched list: an ignored path is never adopted,
-/// and a file adopted by hand is not listed again under the reason the names gave.
+/// and a file adopted by hand is not listed again under the reason the names gave. An
+/// ignored film or episode is still written, so Restore lists it at once (#2172): under the
+/// reason a scan last gave it, such as `extra_video`, else `unscanned`.
 fn leave_out_settled(
     connection: &Connection,
     media_path_id: &MediaPathId,
     walked: &mut Walked,
+    auto_adopt: bool,
 ) -> Result<(), StoreError> {
     let ignored = unmatched::ignored(connection, media_path_id)?;
     let known = media_file::known_paths(connection, media_path_id)?;
     let keep = |path: &LibraryPath| known.contains(path) || !ignored.covers(path);
-    walked.films.retain(|film| keep(&film.path));
+    let last: HashMap<_, _> = read_unmatched(
+        connection,
+        "SELECT path, body FROM library_unmatched WHERE media_path_id = ?1",
+        [media_path_id.as_str()],
+    )?
+    .into_iter()
+    .filter(|u| !matches!(u.reason, Unmatchable::Unscanned | Unmatchable::AutoAdoptOff))
+    .map(|u| (u.path, u.reason))
+    .collect();
+    // `auto_adopt` off: `media_file::adopt` lists every new file `auto_adopt_off`.
+    let fallback = if auto_adopt {
+        Unmatchable::Unscanned
+    } else {
+        Unmatchable::AutoAdoptOff
+    };
+    let mut passed = Vec::new();
+    walked.films.retain(|film| {
+        let kept = keep(&film.path);
+        if !kept {
+            passed.extend(film_paths(&film.path, film.pieces.as_deref()));
+        }
+        kept
+    });
     for show in &mut walked.shows {
-        show.episodes.retain(|episode| keep(&episode.path));
+        show.episodes.retain(|episode| {
+            let kept = keep(&episode.path);
+            if !kept {
+                passed.push(episode.path.clone());
+            }
+            kept
+        });
     }
     walked.shows.retain(|show| !show.episodes.is_empty());
     walked.unmatched.retain(|u| !known.contains(&u.path));
+    walked
+        .unmatched
+        .extend(passed.into_iter().map(|path| Unmatched {
+            reason: last.get(&path).copied().unwrap_or(fallback),
+            path,
+        }));
     Ok(())
 }
 
@@ -6292,6 +6329,95 @@ mod tests {
             found,
             "as the scan before the ignore listed them"
         );
+    }
+
+    /// #2172: a film and an episode a scan passed only because they were ignored are listed
+    /// `unscanned` as soon as the ignore is taken back, with no scan; the next scan takes them
+    /// in. With `auto_adopt` off they read `auto_adopt_off`.
+    #[tokio::test]
+    async fn an_ignore_taken_back_lists_what_a_scan_would_adopt_at_once() {
+        use crate::unmatched::{LibraryIgnore, LibraryIgnoreInput};
+        use bowerbird_core::{CallContext, Caller};
+
+        let film = "Strandtag (2019)/Strandtag (2019) [WEBDL-1080p].mkv";
+        let episode = "Gartenzeit/Season 01/Gartenzeit.S01E01.720p.mkv";
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        touch(&media_path, film, 2000);
+        touch(&media_path, episode, 900);
+        let store = store_in(dir.path());
+        let scanner = scanner(&store, &[("media", media_path)], Tagged(BTreeMap::new()));
+        let media = MediaPathId::new("media");
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let ignore = LibraryIgnore {
+            store: store.clone(),
+            bus: EventBus::default(),
+            library_config: scanner.library_config.clone(),
+        };
+        let call = |path: &str, undo: bool| {
+            let input = LibraryIgnoreInput {
+                media_path_id: media.clone(),
+                path: LibraryPath::new(path),
+                undo,
+            };
+            ignore.call(context(), input)
+        };
+        let listed = || async {
+            let listed = LibraryUnmatched {
+                store: store.clone(),
+            }
+            .call(context(), LibraryUnmatchedInput::default())
+            .await
+            .unwrap();
+            let paths: Vec<_> = listed
+                .page
+                .items
+                .iter()
+                .map(|u| (u.path.to_string(), u.reason))
+                .collect();
+            (paths, listed.waiting)
+        };
+        let scan = |auto_adopt: bool| {
+            scanner.scan(LibraryScanInput {
+                auto_adopt: Some(auto_adopt),
+                ..LibraryScanInput::default()
+            })
+        };
+        let both = |reason| vec![(episode.to_owned(), reason), (film.to_owned(), reason)];
+
+        call("Strandtag (2019)", false).await.unwrap();
+        call("Gartenzeit", false).await.unwrap();
+        let passed = scan(true).await.unwrap();
+        assert_eq!(passed.media_paths[&media].adopted, 0);
+        assert_eq!(listed().await, (vec![], 0));
+
+        call("Strandtag (2019)", true).await.unwrap();
+        call("Gartenzeit", true).await.unwrap();
+        assert_eq!(listed().await, (both(Unmatchable::Unscanned), 2));
+
+        call("Strandtag (2019)", false).await.unwrap();
+        call("Gartenzeit", false).await.unwrap();
+        scan(false).await.unwrap();
+        call("Strandtag (2019)", true).await.unwrap();
+        call("Gartenzeit", true).await.unwrap();
+        assert_eq!(listed().await, (both(Unmatchable::AutoAdoptOff), 2));
+
+        let adopted = scan(true).await.unwrap();
+        assert_eq!(adopted.media_paths[&media].adopted, 2);
+        assert_eq!(listed().await, (vec![], 0));
+
+        // A second copy keeps the reason its last scan gave, not `unscanned`.
+        let copy = "Strandtag (2019) Kopie/Strandtag (2019) [HDTV-720p].mkv";
+        touch(dir.path().join("media").as_path(), copy, 1500);
+        scan(true).await.unwrap();
+        let second = vec![(copy.to_owned(), Unmatchable::ExtraVideo)];
+        assert_eq!(listed().await.0, second);
+        call("Strandtag (2019) Kopie", false).await.unwrap();
+        scan(true).await.unwrap();
+        call("Strandtag (2019) Kopie", true).await.unwrap();
+        assert_eq!(listed().await.0, second);
     }
 
     /// #1855: a folder removed as a Media path and added again under a new id keeps its films

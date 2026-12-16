@@ -847,6 +847,7 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
   not_utf8: "Name not UTF-8",
   unreadable: "Unreadable",
   auto_adopt_off: "New, not taken in",
+  unscanned: "Unscanned",
   removed: "Title removed",
 };
 

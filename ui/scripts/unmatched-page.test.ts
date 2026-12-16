@@ -354,3 +354,29 @@ test("#1979: Restore lists the path again at once, with no scan", async () => {
   await page.choose(page.find<HTMLSelectElement>("Reason", "select"), "");
   assert.equal(section(page, "Not recognized")?.rows.map(words)[0], "home video 03.mkvmovies · No yearSay what it is…Ignore");
 });
+
+test("#2172: a restored film a scan would take in is listed at once as Unscanned, with its actions", async () => {
+  const film: File = { media_path_id: "movies", path: "Strandtag (2019)/Strandtag (2019).mkv", reason: "unscanned" };
+  const ignored: Ignored = { movies: ["Strandtag (2019)"] };
+  const given = answers();
+  const under = (file: File) => ignored[file.media_path_id]?.some((path) => file.path.startsWith(`${path}/`));
+  given.library_unmatched = (args: Record<string, unknown>) => unmatched([...FILES, film].filter((file) => !under(file)), ignored)(args);
+  given.library_ignore = (args: Record<string, unknown>) => {
+    delete ignored[String(args.media_path_id)];
+    return { change: "ignore taken back", ignored: false, media_path_id: args.media_path_id, path: args.path };
+  };
+  const page = await mount(Library, "/?unmatched&reason=ignored", given);
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    await stopped(page.click(page.find("Restore Strandtag (2019)", "button")));
+    mock.timers.tick(1000);
+    await stopped(settle());
+  } finally {
+    mock.timers.reset();
+  }
+  await settle();
+  assert.deepEqual(sent("library_scan"), []);
+  await page.choose(page.find<HTMLSelectElement>("Reason", "select"), "");
+  const row = section(page, "Not recognized")?.rows.find((row) => words(row).startsWith(film.path));
+  assert.equal(row && words(row), "Strandtag (2019)/Strandtag (2019).mkvmovies · UnscannedSay what it is…Ignore");
+});

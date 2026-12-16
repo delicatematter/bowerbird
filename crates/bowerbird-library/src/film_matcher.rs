@@ -84,6 +84,9 @@ text_enum! {
         Unreadable = "unreadable",
         /// A new file, left alone because the Library's `auto_adopt` is off.
         AutoAdoptOff = "auto_adopt_off",
+        /// A film or episode the last scan passed because it was ignored, with no earlier reason:
+        /// the next scan takes it in or lists it.
+        Unscanned = "unscanned",
         /// A new file of a Title taken out of the Library: never taken in again by a scan.
         Removed = "removed",
     }
