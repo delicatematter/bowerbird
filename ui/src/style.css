@@ -1073,6 +1073,61 @@ main {
   background: var(--seam);
 }
 
+/* Every bar with color off (docs/architecture/ui.md): each part redrawn by its `data-mark`, by shape. */
+@media (forced-colors: active) {
+  [data-mark] {
+    forced-color-adjust: none;
+    background: Canvas !important;
+    box-shadow: none !important;
+  }
+
+  [data-mark="track"] {
+    outline: 1px solid CanvasText;
+  }
+
+  [data-mark="tick"] {
+    border-left: 1px dotted GrayText;
+  }
+
+  [data-mark="held"],
+  [data-mark="range"] {
+    background: CanvasText !important;
+  }
+
+  /* Striped whole: a frame's share done is too thin to read, and its card says the percent. */
+  [data-mark="fetching"] {
+    background: repeating-linear-gradient(135deg, Highlight 0 2px, Canvas 2px 4px) !important;
+  }
+
+  /* Taller than the track already; the edge parts it from the range. */
+  [data-mark="target"] {
+    outline: 1px solid Canvas;
+    background: Highlight !important;
+  }
+
+  [data-mark="wanted"] {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  [data-mark="queued"],
+  [data-mark="upcoming"],
+  [data-mark="empty"] {
+    outline: 1px dashed GrayText;
+    outline-offset: -1px;
+  }
+
+  /* Not wanted: no edge at all. */
+  [data-mark="off"] {
+    outline: none;
+  }
+
+  /* What lies on a bar (a frame's number, the editor's handles) takes the browser's own colors. */
+  [data-mark] > :not([data-mark]) {
+    forced-color-adjust: auto;
+  }
+}
+
 .download {
   display: flex;
   flex-wrap: wrap;

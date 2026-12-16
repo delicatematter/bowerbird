@@ -240,6 +240,7 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
     <div className={compact ? "download compact" : "download"}>
       <div
         className="bar"
+        data-mark="track"
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
@@ -247,6 +248,7 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
       >
         <div
           className={queued ? "bar-fill queued" : "bar-fill fetching"}
+          data-mark={queued ? "queued" : "fetching"}
           style={{ width: `${download.progress * 100}%` }}
         />
       </div>
@@ -468,9 +470,9 @@ export function Poster({ url, small }: { url?: string | null; small?: boolean })
 /** Past MAX_FRAMES: `held` and `fetching` are shares of the whole. */
 export function Bar({ held, fetching }: { held: number; fetching: number }) {
   return (
-    <div className="bar" aria-hidden="true">
-      <div className="bar-fill" style={{ width: `${held * 100}%` }} />
-      {fetching > 0 && <div className="bar-fill fetching" style={{ width: `${Math.min(fetching, 1 - held) * 100}%` }} />}
+    <div className="bar" data-mark="track" aria-hidden="true">
+      <div className="bar-fill" data-mark="held" style={{ width: `${held * 100}%` }} />
+      {fetching > 0 && <div className="bar-fill fetching" data-mark="fetching" style={{ width: `${Math.min(fetching, 1 - held) * 100}%` }} />}
     </div>
   );
 }
@@ -478,14 +480,15 @@ export function Bar({ held, fetching }: { held: number; fetching: number }) {
 /** One cell per frame; `done` is how far the fetching frames are filled, when known. */
 export function Frames({ frames, labels, done }: { frames: Frame[]; labels?: string[]; done?: number }) {
   return (
-    <span className="frames" aria-hidden="true">
+    <span className="frames" data-mark="track" aria-hidden="true">
       {frames.map((frame, at) => (
         <i
           key={at}
           className={`frame-${frame}`}
+          data-mark={frame}
           style={frame === "fetching" && done !== undefined ? ({ "--done": `${done * 100}%` } as CSSProperties) : undefined}
         >
-          {labels?.[at]}
+          {labels?.[at] && <span>{labels[at]}</span>}
         </i>
       ))}
     </span>

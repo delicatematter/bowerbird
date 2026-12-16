@@ -102,9 +102,9 @@ export function LevelBar(props: { marks: Marks; scale: Scale; labels?: boolean; 
           {rateLabel(marks.target)}
         </span>
       )}
-      <div className="level-track">
+      <div className="level-track" data-mark="track">
         {ticks(scale).map((tick) => (
-          <span key={tick} className="level-tick" style={{ left: pct(place(tick, scale)) }} />
+          <span key={tick} className="level-tick" data-mark="tick" style={{ left: pct(place(tick, scale)) }} />
         ))}
         <span className={`level-range${open}`} data-mark="range" style={{ left: pct(from), width: pct(Math.max(0, to - from)) }} />
         {target != null && <span className="level-target" data-mark="target" style={{ left: pct(target) }} />}
