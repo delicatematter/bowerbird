@@ -2300,8 +2300,8 @@ impl Engine {
                         asked.push(job::get(&transaction, &row.job.id)?.job);
                     }
                 }
-                let groups = search_now(&transaction, &profiles, (&languages, when_done), &title)?;
-                let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
+                let at = (&languages[..], when_done);
+                let started = start_search_now(&transaction, &profiles, at, &title)?;
                 transaction.commit()?;
                 Ok((asked, started))
             })
@@ -2386,7 +2386,8 @@ impl Engine {
     /// any search, through the Indexers' rate limits, not when the backlog search reaches it.
     /// Turning never upgrade off searches the same way under the same Profile (#1790).
     /// `want_changed` says what it did when the Title has a Want, `title_changed` otherwise; a call
-    /// that changes nothing logs nothing. A running Download the new Profile rules out is
+    /// that changes nothing logs nothing. A Title given its first Want logs `want_added`, then
+    /// `want_changed`. A running Download the new Profile rules out is
     /// replaced once another is found ([`Engine::ruled_out`]).
     pub async fn set_title(
         &self,
@@ -2397,9 +2398,14 @@ impl Engine {
         if let Some(profile_id) = change.profile_id.clone() {
             bowerbird_wants::check_profile(&self.inner.plugins.profiles, &profile_id)?;
             // The Profile is the Want's: only a Want looks for better. A Title with none
-            // gets one over what it holds, as a scan's adopted Profile gives it.
+            // gets one over what it holds, as a scan's adopted Profile gives it, and is
+            // searched at once as a new Profile on a Want is (#2163).
+            let unsearched = self.not_searched(&title_id).await?;
             let id = title_id.clone();
             let (change, by) = (change.clone(), by.clone());
+            let profiles = self.inner.plugins.profiles.clone();
+            let languages = self.language_order();
+            let when_done = self.when_done();
             let adopted = self
                 .inner
                 .store
@@ -2409,7 +2415,8 @@ impl Engine {
                         return Ok(None);
                     }
                     let before = want::title(&transaction, &id)?;
-                    let added = want::ask_held_in(&transaction, &id, &profile_id, false, Some(by))?;
+                    let added =
+                        want::ask_held_in(&transaction, &id, &profile_id, false, Some(by.clone()))?;
                     let Some(added) = added else {
                         return Err(StoreError::Conflict(format!(
                             "{} holds no file a Want could cover: ask for it with want_add",
@@ -2417,18 +2424,49 @@ impl Engine {
                         )));
                     };
                     let title = want::set_title_in(&transaction, &id, &change)?;
-                    transaction.commit()?;
                     let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
                     let mut said = vec![format!("profile {from} → {profile_id}")];
                     said.extend(settings_words(&before, &title));
-                    Ok(Some((title, added, said.join(" · "))))
+                    let started = match unsearched {
+                        None => {
+                            let parts = want::parts(&transaction, &id)?;
+                            let at = (&languages[..], when_done);
+                            let started = start_search_now(&transaction, &profiles, at, &title)?;
+                            said.extend(searching_words(&parts, &started));
+                            started
+                        }
+                        Some(reason) => {
+                            said.push(format!("not searched: {}", reason.words()));
+                            Vec::new()
+                        }
+                    };
+                    let said = said.join(" · ");
+                    let Some(want) = want::of_title(&transaction, &id)? else {
+                        return Err(StoreError::Conflict(format!(
+                            "{} lost the Want it was just given",
+                            before.name
+                        )));
+                    };
+                    let event = Event::WantChanged {
+                        by: Some(by),
+                        want,
+                        change: said.clone(),
+                    };
+                    let events = vec![added, event_log::append(&transaction, &event)?];
+                    transaction.commit()?;
+                    Ok(Some((title, events, said, started)))
                 })
                 .await?;
-            if let Some((title, added, said)) = adopted {
-                self.inner.bus.publish(added);
+            if let Some((title, events, said, started)) = adopted {
+                self.searched_seasons(&started).await;
+                for event in events {
+                    self.inner.bus.publish(event);
+                }
+                self.started(started.iter().map(|job| &job.id));
                 let changed = Changed {
                     change: Some(said),
-                    ..Changed::default()
+                    jobs: started,
+                    not_searched: unsearched,
                 };
                 return Ok((title, changed));
             }
@@ -2579,9 +2617,8 @@ impl Engine {
                     nudges.push(running.job.id);
                 }
                 let searched = if search {
-                    let groups =
-                        search_now(&transaction, &profiles, (&languages, when_done), &title)?;
-                    let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
+                    let at = (&languages[..], when_done);
+                    let started = start_search_now(&transaction, &profiles, at, &title)?;
                     did.extend(searching_words(&parts, &started));
                     nudges.extend(started.iter().map(|job| job.id.clone()));
                     jobs.extend(started.iter().cloned());
@@ -2593,7 +2630,7 @@ impl Engine {
                 let settings = settings_words(&before, &title);
                 let said = match new_profile {
                     Some(to) => {
-                        did.extend(settings.clone());
+                        did.splice(0..0, settings.clone());
                         if !downloading.is_empty() {
                             let n = downloading.len();
                             did.push(format!("{n} downloading, judged again"));
@@ -7937,6 +7974,18 @@ pub fn judged_of(profiles: Profiles, languages_of: LanguagesOf) -> want::JudgedO
         }
         Ok(by_title)
     })
+}
+
+/// [`search_now`]'s groups started as Jobs, each waiting on its Trackers' Rate limits, so many
+/// Titles changed at once never burst a Tracker.
+fn start_search_now(
+    transaction: &rusqlite::Connection,
+    profiles: &Profiles,
+    at: (&[Language], WhenDone),
+    title: &Title,
+) -> Result<Vec<Job>, StoreError> {
+    let groups = search_now(transaction, profiles, at, title)?;
+    job::start_in(transaction, &title.id, &groups, &[], None)
 }
 
 /// What searching the Title now starts: its missing Parts, and each available Part its Want still

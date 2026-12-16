@@ -158,6 +158,9 @@ struct Harness {
     registry: Registry,
     tracker: Arc<ImportsMidSearch>,
     held: Vec<u32>,
+    /// False: Sonarr does not monitor the show, so it comes in never upgraded with no Profile
+    /// and no Want.
+    monitored: bool,
 }
 
 impl Harness {
@@ -194,6 +197,7 @@ impl Harness {
             registry,
             tracker: searched,
             held: held.to_vec(),
+            monitored: true,
         }
     }
 
@@ -217,7 +221,8 @@ impl Harness {
                 episodes: vec![PartNumber { season: 1, number }],
             });
         }
-        let item = sonarr_item(&self.held);
+        let mut item = sonarr_item(&self.held);
+        item.monitored = self.monitored;
         let store = self.world.store.clone();
         async move {
             store
@@ -317,6 +322,22 @@ impl Harness {
         let caller = Caller::User(bowerbird_core::id::UserId::generate());
         let context = CallContext { caller };
         self.registry.call(context, name, input).await.unwrap()
+    }
+
+    /// What each `want_changed` in Activity says, oldest first.
+    async fn changes(&self) -> Vec<String> {
+        self.world
+            .store
+            .call(|c| {
+                let mut statement = c.prepare(
+                    "SELECT json_extract(payload, '$.change') FROM event
+                     WHERE name = 'want_changed' ORDER BY seq",
+                )?;
+                let rows = statement.query_map([], |r| r.get(0))?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap()
     }
 
     async fn want_search(&self) {
@@ -488,4 +509,70 @@ async fn upgrades_turned_back_on_search_at_once() {
         4,
         "nothing changed, nothing searched"
     );
+}
+
+/// #2163: one `title_set` with a Profile and never upgrade off searches a held show at once
+/// with one season search, whether it had that Profile and a Want or neither. `want_get` and
+/// Activity say so alike. Called again it searches nothing: one search per season per change.
+/// Mutation: the adopted arm of `set_title` starting no Jobs: the show with none answers
+/// `profile none → uhd · never upgrade off` and no Job; that arm logging no `want_changed`:
+/// Activity says nothing.
+#[tokio::test(start_paused = true)]
+async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
+    for monitored in [true, false] {
+        let mut h = Harness::new(&[1, 2, 3], &[]);
+        h.monitored = monitored;
+        h.import(Upgrades::Off).await;
+        let case = if monitored {
+            "with a Want"
+        } else {
+            "with none"
+        };
+        // Matched, as on a live instance; never upgraded, nothing is searched.
+        h.run(now() - HOUR, 1).await;
+        assert_eq!(h.tracker.feed.searches(), 0, "{case}");
+        let title_id = h.title_id().await;
+        let on = json!({ "title_id": title_id, "profile_id": "uhd", "never_upgrade": false });
+        let answer = h.call("title_set", on.clone()).await;
+        assert_eq!(
+            answer["jobs"].as_array().unwrap().len(),
+            1,
+            "{case}: {answer:#}"
+        );
+        let said = answer["change"].as_str().unwrap();
+        assert!(
+            said.ends_with("never upgrade off · searching 3 for better"),
+            "{case}: {said}"
+        );
+        let want_id = answer["jobs"][0]["want_id"].clone();
+        let got = h.call("want_get", json!({ "want_id": want_id })).await;
+        let attempt = &got["want"]["last_attempt"]["outcome"];
+        assert_eq!(attempt, "searching", "{case}: {got:#}");
+        assert_eq!(h.changes().await, [said], "{case}");
+
+        h.engine.pace_at(now()).await;
+        h.engine.tick_at(now()).await.unwrap();
+        let queries = h.tracker.feed.queries();
+        assert_eq!(queries.len(), 1, "{case}: {queries:?}");
+        assert_eq!((queries[0].season, queries[0].number), (Some(1), None));
+        h.run(now(), 1).await;
+        // The Want over what it held alone is done: the backlog search leaves it (3.3).
+        let searches = if monitored { 4 } else { 1 };
+        assert_eq!(h.tracker.feed.searches(), searches, "{case}");
+        let got = h.call("want_get", json!({ "want_id": want_id })).await;
+        assert_eq!(
+            got["want"]["search_at"].is_string(),
+            monitored,
+            "{case}: {got:#}"
+        );
+
+        let again = h.call("title_set", on).await;
+        assert_eq!(again["jobs"], json!([]), "{case}: {again:#}");
+        h.run(now() + HOUR, 1).await;
+        assert_eq!(
+            h.tracker.feed.searches(),
+            searches,
+            "{case}: nothing changed"
+        );
+    }
 }
