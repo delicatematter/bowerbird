@@ -135,12 +135,14 @@ Rust `WantState` (`WantState::of`, from `WantFacts` and `WantProgress`), field `
 | Needs a match | `needs_pick` | See Needs a match under Domain. |
 | Not matched | `not_matched` | No Metadata source has confirmed it yet. |
 | Needs help | `needs_help` | A Part is `needs_help`, or is `skipped` in the Scope with its file gone and named by an open `file_gone` (`PartActivity::gone`). |
+| Error | `error` | A downloading Part's Download is stopped by the client on its own error. Read before Client down ([why](wants.md#a-download-in-error-reads-error-before-client-down)). |
 | Client down | `client_down` | A Part, or a held file's upgrade, is queued or downloading while the `client_unavailable` Warning is open, Client state `error` included. |
 | No Tracker | `no_tracker` | It has something to search and no Tracker is used for it: none is set, every one is off, or no Used for takes it. |
 | Read-only | `read_only` | It has something to search and its Media path is read-only. |
 | No place | `no_place` | It has something to search and no Media path takes it. |
 | Stalled | `stalled` | A downloading Part's Download is Stuck, stalled. |
 | Not started | `not_started` | A downloading Part's Download is Stuck, not started. |
+| Paused | `paused` | A downloading Part's Download is paused in the client. |
 | Downloading | `downloading` | A Part, or a held file's upgrade (`Upgrades`), is downloading. |
 | Shadowed | `shadowed` | A Part's running Job holds a Shadow choice. |
 | Queued | `queued` | No Part downloading, and one whose Release, or upgrade, is taken but not yet downloading. |
@@ -203,7 +205,7 @@ Rust `JobState`, column `state`.
 
 A Release a Job gave up on reads Refused on every page, never "given up" or "failed".
 
-**Download words** (`downloadWord`, `DOWNLOAD_WORDS`): the one word every page shows for a running Download, the first that holds. A Want's Parts count as Queued, Not started, Stalled or Downloading (`WantProgress`), so a count never says another word than the state beside it. Paused and Error count as Downloading (#1989). The client's own word (`message`) is never one; it sits behind the Download's question mark.
+**Download words** (`downloadWord`, `DOWNLOAD_WORDS`): the one word every page shows for a running Download, the first that holds. A Want's Parts count as Queued, Error, Not started, Stalled, Paused or Downloading (`WantProgress`), and the Want reads the same word, so a count never says another word than the state beside it. The client's own word (`message`) is never one; it sits behind the Download's question mark.
 
 | Download | Word |
 |---|---|

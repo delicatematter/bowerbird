@@ -42,6 +42,7 @@ import {
   spanError,
   spanSeconds,
   titleState,
+  tone,
   untilLabel,
   upgradeWord,
   wantLine,
@@ -354,6 +355,29 @@ test("a Library card reads a stuck Download as the Want does, and Client down be
   const both = { ...card, downloads: [...card.downloads, download({ stuck: stuck("stalled") })] } as typeof card;
   assert.equal(titleState(both).word, "Stalled", "the Want's order");
   assert.equal(titleState({ ...card, want_state: "client_down" }).word, "Client down");
+});
+
+// #1989, mutation: `downloadsLabel` leaves out Paused or Error: the card reads "Downloading 25%" beside the Want's word.
+test("a Library card reads a paused or failed Download as the Want does, in the Want's order", () => {
+  const download = (over: object) => ({ state: "downloading", stopping: false, stuck: null, progress: 0.5, bytes: null, ...over });
+  const card = {
+    title: { kind: "show" } as Title,
+    parts_out: 2,
+    parts_available: 0,
+    parts_unreleased: 0,
+    parts_needs_help: 0,
+    want_state: "paused",
+    downloads: [download({ state: "paused", progress: 0 }), download({})],
+    upgrading: false,
+    unchecked: null,
+  } as unknown as Parameters<typeof titleState>[0];
+  assert.deepEqual(titleState(card), { word: "Paused", tone: tone("paused") });
+  const stalled = { ...card, downloads: [...card.downloads, download({ stuck: stuck("stalled") })] } as typeof card;
+  assert.equal(titleState(stalled).word, "Stalled", "the Want's order");
+  const failed = { ...stalled, downloads: [...stalled.downloads, download({ state: "error" })] } as typeof card;
+  assert.deepEqual(titleState(failed), { word: "Error", tone: tone("error") });
+  assert.equal(WANT_STATE_LABEL.paused, downloadWord(download({ state: "paused" })), "one word for one state");
+  assert.equal(WANT_STATE_LABEL.error, downloadWord(download({ state: "error" })), "one word for one state");
 });
 
 test("a Shadow choice reads Shadowed on its Part and its Job, never Queued or Downloading (#1236)", () => {

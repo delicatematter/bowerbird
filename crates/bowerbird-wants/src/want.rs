@@ -1250,12 +1250,11 @@ pub fn activity(
                  AND json_extract(job.body, '$.state') = 'running'
                  AND json_extract(job.body, '$.stage') = 'fetch'
                  AND json_extract(job.body, '$.client_download_id') IS NULL),
-             coalesce(json_extract(part.body, '$.download.state') = 'queued', 0),
              EXISTS ({SHADOWED_JOB} AND job_part.part_id = part.id)
          FROM part WHERE title_id = ?1"
     ))?;
     let rows = statement.query_map([title_id], |row| {
-        let flags: [bool; 4] = [row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?];
+        let flags: [bool; 3] = [row.get(2)?, row.get(3)?, row.get(4)?];
         Ok((row.get::<_, PartId>(0)?, row.get::<_, String>(1)?, flags))
     })?;
     let scope = match held_by(connection, title_id, None)? {
@@ -1272,14 +1271,15 @@ pub fn activity(
     .collect();
     let mut records = Vec::new();
     for row in rows {
-        let (id, body, [choosing, taken, in_queue, shadowed]) = row?;
+        let (id, body, [choosing, taken, shadowed]) = row?;
         let record: PartRecord = record::decode("part", id.as_str(), &body)?;
+        let download = record.download.as_ref();
         let job = RunningJob {
             choosing,
             taken,
-            in_queue,
             shadowed,
-            stuck: (record.download.as_ref())
+            client: download.map(|download| download.state),
+            stuck: download
                 .and_then(|download| download.stuck.as_ref())
                 .map(|stuck| stuck.kind),
         };

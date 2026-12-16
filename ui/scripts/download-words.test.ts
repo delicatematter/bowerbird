@@ -1,6 +1,6 @@
 // node --test scripts/
 // #1878: a running Download reads one word for its state on every page, from `downloadWord`;
-// the client's own word ("stalled") never shows as a state.
+// the client's own word ("stalled") never shows as a state. #1989: a paused or failed one too.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -73,36 +73,43 @@ const season = {
   season: 1,
 };
 
+/** Stuck, or stopped in the client: Paused, or Error on its own fault. */
+type Kind = StuckKind | "paused" | "error";
+
+const isStuck = (kind: Kind): kind is StuckKind => kind === "not_started" || kind === "stalled";
+
 /** As qBittorrent reports a torrent with no peer: `stalledDL`, which it words "stalled". */
-const figures = (kind: StuckKind) => ({
+const figures = (kind: Kind) => ({
   bytes: 4_000_000_000,
-  bytes_done: kind === "stalled" ? 400_000_000 : 0,
+  bytes_done: kind === "not_started" ? 0 : 400_000_000,
   bytes_downloaded: null,
   bytes_per_second: 0,
   bytes_uploaded: null,
   client_download_id: "hash1",
   leechers: 0,
-  message: "stalled",
-  progress: kind === "stalled" ? 0.1 : 0,
+  message: isStuck(kind) ? "stalled" : null,
+  progress: kind === "not_started" ? 0 : 0.1,
   ratio: null,
-  reported_state: "stalledDL",
+  reported_state: isStuck(kind) ? "stalledDL" : kind === "paused" ? "pausedDL" : "error",
   seconds_left: null,
   seeders: 0,
-  state: "downloading",
+  state: isStuck(kind) ? "downloading" : kind,
   stopping: false,
-  stuck: { kind, since: "2026-12-01T00:00:00Z" },
+  stuck: isStuck(kind) ? { kind, since: "2026-12-01T00:00:00Z" } : null,
   upload_bytes_per_second: null,
 });
 
-const progress = (kind: StuckKind) => ({ ...figures(kind), part_ids: PARTS, reported_at: "2026-12-14T10:00:00Z" });
+const progress = (kind: Kind) => ({ ...figures(kind), part_ids: PARTS, reported_at: "2026-12-14T10:00:00Z" });
 
-const wantProgress = (kind: StuckKind) => ({
+const wantProgress = (kind: Kind) => ({
   available: 0,
   choosing: 0,
   downloading: 0,
+  error: kind === "error" ? 2 : 0,
   missing: 0,
   needs_help: 0,
   not_started: kind === "not_started" ? 2 : 0,
+  paused: kind === "paused" ? 2 : 0,
   parts: 2,
   processing: 0,
   queued: 0,
@@ -113,7 +120,7 @@ const wantProgress = (kind: StuckKind) => ({
   wants_better: 0,
 });
 
-const want = (kind: StuckKind) => ({
+const want = (kind: Kind) => ({
   added_at: "2026-12-14T09:00:00Z",
   best_seen: [],
   choosing: [],
@@ -133,7 +140,7 @@ const want = (kind: StuckKind) => ({
   title,
 });
 
-const job = (kind: StuckKind) => ({
+const job = (kind: Kind) => ({
   choose_at: null,
   client_download_id: "hash1",
   download: progress(kind),
@@ -165,7 +172,7 @@ const job = (kind: StuckKind) => ({
   want_id: WANT_ID,
 });
 
-const answers = (kind: StuckKind): Answers => ({
+const answers = (kind: Kind): Answers => ({
   title_get: {
     ...counts,
     bytes: 0,
@@ -210,7 +217,7 @@ const answers = (kind: StuckKind): Answers => ({
   },
 });
 
-const WORD: Record<StuckKind, string> = { not_started: "Not started", stalled: "Stalled" };
+const WORD: Record<Kind, string> = { not_started: "Not started", stalled: "Stalled", paused: "Paused", error: "Error" };
 
 /** The words the page shows beside `heading`: the panel it heads, or the value its label names. */
 function under(page: Page, heading: string): string {
@@ -222,15 +229,16 @@ function under(page: Page, heading: string): string {
 }
 
 /** No other state word, and never the client's own one. */
-function onlyWord(text: string, kind: StuckKind, where: string) {
+function onlyWord(text: string, kind: Kind, where: string) {
   assert.match(text, new RegExp(WORD[kind]), where);
   assert.doesNotMatch(text, /Downloading|downloading|Queued/, where);
   assert.doesNotMatch(text, kind === "stalled" ? /\bstalled\b/ : /stalled/i, where);
 }
 
-for (const kind of ["not_started", "stalled"] as const) {
-  // Mutation: `downloadWord` reads `state` before `stuck`: every page reads Downloading.
-  test(`a Download stuck ${kind} reads ${WORD[kind]} on every page`, async () => {
+// Mutation: `downloadWord` reads `state` before `stuck`: every page reads Downloading. #1989: the Want counting a
+// paused Download as downloading: the counts line and the Want's word read Downloading.
+for (const kind of ["not_started", "stalled", "paused", "error"] as const) {
+  test(`a Download ${kind} reads ${WORD[kind]} on every page`, async () => {
     const titlePage = await mount(
       () => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }),
       `/titles/${TITLE_ID}`,

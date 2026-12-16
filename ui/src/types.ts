@@ -3557,8 +3557,10 @@ export type WantProgress = {
   available: number;
   /** Searching, its Job choosing among Releases at its `choose_at`. */
   choosing: number;
-  /** Downloading, its Download not Stuck. */
+  /** Downloading, its Download not Stuck, paused or in error. */
   downloading: number;
+  /** Downloading, its Download stopped by the client on its own error. */
+  error: number;
   /** Out, and nothing running for it. */
   missing: number;
   needs_help: number;
@@ -3566,6 +3568,8 @@ export type WantProgress = {
   not_started: number;
   /** Parts in scope. */
   parts: number;
+  /** Downloading, its Download paused in the client. */
+  paused: number;
   processing: number;
   /**
    * Its Release taken, its Download not started: not sent yet, or waiting in the client's
@@ -3595,7 +3599,7 @@ export type WantSort = "state" | "name" | "added" | "released" | "attempted" | "
  * Where a Want stands, in one word: the first of these that holds, in this order, and
  * `want_list`'s order. Canceled is read before every other.
  */
-export type WantState = "needs_pick" | "not_matched" | "needs_help" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "downloading" | "shadowed" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "available" | "canceled";
+export type WantState = "needs_pick" | "not_matched" | "needs_help" | "error" | "client_down" | "no_tracker" | "read_only" | "no_place" | "stalled" | "not_started" | "paused" | "downloading" | "shadowed" | "queued" | "processing" | "choosing" | "searching" | "missing" | "unreleased" | "may_return" | "available" | "canceled";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open

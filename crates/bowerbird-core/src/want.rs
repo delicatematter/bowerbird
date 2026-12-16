@@ -7,7 +7,7 @@ use crate::id::{IndexerId, JobId, MediaPathId, PartId, WantId};
 use crate::missed::{BestMissed, Missed};
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
-use crate::plugin::{ShowStatus, StuckKind};
+use crate::plugin::{DownloadState, ShowStatus, StuckKind};
 use crate::release::InfoHash;
 use crate::size::Rate;
 use crate::text_enum;
@@ -550,8 +550,14 @@ pub struct WantProgress {
     pub searching: u32,
     /// Searching, its Job choosing among Releases at its `choose_at`.
     pub choosing: u32,
-    /// Downloading, its Download not Stuck.
+    /// Downloading, its Download not Stuck, paused or in error.
     pub downloading: u32,
+    /// Downloading, its Download paused in the client.
+    #[serde(default)]
+    pub paused: u32,
+    /// Downloading, its Download stopped by the client on its own error.
+    #[serde(default)]
+    pub error: u32,
     /// Downloading, its Download Stuck with no byte yet.
     #[serde(default)]
     pub not_started: u32,
@@ -594,6 +600,8 @@ pub struct PartActivity {
     pub queued: bool,
     /// Downloading, its Download Stuck.
     pub stuck: Option<StuckKind>,
+    /// Downloading and not queued: its Download's state in the client. Stuck wins over it.
+    pub client: Option<DownloadState>,
     /// Searching, its Job holding a Shadow choice.
     pub shadowed: bool,
     /// Its file, when `state` is `available`.
@@ -612,8 +620,8 @@ pub struct RunningJob {
     pub choosing: bool,
     /// Its running Job holds a Release the client does not have yet.
     pub taken: bool,
-    /// Its Download waits in the client's queue.
-    pub in_queue: bool,
+    /// Its stored Download's state in the client.
+    pub client: Option<DownloadState>,
     /// Its running Job holds a Shadow choice (`shadowed_at`).
     pub shadowed: bool,
     /// Its stored Download is Stuck.
@@ -623,19 +631,22 @@ pub struct RunningJob {
 impl PartActivity {
     pub fn new(state: PartState, job: RunningJob) -> Self {
         let shadowed = state == PartState::Searching && job.shadowed;
+        let downloading = state == PartState::Downloading;
+        let in_queue = downloading && job.client == Some(DownloadState::Queued);
+        // Queued wins, then Stuck, as in `downloadWord`; `stall::observe` already clears a
+        // queued or paused one's clock.
+        let stuck = job.stuck.filter(|_| downloading && !in_queue);
         Self {
             state,
             choosing: state == PartState::Searching && job.choosing,
             shadowed,
             queued: match state {
                 PartState::Searching => job.taken && !shadowed,
-                PartState::Downloading => job.in_queue,
+                PartState::Downloading => in_queue,
                 _ => false,
             },
-            // Queued wins, as in `downloadWord`; `stall::observe` already clears a queued one's clock.
-            stuck: job
-                .stuck
-                .filter(|_| state == PartState::Downloading && !job.in_queue),
+            stuck,
+            client: job.client.filter(|_| downloading && !in_queue),
             // Only `want_list` and `want_get` judge the held file.
             judged: Judged::GoodEnough,
             counts: true,
@@ -667,11 +678,12 @@ impl WantProgress {
                 PartState::Available => &mut progress.available,
                 PartState::Missing => &mut progress.missing,
                 PartState::Searching => &mut progress.searching,
-                PartState::Downloading => match part.stuck {
-                    Some(StuckKind::NotStarted) => &mut progress.not_started,
-                    Some(StuckKind::Stalled) => &mut progress.stalled,
-                    // #1989: a paused or failed Download counts here, though pages read it Paused or Error
-                    None => &mut progress.downloading,
+                PartState::Downloading => match (part.stuck, part.client) {
+                    (Some(StuckKind::NotStarted), _) => &mut progress.not_started,
+                    (Some(StuckKind::Stalled), _) => &mut progress.stalled,
+                    (None, Some(DownloadState::Paused)) => &mut progress.paused,
+                    (None, Some(DownloadState::Error)) => &mut progress.error,
+                    (None, _) => &mut progress.downloading,
                 },
                 PartState::Processing => &mut progress.processing,
                 PartState::Unreleased => &mut progress.unreleased,
@@ -730,6 +742,8 @@ text_enum! {
         NeedsPick = "needs_pick",
         NotMatched = "not_matched",
         NeedsHelp = "needs_help",
+        // A Part's Download is stopped by the client on its own error.
+        Error = "error",
         // A Part is queued or downloading while the download client does not answer.
         ClientDown = "client_down",
         NoTracker = "no_tracker",
@@ -738,6 +752,8 @@ text_enum! {
         NoPlace = "no_place",
         Stalled = "stalled",
         NotStarted = "not_started",
+        // A Part's Download is paused in the client.
+        Paused = "paused",
         Downloading = "downloading",
         // A Part's Shadow choice, nothing fetched.
         Shadowed = "shadowed",
@@ -771,9 +787,11 @@ impl WantState {
             (f.needs_pick, Self::NeedsPick),
             (!f.matched, Self::NotMatched),
             (p.needs_help > 0, Self::NeedsHelp),
+            // Before Client down: the error opens the client's Warning itself.
+            (p.error > 0, Self::Error),
             (
                 f.client_down
-                    && (p.downloading + p.not_started + p.stalled + p.queued > 0
+                    && (p.downloading + p.paused + p.not_started + p.stalled + p.queued > 0
                         || f.upgrades.queued
                         || f.upgrades.downloading),
                 Self::ClientDown,
@@ -783,6 +801,7 @@ impl WantState {
             (to_search && f.no_place, Self::NoPlace),
             (p.stalled > 0, Self::Stalled),
             (p.not_started > 0, Self::NotStarted),
+            (p.paused > 0, Self::Paused),
             (
                 p.downloading > 0 || f.upgrades.downloading,
                 Self::Downloading,
@@ -864,16 +883,19 @@ mod tests {
 
     #[test]
     fn a_stuck_download_counts_under_its_stuck_word_not_downloading() {
-        let job = |stuck, in_queue| RunningJob {
+        let job = |stuck, client| RunningJob {
             stuck: Some(stuck),
-            in_queue,
+            client,
             ..RunningJob::default()
         };
         let progress = WantProgress::of([
-            PartActivity::new(Downloading, job(StuckKind::NotStarted, false)),
-            PartActivity::new(Downloading, job(StuckKind::NotStarted, false)),
-            PartActivity::new(Downloading, job(StuckKind::Stalled, false)),
-            PartActivity::new(Downloading, job(StuckKind::Stalled, true)),
+            PartActivity::new(Downloading, job(StuckKind::NotStarted, None)),
+            PartActivity::new(Downloading, job(StuckKind::NotStarted, None)),
+            PartActivity::new(Downloading, job(StuckKind::Stalled, None)),
+            PartActivity::new(
+                Downloading,
+                job(StuckKind::Stalled, Some(DownloadState::Queued)),
+            ),
             part(Downloading),
         ]);
         assert_eq!(
@@ -890,6 +912,46 @@ mod tests {
             ..WantFacts::default()
         };
         assert_eq!(WantState::of(&facts, &progress), WantState::Stalled);
+    }
+
+    /// #1989: a paused or failed Download's Parts count under its word, never as downloading.
+    #[test]
+    fn a_paused_or_failed_download_counts_under_its_word_not_downloading() {
+        let in_client = |state| {
+            PartActivity::new(
+                Downloading,
+                RunningJob {
+                    client: Some(state),
+                    ..RunningJob::default()
+                },
+            )
+        };
+        let progress = WantProgress::of([
+            in_client(DownloadState::Paused),
+            in_client(DownloadState::Error),
+            in_client(DownloadState::Downloading),
+        ]);
+        assert_eq!(
+            (progress.paused, progress.error, progress.downloading),
+            (1, 1, 1)
+        );
+        let facts = WantFacts {
+            matched: true,
+            // The error opens the client's Warning.
+            client_down: true,
+            ..WantFacts::default()
+        };
+        assert_eq!(WantState::of(&facts, &progress), WantState::Error);
+        let paused = WantProgress::of([
+            in_client(DownloadState::Paused),
+            in_client(DownloadState::Downloading),
+        ]);
+        let up = WantFacts {
+            client_down: false,
+            ..facts
+        };
+        assert_eq!(WantState::of(&up, &paused), WantState::Paused);
+        assert_eq!(WantState::of(&facts, &paused), WantState::ClientDown);
     }
 
     fn of(states: &[PartState]) -> WantProgress {
@@ -950,7 +1012,7 @@ mod tests {
     #[test]
     fn a_want_reads_as_the_first_state_that_holds() {
         type Step = fn(&mut WantFacts, &mut WantProgress);
-        let steps: [(Step, WantState); 20] = [
+        let steps: [(Step, WantState); 22] = [
             (|_, _| {}, WantState::Canceled),
             (|f, _| f.canceled = false, WantState::Available),
             (
@@ -976,12 +1038,14 @@ mod tests {
             (|_, p| p.queued = 1, WantState::Queued),
             (|_, p| p.shadowed = 1, WantState::Shadowed),
             (|_, p| p.downloading = 1, WantState::Downloading),
+            (|_, p| p.paused = 1, WantState::Paused),
             (|_, p| p.not_started = 1, WantState::NotStarted),
             (|_, p| p.stalled = 1, WantState::Stalled),
             (|f, _| f.no_place = true, WantState::NoPlace),
             (|f, _| f.read_only = true, WantState::ReadOnly),
             (|f, _| f.no_tracker = true, WantState::NoTracker),
             (|f, _| f.client_down = true, WantState::ClientDown),
+            (|_, p| p.error = 1, WantState::Error),
             (|_, p| p.needs_help = 1, WantState::NeedsHelp),
             (|f, _| f.matched = false, WantState::NotMatched),
             (|f, _| f.needs_pick = true, WantState::NeedsPick),
@@ -995,7 +1059,7 @@ mod tests {
         let mut progress = WantProgress::default();
         for (row, (step, want)) in steps.into_iter().enumerate() {
             step(&mut facts, &mut progress);
-            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 20 - row);
+            assert_eq!(WantState::of(&facts, &progress), want, "row {}", 22 - row);
         }
     }
 
