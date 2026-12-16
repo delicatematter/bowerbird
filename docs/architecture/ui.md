@@ -329,6 +329,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #566: the line never wraps and a number is never cut. #890: a long show's "7/1017" beside "14 of 18" read as two kinds of count on one page.
 **Revisit if:** the measuring shows up in the Library's render time with hundreds of cards.
 
+### One Title, one card
+**Chose:** `TitleCard` draws a Title as a poster on the Library and on Wants. `want_list` serves each Want's Title as `title_list` counts it (`summary`), Downloads included. Wants puts the Want's facts under the card, outside its link. A full-size `Poster` is drawn only by `TitleCard` and as a Title's or Want's own page head; `title-card.test.ts` fails on any other.
+**Over:** Wants' own card, the poster beside its facts (#1913); Wants reading progress from `job_list`'s running Jobs.
+**Because:** #1943: one film read differently on the two pages, with no kind mark, genre or rating on Wants. #1955: `job_list` left out a Download queued in the client, which the Want page showed. The cost: `want_list` serves the Title twice, and the card's state word has no question mark on Wants, as on the Library; the Want page has it.
+**Revisit if:** a Want's facts outgrow the card's width.
+
 ### Activity folds runs of Title Events, and hides none
 **Chose:** three or more `title_changed`, `title_removed`, `want_added`, `want_matched` or `want_canceled` in a row, by one Caller, read as one line ("Updated 17 Titles", or "media path wanted 17 Titles" when a Caller did it) at the newest one's time, opening to each.
 **Over:** leaving `title_changed` out of Activity.

@@ -140,6 +140,23 @@ const want = (kind: Kind) => ({
   title,
 });
 
+/** As `want_list` lists it: with its Title counted for the Library's card. */
+const listed = (kind: Kind) => ({
+  ...want(kind),
+  summary: {
+    ...counts,
+    bytes: 0,
+    downloads: [progress(kind)],
+    held: false,
+    not_found: 0,
+    resolution: null,
+    title,
+    unchecked: null,
+    upgrading: false,
+    want_state: kind,
+  },
+});
+
 const job = (kind: Kind) => ({
   choose_at: null,
   client_download_id: "hash1",
@@ -192,7 +209,7 @@ const answers = (kind: Kind): Answers => ({
     want_state: kind,
   },
   want_get: { seasons: [season], want: want(kind) },
-  want_list: { items: [want(kind)], total: 1, next_offset: null, by_state: [{ state: kind, wants: 1 }] },
+  want_list: { items: [listed(kind)], total: 1, next_offset: null, by_state: [{ state: kind, wants: 1 }] },
   job_list: { items: [job(kind)], total: 1, next_offset: null },
   warning_list: { items: [], total: 0, next_offset: null },
   refusal_list: { refusals: [], seeding: [] },
@@ -258,7 +275,7 @@ for (const kind of ["not_started", "stalled", "paused", "error"] as const) {
     onlyWord(wantPage.text(), kind, "the whole Want page");
 
     const wants = await mount(Wants, "/wants", answers(kind));
-    onlyWord(words(wants.findAll((element) => element.matches(".want-card"))[0]), kind, "the Wants card");
+    onlyWord(words(wants.findAll((element) => element.matches(".grid > li"))[0]), kind, "the Wants card");
 
     const activity = await mount(Activity, "/activity", answers(kind));
     onlyWord(words(activity.findAll((element) => element.matches(".job-head"))[0]), kind, "Activity's Job row");

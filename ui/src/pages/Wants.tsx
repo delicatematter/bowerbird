@@ -1,29 +1,16 @@
 import { Fragment } from "react";
-import { MAX_PAGE, call } from "../api";
-import {
-  Ago,
-  DownloadBar,
-  Empty,
-  ErrorBox,
-  KindTag,
-  Loading,
-  Poster,
-  ReadOnlyMediaPathLink,
-  WantLine,
-  WantPill,
-  remember,
-  remembered,
-  useLoad,
-} from "../common";
+import { call } from "../api";
+import { Ago, Empty, ErrorBox, Loading, WantLine, mediaPathPage, remember, remembered } from "../common";
 import { type LiveMessage, wordChanged, useNow } from "../live";
 import { FilterChips, MoreOnScroll, TextFilter, usePagedList } from "../paged-list";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
+import { TitleCard } from "../title-card";
 import { TrackerNames } from "../tracker-names";
 import type {
   BestSeen,
   DownloadProgress,
-  JobListOutput,
+  ListedWant,
   StateCount,
   WantDetail,
   WantListOutput,
@@ -43,7 +30,6 @@ import {
   sizeLabel,
   tone,
   untilLabel,
-  withoutYear,
 } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
@@ -63,8 +49,7 @@ export function Wants() {
   const { query } = useLocation();
   const filter = filterOf(query, EVERY);
   const { name, shown, sort } = filter;
-  const downloads = useRunningDownloads();
-  const list = usePagedList<WantDetail, Answer>({
+  const list = usePagedList<ListedWant, Answer>({
     key: `want_list:${name}:${shown}:${sort}`,
     page: PAGE,
     read: (offset, limit): Promise<Answer> => {
@@ -80,7 +65,7 @@ export function Wants() {
         return { ...listed, whole: every ? every.total : name ? list.last?.whole : undefined };
       });
     },
-    rereadOn: (change) => rereadsWants(change, downloads),
+    rereadOn: (change, wants) => rereadsWants(change, wants.flatMap((want) => want.summary.downloads)),
     idOf: (want) => want.id,
   });
   const counts = remembered<StateCount[]>(COUNTS);
@@ -131,9 +116,9 @@ export function Wants() {
           </Empty>
         ))}
       {wants.length > 0 && (
-        <ul className="want-cards">
+        <ul className="grid">
           {wants.map((want) => (
-            <WantCard key={want.id} want={want} downloads={downloads.get(want.id) ?? []} />
+            <WantCard key={want.id} want={want} />
           ))}
         </ul>
       )}
@@ -143,34 +128,13 @@ export function Wants() {
   );
 }
 
-/** Running Downloads by Want, read apart from the list so a page read on scroll does not read them again. */
-function useRunningDownloads(): Map<string, DownloadProgress[]> {
-  const loaded = useLoad(
-    "job_list:running:by_want",
-    async () => {
-      const { items: jobs } = await call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE });
-      const downloads = new Map<string, DownloadProgress[]>();
-      for (const job of jobs) {
-        if (job.download && job.want_id) {
-          downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
-        }
-      }
-      return downloads;
-    },
-    rereadsWants,
-  );
-  return loaded.status === "ready" ? loaded.value : NONE_RUNNING;
-}
-
-function rereadsWants(change: LiveMessage, downloads: Map<string, DownloadProgress[]>): boolean {
+function rereadsWants(change: LiveMessage, downloads: DownloadProgress[]): boolean {
   if (change.kind === "event") return change.event.name !== "feed_gap";
   if (change.kind !== "nudge") return false;
   if (change.nudge.name === "job") return true;
   // A shown Download's figures move by themselves; its new word moves the Want's state.
-  return change.nudge.name === "download" && wordChanged(change.nudge.download, [...downloads.values()].flat());
+  return change.nudge.name === "download" && wordChanged(change.nudge.download, downloads);
 }
-
-const NONE_RUNNING = new Map<string, DownloadProgress[]>();
 
 /** Open, each state with its count, then All: each a filter. */
 function StateCounts({ counts, shown, onShow }: { counts: StateCount[]; shown: Shown; onShow: (shown: Shown) => void }) {
@@ -201,35 +165,15 @@ function StateCounts({ counts, shown, onShow }: { counts: StateCount[]; shown: S
   );
 }
 
-function WantCard({ want, downloads }: { want: WantDetail; downloads: DownloadProgress[] }) {
-  const { title } = want;
-  const to = `/wants/${want.id}`;
-  // The pill already says Queued; a show's many season Downloads would crowd the card, so one bar.
-  const moving = downloads.filter((download) => download.state !== "queued").slice(0, 1);
+/** The Library's card, opening the Want; its facts under it, outside the card's link. */
+function WantCard({ want }: { want: ListedWant }) {
   return (
-    <li className="want-card">
-      <Link to={to} className="gate" pointerOnly>
-        <Poster url={title.poster} />
-      </Link>
-      <div className="card-body">
-        <Link to={to} className="card-name">
-          {withoutYear(title.name, title.year)}
-        </Link>
-        <span className="card-meta">
-          <KindTag kind={title.kind} />
-          {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
-        </span>
-        <span className="want-state">
-          <WantPill state={want.state} />
-          <ReadOnlyMediaPathLink media_path={want.read_only_media_path} />
-        </span>
-        {moving.map((download) => (
-          <DownloadBar key={download.client_download_id} download={download} compact />
-        ))}
+    <TitleCard summary={want.summary} to={`/wants/${want.id}`}>
+      <div className="card-facts">
         <WantLine want={want} searched={false} />
         <WantFacts want={want} />
       </div>
-    </li>
+    </TitleCard>
   );
 }
 
@@ -239,8 +183,17 @@ function WantFacts({ want }: { want: WantDetail }) {
   const tried = want.matched ? "search" : "match";
   const next = want.matched ? want.search_at : want.match_at;
   const attempt = want.last_attempt;
+  const readOnly = want.read_only_media_path;
   return (
     <dl className="want-facts">
+      {readOnly && (
+        <>
+          <dt>Media path</dt>
+          <dd>
+            <Link to={mediaPathPage(readOnly)}>{readOnly}</Link>
+          </dd>
+        </>
+      )}
       <dt>Profile</dt>
       <dd>{want.title.profile_id}</dd>
       <dt>Added</dt>

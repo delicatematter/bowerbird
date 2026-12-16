@@ -21,14 +21,17 @@ import {
 
 const HELD_WORDS = [PART_STATE_LABEL.available, WANT_STATE_LABEL.available];
 
-export function TitleCard({ summary }: { summary: TitleSummary }) {
-  return summary.downloads.length > 0 ? <DownloadingCard summary={summary} /> : <Card summary={summary} />;
+/** `to`: where the card opens, the Title's page by default. `children`: a page's own lines under the card. */
+type CardProps = { summary: TitleSummary; to?: string; children?: ReactNode };
+
+export function TitleCard(props: CardProps) {
+  return props.summary.downloads.length > 0 ? <DownloadingCard {...props} /> : <Card {...props} />;
 }
 
 /** Re-draws as the Live stream brings each Download's progress. */
-function DownloadingCard({ summary }: { summary: TitleSummary }) {
+function DownloadingCard({ summary, ...rest }: CardProps) {
   useNow();
-  return <Card summary={{ ...summary, downloads: summary.downloads.map(liveDownload) }} />;
+  return <Card summary={{ ...summary, downloads: summary.downloads.map(liveDownload) }} {...rest} />;
 }
 
 /** A film's reel or a show's screen: the kind told by shape, so it reads with color off. */
@@ -37,14 +40,15 @@ function KindMark({ kind }: { kind: Kind }) {
   return <span className={`kind-mark kind-mark-${kind}`} role="img" aria-label={word} title={word} />;
 }
 
-function Card({ summary }: { summary: TitleSummary }) {
+function Card({ summary, to, children }: CardProps) {
   const { title, parts_available: available, downloads } = summary;
   const film = title.kind === "film";
   const base = summary.parts_out_all;
   const ratio = base === 0 ? 0 : available / base;
   // Parts the running Downloads carry, and how many of them they have fetched, as the client last
-  // reported; a `processing` Part's Download is done and no longer on it.
-  const running = downloads.filter((d) => d.state !== "queued");
+  // reported; a `processing` Part's Download is done and no longer on it. A queued one with bytes
+  // (a recheck, the client's queue limit) still holds them (#1955).
+  const running = downloads.filter((d) => d.state !== "queued" || d.progress > 0);
   const processing = summary.parts_processing;
   const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, processing);
   const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, processing);
@@ -54,7 +58,7 @@ function Card({ summary }: { summary: TitleSummary }) {
   const pill = !HELD_WORDS.includes(state.word);
   return (
     <li>
-      <Link to={`/titles/${title.id}`} className={`card card-${title.kind}`}>
+      <Link to={to ?? `/titles/${title.id}`} className={`card card-${title.kind}`}>
         <div className="gate">
           <Poster url={title.poster} />
         </div>
@@ -94,6 +98,7 @@ function Card({ summary }: { summary: TitleSummary }) {
             ))}
         </div>
       </Link>
+      {children}
     </li>
   );
 }

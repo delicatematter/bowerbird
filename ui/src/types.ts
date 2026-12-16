@@ -1202,6 +1202,74 @@ export type ListedTracker = {
   standing: Standing;
 };
 
+/** A Want as `want_list` lists it. */
+export type ListedWant = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  /**
+   * While canceled, the Scope Ask again sets: the one it had before its cancel, or the
+   * whole Title when no record of that is kept.
+   */
+  ask_again?: Scope | null;
+  /**
+   * While nothing is held, the best Release its last search saw and did not take: one for
+   * a film, and for a show one per season of which nothing is held.
+   */
+  best_seen: BestSeen[];
+  /** Jobs collecting Releases better than what is held, to choose among at `choose_at`. */
+  choosing: Choosing[];
+  id: WantId;
+  /** Its last search, or while it is not matched its last match try. */
+  last_attempt: Attempt | null;
+  /**
+   * RFC 3339, UTC: when the worker's match of a pending Want is due. Absent once matched
+   * and while it needs a match.
+   */
+  match_at?: string | null;
+  /** False until a metadata source matches the Title; the Parts come with the match. */
+  matched: boolean;
+  /**
+   * For its missing Parts whose last search took nothing, what that search saw, newest
+   * first.
+   */
+  missed: Missed[];
+  /** Why no Job searches for it: null while one may. */
+  not_searched: NotSearched | null;
+  /**
+   * `YYYY-MM-DD`, UTC: the day its first Part not out yet is out. Absent when every Part
+   * is out or none not out yet is dated.
+   */
+  out_date?: string | null;
+  /**
+   * Parts whose Release a person picked: no better one replaces their file, and a failed
+   * pick leaves them `needs_help`, until the person asks again.
+   */
+  picked: PartId[];
+  progress: WantProgress;
+  /** The read-only Media path it waits on, while its `state` is `read_only`. */
+  read_only_media_path?: MediaPathId | null;
+  /** Releases refused for its missing Parts, each counted once. */
+  refusals: number;
+  /**
+   * `YYYY-MM-DD`, UTC: the day its first Part in Scope is out, or was. Absent when none
+   * is dated.
+   */
+  released?: string | null;
+  scope: Scope;
+  /**
+   * RFC 3339, UTC: when the worker's next search for one of its Parts starts, as the
+   * pacing stands now. Absent while one runs and when nothing would search it.
+   */
+  search_at?: string | null;
+  /** When a Job last searched for any of its Parts; RFC 3339, UTC. */
+  searched_at?: string | null;
+  /** One word for where it stands, the same in every answer and on every page. */
+  state: WantState;
+  /** Its Title as `title_list` counts it, so a page draws it as the Library does. */
+  summary: TitleSummary;
+  title: Title;
+};
+
 /**
  * One release as a site reports it. Read with unknown fields refused, so a misspelled
  * field fails the page instead of passing as absent. Every field is optional here: the
@@ -4711,7 +4779,7 @@ export type WantListOutput = {
    * some Want is in, in `state` order.
    */
   by_state: StateCount[];
-  items: WantDetail[];
+  items: ListedWant[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
   /** Across every page. */

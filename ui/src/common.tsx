@@ -228,8 +228,7 @@ function Figures({ words }: { words: string[] }) {
 }
 
 /** A running Download as the client last reported it, and its age once stale; or that it is queued. */
-export function DownloadBar(props: { download: DownloadProgress; compact?: boolean }) {
-  const { compact } = props;
+export function DownloadBar(props: { download: DownloadProgress }) {
   // Ticks each second, which also picks up the stream's newest copy.
   const now = useNow();
   const download = liveDownload(props.download);
@@ -237,7 +236,7 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
   const { lead, rest } = downloadWords(download, now);
   const age = reportAgeLabel(download.reported_at, now);
   return (
-    <div className={compact ? "download compact" : "download"}>
+    <div className="download">
       <div
         className="bar"
         data-mark="track"
@@ -264,7 +263,7 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
           </>
         )}
       </span>
-      {!compact && rest.length > 0 && (
+      {rest.length > 0 && (
         <span className="download-words download-rest">
           <Figures words={rest} />
         </span>
@@ -411,17 +410,6 @@ export const mediaPathPage = (media_path: MediaPathId) => `/settings/library?med
 
 /** A Media path's Library tab. */
 export const libraryTab = (media_path: MediaPathId) => `/?media_path=${encodeURIComponent(media_path)}`;
-
-/** The read-only Media path a Want waits on, for a row with no Media path of its own. */
-export function ReadOnlyMediaPathLink({ media_path }: { media_path?: MediaPathId | null }) {
-  if (!media_path) return null;
-  return (
-    <>
-      {" · "}
-      <Link to={mediaPathPage(media_path)}>{media_path}</Link>
-    </>
-  );
-}
 
 export function KindTag({ kind }: { kind: Kind }) {
   return <span className="kind">{kindWord(kind)}</span>;

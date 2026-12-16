@@ -1145,14 +1145,6 @@ main {
   background: var(--slate);
 }
 
-.download.compact {
-  margin: 0;
-}
-
-.download.compact .bar {
-  flex-basis: 4rem;
-}
-
 .download-words {
   font-family: var(--mono);
   font-size: 12.5px;
@@ -1257,6 +1249,17 @@ main {
   list-style: none;
 }
 
+/* A card alone fills its row's height, so a row's bars line up; lines under it (`TitleCard`'s
+   children) follow it. */
+.grid > li {
+  display: flex;
+  flex-direction: column;
+}
+
+.grid > li > .card:only-child {
+  flex: 1;
+}
+
 /* A film reads warm, a show cool; the mark's shape and a show's stacked edge carry it with
    color off. */
 .card-film {
@@ -1271,7 +1274,6 @@ main {
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 100%;
   border-radius: var(--radius);
   color: var(--ink);
   text-decoration: none;
@@ -2197,72 +2199,29 @@ tr.arrived {
   gap: 4px;
 }
 
-/* A Want: the Library's card laid on its side, so its values have room beside the poster. Only
-   the poster and the name are links, so the help marks inside stay buttons. */
-.want-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(30rem, 100%), 1fr));
-  gap: 16px 20px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.want-card {
+/* A Want's facts under its card, outside the card's link, so their links stay their own. Each
+   value runs on beside its label and wraps under it. */
+.card-facts {
   display: flex;
-  min-width: 0;
-  border-radius: var(--radius);
-  background: var(--graphite);
-  box-shadow: 0 0 0 1px var(--edge);
-  content-visibility: auto;
-  contain-intrinsic-size: auto 16rem;
-}
-
-.want-card > .gate {
-  display: block;
-  flex: none;
-  width: 8.5rem;
-  border-radius: var(--radius) 0 0 var(--radius);
-}
-
-.want-card > .gate:hover .poster {
-  filter: brightness(1.12);
-}
-
-.want-card .card-body {
-  min-width: 0;
-}
-
-.want-card .card-name {
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.want-card .card-name:hover {
-  text-decoration: underline;
-}
-
-.want-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.want-facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 3px 12px;
-  margin: 4px 0 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 2px 0;
   font-size: 13px;
 }
 
+.want-facts {
+  margin: 0;
+}
+
 .want-facts dt {
+  float: left;
+  clear: left;
+  margin-right: 6px;
   color: var(--mute);
 }
 
 .want-facts dd {
-  margin: 0;
+  margin: 0 0 3px;
   overflow-wrap: anywhere;
 }
 
@@ -3645,10 +3604,6 @@ button.help-mark:focus-visible {
   .schedules .row-actions {
     grid-row: 1;
     grid-column: 2;
-  }
-
-  .want-card > .gate {
-    width: 6rem;
   }
 
   .disk-file-head {

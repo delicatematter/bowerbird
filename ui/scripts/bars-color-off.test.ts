@@ -97,11 +97,11 @@ const want = (id: string) => ({
   refusals: 0, released: "2021-12-01", scope: { selection: "all", future: false }, search_at: null, searched_at: null,
   state: "downloading",
   title: { id: `title_${id}`, ids: {}, kind: "film", name: id, needs_pick: false, never_upgrade: false, poster: null, profile_id: null, removed: false, tags: [], year: 2021 },
+  summary: summary(`title_${id}`, "film", 1, 0, { downloads: [download(0.3)], held: false, want_state: "downloading" }),
 });
 
 const wants: Answers = {
   want_list: { items: [want("want_a")], total: 1, next_offset: null, by_state: [{ state: "downloading", wants: 1 }] },
-  job_list: { items: [{ id: "job_a", want_id: "want_a", download: download(0.3) }], total: 1, next_offset: null },
 };
 
 const PAGES: [string, ComponentType, string, Answers, string[]][] = [

@@ -2,6 +2,8 @@
 // #1831, BEHAVIORS.md 1.16: a Library card tells a film from a show by its mark, shows the genre and
 // the source's rating, and says a state only when there is something to know.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
 import { done, load, mount, words } from "./page.ts";
@@ -123,4 +125,24 @@ test("#2022: a card under Incomplete reads short of every episode out, one under
     { count: "12 of 12", bar: false },
     { count: "1080p", bar: false },
   ]);
+});
+
+/** Each line drawing a full-size `Poster`; `small` is a search row's or a pick's thumbnail. */
+function posters(path: string, source: string): string[] {
+  return source.split("\n").flatMap((line, i) => (/<Poster\b(?![^>]*\bsmall\b)/.test(line) ? [`${path}:${i + 1}`] : []));
+}
+
+const sources = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? sources(join(dir, entry.name)) : entry.name.endsWith(".tsx") ? [join(dir, entry.name)] : [],
+  );
+
+// #1943: one Title, one card. A list of Titles draws `TitleCard`; only a Title's or a Want's own page draws its
+// poster, as its head. Mutation: a probe line drawing `<Poster url={title.poster} />` is named.
+test("a full-size poster is drawn by TitleCard alone, and as a Title's or Want's own page head", () => {
+  assert.deepEqual(posters("probe.tsx", "<li><Poster url={title.poster} /></li>"), ["probe.tsx:1"]);
+  assert.deepEqual(posters("probe.tsx", "<Poster url={title.poster} small />"), []);
+  const src = new URL("../src", import.meta.url).pathname;
+  const found = sources(src).flatMap((path) => posters(relative(src, path), readFileSync(path, "utf8")));
+  assert.deepEqual(found.map((at) => at.replace(/:\d+$/, "")).sort(), ["pages/TitlePage.tsx", "pages/WantPage.tsx", "title-card.tsx"]);
 });

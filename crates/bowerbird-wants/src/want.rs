@@ -4036,8 +4036,62 @@ fn summaries(
     titles: Vec<(Title, bool)>,
 ) -> Result<Vec<TitleSummary>, StoreError> {
     let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
+    let held: HashSet<&TitleId> = titles
+        .iter()
+        .filter_map(|(title, held)| held.then_some(&title.id))
+        .collect();
+    let states = wants_of_titles(connection, served, &ids)?
+        .into_iter()
+        .filter_map(|(id, detail)| {
+            let state = detail.want.state.of_title(held.contains(&id))?;
+            Some((id, state))
+        })
+        .collect();
+    counted(connection, titles, states)
+}
+
+/// Each listed Want's Title as `title_list` counts it, so the Wants page and the Library
+/// draw one card. Its state is the Want's, already worked out. `counted` hands each Title's
+/// figures to one card only, which holds because `want.title_id` is UNIQUE.
+pub fn want_summaries(
+    connection: &Connection,
+    wants: &[WantDetail],
+) -> Result<Vec<TitleSummary>, StoreError> {
+    let ids: Vec<&str> = wants
+        .iter()
+        .map(|detail| detail.want.title.id.as_str())
+        .collect();
+    let mut statement = connection.prepare(&format!(
+        "SELECT title.id, {IN_LIBRARY} FROM title WHERE title.id IN (SELECT value FROM json_each(?1))"
+    ))?;
+    let held = statement
+        .query_map([serde_json::to_string(&ids)?], |row| {
+            Ok((row.get::<_, TitleId>(0)?, row.get::<_, bool>(1)?))
+        })?
+        .collect::<Result<HashMap<TitleId, bool>, _>>()?;
+    let titles = wants
+        .iter()
+        .map(|detail| {
+            let title = detail.want.title.clone();
+            // Never a miss: each Want was just read joined to its Title row.
+            let held = held.get(&title.id).copied().unwrap_or_default();
+            (title, held)
+        })
+        .collect();
+    let states = wants
+        .iter()
+        .map(|detail| (detail.want.title.id.clone(), detail.want.state))
+        .collect();
+    counted(connection, titles, states)
+}
+
+fn counted(
+    connection: &Connection,
+    titles: Vec<(Title, bool)>,
+    mut states: HashMap<TitleId, WantState>,
+) -> Result<Vec<TitleSummary>, StoreError> {
+    let ids: Vec<TitleId> = titles.iter().map(|(title, _)| title.id.clone()).collect();
     let mut downloads = downloads(connection, &ids)?;
-    let mut states = wants_of_titles(connection, served, &ids)?;
     let mut counts = part_counts(connection, &ids)?;
     let mut on_disk = on_disk(connection, &ids)?;
     let mut not_found = not_found(connection, &ids)?;
@@ -4055,9 +4109,7 @@ fn summaries(
             } = on_disk.remove(&title.id).unwrap_or_default();
             TitleSummary {
                 downloads: downloads.remove(&title.id).unwrap_or_default(),
-                want_state: states
-                    .remove(&title.id)
-                    .and_then(|detail| detail.want.state.of_title(held)),
+                want_state: states.remove(&title.id),
                 upgrading: upgrading.contains(&title.id),
                 counts: counts.remove(&title.id).unwrap_or_default(),
                 not_found: not_found.remove(&title.id).unwrap_or_default(),

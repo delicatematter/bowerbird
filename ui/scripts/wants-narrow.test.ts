@@ -1,5 +1,5 @@
 // node --test scripts/
-// #1476: a downloading Want's row fits a 390 px window. happy-dom draws the page; headless Chrome
+// #1476: a downloading Want's card fits a 390 px window. happy-dom draws the page; headless Chrome
 // lays it out with style.css and measures it as narrow.mjs does. Skipped where Chrome is missing:
 // the self-hosted runner has none.
 import assert from "node:assert/strict";
@@ -33,6 +33,8 @@ const title = {
   removed: false,
   tags: [],
   year: 2021,
+  genre: "Science Fiction",
+  rating: 7.4,
 };
 
 const want = {
@@ -74,9 +76,27 @@ const download = {
   upload_bytes_per_second: 0,
 };
 
+const summary = {
+  bytes: 0,
+  downloads: [{ ...download, part_ids: Array.from({ length: 8 }, (_, n) => `part_${n + 1}`) }],
+  held: false,
+  not_found: 0,
+  parts_available: 0,
+  parts_missing: 0,
+  parts_needs_help: 0,
+  parts_out: 8,
+  parts_out_all: 8,
+  parts_processing: 0,
+  parts_unreleased: 0,
+  resolution: null,
+  title,
+  unchecked: null,
+  upgrading: false,
+  want_state: "downloading",
+};
+
 const answers: Answers = {
-  want_list: { items: [want], total: 1, next_offset: null, by_state: [{ state: "downloading", wants: 1 }] },
-  job_list: { items: [{ id: "job_harbour0000000000", want_id: want.id, download }], total: 1, next_offset: null },
+  want_list: { items: [{ ...want, summary }], total: 1, next_offset: null, by_state: [{ state: "downloading", wants: 1 }] },
 };
 
 /** `body` laid out `width` px wide in headless Chrome: the page's width and what sticks out. */
@@ -116,10 +136,10 @@ onload="document.title = encodeURIComponent(JSON.stringify(this.contentWindow.ev
   }
 }
 
-// Mutation: `.download-words` back to `white-space: nowrap` whole: the row is 409 px wide.
-test("a downloading Want's row fits 390 px", { skip: !existsSync(CHROME) && `no Chrome at ${CHROME}` }, async () => {
+// Mutation: `.card-meta .genre` without `overflow: hidden`: the genre spills out of its line.
+test("a downloading Want's card fits 390 px", { skip: !existsSync(CHROME) && `no Chrome at ${CHROME}` }, async () => {
   const page = await mount(Wants, "/wants", answers);
-  assert.match(page.text(), /3% · ↓ 468KB\/s · 9 min left · 1 min ago/);
+  assert.match(page.text(), /Downloading 3%/);
   const section = page.findAll((element) => element.tagName === "SECTION")[0];
   const seen = measure(section.outerHTML, NARROW);
   assert.ok(seen.width <= NARROW, `${seen.width} px wide: ${seen.culprits.join("; ")}`);

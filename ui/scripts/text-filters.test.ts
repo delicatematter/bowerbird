@@ -98,7 +98,6 @@ test("Wants filtered to nothing reads 0 of the Wants the tab shows, and the tabs
       args.name
         ? { items: [], total: 0, next_offset: null, by_state: [] }
         : { items: [], total: 1, next_offset: null, by_state: [{ state: "missing", wants: 1 }] },
-    job_list: { items: [], total: 0, next_offset: null },
   });
   assert.equal(count(page), "0 of 1 want");
   const tabs = page.findAll((element) => element.className === "figure tab-count").map((tab) => tab.textContent);

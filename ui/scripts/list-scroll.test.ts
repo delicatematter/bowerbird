@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
-import type { CompareListOutput, CompareRow, Title, WantDetail, WarningDetail } from "../src/types.ts";
+import type { CompareListOutput, CompareRow, ListedWant, Title, WarningDetail } from "../src/types.ts";
 import { type Answers, calls, done, load, mount, type Page } from "./page.ts";
 import { scrollToEnd, scrollToTop } from "./scroll.ts";
 
@@ -41,7 +41,7 @@ const title = (n: number): Title => ({
   year: 2001,
 });
 
-const want = (n: number): WantDetail => ({
+const want = (n: number): ListedWant => ({
   added_at: "2026-01-01T00:00:00Z",
   best_seen: [],
   choosing: [],
@@ -59,6 +59,24 @@ const want = (n: number): WantDetail => ({
   searched_at: null,
   state: "missing",
   title: title(n),
+  summary: {
+    bytes: 0,
+    downloads: [],
+    held: false,
+    not_found: 0,
+    parts_available: 0,
+    parts_missing: 1,
+    parts_needs_help: 0,
+    parts_out: 1,
+    parts_out_all: 1,
+    parts_processing: 0,
+    parts_unreleased: 0,
+    resolution: null,
+    title: title(n),
+    unchecked: null,
+    upgrading: false,
+    want_state: "missing",
+  },
 });
 
 const warning = (n: number): WarningDetail => ({
@@ -116,10 +134,9 @@ const lists: { list: string; page: ComponentType; address: string; operation: st
     address: "/wants",
     operation: "want_list",
     size: 50,
-    shown: (page) => page.findAll((element) => element.className === "want-card").length,
+    shown: (page) => page.findAll((element) => element.matches(".grid > li")).length,
     answers: (count) => ({
       want_list: paged(count, want, { by_state: [{ state: "missing", wants: count }] }),
-      job_list: { items: [], total: 0, next_offset: null },
       tracker_list: { trackers: [], scripts: [] },
     }),
   },

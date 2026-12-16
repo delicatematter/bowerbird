@@ -9,7 +9,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Id | `WantId`, `bowerbird_core::id`, `made_at` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, sorting by creation; `made_at` reads when it was made. Things defined in Config are named by their file. |
-| Want | `Want`, `WantId`, `WantDetail`, `WantSort`, `want::StateCount` | `want`, `want_id`, `by_state` | A Title's one request, for its whole life: a Scope, under the Title's Profile. `WantDetail` is a Want as `want_get` and `want_list` serve it. Crate `bowerbird-wants`, with Titles, Parts and Warnings. |
+| Want | `Want`, `WantId`, `WantDetail`, `ListedWant`, `WantSort`, `want::StateCount` | `want`, `want_id`, `by_state`, `summary` | A Title's one request, for its whole life: a Scope, under the Title's Profile. `WantDetail` is a Want as `want_get` serves it; `ListedWant` is one as `want_list` serves it, with its Title's `summary` (a `TitleSummary`). Crate `bowerbird-wants`, with Titles, Parts and Warnings. |
 | Change | `engine::Changed` | `change` | What a write changed and did, in a few words, on its Event and its answer; null when nothing changed. A write without one says why in `EXEMPT` (`repeats.rs`). Not a Config change. |
 | Not searched | `NotSearched` | `not_searched`, `no_tracker`, `read_only`, `no_place`, `canceled` | Why a Want's Parts cannot be searched now. `canceled` is answered only by `want_search`; a canceled Want's state already says Canceled. |
 | Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only (never in Shadow), or no Media path takes it. Nothing is added, searched or placed for it. Its Want is `read_only` or `no_place`. |
@@ -514,6 +514,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Search bar | `SearchBar` (UI) | | The UI's one field for finding a film or show by name. Not the Search stage. |
 | Column table | `ColumnTable`, `Columns` (UI) | | A list's table whose columns keep set widths whatever a row holds, so every table of one kind lines up. Its `Columns.name` is the kind, in `data-columns`, which `narrow.mjs` checks. |
 | Frame | `Frame`, `Frames`, `Bar`, `MAX_FRAMES` (UI) | | One cell per Part on a Library card and a season's strip. Not a video frame. |
+| Title card | `TitleCard` (UI) | | A Title drawn as its poster, kind mark, genre, rating, year, state word, count and frames: the same on the Library and Wants. |
 | Settings subpage | `SettingsPage` (UI), `ui/src/settings-homes.json` | `/settings/<page>` | One area of the UI's Settings, with the keys and Config kinds homed on it. |
 
 ## Auth

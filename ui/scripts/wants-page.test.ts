@@ -1,15 +1,16 @@
 // node --test scripts/
 // #1825: each Want is a card with its poster, its last and next search, and for a film with
 // nothing held the best Release seen; the counts by state filter and the order is asked of the
-// server.
+// server. #1943, #1955: the card is the Library's, with its Downloads' word and progress.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
-import { calls, done, load, mount } from "./page.ts";
+import { calls, done, load, mount, words, type Page } from "./page.ts";
 
 after(done);
 
 const { Wants } = await load<{ Wants: ComponentType }>("pages/Wants.tsx");
+const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
 
 const at = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
 
@@ -25,7 +26,30 @@ const title = {
   removed: false,
   tags: [],
   year: 2021,
+  genre: "Drama",
+  rating: 6.9,
 };
+
+/** A Title as `title_list` and `want_list`'s `summary` count it. */
+const summaryOf = (of: typeof title, more: Record<string, unknown> = {}) => ({
+  title: of,
+  bytes: 0,
+  downloads: [],
+  held: false,
+  not_found: 0,
+  parts_available: 0,
+  parts_missing: 1,
+  parts_needs_help: 0,
+  parts_out: 1,
+  parts_out_all: 1,
+  parts_processing: 0,
+  parts_unreleased: 0,
+  resolution: null,
+  unchecked: null,
+  upgrading: false,
+  want_state: "missing",
+  ...more,
+});
 
 const want = {
   added_at: at(-3 * 3600),
@@ -58,6 +82,7 @@ const want = {
   searched_at: at(-2 * 3600),
   state: "missing",
   title,
+  summary: summaryOf(title),
 };
 
 const unmatched = {
@@ -73,6 +98,7 @@ const unmatched = {
   state: "not_matched",
   title: { ...title, id: "title_quietmeadow000000", name: "Quiet Meadow", poster: null },
 };
+unmatched.summary = summaryOf(unmatched.title, { parts_out: 0, parts_out_all: 0, parts_missing: 0, want_state: "not_matched" });
 
 const answers = {
   want_list: { items: [unmatched, want], total: 2, next_offset: null, by_state: [
@@ -80,7 +106,6 @@ const answers = {
     { state: "missing", wants: 1 },
     { state: "available", wants: 4 },
   ] },
-  job_list: { items: [], total: 0, next_offset: null },
   tracker_list: { trackers: [{ id: "north", name: "North Shore" }], scripts: [] },
 };
 
@@ -116,4 +141,81 @@ test("an order is asked of the server and kept in the address", async () => {
   const asked = calls.filter((call) => call.name === "want_list").at(-1);
   assert.equal(asked?.args.sort, "attempted");
   assert.equal(asked?.args.offset, 0);
+});
+
+const library = {
+  title_list: { all: 1, items: [want.summary], media_paths: [], total: 1, next_offset: null },
+  onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
+  library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
+  match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, items: [], total: 0, next_offset: null },
+  media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
+  library_scan: { media_paths: {} },
+  warning_list: { items: [], total: 0, next_offset: null },
+};
+
+const cards = (page: Page) => page.findAll((element) => element.classList.contains("card"));
+
+// Mutation: Wants drawing its own card again (Poster and KindTag in Wants.tsx, as before #1943): the markup differs.
+test("a Want's card is the Library's card for its Title, opening the Want", async () => {
+  const shelf = cards(await mount(Library, "/", library));
+  const wanted = cards(await mount(Wants, "/wants", { ...answers, want_list: { ...answers.want_list, items: [want] } }));
+  assert.equal(shelf.length, 1);
+  assert.equal(wanted.length, 1);
+  assert.equal(shelf[0].getAttribute("href"), `/titles/${title.id}`);
+  assert.equal(wanted[0].getAttribute("href"), `/wants/${want.id}`);
+  const markup = (card: HTMLElement) => card.outerHTML.replace(/ href="[^"]*"/, "");
+  assert.equal(markup(wanted[0]), markup(shelf[0]));
+  assert.equal(words(wanted[0]), "Salt MeridianDrama★ 6.92021Missing");
+});
+
+const download = (id: string, state: "downloading" | "queued", progress: number) => ({
+  bytes: 8_000_000_000,
+  bytes_done: 8_000_000_000 * progress,
+  bytes_downloaded: null,
+  bytes_per_second: null,
+  bytes_uploaded: null,
+  client_download_id: id,
+  leechers: null,
+  message: null,
+  part_ids: [`part_${id}`],
+  progress,
+  ratio: null,
+  reported_at: at(-20),
+  reported_state: state === "queued" ? "queuedDL" : "downloading",
+  seconds_left: null,
+  seeders: null,
+  state,
+  stopping: false,
+  stuck: null,
+  upload_bytes_per_second: null,
+});
+
+const fetching = (state: "downloading" | "queued", name: string, progress: number) => {
+  const of = { ...title, id: `title_${name}`, name };
+  return {
+    ...want,
+    best_seen: [],
+    id: `want_${name}`,
+    state,
+    title: of,
+    summary: summaryOf(of, { downloads: [download(name, state, progress)], parts_missing: 0, want_state: state }),
+  };
+};
+
+const filled = (card: HTMLElement) => card.querySelector<HTMLElement>(".frame-fetching")?.style.getPropertyValue("--done");
+
+// Mutations: `TitleCard` dropping every queued Download, as before: the rechecking card has no fill. Wants
+// reading `job_list` for progress again: the calls differ.
+test("a Want's Download reads its word on the card with its fill, queued ones too", async () => {
+  calls.length = 0;
+  const items = [fetching("downloading", "lantern", 0.42), fetching("queued", "rechecking", 0.3), fetching("queued", "orchard", 0)];
+  const page = await mount(Wants, "/wants", { ...answers, want_list: { items, total: 3, next_offset: null, by_state: [] } });
+  const [running, rechecking, waiting] = cards(page);
+  assert.deepEqual([running, rechecking, waiting].map((card) => words(card.querySelector(".card-state")!)), [
+    "Downloading 42%",
+    "Queued",
+    "Queued",
+  ]);
+  assert.deepEqual([running, rechecking, waiting].map(filled), ["42%", "30%", undefined]);
+  assert.ok(!calls.some((call) => call.name === "job_list"), "progress comes with the list, as the Library's does");
 });

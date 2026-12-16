@@ -622,10 +622,19 @@ pub struct WantListInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantListOutput {
     #[serde(flatten)]
-    pub page: Page<WantDetail>,
+    pub page: Page<ListedWant>,
     /// Every Want whose name contains `name`, whatever `states` keeps: one row per state
     /// some Want is in, in `state` order.
     pub by_state: Vec<want::StateCount>,
+}
+
+/// A Want as `want_list` lists it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ListedWant {
+    #[serde(flatten)]
+    pub want: WantDetail,
+    /// Its Title as `title_list` counts it, so a page draws it as the Library does.
+    pub summary: want::TitleSummary,
 }
 
 pub struct WantList {
@@ -651,7 +660,7 @@ impl Operation for WantList {
         those. `best_seen`: with nothing held, the best Release the last search saw, its \
         Trackers and `why` it was not taken, per season for a show. `last_attempt`: the \
         last search or match try and its outcome. `match_at`, `search_at`: when the worker \
-        matches or searches next.";
+        matches or searches next. `summary`: its Title as `title_list` counts it.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
     type Output = WantListOutput;
@@ -681,11 +690,19 @@ impl Operation for WantList {
                     limit,
                 )?;
                 want::with_detail(connection, &order_of, &languages, &mut listed.wants)?;
-                Ok(listed)
+                let summaries = want::want_summaries(connection, &listed.wants)?;
+                Ok((listed, summaries))
             })
             .await?;
+        let (listed, summaries) = listed;
+        let items = listed
+            .wants
+            .into_iter()
+            .zip(summaries)
+            .map(|(want, summary)| ListedWant { want, summary })
+            .collect();
         Ok(WantListOutput {
-            page: Page::new(listed.wants, listed.total, offset),
+            page: Page::new(items, listed.total, offset),
             by_state: listed.by_state,
         })
     }

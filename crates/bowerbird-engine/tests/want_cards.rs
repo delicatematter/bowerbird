@@ -186,3 +186,48 @@ async fn the_next_search_is_due_at_once_until_searched_then_after_the_backlog_re
         "the backlog search rests it a day: {after}"
     );
 }
+
+/// #1943, #1955: the Wants page draws the Library's card, so `want_list` serves each Want's
+/// Title as `title_list` counts it, its Downloads too, queued ones included.
+#[tokio::test]
+async fn want_list_serves_each_wants_title_as_title_list_counts_it() {
+    let world = World::new();
+    let profiles = uhd();
+    let (want, part_id) = world
+        .matched_film("Paper Lantern", 2021, "uhd", PartState::Downloading, None)
+        .await;
+    let download = serde_json::json!({
+        "client_download_id": "lantern", "part_ids": [part_id], "state": "queued", "progress": 0.3,
+        "message": null, "reported_state": "checkingDL", "reported_at": "2026-12-16T10:00:00Z",
+    });
+    world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.download', json(?2)) WHERE id = ?1",
+                (&part_id, download.to_string()),
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let plugins = Plugins {
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let registry = world.registry_with(&profiles, &engine);
+    let listed = call(&registry, "want_list", serde_json::json!({})).await;
+    let titles = call(
+        &registry,
+        "title_list",
+        serde_json::json!({ "held": false }),
+    )
+    .await;
+    let summary = &listed["items"][0]["summary"];
+    assert_eq!(listed["items"][0]["id"], serde_json::json!(want.id));
+    assert_eq!(*summary, titles["items"][0], "{listed}");
+    assert_eq!(summary["downloads"][0]["state"], "queued");
+    assert_eq!(summary["want_state"], listed["items"][0]["state"]);
+}
