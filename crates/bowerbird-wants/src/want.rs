@@ -351,7 +351,7 @@ pub fn add_in(
         tag::set(transaction, &title_id, added, TagOrigin::Added)?;
     }
     let want = get(transaction, &asked.want_id)?;
-    let title_id = want.title.id.clone();
+    let (title_id, matched) = (want.title.id.clone(), want.matched);
     let by = by.map(str::to_owned);
     let event = if asked.created {
         Event::WantAdded { by, want }
@@ -363,7 +363,7 @@ pub fn add_in(
         }
     };
     let mut logged = vec![event_log::append(transaction, &event)?];
-    if !asked.created {
+    if !asked.created || matched {
         logged.extend(fulfill(transaction, &title_id)?);
     }
     Ok((asked.want_id, logged))
@@ -373,7 +373,8 @@ pub fn add_in(
 #[derive(Debug)]
 pub struct Asked {
     pub want_id: WantId,
-    /// False when the Title's Want was widened instead; [`fulfill`] it then.
+    /// False when the Title's Want was widened instead. [`add_in`] fulfills a widened Want,
+    /// or a new one that took the Title's match.
     pub created: bool,
 }
 
@@ -438,12 +439,19 @@ pub fn ask_in(
             })
         }
         None => {
-            let want = WantRecord::new(title_id.clone(), &scope, None);
+            // A matched Title's Want takes its match: matching again would be an unasked
+            // refresh, replacing its poster, facts and Tags (#2016). Stamped now, not with
+            // `metadata_at` as first_start does: `missed` reads `matched_at` as the cutoff
+            // for failed Jobs, and Jobs before this ask are not this Want's.
+            let takes_match =
+                title.metadata_at.is_some() && scope_listed(transaction, &title, &scope)?;
+            let matched_at = takes_match.then(|| date::timestamp(date::now_seconds()));
+            let want = WantRecord::new(title_id.clone(), &scope, matched_at);
             write_want(transaction, &want)?;
             // A matched Title a scan found holds Parts already: those outside the Scope go
             // `skipped` now, as the Want's match would, so the Want never counts them
-            // (#1898). An unmatched Title's Parts wait for the match to place them.
-            if title.metadata_at.is_some() {
+            // (#1898). An unmatched Want's Parts wait for the match to place them.
+            if takes_match {
                 rescope_parts(transaction, &title_id, &scope, &date::today(), Moves::Both)?;
             }
             Ok(Asked {
@@ -452,6 +460,39 @@ pub fn ask_in(
             })
         }
     }
+}
+
+/// Whether a show's stored Parts already list all `scope` can take now. They are as old as
+/// the Title's last fill, and a Want done with `future` off is never refreshed: an episode
+/// they lack, or a season or seasonless run that may have grown, needs the worker's match,
+/// which reads the source's list.
+fn scope_listed(
+    connection: &Connection,
+    title: &TitleRecord,
+    scope: &Scope,
+) -> Result<bool, StoreError> {
+    if !title.kind.is_show() {
+        return Ok(true);
+    }
+    let Selection::Chosen {
+        seasons,
+        parts: named,
+        seasonless,
+    } = &scope.selection
+    else {
+        return Ok(scope.future);
+    };
+    if !scope.future && (!seasons.is_empty() || *seasonless) {
+        return Ok(false);
+    }
+    let stored = parts(connection, &title.id)?;
+    let listed = |season: u32, number: Option<u32>| {
+        (stored.iter()).any(|part| {
+            part.season == Some(season) && number.is_none_or(|number| part.number == Some(number))
+        })
+    };
+    Ok(seasons.iter().all(|season| listed(*season, None))
+        && (named.iter()).all(|part| listed(part.season, Some(part.number))))
 }
 
 /// The Want of the Title named, if any: the one a repeated want_add widens.

@@ -650,9 +650,10 @@ impl ChangingSource {
 impl MetadataSource for ChangingSource {
     fn search<'a>(
         &'a self,
-        _query: &'a TitleQuery,
+        query: &'a TitleQuery,
     ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
-        futures::future::ready(Ok(Vec::new())).boxed()
+        let titles = self.titles.lock().unwrap().values().cloned().collect();
+        Box::pin(async move { FakeMetadataSource { titles }.search(query).await })
     }
 
     fn lookup<'a>(

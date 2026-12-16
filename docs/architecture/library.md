@@ -126,6 +126,12 @@
 **Because:** the wants crate writes Titles and cannot depend on the library crate; the rules are a table over metadata words, tested in one place.
 **Revisit if:** people want their own Tag rules; then a script over `TitleFacts`.
 
+### A field a Title gains from the source fills at its next refresh
+**Chose:** a new `TitleRecord` field the source serves, such as `genre` (#1874), is empty on stored Titles until their next match or refresh (#2016). A released film, or a show whose Want is done with `future` off, is refreshed only when a person asks.
+**Over:** a backfill at open, or a lookup per stored Title.
+**Because:** the store is frozen: records only grow, and a read must take the old shape as it is. A backfill would spend a metadata call per Title.
+**Revisit if:** a field must be there for every Title at once, such as one a rule reads.
+
 ### Tags say what a Title is, not where it comes from or who made it
 **Chose:** the Classifier tags no country, studio or network (#1947). Stored ones go at the Title's next refresh; a film already out is refreshed only when a person refreshes or rematches it.
 **Over:** keeping them as Tags, or showing them apart from the descriptive ones; filtering stored ones where Tags are read.

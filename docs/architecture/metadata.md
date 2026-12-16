@@ -65,6 +65,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** a person's films should get Tags, ids and posters without asking (BEHAVIORS.md 8.6), but hundreds at once must not hammer the source (BEHAVIORS.md 7.4). Keeping the queue in the store resumes it after a restart. A match that names a Title already held under another row is left with that reason; a refresh of that other row merges it in when that loses nothing (below).
 **Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
 
+### A new Want on a matched Title takes its match ([#2016](https://github.com/delicatematter/bowerbird/issues/2016))
+**Chose:** `ask_in` writes the new Want matched when `title.metadata_at` is set and the stored Parts list all the Scope can take now (`scope_listed`). Otherwise the worker matches it as before.
+**Over:** matching every new Want again, which is a refresh nobody asked for.
+**Because:** a second match replaced the poster, genre and Tags when the person asked only for an episode, and it looked like damage. The stored list is as old as the last fill, and a Want done with `future` off is never refreshed: an ask naming an episode or season the list lacks, or whole seasons with `future` off, would never see what aired since. The match reads the current list.
+**Revisit if:** those matches still replace a poster or Tags people chose to keep; then look the show up by id at the ask and take its Parts alone.
+
 ### A folder name that finds nothing or only a Near match tries the files' name
 **Chose:** when the search for an adopted Title's name finds nothing or only a Near match, the worker searches once more by the name its video files give (`files_name`), only if that differs from the Title's. When files give different names and the folder's name found nothing, the Title needs a match, and the reason lists the names (#1032).
 **Over:** the files' name first; the most common name among files that disagree; searching every name the files give.
