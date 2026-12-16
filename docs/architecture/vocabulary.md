@@ -635,7 +635,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Restart key | `SettingsSection::RESTART`, `Field::restarts` | `restarts` | A setting that only a restart of `serve` applies, with why. |
 | Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `locked`, `restarts`, `description`, `example`, `x-order` | One key of a settings section or Config kind as an input sees it. |
 | Draft | `DraftProvider`, `useDraft`, `ui/src/draft.ts` (UI) | | A Settings subpage's, or one list item's form's, unsaved edits. |
-| Notice | `say`, `sayDone`, `Notice`, `ui/src/notice.tsx` (UI) | | A sign that an action worked: a word (Saved, Added, Canceled, Removed), and the name of what it touched, a Title as a link, drawn once in the app's frame so it outlives a page change. Not a page's own `.notice` line (Account), nor TMDB's attribution notice. |
+| Notice | `say`, `sayDone`, `Notice`, `ui/src/notice.tsx`, `TestButton` (UI) | | A sign that an action worked: a word (Saved, Added, Canceled, Removed, Tested, Checked), and the name of what it touched, a Title as a link, then a Test's or Check's answer, drawn once in the app's frame so it outlives a page change. Not a page's own `.notice` line (Account), nor TMDB's attribution notice. |
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/profiles/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections; never a form on the list. |
 | Modal | `Modal`, `ui/src/modal.tsx` (UI) | | The one shell over the page that every dialog opens in; it holds the keyboard until it closes. |
 | Confirm | `Confirm`, `useConfirm`, `KEEP_LABEL` (UI) | | The question a destructive action asks in place: the action, then Keep. |

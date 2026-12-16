@@ -444,12 +444,14 @@ button.switch:disabled:hover {
   transform: none;
 }
 
+/* Hover rings the track and never recolors it: an on track drawn gray under the pointer read as disabled (#2192). */
 button.switch:hover:not(:disabled)::before {
-  background: var(--rim);
+  box-shadow: 0 0 0 2px var(--rim);
 }
 
-button.switch[aria-checked="true"]:hover:not(:disabled)::before {
-  background: var(--dim);
+/* Busy, unlike disabled, stays at full strength: a Switch saving its click reads its new value. */
+button[aria-busy="true"] {
+  cursor: progress;
 }
 
 /* ---- Header and page shell */

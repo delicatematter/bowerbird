@@ -7,10 +7,14 @@ import { Confirm, useConfirm } from "../confirm";
 import { FieldError, FieldKey, HelpMark, OriginWord, useSecretList } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { ListHead } from "../page-head";
+import { TestButton } from "../test-button";
 import { at } from "../tree";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "../types";
-import { CLIENT_STATE_WORDS, REACHED_WORDS, TESTING_WORD, pillClass } from "../words";
+import { CLIENT_STATE_WORDS, ASKING_LABEL, REACHED_WORDS, TEST_FAILED, pillClass } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
+
+/** Null: no key is set. */
+const reachedWord = (reached: CompareTestOutput[Source]) => (reached === null ? CLIENT_STATE_WORDS.off : REACHED_WORDS[reached]);
 
 /** A stored connection as `settings_get` and `secret_list` give it. */
 type Stored = { source: Source; name: string; url: string; keyName: string | null; keySet: boolean; locked: string | null };
@@ -36,22 +40,29 @@ export function CompareConnections() {
   const [open, setOpen] = useState<{ source?: Source }>();
   // Only the newest test's answer shows: one started before a save would show the old state.
   const latest = useRef(0);
-  const test = () => {
+  /** Undefined when the call failed. */
+  const test = (): Promise<CompareTestOutput | undefined> => {
     const run = ++latest.current;
     setTesting(true);
     setFailed(undefined);
-    call<CompareTestOutput>("compare_test")
+    return call<CompareTestOutput>("compare_test")
       .then(
-        (answer) => run === latest.current && setReached(answer),
-        (error: unknown) => run === latest.current && setFailed(toOperationError(error)),
+        (answer) => {
+          if (run === latest.current) setReached(answer);
+          return answer;
+        },
+        (error: unknown) => {
+          if (run === latest.current) setFailed(toOperationError(error));
+          return undefined;
+        },
       )
       .finally(() => run === latest.current && setTesting(false));
   };
   // A state shows without a click: the test only reads.
-  useEffect(test, []);
+  useEffect(() => void test(), []);
   const changed = () => {
     announceChange();
-    test();
+    void test();
   };
   const loaded = [settings, secrets].find((load) => load.status !== "ready");
   const stored = settings.status === "ready" && secrets.status === "ready" ? storedOf(settings.value, secrets.value) : [];
@@ -106,7 +117,7 @@ function ConnectionRow(props: {
   /** Undefined before the first test answers; null when no key is set. */
   reached?: CompareTestOutput[Source];
   testing: boolean;
-  onTest: () => void;
+  onTest: () => Promise<CompareTestOutput | undefined>;
   onEdit: () => void;
   onRemoved: () => void;
 }) {
@@ -133,14 +144,14 @@ function ConnectionRow(props: {
       setRemoving(false);
     }
   };
+  // The last answer stays while a Test asks again; its button reads Testing.
   const state =
-    props.testing ? (
-      <span className="pill pill-off">{TESTING_WORD}</span>
-    ) : reached === undefined ? null : reached === null ? (
-      <span className="pill pill-off">{CLIENT_STATE_WORDS.off}</span>
+    reached === undefined ? (
+      props.testing && <span className="pill pill-off">{ASKING_LABEL.Test}</span>
     ) : (
-      <span className={pillClass(reached === "ready" ? undefined : "trouble")}>{REACHED_WORDS[reached]}</span>
+      <span className={pillClass(reached === null ? "off" : reached === "ready" ? undefined : "trouble")}>{reachedWord(reached)}</span>
     );
+  const ask = () => props.onTest().then((answer) => (answer ? reachedWord(answer[source]) : TEST_FAILED));
   return (
     <tr data-connection={source}>
       <td className="row-name">{name}</td>
@@ -160,9 +171,7 @@ function ConnectionRow(props: {
           </Confirm>
         ) : (
           <>
-            <button type="button" aria-label={`Test ${name}`} disabled={props.testing} onClick={props.onTest}>
-              Test
-            </button>
+            <TestButton name={name} label={`Test ${name}`} ask={ask} />
             {connection.locked ? (
               <OriginWord mark={{ origin: "locked", why: connection.locked }} name={name} />
             ) : (

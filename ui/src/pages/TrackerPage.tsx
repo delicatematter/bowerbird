@@ -8,6 +8,7 @@ import { same } from "../draft";
 import { DraftPage } from "../form";
 import { Help } from "../help";
 import { redirect } from "../router";
+import { TestButton } from "../test-button";
 import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { ruleWords } from "../placement-rule-list";
 import { newTracker, offeredScripts } from "../tracker-add";
@@ -21,7 +22,6 @@ import {
   pillClass,
   scriptSavedWords,
   TEST_FAILED,
-  TESTING_WORD,
   trackerOn,
   trackerState,
 } from "../words";
@@ -349,23 +349,23 @@ function rateLimitWords(limit: RateLimit): string {
  * it. The state word beside it gives the answer's word once the re-read after it lands.
  */
 function Test({ id, name, disabled }: { id: string; name: string; disabled: boolean }) {
-  const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<{ read: number } | { error: OperationError }>();
-  const test = () => {
-    setTesting(true);
+  const test = () =>
     call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true })
-      .then((answer) => setResult({ read: answer.releases.length }))
-      .catch((error: unknown) => setResult({ error: toOperationError(error) }))
-      .finally(() => {
-        setTesting(false);
-        announceChange();
-      });
-  };
+      .then(
+        (answer) => {
+          setResult({ read: answer.releases.length });
+          return countOf(answer.releases.length, "Release");
+        },
+        (error: unknown) => {
+          setResult({ error: toOperationError(error) });
+          return TEST_FAILED;
+        },
+      )
+      .finally(announceChange);
   return (
     <span className="tracker-test">
-      {testing ? (
-        <span className="pill pill-off">{TESTING_WORD}</span>
-      ) : result && "error" in result ? (
+      {result && "error" in result ? (
         <span>
           <span className={pillClass("trouble")}>{TEST_FAILED}</span>
           <Help text={result.error.message} about={TEST_FAILED} />
@@ -373,9 +373,7 @@ function Test({ id, name, disabled }: { id: string; name: string; disabled: bool
       ) : (
         result && countOf(result.read, "Release")
       )}
-      <button type="button" aria-label={`Test ${name}`} disabled={disabled || testing} onClick={test}>
-        Test
-      </button>
+      <TestButton name={name} label={`Test ${name}`} disabled={disabled} ask={test} />
     </span>
   );
 }

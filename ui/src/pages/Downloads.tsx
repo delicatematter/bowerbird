@@ -8,8 +8,9 @@ import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
+import { TestButton } from "../test-button";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, TESTING_WORD, clientTone, downloadTone, downloadWord, nameAndYear, percent, pillClass, sizeLabel } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, percent, pillClass, sizeLabel } from "../words";
 
 const PAGE = 100;
 
@@ -48,37 +49,32 @@ export function useClientState(): Pick<DownloadListOutput, "client" | "error"> |
 export function ClientHead({ title }: { title: ReactNode }) {
   const shown = useClientState();
   const [tested, setTested] = useState<Pick<DownloadListOutput, "client" | "error">>();
-  const [testing, setTesting] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
   // Only the newest answer shows: a test started before a save would show the old state.
   const latest = useRef(0);
   // A re-read after a save is newer than any test.
   useEffect(() => {
+    latest.current++;
     setTested(undefined);
     setFailed(undefined);
   }, [shown]);
   const test = () => {
     const run = ++latest.current;
-    setTesting(true);
     setFailed(undefined);
-    call<DownloadListOutput>("download_list", { limit: 1 })
-      .then(
-        (answer) => run === latest.current && setTested(answer),
-        (error: unknown) => run === latest.current && setFailed(toOperationError(error)),
-      )
-      .finally(() => run === latest.current && setTesting(false));
+    return call<DownloadListOutput>("download_list", { limit: 1 }).then(
+      (answer) => {
+        if (run === latest.current) setTested(answer);
+        return CLIENT_STATE_WORDS[answer.client];
+      },
+      (error: unknown) => {
+        if (run === latest.current) setFailed(toOperationError(error));
+        return TEST_FAILED;
+      },
+    );
   };
   return (
     <>
-      <PageHead
-        title={title}
-        summary={testing ? <span className="pill pill-off">{TESTING_WORD}</span> : <ClientPill client={tested ?? shown} />}
-        actions={
-          <button type="button" disabled={testing} onClick={test}>
-            Test
-          </button>
-        }
-      />
+      <PageHead title={title} summary={<ClientPill client={tested ?? shown} />} actions={<TestButton name={DOWNLOAD_CLIENT_NAME} ask={test} />} />
       {failed && <ErrorBox error={failed} />}
     </>
   );

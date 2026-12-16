@@ -2,7 +2,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { ErrorBox, ErrorWords, Loading, useAction, useChoices } from "./common";
 import { Link } from "./router";
-import { Switch } from "./switch";
 import { ProfileLevels } from "./level-bar";
 import { DEFAULT_PROFILE_LABEL } from "./words";
 
@@ -82,23 +81,6 @@ export function ProfileSetting(props: {
   return (
     <>
       <ProfileSelect value={picked ?? current} onChange={choose} disabled={action.pending} beside={beside} minutes={minutes} />
-      {action.error && <ErrorBox error={action.error} />}
-    </>
-  );
-}
-
-/** A Title's never upgrade, saved as soon as it is flipped. */
-export function NeverUpgrade(props: { on: boolean; onSet: (on: boolean) => Promise<unknown> }) {
-  const action = useAction();
-  const [flipped, setFlipped] = useState<boolean>();
-  useEffect(() => setFlipped(undefined), [props.on, action.error]);
-  const set = (on: boolean) => {
-    setFlipped(on);
-    action.run(() => props.onSet(on));
-  };
-  return (
-    <>
-      <Switch on={flipped ?? props.on} label="Never upgrade" disabled={action.pending} onChange={set} />
       {action.error && <ErrorBox error={action.error} />}
     </>
   );

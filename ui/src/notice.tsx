@@ -7,7 +7,8 @@ import { DONE_LABEL, nameAndYear } from "./words";
 /** What an action touched: its name, and its page when it has one. */
 export type NoticeTarget = { name?: string; to?: string };
 
-export type Said = NoticeTarget & { word: string };
+/** `answer`: what a Test or Check answered, after what it touched. */
+export type Said = NoticeTarget & { word: string; answer?: string };
 
 /** What a save names once it worked; false when it did not, which says nothing. */
 export type Saved = NoticeTarget | false;
@@ -63,6 +64,7 @@ export function Notice() {
       {now.word}
       {now.name && " "}
       {now.name && (now.to ? <Link to={now.to}>{now.name}</Link> : now.name)}
+      {now.answer && ` · ${now.answer}`}
     </p>
   );
 }

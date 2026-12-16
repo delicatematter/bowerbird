@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { When, Empty, ErrorBox, ItemTrouble, Loading, SeedingWords, useAction, useLoad } from "../common";
+import { When, Empty, ErrorBox, ItemTrouble, Loading, SeedingWords, useLoad } from "../common";
 import { AddButton } from "../form";
 import { Help } from "../help";
 import type { LiveMessage } from "../live";
@@ -21,7 +21,7 @@ import {
   type TrackerState,
   type Tone,
 } from "../words";
-import { Switch } from "../switch";
+import { SavedSwitch } from "../saved-switch";
 import { hasBuiltin, RemoveItem, saveItems } from "./SettingsBlocks";
 
 const TRACKERS = "/settings/trackers";
@@ -140,19 +140,14 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; sc
 
 /** Saves the item at once with `site.on` switched. */
 function OnSwitch({ file, name }: { file: Item; name: string }) {
-  const action = useAction();
   const item = file.item;
   if (item === null || typeof item !== "object") return null;
   return (
-    <>
-      <Switch
-        on={switchedOn(item)}
-        label={`${name} on`}
-        disabled={action.pending}
-        onChange={(on) => action.run(() => saveItems([{ kind: "tracker", id: file.id, item: withAt(item, "site.on", on) }]))}
-      />
-      {action.error && <ErrorBox error={action.error} />}
-    </>
+    <SavedSwitch
+      on={switchedOn(item)}
+      label={`${name} on`}
+      onSet={(on) => saveItems([{ kind: "tracker", id: file.id, item: withAt(item, "site.on", on) }])}
+    />
   );
 }
 

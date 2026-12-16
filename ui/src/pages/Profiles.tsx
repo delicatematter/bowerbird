@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type ReactNode } from "react";
+import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { ErrorBox, fieldOf, ItemTrouble, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
@@ -8,8 +8,9 @@ import { Help } from "../help";
 import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from "../level-bar";
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
+import { TestButton } from "../test-button";
 import type { ConfigListOutput, Item, NewWantProfileSetOutput, ProfileCheckOutput, ProfileSummary } from "../types";
-import { choiceWords, countOf, DEFAULT_PROFILE_LABEL, qualityLabel, spanLabel } from "../words";
+import { choiceWords, countOf, DEFAULT_PROFILE_LABEL, qualityLabel, spanLabel, NOT_TAKEN_LABEL, TAKEN_LEVEL_LABEL, TEST_FAILED } from "../words";
 import { ConfigItemForm, hasBuiltin, RemoveItem, type Seed } from "./SettingsBlocks";
 
 const PROFILES = "/settings/profiles";
@@ -163,24 +164,35 @@ export function ProfilePage({ id }: { id: string }) {
   );
 }
 
+/** The Check's answer as its result's first words read it. */
+const checkWords = (result: ProfileCheckOutput) =>
+  result.level != null && !result.rule_reason ? `${result.language_judged ? TAKEN_LEVEL_LABEL : "Level"} ${result.level}` : NOT_TAKEN_LABEL;
+
 function Check({ profile }: { profile: string }) {
   const [name, setName] = useState("");
   const [gb, setGb] = useState("");
   const [running, setRunning] = useState("");
   const [result, setResult] = useState<ProfileCheckOutput>();
   const [error, setError] = useState<OperationError>();
+  const button = useRef<HTMLButtonElement>(null);
   const check = () => {
-    if (!name.trim()) return;
     setError(undefined);
     const input: Record<string, unknown> = { profile_id: profile, release_name: name.trim() };
     if (Number(gb) > 0) input.bytes = Math.round(Number(gb) * 1e9);
     if (running.trim()) input.running = running.trim();
-    call<ProfileCheckOutput>("profile_check", input)
-      .then(setResult)
-      .catch((e: unknown) => {
+    return call<ProfileCheckOutput>("profile_check", input).then(
+      (answer) => {
+        setResult(answer);
+        return checkWords(answer);
+      },
+      (e: unknown) => {
+        const refused = toOperationError(e);
         setResult(undefined);
-        setError(toOperationError(e));
-      });
+        setError(refused);
+        // A refused running time shows at its field.
+        return refused.kind === "invalid_input" && fieldOf(refused)?.[0] === "running" ? undefined : TEST_FAILED;
+      },
+    );
   };
   // Only `running` (a Span) can be refused at a field: the name is any text and the size is computed here.
   const at = error?.kind === "invalid_input" ? fieldOf(error) : undefined;
@@ -209,7 +221,7 @@ function Check({ profile }: { profile: string }) {
         onKeyDown={(event) => {
           if (event.key !== "Enter") return;
           event.preventDefault();
-          check();
+          button.current?.click();
         }}
       >
         {field("check-name", "Release name", <input id="check-name" type="text" placeholder="Film.2020.1080p.WEB-DL-GRP" value={name} onChange={edit(setName)} />)}
@@ -221,9 +233,7 @@ function Check({ profile }: { profile: string }) {
           runningRefused,
         )}
         <div className="toolbar">
-          <button type="button" disabled={!name.trim()} onClick={check}>
-            Check
-          </button>
+          <TestButton ref={button} verb="Check" name={name.trim()} disabled={!name.trim()} ask={check} />
         </div>
       </div>
       {error && !runningRefused && <ErrorBox error={error} />}
@@ -235,12 +245,14 @@ function Check({ profile }: { profile: string }) {
             {result.per_hour && ` · ${result.per_hour}`} ·{" "}
             {result.level != null && !result.rule_reason ? (
               <>
-                {result.language_judged ? "Taken, Level" : "Level"} <b>{result.level}</b>
+                {result.language_judged ? TAKEN_LEVEL_LABEL : "Level"} <b>{result.level}</b>
                 {result.on_target && ", on target"}
                 {!result.language_judged && ", language not checked"}
               </>
             ) : (
-              <span className="trouble">Not taken: {result.rule_reason ?? result.lacked ?? "no Level"}</span>
+              <span className="trouble">
+                {NOT_TAKEN_LABEL}: {result.rule_reason ?? result.lacked ?? "no Level"}
+              </span>
             )}
           </p>
           <ul className="evaluated">

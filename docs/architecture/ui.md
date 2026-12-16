@@ -448,6 +448,18 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** Remove leaves the page it acts on, so its sign has to outlive that page (#1909). Fixed, its going moves nothing. A page test reads it with no clock, since happy-dom never ends an animation. #1881: Save, Add and Cancel Want gave no sign. With the answer in the type, a new form cannot compile without saying what it saved. Add from search also empties the search field: the list reopened under the notice and re-sorted as it re-read.
 **Revisit if:** a sign needs more than a word and a link, such as Undo.
 
+### A Test or Check says its answer in the notice
+**Chose:** every Test and Check button is `TestButton` (`ui/src/test-button.tsx`). While it asks, it reads Testing or Checking and is busy, not disabled. Its answer goes to the notice after what it asked: "Tested qBittorrent · Not set up", "Checked Sonarr · 40 Titles". The page's state word or result shows the same answer. A call that failed says Failed. A refused input says nothing in the notice; the refusal shows at its field.
+**Over:** a result word beside the state word; a disabled button while it asks.
+**Because:** #2192: a Test whose answer matched what the page already showed changed nothing, so the click looked dead. A disabled button is drawn faded and reads as unavailable. Held by `ui/scripts/test-button.test.ts`, which also fails on a Test or Check button drawn without `TestButton`.
+**Revisit if:** a Test takes long enough to need its progress shown.
+
+### A Switch reads its value at once, busy while it saves
+**Chose:** a Switch that saves on its click is `SavedSwitch`. It shows the new value at once and is `busy` until the save answers. `disabled` stays for a Switch that cannot change, such as a locked key. Hover rings the track and never recolors it.
+**Over:** disabling it while it saves; a lighter or grayer track under the pointer.
+**Because:** #2192: an on Switch under the pointer and a Switch disabled while saving were both drawn gray, which reads as disabled, until a reload. Held by `ui/scripts/switch-busy.test.ts`.
+**Revisit if:** a save takes long enough that a person needs to see it waiting.
+
 ### Activity's Feeds lists only Trackers with a Feed
 **Chose:** a Tracker saved with `searching.feed: false` is left out of Activity's Feeds.
 **Over:** listing it with a neutral "No Feed" and its search Schedule.

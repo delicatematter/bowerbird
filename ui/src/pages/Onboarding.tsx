@@ -12,6 +12,7 @@ import { Link, navigate, useLocation } from "../router";
 import { sayDone } from "../notice";
 import { SaveCancel } from "../save-cancel";
 import { Switch } from "../switch";
+import { TestButton } from "../test-button";
 import { Named, namesOf, useTrackerList } from "../tracker-names";
 import type {
   ImportCheckOutput,
@@ -24,7 +25,7 @@ import type {
   SourceFound,
 } from "../types";
 import { Help } from "../help";
-import { everyError } from "../words";
+import { TEST_FAILED, countOf, everyError } from "../words";
 import { ConnectionField } from "./CompareConnections";
 import { ClientHead } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
@@ -351,19 +352,33 @@ function ImportStep({ onNext }: { onNext: () => void }) {
     return error && <FieldError>{error}</FieldError>;
   };
   const besideAny = field !== undefined && SOURCES.some(({ source }) => field[0].startsWith(`${source}_`));
-  const act = (what: "check" | "import") => {
-    setBusy(what);
+  const check = () => {
+    setBusy("check");
     setError(undefined);
-    const work =
-      what === "check"
-        ? call<ImportCheckOutput>("import_check", input()).then(setFound)
-        : call<ImportGetOutput>("import_run", input()).then(() => undefined);
-    work.catch((e: unknown) => setError(toOperationError(e))).finally(() => setBusy(undefined));
+    return call<ImportCheckOutput>("import_check", input())
+      .then(
+        (answer) => {
+          setFound(answer);
+          return countOf((answer.radarr?.titles ?? 0) + (answer.sonarr?.titles ?? 0), "Title");
+        },
+        (e: unknown) => {
+          const refused = toOperationError(e);
+          setError(refused);
+          // A refused input shows at its field.
+          return refused.kind === "invalid_input" && fieldOf(refused) ? undefined : TEST_FAILED;
+        },
+      )
+      .finally(() => setBusy(undefined));
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    act("import");
+    setBusy("import");
+    setError(undefined);
+    call<ImportGetOutput>("import_run", input())
+      .catch((e: unknown) => setError(toOperationError(e)))
+      .finally(() => setBusy(undefined));
   };
+  const checked = SOURCES.filter(({ source }) => given[source].url.trim()).map(({ name }) => name);
   const edit = (source: Source, key: "url" | "api_key", value: string) => {
     setGiven({ ...given, [source]: { ...given[source], [key]: value } });
     setFound(undefined);
@@ -465,7 +480,7 @@ function ImportStep({ onNext }: { onNext: () => void }) {
       </label>
       {shown && !besideAny && field?.[0] !== "profile_id" && <ErrorBox error={shown} />}
       <label className="check">
-        <Switch on={shadow} label="Start in Shadow" disabled={save.pending} onChange={setShadow} /> Start in Shadow{" "}
+        <Switch on={shadow} label="Start in Shadow" busy={save.pending} onChange={setShadow} /> Start in Shadow{" "}
         {mode && <HelpMark field={mode} name="Start in Shadow" />}
       </label>
       {refused.length > 0 && (
@@ -479,9 +494,7 @@ function ImportStep({ onNext }: { onNext: () => void }) {
       )}
       {save.error && <ErrorBox error={save.error} />}
       <p className="actions">
-        <button type="button" disabled={busy !== undefined || state.running || save.pending} onClick={() => act("check")}>
-          Check
-        </button>{" "}
+        <TestButton verb="Check" name={checked.join(" and ")} disabled={busy === "import" || state.running || save.pending} ask={check} />{" "}
         <button type="submit" className="primary" disabled={busy !== undefined || state.running || save.pending}>
           Import
         </button>{" "}

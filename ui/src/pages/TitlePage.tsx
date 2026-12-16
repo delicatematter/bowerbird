@@ -95,7 +95,8 @@ import {
 } from "../words";
 import type { PickAt } from "../release-pick";
 import { TitlePick } from "../title-pick";
-import { NeverUpgrade, ProfileSetting } from "../profile-select";
+import { ProfileSetting } from "../profile-select";
+import { SavedSwitch } from "../saved-switch";
 import { type Frame, framesOf, LABELED_FRAMES } from "../frames";
 import { AttemptPick } from "../unmatched";
 import { isWantable } from "../rematch";
@@ -532,7 +533,8 @@ function Facts(props: {
       </dd>
       <dt>Never upgrade</dt>
       <dd>
-        <NeverUpgrade
+        <SavedSwitch
+          label="Never upgrade"
           on={title.never_upgrade}
           onSet={(never_upgrade) => call<TitleSetOutput>("title_set", { title_id: title.id, never_upgrade })}
         />
@@ -607,7 +609,8 @@ function NewEpisodes(props: {
           ref={confirm.opener}
           on={wanted ?? future}
           label="Get new episodes"
-          disabled={action.pending || (asks(want) && !onAsk)}
+          busy={action.pending}
+          disabled={asks(want) && !onAsk}
           onChange={(on) => (cancels && !on ? confirm.ask(true) : toggle(on))}
         />
       )}
@@ -860,7 +863,7 @@ function SeasonSwitch(props: { title: Title; label: string; on: boolean; cancels
             ref={confirm.opener}
             on={clicked ?? on}
             label={label}
-            disabled={action.pending}
+            busy={action.pending}
             onChange={(next) => (cancels && !next ? confirm.ask(true) : click(next))}
           />
           <span>{WANTED_LABEL}</span>

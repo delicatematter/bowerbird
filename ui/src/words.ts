@@ -1177,7 +1177,11 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
   return "ready";
 }
 
-/** A Tracker's Test that read no page. */
+/** A Profile's Check of a Release name: it would take it at a Level, or not. */
+export const TAKEN_LEVEL_LABEL = "Taken, Level";
+export const NOT_TAKEN_LABEL = "Not taken";
+
+/** A Test whose call failed. */
 export const TEST_FAILED = "Failed";
 
 /** Bowerbird calls it: unset, off, sign_in_held and paused it does not. */
@@ -1466,8 +1470,11 @@ export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
   ready: "Answering",
 };
 
-/** While a Test of a Tracker, a Compare connection or the download client waits for its answer. */
-export const TESTING_WORD = "Testing";
+/** A Test or Check button while it waits for its answer (#2192). */
+export const ASKING_LABEL = { Test: "Testing", Check: "Checking" } as const;
+
+/** The Notice's word once a Test or Check answers (#2192). */
+export const ASKED_LABEL = { Test: "Tested", Check: "Checked" } as const;
 
 /** A Compare test of a stored Sonarr or Radarr. */
 export const REACHED_WORDS: Record<Reached, string> = {
