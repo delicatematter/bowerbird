@@ -5898,4 +5898,103 @@ mod tests {
         live.sort_unstable();
         assert_eq!(live, films);
     }
+
+    /// #1926: a Title a person placed on a folder stays placed there when the folder is added
+    /// again as a Media path under a new id, though the new id goes last.
+    #[tokio::test]
+    async fn a_folder_added_again_under_a_new_id_keeps_its_titles_picks() {
+        use crate::media_path_choice::MediaPathReason;
+        use crate::operations::{PlacementExplain, PlacementExplainInput};
+        use bowerbird_core::{CallContext, Caller};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (main, vault) = (dir.path().join("main"), dir.path().join("vault"));
+        touch(
+            &main,
+            "Amber Ridge (2019)/Amber Ridge (2019) [WEBDL-1080p].mkv",
+            2000,
+        );
+        touch(
+            &vault,
+            "Copper Lane (2004)/Copper Lane (2004) [Bluray-1080p].mkv",
+            2000,
+        );
+        let store = store_in(dir.path());
+        let films = || {
+            vec![PlacementRule {
+                kind: Kind::Film,
+                tags: Vec::new(),
+            }]
+        };
+        let placing = |second: &str| {
+            scanner_placing(
+                &store,
+                &[
+                    ("main", main.clone(), films()),
+                    (second, vault.clone(), films()),
+                ],
+                Tagged(BTreeMap::new()),
+            )
+        };
+        let wanted = store
+            .call(|connection| {
+                let input = NewWant {
+                    kind: Kind::Film,
+                    name: "Cedar Hollow".into(),
+                    year: Some(2011),
+                    ids: ExternalIds::default(),
+                    scope: Scope::default(),
+                    profile_id: ProfileId::new("hd"),
+                };
+                let picked = want::Picked {
+                    media_path_id: Some(MediaPathId::new("vault")),
+                    tags: Vec::new(),
+                };
+                let (placeable, adopts) = (want::all_placeable(), want::adopts_nothing());
+                want::add_picked(
+                    connection,
+                    &EventBus::default(),
+                    input,
+                    &picked,
+                    &placeable,
+                    &adopts,
+                    "local",
+                )
+            })
+            .await
+            .unwrap();
+        let explain = |scan: &LibraryScan| {
+            let explain = PlacementExplain {
+                store: store.clone(),
+                library_config: scan.library_config.clone(),
+            };
+            let title_id = wanted.title.id.clone();
+            async move {
+                let context = CallContext {
+                    caller: Caller::User(bowerbird_core::id::UserId::generate()),
+                };
+                let choice = explain
+                    .call(context, PlacementExplainInput { title_id })
+                    .await
+                    .unwrap()
+                    .choice
+                    .unwrap();
+                (choice.media_path_id, choice.reason)
+            }
+        };
+
+        let before = placing("vault");
+        before.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(
+            explain(&before).await,
+            (MediaPathId::new("vault"), MediaPathReason::Picked)
+        );
+
+        let after = placing("archive");
+        after.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(
+            explain(&after).await,
+            (MediaPathId::new("archive"), MediaPathReason::Picked)
+        );
+    }
 }

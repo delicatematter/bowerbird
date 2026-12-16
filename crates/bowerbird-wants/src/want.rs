@@ -286,6 +286,24 @@ pub fn pick_media_path_unless_picked(
     Ok(())
 }
 
+/// Points every Title picked onto Media path `from` at `to`; returns how many moved.
+pub fn move_picked_media_path(
+    connection: &Connection,
+    from: &MediaPathId,
+    to: &MediaPathId,
+) -> Result<usize, StoreError> {
+    let mut picked = title_records_where(
+        connection,
+        "json_extract(body, '$.picked_media_path_id') = ?1",
+        [from.as_str()],
+    )?;
+    for title in &mut picked {
+        title.picked_media_path_id = Some(to.clone());
+        write_title(connection, title)?;
+    }
+    Ok(picked.len())
+}
+
 /// The one refusal of every operation that makes or re-aims a Want: a conflict
 /// when `title` is [`Unplaceable`].
 pub fn refuse_unplaceable(
@@ -5375,18 +5393,29 @@ fn titles_where(
     condition: &str,
     params: impl Params,
 ) -> Result<Vec<Title>, StoreError> {
+    Ok(title_records_where(connection, condition, params)?
+        .into_iter()
+        .map(|record| record.title())
+        .collect())
+}
+
+/// [`titles_where`] as stored.
+fn title_records_where(
+    connection: &Connection,
+    condition: &str,
+    params: impl Params,
+) -> Result<Vec<TitleRecord>, StoreError> {
     let mut statement =
         connection.prepare(&format!("SELECT id, body FROM title WHERE {condition}"))?;
     let rows = statement.query_map(params, |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
-    let mut titles = Vec::new();
+    let mut records = Vec::new();
     for row in rows {
         let (id, body) = row?;
-        let record: TitleRecord = record::decode("title", &id, &body)?;
-        titles.push(record.title());
+        records.push(record::decode("title", &id, &body)?);
     }
-    Ok(titles)
+    Ok(records)
 }
 
 /// A Part as stored: [`Part`] with what pages do not show on each Part. `download` is not

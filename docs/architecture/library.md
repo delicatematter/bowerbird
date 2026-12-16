@@ -139,7 +139,7 @@
 **Revisit if:** two distinct files of one size and one header turn up often enough that names keep refusing to decide.
 
 ### A folder added again under a new id takes over the old id's rows
-**Chose:** at each scan's start, a Media path no longer configured whose `library_last_scan` path is a configured Media path's path gives that Media path all its media file and ignore rows, under the store's lock (#1855). A row the new id already has at that path stays behind. Its unmatched rows are dropped: the new id's scan lists them again.
+**Chose:** at each scan's start, a Media path no longer configured whose `library_last_scan` path is a configured Media path's path gives that Media path all its media file and ignore rows and every Title's pick of it, under the store's lock (#1855, #1926). A row the new id already has at that path stays behind. Its unmatched rows are dropped: the new id's scan lists them again.
 **Over:** following each file by relative path and size, as moved files do; moving the rows when Config saves.
 **Because:** the old id is gone from Config, so following never looks at its records, and its films read as second videos of their own Titles. The last scan's path says the folder is the same, so nothing per file is guessed. Config's save hooks only check and hold no store, and the worker scans a Media path as soon as it is added.
 **Revisit if:** a Media path is removed before any scan of it, or added again at another mount point of the same disk.

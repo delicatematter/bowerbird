@@ -751,6 +751,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `library_unmatched_counts_agree_with_what_each_filter_lists`; `library_unmatched_filters_and_pages`; `ui/scripts/unmatched-page.test.ts`
   - Code: `Unmatchable::waits`; `unmatched_page` (`bowerbird-library/src/library_scan.rs`); `useUnmatched`, `Filters` (`ui/src/unmatched.tsx`)
   - Mutated: `waits` always true (both Rust tests list the removed rows); reasons counted across Media paths (the counts test fails); Every reason as the sum of every reason, the tab shown only with something waiting, Restore without `undo` (each fails one page test)
+- **8.28** A film or show you placed on a library folder stays placed there when the folder is removed and added again under a new id.
+  - Tests: `a_folder_added_again_under_a_new_id_keeps_its_titles_picks`
+  - Code: `re_added::take_over`, `want::move_picked_media_path`
+  - Mutated: picks not moved (`placement_explain` names the first folder by rule)
 
 ## 9. Safety and access
 

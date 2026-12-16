@@ -228,8 +228,8 @@ pub struct PlacementExplainOutput {
 }
 
 pub struct PlacementExplain {
-    store: Store,
-    library_config: LibraryConfig,
+    pub(crate) store: Store,
+    pub(crate) library_config: LibraryConfig,
 }
 
 impl Operation for PlacementExplain {
