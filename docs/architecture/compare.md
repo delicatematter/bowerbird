@@ -115,14 +115,20 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Because:** their indexer's name is theirs, not a Tracker id (see 'Why Bowerbird chose nothing, from what it stores'). Whether the search listed their name is what Bowerbird can measure, and it is what keeps a Release only they could see from reading as a fault of the choice. A Tracker that did not answer may carry it, so only a full answer says Not seen.
 
 ### Two outcomes, and what differs as fields
-**Chose:** a row is Matched when the latest choice and their latest grab have the same name, case aside. Otherwise it is Differed, and `differs` lists the release, the quality, the Tracker, the size, or the side that chose nothing. Each cell says why: their history's quality, indexer, source and score, or why they chose nothing; Decide's Level, reason and what the choice replaces, or why Bowerbird chose nothing.
+**Chose:** a row is Matched when the latest choice and their latest grab have the same name, case aside. Otherwise it is Differed, and `differs` lists the release, the quality, the HDR, the Tracker, the size, or the side that chose nothing. Each cell says why: their history's quality, indexer, source and score, or why they chose nothing; Decide's Level, reason and what the choice replaces, or why Bowerbird chose nothing.
 **Over:** four outcome words over two logs set side by side.
 **Because:** a product decision. No outcome is stored: each call works it out, so the old words leave with no mapping.
 
 ### Quality differs by what both names read to
 **Chose:** both Release names go through Bowerbird's Parser; their source, resolution and remux are compared.
 **Over:** their Quality name against Bowerbird's Level.
-**Because:** their Quality names and a Profile's Levels are different scales, and one Parser reads both names the same way. HDR, codec and audio stay out: their Quality name does not carry them, so a mark there would point at nothing in their cell. The cost: a name the Parser misreads differs falsely.
+**Because:** their Quality names and a Profile's Levels are different scales, and one Parser reads both names the same way. The cost: a name the Parser misreads differs falsely.
+
+### HDR differs as its own field; codec and audio stay out
+**Chose:** each line carries the HDR its name reads to. `hdr` differs when the two lines read another HDR, or one reads none. It is listed apart from `quality`.
+**Over:** folding HDR into `quality`; also comparing codec and audio.
+**Because:** HDR alone can be why the sides chose differently chose an SDR one (#1949). Their Quality name does not carry HDR, so each cell shows the HDR its own name reads to. Folded into `quality`, a row differing only by HDR would mark two equal quality words. An HDR release names its HDR, so a name with none is SDR. Names often leave out codec and audio, so a missing one says nothing.
+**Revisit if:** the trial shows HDR rows differing on names that leave their HDR out.
 
 ### The Tracker is matched by name
 **Chose:** their indexer is Bowerbird's Tracker when either name, in letters and digits before any bracket, holds the other. A size or a Tracker only one side gives never differs, so a search's line never differs by Tracker.

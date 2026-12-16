@@ -14,6 +14,7 @@ import {
   diffCounts,
   filterOf,
   firstWords,
+  hdrWords,
   namedWords,
   openedJob,
   pairLines,
@@ -38,6 +39,7 @@ import type {
   CompareDiff,
   CompareListOutput,
   CompareRow,
+  Hdr,
   JobGetOutput,
   TheirLine,
   TheirNothing,
@@ -317,6 +319,11 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
 
 const NONE = new Set<CompareDiff>();
 
+function hdrPart(hdr: Hdr | null, differs: Set<CompareDiff>) {
+  const word = hdrWords(hdr, differs.has("hdr"));
+  return word && <Part on={differs.has("hdr")}>{word}</Part>;
+}
+
 function Theirs({ line, differs, now }: { line: TheirLine; differs: Set<CompareDiff>; now: number }) {
   return (
     <>
@@ -331,6 +338,7 @@ function Theirs({ line, differs, now }: { line: TheirLine; differs: Set<CompareD
           items={[
             namedWords(line),
             line.quality && <Part on={differs.has("quality")}>{line.quality}</Part>,
+            hdrPart(line.hdr, differs),
             line.indexer && <Part on={differs.has("tracker")}>{line.indexer}</Part>,
             line.seen === false && BOWERBIRD_NOTHING_WORDS.not_seen,
             ...theirWhy(line),
@@ -366,6 +374,7 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
             line.kind && <span className="compare-kind">{CHOICE_KIND_WORDS[line.kind]}</span>,
             choiceLevels(line),
             <Part on={differs.has("quality")}>{line.quality}</Part>,
+            hdrPart(line.hdr, differs),
             line.indexer_id && <Part on={differs.has("tracker")}>{line.indexer_id}</Part>,
             line.bytes != null && <Part on={differs.has("size")}>{sizeLabel(line.bytes)}</Part>,
             shortTimeLabel(line.at, now),

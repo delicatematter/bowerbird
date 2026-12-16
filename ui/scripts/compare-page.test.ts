@@ -15,7 +15,7 @@ const list = (warnings: number, reads: CompareReads = { radarr: null, sonarr: nu
   counts: {
     matched: 0,
     differed: 0,
-    differed_by: { release: 0, quality: 0, tracker: 0, size: 0, bowerbird_nothing: 0, their_nothing: 0 },
+    differed_by: { release: 0, quality: 0, hdr: 0, tracker: 0, size: 0, bowerbird_nothing: 0, their_nothing: 0 },
     bowerbird_nothing_by: {
       not_wanted: 0,
       not_matched: 0,
@@ -76,6 +76,7 @@ test("#1774: a searched line reads would take, and their grab its Trackers lack 
               job_id: null,
               level: null,
               quality: "Blu-ray 2160p remux",
+              hdr: null,
               indexer_id: null,
               kind: null,
               held_level: null,
@@ -96,6 +97,7 @@ test("#1774: a searched line reads would take, and their grab its Trackers lack 
               named: null,
               named_differs: false,
               quality: "WEBDL-2160p",
+              hdr: null,
               grabbed_from: null,
               score: null,
               bytes: null,
@@ -139,6 +141,7 @@ const alone: CompareRow = {
         job_id: "job_01",
         level: "level 1, 2160p",
         quality: "WEB-DL 2160p",
+        hdr: "hdr10",
         indexer_id: "tracker",
         release: "Paper.Lanterns.S03.2160p.WEB-DL.HDR-GRP",
         kind: "higher_level",
@@ -171,6 +174,7 @@ const differed: CompareRow = {
         named: "S01E02",
         named_differs: false,
         quality: "WEBDL-1080p",
+        hdr: null,
         indexer: "Tracker (Prowlarr)",
         grabbed_from: "feed",
         score: 35,
@@ -181,8 +185,14 @@ const differed: CompareRow = {
   },
   bowerbird: {
     lines: [
-      { ...alone.bowerbird.lines[0], release: "Quiet.Harbor.S01E02.720p.WEB-DL-GRP", quality: "WEB-DL 720p", at: hour(6) },
-      { ...alone.bowerbird.lines[0], release: "Quiet.Harbor.S01E02.2160p.WEB-DL-GRP", at: hour(1.8), bytes: 2_000_000_000 },
+      { ...alone.bowerbird.lines[0], release: "Quiet.Harbor.S01E02.720p.WEB-DL-GRP", quality: "WEB-DL 720p", hdr: null, at: hour(6) },
+      {
+        ...alone.bowerbird.lines[0],
+        release: "Quiet.Harbor.S01E02.2160p.WEB-DL-GRP",
+        hdr: null,
+        at: hour(1.8),
+        bytes: 2_000_000_000,
+      },
     ],
     nothing: null,
   },
@@ -209,7 +219,7 @@ test("#1778: each side says what it chose and why, and only what differs is mark
   const [first, second] = page.findAll((e) => e.classList.contains("compare-row") && !e.classList.contains("compare-heads"));
   // Their cell: nothing, and why; Bowerbird's: the Levels and Decide's own words, no click.
   assert.match(words(first), /Nothing · Cutoff not met/);
-  assert.match(words(first), /Higher level · level 2, 1080p → level 1, 2160p · WEB-DL 2160p · tracker · 21.4GB/);
+  assert.match(words(first), /Higher level · level 2, 1080p → level 1, 2160p · WEB-DL 2160p · HDR10 · tracker · 21.4GB/);
   assert.match(words(first), /level 1, 2160p is above level 2, 1080p on disk/);
   assert.deepEqual([...first.querySelectorAll(".differs")].map(words), ["Nothing"]);
   assert.match(words(second), /WEBDL-1080p · Tracker \(Prowlarr\) · Feed · score 35 · 2GB/);
@@ -218,4 +228,41 @@ test("#1778: each side says what it chose and why, and only what differs is mark
     ["Quiet.Harbor.S01E02.1080p.WEB-DL-OTHER", "WEBDL-1080p", "Quiet.Harbor.S01E02.2160p.WEB-DL-GRP", "WEB-DL 2160p"],
     "the Tracker and the size are the same: not marked",
   );
+});
+
+test("#1949: an HDR choice beside their SDR grab marks the HDR on both sides, not the quality", async () => {
+  const hdr: CompareRow = {
+    ...differed,
+    differs: ["release", "hdr"],
+    theirs: {
+      lines: [{ ...differed.theirs.lines[0], release: "Quiet.Harbor.S01E02.2160p.WEB-DL-OTHER", quality: "WEBDL-2160p" }],
+      nothing: null,
+    },
+    bowerbird: {
+      lines: [
+        {
+          ...alone.bowerbird.lines[0],
+          release: "Quiet.Harbor.S01E02.2160p.WEB-DL.DV-GRP",
+          hdr: "dolby_vision",
+          bytes: 2_000_000_000,
+        },
+      ],
+      nothing: null,
+    },
+  };
+  const answer: CompareListOutput = {
+    ...list(0),
+    counts: { ...list(0).counts, differed: 1, differed_by: { ...list(0).counts.differed_by, release: 1, hdr: 1 } },
+    items: [hdr],
+    total: 1,
+  };
+  const page = await mount(Compare, "/compare", { compare_list: answer });
+  const [row] = page.findAll((e) => e.classList.contains("compare-row") && !e.classList.contains("compare-heads"));
+  assert.match(words(row), /WEBDL-2160p · SDR · Tracker \(Prowlarr\)/);
+  assert.match(words(row), /WEB-DL 2160p · Dolby Vision · tracker/);
+  assert.deepEqual(
+    [...row.querySelectorAll(".differs")].map(words),
+    ["Quiet.Harbor.S01E02.2160p.WEB-DL-OTHER", "SDR", "Quiet.Harbor.S01E02.2160p.WEB-DL.DV-GRP", "Dolby Vision"],
+  );
+  assert.equal(page.find(/^HDR/, "button").textContent, "HDR1");
 });

@@ -8,7 +8,7 @@ use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, Kind, Language, Languages, Limit, Offset, Operation,
+    CallContext, ErrorKind, Event, Hdr, Kind, Language, Languages, Limit, Offset, Operation,
     OperationError, Page, PartState, Quality, Span, Title, date,
 };
 use bowerbird_import::ImportSource;
@@ -74,6 +74,8 @@ bowerbird_core::text_enum! {
         Release = "release",
         /// The source, resolution or remux their names read to.
         Quality = "quality",
+        /// The HDR their names read to, or that one reads none.
+        Hdr = "hdr",
         /// Their indexer is not Bowerbird's Tracker.
         Tracker = "tracker",
         Size = "size",
@@ -189,6 +191,7 @@ pub struct CompareCounts {
 pub struct CompareDiffCounts {
     pub release: u32,
     pub quality: u32,
+    pub hdr: u32,
     pub tracker: u32,
     pub size: u32,
     pub bowerbird_nothing: u32,
@@ -301,6 +304,8 @@ pub struct BowerbirdLine {
     pub level: Option<String>,
     /// What its name reads to: `WEB-DL 2160p`.
     pub quality: String,
+    /// The HDR its name reads to; absent when it reads none.
+    pub hdr: Option<Hdr>,
     /// Absent for a search's.
     pub indexer_id: Option<IndexerId>,
     /// RFC 3339. A search's is their grab's.
@@ -334,6 +339,8 @@ pub struct TheirLine {
     pub named_differs: bool,
     /// Their Quality's name, e.g. `WEBDL-1080p`.
     pub quality: Option<String>,
+    /// The HDR its name reads to, by Bowerbird's Parser; absent when it reads none.
+    pub hdr: Option<Hdr>,
     /// Their indexer's name.
     pub indexer: Option<String>,
     /// What found a grab's Release; absent when they did not say.
@@ -568,6 +575,7 @@ impl CompareCounts {
             *match diff {
                 CompareDiff::Release => &mut by.release,
                 CompareDiff::Quality => &mut by.quality,
+                CompareDiff::Hdr => &mut by.hdr,
                 CompareDiff::Tracker => &mut by.tracker,
                 CompareDiff::Size => &mut by.size,
                 CompareDiff::BowerbirdNothing => &mut by.bowerbird_nothing,
@@ -851,6 +859,7 @@ fn differs(ours: &BowerbirdLine, theirs: &TheirLine) -> Vec<CompareDiff> {
     [
         Some(CompareDiff::Release),
         (lead(&ours.read) != lead(&theirs.read)).then_some(CompareDiff::Quality),
+        (ours.hdr != theirs.hdr).then_some(CompareDiff::Hdr),
         tracker.then_some(CompareDiff::Tracker),
         size.then_some(CompareDiff::Size),
     ]
@@ -939,6 +948,7 @@ fn compare(
                     release: release_name.clone(),
                     level: level_name.clone(),
                     quality: bowerbird_core::words::quality_lead(&read),
+                    hdr: read.hdr,
                     indexer_id: Some(indexer_id.clone()),
                     at: date::timestamp(at),
                     job_id: Some(job_id.clone()),
@@ -969,6 +979,7 @@ fn compare(
                         release: took.clone(),
                         level: None,
                         quality: bowerbird_core::words::quality_lead(&took_read),
+                        hdr: took_read.hdr,
                         indexer_id: None,
                         at: date::timestamp(record.at),
                         job_id: None,
@@ -991,6 +1002,7 @@ fn compare(
                 named,
                 named_differs: false,
                 quality: record.quality,
+                hdr: read.hdr,
                 indexer: record.indexer,
                 grabbed_from: record.grabbed_from,
                 score: record.score,

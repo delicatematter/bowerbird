@@ -366,12 +366,14 @@ const CODEC_WORDS: Record<string, string> = {
   av1: "AV1",
 };
 
-const HDR_WORDS: Record<string, string> = {
+export const HDR_WORDS: Record<string, string> = {
   hdr10: "HDR10",
   hdr10_plus: "HDR10+",
   dolby_vision: "Dolby Vision",
   hlg: "HLG",
 };
+
+export const SDR_WORD = "SDR";
 
 const AUDIO_WORDS: Record<string, string> = {
   aac: "AAC",
@@ -1322,6 +1324,7 @@ export const COMPARE_OUTCOME_HELP: Record<CompareOutcome, string> = {
 export const COMPARE_DIFF_WORDS: Record<CompareDiff, string> = {
   release: "Release",
   quality: "Quality",
+  hdr: "HDR",
   tracker: "Tracker",
   size: "Size",
   bowerbird_nothing: "Only theirs",

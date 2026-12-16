@@ -545,7 +545,7 @@ async fn each_word_is_counted_newest_first() {
     assert_eq!([&counts["matched"], &counts["differed"]], [1, 3]);
     assert_eq!(
         counts["differed_by"],
-        json!({"release": 1, "quality": 1, "tracker": 1, "size": 0,
+        json!({"release": 1, "quality": 1, "hdr": 0, "tracker": 1, "size": 0,
             "bowerbird_nothing": 1, "their_nothing": 1})
     );
     let differs: Vec<&Value> = (list["items"].as_array().unwrap().iter())
@@ -645,6 +645,84 @@ async fn a_differed_row_lists_exactly_what_differs() {
     let filtered = world.list(json!({"differs": "quality"})).await;
     assert_eq!(filtered["total"], 1);
     assert_eq!(list["counts"]["differed_by"]["tracker"], 2);
+}
+
+/// #1949: an HDR season beside their SDR one differs by HDR alone, and each line carries
+/// the HDR its name reads to.
+#[tokio::test]
+async fn an_hdr_choice_beside_their_sdr_grab_differs_by_hdr() {
+    let mut world = World::new(true);
+    world.indexer = "Tracker";
+    let (show, parts) = world.show("Lantern Road", 80, 2).await;
+    world
+        .choose(
+            3.0,
+            &show,
+            &parts,
+            "Lantern.Road.S02.2160p.WEB-DL.DV.HDR.H.265-GRP",
+        )
+        .await;
+    for number in 1..=2 {
+        world
+            .grab(
+                3.0,
+                episode(80, number),
+                "Lantern.Road.S02.2160p.WEB-DL.H.265-OTHER",
+            )
+            .await;
+    }
+    let (title, part) = world.film("Moss Garden", 4).await;
+    world
+        .choose(
+            2.0,
+            &title,
+            &[part],
+            "Moss.Garden.2024.2160p.BluRay.DV.x265-GRP",
+        )
+        .await;
+    world
+        .grab(
+            2.0,
+            film(4),
+            "Moss.Garden.2024.2160p.BluRay.DoVi.x265-OTHER",
+        )
+        .await;
+    let (title, part) = world.film("Slate Harbor", 5).await;
+    world
+        .choose(
+            1.0,
+            &title,
+            &[part],
+            "Slate.Harbor.2024.2160p.BluRay.HDR10.x265-GRP",
+        )
+        .await;
+    world
+        .grab(1.0, film(5), "Slate.Harbor.2024.2160p.BluRay.DV.x265-OTHER")
+        .await;
+
+    let list = world.list(json!({})).await;
+
+    let differs: Vec<(String, &Value)> = (list["items"].as_array().unwrap().iter())
+        .map(|row| (row["name"].as_str().unwrap().to_owned(), &row["differs"]))
+        .collect();
+    assert_eq!(
+        differs,
+        [
+            ("Slate Harbor".into(), &json!(["release", "hdr"])),
+            ("Moss Garden".into(), &json!(["release"])),
+            ("Lantern Road".into(), &json!(["release", "hdr"])),
+        ]
+    );
+    let lantern = &list["items"][2];
+    assert_eq!(lantern["bowerbird"]["lines"][0]["hdr"], "dolby_vision");
+    assert_eq!(lantern["theirs"]["lines"][0]["hdr"], Value::Null);
+    let slate = &list["items"][0];
+    assert_eq!(slate["bowerbird"]["lines"][0]["hdr"], "hdr10");
+    assert_eq!(slate["theirs"]["lines"][0]["hdr"], "dolby_vision");
+    assert_eq!(list["counts"]["differed_by"]["hdr"], 2);
+    assert_eq!(list["counts"]["differed_by"]["quality"], 0);
+    let filtered = world.list(json!({"differs": "hdr"})).await;
+    assert_eq!(filtered["total"], 2);
 }
 
 #[tokio::test]

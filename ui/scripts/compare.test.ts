@@ -31,6 +31,7 @@ const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): Bow
   job_id: `job_${at.slice(11, 13)}`,
   level: "level 1, 2160p",
   quality: "WEB-DL 2160p",
+  hdr: null,
   indexer_id: "tracker",
   release,
   kind: "missing",
@@ -49,6 +50,7 @@ const theirs = (at: string, event: TheirLine["event"] = "grabbed", source: Their
   named: null,
   named_differs: false,
   quality: "WEBDL-2160p",
+  hdr: null,
   release: "Paper.Lanterns.2025.2160p.WEB-DL-GRP",
   source,
 });
@@ -288,11 +290,11 @@ test("#1772: the counts of Bowerbird's lone choices leave out each kind and word
 
 test("#1778: what differs is a filter each, none left out, and only the compared lines carry it", () => {
   const counts = {
-    differed_by: { release: 2, quality: 1, tracker: 0, size: 0, bowerbird_nothing: 1, their_nothing: 1 },
+    differed_by: { release: 2, quality: 1, hdr: 0, tracker: 0, size: 0, bowerbird_nothing: 1, their_nothing: 1 },
   } as CompareCounts;
   assert.deepEqual(
     diffCounts(counts).map(({ label, count }) => `${label} ${count}`),
-    ["Release 2", "Quality 1", "Tracker 0", "Size 0", "Only theirs 1", "Only Bowerbird 1"],
+    ["Release 2", "Quality 1", "HDR 0", "Tracker 0", "Size 0", "Only theirs 1", "Only Bowerbird 1"],
   );
   const compared = comparedLines(ROWS.release);
   assert.equal(compared.bowerbird?.release, "Quiet.Harbor.S02.2160p-GRP", "the latest choice, not the replaced one");

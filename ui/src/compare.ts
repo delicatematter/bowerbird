@@ -12,6 +12,7 @@ import type {
   CompareRow,
   CompareSide,
   CompareVerdictCounts,
+  Hdr,
   ImportSource,
   TheirLine,
   TheirNothing,
@@ -21,6 +22,8 @@ import {
   COMPARE_DIFF_WORDS,
   COMPARE_VERDICT_WORDS,
   GRABBED_FROM_WORDS,
+  HDR_WORDS,
+  SDR_WORD,
   THEIR_NOTHING_WORDS,
   agoLabel,
   shortTimeLabel,
@@ -40,7 +43,15 @@ export const GO_ACTIVE = "/settings/advanced?key=serve.mode";
 
 export const OUTCOMES: CompareOutcome[] = ["matched", "differed"];
 
-export const DIFFS: CompareDiff[] = ["release", "quality", "tracker", "size", "bowerbird_nothing", "their_nothing"];
+export const DIFFS: CompareDiff[] = [
+  "release",
+  "quality",
+  "hdr",
+  "tracker",
+  "size",
+  "bowerbird_nothing",
+  "their_nothing",
+];
 
 /** `since` is a local day, `YYYY-MM-DD`; none is compare_list's default, a week back. */
 export type CompareFilter = { since: string | null; outcome: CompareOutcome | null; differs: CompareDiff | null };
@@ -172,6 +183,10 @@ export function verdictCounts(counts: CompareVerdictCounts): { word: string; cou
 /** "named S03E01": a line's name gives another episode than the row's. */
 export const namedWords = (line: TheirLine) =>
   line.named_differs && line.named ? `named ${line.named}` : undefined;
+
+/** A line's HDR word, and SDR for a line with none where the row differs by HDR. */
+export const hdrWords = (hdr: Hdr | null, differs: boolean) =>
+  hdr ? (HDR_WORDS[hdr] ?? hdr) : differs ? SDR_WORD : undefined;
 
 /** A choice's Levels: "level 2, 720p → level 1, 1080p" over a held file, else its own. */
 export function choiceLevels(line: BowerbirdLine): string | undefined {

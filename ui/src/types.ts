@@ -102,6 +102,8 @@ export type BowerbirdLine = {
   at: string;
   /** The Release's size; absent when the Tracker did not say. */
   bytes: number | null;
+  /** The HDR its name reads to; absent when it reads none. */
+  hdr: Hdr | null;
   /**
    * The Level the file held at the choice meets under the Title's Profile today; absent
    * when it held none or the file meets none.
@@ -295,10 +297,11 @@ export type CompareCounts = {
 };
 
 /** What differs between the two sides' latest choices on a Differed row. */
-export type CompareDiff = "size" | "release" | "quality" | "tracker" | "bowerbird_nothing" | "their_nothing";
+export type CompareDiff = "size" | "release" | "quality" | "hdr" | "tracker" | "bowerbird_nothing" | "their_nothing";
 
 export type CompareDiffCounts = {
   bowerbird_nothing: number;
+  hdr: number;
   quality: number;
   release: number;
   size: number;
@@ -3012,6 +3015,8 @@ export type TheirLine = {
   event: RecordKind;
   /** What found a grab's Release; absent when they did not say. */
   grabbed_from: GrabbedFrom | null;
+  /** The HDR its name reads to, by Bowerbird's Parser; absent when it reads none. */
+  hdr: Hdr | null;
   /** Their indexer's name. */
   indexer: string | null;
   /**
