@@ -279,6 +279,7 @@ fn found_of(known: KnownTitle) -> Found {
     } = known;
     Found {
         known: Some(Known {
+            removed: title.removed,
             title_id: title.id,
             want_id,
             held,

@@ -26,6 +26,7 @@ import { Confirm, useConfirm } from "../confirm";
 import { Dialog } from "../form";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link, navigate } from "../router";
+import { say } from "../notice";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
 import { episodesOf } from "../scope";
 import { asked, asks, seasonInScope, seasonToggled, showClick } from "../scope-adding";
@@ -82,6 +83,7 @@ import {
   restOf,
   seasonWords,
   GONE_LABEL,
+  REMOVED_LABEL,
   UNSURE_LABEL,
   NUMBERING_TAGS,
   SHOW_STATUS_LABEL,
@@ -217,10 +219,39 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
 
   const filmMinutes = spanMinutes(parts[0]?.running);
 
+  const addDialog = asking && (
+    <AddDialog
+      pick={pick}
+      scope={asking.scope}
+      profileId={title.profile_id ?? undefined}
+      held={held}
+      adding={adding.pending}
+      error={adding.error}
+      onAdd={(chosen, profileId, scope, mediaPathId, tags, releaseName) =>
+        adding.run(
+          () => addWant(chosen, profileId, scope, mediaPathId, tags, releaseName),
+          () => setAsking(undefined),
+        )
+      }
+      onClose={() => {
+        adding.clear();
+        setAsking(undefined);
+      }}
+    />
+  );
+
+  // Asked for again, it comes back with the files it left (BEHAVIORS.md 1.7).
   if (title.removed) {
     return (
-      <Empty title={`${title.name} · Removed`}>
-        <SearchLink>Search</SearchLink>
+      <Empty title={`${title.name} · ${REMOVED_LABEL}`}>
+        {wantable ? (
+          <button type="button" onClick={() => setAsking({})}>
+            Add
+          </button>
+        ) : (
+          <SearchLink>Search</SearchLink>
+        )}
+        {addDialog}
       </Empty>
     );
   }
@@ -287,26 +318,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
       {rematching && <Rematch title={title} onDone={() => setRematching(false)} />}
       {picking && <TitlePick key={JSON.stringify(picking)} title={title} at={picking} onClose={() => setPicking(undefined)} />}
 
-      {asking && (
-        <AddDialog
-          pick={pick}
-          scope={asking.scope}
-          profileId={title.profile_id ?? undefined}
-          held={held}
-          adding={adding.pending}
-          error={adding.error}
-          onAdd={(chosen, profileId, scope, mediaPathId, tags, releaseName) =>
-            adding.run(
-              () => addWant(chosen, profileId, scope, mediaPathId, tags, releaseName),
-              () => setAsking(undefined),
-            )
-          }
-          onClose={() => {
-            adding.clear();
-            setAsking(undefined);
-          }}
-        />
-      )}
+      {addDialog}
 
       {show ? (
         seasons.length === 0 ? (
@@ -808,7 +820,10 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
           confirm.done();
           throw e;
         }),
-      () => navigate("/"),
+      () => {
+        say({ word: REMOVED_LABEL, title: { id: title.id, name: title.name, year: title.year } });
+        navigate("/");
+      },
     );
   return (
     <div className="remove">

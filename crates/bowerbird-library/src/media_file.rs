@@ -1680,7 +1680,8 @@ pub fn media_path_is_new(
 pub struct MediaPathHeld {
     /// Held Titles with a live file in the Media path.
     pub titles: u32,
-    /// Live files in the Media path, a removed Title's kept ones too.
+    /// Live files in the Media path, not a removed Title's kept ones: the Library lists
+    /// neither (#1909).
     pub files: u32,
     /// The live files' bytes.
     pub bytes: u64,
@@ -1707,6 +1708,8 @@ pub fn live_files_by_media_path(
              FROM media_file
              WHERE json_extract(body, '$.replaced_by') IS NULL
                  AND json_extract(body, '$.gone_at') IS NULL
+                 AND part_id NOT IN (SELECT part.id FROM part WHERE part.title_id IN
+                     (SELECT id FROM title WHERE json_extract(title.body, '$.removed_at') IS NOT NULL))
              GROUP BY media_path_id, path)
          GROUP BY media_path_id",
     )?;

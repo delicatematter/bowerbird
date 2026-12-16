@@ -3308,9 +3308,10 @@ pub fn of_title(connection: &Connection, title_id: &TitleId) -> Result<Option<Wa
 #[derive(Debug, Clone, PartialEq)]
 pub struct KnownTitle {
     pub title: Title,
+    /// None on a removed Title: its canceled Want is not what asking again opens.
     pub want_id: Option<WantId>,
     pub held: bool,
-    /// Not held, and a file of it went from disk.
+    /// Not held, and a file of it went from disk; never on a removed Title.
     pub gone: bool,
 }
 
@@ -3333,7 +3334,7 @@ fn known_where(
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
-            row.get(2)?,
+            row.get::<_, Option<WantId>>(2)?,
             held,
             gone_file && !held,
         ))
@@ -3342,18 +3343,19 @@ fn known_where(
     for row in rows {
         let (id, body, want_id, held, gone) = row?;
         let record: TitleRecord = record::decode("title", &id, &body)?;
+        let removed = record.removed_at.is_some();
         known.push(KnownTitle {
             title: record.title(),
-            want_id,
+            want_id: want_id.filter(|_| !removed),
             held,
-            gone,
+            gone: gone && !removed,
         });
     }
     Ok(known)
 }
 
 /// The Title sharing any of these ids, whichever Metadata source gave them. Show Kinds
-/// count as one, as in [`is_same`]; a removed Title is absent.
+/// count as one, as in [`is_same`]; prefers a Title not removed.
 pub fn by_ids(
     connection: &Connection,
     kind: Kind,
@@ -3367,10 +3369,9 @@ pub fn by_ids(
         "(json_extract(title.body, '$.ids.tmdb_id') = ?1
              OR json_extract(title.body, '$.ids.imdb_id') = ?2
              OR json_extract(title.body, '$.ids.tvdb_id') = ?3)
-         AND json_extract(title.body, '$.removed_at') IS NULL
          AND (json_extract(title.body, '$.kind') = ?4
              OR (?5 AND json_extract(title.body, '$.kind') != 'film'))
-         ORDER BY title.id LIMIT 1",
+         ORDER BY json_extract(title.body, '$.removed_at') IS NOT NULL, title.id LIMIT 1",
         (
             sql_id(ids.tmdb_id)?,
             &ids.imdb_id,
@@ -3382,13 +3383,9 @@ pub fn by_ids(
     Ok(known.into_iter().next())
 }
 
-/// Every Title not removed, held, wanted or neither: what a search by name ranks locally.
+/// Every Title, held, wanted, removed or neither: what a search by name ranks locally.
 pub fn known_titles(connection: &Connection) -> Result<Vec<KnownTitle>, StoreError> {
-    known_where(
-        connection,
-        "json_extract(title.body, '$.removed_at') IS NULL",
-        [],
-    )
+    known_where(connection, "1", [])
 }
 
 /// The other Titles of `title`'s Kind, not removed, that share one of its release names: a

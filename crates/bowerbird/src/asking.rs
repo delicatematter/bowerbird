@@ -198,3 +198,44 @@ async fn an_agent_asks_over_mcp_and_picks_when_the_name_is_unclear() {
         "{matched}"
     );
 }
+
+/// #1909: a removed film is found as removed, by name and from the source, with no Want to
+/// open, so search offers Add; asked for again, it is the film it was.
+#[tokio::test]
+async fn a_removed_film_is_found_as_removed_and_asked_for_again() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (router, session) = started(&dir).await;
+    let source = json!({"kind": "film", "name": "Dune", "year": 2021});
+    let found = rest(&router, &session, "title_search", source.clone()).await;
+    let dune = found["titles"][0]["title"].clone();
+    let ask = json!({"kind": "film", "name": "Dune", "year": 2021, "ids": dune["ids"]});
+    let added = rest(&router, &session, "want_add", ask.clone()).await;
+    let matched = json!({"want_id": added["id"], "tmdb_id": dune["ids"]["tmdb_id"]});
+    let matched = rest(&router, &session, "want_match", matched).await;
+    let title_id = matched["want"]["title"]["id"].clone();
+    let remove = json!({"title_id": title_id, "deletes_files": false});
+    rest(&router, &session, "title_remove", remove).await;
+
+    let typed = json!({"local": true, "name": "du"});
+    for answer in [
+        rest(&router, &session, "title_search", typed.clone()).await,
+        rest(&router, &session, "title_search", source).await,
+    ] {
+        let known = &answer["titles"][0]["known"];
+        assert_eq!(
+            (&known["title_id"], &known["removed"], &known["want_id"]),
+            (&title_id, &json!(true), &Value::Null),
+            "{answer}"
+        );
+    }
+
+    let again = rest(&router, &session, "want_add", ask).await;
+    assert_eq!(again["title"]["id"], title_id, "the same Title comes back");
+    let first = rest(&router, &session, "title_search", typed).await;
+    let known = &first["titles"][0]["known"];
+    assert_eq!(
+        (&known["removed"], &known["want_id"]),
+        (&json!(false), &again["id"]),
+        "{first}"
+    );
+}

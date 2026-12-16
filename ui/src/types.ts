@@ -988,6 +988,8 @@ export type Known = {
   gone: boolean;
   /** In the Library: a file of it is on disk. */
   held: boolean;
+  /** Taken out of the Library; want_add brings it back with its kept files. */
+  removed: boolean;
   title_id: TitleId;
   /** Its Want, while anything of it is still missing. */
   want_id: WantId | null;
@@ -1639,7 +1641,10 @@ export type MediaPathChoice = {
 export type MediaPathHeld = {
   /** The live files' bytes. */
   bytes: number;
-  /** Live files in the Media path, a removed Title's kept ones too. */
+  /**
+   * Live files in the Media path, not a removed Title's kept ones: the Library lists
+   * neither (#1909).
+   */
   files: number;
   /** Held Titles with a live file in the Media path. */
   titles: number;

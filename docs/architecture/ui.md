@@ -198,7 +198,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** the same answer took one click on some rows and two on others (#611).
 
 ### The search bar answers from what Bowerbird knows at every key, and from the Metadata source after 500 ms
-**Chose:** `title_search` with `local: true` at every key, never waiting on the network (about 3.5 ms from key to rows against 563 Titles); the metadata source half a second after the last key, a newer key canceling it. One list: local rows in their order, the metadata answer filling a row it shares in place (same TMDB id, else Kind, name and year) and adding the rest below, so nothing moves under the pointer; the highlighted row is kept by key, not position. The bar never lists the Library: a result Bowerbird has carries `known` (with `held`) and opens its Title, or its Want while nothing is held.
+**Chose:** `title_search` with `local: true` at every key, never waiting on the network (about 3.5 ms from key to rows against 563 Titles); the metadata source half a second after the last key, a newer key canceling it. One list: local rows in their order, the metadata answer filling a row it shares in place (same TMDB id, else Kind, name and year) and adding the rest below, so nothing moves under the pointer; the highlighted row is kept by key, not position. The bar never lists the Library: a result Bowerbird has carries `known` (with `held`) and opens its Title, or its Want while nothing is held; a `removed` one reads Removed and opens Add.
 **Over:** `title_list` by name in an "In Bowerbird" group above the source's; a new operation for the local answer; merging in the browser by name alone.
 **Because:** the project's call (#346): filters belong on the Library, the header finds titles. A mode on `title_search` keeps one operation and one result shape (`Found`) for both answers, so an agent asks the same way. Ranking (whole name, start, start of a word, by `title::comparable`) lives on the server with the names; the browser only matches rows.
 **Revisit if:** the local answer needs more than 8 rows.
@@ -316,6 +316,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Over:** a modal dialog; the browser's `confirm()`; focus on the destructive button.
 **Because:** #494: the question stays beside what it is about, and a keyboard user who opened it by mistake loses nothing with a second Enter.
 **Revisit if:** a confirm needs more than a sentence and two buttons, such as a choice of what to keep.
+
+### An action's sign is one notice in the app's frame, fading by CSS
+**Chose:** `say` (`ui/src/notice.tsx`) sets one notice, a word and the Title as a link, drawn by `Notice` in the app's frame, fixed at the bottom. A CSS fade ends it; hovering pauses the fade.
+**Over:** each page's own notice line; a timer in script; a React context.
+**Because:** Remove leaves the page it acts on, so its sign has to outlive that page (#1909). Fixed, its going moves nothing. A page test reads it with no clock, since happy-dom never ends an animation. #1881 gives Add, Save and Cancel want the same sign.
+**Revisit if:** a sign needs more than a word and a link, such as Undo.
 
 ### Activity's Feeds lists only Trackers with a Feed
 **Chose:** a Tracker saved with `searching.feed: false` is left out of Activity's Feeds.

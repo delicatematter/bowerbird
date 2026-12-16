@@ -89,12 +89,18 @@ const EVENTS: &[Walk] = &[walk_of("event", "FROM event WHERE 1 = 1")];
 
 const LIVE_BYTES: Walk = walk_of("media_file", "AS bytes FROM media_file WHERE");
 const LAST_SCANS: Walk = walk_of("library_last_scan", "FROM library_last_scan");
+const REMOVED_TITLES: Walk = walk_of(
+    "title",
+    "SELECT id FROM title WHERE json_extract(title.body, '$.removed_at') IS NOT NULL",
+);
 
 /// Live files counted and summed per Media path, and their Titles counted from the covering
 /// index, once per call; the last-scan and refusal tables hold a row per Media path. Tags
-/// live in each Title's body, so Holds' suggestions read every Title once.
+/// live in each Title's body, so Holds' suggestions read every Title once, and so does
+/// leaving out the removed Titles' files.
 const MEDIA_PATHS: &[Walk] = &[
     walk_of("title", "SELECT DISTINCT tag.key FROM title"),
+    REMOVED_TITLES,
     LIVE_BYTES,
     walk_of("media_file", "WITH held AS MATERIALIZED"),
     LAST_SCANS,
@@ -108,10 +114,7 @@ const SCRAPE: &[Walk] = &[
     LAST_SCANS,
     walk_of("want", "AS added_at FROM want JOIN title"),
     walk_of("title", "want.title_id = title.id)), 0) FROM title"),
-    walk_of(
-        "title",
-        "SELECT id FROM title WHERE json_extract(title.body, '$.removed_at') IS NOT NULL",
-    ),
+    REMOVED_TITLES,
     walk_of("title", "AS kind, count(*) FROM title"),
     walk_of("title", "json_extract(title.body, '$.kind') != 'film')"),
     walk_of("part", "AS state, count(*) FROM part"),

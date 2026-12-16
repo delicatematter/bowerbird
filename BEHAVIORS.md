@@ -90,6 +90,14 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `every_state_is_counted_whatever_the_filter_keeps`; `ui/scripts/wants-page.test.ts`
   - Code: `want::list`, `closed_counts` (`bowerbird-wants/src/want.rs`); `StateCounts` (`ui/src/pages/Wants.tsx`)
   - Mutated: done and canceled not counted while hidden: `every_state_is_counted_whatever_the_filter_keeps` fails; Open counting every state: `ui/scripts/wants-page.test.ts` fails
+- **1.22** A removed film or show reads Removed. A notice says so after you remove it, and names it with a link. Its page and its search result offer Add, which asks for it again.
+  - Tests: `a_removed_film_is_found_as_removed_and_asked_for_again`; `ui/scripts/title-remove.test.ts`
+  - Code: `want::known_titles`, `want::by_ids` (`bowerbird-wants/src/want.rs`); `say`, `Notice` (`ui/src/notice.tsx`)
+  - Mutated: `known_titles` leaving out removed Titles: the search test fails; no `say` on remove, Search in place of Add, no Removed pill: each page test fails
+- **1.23** The library's file count and size leave out a removed film's or show's files, as its list does.
+  - Tests: `media_path_list_counts_what_each_media_path_holds`; `ui/scripts/title-remove.test.ts`
+  - Code: `media_file::live_files_by_media_path`
+  - Mutated: the removed Titles' files counted: `media_path_list_counts_what_each_media_path_holds` fails
 
 ## 2. Quality and profiles
 

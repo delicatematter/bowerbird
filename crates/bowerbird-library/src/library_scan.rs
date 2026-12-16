@@ -4165,8 +4165,8 @@ mod tests {
     }
 
     /// Each Media path says what the store holds in it: Held Titles and live files, a
-    /// multi-episode file once, a gone file not at all, a removed Title's kept file among
-    /// the files only. A Media path leaving the Library leaves its Titles and files as they were.
+    /// multi-episode file once, a gone file and a removed Title's kept file not at all. A
+    /// Media path leaving the Library leaves its Titles and files as they were.
     #[tokio::test]
     async fn media_path_list_counts_what_each_media_path_holds() {
         use bowerbird_core::{CallContext, Caller, NoInput};
@@ -4244,10 +4244,10 @@ mod tests {
         assert_eq!(
             list(scan.library_config.clone()).await,
             [
-                ("films".to_owned(), held(1, 2, 4000)),
+                ("films".to_owned(), held(1, 1, 2000)),
                 ("shows".to_owned(), held(1, 2, 1800)),
                 ("empty".to_owned(), held(0, 0, 0)),
-                ("all".to_owned(), held(2, 4, 5800)),
+                ("all".to_owned(), held(2, 3, 3800)),
             ]
         );
 
@@ -4270,9 +4270,9 @@ mod tests {
         assert_eq!(
             list(without.clone()).await,
             [
-                ("films".to_owned(), held(1, 2, 4000)),
+                ("films".to_owned(), held(1, 1, 2000)),
                 ("empty".to_owned(), held(0, 0, 0)),
-                ("all".to_owned(), held(1, 2, 4000)),
+                ("all".to_owned(), held(1, 1, 2000)),
             ]
         );
         let kept = store

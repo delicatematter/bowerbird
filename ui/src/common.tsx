@@ -283,8 +283,9 @@ export function useMediaPaths() {
   return useLoad(
     "media_path_list",
     () => call<MediaPathListOutput>("media_path_list"),
+    // A removed Title's files leave the totals, and come back when it is asked for again.
     (change) =>
-      (change.kind === "event" && change.event.name === "config_applied") ||
+      (change.kind === "event" && ["config_applied", "title_removed", "want_added", "want_changed"].includes(change.event.name)) ||
       (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
   );
 }

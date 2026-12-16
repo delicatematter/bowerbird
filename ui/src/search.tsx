@@ -45,6 +45,7 @@ import type {
 } from "./types";
 import {
   GONE_LABEL,
+  REMOVED_LABEL,
   NUMBERING_TAGS,
   RELEASE_CHOICE_LABEL,
   PART_STATE_LABEL,
@@ -373,6 +374,7 @@ function ResultRow(props: { id: string; row: Row; fact?: string; active: boolean
     state = (
       <span className="search-state">
         {known?.gone && <span className="pill pill-trouble">{GONE_LABEL}</span>}
+        {known?.removed && <span className="pill pill-off">{REMOVED_LABEL}</span>}
         <span className="search-add">Add</span>
       </span>
     );

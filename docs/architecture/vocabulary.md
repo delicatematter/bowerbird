@@ -14,7 +14,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Not searched | `NotSearched` | `not_searched`, `no_tracker`, `read_only`, `no_place` | Why a Want's Parts cannot be searched now. |
 | Unplaceable | `Unplaceable`, `UnplaceableOf`, `NoMediaPath` | `unplaceable`, `no_media_path` | A Title whose files have nowhere to go: its Media path is read-only (never in Shadow), or no Media path takes it. Nothing is added, searched or placed for it. Its Want is `read_only` or `no_place`. |
 | Held | `TitleSummary::held`, `want::IN_LIBRARY` | `held` | A Title with at least one live media file: what the Library is (#340). |
-| Removed | `Title::removed` | `removed`, `removed_at`, `title_remove`, `title_removed`, `files_not_found` | A Title taken out of the Library: hidden from lists and never taken in again by a scan or an Import. Asked for again, or a Want matched to it, it is brought back and adopts at once the files it left on disk that are still as recorded. |
+| Removed | `Title::removed`, `Known::removed` | `removed`, `removed_at`, `title_remove`, `title_removed`, `files_not_found` | A Title taken out of the Library: hidden from lists (search finds it as Removed, with Add) and never taken in again by a scan or an Import. Asked for again, or a Want matched to it, it is brought back and adopts at once the files it left on disk that are still as recorded. |
 | Title | `Title`, `TitleId`, `TitleSummary`, `PartCounts`, `TitleSort` | `title`, `title_id`, `title_list`, `title_get`, `metadata_at` | The film or show a Want points at, or one a scan adopted. `TitleSummary` is a Title with its `PartCounts` as `title_list` and `title_get` serve it. |
 | Poster | `Title::poster`, `TitleMetadata::poster` | `poster` | An image URL for a Title, as the Metadata source gives it. |
 | Genre | `Title::genre`, `TitleFacts::genre` | `genre` | A Title's main genre: the Metadata source's first, as it words it, from the same `genres` the Classifier tags. |
@@ -565,6 +565,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Restart key | `SettingsSection::RESTART`, `Field::restarts` | `restarts` | A setting that only a restart of `serve` applies, with why. |
 | Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `locked`, `restarts`, `description`, `example`, `x-order` | One key of a settings section or Config kind as an input sees it. |
 | Draft | `DraftProvider`, `useDraft`, `ui/src/draft.ts` (UI) | | A Settings subpage's, or one list item's form's, unsaved edits. |
+| Notice | `say`, `Notice`, `ui/src/notice.tsx` (UI) | | A sign that an action worked: a word, and the Title it touched as a link, drawn once in the app's frame so it outlives a page change. Not a page's own `.notice` line (Want page, Account), nor TMDB's attribution notice. |
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/profiles/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections; never a form on the list. |
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |
 | Tables | `Tables`, `TABLES`, `Tables::at_open` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. `at_open` then rewrites what an older build stored, in the same transaction. |

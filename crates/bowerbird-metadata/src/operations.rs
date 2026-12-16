@@ -119,6 +119,8 @@ pub struct Known {
     pub held: bool,
     /// Not held, and a file of it went from disk (Gone).
     pub gone: bool,
+    /// Taken out of the Library; want_add brings it back with its kept files.
+    pub removed: bool,
     /// Its Want's `state`.
     pub want_state: Option<WantState>,
 }
@@ -228,6 +230,7 @@ impl Operation for TitleSearch {
 fn known(connection: &Connection, title: &TitleMetadata) -> Result<Option<Known>, StoreError> {
     let known = want::by_ids(connection, title.kind, &title.ids)?;
     Ok(known.map(|known| Known {
+        removed: known.title.removed,
         title_id: known.title.id,
         want_id: known.want_id,
         held: known.held,

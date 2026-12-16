@@ -88,6 +88,9 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 /** A Part not wanted because its file went, while its `file_gone` Warning is open. */
 export const GONE_LABEL = "Gone";
 
+/** A Title taken out of the Library; asking for it again brings it back. */
+export const REMOVED_LABEL = "Removed";
+
 /** Beside Missing: the last search found only Releases whose numbers read two ways. */
 export const UNSURE_LABEL = "Unsure";
 

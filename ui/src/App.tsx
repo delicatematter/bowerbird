@@ -23,6 +23,7 @@ import { ONBOARDING_PATH, opensOnboarding } from "./onboarding";
 import { Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
 import type { Mode, SessionState, SystemInfoOutput, User } from "./types";
 import { Help } from "./help";
+import { Notice } from "./notice";
 import { countOf } from "./words";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
@@ -135,6 +136,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           <Page path={path} mode={mode} user={user} onChanged={onChanged} onTitleTab={setTitleTab} />
         )}
       </main>
+      <Notice />
     </>
   );
 }

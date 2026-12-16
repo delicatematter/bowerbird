@@ -913,6 +913,33 @@ main {
   font-size: 14px;
 }
 
+/* Fixed, so its going moves nothing on the page. It goes only on animationend: a reduced-motion
+   rule must never set `animation: none` on it, or it stays forever. */
+.action-notice {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 20;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  box-shadow:
+    inset 2px 0 0 var(--red),
+    0 4px 16px rgb(0 0 0 / 0.4);
+  transform: translateX(-50%);
+  animation: notice-fades 0.4s ease-in 5s forwards;
+}
+
+.action-notice:hover,
+.action-notice:focus-within {
+  animation-play-state: paused;
+}
+
+@keyframes notice-fades {
+  to {
+    opacity: 0;
+  }
+}
+
 .more {
   display: flex;
   justify-content: center;

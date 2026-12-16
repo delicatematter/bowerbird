@@ -2,7 +2,7 @@
 import { KindTag, Poster } from "./common";
 import { Link } from "./router";
 import type { Found, TitleMetadata } from "./types";
-import { withoutYear } from "./words";
+import { REMOVED_LABEL, withoutYear } from "./words";
 
 export function Candidates(props: { found: Found[]; onPick: (title: TitleMetadata) => void; ownTitleId?: string }) {
   const { found, onPick, ownTitleId } = props;
@@ -23,7 +23,9 @@ export function Candidates(props: { found: Found[]; onPick: (title: TitleMetadat
           </button>
           {known && known.title_id !== ownTitleId && (
             <span className="known">
-              {known.want_id ? (
+              {known.removed ? (
+                <Link to={`/titles/${known.title_id}`}>{REMOVED_LABEL}</Link>
+              ) : known.want_id ? (
                 <Link to={`/wants/${known.want_id}`}>Already wanted</Link>
               ) : (
                 <Link to={`/titles/${known.title_id}`}>Already in the library</Link>
