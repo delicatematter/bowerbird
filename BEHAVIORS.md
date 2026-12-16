@@ -971,6 +971,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `missed_reasons_read_as_words`; `ui/scripts/miss-reasons.test.ts`; `ui/scripts/one-name.test.ts`; `ui/scripts/state-help.test.ts`; `ui/scripts/words.test.ts`
   - Code: `RuledOut::words`, `Missed::write_words`; `MissedWords` (`ui/src/missed-words.tsx`), `dotJoined`, `NO_MATCH_LABEL`, `METADATA_SOURCE_LABEL` (`ui/src/words.ts`)
   - Mutated: `RuledOut::words` back to "refused before" failed `missed_reasons_read_as_words`; the job story drawing the served `lead` alone failed `ui/scripts/miss-reasons.test.ts`; a " · " back before the closest release's name failed it too; the no-match pill back to Not found failed `ui/scripts/one-name.test.ts`; Skyhook named apart failed it too; a needs-help cause joined without `dotJoined` failed `ui/scripts/state-help.test.ts`
+- **9.27** Bowerbird serves its metrics for scraping unless `observability.metrics` is off. Off, `/metrics` answers Not found. A save applies at the next scrape. Settings > Stats draws graphs of the same numbers. They start when the page opens and cover the last half hour. Nothing is stored. A hidden tab stops asking. A count over time shows as a rate. With metrics off, the page shows one line and a link to the setting.
+  - Tests: `the_metrics_switch_turns_the_endpoint_off_and_on`; `a_live_key_saved_restarts_nothing`; `ui/scripts/stats-page.test.ts`
+  - Code: `metrics_router` (`bowerbird-observability/src/observability.rs`); `Collected` (`ui/src/stats.ts`); `Stats` (`ui/src/pages/Stats.tsx`)
+  - Mutated (#1519): the switch never read: the Rust test fails; the page drawing whatever the status, a counter drawn as its total, no cap on series, no old point dropped, and no visibility listener: each failed its test in `ui/scripts/stats-page.test.ts`
 
 ## 10. Not yet
 

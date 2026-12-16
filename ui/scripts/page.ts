@@ -57,7 +57,13 @@ Object.assign(globalThis, {
   fetch: async (input: string, init?: { body?: string }) => {
     const path = String(input);
     const operation = /\/api\/v1\/operations\/([^/?]+)/.exec(path)?.[1];
-    if (!operation) return path in answers ? respond(answers[path]) : new Promise(() => {});
+    if (!operation) {
+      if (!(path in answers)) return new Promise(() => {});
+      // A function answers each fetch afresh: a Response's body reads once.
+      const answer = answers[path];
+      const body = typeof answer === "function" ? (answer as (args: Record<string, unknown>) => unknown)({}) : answer;
+      return body instanceof Response ? body : respond(body);
+    }
     const name = decodeURIComponent(operation);
     const args = init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
     // Never answered, so the loop stops; `settle` fails the test.

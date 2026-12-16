@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::Request;
-use axum::http::Method;
+use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse as _, Response};
 use axum::routing::get;
 use bowerbird_settings::Live;
 use metrics_exporter_prometheus::{BuildError, Matcher, PrometheusBuilder, PrometheusHandle};
@@ -77,9 +77,10 @@ fn builder() -> Result<PrometheusBuilder, BuildError> {
 /// several scrapers may each scrape every few seconds.
 const GAUGES_EVERY: Duration = Duration::from_secs(10);
 
-/// Holds the metrics handle `/metrics` renders.
+/// Holds the metrics handle `/metrics` renders and the live settings that switch it.
 pub struct Observability {
     metrics: PrometheusHandle,
+    settings: Live<ObservabilitySettings>,
 }
 
 impl Observability {
@@ -100,20 +101,25 @@ impl Observability {
             .with(json_layer)
             .try_init()?;
         log_panics();
-        tokio::spawn(follow(settings, handle));
+        tokio::spawn(follow(settings.clone(), handle));
         let metrics = builder()?.install_recorder()?;
         // Registered, so they render empty before their first sample. Not the HTTP one: its
         // series are per method, and an unlabeled one would stay at 0.
         let _ = metrics::histogram!("bowerbird_operation_duration_seconds");
         let _ = metrics::histogram!("bowerbird_want_placed_seconds");
         metrics::gauge!("bowerbird_build_info", "version" => env!("CARGO_PKG_VERSION")).set(1.0);
-        Ok(Self { metrics })
+        Ok(Self { metrics, settings })
     }
 
-    /// `GET /metrics` in the Prometheus text format. A scrape runs `set_gauges` first, at
-    /// most once every `GAUGES_EVERY`.
+    /// `GET /metrics` in the Prometheus text format, or 404 while `observability.metrics` is
+    /// off. A scrape runs `set_gauges` first, at most once every `GAUGES_EVERY`.
     pub fn router(&self, set_gauges: SetGauges) -> Router {
-        metrics_router(self.metrics.clone(), set_gauges, GAUGES_EVERY)
+        metrics_router(
+            self.metrics.clone(),
+            self.settings.clone(),
+            set_gauges,
+            GAUGES_EVERY,
+        )
     }
 }
 
@@ -146,11 +152,20 @@ struct Gauges {
     rendered: String,
 }
 
-fn metrics_router(metrics: PrometheusHandle, set_gauges: SetGauges, every: Duration) -> Router {
+fn metrics_router(
+    metrics: PrometheusHandle,
+    settings: Live<ObservabilitySettings>,
+    set_gauges: SetGauges,
+    every: Duration,
+) -> Router {
     let gauges: Arc<tokio::sync::Mutex<Gauges>> = Arc::default();
     Router::new().route(
         "/metrics",
+        // A 404 of its own: the UI's fallback would answer an unrouted path with the app.
         get(move || async move {
+            if !settings.get().metrics {
+                return StatusCode::NOT_FOUND.into_response();
+            }
             let rendered = {
                 // Held while setting, so scrapes arriving together read the store once.
                 let mut gauges = gauges.lock().await;
@@ -172,7 +187,7 @@ fn metrics_router(metrics: PrometheusHandle, set_gauges: SetGauges, every: Durat
             // Valid only while no metric name is set on both recorders: a second `# TYPE`
             // line for one name makes the exposition invalid.
             text.push_str(&rendered);
-            text
+            text.into_response()
         }),
     )
 }
@@ -293,14 +308,60 @@ mod tests {
     }
 
     async fn scrape(router: &Router) -> String {
+        let (status, text) = answer(router).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        text
+    }
+
+    async fn answer(router: &Router) -> (StatusCode, String) {
         let request = axum::http::Request::get("/metrics")
             .body(Body::empty())
             .unwrap();
         let response = router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .unwrap();
-        String::from_utf8(body.to_vec()).unwrap()
+        (status, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    /// #1519: `observability.metrics` off answers 404 and reads no gauges; on again, it
+    /// serves at the next scrape, with no restart.
+    #[tokio::test]
+    async fn the_metrics_switch_turns_the_endpoint_off_and_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut settings = Settings::load(dir.path()).unwrap();
+        let live = settings.section::<ObservabilitySettings>().unwrap();
+        let saved = SavedSettings::new(settings.finish().unwrap());
+        let reads = Arc::new(Mutex::new(0));
+        let counted = Arc::clone(&reads);
+        let set_gauges: SetGauges = Arc::new(move |recorder: ScrapeRecorder| {
+            *counted.lock().unwrap() += 1;
+            Box::pin(async move {
+                metrics::with_local_recorder(&*recorder, || {
+                    metrics::gauge!("bowerbird_live_streams").set(2.0);
+                });
+            })
+        });
+        let handle = PrometheusBuilder::new().build_recorder().handle();
+        let router = metrics_router(handle, live, set_gauges, Duration::ZERO);
+        assert!(scrape(&router).await.contains("bowerbird_live_streams 2"));
+
+        bowerbird_settings::testing::save(
+            &saved,
+            serde_json::json!({"observability.metrics": false}),
+        );
+        assert_eq!(
+            answer(&router).await,
+            (StatusCode::NOT_FOUND, String::new())
+        );
+        assert_eq!(*reads.lock().unwrap(), 1);
+
+        bowerbird_settings::testing::save(
+            &saved,
+            serde_json::json!({"observability.metrics": true}),
+        );
+        assert!(scrape(&router).await.contains("bowerbird_live_streams 2"));
     }
 
     /// #742: durations and the wait for a Want render as buckets, not as a summary.
@@ -338,7 +399,8 @@ mod tests {
             })
         });
         let handle = PrometheusBuilder::new().build_recorder().handle();
-        let router = metrics_router(handle, set_gauges, Duration::ZERO);
+        let on = Live::fixed(ObservabilitySettings::default());
+        let router = metrics_router(handle, on, set_gauges, Duration::ZERO);
 
         let before = scrape(&router).await;
         assert!(

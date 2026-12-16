@@ -3,11 +3,25 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tracing_subscriber::filter::LevelFilter;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ObservabilitySettings {
     /// The lowest level of Bowerbird's own lines to write.
     pub log_level: LogLevel,
+    /// Serve `/metrics`, which the Stats page draws from.
+    ///
+    /// Off, `/metrics` answers 404 and the Stats page shows only a link to this setting.
+    pub metrics: bool,
+}
+
+/// Metrics on, so a scraper set up before the switch keeps working.
+impl Default for ObservabilitySettings {
+    fn default() -> Self {
+        Self {
+            log_level: LogLevel::default(),
+            metrics: true,
+        }
+    }
 }
 
 /// OpenTelemetry's severity words; `fatal` writes panics alone.

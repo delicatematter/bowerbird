@@ -455,6 +455,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Over:** `forced-color-adjust: none` on the bars, keeping the theme's colors; a border on every bar in every mode.
 **Because:** #2051: forced colors drop backgrounds, gradients and shadows, the only things that drew a bar, so a Level read as loose numbers. The person's high-contrast colors win over the theme, and a new bar joins by naming its parts. Rules for a mark use `!important`: the person's mode outranks every page's own rule for a part.
 
+### A graph is plain SVG, its series told apart by dash
+**Chose:** the Stats page draws each graph as SVG polylines, colored only by the ink tokens (`--ink`, `--dim`, `--mute`) and each series dashed its own way, the same dash beside its name in the legend. With color off, every line takes the text color and keeps its dash.
+**Over:** a chart library; a new color per series.
+**Because:** eight small line graphs are a few dozen lines of code, and a library would outweigh them. The theme has no series colors, and a color alone does not read with color off.
+**Revisit if:** a graph needs more than four series drawn at once, past what dashes tell apart.
+
 ### Every list read a page at a time loads as you scroll; a list above another scrolls in its own box
 **Chose:** one `MoreOnScroll` at the end of every list read a page at a time: the next page is read 800px before the end comes into view. A list with another below it (Activity's Jobs ended; Unmatched's Needs a match and No match) sits in a `ScrollBox`, 60vh tall, and grows only as that box is scrolled. Activity's lists read by cursor and offset with their own readers, not `usePagedList`.
 **Over:** Previous and Next by address; a Show more button; stacked lists growing with the page, which made the list below unreachable once the one above kept loading.

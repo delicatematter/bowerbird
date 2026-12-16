@@ -20,6 +20,7 @@
   "account": { "settings": ["auth"], "config": [] },
   "connections": { "settings": ["compare"], "config": ["jellyfin_sink"] },
   "warnings": { "settings": ["wants.ask_after"], "config": [] },
+  "stats": { "settings": [], "config": [] },
   "advanced": {
     "settings": ["observability", "retention", "serve"],
     "config": []

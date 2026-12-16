@@ -1162,6 +1162,28 @@ export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {
   tvdb: "TheTVDB",
 };
 
+/** `bowerbird_metadata_requests_total`'s `answer`: who answered a call to a Metadata source. */
+export const METADATA_ANSWER_WORDS: Record<string, string> = {
+  network: "Asked",
+  cache: "Cached",
+  refused: "Rate limited",
+};
+
+/** A speed's mark on Downloads and Stats; the keys are `bowerbird_downloads_speed_bytes`'s `direction`. */
+export const DIRECTION_WORDS: Record<string, string> = { down: "↓", up: "↑" };
+
+export const speedLabel = (bytesPerSecond: number) => `${sizeLabel(bytesPerSecond)}/s`;
+
+/** "↓ 1.2MB/s", the arrow kept on the number's line. */
+export const speedWords = (direction: "down" | "up", bytesPerSecond: number) =>
+  `${DIRECTION_WORDS[direction]} ${speedLabel(bytesPerSecond)}`;
+
+/** The Stats page with `observability.metrics` off. */
+export const METRICS_OFF = "Metrics off";
+
+/** A Stats poll that /metrics did not answer. */
+export const POLL_FAILED = "Failed";
+
 export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {
   keep: "Keep looking",
   cancel: "Stop looking",
@@ -1177,7 +1199,7 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
 }
 
 /** How a Job ended (vocabulary.md, Job words); a failed one reads by its `outcome`. */
-const JOB_STATE_LABEL: Record<Exclude<JobState, "running" | "failed">, string> = {
+export const JOB_STATE_LABEL: Record<Exclude<JobState, "running" | "failed">, string> = {
   succeeded: PART_STATE_LABEL.available,
   canceled: "Canceled",
 };
@@ -1398,14 +1420,14 @@ export function downloadWords(d: DownloadProgress, now: number): { lead: string[
     word === DOWNLOAD_WORDS.downloading
       ? [
           percent(d.progress),
-          d.bytes_per_second != null ? `↓ ${sizeLabel(d.bytes_per_second)}/s` : null,
+          d.bytes_per_second != null ? speedWords("down", d.bytes_per_second) : null,
           d.seconds_left != null ? `${durationLabel(d.seconds_left)} left` : null,
         ]
       : d.stuck && downloading
         ? [stuckWords(d.stuck, now), d.progress > 0 ? percent(d.progress) : null]
         : [word];
   const rest = [
-    downloading && d.upload_bytes_per_second != null ? `↑ ${sizeLabel(d.upload_bytes_per_second)}/s` : null,
+    downloading && d.upload_bytes_per_second != null ? speedWords("up", d.upload_bytes_per_second) : null,
     downloading && d.seeders != null ? countOf(d.seeders, "seeder") : null,
     downloading && d.leechers != null ? countOf(d.leechers, "leecher") : null,
     d.bytes && d.bytes_done != null ? `${sizeLabel(d.bytes_done)} of ${sizeLabel(d.bytes)}` : d.bytes ? sizeLabel(d.bytes) : null,

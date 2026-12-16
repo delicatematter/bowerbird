@@ -1788,6 +1788,7 @@ async fn a_live_key_saved_restarts_nothing() {
         ("tvdb.api_key", json!("tvdb.api_key")),
         ("tvdb.pin", json!("tvdb.pin")),
         ("observability.log_level", json!("debug")),
+        ("observability.metrics", json!(false)),
     ];
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
