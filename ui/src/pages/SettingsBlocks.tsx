@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Empty, ErrorBox, Loading, NotFound, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
-import { PlacementRules, ruleWords } from "../media-path-form";
+import { PlacementRules, ruleWords } from "../placement-rule-list";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
