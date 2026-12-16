@@ -1,23 +1,27 @@
 // The Compare page's logic, apart from its JSX so node --test can import it.
 import type {
+  BowerbirdLine,
+  ChoiceKind,
+  ChoiceKindCounts,
   CompareConnected,
+  CompareCounts,
+  CompareDiff,
   CompareFirst,
-  CompareOursCounts,
   CompareOutcome,
   CompareReads,
   CompareRow,
   CompareSide,
   CompareVerdictCounts,
   ImportSource,
-  OurLine,
-  OursKind,
-  TheirCutoff,
   TheirLine,
+  TheirNothing,
 } from "./types";
 import {
+  CHOICE_KIND_WORDS,
+  COMPARE_DIFF_WORDS,
   COMPARE_VERDICT_WORDS,
-  OURS_KIND_WORDS,
-  THEIR_CUTOFF_WORDS,
+  GRABBED_FROM_WORDS,
+  THEIR_NOTHING_WORDS,
   agoLabel,
   shortTimeLabel,
   sizeLabel,
@@ -34,10 +38,12 @@ export const COMPARE_PATH = "/compare";
 /** Go Active lands on the field that switches the mode. */
 export const GO_ACTIVE = "/settings/advanced?key=serve.mode";
 
-export const OUTCOMES: CompareOutcome[] = ["same", "different", "missed", "ours"];
+export const OUTCOMES: CompareOutcome[] = ["matched", "differed"];
+
+export const DIFFS: CompareDiff[] = ["release", "quality", "tracker", "size", "bowerbird_nothing", "their_nothing"];
 
 /** `since` is a local day, `YYYY-MM-DD`; none is compare_list's default, a week back. */
-export type CompareFilter = { since: string | null; outcome: CompareOutcome | null };
+export type CompareFilter = { since: string | null; outcome: CompareOutcome | null; differs: CompareDiff | null };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -46,6 +52,7 @@ export function filterOf(query: URLSearchParams): CompareFilter {
   return {
     since: since && DAY.test(since) && !Number.isNaN(new Date(`${since}T00:00:00`).getTime()) ? since : null,
     outcome: OUTCOMES.find((outcome) => outcome === query.get("outcome")) ?? null,
+    differs: DIFFS.find((diff) => diff === query.get("differs")) ?? null,
   };
 }
 
@@ -54,6 +61,7 @@ export function addressOf(filter: CompareFilter): string {
   const query = new URLSearchParams();
   if (filter.since) query.set("since", filter.since);
   if (filter.outcome) query.set("outcome", filter.outcome);
+  if (filter.differs) query.set("differs", filter.differs);
   const search = query.toString();
   return search ? `${COMPARE_PATH}?${search}` : COMPARE_PATH;
 }
@@ -74,15 +82,15 @@ export function sinceInput(since: string | null): string | undefined {
 }
 
 /** A line of each side, either absent. */
-export type LinePair = { ours?: OurLine; theirs?: TheirLine };
+export type LinePair = { theirs?: TheirLine; bowerbird?: BowerbirdLine };
 
 const WITHIN_MS = 3_600_000;
 
 /** Both sides' lines in time order; a line of each within an hour shares a row. */
-export function pairLines(ours: OurLine[], theirs: TheirLine[]): LinePair[] {
+export function pairLines(theirs: TheirLine[], bowerbird: BowerbirdLine[]): LinePair[] {
   const time = (line: { at: string }) => new Date(line.at).getTime();
-  const left = [...ours].sort((a, b) => time(a) - time(b));
-  const right = [...theirs].sort((a, b) => time(a) - time(b));
+  const left = [...theirs].sort((a, b) => time(a) - time(b));
+  const right = [...bowerbird].sort((a, b) => time(a) - time(b));
   const pairs: LinePair[] = [];
   let i = 0;
   let j = 0;
@@ -90,23 +98,29 @@ export function pairLines(ours: OurLine[], theirs: TheirLine[]): LinePair[] {
     const a = left[i];
     const b = right[j];
     if (a && b && Math.abs(time(a) - time(b)) <= WITHIN_MS) {
-      pairs.push({ ours: a, theirs: b });
+      pairs.push({ theirs: a, bowerbird: b });
       i++;
       j++;
     } else if (a && (!b || time(a) < time(b))) {
-      pairs.push({ ours: a });
+      pairs.push({ theirs: a });
       i++;
     } else {
-      pairs.push({ theirs: b });
+      pairs.push({ bowerbird: b });
       j++;
     }
   }
   return pairs;
 }
 
+/** The lines the row's outcome compares: Bowerbird's latest choice and their latest grab. */
+export function comparedLines(row: CompareRow): { theirs?: TheirLine; bowerbird?: BowerbirdLine } {
+  const grabs = row.theirs.lines.filter((line) => line.event === "grabbed");
+  return { theirs: grabs[grabs.length - 1], bowerbird: row.bowerbird.lines[row.bowerbird.lines.length - 1] };
+}
+
 const SOURCES: ImportSource[] = ["sonarr", "radarr"];
 
-/** The right column's head: each source stored, or Not connected. */
+/** Their column's head: each source stored, or Not connected. */
 export function theirHead(connected: CompareConnected): string {
   const stored = SOURCES.filter((source) => connected[source]);
   return stored.length ? stored.map((source) => COMPARE_SIDE_WORDS[source]).join(" · ") : NOT_CONNECTED;
@@ -137,7 +151,7 @@ export function readLines(reads: CompareReads, now: number): { source: string; w
 
 /** The sources a row's lines of theirs came from, for the row's label at 390 px. */
 export function theirSides(row: CompareRow): string {
-  return SOURCES.filter((source) => row.theirs.some((line) => line.source === source))
+  return SOURCES.filter((source) => row.theirs.lines.some((line) => line.source === source))
     .map((source) => COMPARE_SIDE_WORDS[source])
     .join(" · ");
 }
@@ -160,38 +174,54 @@ export const namedWords = (line: TheirLine) =>
   line.named_differs && line.named ? `named ${line.named}` : undefined;
 
 /** A choice's Levels: "level 2, 720p → level 1, 1080p" over a held file, else its own. */
-export function oursLevels(line: OurLine): string | undefined {
+export function choiceLevels(line: BowerbirdLine): string | undefined {
   if (line.held_level && line.level) return `${line.held_level} → ${line.level}`;
   return line.level ?? undefined;
 }
 
-/** The Ours counts by kind, by their cutoff, and the bytes, each kind or word with none left out. */
-export function oursCounts(by: CompareOursCounts): { label: string; count: string }[] {
-  const kinds = (Object.keys(OURS_KIND_WORDS) as OursKind[]).map((kind) => ({
-    label: OURS_KIND_WORDS[kind],
-    count: by[kind],
-  }));
-  const cutoffs = (Object.keys(THEIR_CUTOFF_WORDS) as TheirCutoff[]).map((cutoff) => ({
-    label: THEIR_CUTOFF_WORDS[cutoff],
-    count: by[cutoff],
-  }));
-  return [...kinds, ...cutoffs]
-    .filter(({ count }) => count > 0)
-    .map(({ label, count }) => ({ label, count: String(count) }))
+/** Each thing that differs and its count, none left out: each is a filter. */
+export function diffCounts(counts: CompareCounts): { differs: CompareDiff; label: string; count: number }[] {
+  return DIFFS.map((differs) => ({ differs, label: COMPARE_DIFF_WORDS[differs], count: counts.differed_by[differs] }));
+}
+
+/** The counts of why they chose nothing, each word with none left out. */
+export function theirNothingCounts(by: Record<TheirNothing, number>): { label: string; count: string }[] {
+  return (Object.keys(THEIR_NOTHING_WORDS) as TheirNothing[])
+    .filter((word) => by[word] > 0)
+    .map((word) => ({ label: THEIR_NOTHING_WORDS[word], count: String(by[word]) }));
+}
+
+/** What Bowerbird's choices do where they chose nothing, each kind with none left out, and the bytes. */
+export function choiceCounts(by: ChoiceKindCounts): { label: string; count: string }[] {
+  return (Object.keys(CHOICE_KIND_WORDS) as ChoiceKind[])
+    .filter((kind) => by[kind] > 0)
+    .map((kind) => ({ label: CHOICE_KIND_WORDS[kind], count: String(by[kind]) }))
     .concat(by.bytes > 0 ? [{ label: "Size", count: sizeLabel(by.bytes) }] : []);
 }
 
 /** "Bowerbird 38m": who chose first, and by how much. */
 export const firstWords = (first: CompareFirst) => `${COMPARE_SIDE_WORDS[first.side]} ${first.by}`;
 
-/** What opening a row shows: the Job behind the cause of a miss, else behind Bowerbird's latest choice. */
+/** What found a grab, and its score when not 0: their history's why. */
+export function theirWhy(line: TheirLine): string[] {
+  return [
+    line.grabbed_from ? GRABBED_FROM_WORDS[line.grabbed_from] : undefined,
+    line.score ? `score ${line.score}` : undefined,
+  ].filter((word): word is string => word != null);
+}
+
+/** What opening a row shows: the Job behind why Bowerbird chose nothing, else behind its latest choice. */
 export function openedJob(row: CompareRow): string | undefined {
-  const missed = row.missed;
-  if (missed?.cause === "choosing") return missed.job_id;
-  if (missed?.cause === "ruled_out" && missed.by.kind === "job") return missed.by.job_id;
-  return [...row.ours].reverse().find((line) => line.job_id)?.job_id ?? undefined;
+  const nothing = row.bowerbird.nothing;
+  if (nothing?.cause === "choosing") return nothing.job_id;
+  if (nothing?.cause === "ruled_out" && nothing.by.kind === "job") return nothing.by.job_id;
+  return [...row.bowerbird.lines].reverse().find((line) => line.job_id)?.job_id ?? undefined;
 }
 
 /** A row by what it is, not where it sits: a new row on top keeps the opened one open. */
 export const rowKey = (row: CompareRow) =>
-  JSON.stringify([row.ids, row.parts, row.ids ? null : (row.theirs[0] ?? row.ours[0])?.release]);
+  JSON.stringify([
+    row.ids,
+    row.parts,
+    row.ids ? null : (row.theirs.lines[0] ?? row.bowerbird.lines[0])?.release,
+  ]);

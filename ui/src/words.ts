@@ -1,12 +1,14 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
   Span,
-  CompareMissCause,
+  BowerbirdNothing,
+  ChoiceKind,
+  CompareDiff,
   CompareVerdict,
   CompareOutcome,
-  OursKind,
+  GrabbedFrom,
   RecordKind,
-  TheirCutoff,
+  TheirNothing,
   ClientState,
   Reached,
   ConfigAction,
@@ -1250,35 +1252,51 @@ export function endedReason(step: StepResult): string {
 
 /** A Compare row's word. */
 export const COMPARE_OUTCOME_WORDS: Record<CompareOutcome, string> = {
-  same: "Same",
-  different: "Different",
-  missed: "Missed",
-  ours: "Ours",
+  matched: "Matched",
+  differed: "Differed",
 };
 
 export const COMPARE_OUTCOME_HELP: Record<CompareOutcome, string> = {
-  same: "Both chose the same release",
-  different: "Both chose, and the latest choices differ",
-  missed: "They grabbed, and Bowerbird chose nothing",
-  ours: "Bowerbird chose, and they grabbed nothing",
+  matched: "Both chose the same release",
+  differed: "The latest choices differ, or one side chose nothing",
+};
+
+/** What differs on a Differed row: a word each, and the side that chose nothing named by the other. */
+export const COMPARE_DIFF_WORDS: Record<CompareDiff, string> = {
+  release: "Release",
+  quality: "Quality",
+  tracker: "Tracker",
+  size: "Size",
+  bowerbird_nothing: "Only theirs",
+  their_nothing: "Only Bowerbird",
 };
 
 /** What a Shadow choice does for its film or episode. */
-export const OURS_KIND_WORDS: Record<OursKind, string> = {
+export const CHOICE_KIND_WORDS: Record<ChoiceKind, string> = {
   missing: "Missing",
   higher_level: "Higher level",
   same_level: "Same level",
 };
 
-/** Whether their side wants better for an Ours row's film or episode. */
-export const THEIR_CUTOFF_WORDS: Record<TheirCutoff, string> = {
+/** Why their side chose nothing. */
+export const THEIR_NOTHING_WORDS: Record<TheirNothing, string> = {
   met: "Cutoff met",
   not_met: "Cutoff not met",
   no_file: "No file",
+  not_read: "Not read",
+  not_connected: "Not connected",
 };
 
-/** Why Bowerbird chose nothing on a Missed row. */
-export const COMPARE_MISS_WORDS: Record<CompareMissCause["cause"], string> = {
+/** What found their grab. */
+export const GRABBED_FROM_WORDS: Record<GrabbedFrom, string> = {
+  feed: "Feed",
+  search: "Search",
+  pick: "Pick",
+  push: "Push",
+};
+
+/** Why Bowerbird chose nothing where they grabbed. */
+export const BOWERBIRD_NOTHING_WORDS: Record<BowerbirdNothing["cause"], string> = {
   not_wanted: "Not wanted",
   not_matched: WANT_STATE_LABEL.not_matched,
   not_listed: "Not listed",
@@ -1288,7 +1306,7 @@ export const COMPARE_MISS_WORDS: Record<CompareMissCause["cause"], string> = {
   not_seen: "Not seen",
 };
 
-export const COMPARE_MISS_HELP: Record<CompareMissCause["cause"], string> = {
+export const BOWERBIRD_NOTHING_HELP: Record<BowerbirdNothing["cause"], string> = {
   not_wanted: "No open Want, or outside its Scope",
   not_matched: WANT_STATE_HELP.not_matched,
   not_listed: "Wanted, but Bowerbird does not list it yet",
@@ -1298,11 +1316,8 @@ export const COMPARE_MISS_HELP: Record<CompareMissCause["cause"], string> = {
   not_seen: "No stored release has their name",
 };
 
-/** A Missed cause's word, and behind its question mark the Rule's reason when there is one. */
-export function compareMissWords(missed: CompareMissCause): { word: string; help: string } {
-  const help = missed.cause === "ruled_out" && missed.reason ? missed.reason : COMPARE_MISS_HELP[missed.cause];
-  return { word: COMPARE_MISS_WORDS[missed.cause], help };
-}
+/** A cell that chose nothing. */
+export const NOTHING = "Nothing";
 
 /** Bowerbird's verdict on a Not seen row's Release. */
 export const COMPARE_VERDICT_WORDS: Record<CompareVerdict["verdict"], string> = {

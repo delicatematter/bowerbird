@@ -16,6 +16,8 @@
     "eventType": "grabbed",
     "data": {
       "indexer": "Example Tracker (Prowlarr)",
+      "customFormatScore": "0",
+      "releaseSource": "InteractiveSearch",
       "releaseGroup": "OTHER",
       "downloadClient": "qBittorrent",
       "downloadUrl": "",

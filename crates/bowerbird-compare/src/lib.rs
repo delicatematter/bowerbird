@@ -7,20 +7,21 @@ mod compare_search;
 mod compare_settings;
 mod operations;
 mod poller;
-mod their_cutoff;
+mod their_nothing;
 
 pub use compare_list::{
-    CompareConnected, CompareCounts, CompareFirst, CompareListInput, CompareListOutput,
-    CompareMissCause, CompareMissCounts, CompareOursCounts, CompareOutcome, CompareRead,
-    CompareReads, CompareRow, CompareSide, CompareVerdict, CompareVerdictCounts, OurLine, OursKind,
-    RuledOutBy, TheirLine,
+    BowerbirdCell, BowerbirdLine, BowerbirdNothing, BowerbirdNothingCounts, ChoiceKind,
+    ChoiceKindCounts, CompareConnected, CompareCounts, CompareDiff, CompareDiffCounts,
+    CompareFirst, CompareListInput, CompareListOutput, CompareOutcome, CompareRead, CompareReads,
+    CompareRow, CompareSide, CompareVerdict, CompareVerdictCounts, RuledOutBy, TheirCell,
+    TheirLine, TheirNothingCounts,
 };
-pub use compare_record::{CompareRecord, ComparedPart, RecordKind, list};
+pub use compare_record::{CompareRecord, ComparedPart, GrabbedFrom, RecordKind, list};
 pub use compare_search::{CompareSearch, searches};
 pub use compare_settings::{CompareSettings, Connection};
 pub use operations::{CompareTestOutput, register};
 pub use poller::{IMPORT_EVERY, POLL_EVERY, Poller};
-pub use their_cutoff::TheirCutoff;
+pub use their_nothing::TheirNothing;
 
 pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
     area: "compare",

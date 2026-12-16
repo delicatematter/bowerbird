@@ -1,4 +1,4 @@
-//! Whether their side wants better for a film or episode: the quality cutoff of the file
+//! Why their side chose nothing for a film or episode: the quality cutoff of the file
 //! their Sonarr or Radarr holds, as the hourly Import read it.
 
 use bowerbird_core::{Kind, date};
@@ -9,14 +9,19 @@ use rusqlite::{Connection, OptionalExtension as _};
 use crate::ComparedPart;
 
 bowerbird_core::text_enum! {
-    /// Their file for an Ours row: whether their side wants better too.
-    pub enum TheirCutoff ("their cutoff") {
+    /// Why their side chose nothing where Bowerbird chose: no grab in their history, and
+    /// what Compare knows of their file.
+    pub enum TheirNothing ("their nothing") {
         /// Their file meets its quality cutoff: they look for nothing better.
         Met = "met",
         /// They look for better.
         NotMet = "not_met",
         /// They hold no file.
         NoFile = "no_file",
+        /// Compare has not read their file for it: no whole read yet, or no ids to join.
+        NotRead = "not_read",
+        /// No Sonarr or Radarr is stored for its Kind.
+        NotConnected = "not_connected",
     }
 }
 
@@ -83,12 +88,9 @@ fn parts(cutoff: &FileCutoff) -> Vec<ComparedPart> {
     }
 }
 
-/// Their word for `part`, from the source that holds its Kind. None before that source's
-/// first whole read, when a missing row means only that nothing was read.
-pub(crate) fn of(
-    connection: &Connection,
-    part: &ComparedPart,
-) -> Result<Option<TheirCutoff>, StoreError> {
+/// Their word for `part`, from the source that holds its Kind: not read before that
+/// source's first whole read, when a missing row means only that nothing was read.
+pub(crate) fn of(connection: &Connection, part: &ComparedPart) -> Result<TheirNothing, StoreError> {
     let source = source_of(part).as_str();
     let read = connection
         .query_row(
@@ -98,7 +100,7 @@ pub(crate) fn of(
         )
         .optional()?;
     if read.is_none() {
-        return Ok(None);
+        return Ok(TheirNothing::NotRead);
     }
     let met: Option<bool> = connection
         .query_row(
@@ -107,9 +109,9 @@ pub(crate) fn of(
             |row| row.get(0),
         )
         .optional()?;
-    Ok(Some(match met {
-        Some(true) => TheirCutoff::Met,
-        Some(false) => TheirCutoff::NotMet,
-        None => TheirCutoff::NoFile,
-    }))
+    Ok(match met {
+        Some(true) => TheirNothing::Met,
+        Some(false) => TheirNothing::NotMet,
+        None => TheirNothing::NoFile,
+    })
 }

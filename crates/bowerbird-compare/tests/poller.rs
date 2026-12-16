@@ -4,7 +4,7 @@
 
 mod common;
 
-use bowerbird_compare::{CompareRecord, ComparedPart, RecordKind};
+use bowerbird_compare::{CompareRecord, ComparedPart, GrabbedFrom, RecordKind};
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::{ExternalIds, Kind, Nudge, WantState, date};
 use bowerbird_import::ImportSource;
@@ -79,7 +79,21 @@ async fn a_first_poll_keeps_every_record_once_and_a_second_keeps_no_duplicate() 
             ),
             info_url: Some("https://tracker.example/torrents.php?id=5001".into()),
             download_id: Some("DOWNLOAD000000000000000000000000000000A1".into()),
+            grabbed_from: Some(GrabbedFrom::Feed),
+            score: Some(35),
         }
+    );
+    let from: Vec<_> = sonarr.iter().map(|(_, r)| r.grabbed_from).collect();
+    assert_eq!(
+        from,
+        [
+            Some(GrabbedFrom::Feed),
+            None,
+            Some(GrabbedFrom::Pick),
+            None,
+            None
+        ],
+        "a grab's only"
     );
     let kinds: Vec<(RecordKind, &ComparedPart, i64)> = sonarr
         .iter()
@@ -374,7 +388,8 @@ async fn a_source_that_answers_late_is_imported_at_once() {
     );
 }
 
-/// #1772: an Ours row says whether their side wants better for that film too.
+/// #1772: a row only Bowerbird chose on says why their side chose nothing: whether it wants
+/// better for that film.
 #[tokio::test]
 async fn the_hourly_import_keeps_each_files_cutoff_and_a_whole_read_drops_a_file_gone() {
     let stand_in = StandIn::default();
@@ -402,7 +417,7 @@ async fn the_hourly_import_keeps_each_files_cutoff_and_a_whole_read_drops_a_file
             ("Quiet Field".to_owned(), "not_met".to_owned()),
         ]
     );
-    let by = &list["counts"]["ours_by"];
+    let by = &list["counts"]["their_nothing_by"];
     assert_eq!([&by["met"], &by["not_met"], &by["no_file"]], [1, 1, 1]);
 
     stand_in.set(4);
@@ -419,9 +434,8 @@ async fn the_hourly_import_keeps_each_files_cutoff_and_a_whole_read_drops_a_file
     );
     let list = world.compare_list(None, None).await;
     assert_eq!(
-        list["items"][0]["their_cutoff"],
-        Value::Null,
-        "no word with Radarr not stored"
+        list["items"][0]["theirs"]["nothing"], "not_connected",
+        "with Radarr not stored"
     );
 }
 
@@ -430,7 +444,7 @@ fn cutoffs(list: &Value) -> Vec<(String, String)> {
     let rows = list["items"].as_array().unwrap().iter();
     let mut rows: Vec<(String, String)> = rows
         .map(|row| {
-            let word = row["their_cutoff"].as_str().unwrap_or("-");
+            let word = row["theirs"]["nothing"].as_str().unwrap_or("-");
             (row["name"].as_str().unwrap().to_owned(), word.to_owned())
         })
         .collect();
@@ -524,12 +538,12 @@ async fn a_first_read_judges_their_grabs_with_no_tracker() {
     stand_in.set(1);
     world.poller(None, radarr.clone()).round(1).await;
 
-    let input = json!({"since": "2026-12-01T00:00:00Z", "outcome": "missed"});
+    let input = json!({"since": "2026-12-01T00:00:00Z", "differs": "bowerbird_nothing"});
     let list = world.compare_list_with(None, radarr, input).await;
     let row = &list["items"][0];
     assert_eq!(row["name"], "Paper Lanterns", "{list}");
     assert_eq!(
-        row["missed"],
+        row["bowerbird"]["nothing"],
         json!({"cause": "not_seen", "verdict": {"verdict": "takes", "level": "level 1, 2160p"}}),
         "{list}"
     );

@@ -135,11 +135,11 @@ async fn a_film_added_and_grabbed_there_reads_both_choices_after_one_poll() {
     poller.round(1).await;
     assert_eq!(setup.world.tracker.searches(), 1, "one search, one Tracker");
     let row = setup.row().await;
-    assert_eq!(row["outcome"], "different", "{row}");
-    assert_eq!(row["ours"][0]["release"], OURS, "{row}");
-    assert_eq!(row["ours"][0]["job_id"], Value::Null, "{row}");
+    assert_eq!(row["outcome"], "differed", "{row}");
+    assert_eq!(row["bowerbird"]["lines"][0]["release"], OURS, "{row}");
+    assert_eq!(row["bowerbird"]["lines"][0]["job_id"], Value::Null, "{row}");
     assert_eq!(
-        row["theirs"][0]["seen"], false,
+        row["theirs"]["lines"][0]["seen"], false,
         "only theirs lists it: {row}"
     );
     assert_eq!(row["first"], Value::Null, "a search is never first: {row}");
@@ -175,8 +175,12 @@ async fn a_grab_from_before_reading_began_costs_no_tracker_call() {
 
     assert_eq!(setup.world.tracker.searches(), 0);
     let row = setup.row().await;
-    assert_eq!(row["outcome"], "missed", "{row}");
-    assert_eq!(row["theirs"][0]["seen"], Value::Null, "not searched: {row}");
+    assert_eq!(row["differs"], json!(["bowerbird_nothing"]), "{row}");
+    assert_eq!(
+        row["theirs"]["lines"][0]["seen"],
+        Value::Null,
+        "not searched: {row}"
+    );
 }
 
 /// #1774: a film with no file yet is the engine's own to search for.
@@ -204,7 +208,11 @@ async fn a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call() {
     poller.round(1).await;
     assert_eq!(setup.world.tracker.searches(), 0);
     let row = setup.row().await;
-    assert_eq!(row["theirs"][0]["seen"], Value::Null, "not searched: {row}");
+    assert_eq!(
+        row["theirs"]["lines"][0]["seen"],
+        Value::Null,
+        "not searched: {row}"
+    );
 }
 
 /// #1774: their Release on Bowerbird's own Tracker, judged as Best release judges it.
@@ -222,11 +230,11 @@ async fn a_search_that_lists_their_release_judges_it() {
     setup.stand_in.set(2);
     poller.round(1).await;
     let row = setup.row().await;
-    assert_eq!(row["outcome"], "same", "{row}");
-    assert_eq!(row["theirs"][0]["seen"], true, "{row}");
+    assert_eq!(row["outcome"], "matched", "{row}");
+    assert_eq!(row["theirs"]["lines"][0]["seen"], true, "{row}");
 }
 
-/// #1774: a search that would take nothing is why the row is Missed.
+/// #1774: a search that would take nothing is why Bowerbird chose nothing.
 #[tokio::test]
 async fn a_search_that_takes_nothing_says_why() {
     let setup = Setup::new(|file, now| {
@@ -245,10 +253,10 @@ async fn a_search_that_takes_nothing_says_why() {
     setup.stand_in.set(2);
     poller.round(1).await;
     let row = setup.row().await;
-    assert_eq!(row["outcome"], "missed", "{row}");
-    assert_eq!(row["missed"]["cause"], "ruled_out", "{row}");
-    assert_eq!(row["missed"]["by"]["kind"], "search", "{row}");
-    assert_eq!(row["missed"]["reason"], "Too small", "{row}");
+    assert_eq!(row["differs"], json!(["bowerbird_nothing"]), "{row}");
+    assert_eq!(row["bowerbird"]["nothing"]["cause"], "ruled_out", "{row}");
+    assert_eq!(row["bowerbird"]["nothing"]["by"]["kind"], "search", "{row}");
+    assert_eq!(row["bowerbird"]["nothing"]["reason"], "Too small", "{row}");
 }
 
 /// #1774: a search no Tracker answered says nothing about what they list: the row keeps
@@ -268,7 +276,7 @@ async fn a_search_no_tracker_answered_does_not_read_not_seen() {
     poller.round(1).await;
     assert_eq!(setup.world.tracker.searches(), 1, "the search was made");
     let row = setup.row().await;
-    assert_eq!(row["outcome"], "missed", "{row}");
-    assert_ne!(row["missed"]["cause"], "not_seen", "{row}");
-    assert_eq!(row["theirs"][0]["seen"], Value::Null, "{row}");
+    assert_eq!(row["differs"], json!(["bowerbird_nothing"]), "{row}");
+    assert_ne!(row["bowerbird"]["nothing"]["cause"], "not_seen", "{row}");
+    assert_eq!(row["theirs"]["lines"][0]["seen"], Value::Null, "{row}");
 }

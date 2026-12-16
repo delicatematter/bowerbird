@@ -7,31 +7,31 @@ import {
   NOT_CONNECTED,
   LATE,
   addressOf,
+  choiceCounts,
+  choiceLevels,
+  comparedLines,
+  diffCounts,
   filterOf,
   namedWords,
   openedJob,
-  oursCounts,
-  oursLevels,
   pairLines,
   readLines,
   theirHead,
+  theirNothingCounts,
   theirSides,
+  theirWhy,
   verdictCounts,
 } from "../src/compare.ts";
 import { showsCompare } from "../src/nav.ts";
-import type { CompareMissCause, CompareRow, CompareVerdict, OurLine, TheirLine } from "../src/types.ts";
-import {
-  COMPARE_OUTCOME_HELP,
-  COMPARE_MISS_HELP,
-  COMPARE_MISS_WORDS,
-  compareMissWords,
-  compareVerdictWords,
-} from "../src/words.ts";
+import type { BowerbirdLine, BowerbirdNothing, CompareCounts, CompareRow, CompareVerdict, TheirLine } from "../src/types.ts";
+import { BOWERBIRD_NOTHING_HELP, BOWERBIRD_NOTHING_WORDS, COMPARE_OUTCOME_HELP, compareVerdictWords } from "../src/words.ts";
 
-const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): OurLine => ({
+const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): BowerbirdLine => ({
   at,
   job_id: `job_${at.slice(11, 13)}`,
   level: "level 1, 2160p",
+  quality: "WEB-DL 2160p",
+  indexer_id: "tracker",
   release,
   kind: "missing",
   held_level: null,
@@ -43,6 +43,9 @@ const theirs = (at: string, event: TheirLine["event"] = "grabbed", source: Their
   event,
   indexer: "Made-up Tracker",
   seen: null,
+  grabbed_from: null,
+  score: null,
+  bytes: null,
   named: null,
   named_differs: false,
   quality: "WEBDL-2160p",
@@ -52,43 +55,54 @@ const theirs = (at: string, event: TheirLine["event"] = "grabbed", source: Their
 const row = (outcome: CompareRow["outcome"], more: Partial<CompareRow> = {}): CompareRow => ({
   first: null,
   ids: { kind: "film", tmdb_id: 900001 },
-  missed: null,
-  their_cutoff: null,
+  differs: [],
   name: "Paper Lanterns",
-  ours: [],
   outcome,
   parts: null,
-  theirs: [],
+  theirs: { lines: [], nothing: null },
+  bowerbird: { lines: [], nothing: null },
   title_id: "title_01",
   year: 2025,
   ...more,
 });
 
-/** One made-up row for every word, as compare_list answers them. */
-const ROWS: Record<CompareRow["outcome"], CompareRow> = {
-  same: row("same", {
-    ours: [ours("2026-12-14T10:02:00Z")],
-    theirs: [theirs("2026-12-14T10:40:00Z"), theirs("2026-12-14T11:05:00Z", "imported")],
+/** One made-up row of each kind, as compare_list answers them. */
+const ROWS = {
+  matched: row("matched", {
+    bowerbird: { lines: [ours("2026-12-14T10:02:00Z")], nothing: null },
+    theirs: { lines: [theirs("2026-12-14T10:40:00Z"), theirs("2026-12-14T11:05:00Z", "imported")], nothing: null },
     first: { side: "bowerbird", by: "38m" },
   }),
-  different: row("different", {
+  release: row("differed", {
     name: "Quiet Harbor",
     parts: "S02E01–E10",
-    ours: [ours("2026-12-13T22:14:00Z", "Quiet.Harbor.S02.1080p-GRP"), ours("2026-12-14T06:30:00Z", "Quiet.Harbor.S02.2160p-GRP")],
-    theirs: [theirs("2026-12-13T21:50:00Z", "grabbed", "sonarr")],
+    differs: ["release", "quality"],
+    bowerbird: {
+      lines: [ours("2026-12-13T22:14:00Z", "Quiet.Harbor.S02.1080p-GRP"), ours("2026-12-14T06:30:00Z", "Quiet.Harbor.S02.2160p-GRP")],
+      nothing: null,
+    },
+    theirs: { lines: [theirs("2026-12-13T21:50:00Z", "grabbed", "sonarr")], nothing: null },
     first: { side: "sonarr", by: "24m" },
   }),
-  missed: row("missed", {
-    theirs: [theirs("2026-12-12T03:10:00Z")],
-    missed: {
-      cause: "ruled_out",
-      by: { kind: "job", job_id: "job_07" },
-      judged_at: "2026-12-12T03:00:00Z",
-      reason: "below the Profile's lowest Level",
-      beaten_by: null,
+  bowerbirdNothing: row("differed", {
+    differs: ["bowerbird_nothing"],
+    theirs: { lines: [theirs("2026-12-12T03:10:00Z")], nothing: null },
+    bowerbird: {
+      lines: [],
+      nothing: {
+        cause: "ruled_out",
+        by: { kind: "job", job_id: "job_07" },
+        judged_at: "2026-12-12T03:00:00Z",
+        reason: "below the Profile's lowest Level",
+        beaten_by: null,
+      },
     },
   }),
-  ours: row("ours", { ours: [ours("2026-12-11T19:00:00Z")] }),
+  theirNothing: row("differed", {
+    differs: ["their_nothing"],
+    bowerbird: { lines: [ours("2026-12-11T19:00:00Z")], nothing: null },
+    theirs: { lines: [], nothing: "met" },
+  }),
 };
 
 test("in Shadow the header shows Compare and not Activity; in Active the reverse", () => {
@@ -97,50 +111,50 @@ test("in Shadow the header shows Compare and not Activity; in Active the reverse
 });
 
 test("every question mark says it in at most 60 characters", () => {
-  for (const help of [...Object.values(COMPARE_OUTCOME_HELP), ...Object.values(COMPARE_MISS_HELP)]) {
+  for (const help of [...Object.values(COMPARE_OUTCOME_HELP), ...Object.values(BOWERBIRD_NOTHING_HELP)]) {
     assert.ok(help.length > 0 && help.length <= 60, help);
   }
 });
 
 test("a count filters the rows, All clears it, and the address reads back the same", () => {
   const read = (address: string) => filterOf(new URL(address, "http://x").searchParams);
-  assert.deepEqual(read("/compare?outcome=missed"), { since: null, outcome: "missed" });
-  assert.deepEqual(read("/compare?outcome=nonsense"), { since: null, outcome: null });
-  assert.equal(addressOf({ ...read("/compare?outcome=missed&since=2026-12-07"), outcome: null }), "/compare?since=2026-12-07");
-  for (const address of ["/compare", "/compare?outcome=ours", "/compare?since=2026-12-07&outcome=same"]) {
+  assert.deepEqual(read("/compare?outcome=differed"), { since: null, outcome: "differed", differs: null });
+  assert.deepEqual(read("/compare?outcome=missed&differs=ours"), { since: null, outcome: null, differs: null }, "no old word");
+  assert.equal(addressOf({ ...read("/compare?outcome=matched&since=2026-12-07"), outcome: null }), "/compare?since=2026-12-07");
+  for (const address of ["/compare", "/compare?differs=their_nothing", "/compare?since=2026-12-07&outcome=matched"]) {
     assert.equal(addressOf(read(address)), address);
   }
   assert.equal(read("/compare?since=7%20Dec").since, null, "only a day is a since");
 });
 
 test("a pick and a grab within an hour share a line; later lines stand alone", () => {
-  const same = pairLines(ROWS.same.ours, ROWS.same.theirs);
+  const same = pairLines(ROWS.matched.theirs.lines, ROWS.matched.bowerbird.lines);
   assert.deepEqual(
-    same.map((pair) => [pair.ours?.at ?? null, pair.theirs?.event ?? null]),
+    same.map((pair) => [pair.bowerbird?.at ?? null, pair.theirs?.event ?? null]),
     [
       ["2026-12-14T10:02:00Z", "grabbed"],
       [null, "imported"],
     ],
   );
-  const different = pairLines(ROWS.different.ours, ROWS.different.theirs);
+  const different = pairLines(ROWS.release.theirs.lines, ROWS.release.bowerbird.lines);
   assert.deepEqual(
-    different.map((pair) => [pair.ours?.release ?? null, pair.theirs?.source ?? null]),
+    different.map((pair) => [pair.bowerbird?.release ?? null, pair.theirs?.source ?? null]),
     [
       ["Quiet.Harbor.S02.1080p-GRP", "sonarr"],
       ["Quiet.Harbor.S02.2160p-GRP", null],
     ],
   );
-  const apart = pairLines([ours("2026-12-14T10:00:00Z")], [theirs("2026-12-14T11:00:01Z")]);
+  const apart = pairLines([theirs("2026-12-14T11:00:01Z")], [ours("2026-12-14T10:00:00Z")]);
   assert.deepEqual(
-    apart.map((pair) => [!!pair.ours, !!pair.theirs]),
+    apart.map((pair) => [!!pair.bowerbird, !!pair.theirs]),
     [
       [true, false],
       [false, true],
     ],
     "an hour and a second apart: two lines, oldest first",
   );
-  assert.deepEqual(pairLines(ROWS.ours.ours, []).length, 1);
-  assert.deepEqual(pairLines([], ROWS.missed.theirs).length, 1);
+  assert.deepEqual(pairLines([], ROWS.theirNothing.bowerbird.lines).length, 1);
+  assert.deepEqual(pairLines(ROWS.bowerbirdNothing.theirs.lines, []).length, 1);
 });
 
 test("a line whose name gives another episode says which; an agreeing name says nothing", () => {
@@ -171,27 +185,25 @@ test("with no source stored the right side reads Not connected", () => {
   assert.equal(theirHead({ sonarr: false, radarr: false }), NOT_CONNECTED);
   assert.equal(theirHead({ sonarr: true, radarr: true }), "Sonarr · Radarr");
   assert.equal(theirHead({ sonarr: false, radarr: true }), "Radarr");
-  assert.equal(theirSides(ROWS.different), "Sonarr");
-  assert.equal(theirSides(ROWS.ours), "");
+  assert.equal(theirSides(ROWS.release), "Sonarr");
+  assert.equal(theirSides(ROWS.theirNothing), "");
 });
 
-test("Missed says its cause in a word, the Rule's reason behind the question mark", () => {
-  const causes: CompareMissCause[] = [
-    { cause: "not_wanted" },
-    { cause: "not_matched" },
-    { cause: "not_listed" },
-    { cause: "refused" },
-    { cause: "ruled_out", by: { kind: "job", job_id: "job_07" }, judged_at: "2026-12-12T03:00:00Z", reason: null, beaten_by: "Other.Release-GRP" },
-    { cause: "choosing", job_id: "job_08" },
-    { cause: "not_seen", verdict: null },
+test("every cause of Bowerbird's nothing has a word and a question mark", () => {
+  const causes: BowerbirdNothing["cause"][] = [
+    "not_wanted",
+    "not_matched",
+    "not_listed",
+    "refused",
+    "ruled_out",
+    "choosing",
+    "not_seen",
   ];
   assert.deepEqual(
-    causes.map((cause) => compareMissWords(cause).word),
+    causes.map((cause) => BOWERBIRD_NOTHING_WORDS[cause]),
     ["Not wanted", "Not matched", "Not listed", "Refused", "Ruled out", "Choosing", "Not seen"],
   );
-  for (const cause of causes) assert.equal(compareMissWords(cause).help, COMPARE_MISS_HELP[cause.cause]);
-  assert.equal(compareMissWords(ROWS.missed.missed as CompareMissCause).help, "below the Profile's lowest Level");
-  assert.equal(Object.keys(COMPARE_MISS_WORDS).length, causes.length);
+  assert.deepEqual(Object.keys(BOWERBIRD_NOTHING_HELP).sort(), [...causes].sort());
 });
 
 test("a Not seen verdict is a word, with the Level, the reason or the episode named behind it", () => {
@@ -223,22 +235,26 @@ test("the Not seen counts name what turned each down", () => {
   assert.equal(verdictCounts({ ...counts, turned_down: 0, turned_down_by: {} })[1].help, undefined);
 });
 
-test("opening a row shows the Job behind a miss's cause, else behind the latest pick", () => {
-  assert.equal(openedJob(ROWS.missed), "job_07");
-  assert.equal(openedJob(ROWS.different), "job_06");
-  assert.equal(openedJob(ROWS.ours), "job_19");
-  assert.equal(openedJob(row("missed", { missed: { cause: "not_seen", verdict: null }, theirs: ROWS.missed.theirs })), undefined);
-  const feed: CompareMissCause = {
+test("opening a row shows the Job behind Bowerbird's nothing, else behind its latest pick", () => {
+  assert.equal(openedJob(ROWS.bowerbirdNothing), "job_07");
+  assert.equal(openedJob(ROWS.release), "job_06");
+  assert.equal(openedJob(ROWS.theirNothing), "job_19");
+  const unseen = { lines: [], nothing: { cause: "not_seen", verdict: null } } as const;
+  assert.equal(openedJob(row("differed", { bowerbird: unseen, theirs: ROWS.bowerbirdNothing.theirs })), undefined);
+  const feed: BowerbirdNothing = {
     cause: "ruled_out",
     by: { kind: "feed", indexer_id: "tracker", seen_at: "2026-12-12T02:00:00Z" },
     judged_at: "2026-12-14T09:00:00Z",
     reason: null,
     beaten_by: null,
   };
-  assert.equal(openedJob(row("missed", { missed: feed, theirs: ROWS.missed.theirs })), undefined);
-  const searched: OurLine = { ...ours("2026-12-14T10:40:00Z"), job_id: null };
-  assert.equal(openedJob(row("different", { ours: [searched], theirs: ROWS.missed.theirs })), undefined);
-  assert.equal(openedJob(row("different", { ours: [ours("2026-12-14T06:00:00Z"), searched] })), "job_06");
+  const ruled = { lines: [], nothing: feed };
+  assert.equal(openedJob(row("differed", { bowerbird: ruled, theirs: ROWS.bowerbirdNothing.theirs })), undefined);
+  const searched: BowerbirdLine = { ...ours("2026-12-14T10:40:00Z"), job_id: null };
+  const alone = { lines: [searched], nothing: null };
+  assert.equal(openedJob(row("differed", { bowerbird: alone, theirs: ROWS.bowerbirdNothing.theirs })), undefined);
+  const both = { lines: [ours("2026-12-14T06:00:00Z"), searched], nothing: null };
+  assert.equal(openedJob(row("differed", { bowerbird: both })), "job_06");
 });
 
 test("Go Active lands on serve.mode, on the Settings page that holds it", () => {
@@ -251,16 +267,43 @@ test("Go Active lands on serve.mode, on the Settings page that holds it", () => 
 
 test("#1772: a choice over a held file names both Levels; one that fills a missing film names its own", () => {
   const upgrade = { ...ours("2026-12-14T10:02:00Z"), kind: "higher_level" as const, held_level: "level 2, 1080p" };
-  assert.equal(oursLevels(upgrade), "level 2, 1080p → level 1, 2160p");
-  assert.equal(oursLevels(ours("2026-12-14T10:02:00Z")), "level 1, 2160p");
-  assert.equal(oursLevels({ ...ours("2026-12-14T10:02:00Z"), level: null }), undefined);
+  assert.equal(choiceLevels(upgrade), "level 2, 1080p → level 1, 2160p");
+  assert.equal(choiceLevels(ours("2026-12-14T10:02:00Z")), "level 1, 2160p");
+  assert.equal(choiceLevels({ ...ours("2026-12-14T10:02:00Z"), level: null }), undefined);
 });
 
-test("#1772: the Ours counts leave out each kind and word with none, and sum the bytes", () => {
-  const by = { missing: 3, higher_level: 2, same_level: 0, met: 1, not_met: 0, no_file: 4, bytes: 38_000_000_000 };
+test("#1772: the counts of Bowerbird's lone choices leave out each kind and word with none, and sum the bytes", () => {
+  const by = { missing: 3, higher_level: 2, same_level: 0, bytes: 38_000_000_000 };
   assert.deepEqual(
-    oursCounts(by).map(({ label, count }) => `${label} ${count}`),
-    ["Missing 3", "Higher level 2", "Cutoff met 1", "No file 4", "Size 38GB"],
+    choiceCounts(by).map(({ label, count }) => `${label} ${count}`),
+    ["Missing 3", "Higher level 2", "Size 38GB"],
   );
-  assert.deepEqual(oursCounts({ ...by, missing: 0, higher_level: 0, met: 0, no_file: 0, bytes: 0 }), []);
+  assert.deepEqual(choiceCounts({ ...by, missing: 0, higher_level: 0, bytes: 0 }), []);
+  const words = { met: 1, not_met: 2, no_file: 4, not_read: 0, not_connected: 0 };
+  assert.deepEqual(
+    theirNothingCounts(words).map(({ label, count }) => `${label} ${count}`),
+    ["Cutoff met 1", "Cutoff not met 2", "No file 4"],
+  );
+});
+
+test("#1778: what differs is a filter each, none left out, and only the compared lines carry it", () => {
+  const counts = {
+    differed_by: { release: 2, quality: 1, tracker: 0, size: 0, bowerbird_nothing: 1, their_nothing: 1 },
+  } as CompareCounts;
+  assert.deepEqual(
+    diffCounts(counts).map(({ label, count }) => `${label} ${count}`),
+    ["Release 2", "Quality 1", "Tracker 0", "Size 0", "Only theirs 1", "Only Bowerbird 1"],
+  );
+  const compared = comparedLines(ROWS.release);
+  assert.equal(compared.bowerbird?.release, "Quiet.Harbor.S02.2160p-GRP", "the latest choice, not the replaced one");
+  assert.equal(compared.theirs?.event, "grabbed");
+  const matched = comparedLines(ROWS.matched);
+  assert.equal(matched.theirs?.at, "2026-12-14T10:40:00Z", "their latest grab, not the import after it");
+});
+
+test("#1778: their why is what found the grab, and a score when not 0", () => {
+  const line = theirs("2026-12-10T08:00:00Z");
+  assert.deepEqual(theirWhy({ ...line, grabbed_from: "pick", score: 35 }), ["Pick", "score 35"]);
+  assert.deepEqual(theirWhy({ ...line, grabbed_from: "feed", score: 0 }), ["Feed"]);
+  assert.deepEqual(theirWhy(line), []);
 });

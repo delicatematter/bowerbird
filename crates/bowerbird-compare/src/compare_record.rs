@@ -30,6 +30,38 @@ pub struct CompareRecord {
     pub info_url: Option<String>,
     /// Their download client's id for the download.
     pub download_id: Option<String>,
+    /// What found a grab's Release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grabbed_from: Option<GrabbedFrom>,
+    /// The custom format score their history gives a grab or an import.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<i64>,
+}
+
+bowerbird_core::text_enum! {
+    /// What found their grabbed Release: their `releaseSource`.
+    pub enum GrabbedFrom ("grabbed from") {
+        /// Their RSS sync: `Rss`.
+        Feed = "feed",
+        /// Their own search, run by them or asked by a person: `Search`, `UserInvokedSearch`.
+        Search = "search",
+        /// A person picked it from their list: `InteractiveSearch`.
+        Pick = "pick",
+        /// Pushed to them from outside: `ReleasePush`.
+        Push = "push",
+    }
+}
+
+impl GrabbedFrom {
+    fn of(release_source: &str) -> Option<Self> {
+        Some(match release_source {
+            "Rss" => Self::Feed,
+            "Search" | "UserInvokedSearch" => Self::Search,
+            "InteractiveSearch" => Self::Pick,
+            "ReleasePush" => Self::Push,
+            _ => return None,
+        })
+    }
 }
 
 bowerbird_core::text_enum! {
@@ -153,6 +185,8 @@ impl TheirRecord {
             download_url: link("downloadUrl"),
             info_url: link("nzbInfoUrl"),
             download_id: self.download_id.clone().filter(|id| !id.is_empty()),
+            grabbed_from: data("releaseSource").as_deref().and_then(GrabbedFrom::of),
+            score: data("customFormatScore").and_then(|score| score.parse().ok()),
             release_name: self.source_title,
         })
     }
@@ -202,12 +236,14 @@ pub(crate) fn keep(
     let transaction = connection.transaction()?;
     let mut new = 0;
     {
-        // A record kept before `bytes` was read gains it when read again.
+        // A record kept before `bytes` or `grabbed_from` was read gains it when read again.
         let mut insert = transaction.prepare(
             "INSERT INTO compare_record (source, id, body) VALUES (?1, ?2, ?3)
              ON CONFLICT DO UPDATE SET body = excluded.body
-             WHERE json_extract(compare_record.body, '$.bytes') IS NULL
-                 AND json_extract(excluded.body, '$.bytes') IS NOT NULL",
+             WHERE (json_extract(compare_record.body, '$.bytes') IS NULL
+                     AND json_extract(excluded.body, '$.bytes') IS NOT NULL)
+                 OR (json_extract(compare_record.body, '$.grabbed_from') IS NULL
+                     AND json_extract(excluded.body, '$.grabbed_from') IS NOT NULL)",
         )?;
         for (id, kept) in records {
             new += insert.execute((source.as_str(), id, record::encode(kept)?))?;

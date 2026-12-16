@@ -13,12 +13,21 @@ const { Compare } = await load<{ Compare: ComponentType }>("pages/Compare.tsx");
 const list = (warnings: number, reads: CompareReads = { radarr: null, sonarr: null }): CompareListOutput => ({
   connected: { radarr: true, sonarr: false },
   counts: {
-    different: 0,
-    missed: 0,
-    missed_by: {},
-    ours: 0,
-    ours_by: { missing: 0, higher_level: 0, same_level: 0, met: 0, not_met: 0, no_file: 0, bytes: 0 },
-    same: 0,
+    matched: 0,
+    differed: 0,
+    differed_by: { release: 0, quality: 0, tracker: 0, size: 0, bowerbird_nothing: 0, their_nothing: 0 },
+    bowerbird_nothing_by: {
+      not_wanted: 0,
+      not_matched: 0,
+      not_listed: 0,
+      refused: 0,
+      ruled_out: 0,
+      choosing: 0,
+      not_seen: 0,
+      not_seen_by: { takes: 0, turned_down: 0, other_title: 0, other_part: 0, turned_down_by: {} },
+    },
+    their_nothing_by: { met: 0, not_met: 0, no_file: 0, not_read: 0, not_connected: 0 },
+    choice_by: { missing: 0, higher_level: 0, same_level: 0, bytes: 0 },
   },
   items: [],
   next_offset: null,
@@ -45,39 +54,62 @@ test("#1640: a source read four minutes ago says how far, one that stopped reads
 
 test("#1774: a searched line reads would take, and their grab its Trackers lack reads Not seen", async () => {
   const at = new Date(Date.now() - 600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const base = list(0);
   const searched: CompareListOutput = {
-    ...list(0),
-    counts: { different: 1, missed: 0, missed_by: {}, ours: 0, same: 0 },
+    ...base,
+    counts: { ...base.counts, differed: 1, differed_by: { ...base.counts.differed_by, release: 1, quality: 1 } },
     total: 1,
     items: [
       {
         first: null,
         ids: { kind: "film", tmdb_id: 900001 },
-        missed: null,
         name: "Paper Lanterns",
-        outcome: "different",
+        outcome: "differed",
+        differs: ["release", "quality"],
         parts: null,
         title_id: "title_01",
         year: 2025,
-        ours: [{ at, job_id: null, level: null, release: "Paper.Lanterns.2025.2160p.REMUX-OURS" }],
-        theirs: [
-          {
-            at,
-            event: "grabbed",
-            indexer: "Made-up Tracker",
-            seen: false,
-            named: null,
-            named_differs: false,
-            quality: "WEBDL-2160p",
-            release: "Paper.Lanterns.2025.2160p.WEB-DL-THEM",
-            source: "radarr",
-          },
-        ],
+        bowerbird: {
+          lines: [
+            {
+              at,
+              job_id: null,
+              level: null,
+              quality: "Blu-ray 2160p remux",
+              indexer_id: null,
+              kind: null,
+              held_level: null,
+              reason: null,
+              bytes: null,
+              release: "Paper.Lanterns.2025.2160p.REMUX-OURS",
+            },
+          ],
+          nothing: null,
+        },
+        theirs: {
+          lines: [
+            {
+              at,
+              event: "grabbed",
+              indexer: "Made-up Tracker",
+              seen: false,
+              named: null,
+              named_differs: false,
+              quality: "WEBDL-2160p",
+              grabbed_from: null,
+              score: null,
+              bytes: null,
+              release: "Paper.Lanterns.2025.2160p.WEB-DL-THEM",
+              source: "radarr",
+            },
+          ],
+          nothing: null,
+        },
       },
     ],
-  } as CompareListOutput;
+  };
   const page = await mount(Compare, "/compare", { compare_list: searched });
-  assert.equal(words(page.find(/OURS$/, "span")), "would take Paper.Lanterns.2025.2160p.REMUX-OURS");
+  assert.equal(words(page.find(/^would take /, "span")), "would take Paper.Lanterns.2025.2160p.REMUX-OURS");
   assert.match(page.text(), /Made-up Tracker · Not seen · /);
   assert.equal(page.findAll((element) => element.getAttribute("aria-label") === "Open").length, 0);
 });
@@ -89,44 +121,101 @@ test("the link to Settings > Warnings names them Warnings, with the open count",
   assert.equal(link.getAttribute("href"), "/settings/warnings");
 });
 
-test("#1772: an Ours row says what it replaces and their cutoff, and the counts head the rows", async () => {
-  const row: CompareRow = {
-    first: null,
-    ids: { kind: "film", tmdb_id: 900001 },
-    missed: null,
-    their_cutoff: "not_met",
-    name: "Paper Lanterns",
-    ours: [
+const hour = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+/** Only Bowerbird chose, a 2160p season over 1080p files. */
+const alone: CompareRow = {
+  first: null,
+  ids: { kind: "episode", tvdb_id: 900001, season: 3, number: 1 },
+  differs: ["their_nothing"],
+  name: "Paper Lanterns",
+  outcome: "differed",
+  parts: "S03E01–E08",
+  theirs: { lines: [], nothing: "not_met" },
+  bowerbird: {
+    lines: [
       {
-        at: new Date(Date.now() - 3_600_000).toISOString(),
+        at: hour(1),
         job_id: "job_01",
         level: "level 1, 2160p",
-        release: "Paper.Lanterns.2025.2160p.WEB-DL-GRP",
+        quality: "WEB-DL 2160p",
+        indexer_id: "tracker",
+        release: "Paper.Lanterns.S03.2160p.WEB-DL.HDR-GRP",
         kind: "higher_level",
         held_level: "level 2, 1080p",
         reason: "level 1, 2160p, better: level 1, 2160p is above level 2, 1080p on disk",
         bytes: 21_400_000_000,
       },
     ],
-    outcome: "ours",
-    parts: null,
-    theirs: [],
-    title_id: "title_01",
-    year: 2025,
-  };
+    nothing: null,
+  },
+  title_id: "title_01",
+  year: 2025,
+};
+
+/** Both chose: another release and quality, on the same Tracker, of the same size. */
+const differed: CompareRow = {
+  first: { side: "sonarr", by: "12m" },
+  ids: { kind: "episode", tvdb_id: 900002, season: 1, number: 2 },
+  differs: ["release", "quality"],
+  name: "Quiet Harbor",
+  outcome: "differed",
+  parts: "S01E02",
+  theirs: {
+    lines: [
+      {
+        at: hour(2),
+        event: "grabbed",
+        source: "sonarr",
+        release: "Quiet.Harbor.S01E02.1080p.WEB-DL-OTHER",
+        named: "S01E02",
+        named_differs: false,
+        quality: "WEBDL-1080p",
+        indexer: "Tracker (Prowlarr)",
+        grabbed_from: "feed",
+        score: 35,
+        bytes: 2_000_000_000,
+      },
+    ],
+    nothing: null,
+  },
+  bowerbird: {
+    lines: [
+      { ...alone.bowerbird.lines[0], release: "Quiet.Harbor.S01E02.720p.WEB-DL-GRP", quality: "WEB-DL 720p", at: hour(6) },
+      { ...alone.bowerbird.lines[0], release: "Quiet.Harbor.S01E02.2160p.WEB-DL-GRP", at: hour(1.8), bytes: 2_000_000_000 },
+    ],
+    nothing: null,
+  },
+  title_id: "title_02",
+  year: 2024,
+};
+
+test("#1778: each side says what it chose and why, and only what differs is marked", async () => {
   const answer: CompareListOutput = {
     ...list(0),
     counts: {
       ...list(0).counts,
-      ours: 1,
-      ours_by: { missing: 0, higher_level: 1, same_level: 0, met: 0, not_met: 1, no_file: 0, bytes: 21_400_000_000 },
+      differed: 2,
+      differed_by: { ...list(0).counts.differed_by, release: 1, quality: 1, their_nothing: 1 },
+      their_nothing_by: { ...list(0).counts.their_nothing_by, not_met: 1 },
+      choice_by: { missing: 0, higher_level: 1, same_level: 0, bytes: 21_400_000_000 },
     },
-    items: [row],
-    total: 1,
+    items: [alone, differed],
+    total: 2,
   };
   const page = await mount(Compare, "/compare", { compare_list: answer });
-  const counts = [...page.find("Ours", "div").children].map(words);
-  assert.deepEqual(counts, ["Higher level 1", "Cutoff not met 1", "Size 21.4GB"]);
-  assert.match(words(page.find(/^Higher level\b.*→/, "span")), /^Higher level\W* · level 2, 1080p → level 1, 2160p · 21.4GB · /);
-  assert.equal(words(page.find("Cutoff not met", "span")), "Cutoff not met");
+  const why = [...page.find("Only Bowerbird", "div").children].map(words);
+  assert.deepEqual(why, ["Only Bowerbird", "Cutoff not met 1", "Higher level 1", "Size 21.4GB"]);
+  const [first, second] = page.findAll((e) => e.classList.contains("compare-row") && !e.classList.contains("compare-heads"));
+  // Their cell: nothing, and why; Bowerbird's: the Levels and Decide's own words, no click.
+  assert.match(words(first), /Nothing · Cutoff not met/);
+  assert.match(words(first), /Higher level · level 2, 1080p → level 1, 2160p · WEB-DL 2160p · tracker · 21.4GB/);
+  assert.match(words(first), /level 1, 2160p is above level 2, 1080p on disk/);
+  assert.deepEqual([...first.querySelectorAll(".differs")].map(words), ["Nothing"]);
+  assert.match(words(second), /WEBDL-1080p · Tracker \(Prowlarr\) · Feed · score 35 · 2GB/);
+  assert.deepEqual(
+    [...second.querySelectorAll(".differs")].map(words),
+    ["Quiet.Harbor.S01E02.1080p.WEB-DL-OTHER", "WEBDL-1080p", "Quiet.Harbor.S01E02.2160p.WEB-DL-GRP", "WEB-DL 2160p"],
+    "the Tracker and the size are the same: not marked",
+  );
 });

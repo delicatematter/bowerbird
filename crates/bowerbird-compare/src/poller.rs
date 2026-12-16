@@ -17,7 +17,7 @@ use bowerbird_wants::warning;
 use crate::CompareSettings;
 use crate::compare_record::{self, CompareRecord, TheirRecord};
 use crate::compare_search::{self, CompareSearch};
-use crate::their_cutoff;
+use crate::their_nothing;
 
 pub const POLL_EVERY: Duration = Duration::from_secs(15 * 60);
 
@@ -387,7 +387,7 @@ impl Poller {
             .store
             .call(move |connection| {
                 for source in sources {
-                    their_cutoff::keep(connection, source, &cutoffs, whole, read_at)?;
+                    their_nothing::keep(connection, source, &cutoffs, whole, read_at)?;
                 }
                 Ok(())
             })

@@ -9,7 +9,7 @@ use bowerbird_core::plugin::Verdict;
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, Kind, Language, Languages, Limit, Offset, Operation,
-    OperationError, Page, PartState, Span, Title, date,
+    OperationError, Page, PartState, Quality, Span, Title, date,
 };
 use bowerbird_import::ImportSource;
 use bowerbird_library::media_file;
@@ -26,8 +26,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::compare_record;
 use crate::compare_search::{self, CompareSearch};
-use crate::their_cutoff::{self, TheirCutoff};
-use crate::{CompareRecord, CompareSettings, ComparedPart, POLL_EVERY, RecordKind};
+use crate::their_nothing::{self, TheirNothing};
+use crate::{CompareRecord, CompareSettings, ComparedPart, GrabbedFrom, POLL_EVERY, RecordKind};
 
 const WEEK: i64 = 7 * 86_400;
 
@@ -45,9 +45,12 @@ pub struct CompareListInput {
     /// UTC, like `2026-12-07T00:00:00Z`. Default: 7 days ago.
     #[serde(default)]
     pub since: Option<String>,
-    /// Only rows with this word.
+    /// Only rows with this outcome.
     #[serde(default)]
     pub outcome: Option<CompareOutcome>,
+    /// Only rows that differ in this.
+    #[serde(default)]
+    pub differs: Option<CompareDiff>,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
@@ -57,14 +60,27 @@ pub struct CompareListInput {
 bowerbird_core::text_enum! {
     /// How the two sides' choices compare.
     pub enum CompareOutcome ("outcome") {
-        /// The latest choices have the same name, case aside.
-        Same = "same",
-        /// The latest choices differ.
-        Different = "different",
-        /// Only they grabbed.
-        Missed = "missed",
-        /// Only Bowerbird chose.
-        Ours = "ours",
+        /// Their latest choices have the same name, case aside.
+        Matched = "matched",
+        /// Their latest choices differ, or one side chose nothing.
+        Differed = "differed",
+    }
+}
+
+bowerbird_core::text_enum! {
+    /// What differs between the two sides' latest choices on a Differed row.
+    pub enum CompareDiff ("differs") {
+        /// Both chose, and their latest Releases' names differ.
+        Release = "release",
+        /// The source, resolution or remux their names read to.
+        Quality = "quality",
+        /// Their indexer is not Bowerbird's Tracker.
+        Tracker = "tracker",
+        Size = "size",
+        /// They grabbed, and Bowerbird chose nothing.
+        BowerbirdNothing = "bowerbird_nothing",
+        /// Bowerbird chose, and they grabbed nothing.
+        TheirNothing = "their_nothing",
     }
 }
 
@@ -80,7 +96,7 @@ bowerbird_core::text_enum! {
 /// for the file held at their grab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(tag = "cause", rename_all = "snake_case")]
-pub enum CompareMissCause {
+pub enum BowerbirdNothing {
     /// No Title has the id, its Want is canceled, the Part is outside the Want's Scope, or
     /// the Want looked for nothing better than the file held at their grab.
     NotWanted,
@@ -154,35 +170,53 @@ pub enum RuledOutBy {
     Search,
 }
 
+/// Every row in the window counted, before `outcome` and `differs` leave rows out.
 #[derive(Debug, Default, Serialize, JsonSchema)]
 pub struct CompareCounts {
-    pub same: u32,
-    pub different: u32,
-    pub missed: u32,
-    pub ours: u32,
-    /// `missed` by cause.
-    pub missed_by: CompareMissCounts,
-    /// `ours` by kind and by their cutoff.
-    pub ours_by: CompareOursCounts,
+    pub matched: u32,
+    pub differed: u32,
+    /// Differed rows by each thing that differs; a row can count under several.
+    pub differed_by: CompareDiffCounts,
+    /// `bowerbird_nothing` rows by cause.
+    pub bowerbird_nothing_by: BowerbirdNothingCounts,
+    /// `their_nothing` rows by their word.
+    pub their_nothing_by: TheirNothingCounts,
+    /// `their_nothing` rows by what Bowerbird's latest choice does, and its bytes.
+    pub choice_by: ChoiceKindCounts,
 }
 
-/// Each Ours row counted once by the kind of its latest choice, and once by their cutoff.
 #[derive(Debug, Default, Serialize, JsonSchema)]
-pub struct CompareOursCounts {
-    pub missing: u32,
-    pub higher_level: u32,
-    pub same_level: u32,
+pub struct CompareDiffCounts {
+    pub release: u32,
+    pub quality: u32,
+    pub tracker: u32,
+    pub size: u32,
+    pub bowerbird_nothing: u32,
+    pub their_nothing: u32,
+}
+
+#[derive(Debug, Default, Serialize, JsonSchema)]
+pub struct TheirNothingCounts {
     pub met: u32,
     pub not_met: u32,
     pub no_file: u32,
-    /// The bytes of each Release chosen in the window on an Ours row, each once; a
-    /// Release of unknown size adds none.
+    pub not_read: u32,
+    pub not_connected: u32,
+}
+
+#[derive(Debug, Default, Serialize, JsonSchema)]
+pub struct ChoiceKindCounts {
+    pub missing: u32,
+    pub higher_level: u32,
+    pub same_level: u32,
+    /// The bytes of each Release chosen in the window, each once; a Release of unknown
+    /// size adds none.
     pub bytes: u64,
 }
 
 bowerbird_core::text_enum! {
     /// What a Shadow choice does for one Part: fill it, or replace the file it held.
-    pub enum OursKind ("ours kind") {
+    pub enum ChoiceKind ("choice kind") {
         /// The Part held no file.
         Missing = "missing",
         /// Its Level is above the held file's, or the file meets none.
@@ -193,7 +227,7 @@ bowerbird_core::text_enum! {
 }
 
 #[derive(Debug, Default, Serialize, JsonSchema)]
-pub struct CompareMissCounts {
+pub struct BowerbirdNothingCounts {
     pub not_wanted: u32,
     pub not_matched: u32,
     pub not_listed: u32,
@@ -261,17 +295,21 @@ pub struct CompareFirst {
 /// One Shadow choice of Bowerbird's, from its `release_shadowed`, or what Compare's own
 /// search for their grab would have taken.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct OurLine {
+pub struct BowerbirdLine {
     pub release: String,
     /// `level 1, 2160p`; absent when no step of the Job judged it.
     pub level: Option<String>,
+    /// What its name reads to: `WEB-DL 2160p`.
+    pub quality: String,
+    /// Absent for a search's.
+    pub indexer_id: Option<IndexerId>,
     /// RFC 3339. A search's is their grab's.
     pub at: String,
     /// Absent for a search's.
     pub job_id: Option<JobId>,
     /// Absent when it cannot be judged: the Part is gone, its Title has no Profile, or no
     /// step gives the chosen Level, and for a search's.
-    pub kind: Option<OursKind>,
+    pub kind: Option<ChoiceKind>,
     /// The Level the file held at the choice meets under the Title's Profile today; absent
     /// when it held none or the file meets none.
     pub held_level: Option<String>,
@@ -279,6 +317,8 @@ pub struct OurLine {
     pub reason: Option<String>,
     /// The Release's size; absent when the Tracker did not say.
     pub bytes: Option<u64>,
+    #[serde(skip)]
+    read: Quality,
 }
 
 /// One record of their history.
@@ -296,6 +336,12 @@ pub struct TheirLine {
     pub quality: Option<String>,
     /// Their indexer's name.
     pub indexer: Option<String>,
+    /// What found a grab's Release; absent when they did not say.
+    pub grabbed_from: Option<GrabbedFrom>,
+    /// The custom format score their history gives a grab or an import.
+    pub score: Option<i64>,
+    /// A grab's Release size, or the file deleted.
+    pub bytes: Option<u64>,
     /// RFC 3339.
     pub at: String,
     /// Compare's search for this grab saw their Release on Bowerbird's Trackers; absent
@@ -305,9 +351,10 @@ pub struct TheirLine {
     #[serde(skip)]
     links: Vec<String>,
     #[serde(skip)]
-    bytes: Option<u64>,
-    #[serde(skip)]
     numbers: NamedNumbers,
+    /// What its name reads to, by Bowerbird's Parser.
+    #[serde(skip)]
+    read: Quality,
 }
 
 /// The season and episode numbers a Release name carries; none for a film.
@@ -318,8 +365,8 @@ struct NamedNumbers {
 }
 
 impl NamedNumbers {
-    /// `named` and the numbers `named_differs` reads.
-    fn read(kind: Kind, release: &str) -> (Option<String>, Self) {
+    /// `named`, the numbers `named_differs` reads, and the quality the name reads to.
+    fn read(kind: Kind, release: &str) -> (Option<String>, Self, Quality) {
         let parsed = bowerbird_parser::for_kind(kind).parse(release);
         let span = |values: &[u32]| Some((*values.iter().min()?, *values.iter().max()?));
         let named = match (span(&parsed.seasons), span(&parsed.numbers)) {
@@ -336,7 +383,7 @@ impl NamedNumbers {
             seasons: parsed.seasons,
             numbers: parsed.numbers,
         };
-        (named, numbers)
+        (named, numbers, parsed.quality)
     }
 
     /// The name gives a season and none of the episodes `first` to `last`. An Absolute
@@ -366,21 +413,34 @@ pub struct CompareRow {
     /// The film's or first episode's ids; absent for a Title Bowerbird has no such ids for.
     pub ids: Option<ComparedPart>,
     pub outcome: CompareOutcome,
-    /// Only for `missed`.
-    pub missed: Option<CompareMissCause>,
-    /// Only for `ours`, when the source that holds its Kind is stored.
-    pub their_cutoff: Option<TheirCutoff>,
+    /// What differs between the latest choices; empty when Matched.
+    pub differs: Vec<CompareDiff>,
     /// Who chose first and by how long; only when both chose.
     pub first: Option<CompareFirst>,
-    /// Bowerbird's choices, oldest first.
-    pub ours: Vec<OurLine>,
+    /// What Sonarr or Radarr did and why.
+    pub theirs: TheirCell,
+    /// What Bowerbird did and why.
+    pub bowerbird: BowerbirdCell,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct TheirCell {
     /// Their records, oldest first.
-    pub theirs: Vec<TheirLine>,
+    pub lines: Vec<TheirLine>,
+    /// Why they chose nothing; only when Bowerbird chose and they grabbed nothing.
+    pub nothing: Option<TheirNothing>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct BowerbirdCell {
+    /// Its Shadow choices, oldest first.
+    pub lines: Vec<BowerbirdLine>,
+    /// Why it chose nothing; only when they grabbed and it chose nothing.
+    pub nothing: Option<BowerbirdNothing>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CompareListOutput {
-    /// Rows in the window by word, before `outcome` filters them.
     pub counts: CompareCounts,
     /// Open Warnings now.
     pub warnings: u32,
@@ -466,44 +526,13 @@ impl Operation for CompareList {
             .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
         let mut counts = CompareCounts::default();
         for (row, _) in &found {
-            *match row.outcome {
-                CompareOutcome::Same => &mut counts.same,
-                CompareOutcome::Different => &mut counts.different,
-                CompareOutcome::Missed => &mut counts.missed,
-                CompareOutcome::Ours => &mut counts.ours,
-            } += 1;
-            let by = &mut counts.missed_by;
-            if let Some(why) = &row.missed {
-                *match why {
-                    CompareMissCause::NotWanted => &mut by.not_wanted,
-                    CompareMissCause::NotMatched => &mut by.not_matched,
-                    CompareMissCause::NotListed => &mut by.not_listed,
-                    CompareMissCause::Refused => &mut by.refused,
-                    CompareMissCause::RuledOut { .. } => &mut by.ruled_out,
-                    CompareMissCause::Choosing { .. } => &mut by.choosing,
-                    CompareMissCause::NotSeen { .. } => &mut by.not_seen,
-                } += 1;
-            }
-            if let Some(CompareMissCause::NotSeen {
-                verdict: Some(verdict),
-            }) = &row.missed
-            {
-                let by = &mut counts.missed_by.not_seen_by;
-                *match verdict {
-                    CompareVerdict::Takes { .. } => &mut by.takes,
-                    CompareVerdict::TurnedDown { by: rule, .. } => {
-                        *by.turned_down_by.entry(rule.clone()).or_default() += 1;
-                        &mut by.turned_down
-                    }
-                    CompareVerdict::OtherTitle { .. } => &mut by.other_title,
-                    CompareVerdict::OtherPart { .. } => &mut by.other_part,
-                } += 1;
-            }
+            counts.count(row);
         }
-        counts.ours_by = ours_counts(found.iter().map(|(row, _)| row), since);
+        counts.choice_by = choice_counts(found.iter().map(|(row, _)| row), since);
         let rows: Vec<_> = found
             .into_iter()
             .filter(|(row, _)| input.outcome.is_none_or(|outcome| row.outcome == outcome))
+            .filter(|(row, _)| input.differs.is_none_or(|diff| row.differs.contains(&diff)))
             .collect();
         let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
         let start = usize::try_from(input.offset.get()).unwrap_or(usize::MAX);
@@ -511,7 +540,7 @@ impl Operation for CompareList {
         let mut items = Vec::new();
         for (mut row, pending) in rows.into_iter().skip(start).take(limit) {
             if let Pending::Feed(explain) = pending
-                && let Some(CompareMissCause::RuledOut { reason, .. }) = &mut row.missed
+                && let Some(BowerbirdNothing::RuledOut { reason, .. }) = &mut row.bowerbird.nothing
             {
                 *reason = self.feed_reason(&context, explain).await;
             }
@@ -527,26 +556,79 @@ impl Operation for CompareList {
     }
 }
 
-/// [`CompareOursCounts`] of `rows`, the bytes of choices made since `since`.
-fn ours_counts<'a>(rows: impl Iterator<Item = &'a CompareRow>, since: i64) -> CompareOursCounts {
-    let mut counts = CompareOursCounts::default();
+impl CompareCounts {
+    /// Counts `row` under its outcome, what differs and each side's why.
+    fn count(&mut self, row: &CompareRow) {
+        *match row.outcome {
+            CompareOutcome::Matched => &mut self.matched,
+            CompareOutcome::Differed => &mut self.differed,
+        } += 1;
+        for diff in &row.differs {
+            let by = &mut self.differed_by;
+            *match diff {
+                CompareDiff::Release => &mut by.release,
+                CompareDiff::Quality => &mut by.quality,
+                CompareDiff::Tracker => &mut by.tracker,
+                CompareDiff::Size => &mut by.size,
+                CompareDiff::BowerbirdNothing => &mut by.bowerbird_nothing,
+                CompareDiff::TheirNothing => &mut by.their_nothing,
+            } += 1;
+        }
+        if let Some(nothing) = row.theirs.nothing {
+            let by = &mut self.their_nothing_by;
+            *match nothing {
+                TheirNothing::Met => &mut by.met,
+                TheirNothing::NotMet => &mut by.not_met,
+                TheirNothing::NoFile => &mut by.no_file,
+                TheirNothing::NotRead => &mut by.not_read,
+                TheirNothing::NotConnected => &mut by.not_connected,
+            } += 1;
+        }
+        let Some(nothing) = &row.bowerbird.nothing else {
+            return;
+        };
+        let by = &mut self.bowerbird_nothing_by;
+        *match nothing {
+            BowerbirdNothing::NotWanted => &mut by.not_wanted,
+            BowerbirdNothing::NotMatched => &mut by.not_matched,
+            BowerbirdNothing::NotListed => &mut by.not_listed,
+            BowerbirdNothing::Refused => &mut by.refused,
+            BowerbirdNothing::RuledOut { .. } => &mut by.ruled_out,
+            BowerbirdNothing::Choosing { .. } => &mut by.choosing,
+            BowerbirdNothing::NotSeen { .. } => &mut by.not_seen,
+        } += 1;
+        if let BowerbirdNothing::NotSeen {
+            verdict: Some(verdict),
+        } = nothing
+        {
+            let by = &mut by.not_seen_by;
+            *match verdict {
+                CompareVerdict::Takes { .. } => &mut by.takes,
+                CompareVerdict::TurnedDown { by: rule, .. } => {
+                    *by.turned_down_by.entry(rule.clone()).or_default() += 1;
+                    &mut by.turned_down
+                }
+                CompareVerdict::OtherTitle { .. } => &mut by.other_title,
+                CompareVerdict::OtherPart { .. } => &mut by.other_part,
+            } += 1;
+        }
+    }
+}
+
+/// [`ChoiceKindCounts`] of the `rows` they chose nothing on, the bytes of choices made
+/// since `since`.
+fn choice_counts<'a>(rows: impl Iterator<Item = &'a CompareRow>, since: i64) -> ChoiceKindCounts {
+    let mut counts = ChoiceKindCounts::default();
     let mut fetched: HashSet<(&Option<JobId>, &str)> = HashSet::new();
-    for row in rows.filter(|row| row.outcome == CompareOutcome::Ours) {
-        if let Some(kind) = row.ours.last().and_then(|latest| latest.kind) {
+    for row in rows.filter(|row| row.theirs.nothing.is_some()) {
+        if let Some(kind) = row.bowerbird.lines.last().and_then(|latest| latest.kind) {
             *match kind {
-                OursKind::Missing => &mut counts.missing,
-                OursKind::HigherLevel => &mut counts.higher_level,
-                OursKind::SameLevel => &mut counts.same_level,
+                ChoiceKind::Missing => &mut counts.missing,
+                ChoiceKind::HigherLevel => &mut counts.higher_level,
+                ChoiceKind::SameLevel => &mut counts.same_level,
             } += 1;
         }
-        if let Some(cutoff) = row.their_cutoff {
-            *match cutoff {
-                TheirCutoff::Met => &mut counts.met,
-                TheirCutoff::NotMet => &mut counts.not_met,
-                TheirCutoff::NoFile => &mut counts.no_file,
-            } += 1;
-        }
-        for line in &row.ours {
+        for line in &row.bowerbird.lines {
             let chosen = date::seconds(&line.at).is_some_and(|at| at >= since);
             if chosen && fetched.insert((&line.job_id, &line.release)) {
                 counts.bytes = counts.bytes.saturating_add(line.bytes.unwrap_or(0));
@@ -627,7 +709,7 @@ impl Key {
 /// One film or episode before folding: its lines with their Unix times.
 #[derive(Debug, Default)]
 struct Joined {
-    ours: Vec<(i64, OurLine)>,
+    bowerbird: Vec<(i64, BowerbirdLine)>,
     theirs: Vec<(i64, TheirLine)>,
     /// From a choice's Event, for a Title found by no id.
     title: Option<Title>,
@@ -637,7 +719,7 @@ struct Joined {
 
 impl Joined {
     fn choices(&self) -> impl Iterator<Item = (i64, &str)> {
-        self.ours
+        self.bowerbird
             .iter()
             .map(|(at, line)| (*at, line.release.as_str()))
     }
@@ -648,30 +730,35 @@ impl Joined {
             .map(|(at, line)| (*at, line))
     }
 
-    fn outcome(&self) -> Option<CompareOutcome> {
-        let ours = self.choices().max_by_key(|(at, _)| *at);
+    /// The outcome and what differs, from each side's latest choice; none when neither
+    /// chose.
+    fn compared(&self) -> Option<(CompareOutcome, Vec<CompareDiff>)> {
+        let ours = (self.bowerbird.iter()).max_by_key(|(at, _)| *at);
         let theirs = self.grabs().max_by_key(|(at, _)| *at);
-        Some(match (ours, theirs) {
-            (Some((_, ours)), Some((_, theirs))) if ours.eq_ignore_ascii_case(&theirs.release) => {
-                CompareOutcome::Same
-            }
-            (Some(_), Some(_)) => CompareOutcome::Different,
-            (None, Some(_)) => CompareOutcome::Missed,
-            (Some(_), None) => CompareOutcome::Ours,
+        let differs = match (ours, theirs) {
+            (Some((_, ours)), Some((_, theirs))) => differs(ours, theirs),
+            (None, Some(_)) => vec![CompareDiff::BowerbirdNothing],
+            (Some(_), None) => vec![CompareDiff::TheirNothing],
             (None, None) => return None,
-        })
+        };
+        let outcome = if differs.is_empty() {
+            CompareOutcome::Matched
+        } else {
+            CompareOutcome::Differed
+        };
+        Some((outcome, differs))
     }
 
     /// The cause a search for their latest grab gives when it would have taken nothing;
     /// none when no Tracker answered it.
-    fn searched_none(&self) -> Option<CompareMissCause> {
+    fn searched_none(&self) -> Option<BowerbirdNothing> {
         let (_, search) = self.searched.iter().max_by_key(|(at, _)| *at)?;
         if search.took.is_some() {
             return None;
         }
         match search.seen? {
-            false => Some(CompareMissCause::NotSeen { verdict: None }),
-            true => Some(CompareMissCause::RuledOut {
+            false => Some(BowerbirdNothing::NotSeen { verdict: None }),
+            true => Some(BowerbirdNothing::RuledOut {
                 by: RuledOutBy::Search,
                 judged_at: date::timestamp(search.at),
                 reason: search.their_ruled_out.clone(),
@@ -682,7 +769,7 @@ impl Joined {
 
     /// A search's line came after their grab, so it never says who chose first.
     fn first(&self) -> Option<CompareFirst> {
-        let ours = (self.ours.iter())
+        let ours = (self.bowerbird.iter())
             .filter(|(_, line)| line.job_id.is_some())
             .map(|(at, _)| *at)
             .min()?;
@@ -717,9 +804,9 @@ impl Joined {
 
     /// Adds `other`'s lines, each once: a season pack is one line on every episode.
     fn merge(&mut self, other: Self) {
-        for line in other.ours {
-            if !self.ours.contains(&line) {
-                self.ours.push(line);
+        for line in other.bowerbird {
+            if !self.bowerbird.contains(&line) {
+                self.bowerbird.push(line);
             }
         }
         for line in other.theirs {
@@ -732,7 +819,7 @@ impl Joined {
                 self.searched.push(search);
             }
         }
-        self.ours.sort_by_key(|(at, _)| *at);
+        self.bowerbird.sort_by_key(|(at, _)| *at);
         self.theirs.sort_by_key(|(at, _)| *at);
     }
 
@@ -745,10 +832,46 @@ impl Joined {
             names
         };
         (
-            names(&mut self.ours.iter().map(|(_, line)| line.release.as_str())),
+            names(&mut self.bowerbird.iter().map(|(_, line)| line.release.as_str())),
             names(&mut self.theirs.iter().map(|(_, line)| line.release.as_str())),
         )
     }
+}
+
+/// What differs between Bowerbird's latest choice and their latest grab; nothing when
+/// they have the same name, case aside. A size or Tracker only one side gives never differs.
+fn differs(ours: &BowerbirdLine, theirs: &TheirLine) -> Vec<CompareDiff> {
+    if ours.release.eq_ignore_ascii_case(&theirs.release) {
+        return Vec::new();
+    }
+    let lead = |quality: &Quality| (quality.source, quality.resolution, quality.modifier);
+    let tracker = (ours.indexer_id.as_ref().zip(theirs.indexer.as_deref()))
+        .is_some_and(|(ours, their)| !same_tracker(ours, their));
+    let size = (ours.bytes.zip(theirs.bytes)).is_some_and(|(ours, their)| ours != their);
+    [
+        Some(CompareDiff::Release),
+        (lead(&ours.read) != lead(&theirs.read)).then_some(CompareDiff::Quality),
+        tracker.then_some(CompareDiff::Tracker),
+        size.then_some(CompareDiff::Size),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// Their indexer is Bowerbird's Tracker when one name holds the other, in letters and
+/// digits, case aside, before any bracket: Prowlarr calls a site `Site (Prowlarr)`. A name
+/// that leaves nothing is unknown, so never differs.
+fn same_tracker(ours: &IndexerId, theirs: &str) -> bool {
+    let plain = |name: &str| -> String {
+        let name = name.split('(').next().unwrap_or(name);
+        (name.chars())
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
+    };
+    let (ours, theirs) = (plain(ours.as_str()), plain(theirs));
+    ours.is_empty() || theirs.is_empty() || ours.contains(&theirs) || theirs.contains(&ours)
 }
 
 /// Every row whose film or episode either side chose since `since`, newest first, from
@@ -776,6 +899,7 @@ fn compare(
             title,
             parts,
             release_name,
+            indexer_id,
             level_name,
             size,
             ..
@@ -784,6 +908,9 @@ fn compare(
             continue;
         };
         let step = chosen.get(&(job_id.clone(), release_name.clone()));
+        let read = bowerbird_parser::for_kind(title.kind)
+            .parse(&release_name)
+            .quality;
         for part in parts {
             let (kind, held_level) = replacing(
                 connection,
@@ -806,17 +933,20 @@ fn compare(
             };
             let entry = joined.entry(key).or_default();
             entry.title.get_or_insert_with(|| title.clone());
-            entry.ours.push((
+            entry.bowerbird.push((
                 at,
-                OurLine {
+                BowerbirdLine {
                     release: release_name.clone(),
                     level: level_name.clone(),
+                    quality: bowerbird_core::words::quality_lead(&read),
+                    indexer_id: Some(indexer_id.clone()),
                     at: date::timestamp(at),
                     job_id: Some(job_id.clone()),
                     kind,
                     held_level,
                     reason: step.map(|step| step.reason.clone()),
                     bytes: size,
+                    read,
                 },
             ));
         }
@@ -827,22 +957,26 @@ fn compare(
             ComparedPart::Episode { .. } => Kind::Show,
             ComparedPart::Film { .. } => Kind::Film,
         };
-        let (named, numbers) = NamedNumbers::read(kind, &record.release_name);
+        let (named, numbers, read) = NamedNumbers::read(kind, &record.release_name);
         let entry = joined.entry(Key::of(&record.part)).or_default();
         let search = searches.get(&(source, id));
         if let Some(search) = search {
             if let Some(took) = &search.took {
-                entry.ours.push((
+                let took_read = bowerbird_parser::for_kind(kind).parse(took).quality;
+                entry.bowerbird.push((
                     record.at,
-                    OurLine {
+                    BowerbirdLine {
                         release: took.clone(),
                         level: None,
+                        quality: bowerbird_core::words::quality_lead(&took_read),
+                        indexer_id: None,
                         at: date::timestamp(record.at),
                         job_id: None,
                         kind: None,
                         held_level: None,
                         reason: None,
                         bytes: None,
+                        read: took_read,
                     },
                 ));
             }
@@ -858,14 +992,17 @@ fn compare(
                 named_differs: false,
                 quality: record.quality,
                 indexer: record.indexer,
+                grabbed_from: record.grabbed_from,
+                score: record.score,
+                bytes: record.bytes,
                 at: date::timestamp(record.at),
                 seen: search.and_then(|search| search.seen),
                 links: [record.guid, record.info_url]
                     .into_iter()
                     .flatten()
                     .collect(),
-                bytes: record.bytes,
                 numbers,
+                read,
             },
         ));
     }
@@ -880,13 +1017,13 @@ fn compare(
         if let Some(found) = found {
             entry.title = Some(found.clone());
         }
-        entry.ours.sort_by_key(|(at, _)| *at);
+        entry.bowerbird.sort_by_key(|(at, _)| *at);
         entry.theirs.sort_by_key(|(at, _)| *at);
     }
     let missed: Vec<(&Key, &Joined)> = (joined.iter())
-        .filter(|(_, entry)| entry.outcome() == Some(CompareOutcome::Missed))
+        .filter(|(_, entry)| entry.choices().next().is_none() && entry.grabs().next().is_some())
         .collect();
-    let mut why = why_missed(connection, profiles, languages, &missed)?;
+    let mut why = why_nothing(connection, profiles, languages, &missed)?;
     // A search that would have taken nothing says why itself. A row already Not seen keeps
     // its verdict.
     for (key, entry) in &missed {
@@ -894,39 +1031,39 @@ fn compare(
             continue;
         };
         let known = why.get(*key);
-        if matches!(cause, CompareMissCause::NotSeen { .. })
-            && matches!(known, Some((Missed::Unseen(_), _)))
+        if matches!(cause, BowerbirdNothing::NotSeen { .. })
+            && matches!(known, Some((WhyNothing::Unseen(_), _)))
         {
             continue;
         }
         let running = known.and_then(|(_, running)| *running);
-        why.insert((*key).clone(), (Missed::Known(cause), running));
+        why.insert((*key).clone(), (WhyNothing::Known(cause), running));
     }
     // Consecutive episodes whose sides name the same Releases fold into one row.
     let mut groups: Vec<Group> = Vec::new();
     for (key, entry) in joined {
-        let Some(outcome) = entry.outcome() else {
+        let Some((outcome, differs)) = entry.compared() else {
             continue;
         };
         let (missed, running_minutes) = why.remove(&key).unzip();
-        let their_cutoff = match key.ids() {
-            Some(part)
-                if outcome == CompareOutcome::Ours
-                    && sources.contains(&their_cutoff::source_of(&part)) =>
-            {
-                their_cutoff::of(connection, &part)?
+        let their_nothing = match key.ids() {
+            _ if !differs.contains(&CompareDiff::TheirNothing) => None,
+            Some(part) if sources.contains(&their_nothing::source_of(&part)) => {
+                Some(their_nothing::of(connection, &part)?)
             }
-            _ => None,
+            // No ids both sides hold: nothing of theirs joins it.
+            None if !sources.is_empty() => Some(TheirNothing::NotRead),
+            _ => Some(TheirNothing::NotConnected),
         };
         let names = entry.names();
         // A pack's choice is one line on each episode, which differs where the files do.
         if let Some(group) = groups.last_mut()
             && follows(&group.last, &key)
             && group.names == names
-            && group.outcome == outcome
+            && group.differs == differs
             && group.missed == missed
-            && group.their_cutoff == their_cutoff
-            && group.joined.ours == entry.ours
+            && group.their_nothing == their_nothing
+            && group.joined.bowerbird == entry.bowerbird
         {
             group.last = key;
             group.joined.merge(entry);
@@ -937,8 +1074,9 @@ fn compare(
             last: key,
             names,
             outcome,
+            differs,
             missed,
-            their_cutoff,
+            their_nothing,
             running_minutes: running_minutes.flatten(),
             joined: entry,
         });
@@ -956,8 +1094,9 @@ struct Group {
     last: Key,
     names: (Vec<String>, Vec<String>),
     outcome: CompareOutcome,
-    missed: Option<Missed>,
-    their_cutoff: Option<TheirCutoff>,
+    differs: Vec<CompareDiff>,
+    missed: Option<WhyNothing>,
+    their_nothing: Option<TheirNothing>,
     /// The first Part's.
     running_minutes: Option<u32>,
     joined: Joined,
@@ -994,8 +1133,8 @@ impl Group {
             })
             .collect();
         let (missed, pending) = match self.missed {
-            Some(Missed::Known(cause)) => (Some(cause), Pending::Nothing),
-            Some(Missed::Unseen(unseen)) => {
+            Some(WhyNothing::Known(cause)) => (Some(cause), Pending::Nothing),
+            Some(WhyNothing::Unseen(unseen)) => {
                 let latest = (theirs.iter().rev()).find(|line| line.event == RecordKind::Grabbed);
                 let pending = title.map_or(Pending::Nothing, |title| {
                     Pending::Unseen(Box::new(Judging {
@@ -1016,10 +1155,10 @@ impl Group {
                             .and_then(|line| line.named.clone()),
                     }))
                 });
-                (Some(CompareMissCause::NotSeen { verdict: None }), pending)
+                (Some(BowerbirdNothing::NotSeen { verdict: None }), pending)
             }
-            Some(Missed::Feed(reject)) if reject.passed_over => {
-                let cause = CompareMissCause::RuledOut {
+            Some(WhyNothing::Feed(reject)) if reject.passed_over => {
+                let cause = BowerbirdNothing::RuledOut {
                     by: RuledOutBy::Feed {
                         indexer_id: reject.indexer_id,
                         seen_at: date::timestamp(reject.seen_at),
@@ -1030,7 +1169,7 @@ impl Group {
                 };
                 (Some(cause), Pending::Nothing)
             }
-            Some(Missed::Feed(reject)) => {
+            Some(WhyNothing::Feed(reject)) => {
                 let explain = title.and_then(|title| {
                     Some(ReleaseExplainInput {
                         profile_id: title.profile_id.clone()?,
@@ -1055,7 +1194,7 @@ impl Group {
                         own_languages: Languages::own(&title.tags),
                     })
                 });
-                let cause = CompareMissCause::RuledOut {
+                let cause = BowerbirdNothing::RuledOut {
                     by: RuledOutBy::Feed {
                         indexer_id: reject.indexer_id,
                         seen_at: date::timestamp(reject.seen_at),
@@ -1075,11 +1214,18 @@ impl Group {
             parts: episodes(&self.first, &self.last),
             ids: self.first.ids(),
             outcome: self.outcome,
-            missed,
-            their_cutoff: self.their_cutoff,
+            differs: self.differs,
             first,
-            ours: self.joined.ours.into_iter().map(|(_, line)| line).collect(),
-            theirs,
+            theirs: TheirCell {
+                lines: theirs,
+                nothing: self.their_nothing,
+            },
+            bowerbird: BowerbirdCell {
+                lines: (self.joined.bowerbird.into_iter())
+                    .map(|(_, line)| line)
+                    .collect(),
+                nothing: missed,
+            },
         };
         (row, pending)
     }
@@ -1134,9 +1280,9 @@ fn replacing(
     part_id: &PartId,
     at: i64,
     chosen: Option<usize>,
-) -> Result<(Option<OursKind>, Option<String>), StoreError> {
+) -> Result<(Option<ChoiceKind>, Option<String>), StoreError> {
     let Some(file) = media_file::on_disk_at(connection, part_id, &date::timestamp(at))? else {
-        return Ok((Some(OursKind::Missing), None));
+        return Ok((Some(ChoiceKind::Missing), None));
     };
     let held = match bowerbird_engine::held_level(connection, profiles, part_id, &file) {
         // A Part removed since, or a Title with no Profile: nothing to judge by.
@@ -1145,9 +1291,9 @@ fn replacing(
     };
     let kind = match (&held, chosen) {
         (_, None) => None,
-        (None, Some(_)) => Some(OursKind::HigherLevel),
-        (Some((held, _)), Some(chosen)) if chosen < *held => Some(OursKind::HigherLevel),
-        (Some(_), Some(_)) => Some(OursKind::SameLevel),
+        (None, Some(_)) => Some(ChoiceKind::HigherLevel),
+        (Some((held, _)), Some(chosen)) if chosen < *held => Some(ChoiceKind::HigherLevel),
+        (Some(_), Some(_)) => Some(ChoiceKind::SameLevel),
     };
     Ok((kind, held.map(|(_, name)| name)))
 }
@@ -1305,11 +1451,11 @@ struct Wanted {
     running_minutes: Option<u32>,
 }
 
-/// A Missed key's cause, or the Feed reject that names their Release, or what judges a Not
+/// The cause of a key only they grabbed, or the Feed reject that names their Release, or what judges a Not
 /// seen one. A season pack's episodes share one reject or grab, so they fold on it.
 #[derive(Debug, Clone, PartialEq)]
-enum Missed {
-    Known(CompareMissCause),
+enum WhyNothing {
+    Known(BowerbirdNothing),
     Feed(Box<FeedReject>),
     Unseen(Box<Unseen>),
 }
@@ -1330,7 +1476,7 @@ impl PartialEq for Unseen {
     }
 }
 
-/// One Missed key still to look up: its Part, and their latest grab.
+/// One key only they grabbed, still to look up: its Part, and their latest grab.
 struct LookedUp<'a> {
     key: Key,
     part: &'a Wanted,
@@ -1342,16 +1488,16 @@ struct LookedUp<'a> {
     held: Option<OnDisk>,
 }
 
-/// Each Missed key's cause: one read of Wants, Parts, Refusals and the Jobs' judgments
+/// Each cause of a key only they grabbed: one read of Wants, Parts, Refusals and the Jobs' judgments
 /// each, for all keys together, then one of Feed rejects for each Title still unexplained.
 /// The file held at each grab is read per key.
 /// A Feed's cause comes with its Part's running time, which folding does not compare.
-fn why_missed(
+fn why_nothing(
     connection: &Connection,
     profiles: &Profiles,
     languages: &[Language],
     missed: &[(&Key, &Joined)],
-) -> Result<HashMap<Key, (Missed, Option<u32>)>, StoreError> {
+) -> Result<HashMap<Key, (WhyNothing, Option<u32>)>, StoreError> {
     let title_ids: Vec<&TitleId> = (missed.iter())
         .filter_map(|(_, entry)| entry.title.as_ref().map(|title| &title.id))
         .collect();
@@ -1360,11 +1506,11 @@ fn why_missed(
     let parts = parts(connection, &title_ids)?;
     let listing: HashSet<&TitleId> = parts.keys().map(|(id, _)| id).collect();
     let mut why = HashMap::new();
-    let mut known = |key: &Key, cause| why.insert(key.clone(), (Missed::Known(cause), None));
+    let mut known = |key: &Key, cause| why.insert(key.clone(), (WhyNothing::Known(cause), None));
     let mut looked_up: Vec<LookedUp> = Vec::new();
     for (key, entry) in missed {
         let Some(title) = &entry.title else {
-            known(key, CompareMissCause::NotWanted);
+            known(key, BowerbirdNothing::NotWanted);
             continue;
         };
         let part = match key {
@@ -1376,11 +1522,11 @@ fn why_missed(
         };
         // A cancel leaves held Parts `available`, so the Scope says it, not the Part.
         let cause = match wants.get(&title.id) {
-            None | Some(WantRead::Canceled) => Some(CompareMissCause::NotWanted),
-            Some(WantRead::NotMatched) => Some(CompareMissCause::NotMatched),
+            None | Some(WantRead::Canceled) => Some(BowerbirdNothing::NotWanted),
+            Some(WantRead::NotMatched) => Some(BowerbirdNothing::NotMatched),
             Some(WantRead::Matched(scope)) => match (part, key) {
                 (Some(part), _) if part.state == PartState::Skipped => {
-                    Some(CompareMissCause::NotWanted)
+                    Some(BowerbirdNothing::NotWanted)
                 }
                 (Some(_), _) => None,
                 // As a refresh would add it.
@@ -1391,9 +1537,9 @@ fn why_missed(
                         Announced::Later.given(Kind::Show, !listing.contains(&title.id)),
                     ) =>
                 {
-                    Some(CompareMissCause::NotListed)
+                    Some(BowerbirdNothing::NotListed)
                 }
-                (None, _) => Some(CompareMissCause::NotWanted),
+                (None, _) => Some(BowerbirdNothing::NotWanted),
             },
         };
         let grab = entry.grabs().max_by_key(|(at, _)| *at);
@@ -1411,7 +1557,7 @@ fn why_missed(
                             &file,
                         )? =>
                     {
-                        Some(CompareMissCause::NotWanted)
+                        Some(BowerbirdNothing::NotWanted)
                     }
                     file => {
                         held = (file.as_ref())
@@ -1439,7 +1585,7 @@ fn why_missed(
                 held,
             }),
             (None, _, _) => {
-                known(key, CompareMissCause::NotSeen { verdict: None });
+                known(key, BowerbirdNothing::NotSeen { verdict: None });
             }
         }
     }
@@ -1454,9 +1600,9 @@ fn why_missed(
     for it in looked_up {
         let found = (it.part.part_id.clone(), it.name.clone());
         let cause = if refused.contains(&found) {
-            (Missed::Known(CompareMissCause::Refused), None)
+            (WhyNothing::Known(BowerbirdNothing::Refused), None)
         } else if let Some(judged) = judged.get(&found) {
-            (Missed::Known(judged.why(&it.name)), None)
+            (WhyNothing::Known(judged.why(&it.name)), None)
         } else {
             let rejects = match rejects.entry(&it.title.id) {
                 Entry::Occupied(kept) => kept.into_mut(),
@@ -1466,14 +1612,14 @@ fn why_missed(
             };
             match feed_match(rejects, &it.name, &it.grab.links) {
                 Some(reject) => (
-                    Missed::Feed(Box::new(reject.clone())),
+                    WhyNothing::Feed(Box::new(reject.clone())),
                     it.part.running_minutes,
                 ),
                 None if listed_after(it.title, &it.part.part_id, it.at) => {
-                    (Missed::Known(CompareMissCause::NotListed), None)
+                    (WhyNothing::Known(BowerbirdNothing::NotListed), None)
                 }
                 None => (
-                    Missed::Unseen(Box::new(Unseen {
+                    WhyNothing::Unseen(Box::new(Unseen {
                         name: it.grab.release.clone(),
                         bytes: it.grab.bytes,
                         held: it.held,
@@ -1514,7 +1660,7 @@ fn judge_unseen(
                     .as_ref()
             });
             let verdict = profile.and_then(|profile| verdict(profile, languages, &judging));
-            row.missed = Some(CompareMissCause::NotSeen { verdict });
+            row.bowerbird.nothing = Some(BowerbirdNothing::NotSeen { verdict });
             (row, Pending::Nothing)
         })
         .collect()
@@ -1584,7 +1730,7 @@ fn feed_match<'a>(
     })
 }
 
-/// Compare's three-way view of a Want for a Missed cause; not a `WantState`.
+/// Compare's three-way view of a Want for why Bowerbird chose nothing; not a `WantState`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum WantRead {
     /// Its Scope is empty.
@@ -1682,13 +1828,13 @@ struct Judged {
 }
 
 impl Judged {
-    fn why(&self, name: &str) -> CompareMissCause {
+    fn why(&self, name: &str) -> BowerbirdNothing {
         if self.choosing {
-            return CompareMissCause::Choosing {
+            return BowerbirdNothing::Choosing {
                 job_id: self.job_id.clone(),
             };
         }
-        CompareMissCause::RuledOut {
+        BowerbirdNothing::RuledOut {
             by: RuledOutBy::Job {
                 job_id: self.job_id.clone(),
             },

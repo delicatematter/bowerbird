@@ -37,8 +37,8 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Because:** the read point stays put on a quiet night, so it cannot tell a quiet night from a stopped reader. A time in memory is lost at a restart, and a source down since then would have no last read to show. A new table needs no change to a stored one.
 
 ### What is kept of a history record
-**Chose:** `grabbed`, `downloadFolderImported` (`imported`), `downloadFailed` (`failed`) and a file deleted for `Upgrade` (`deleted`). Each keeps the ids that join it, the release name, Quality, size, indexer name, `guid`, `downloadUrl`, info URL and download id. Links are kept with their secret parameters redacted. Renames, ignored downloads, folder imports and other deletes are left out.
-**Because:** Missed must say whether Bowerbird saw their Release (#1234). That match uses the site's own id where they give one, else the name. A Prowlarr or tracker link carries a key or passkey, which the store must not hold.
+**Chose:** `grabbed`, `downloadFolderImported` (`imported`), `downloadFailed` (`failed`) and a file deleted for `Upgrade` (`deleted`). Each keeps the ids that join it, the release name, Quality, size, indexer name, `guid`, `downloadUrl`, info URL and download id; a grab also its `releaseSource` and custom format score. Links are kept with their secret parameters redacted. Renames, ignored downloads, folder imports and other deletes are left out.
+**Because:** where only they grabbed, Compare must say whether Bowerbird saw their Release (#1234). Their cell's why is what their history gives: what found the grab, and its score (#1778). That match uses the site's own id where they give one, else the name. A Prowlarr or tracker link carries a key or passkey, which the store must not hold.
 
 ### A row is joined by ids both sides hold
 **Chose:** a film joins by TMDB id; an episode by its show's TVDB id with season and episode number. Consecutive episodes whose two sides name the same Releases fold into one row.
@@ -46,7 +46,7 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 **Because:** names differ between their metadata and ours, and these ids are in both stores. Folding makes a season pack one row instead of ten.
 **Revisit if:** a show Bowerbird follows by another id than TVDB.
 
-### Why a grab was missed, from what Bowerbird stores
+### Why Bowerbird chose nothing, from what it stores
 **Chose:** `compare_list` looks up their grabbed Release by name, case aside, in the Part's Refusals and in its Jobs' `rule chain` steps. A match reads Refused, Ruled out or Choosing. Otherwise it looks in the Title's Feed rejects: first by their `guid` or info URL against ours, then by name, case aside. A match reads Ruled out, `by` that Feed, with `release_explain`'s answer now as the reason, but only when that answer turns it down. A passed-over one (its Tracker not used for the Title) gives that as the reason, judged when the Feed showed it. No match reads Not seen.
 **Over:** also looking it up in `release_seen`; asking `release_explain` for a Job's Release too; matching a Feed reject by their indexer's name; giving `release_explain` the file on disk.
 **Because:** a Job's stored step says why it lost when it was judged; a Feed reject keeps no verdict except `passed_over` (wants.md), so only `release_explain` can answer. It cannot see the aliases or the Indexer, so a reject it would take has no reason rather than a winner's words. The `release_seen` ids hash our Tracker id and the site's torrent id, and their history gives neither. Their indexer's name is theirs, not our Tracker id; a site link names the Tracker already.
@@ -72,16 +72,16 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 ### A held file is judged as it was at their grab
 **Chose:** a Part that held a file at their grab reads Not wanted when the Want looked for nothing better than it. The rule is `search_now`'s, from `bowerbird_engine::looks_for_better`: an open Want takes what its Profile wants better; a done one only a higher Level. The file is the one recorded by then that no scan had found gone and no upgrade had replaced. The Want's state and a Pick release are read now. This check comes before Refused, so a refused Release over a good-enough file reads Not wanted.
 **Over:** a cause of its own (`good_enough`); judging the file held now.
-**Because:** the most common Missed row is a film they grabbed while it was missing. The scan adopts their file after, so the file held now would read Not wanted, though Bowerbird was looking. The costs: a file recorded again at its own path keeps only its newest record, so before that it reads as no file, and the grab reads Not seen. A file that went missing before their grab and came back after loses its `gone_at`, so it reads as held at the grab.
+**Because:** the most common row only they grabbed is a film they grabbed while it was missing. The scan adopts their file after, so the file held now would read Not wanted, though Bowerbird was looking. The costs: a file recorded again at its own path keeps only its newest record, so before that it reads as no file, and the grab reads Not seen. A file that went missing before their grab and came back after loses its `gone_at`, so it reads as held at the grab.
 **Revisit if:** Radarr or Sonarr often upgrade a file in place under the same name.
 
 ### A Shadow choice just before the window still counts
 **Chose:** `compare_list` reads both sides from a day before `since`. A row needs a Shadow choice or a grab inside the window.
 **Over:** reading only the window.
-**Because:** a Shadow choice at 23:50 and a grab at 00:10 would read Missed in a window that starts at midnight.
+**Because:** a Shadow choice at 23:50 and a grab at 00:10 would read as theirs alone in a window that starts at midnight.
 **Revisit if:** the two sides often pick more than a day apart.
 
-### An Ours choice is judged against the file held at the choice
+### A choice only Bowerbird made is judged against the file held at the choice
 **Chose:** the held file is the one recorded by the Shadow choice's time (`media_file::on_disk_at`). `bowerbird_engine::held_level` judges its Level under today's Profile. The chosen Level and Decide's reason come from the Job's latest accepted `rule chain` step for that Release. Higher level needs the chosen Level above the held one, or a held file that meets none.
 **Over:** the Job's `shadowed_over`; reading the held Level out of Decide's reason.
 **Because:** `shadowed_over` holds the files of the Job's latest choice only, and a replaced choice keeps its own row line. Decide stores no held Level, only words. The cost: after a Profile change, a held file can read a Level above the chosen one, which reads Same level.
@@ -90,10 +90,10 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 ### Their cutoff comes from the hourly Import's read
 **Chose:** the Import hands back each file's `qualityCutoffNotMet`, and the poller keeps it in `compare_cutoff`. A whole read replaces a source's set; one stopped short only adds and updates. The row reads their file now.
 **Over:** a read of Compare's own; the file they held at Bowerbird's choice.
-**Because:** the Import already reads every film and episode file each hour. A second read doubles the calls to Sonarr, two per show. Their history keeps no cutoff, so the word at the choice is not there to read. The cost: the word is up to an hour old. `qualityCutoffNotMet` covers quality only, so Cutoff met can still mean they would upgrade for a custom format score.
+**Because:** the Import already reads every film and episode file each hour. A second read doubles the calls to Sonarr, two per show. Their history keeps no cutoff, so the word at the choice is not there to read. The cost: the word is up to an hour old. `qualityCutoffNotMet` covers quality only, so Cutoff met can still mean they would upgrade for a custom format score. It already follows the profile's upgrade switch: with upgrades off, `qualityCutoffNotMet` is judged against the profile's first allowed quality, not its cutoff.
 
 ### Each Release's bytes count once
-**Chose:** `ours_by.bytes` sums each (Job, Release) chosen inside the window on an Ours row.
+**Chose:** `choice_by.bytes` sums each (Job, Release) chosen inside the window on a row they chose nothing on.
 **Over:** summing per row.
 **Because:** a pack over held and missing episodes is two rows, and it is one fetch.
 
@@ -105,11 +105,27 @@ Shadow's comparison with the Sonarr and Radarr it runs beside ([#1234](https://g
 
 ### Compare searches for a grab Bowerbird has no choice for
 **Chose:** one search per grab (a film, an episode, or a pack's episodes of one season) through `Engine::release_list_held_at`: the Release list's own operation, judged against the file held at their grab. Only where Bowerbird holds a file now, wanted better than the one held at their grab, and made no Shadow choice from a day before it. Only for grabs since reading began (`compare_began`) and within a day: the first read goes back 30 days (Read back), and those grabs cost no Tracker call. Kept per record in `compare_search`, so no grab is searched twice.
-**Over:** leaving it to the engine; a ranking of Compare's own; searching every Missed grab.
-**Because:** a film added there is grabbed within a minute, and its file is often there before the next poll. The engine then never searches it, and the row read Missed with nothing to compare (#1774). A Part still missing is the engine's own to search: a Compare search there would ask the Trackers twice. A Title not matched yet has no episode Parts, so its grab waits for a later poll. Older history is left alone, since what the Trackers list has moved on.
+**Over:** leaving it to the engine; a ranking of Compare's own; searching every grab Bowerbird chose nothing for.
+**Because:** a film added there is grabbed within a minute, and its file is often there before the next poll. The engine then never searches it, and Bowerbird's side read nothing, with nothing to compare (#1774). A Part still missing is the engine's own to search: a Compare search there would ask the Trackers twice. A Title not matched yet has no episode Parts, so its grab waits for a later poll. Older history is left alone, since what the Trackers list has moved on.
 **Revisit if:** the engine is often slower than their download, so a missing film's row has neither side's choice.
 
-### A search that takes nothing is the Missed cause
+### A search that takes nothing is why Bowerbird chose nothing
 **Chose:** ruled out `by` `search`, with the reason their Release was ruled out when it was among the answers. Their Release not among the answers reads Not seen, on the row and on their line (`seen: false`). A search refused, or with a Tracker that failed, claims neither: `seen` is null and the row keeps its other cause.
 **Over:** matching their indexer's name to one of Bowerbird's Trackers.
-**Because:** their indexer's name is theirs, not a Tracker id (see 'Why a grab was missed'). Whether the search listed their name is what Bowerbird can measure, and it is what keeps a Release only they could see from reading as a fault of the choice. A Tracker that did not answer may carry it, so only a full answer says Not seen.
+**Because:** their indexer's name is theirs, not a Tracker id (see 'Why Bowerbird chose nothing, from what it stores'). Whether the search listed their name is what Bowerbird can measure, and it is what keeps a Release only they could see from reading as a fault of the choice. A Tracker that did not answer may carry it, so only a full answer says Not seen.
+
+### Two outcomes, and what differs as fields
+**Chose:** a row is Matched when the latest choice and their latest grab have the same name, case aside. Otherwise it is Differed, and `differs` lists the release, the quality, the Tracker, the size, or the side that chose nothing. Each cell says why: their history's quality, indexer, source and score, or why they chose nothing; Decide's Level, reason and what the choice replaces, or why Bowerbird chose nothing.
+**Over:** four outcome words over two logs set side by side.
+**Because:** a product decision. No outcome is stored: each call works it out, so the old words leave with no mapping.
+
+### Quality differs by what both names read to
+**Chose:** both Release names go through Bowerbird's Parser; their source, resolution and remux are compared.
+**Over:** their Quality name against Bowerbird's Level.
+**Because:** their Quality names and a Profile's Levels are different scales, and one Parser reads both names the same way. HDR, codec and audio stay out: their Quality name does not carry them, so a mark there would point at nothing in their cell. The cost: a name the Parser misreads differs falsely.
+
+### The Tracker is matched by name
+**Chose:** their indexer is Bowerbird's Tracker when either name, in letters and digits before any bracket, holds the other. A size or a Tracker only one side gives never differs, so a search's line never differs by Tracker.
+**Over:** matching the site links.
+**Because:** a Shadow choice keeps its Tracker id, not its link. Prowlarr names a site `Site (Prowlarr)`.
+**Revisit if:** the trial's indexer names rarely hold the Tracker ids, so every row differs by Tracker.

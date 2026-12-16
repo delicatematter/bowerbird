@@ -3975,24 +3975,18 @@ tr.row-link:hover {
   max-width: 100%;
 }
 
-.compare-ours {
-  display: flex;
+.compare-diffs {
   flex-wrap: wrap;
-  gap: 4px 20px;
-  margin: -4px 0 16px;
-  font-size: 13px;
+  max-width: 100%;
+  margin: -6px 0 16px;
 }
 
-.compare-cutoff {
-  font-size: 13px;
-}
-
-.compare-verdicts {
+.compare-why {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 16px;
-  margin: -6px 0 16px;
+  margin: -6px 0 12px;
   font-size: 13px;
 }
 
@@ -4005,7 +3999,7 @@ tr.row-link:hover {
 /* Each line of a row's two sides shares a grid row, so a pick and a grab within an hour align. */
 .compare-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr) minmax(0, 2fr) minmax(0, 0.8fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 2fr);
   grid-template-rows: repeat(var(--lines, 1), auto);
   column-gap: 20px;
   padding: 10px 0;
@@ -4019,17 +4013,19 @@ tr.row-link:hover {
   font-size: 13px;
 }
 
-.compare-name,
-.compare-word {
+.compare-name {
   grid-row: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  gap: 4px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.compare-name {
+.compare-title {
   display: flex;
   align-items: center;
-  align-self: start;
   gap: 8px;
 }
 
@@ -4064,21 +4060,30 @@ tr.row-link:hover {
   font-size: 13px;
 }
 
-.compare-detail {
+.compare-detail,
+.compare-reason {
   font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* The parts of the two cells a Differed row differs in. */
+.differs {
+  color: var(--beam);
+  box-shadow: inset 0 -1px var(--beam);
+}
+
+.differs code {
+  color: inherit;
 }
 
 .compare-word {
   display: flex;
   flex-wrap: wrap;
-  align-content: flex-start;
   align-items: center;
   gap: 4px 6px;
 }
 
-.compare-first,
-.compare-cause {
-  flex-basis: 100%;
+.compare-first {
   font-size: 13px;
 }
 
@@ -4091,36 +4096,30 @@ tr.row-link:hover {
   padding: 0;
 }
 
-/* A row is a block: the name and its word, then each side under its name. */
+/* A row stacks: the name and its word, then their side, then Bowerbird's, each under its name. */
 @media (max-width: 40rem) {
   .compare-heads {
     display: none;
   }
 
   .compare-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
     row-gap: 6px;
   }
 
   .compare-name {
-    grid-area: 1 / 1;
-  }
-
-  .compare-word {
-    grid-area: 1 / 2;
-  }
-
-  .compare-side {
     grid-row: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
   }
 
   .compare-side {
     display: block;
-    grid-column: 1 / -1;
+    grid-row: auto;
   }
 
-  .compare-side.none,
   .compare-line:empty {
     display: none;
   }
@@ -4129,11 +4128,6 @@ tr.row-link:hover {
     display: block;
     color: var(--mute);
     font-size: 13px;
-  }
-
-  .compare-word {
-    justify-content: flex-end;
-    text-align: right;
   }
 }
 

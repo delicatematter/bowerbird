@@ -52,6 +52,94 @@ export type BestMissed = {
   ruled_out: RuledOut;
 };
 
+export type BowerbirdCell = {
+  /** Its Shadow choices, oldest first. */
+  lines: BowerbirdLine[];
+  /** Why it chose nothing; only when they grabbed and it chose nothing. */
+  nothing: BowerbirdNothing | null;
+};
+
+/**
+ * One Shadow choice of Bowerbird's, from its `release_shadowed`, or what Compare's own
+ * search for their grab would have taken.
+ */
+export type BowerbirdLine = {
+  /** RFC 3339. A search's is their grab's. */
+  at: string;
+  /** The Release's size; absent when the Tracker did not say. */
+  bytes: number | null;
+  /**
+   * The Level the file held at the choice meets under the Title's Profile today; absent
+   * when it held none or the file meets none.
+   */
+  held_level: string | null;
+  /** Absent for a search's. */
+  indexer_id: IndexerId | null;
+  /** Absent for a search's. */
+  job_id: JobId | null;
+  /**
+   * Absent when it cannot be judged: the Part is gone, its Title has no Profile, or no
+   * step gives the chosen Level, and for a search's.
+   */
+  kind: ChoiceKind | null;
+  /** `level 1, 2160p`; absent when no step of the Job judged it. */
+  level: string | null;
+  /** What its name reads to: `WEB-DL 2160p`. */
+  quality: string;
+  /** Decide's words for it, from the Job's `rule chain` step; absent when none judged it. */
+  reason: string | null;
+  release: string;
+};
+
+/**
+ * Why Bowerbird chose nothing where they grabbed: the first that holds, read now, but
+ * for the file held at their grab.
+ */
+export type BowerbirdNothing = {
+  cause: "not_wanted";
+} | {
+  cause: "not_matched";
+} | {
+  cause: "not_listed";
+} | {
+  cause: "refused";
+} | {
+  /** The Release the Job took instead. */
+  beaten_by: string | null;
+  by: RuledOutBy;
+  cause: "ruled_out";
+  /**
+   * When it was judged, RFC 3339. A Feed's is judged now, by today's Rules; one its
+   * Tracker was not used for, when the Feed showed it.
+   */
+  judged_at: string;
+  /**
+   * Why it lost: a Job's Rule, `release_explain`'s answer for a Feed's, or that its
+   * Tracker is not used for the Title. Absent when a Job accepted it, today's Rules
+   * take it, or the Title's Profile is gone.
+   */
+  reason: string | null;
+} | {
+  cause: "choosing";
+  job_id: JobId;
+} | {
+  cause: "not_seen";
+  /** Absent with no grab of theirs, or no Profile to judge by. */
+  verdict: CompareVerdict | null;
+};
+
+export type BowerbirdNothingCounts = {
+  choosing: number;
+  not_listed: number;
+  not_matched: number;
+  not_seen: number;
+  /** `not_seen` by verdict. */
+  not_seen_by: CompareVerdictCounts;
+  not_wanted: number;
+  refused: number;
+  ruled_out: number;
+};
+
 export type CacheKind = "memory" | "file";
 
 export type CacheUsage = {
@@ -79,6 +167,20 @@ export type Change = {
   /** The whole item, as config_schema describes it. Null deletes the item. */
   item?: unknown;
   kind: string;
+};
+
+/** What a Shadow choice does for one Part: fill it, or replace the file it held. */
+export type ChoiceKind = "missing" | "higher_level" | "same_level";
+
+export type ChoiceKindCounts = {
+  /**
+   * The bytes of each Release chosen in the window, each once; a Release of unknown
+   * size adds none.
+   */
+  bytes: number;
+  higher_level: number;
+  missing: number;
+  same_level: number;
 };
 
 /** A Job choosing for some of a Want's Parts: what it has seen and when it chooses. */
@@ -144,15 +246,30 @@ export type CompareConnected = {
   sonarr: boolean;
 };
 
+/** Every row in the window counted, before `outcome` and `differs` leave rows out. */
 export type CompareCounts = {
-  different: number;
-  missed: number;
-  /** `missed` by cause. */
-  missed_by: CompareMissCounts;
-  ours: number;
-  /** `ours` by kind and by their cutoff. */
-  ours_by: CompareOursCounts;
-  same: number;
+  /** `bowerbird_nothing` rows by cause. */
+  bowerbird_nothing_by: BowerbirdNothingCounts;
+  /** `their_nothing` rows by what Bowerbird's latest choice does, and its bytes. */
+  choice_by: ChoiceKindCounts;
+  differed: number;
+  /** Differed rows by each thing that differs; a row can count under several. */
+  differed_by: CompareDiffCounts;
+  matched: number;
+  /** `their_nothing` rows by their word. */
+  their_nothing_by: TheirNothingCounts;
+};
+
+/** What differs between the two sides' latest choices on a Differed row. */
+export type CompareDiff = "size" | "release" | "quality" | "tracker" | "bowerbird_nothing" | "their_nothing";
+
+export type CompareDiffCounts = {
+  bowerbird_nothing: number;
+  quality: number;
+  release: number;
+  size: number;
+  their_nothing: number;
+  tracker: number;
 };
 
 export type CompareFirst = {
@@ -161,72 +278,8 @@ export type CompareFirst = {
   side: CompareSide;
 };
 
-/**
- * Why Bowerbird chose nothing where they grabbed: the first that holds, read now, but
- * for the file held at their grab.
- */
-export type CompareMissCause = {
-  cause: "not_wanted";
-} | {
-  cause: "not_matched";
-} | {
-  cause: "not_listed";
-} | {
-  cause: "refused";
-} | {
-  /** The Release the Job took instead. */
-  beaten_by: string | null;
-  by: RuledOutBy;
-  cause: "ruled_out";
-  /**
-   * When it was judged, RFC 3339. A Feed's is judged now, by today's Rules; one its
-   * Tracker was not used for, when the Feed showed it.
-   */
-  judged_at: string;
-  /**
-   * Why it lost: a Job's Rule, `release_explain`'s answer for a Feed's, or that its
-   * Tracker is not used for the Title. Absent when a Job accepted it, today's Rules
-   * take it, or the Title's Profile is gone.
-   */
-  reason: string | null;
-} | {
-  cause: "choosing";
-  job_id: JobId;
-} | {
-  cause: "not_seen";
-  /** Absent with no grab of theirs, or no Profile to judge by. */
-  verdict: CompareVerdict | null;
-};
-
-export type CompareMissCounts = {
-  choosing: number;
-  not_listed: number;
-  not_matched: number;
-  not_seen: number;
-  /** `not_seen` by verdict. */
-  not_seen_by: CompareVerdictCounts;
-  not_wanted: number;
-  refused: number;
-  ruled_out: number;
-};
-
-/** Each Ours row counted once by the kind of its latest choice, and once by their cutoff. */
-export type CompareOursCounts = {
-  /**
-   * The bytes of each Release chosen in the window on an Ours row, each once; a
-   * Release of unknown size adds none.
-   */
-  bytes: number;
-  higher_level: number;
-  met: number;
-  missing: number;
-  no_file: number;
-  not_met: number;
-  same_level: number;
-};
-
 /** How the two sides' choices compare. */
-export type CompareOutcome = "same" | "different" | "missed" | "ours";
+export type CompareOutcome = "matched" | "differed";
 
 export type CompareRead = {
   /** Not read for over two polls: it does not answer or refuses the key. */
@@ -244,23 +297,21 @@ export type CompareReads = {
 };
 
 export type CompareRow = {
+  /** What Bowerbird did and why. */
+  bowerbird: BowerbirdCell;
+  /** What differs between the latest choices; empty when Matched. */
+  differs: CompareDiff[];
   /** Who chose first and by how long; only when both chose. */
   first: CompareFirst | null;
   /** The film's or first episode's ids; absent for a Title Bowerbird has no such ids for. */
   ids: ComparedPart | null;
-  /** Only for `missed`. */
-  missed: CompareMissCause | null;
   /** Bowerbird's name for it; absent when it has no Title. */
   name: string | null;
-  /** Bowerbird's choices, oldest first. */
-  ours: OurLine[];
   outcome: CompareOutcome;
   /** The episodes it covers, `S02E01–E10`; absent for a film. */
   parts: string | null;
-  /** Only for `ours`, when the source that holds its Kind is stored. */
-  their_cutoff: TheirCutoff | null;
-  /** Their records, oldest first. */
-  theirs: TheirLine[];
+  /** What Sonarr or Radarr did and why. */
+  theirs: TheirCell;
   /** Bowerbird's Title; absent when it has none with these ids. */
   title_id: TitleId | null;
   year: number | null;
@@ -667,6 +718,9 @@ export type GoneCounts = {
   /** Media files recorded in the Media path. */
   recorded: number;
 };
+
+/** What found their grabbed Release: their `releaseSource`. */
+export type GrabbedFrom = "feed" | "search" | "pick" | "push";
 
 /** Subtitles burned into the picture. */
 export type HardcodedSubs = "generic" | {
@@ -1685,37 +1739,6 @@ export type OrderedEpisode = {
   season: number;
   tvdb_id: number;
 };
-
-/**
- * One Shadow choice of Bowerbird's, from its `release_shadowed`, or what Compare's own
- * search for their grab would have taken.
- */
-export type OurLine = {
-  /** RFC 3339. A search's is their grab's. */
-  at: string;
-  /** The Release's size; absent when the Tracker did not say. */
-  bytes: number | null;
-  /**
-   * The Level the file held at the choice meets under the Title's Profile today; absent
-   * when it held none or the file meets none.
-   */
-  held_level: string | null;
-  /** Absent for a search's. */
-  job_id: JobId | null;
-  /**
-   * Absent when it cannot be judged: the Part is gone, its Title has no Profile, or no
-   * step gives the chosen Level, and for a search's.
-   */
-  kind: OursKind | null;
-  /** `level 1, 2160p`; absent when no step of the Job judged it. */
-  level: string | null;
-  /** Decide's words for it, from the Job's `rule chain` step; absent when none judged it. */
-  reason: string | null;
-  release: string;
-};
-
-/** What a Shadow choice does for one Part: fill it, or replace the file it held. */
-export type OursKind = "missing" | "higher_level" | "same_level";
 
 /** What the Parser reads from a Release name. */
 export type ParsedRelease = {
@@ -2832,14 +2855,22 @@ export type TestedResponse = {
   yields: Yield;
 };
 
-/** Their file for an Ours row: whether their side wants better too. */
-export type TheirCutoff = "met" | "not_met" | "no_file";
+export type TheirCell = {
+  /** Their records, oldest first. */
+  lines: TheirLine[];
+  /** Why they chose nothing; only when Bowerbird chose and they grabbed nothing. */
+  nothing: TheirNothing | null;
+};
 
 /** One record of their history. */
 export type TheirLine = {
   /** RFC 3339. */
   at: string;
+  /** A grab's Release size, or the file deleted. */
+  bytes: number | null;
   event: RecordKind;
+  /** What found a grab's Release; absent when they did not say. */
+  grabbed_from: GrabbedFrom | null;
   /** Their indexer's name. */
   indexer: string | null;
   /**
@@ -2852,12 +2883,28 @@ export type TheirLine = {
   /** Their Quality's name, e.g. `WEBDL-1080p`. */
   quality: string | null;
   release: string;
+  /** The custom format score their history gives a grab or an import. */
+  score: number | null;
   /**
    * Compare's search for this grab saw their Release on Bowerbird's Trackers; absent
    * when it did not search, or no Tracker answered.
    */
   seen: boolean | null;
   source: ImportSource;
+};
+
+/**
+ * Why their side chose nothing where Bowerbird chose: no grab in their history, and
+ * what Compare knows of their file.
+ */
+export type TheirNothing = "met" | "not_met" | "no_file" | "not_read" | "not_connected";
+
+export type TheirNothingCounts = {
+  met: number;
+  no_file: number;
+  not_connected: number;
+  not_met: number;
+  not_read: number;
 };
 
 export type Title = {
@@ -3552,7 +3599,6 @@ export type CacheStatsOutput = {
 
 export type CompareListOutput = {
   connected: CompareConnected;
-  /** Rows in the window by word, before `outcome` filters them. */
   counts: CompareCounts;
   items: CompareRow[];
   /** The `offset` of the next page; null on the last. */
@@ -4583,11 +4629,13 @@ export type CacheClearInput = {
 export type CacheStatsInput = Record<string, never>;
 
 export type CompareListInput = {
+  /** Only rows that differ in this. */
+  differs?: CompareDiff | null;
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
-  /** Only rows with this word. */
+  /** Only rows with this outcome. */
   outcome?: CompareOutcome | null;
   /** UTC, like `2026-12-07T00:00:00Z`. Default: 7 days ago. */
   since?: string | null;
