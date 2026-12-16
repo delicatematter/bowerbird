@@ -418,7 +418,6 @@ pub fn ask_in(
     };
     let mut title = read_title(transaction, &title_id)?;
     title.profile_id = Some(input.profile_id.clone());
-    title.never_upgrade = false;
     // Before its Want is written, so the Want is judged with its files.
     bring_back(transaction, adopt_kept_of, &mut title)?;
     // Asked (again), perhaps with ids now: the worker tries once more, even on a Title an
@@ -428,6 +427,7 @@ pub fn ask_in(
     match held_by(transaction, &title_id, None)? {
         Some(id) => {
             let widened = read_want(transaction, &id)?.scope().widened(&scope);
+            // #1921: Unskip counts every held episode again.
             set_scope(transaction, &id, &widened, &date::today(), Moves::Unskip)?;
             Ok(Asked {
                 want_id: id,
@@ -435,8 +435,14 @@ pub fn ask_in(
             })
         }
         None => {
-            let want = WantRecord::new(title_id, &scope, None);
+            let want = WantRecord::new(title_id.clone(), &scope, None);
             write_want(transaction, &want)?;
+            // A matched Title a scan found holds Parts already: those outside the Scope go
+            // `skipped` now, as the Want's match would, so the Want never counts them
+            // (#1898). An unmatched Title's Parts wait for the match to place them.
+            if title.metadata_at.is_some() {
+                rescope_parts(transaction, &title_id, &scope, &date::today(), Moves::Both)?;
+            }
             Ok(Asked {
                 want_id: want.id,
                 created: true,
@@ -703,7 +709,6 @@ pub fn match_title(
         let mut taken = read_title(&transaction, &same)?;
         taken.profile_id = own.profile_id.clone();
         bring_back(&transaction, adopt_kept_of, &mut taken)?;
-        taken.never_upgrade = false;
         taken.picked_media_path_id = own
             .picked_media_path_id
             .clone()
@@ -2327,8 +2332,7 @@ fn want_title(connection: &Connection, id: &WantId) -> Result<TitleId, StoreErro
         .ok_or_else(|| StoreError::NotFound(format!("want {id}")))
 }
 
-/// Stores the Want's Scope and, once it is matched, moves its Parts to fit. A Part it
-/// moves to `missing` is [`PartRecord::asked`]: every caller is an ask.
+/// Stores the Want's Scope and, once it is matched, moves its Parts to fit ([`rescope_parts`]).
 fn set_scope(
     connection: &Connection,
     id: &WantId,
@@ -2344,7 +2348,19 @@ fn set_scope(
     if want.matched_at.is_none() {
         return Ok((Vec::new(), Vec::new()));
     }
-    let moved = apply_scope(connection, &want.title_id, scope, today, moves, &[])?;
+    rescope_parts(connection, &want.title_id, scope, today, moves)
+}
+
+/// [`apply_scope`], marking each Part it moves to `missing` [`PartRecord::asked`]: every
+/// caller is an ask.
+fn rescope_parts(
+    connection: &Connection,
+    title_id: &TitleId,
+    scope: &Scope,
+    today: &str,
+    moves: Moves,
+) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
+    let moved = apply_scope(connection, title_id, scope, today, moves, &[])?;
     for change in &moved.0 {
         if change.to == PartState::Missing {
             set_asked(connection, &change.part.id, true)?;
@@ -7378,7 +7394,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_want_clears_never_upgrade_on_the_title_it_moves_to() {
+    async fn a_want_keeps_never_upgrade_on_the_title_it_moves_to() {
         with_store(|connection| {
             let bus = EventBus::default();
             let (adopted, _) = title_for(
@@ -7406,10 +7422,7 @@ mod tests {
             assert_eq!(matched.title.id, adopted);
             let title = title(connection, &adopted)?;
             assert_eq!(title.profile_id, Some(ProfileId::new("hd")));
-            assert!(
-                !title.never_upgrade,
-                "the Want's Profile is the newer choice"
-            );
+            assert!(title.never_upgrade, "an ask keeps never upgrade (#1898)");
             Ok(())
         })
         .await;

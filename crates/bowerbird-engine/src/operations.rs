@@ -1328,7 +1328,12 @@ fn judged(
                 profile_id: profile_id.clone(),
                 part: part.clone(),
             };
-            let judgment = judge_held(connection, profiles, order, &mut compiled, &wanted)?;
+            let mut judgment = judge_held(connection, profiles, order, &mut compiled, &wanted)?;
+            // Skipped: nothing looks for better (#1898).
+            if part.state == PartState::Skipped {
+                judgment.wants_better = false;
+                judgment.wants_better_when_done = false;
+            }
             judgments.insert(part.id.clone(), judgment);
         }
     }

@@ -231,7 +231,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 ### A show's page reads its seasons' Parts as they open
 **Chose:** `title_get` serves every season's counts and `bytes`, and Parts and their files only when asked: `seasons` reads just those seasons, `held_or_wanted` each season with a Part not `skipped`. The Title page asks `held_or_wanted`, folds two or more seasons served without Parts into one row, and reads a season's Parts when it opens.
 **Over:** every Part on every read (440 KB for a show of a thousand episodes); the page asking summaries only and then each open season.
-**Because:** an agent's first read stays small, and the page's first paint still needs every held or wanted Part in one call: the Want dialog names them (`scopeAdding`) and a new Download is matched to them. A season holding and wanting nothing is all `skipped`, so the dialog needs none of its Parts.
+**Because:** an agent's first read stays small, and the page's first paint still needs every held or wanted Part in one call: the Want dialog marks the held ones and a new Download is matched to them. A season holding and wanting nothing is all `skipped`, so the dialog needs none of its Parts.
 **Revisit if:** a show holds or wants so many episodes that the `held_or_wanted` read is slow.
 
 ### A Want's one state word comes from the server

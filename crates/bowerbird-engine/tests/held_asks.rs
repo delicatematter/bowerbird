@@ -1,0 +1,238 @@
+//! BEHAVIORS.md 1.4 (#1898): asking for one episode of a show a scan found takes that one
+//! episode. The held ones are not counted, judged or searched, the Title's never upgrade
+//! stays, and its Profile changes only when the ask names another. Real scan over a temp
+//! folder.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests lay out their own Library files"
+)]
+
+mod common;
+
+use std::sync::Arc;
+
+use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
+use bowerbird_core::id::{MediaPathId, PartId, TitleId, UserId};
+use bowerbird_core::plugin::ShowStatus;
+use bowerbird_core::{CallContext, Caller, ExternalIds, Kind};
+use bowerbird_engine::{Engine, Plugins};
+use bowerbird_rules::Profiles;
+use bowerbird_wants::want;
+use common::{World, now};
+use serde_json::{Value, json};
+
+const TMDB: u64 = 9_101;
+const DAY: i64 = 24 * 3600;
+
+/// A held 1080p file wants better under `two`; `one` is met by it.
+fn profiles() -> Profiles {
+    common::profiles(json!({
+        "two": {
+            "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
+            "choose_after": "0s",
+        },
+        "one": { "levels": [{ "resolution": "1080p" }], "choose_after": "0s" },
+    }))
+}
+
+struct Harness {
+    world: World,
+    tracker: Arc<FakeFeed>,
+    engine: Engine,
+}
+
+impl Harness {
+    /// Ember Cove, four episodes out, the first three on disk at 1080p, found by a scan and
+    /// matched as the worker matches it. No Profile.
+    async fn new() -> (Self, TitleId) {
+        let world = World::new();
+        let tracker = FakeFeed::new(true);
+        let metadata = common::show(
+            "Ember Cove",
+            TMDB,
+            ShowStatus::Ended,
+            &[
+                (1, 1, "2024-01-01"),
+                (1, 2, "2024-01-08"),
+                (1, 3, "2024-01-15"),
+                (1, 4, "2024-01-22"),
+            ],
+        );
+        let plugins = Plugins {
+            metadata_source: Arc::new(FakeMetadataSource {
+                titles: vec![metadata],
+            }),
+            indexers: common::indexers(vec![("tracker", tracker.clone())]),
+            profiles: profiles(),
+            ..world.plugins()
+        };
+        let engine = world.engine(world.settings(), plugins);
+        let h = Self {
+            world,
+            tracker,
+            engine,
+        };
+        for number in 1..=3 {
+            let relative = format!(
+                "Ember Cove (2024)/Season 01/Ember.Cove.S01E0{number}.1080p.WEB-DL-GRP.mkv"
+            );
+            let path = h.world.path("films").join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"video").unwrap();
+        }
+        let scanned = h.engine.scan_library().await.unwrap().unwrap();
+        let films = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!(films.adopted, 3, "{scanned:#?}");
+        h.engine.match_adopted_at(now()).await.unwrap();
+        let title_id = h
+            .world
+            .store
+            .call(|c| {
+                let ids = ExternalIds {
+                    tmdb_id: Some(TMDB),
+                    ..ExternalIds::default()
+                };
+                Ok(want::find(c, Kind::Show, "-", None, &ids)?.unwrap().id)
+            })
+            .await
+            .unwrap();
+        (h, title_id)
+    }
+
+    async fn call(&self, operation: &str, input: Value) -> Value {
+        let registry = self.world.registry_with(&profiles(), &self.engine);
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, operation, input).await.unwrap()
+    }
+
+    /// `want_add` for episode 4 alone, under `profile`.
+    async fn ask_episode_4(&self, profile: &str) -> Value {
+        let ask = json!({
+            "kind": "show",
+            "name": "Ember Cove",
+            "year": 2024,
+            "ids": { "tmdb_id": TMDB },
+            "scope": {
+                "selection": { "seasons": [], "parts": [{ "season": 1, "number": 4 }] },
+                "future": false,
+            },
+            "profile_id": profile,
+        });
+        self.call("want_add", ask).await
+    }
+
+    /// The worker for a day from `start`, at the backlog search's spacing.
+    async fn run_a_day(&self, start: i64) {
+        for at in (0..DAY).step_by(15 * 60) {
+            self.engine.pace_at(start + at).await;
+            self.engine.tick_at(start + at).await.unwrap();
+        }
+        self.engine.search_missing(start + DAY, true).await.unwrap();
+        self.engine.tick_at(start + DAY).await.unwrap();
+    }
+
+    async fn title(&self, title_id: &TitleId) -> Value {
+        let input = json!({ "title_id": title_id, "held_or_wanted": true });
+        self.call("title_get", input).await
+    }
+
+    /// The episode numbers every Job of the Title covered.
+    async fn job_episodes(&self) -> Vec<u32> {
+        let mut numbers: Vec<u32> = self
+            .world
+            .store
+            .call(|c| {
+                let mut statement = c.prepare("SELECT part_id FROM job_part")?;
+                let rows = statement.query_map([], |r| r.get::<_, PartId>(0))?;
+                let mut numbers = Vec::new();
+                for id in rows {
+                    numbers.extend(want::part(c, &id?)?.number);
+                }
+                Ok(numbers)
+            })
+            .await
+            .unwrap();
+        numbers.sort_unstable();
+        numbers.dedup();
+        numbers
+    }
+}
+
+/// Mutations: `ask_in` not fitting the Title's Parts to the new Want's Scope (the answer
+/// counts the held episodes); `judged` judging a skipped Part's file (`title_get` says it
+/// wants better).
+#[tokio::test(start_paused = true)]
+async fn asking_one_episode_of_a_held_show_takes_that_episode_alone() {
+    let (h, title_id) = Harness::new().await;
+
+    let added = h.ask_episode_4("two").await;
+    assert_eq!(added["progress"]["parts"], 1, "before its match: {added:#}");
+    h.run_a_day(now()).await;
+
+    let want_id = added["id"].as_str().unwrap();
+    let got = h.call("want_get", json!({ "want_id": want_id })).await;
+    let want = &got["want"];
+    assert_eq!(want["matched"], true, "{want:#}");
+    assert_eq!(want["progress"]["parts"], 1, "{want:#}");
+    assert_eq!(want["progress"]["wants_better"], 0, "{want:#}");
+    let title = h.title(&title_id).await;
+    let files = title["media_files"].as_array().unwrap();
+    assert_eq!(files.len(), 3, "{title:#}");
+    for file in files {
+        assert_eq!(file["wants_better"], false, "{file:#}");
+    }
+    assert_eq!(h.job_episodes().await, [4], "no Job covers a held episode");
+    let queries = h.tracker.queries();
+    assert!(!queries.is_empty(), "episode 4 is searched");
+    for query in queries {
+        assert_eq!(
+            (query.season, query.number),
+            (Some(1), Some(4)),
+            "{query:?}"
+        );
+    }
+}
+
+/// Mutation: `ask_in` clearing `never_upgrade` again.
+#[tokio::test(start_paused = true)]
+async fn asking_one_episode_keeps_never_upgrade() {
+    let (h, title_id) = Harness::new().await;
+    let set = json!({ "title_id": title_id, "never_upgrade": true });
+    h.call("title_set", set).await;
+
+    h.ask_episode_4("two").await;
+
+    let title = h.title(&title_id).await;
+    assert_eq!(title["title"]["never_upgrade"], true, "{title:#}");
+    assert_eq!(title["title"]["profile_id"], "two", "{title:#}");
+}
+
+/// Mutations: `ask_in` not setting the Profile asked (the first check); `want_add` on a Title
+/// with a Want never changing its Profile (the last).
+#[tokio::test(start_paused = true)]
+async fn an_ask_naming_the_titles_own_profile_leaves_it_and_another_changes_it() {
+    let (h, title_id) = Harness::new().await;
+    h.ask_episode_4("one").await;
+    let title = h.title(&title_id).await;
+    assert_eq!(title["title"]["profile_id"], "one", "{title:#}");
+
+    let again = h.ask_episode_4("one").await;
+    assert_eq!(again["change"], Value::Null, "{again:#}");
+
+    let other = h.ask_episode_4("two").await;
+    assert!(
+        other["change"]
+            .as_str()
+            .unwrap()
+            .contains("profile one → two"),
+        "{other:#}"
+    );
+    let title = h.title(&title_id).await;
+    assert_eq!(title["title"]["profile_id"], "two", "{title:#}");
+}

@@ -26,7 +26,7 @@ import { Dialog } from "../form";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link, navigate } from "../router";
 import { AddDialog, SearchLink, addWant, type Pick } from "../search";
-import { asks, scopeAdding, seasonInScope, showClick } from "../scope-adding";
+import { asked, asks, seasonInScope, showClick } from "../scope-adding";
 import type {
   MatchAttempt,
   TitleRefreshOutput,
@@ -162,7 +162,8 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
   const onWant = wantable
     ? (target: { season: number; number?: number }) => {
         if (asks(want)) {
-          setAsking({ scope: scopeAdding(seasons, target, { selection: "all", future: false }) });
+          // Only what was clicked: held episodes join a Want only when named (#1898).
+          setAsking({ scope: asked(target) });
           return undefined;
         }
         const click = showClick(want.scope, seasons, target);

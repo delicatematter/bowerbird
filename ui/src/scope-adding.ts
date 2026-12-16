@@ -1,6 +1,6 @@
 // Apart from scope.tsx, with type-only imports, so `node --test` strips them and runs its
 // test without a bundler.
-import type { Part, PartNumber, Scope, WantState } from "./types";
+import type { PartNumber, Scope, WantState } from "./types";
 
 /**
  * Whether the Title page asks for its Title through the Add dialog: it has no Want, or a
@@ -54,7 +54,7 @@ export function seasonInScope(scope: Scope, season: number): boolean {
 }
 
 /**
- * What want_add names to widen a Want by a season or one episode of it. It takes the union
+ * What want_add names to make or widen a Want by a season or one episode of it. It takes the union
  * with the Want's Scope, so `future: false` leaves the Want's own.
  */
 export function asked(target: { season: number; number?: number }): Scope {
@@ -96,7 +96,8 @@ export function episodeToggled(scope: Scope, episode: PartNumber, on: boolean, s
 
 /**
  * The Scope "Choose seasons or episodes" starts from: each season not all held, whole; a held
- * one by its episodes. Specials only when `specials` brought them into every episode.
+ * one by its episodes. Specials only when `specials` brought them into every episode. The held
+ * episodes then join the Scope (#1921).
  */
 export function chosenStart(scope: Scope, episodes: EpisodeHeld[]): Scope {
   const seasons = [...new Set(episodes.map((e) => e.season))].filter((s) => s !== 0 || !!scope.specials);
@@ -164,42 +165,4 @@ export function seasonClick(scope: Scope, season: number, seasons: (number | nul
     ...(season === 0 ? { specials: false } : {}),
   };
   return scopeIsEmpty(next) ? { operation: "want_cancel" } : { operation: "want_rescope", scope: next };
-}
-
-/**
- * The Scope that adds `target` (a season, or one episode of it) to a show's Parts not
- * skipped, for a show with no Want yet: naming what is held makes the dialog count it and
- * keeps it in the new Want. A season goes whole, which takes its later
- * episodes, only when it is the target, or was whole before and is not all in the Library:
- * a held season goes by its episodes, so the picker does not show it as asked for. Its
- * later episodes then join only through `future`. A season without `parts` is all skipped,
- * as `title_get` serves it with `held_or_wanted`.
- */
-export function scopeAdding(
-  seasons: { season: number | null; parts?: Part[] | null }[],
-  target: { season: number; number?: number },
-  base: Scope,
-): Scope {
-  const takes = (part: Part) =>
-    part.state !== "skipped" ||
-    (part.season === target.season && (target.number === undefined || part.number === target.number));
-  const wasWhole = (season: number) =>
-    base.selection === "all" ? season !== 0 || !!base.specials : base.selection.seasons.includes(season);
-  const whole: number[] = [];
-  const chosen: PartNumber[] = [];
-  for (const { season, parts } of seasons) {
-    if (season == null) continue;
-    if (!parts) {
-      if (season !== target.season) continue;
-      if (target.number === undefined) whole.push(season);
-      else chosen.push({ season, number: target.number });
-      continue;
-    }
-    const taken = parts.filter(takes);
-    const held = parts.every((part) => part.state === "available");
-    const asked = (wasWhole(season) && !held) || (season === target.season && target.number === undefined);
-    if (asked && taken.length === parts.length) whole.push(season);
-    else for (const part of taken) if (part.number != null) chosen.push({ season, number: part.number });
-  }
-  return { ...base, selection: { seasons: whole, parts: chosen } };
 }
