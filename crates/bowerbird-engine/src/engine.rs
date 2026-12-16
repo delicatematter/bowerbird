@@ -33,8 +33,7 @@ use bowerbird_library::{
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{
-    CompiledProfile, LanguagesOf, Measured, OnDisk, Preferred, Profiles, Running, TrackerOrder,
-    WhenDone,
+    CompiledProfile, Measured, OnDisk, Preferred, Profiles, Running, TrackerOrder, WhenDone,
 };
 use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError, event_log};
@@ -1525,10 +1524,7 @@ impl Engine {
                 self.inner.mode,
             ),
             has_indexer: crate::plugins::has_indexer(Arc::clone(&plugins.indexers)),
-            judged_of: judged_of(
-                plugins.profiles.clone(),
-                crate::languages_of(self.inner.settings.clone()),
-            ),
+            judged_of: judged_of(plugins.profiles.clone(), self.inner.settings.clone()),
         }
     }
 
@@ -7815,7 +7811,8 @@ pub(crate) fn wanting_better(
     let mut compiled = HashMap::new();
     let mut wanted = Vec::new();
     for part in want::available(connection)? {
-        if judge_held(connection, profiles, order, &mut compiled, &part)?.wants_better {
+        let judged = judge_held(connection, profiles, order, &mut compiled, &part)?;
+        if judged.wants_better(Looking::Open) {
             wanted.push(part);
         }
     }
@@ -7835,11 +7832,40 @@ pub(crate) fn wanting_better_when_done(
     let mut wanted = Vec::new();
     for part in want::available_done(connection)? {
         let judged = judge_held(connection, profiles, order, &mut compiled, &part)?;
-        if judged.wants_better_when_done(when_done) {
+        if judged.wants_better(Looking::Done(when_done)) {
             wanted.push(part);
         }
     }
     Ok(wanted)
+}
+
+/// What a Title's Want looks for over its held files (BEHAVIORS 2.3, 3.3). The one input to
+/// [`HeldJudgment::wants_better`], so a count, a file's flag and a search never disagree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Looking {
+    /// What the Profile wants better.
+    Open,
+    /// Only a higher Level, or by `WhenDone` a better language standing.
+    Done(WhenDone),
+    /// No Want, or a canceled one: nothing.
+    Nothing,
+}
+
+impl Looking {
+    /// What the Title's Want looks for; `when_done` is `engine.upgrade_language_when_done`.
+    pub(crate) fn of(
+        connection: &rusqlite::Connection,
+        title_id: &TitleId,
+        when_done: WhenDone,
+    ) -> Result<Self, StoreError> {
+        Ok(if want::is_open(connection, title_id)? {
+            Self::Open
+        } else if want::is_done(connection, title_id)? {
+            Self::Done(when_done)
+        } else {
+            Self::Nothing
+        })
+    }
 }
 
 /// How the Part's Profile judges its file on disk.
@@ -7847,35 +7873,55 @@ pub(crate) fn wanting_better_when_done(
 pub(crate) struct HeldJudgment {
     /// The Level it meets, 0 the best; `None` when it meets none.
     pub level: Option<usize>,
-    /// [`CompiledProfile::wants_better`]: what an open Want looks for.
-    pub wants_better: bool,
+    /// [`CompiledProfile::wants_better`].
+    open: bool,
     /// [`CompiledProfile::wants_better_when_done`] by [`WhenDone::LevelOnly`].
-    pub level_when_done: bool,
+    level_only: bool,
     /// The same by [`WhenDone::LevelOrLanguage`].
-    pub language_when_done: bool,
+    level_or_language: bool,
     /// Why it meets no Level; never set for a cam, which meets none either.
     pub unmet: Option<String>,
 }
 
 impl HeldJudgment {
-    /// What a done Want takes over the file.
-    pub fn wants_better_when_done(&self, when_done: WhenDone) -> bool {
-        match when_done {
-            WhenDone::LevelOnly => self.level_when_done,
-            WhenDone::LevelOrLanguage => self.language_when_done,
+    fn of(profile: &CompiledProfile, file: &Held, held_in: Spoken) -> Self {
+        let (level, unmet) = match profile.fit(&file.quality, file.measured) {
+            Ok(fit) => (Some(fit.level), None),
+            Err(bowerbird_rules::Unmet::PreRelease(_)) => (None, None),
+            Err(unmet) => (None, Some(profile.unmet_words(unmet, file.measured))),
+        };
+        let when_done = |when_done| {
+            profile.wants_better_when_done(&file.quality, file.measured, held_in, when_done)
+        };
+        Self {
+            level,
+            open: profile.wants_better(&file.quality, file.measured, held_in),
+            level_only: when_done(WhenDone::LevelOnly),
+            level_or_language: when_done(WhenDone::LevelOrLanguage),
+            unmet,
+        }
+    }
+
+    /// Whether the Want `looking` takes better than the file.
+    pub(crate) fn wants_better(&self, looking: Looking) -> bool {
+        match looking {
+            Looking::Open => self.open,
+            Looking::Done(WhenDone::LevelOnly) => self.level_only,
+            Looking::Done(WhenDone::LevelOrLanguage) => self.level_or_language,
+            Looking::Nothing => false,
         }
     }
 
     /// Nothing looks for better.
     pub fn want_nothing_better(&mut self) {
-        self.wants_better = false;
-        self.level_when_done = false;
-        self.language_when_done = false;
+        self.open = false;
+        self.level_only = false;
+        self.level_or_language = false;
     }
 
     /// No file or no Profile leaves it good enough: nothing to judge.
-    fn judged(&self) -> bowerbird_core::Judged {
-        if self.wants_better {
+    fn judged(&self, looking: Looking) -> bowerbird_core::Judged {
+        if self.wants_better(looking) {
             bowerbird_core::Judged::WantsBetter
         } else {
             bowerbird_core::Judged::GoodEnough
@@ -7918,42 +7964,22 @@ fn judge_file(
     let Some((profile, file)) = profile.as_ref().zip(file) else {
         return HeldJudgment::default();
     };
-    let held_in = file.spoken(languages);
-    let (level, unmet) = match profile.fit(&file.quality, file.measured) {
-        Ok(fit) => (Some(fit.level), None),
-        Err(bowerbird_rules::Unmet::PreRelease(_)) => (None, None),
-        Err(unmet) => (None, Some(profile.unmet_words(unmet, file.measured))),
-    };
-    HeldJudgment {
-        level,
-        wants_better: profile.wants_better(&file.quality, file.measured, held_in),
-        level_when_done: profile.wants_better_when_done(
-            &file.quality,
-            file.measured,
-            held_in,
-            WhenDone::LevelOnly,
-        ),
-        language_when_done: profile.wants_better_when_done(
-            &file.quality,
-            file.measured,
-            held_in,
-            WhenDone::LevelOrLanguage,
-        ),
-        unmet,
-    }
+    HeldJudgment::of(profile, &file, file.spoken(languages))
 }
 
-/// Each held file of the Titles judged as [`judge_held`] does, for the store's Want reads.
-pub fn judged_of(profiles: Profiles, languages_of: LanguagesOf) -> want::JudgedOf {
+/// Each held file of the Titles judged as [`judge_held`] does, by what its Want looks for,
+/// for the store's Want reads.
+pub fn judged_of(profiles: Profiles, settings: Live<EngineSettings>) -> want::JudgedOf {
     Arc::new(move |connection, titles| {
-        let order = languages_of();
+        let settings = settings.get();
         let mut compiled = HashMap::new();
         let mut by_title = HashMap::new();
         for title in titles {
             let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) else {
                 continue;
             };
-            let languages = Languages::new(&order, title);
+            let looking = Looking::of(connection, &title.id, settings.when_done())?;
+            let languages = Languages::new(&settings.languages, title);
             // Read once per Title, not per Part as `judge_held` does: a page judges many.
             let running = want::running_minutes(connection, &title.id)?;
             let kept = want::kept_as_is(connection, &title.id)?;
@@ -7970,7 +7996,7 @@ pub fn judged_of(profiles: Profiles, languages_of: LanguagesOf) -> want::JudgedO
                     .map(|file| held_on_disk(connection, &part, &file, title.kind, &running))
                     .transpose()?;
                 let held = judge_file(&profiles, &mut compiled, profile_id, file, &languages);
-                judged.insert(part.id, held.judged());
+                judged.insert(part.id, held.judged(looking));
             }
             by_title.insert(title.id.clone(), judged);
         }
@@ -8045,10 +8071,7 @@ pub fn looks_for_better(
     else {
         return Ok(false);
     };
-    let open = want::is_open(connection, &title.id)?;
-    if !open && !want::is_done(connection, &title.id)? {
-        return Ok(false);
-    }
+    let looking = Looking::of(connection, &title.id, when_done)?;
     let still_held = file.replaced_by.is_none() && file.gone_at.is_none();
     if still_held && want::is_picked(connection, part_id)? {
         return Ok(false);
@@ -8059,11 +8082,7 @@ pub fn looks_for_better(
     let running = want::running_minutes(connection, &title.id)?;
     let held = held_on_disk(connection, &part, file, title.kind, &running)?;
     let held_in = held.spoken(&Languages::new(order, &title));
-    Ok(if open {
-        profile.wants_better(&held.quality, held.measured, held_in)
-    } else {
-        profile.wants_better_when_done(&held.quality, held.measured, held_in, when_done)
-    })
+    Ok(HeldJudgment::of(&profile, &held, held_in).wants_better(looking))
 }
 
 /// The Level `file`, a file the Part held, meets under its Title's Profile now: its number,

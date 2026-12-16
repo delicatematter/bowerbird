@@ -552,3 +552,72 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
         "{upgrade}"
     );
 }
+
+/// #2183: a done Want's files that want better are judged by the done rule, a higher Level
+/// only (BEHAVIORS 2.3, 3.3), by every reader. Of three two-hour episodes, one is a Level
+/// below the top, one at the top above its band (10 GB/h against 9 ± 10%), one on target.
+///
+/// Mutation: `judged_of` judging by the open rule: `want_get` and `want_list` count 2.
+#[tokio::test]
+async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
+    let world = World::new();
+    let profiles = common::profiles(json!({"uhd": {
+        "levels": [
+            { "resolution": "2160p", "min": "4GB/h", "max": "20GB/h", "target": "9GB/h" },
+            { "resolution": "1080p" },
+        ],
+        "tolerance": "10%",
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", FakeFeed::finding(Vec::new()))]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let episodes = [(1, 1), (1, 2), (1, 3)];
+    let want = (world.matched_show("Glass Harbor", 2019, "uhd", &episodes, Some(120))).await;
+    let (want_id, title_id) = (want.id.clone(), want.title.id.clone());
+    let id = title_id.clone();
+    let lower = world
+        .store
+        .call(move |c| {
+            let held = [("1080p", 30), ("2160p", 100), ("2160p", 90)];
+            let parts = want::parts(c, &id)?;
+            for (part, (resolution, tenths)) in parts.iter().zip(held) {
+                want::set_part_state(c, &part.id, PartState::Available)?;
+                let number = part.number.unwrap_or_default();
+                let path = format!("Glass.Harbor.S01E0{number}.{resolution}.WEB-DL-Z.mkv");
+                let quality = format!(r#"{{"source":"web_dl","resolution":"{resolution}"}}"#);
+                common::hold(c, &part.id, "shows", &path, two_hours_at(tenths), &quality)?;
+            }
+            c.execute(
+                "UPDATE want SET body = json_set(body, '$.future', json('false'))",
+                [],
+            )?;
+            want::fulfill(c, &id)?;
+            Ok(parts[0].id.clone())
+        })
+        .await
+        .unwrap();
+    let registry = world.registry_with(&profiles, &engine);
+    let call = async |operation: &str, input: Value| {
+        (registry.call(context(), operation, input).await)
+            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
+    };
+
+    let got = call("want_get", json!({ "want_id": want_id })).await;
+    assert_eq!(got["want"]["state"], "available", "done");
+    assert_eq!(got["want"]["progress"]["wants_better"], 1, "want_get");
+    let listed = call("want_list", json!({ "states": ["available"] })).await;
+    let progress = &listed["items"][0]["progress"];
+    assert_eq!(progress["wants_better"], 1, "want_list");
+    let title = call("title_get", json!({ "title_id": title_id, "seasons": [1] })).await;
+    let flagged: Vec<&Value> = (title["media_files"].as_array().unwrap().iter())
+        .filter(|file| file["wants_better"] == true)
+        .map(|file| &file["part_id"])
+        .collect();
+    assert_eq!(flagged, [&json!(lower)], "title_get");
+    let searched = call("want_search", json!({ "want_id": want_id })).await;
+    assert_eq!(searched["part_ids"], json!([lower]), "want_search");
+}

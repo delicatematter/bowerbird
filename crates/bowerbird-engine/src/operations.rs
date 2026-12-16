@@ -27,7 +27,9 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{Changed, Engine, judge_held, wanting_better, wanting_better_when_done};
+use crate::engine::{
+    Changed, Engine, Looking, judge_held, wanting_better, wanting_better_when_done,
+};
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepDetail, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
@@ -1351,8 +1353,7 @@ fn judged(
     files: Vec<MediaFile>,
 ) -> Result<Vec<TitleFile>, StoreError> {
     let mut judgments = HashMap::new();
-    let open = want::is_open(connection, &title.id)?;
-    let done = want::is_done(connection, &title.id)?;
+    let looking = Looking::of(connection, &title.id, when_done)?;
     if let Some(profile_id) = title.profile_id.as_ref().filter(|_| !title.removed) {
         let mut compiled = HashMap::new();
         for DatedPart { part, .. } in parts.iter().copied() {
@@ -1380,11 +1381,7 @@ fn judged(
                 level: judgment
                     .level
                     .map(|level| u32::try_from(level + 1).unwrap_or(u32::MAX)),
-                wants_better: if open {
-                    judgment.wants_better
-                } else {
-                    done && judgment.wants_better_when_done(when_done)
-                },
+                wants_better: judgment.wants_better(looking),
                 unmet: judgment.unmet,
             }
         })

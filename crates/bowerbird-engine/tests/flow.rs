@@ -2702,7 +2702,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
                 has_indexer: Arc::new(|_| true),
                 judged_of: bowerbird_engine::judged_of(
                     h.plugins.profiles.clone(),
-                    bowerbird_wants::testing::default_languages(),
+                    bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default()),
                 ),
             },
             &(Arc::new(|_: &bowerbird_core::Title| bowerbird_rules::TrackerOrder::default())

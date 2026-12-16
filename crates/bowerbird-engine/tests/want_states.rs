@@ -188,7 +188,7 @@ async fn with_its_only_tracker_removed_a_want_reads_no_tracker_until_nothing_is_
             has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
             judged_of: bowerbird_engine::judged_of(
                 profiles(),
-                bowerbird_wants::testing::default_languages(),
+                bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default()),
             ),
         },
         &bowerbird_engine::tracker_order_of(Arc::clone(&indexers)),
@@ -314,7 +314,7 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
         has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
         judged_of: bowerbird_engine::judged_of(
             profiles(),
-            bowerbird_wants::testing::default_languages(),
+            bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default()),
         ),
     };
     let mut registry = Registry::default();
