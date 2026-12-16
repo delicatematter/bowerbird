@@ -5265,7 +5265,7 @@ export type ReleaseExplainInput = {
    * judged against no own language; `profile_check` reads absent as not judged.
    */
   own_languages?: Language[];
-  /** A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `any`. */
+  /** A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`. */
   profile_id: ProfileId;
   /** The Releases to judge and rank. */
   releases: ReleaseInput[];

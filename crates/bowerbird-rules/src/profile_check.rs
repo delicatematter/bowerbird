@@ -312,13 +312,14 @@ mod tests {
         assert_eq!(out.quality.to_string(), "Blu-ray 1080p, 3D, H.264");
     }
 
-    /// 1080p web episodes run 1.8 to 6 GB/h (#951).
+    /// 1080p web episodes run 1.8 to 6 GB/h (#951), the smallest near 1.3; a re-encode under 1
+    /// (#2105).
     #[tokio::test]
     async fn the_builtin_1080p_level_takes_a_small_web_episode() {
-        assert_eq!(level_of("1080p", 2_000_000_000).await, Some(1));
-        assert_eq!(level_of("4k-preferred", 2_000_000_000).await, Some(2));
-        assert_eq!(level_of("1080p", 1_500_000_000).await, None);
-        assert_eq!(level_of("4k-preferred", 1_500_000_000).await, None);
+        assert_eq!(level_of("1080p", 1_500_000_000).await, Some(1));
+        assert_eq!(level_of("4k-preferred", 1_500_000_000).await, Some(2));
+        assert_eq!(level_of("1080p", 900_000_000).await, None);
+        assert_eq!(level_of("4k-preferred", 900_000_000).await, None);
     }
 
     #[tokio::test]

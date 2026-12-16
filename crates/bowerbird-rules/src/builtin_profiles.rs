@@ -12,6 +12,10 @@ const PROFILES: &[(&str, &str)] = &[
     ("4k", include_str!("../profiles/4k.yaml")),
     ("4k-bluray", include_str!("../profiles/4k-bluray.yaml")),
     ("1080p", include_str!("../profiles/1080p.yaml")),
+    (
+        "1080p-bluray",
+        include_str!("../profiles/1080p-bluray.yaml"),
+    ),
     ("any", include_str!("../profiles/any.yaml")),
 ];
 
@@ -95,6 +99,7 @@ mod tests {
     }
 
     /// Each built-in Profile's Levels as builds before #1213 wrote them, and one person's own.
+    /// A built-in added later has no such form, so needs no entry.
     const BEFORE: &[(&str, &str)] = &[
         (
             "4k-preferred",
@@ -136,12 +141,11 @@ levels:
     ];
 
     /// #1213: a saved Profile from before reads as the very numbers it held, so every file is
-    /// judged as it was; a built-in one reads as its rewritten self.
+    /// judged as it was, a saved copy of a built-in too.
     #[test]
     fn a_profile_saved_before_judges_as_it_did() {
         use bowerbird_core::Rate;
 
-        let builtin = builtin_profiles();
         for (id, yaml) in BEFORE {
             let old: serde_json::Value = serde_saphyr::from_str(yaml).unwrap();
             let rewritten = bowerbird_core::profile::rewrite_older(&old).expect("rewritten");
@@ -160,14 +164,6 @@ levels:
             }
             let tolerance = old["tolerance_percent"].as_f64().unwrap_or(10.0);
             assert_eq!(profile.tolerance().value(), tolerance, "{id}");
-            if let Some(now) = builtin.get(&ProfileId::new(*id)) {
-                assert_eq!(profile.levels, now.levels, "{id}");
-            }
         }
-        assert_eq!(
-            BEFORE.len(),
-            builtin.len() + 1,
-            "every built-in, and one own"
-        );
     }
 }

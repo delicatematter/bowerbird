@@ -205,5 +205,15 @@ async fn profile_list_lists_every_builtin_profile() {
     let ids: Vec<&str> = (listed["profiles"].as_array().expect("profiles").iter())
         .map(|profile| profile["id"].as_str().expect("id"))
         .collect();
-    assert_eq!(ids, ["1080p", "4k", "4k-bluray", "4k-preferred", "any"]);
+    assert_eq!(
+        ids,
+        [
+            "1080p",
+            "1080p-bluray",
+            "4k",
+            "4k-bluray",
+            "4k-preferred",
+            "any"
+        ]
+    );
 }

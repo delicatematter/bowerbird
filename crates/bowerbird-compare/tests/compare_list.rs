@@ -1492,7 +1492,7 @@ async fn not_wanted_is_only_where_bowerbird_looks_for_nothing() {
     world.grab(3.0, film(86), "Long.Tide.2024.2160p-GRP").await;
     // An open Want's file at the top Level, on target, held at their grab (#1468).
     let (_, part) = world.film("Velvet Harbor", 87).await;
-    world.file(&part, Resolution::P1080, 10, 30.0).await;
+    world.file(&part, Resolution::P1080, 6, 30.0).await;
     world
         .grab(2.75, film(87), "Velvet.Harbor.2024.2160p-GRP")
         .await;
@@ -1983,7 +1983,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
 
     let list = world.list(json!({"differs": "bowerbird_nothing"})).await;
 
-    let takes = json!({"verdict": "takes", "level": "level 1, 1080p, on target"});
+    let takes = json!({"verdict": "takes", "level": "level 1, 1080p"});
     let turned_down = |by: &str, level: Value, reason: &str| json!({"verdict": "turned_down", "by": by, "level": level, "reason": reason});
     let level_1 = json!("level 1, 1080p");
     assert_eq!(
@@ -2020,7 +2020,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
                 "Salt Road".to_owned(),
                 turned_down(
                     "reject_hardcoded_subs",
-                    json!("level 1, 1080p, on target"),
+                    level_1.clone(),
                     "turned down: hardcoded subtitles"
                 )
             ),
@@ -2182,15 +2182,15 @@ impl World {
 }
 
 /// #1771: a held two-episode file is measured as Decide measures it: its bytes split across
-/// its episodes, over its container's running time. 6 GB over two hours is 3 GB/h held;
-/// their 2 GB episode is 2.7 GB/h, farther off the 5 GB/h target, so not better. Measured
-/// whole over one listed episode, the file would read 8 GB/h and theirs Takes.
+/// its episodes, over its container's running time. 5 GB over two hours is 2.5 GB/h held;
+/// their 1.5 GB episode is 2 GB/h, farther off the 3 GB/h target, so not better. Measured
+/// whole over one listed episode, the file would read 6.75 GB/h and theirs Takes.
 #[tokio::test]
 async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
     let mut world = World::new(true);
     let (_, parts) = world.show("Twin Harbour", 61, 2).await;
-    world.shared_file(&parts, 6, 10.0).await;
-    world.bytes = Some(2 * GB);
+    world.shared_file(&parts, 5, 10.0).await;
+    world.bytes = Some(1_500_000_000);
     world
         .grab(
             1.0,
@@ -2208,7 +2208,7 @@ async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
         verdict["reason"]
             .as_str()
             .unwrap()
-            .contains("3GB/h on disk"),
+            .contains("2.5GB/h on disk"),
         "{list}"
     );
 }
@@ -2219,7 +2219,7 @@ async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
 async fn a_pack_grabbed_over_two_held_episodes_reads_one_judged_row() {
     let mut world = World::new(true);
     let (_, parts) = world.show("Grey Harbour", 62, 2).await;
-    // 1 and 2 GB over two hours each: under 1.8 GB/h, so each is wanted better.
+    // 1 and 2 GB over two hours each: far under the 3 GB/h target, so each is wanted better.
     world.file(&parts[0], Resolution::P1080, 1, 10.0).await;
     world.file(&parts[1], Resolution::P1080, 2, 10.0).await;
     world.bytes = Some(4 * GB);

@@ -1,0 +1,4 @@
+# Sized in docs/architecture/rules.md, The built-in Levels (#2105).
+description: Takes only a 1080p release of 4 to 11 GB/h, about 8 to 22 GB for a two-hour film, on target near 8 GB/h.
+levels:
+  - {resolution: 1080p, min: 4GB/h, max: 11GB/h, target: 8GB/h}

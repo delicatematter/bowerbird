@@ -386,7 +386,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Verdict | `Verdict` | `verdict` | `accept` or `reject`. |
 | Rule chain | `RULE_CHAIN` | | The fixed Rules every Release passes. Crate `bowerbird-rules`. |
 | Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release. |
-| Built-in Profile | `builtin_profiles` | | `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `any`; a Config Profile of the same id replaces one. |
+| Built-in Profile | `builtin_profiles` | | `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`; a Config Profile of the same id replaces one. |
 | Profiles | `Profiles`, `CompiledProfile`, `ProfileSummary` | `profile_list` | Every Profile by id, compiled; listed with its origin. |
 | Profile check | `ProfileCheck`, `LevelCheck` | `profile_check`, `release_name`, `part_count`, `lacked`, `why`, `rule_reason`, `language_judged` | Judging a release name or Quality against a Profile, Level by Level, and a name by the Rules that read it alone. |
 | Upgrade | `CompiledProfile::upgrade`, `CompiledProfile::upgrade_when_done`, `Upgrade`, `WantFacts::upgrades`, `WantState::done` | `upgrade`, `is_upgrade`, `upgrading`, `wants_better`, `looks_for_better`, `unmet` | A Release that replaces a media file of a Want: while it is open, a higher Level, an earlier language, on target where the file is not, or any Level for a file meeting none; once done, only a higher Level, an earlier language, or any Level for a file meeting none, from a Feed. A Title with no Want, or a canceled one, is never upgraded. A Title is `upgrading` from Search on; a done Want takes a working word only past Decide and never for a Shadow choice, since until then nothing may come. |

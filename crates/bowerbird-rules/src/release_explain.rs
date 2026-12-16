@@ -18,7 +18,7 @@ use crate::running::{Measured, Running};
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseExplainInput {
-    /// A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `any`.
+    /// A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`.
     pub profile_id: ProfileId,
     /// The name of the film or show the releases are wanted for.
     pub name: String,
@@ -496,7 +496,7 @@ mod tests {
             "{ranked:#?}"
         );
         assert_eq!(ranked[0].why, "best: level 1, 2160p, on target");
-        assert_eq!(ranked[1].why, "level 2, 1080p, on target");
+        assert_eq!(ranked[1].why, "level 2, 1080p");
         assert!(
             ranked[2].why.starts_with("turned down: names "),
             "{}",
@@ -581,7 +581,7 @@ mod tests {
         let ranked = run_over(
             "1080p",
             &[
-                ("Alien.1979.1080p.BluRay.x264-GRP", 10 * GB, 50),
+                ("Alien.1979.1080p.BluRay.x264-GRP", 6 * GB, 50),
                 ("Alien.1979.1080p.WEBRip.x264-GRP", 12 * GB, 50),
                 ("Alien.1979.720p.BluRay.x264-GRP", 4 * GB, 50),
             ],
