@@ -47,8 +47,12 @@ fn profile(levels: Value, choose_after: &str) -> Value {
 
 /// `Dune.S01E01.2160p.BluRay-{group}` of `gb` GB, published at `at`.
 fn offer(group: &str, resolution: &str, gb: u64, at: i64) -> Release {
+    offer_bytes(group, resolution, gb * GB, at)
+}
+
+fn offer_bytes(group: &str, resolution: &str, bytes: u64, at: i64) -> Release {
     Release {
-        bytes: Some(gb * GB),
+        bytes: Some(bytes),
         published_at: Some(date::timestamp(at)),
         ..common::release_from(
             "tracker",
@@ -129,6 +133,10 @@ impl Harness {
 
     /// The episode's file on disk: `gb` GB of `resolution`.
     async fn hold(&self, resolution: &str, gb: u64) {
+        self.hold_bytes(resolution, gb * GB).await;
+    }
+
+    async fn hold_bytes(&self, resolution: &str, bytes: u64) {
         let quality = json!({"source": "blu_ray", "resolution": resolution}).to_string();
         // On disk too, or the Guard takes the empty Media path for a drive not mounted.
         let film = self.path("films/Dune (2021)/Dune (2021).mkv");
@@ -143,7 +151,7 @@ impl Harness {
                 let part: PartId = c.query_row("SELECT id FROM part", [], |row| row.get(0))?;
                 let held = media_file::live(c, &part)?;
                 let path = "Dune (2021)/Dune (2021).mkv";
-                let id = common::hold(c, &part, "films", path, gb * GB, &quality)?;
+                let id = common::hold(c, &part, "films", path, bytes, &quality)?;
                 for old in held.iter().filter(|old| old.id != id) {
                     media_file::replace(c, &old.id, &id)?;
                 }
@@ -389,6 +397,11 @@ impl Harness {
     /// Dune held as `gb` GB of 720p, its Want done: its Scope takes no new episodes.
     async fn done_720p(&self, gb: u64) {
         self.hold("720p", gb).await;
+        self.fulfill().await;
+    }
+
+    /// The Want done: its Scope takes no new episodes.
+    async fn fulfill(&self) {
         let title_id = self.title_id.clone();
         self.store
             .call(move |c| {
@@ -685,6 +698,89 @@ async fn without_a_target_a_file_in_range_is_kept() {
         None,
     )
     .await;
+}
+
+/// #2106's Level: 1080p of 1.8 to 10 GB/h, with `target` when given. At a target of 5GB/h
+/// and tolerance 10% the band is 4.5 to 5.5 GB/h, 0.5 GB/h wide.
+fn band_level(target: Option<&str>) -> Value {
+    let mut level = json!({"resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h"});
+    if let Some(target) = target {
+        level["target"] = json!(target);
+    }
+    json!([level])
+}
+
+/// The held episode's Want, for [`band_example`].
+#[derive(Clone, Copy, Debug)]
+enum Held {
+    Open,
+    NeverUpgrade,
+    Done,
+}
+
+/// #2106: `held` and `offered` in tenths of a GB/h of the two-hour episode, and whether the
+/// offer replaces the file; through the Feed and a search.
+async fn band_example(target: Option<&str>, held: u64, offered: u64, kind: Held, replaced: bool) {
+    let bytes = |tenths: u64| tenths * 2 * GB / 10;
+    for way in [Way::Feed, Way::Search] {
+        let h = Harness::new(way, profile(band_level(target), "1h")).await;
+        h.hold_bytes("1080p", bytes(held)).await;
+        match kind {
+            Held::Open => {}
+            Held::NeverUpgrade => {
+                let never = json!({ "title_id": h.title_id, "never_upgrade": true });
+                h.call("title_set", never).await.unwrap();
+            }
+            Held::Done => h.fulfill().await,
+        }
+        let start = now();
+        let release = offer_bytes("A", "1080p", bytes(offered), start);
+        h.at(start, vec![release]).await;
+        h.at(start + HOUR + MINUTE, vec![]).await;
+        let taken: &[&str] = if replaced {
+            &["Dune.S01E01.1080p.BluRay.x265-A"]
+        } else {
+            &[]
+        };
+        assert_eq!(h.taken(), taken, "{way:?} {kind:?}: {held} -> {offered}");
+    }
+}
+
+#[tokio::test]
+async fn a_file_inside_the_band_is_kept() {
+    band_example(Some("5GB/h"), 53, 50, Held::Open, false).await;
+}
+
+#[tokio::test]
+async fn a_release_nearer_the_target_by_more_than_the_band_replaces_the_file() {
+    band_example(Some("5GB/h"), 30, 38, Held::Open, true).await;
+}
+
+#[tokio::test]
+async fn a_release_nearer_by_less_than_the_band_replaces_nothing() {
+    band_example(Some("5GB/h"), 30, 33, Held::Open, false).await;
+}
+
+#[tokio::test]
+async fn a_file_above_the_band_is_replaced_by_a_smaller_one_nearer_the_target() {
+    band_example(Some("5GB/h"), 90, 60, Held::Open, true).await;
+}
+
+#[tokio::test]
+async fn without_a_target_a_file_in_range_is_kept_whatever_is_offered() {
+    band_example(None, 30, 80, Held::Open, false).await;
+}
+
+#[tokio::test]
+async fn a_never_upgraded_titles_file_is_kept_though_a_release_is_a_band_nearer() {
+    band_example(Some("5GB/h"), 30, 38, Held::NeverUpgrade, false).await;
+}
+
+/// The project's #1057: a done Want takes only a higher Level or an earlier language,
+/// never a swap within its Level.
+#[tokio::test]
+async fn a_done_wants_file_is_kept_though_a_release_is_a_band_nearer() {
+    band_example(Some("5GB/h"), 30, 38, Held::Done, false).await;
 }
 
 /// A held Title collecting a same-Level upgrade whose Profile loses its target: the Job

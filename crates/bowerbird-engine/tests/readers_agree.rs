@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{IndexerProtocol, MetadataSource};
 use bowerbird_core::{CallContext, Caller, Language, PartState, Release, RuledOut, Tag, TagOrigin};
 use bowerbird_engine::Plugins;
 use bowerbird_rules::{LANGUAGES, NAME_RULES};
-use bowerbird_wants::tag;
+use bowerbird_wants::{tag, want};
 use common::{Uncached, World};
 use serde_json::{Value, json};
 
@@ -326,4 +326,158 @@ async fn every_reader_gives_one_search_outcome() {
             "{case}"
         );
     }
+}
+
+/// #2106's band: an episode held at 3 GB/h under a target of 5 GB/h and a band of 0.5 GB/h.
+/// `(name, GB/h in tenths, replaces the file)`.
+const BAND: [(&str, u64, bool); 4] = [
+    ("Glass.Harbor.S01E01.1080p.WEB-DL-A", 33, false),
+    ("Glass.Harbor.S01E01.1080p.WEB-DL-B", 38, true),
+    ("Glass.Harbor.S01E01.1080p.WEB-DL-C", 50, true),
+    ("Glass.Harbor.S01E01.1080p.WEB-DL-D", 25, false),
+];
+
+/// Two hours at `tenths` tenths of a GB/h.
+fn two_hours_at(tenths: u64) -> u64 {
+    tenths * 2 * GB / 10
+}
+
+const GB: u64 = 1_000_000_000;
+
+/// BEHAVIORS.md 2.3 (#2106): the search, the pick list and `release_explain` give one verdict
+/// and one reason for a Release nearer the target, and the Check places it at the same Level
+/// and on or off target.
+///
+/// Mutations: `nearer_by_a_band` always false fails on `-B`; always true fails on `-A`.
+#[tokio::test]
+async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
+    let world = World::new();
+    let listed: Vec<Release> = (BAND.iter())
+        .map(|&(name, tenths, _)| Release {
+            bytes: Some(two_hours_at(tenths)),
+            ..common::release_from("fake", name)
+        })
+        .collect();
+    let tracker = FakeFeed::finding(listed);
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h",
+                     "target": "5GB/h" }],
+        "tolerance": "10%",
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", tracker.clone())]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let want = world
+        .matched_show("Glass Harbor", 2019, "hd", &[(1, 1)], Some(120))
+        .await;
+    let title_id = want.title.id.clone();
+    let id = title_id.clone();
+    let on_disk = "Glass.Harbor.S01E01.1080p.WEB-DL-Z.mkv";
+    world
+        .store
+        .call(move |c| {
+            let part = want::parts(c, &id)?.remove(0).id;
+            want::set_part_state(c, &part, PartState::Available)?;
+            let quality = r#"{"source":"web_dl","resolution":"1080p"}"#;
+            common::hold(c, &part, "shows", on_disk, two_hours_at(30), quality)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let mut registry = world.registry_with(&profiles, &engine);
+    bowerbird_rules::register(
+        &mut registry,
+        &profiles,
+        bowerbird_wants::testing::default_languages(),
+    )
+    .unwrap();
+    let call = async |operation: &str, input: Value| {
+        (registry.call(context(), operation, input).await)
+            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
+    };
+
+    let list = call("release_list", json!({ "title_id": title_id, "season": 1 })).await;
+    let jobs = engine.search_title(title_id.clone()).await.unwrap();
+    engine.tick_at(common::now()).await.unwrap();
+    let steps = world.job_output(&engine, &jobs[0]).await["steps"].clone();
+
+    for (name, tenths, replaces) in BAND {
+        let judged = (steps.as_array().unwrap().iter())
+            .find(|step| step["release_name"] == name && step["detail"]["name"] == "judged")
+            .unwrap_or_else(|| panic!("{name} not judged: {steps:#}"));
+        let search = judged["reason"].as_str().unwrap();
+        assert_eq!(
+            judged["detail"]["ruled_out"].is_null(),
+            replaces,
+            "{name}: {search}"
+        );
+
+        let explained = call(
+            "release_explain",
+            json!({
+                "profile_id": "hd", "name": "Glass Harbor", "kind": "show", "running": "2h",
+                "on_disk_name": on_disk, "on_disk": "6GB",
+                "releases": [{ "name": name, "bytes": two_hours_at(tenths) }],
+            }),
+        )
+        .await;
+        let explained = &explained["releases"][0];
+        let upgrade = &explained["upgrade"];
+        assert_eq!(upgrade["is_upgrade"], replaces, "{name}: explain {upgrade}");
+        let reason = upgrade["reason"].as_str().unwrap();
+        if replaces {
+            assert!(
+                search.ends_with(&format!("better: {reason}")),
+                "{name}: {search}"
+            );
+        } else {
+            assert_eq!(search, format!("not better: {reason}"), "{name}: explain");
+        }
+
+        let row = (list["releases"].as_array().unwrap().iter())
+            .find(|listed| listed["name"] == name)
+            .unwrap_or_else(|| panic!("{name} not listed: {list:#}"));
+        if replaces {
+            assert!(row["ruled_out"].is_null(), "{name}: the pick list {row}");
+        } else {
+            assert_eq!(row["ruled_out"], RuledOut::NotUpgrade.short(None), "{name}");
+            assert_eq!(row["reason"], search, "{name}: the pick list's reason");
+        }
+
+        let check = call(
+            "profile_check",
+            json!({
+                "profile_id": "hd", "release_name": name, "bytes": two_hours_at(tenths),
+                "kind": "show", "running": "2h",
+            }),
+        )
+        .await;
+        assert_eq!(check["level"], 1, "{name}");
+        assert_eq!(check["on_target"], explained["on_target"], "{name}: Check");
+    }
+
+    // A file of unknown size meets no Level with a size range, so any Level replaces it
+    // (2.6). Only `release_explain` can be asked this: a held file's size is always known.
+    let size_unknown = call(
+        "release_explain",
+        json!({
+            "profile_id": "hd", "name": "Glass Harbor", "kind": "show", "running": "2h",
+            "on_disk_name": on_disk,
+            "releases": [{ "name": BAND[0].0, "bytes": two_hours_at(BAND[0].1) }],
+        }),
+    )
+    .await;
+    let upgrade = &size_unknown["releases"][0]["upgrade"];
+    assert_eq!(upgrade["is_upgrade"], true, "{upgrade}");
+    assert!(
+        upgrade["reason"]
+            .as_str()
+            .unwrap()
+            .contains("of unknown size"),
+        "{upgrade}"
+    );
 }

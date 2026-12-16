@@ -587,7 +587,7 @@ mod tests {
             "1080p",
             &[
                 ("Alien.1979.1080p.BluRay.x264-GRP", 6 * GB, 50),
-                ("Alien.1979.1080p.WEBRip.x264-GRP", 12 * GB, 50),
+                ("Alien.1979.1080p.WEBRip.x264-GRP", 13_600_000_000, 50),
                 ("Alien.1979.720p.BluRay.x264-GRP", 4 * GB, 50),
             ],
             Some(("Alien (1979) [WEBDL-1080p].mkv", 14 * GB)),
@@ -607,8 +607,8 @@ mod tests {
         );
         assert_eq!(
             ranked[1].why,
-            "not better: level 1, 1080p, as on disk, and neither is on target \
-             (6GB/h against 7GB/h on disk)"
+            "not better: level 1, 1080p, as on disk, and not nearer the 3GB/h target by more \
+             than 300MB/h (6.8GB/h against 7GB/h on disk)"
         );
     }
 

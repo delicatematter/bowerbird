@@ -17,7 +17,7 @@ A Profile is a short list of levels, best first, each a resolution with a size r
 
 1. A release **meets** a level when it has that resolution and its size is between that level's min and max. A release that meets none is not taken, however long nothing else appears.
 2. A release or file is **on target** when its size is within `tolerance` of `target`. Everything on target counts as equally good.
-3. A release is **better** than what is held when it ranks above it as releases rank: a higher level; or the same level and a better language standing: an earlier language on `engine.languages`, then a name stating that language alone; or the same level and language standing, from a Tracker preferred for the title while the held file's is not; or the same level, language and preference, on target while the held file is not. A file keeps the Tracker it came from; an adopted file has none, so the preference is skipped for it. A file on target is replaced within its level and language only by a preferred Tracker's release, and only when its own Tracker is not preferred.
+3. A release is **better** than what is held when it ranks above it as releases rank: a higher level; or the same level and a better language standing: an earlier language on `engine.languages`, then a name stating that language alone; or the same level and language standing, from a Tracker preferred for the title while the held file's is not; or the same level, language and preference, and nearer the target than the held file by more than the band, while the held file is off target. The band is `tolerance` around `target`, the same zone as on target. A file keeps the Tracker it came from; an adopted file has none, so the preference is skipped for it. A file on target is replaced within its level and language only by a preferred Tracker's release, and only when its own Tracker is not preferred.
 4. When a Feed first brings a better release, Bowerbird does not take it at once. It collects what else appears and chooses `choose_after` later, counted from when that release was published. A search takes the best it found at once.
 5. It takes the highest level on offer; within it, a release of better language standing first, then one from a Tracker preferred for the title ([indexers.md](indexers.md)), then on target, then closest to `target`.
 6. A file held is **measured** over its own running time when its container gives one, a placed one at the resolution Verify read. A placed file that measures below the level its release claimed, or no better than the file it would replace, is refused for that Part, and its release is never taken again. A release to replace a held file is judged over that file's running time.
@@ -46,7 +46,7 @@ Each row is a test in `crates/bowerbird-engine/tests/choosing.rs`, through the F
 | 120 GB, then 26 GB a week later | 26 GB | the first that meets it |
 | 42 GB held; 41 GB appears | nothing | already on target |
 | 26 GB held; 39 GB appears | 39 GB | held is off target, this is on target |
-| 26 GB held; 30 GB appears | nothing | closer, but still off target |
+| 26 GB held; 30 GB appears | nothing | nearer by exactly the band (4 GB) |
 | 1080p 10 GB held; 2160p 30 GB appears | 2160p 30 GB, once `choose_after` has passed | higher level |
 
 Without a target, the same level is 20 to 60 GB:
@@ -55,6 +55,16 @@ Without a target, the same level is 20 to 60 GB:
 |---|---|---|
 | 26, 39, 55 and 61 GB | 55 GB | the largest in range; 61 is over the max |
 | 26 GB held; 55 GB appears | nothing | the file is in range |
+
+A Level of 1080p, 1.8 to 10 GB/h, target 5 GB/h ([#2106](https://github.com/delicatematter/bowerbird/issues/2106)). The band is 4.5 to 5.5 GB/h, 0.5 GB/h wide.
+
+| Held | Appears | Taken | Why |
+|---|---|---|---|
+| 5.3 GB/h | 5.0 GB/h | nothing | the file is inside the band |
+| 3.0 GB/h | 3.8 GB/h | 3.8 GB/h | nearer by 0.8, more than 0.5 |
+| 3.0 GB/h | 3.3 GB/h | nothing | nearer by only 0.3 |
+| 9.0 GB/h | 6.0 GB/h | 6.0 GB/h | nearer by 3.0 |
+| 3.0 GB/h, no target | 8.0 GB/h | nothing | in range |
 
 Two levels may share a resolution. Wanting the disc copy but taking the web copy meanwhile:
 
@@ -86,7 +96,7 @@ Numbers are from the [measured timings](https://github.com/delicatematter/bowerb
 | A size range stands in for source | size alone tells remux from web, so a level needs no source | 2160p web about 9 GB/h, 4K remux a median 32 GB/h (6 of 8 films). Web and a Blu-ray encode overlap, so each gets its own built-in Profile: `1080p` and `1080p-bluray`, `4k` and `4k-bluray` (sizes in [rules.md](rules.md#the-built-in-levels), #2105). Cams and telesyncs are always refused |
 | `choose_after`, counted from publish time | taking the first release at once downloads twice when a better one follows minutes later | double downloads fall from 24 to 12 of 53 episodes after 1 h; the 12 left are broadcast shows whose 4K comes 1 to 12 days later, which no wait fixes. Air time is no clock: the first release ranged from 14 days before it to 24 h after |
 | Default 1 hour, films and episodes alike | catches most of both | streaming 1080p and 2160p web episodes land a median 4 min apart, 23 of 25 within 1 h. Films: the copy worth keeping came at the same moment in 9 of 14, within 6 h in 13; 1 h catches 4 of the 6 web doubles, 6 h all of them (28 downloads fall to 22 for 15 films) |
-| Tolerance, and at most one replacement within a level, to get on target | a product decision | re-downloading freely within a level (a 48 h upgrade window) cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept |
+| Tolerance, and within a level a replacement only when it comes nearer the target by more than the band | a product decision One number to set. The cost: a file above the band is replaced by a smaller one, and a clearly nearer release counts though it is not on target | re-downloading freely within a level (a 48 h upgrade window) cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept |
 | Nothing outside every level's range is taken, however long the wait | a person reads a Profile and predicts what it fetches (BEHAVIORS.md, rules.md) | the 120 GB rows above |
 | Closest by distance in GB, the larger at equal distance | a product decision | |
 

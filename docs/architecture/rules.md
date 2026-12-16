@@ -15,7 +15,7 @@
 ### A PROPER does not replace a file of its Level
 **Chose:** a PROPER or REPACK only ranks Releases; it never replaces a file already placed. Nor do seeders or the Tracker.
 **Over:** a revision upgrade within the Level.
-**Because:** only a higher Level, or on target where the file is not, is better, so the rule stays one a person can predict.
+**Because:** only a higher Level, or nearer the target by more than the band where the file is off target, is better, so the rule stays one a person can predict.
 **Revisit if:** broken first releases that a REPACK fixes are common in practice.
 
 ### The chain runs every Rule, even after a reject

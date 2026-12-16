@@ -244,10 +244,7 @@ impl CompiledProfile {
                 let distance = bytes.abs_diff(self::bytes(target));
                 #[allow(clippy::cast_precision_loss, reason = "bytes per hour fit an f64")]
                 let off = distance as f64 / BYTES_PER_GB;
-                (
-                    off <= target * self.tolerance_percent / 100.0 + EPSILON,
-                    Some(distance),
-                )
+                (off <= self.band(target) + EPSILON, Some(distance))
             }
             _ => (false, None),
         };
@@ -324,9 +321,9 @@ impl CompiledProfile {
     }
 
     /// Better ranks above the file as a Release ranks (`Rank`): a higher Level, then at the
-    /// same Level a better language standing ([`standing`]), then a preferred Tracker's over another's,
-    /// then on target while the file is not. A language the list does not take betters
-    /// nothing, not even a CAM.
+    /// same Level a better language standing ([`standing`]), then a preferred Tracker's over
+    /// another's, then, for a file off target, nearer the target by more than the band. A
+    /// language the list does not take betters nothing, not even a CAM.
     pub fn upgrade(
         &self,
         (on_disk, measured, held_in): (&Quality, Measured, Spoken),
@@ -384,34 +381,51 @@ impl CompiledProfile {
             Upgrade::yes(format!(
                 "{new_name}, as on disk, from a preferred Tracker where the file is not"
             ))
-        } else if self
-            .levels
-            .get(held.level)
-            .is_some_and(|l| l.target_gb().is_none())
-        {
-            Upgrade::no(format!("{new_name}, as on disk, and in range"))
-        } else if !self.can_be_on_target(held.level) {
-            Upgrade::no(format!(
-                "{new_name}, as on disk, and nothing in it can be on target"
-            ))
-        } else if held.on_target {
-            Upgrade::no(format!(
-                "{new_name}, as on disk, and the file is on target ({})",
-                per_hour(&held)
-            ))
-        } else if candidate.on_target {
-            Upgrade::yes(format!(
-                "on target at {} where the file on disk is not ({})",
-                per_hour(candidate),
-                per_hour(&held)
-            ))
         } else {
-            Upgrade::no(format!(
-                "{new_name}, as on disk, and neither is on target ({} against {} on disk)",
-                per_hour(candidate),
-                per_hour(&held)
-            ))
+            let Some(target) = self.levels.get(held.level).and_then(|l| l.target) else {
+                return Upgrade::no(format!("{new_name}, as on disk, and in range"));
+            };
+            if !self.can_be_on_target(held.level) {
+                Upgrade::no(format!(
+                    "{new_name}, as on disk, and nothing in it can be on target"
+                ))
+            } else if held.on_target {
+                Upgrade::no(format!(
+                    "{new_name}, as on disk, and the file is on target ({})",
+                    per_hour(&held)
+                ))
+            } else {
+                let (nearer, band) = self.nearer_by_a_band(&held, candidate, target);
+                Upgrade {
+                    is_upgrade: nearer,
+                    reason: format!(
+                        "{new_name}, as on disk, and {}nearer the {target} target by more than {band} ({} against {} on disk)",
+                        if nearer { "" } else { "not " },
+                        per_hour(candidate),
+                        per_hour(&held)
+                    ),
+                }
+            }
         }
+    }
+
+    /// The band's width: how far from `target_gb` still counts as on target.
+    fn band(&self, target_gb: f64) -> f64 {
+        target_gb * self.tolerance_percent / 100.0
+    }
+
+    /// Whether candidate is nearer the held Level's target than held by more than the band
+    /// (#2106), with the band to word it.
+    fn nearer_by_a_band(&self, held: &Fit, candidate: &Fit, target: Rate) -> (bool, Rate) {
+        let band = self.band(target.gb_per_hour());
+        // A Level with a target has both ends, so an unsized file fails `fit`.
+        let gain = held
+            .distance
+            .zip(candidate.distance)
+            .map_or(0, |(h, c)| h.saturating_sub(c));
+        #[allow(clippy::cast_precision_loss, reason = "bytes per hour fit an f64")]
+        let nearer = gain as f64 / BYTES_PER_GB > band + EPSILON;
+        (nearer, words::per_hour(bytes(band), (None, None)))
     }
 
     /// Read after the Quality, short as a page shows it: `32.9GB/h, max 30GB/h`. The
@@ -710,7 +724,7 @@ mod tests {
     }
 
     #[test]
-    fn better_is_a_higher_level_or_on_target_where_the_file_is_not() {
+    fn better_is_a_higher_level_or_a_band_nearer_the_target() {
         let profile = four_k();
         // Held, offered, whether it replaces the file: choosing.md's held rows.
         let cases = [
@@ -1007,6 +1021,45 @@ mod tests {
         let upgrade = profile.upgrade((&hd(), at(2.7), ORIGINAL), (&larger, ORIGINAL), UNKNOWN);
         assert!(!upgrade.is_upgrade);
         assert_eq!(upgrade.reason, "level 1, 1080p, as on disk, and in range");
+    }
+
+    /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, tolerance 10%: the band is 4.5 to
+    /// 5.5 GB/h and its width 0.5 GB/h.
+    #[test]
+    fn outside_the_band_only_a_release_nearer_the_target_by_a_band_replaces() {
+        let level = |target: Option<&str>| {
+            let mut level = json!({ "resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h" });
+            if let Some(target) = target {
+                level["target"] = json!(target);
+            }
+            compiled(json!({ "levels": [level] }))
+        };
+        let cases = [
+            (5.3, 5.0, Some("5GB/h"), false),
+            (3.0, 3.8, Some("5GB/h"), true),
+            (3.0, 3.3, Some("5GB/h"), false),
+            (9.0, 6.0, Some("5GB/h"), true),
+            (3.0, 8.0, None, false),
+            // Exactly one band nearer is not more than one.
+            (3.0, 3.5, Some("5GB/h"), false),
+        ];
+        for (held, offered, target, expected) in cases {
+            let profile = level(target);
+            let fit = profile.fit(&hd(), at(offered)).unwrap();
+            let upgrade = profile.upgrade((&hd(), at(held), ORIGINAL), (&fit, ORIGINAL), UNKNOWN);
+            assert_eq!(
+                upgrade.is_upgrade, expected,
+                "{held} -> {offered}: {upgrade:?}"
+            );
+        }
+        let profile = level(Some("5GB/h"));
+        let fit = profile.fit(&hd(), at(3.8)).unwrap();
+        let upgrade = profile.upgrade((&hd(), at(3.0), ORIGINAL), (&fit, ORIGINAL), UNKNOWN);
+        assert_eq!(
+            upgrade.reason,
+            "level 1, 1080p, as on disk, and nearer the 5GB/h target by more than 500MB/h \
+             (3.8GB/h against 3GB/h on disk)"
+        );
     }
 
     /// #1664: at the same Level and language a preferred Tracker's copy ranks above another's
