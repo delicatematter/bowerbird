@@ -82,7 +82,7 @@ impl ScriptIndexer {
         let compiled = host.compile(&script.source).map_err(|error| {
             OperationError::new(ErrorKind::InvalidInput, format!("its script: {error}"))
         })?;
-        let url = Url::parse(&indexer.url)
+        let url = Url::parse(&indexer.site.url)
             .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
         let hosts = Hosts::new(
             script
@@ -130,7 +130,7 @@ impl ScriptIndexer {
         next: Option<&PageToken>,
     ) -> Result<(Checked, Option<PageToken>), OperationError> {
         let input = FeedInput {
-            url: self.indexer.url.clone(),
+            url: self.indexer.site.url.clone(),
             next: next.map(|token| token.0.clone()),
             categories: self.site_categories(),
         };
@@ -170,7 +170,7 @@ impl ScriptIndexer {
         }
         let mut input = self.search_input(query, every_category);
         let mut seen = HashSet::new();
-        for _ in 0..self.indexer.max_pages {
+        for _ in 0..self.indexer.searching.max_pages {
             let (checked, page_next) = self
                 .page("search_request", to_input(&input)?, false)
                 .await?;
@@ -192,7 +192,7 @@ impl ScriptIndexer {
     fn search_input(&self, query: &SearchQuery, every_category: bool) -> SearchInput {
         SearchInput {
             query: query.clone(),
-            url: self.indexer.url.clone(),
+            url: self.indexer.site.url.clone(),
             categories: if every_category {
                 Vec::new()
             } else {
@@ -641,7 +641,7 @@ impl ScriptIndexer {
         // One more `login` than requests: it reads the last request's answer.
         for step in 0..=SIGN_IN_STEPS {
             let input = LoginInput {
-                url: self.indexer.url.clone(),
+                url: self.indexer.site.url.clone(),
                 response: response.take(),
             };
             let input = to_input(&input).map_err(|error| SignInFailed::new(error, access_sent))?;
@@ -710,7 +710,7 @@ impl ScriptIndexer {
     /// Whether `request` holds a value of the Indexer's Access.
     fn carries_access(&self, request: &SiteRequest) -> bool {
         serde_json::to_string(request).map_or(true, |text| {
-            SecretMarker::names_in(&text).any(|name| self.indexer.access.contains_key(&name))
+            SecretMarker::names_in(&text).any(|name| self.indexer.site.access.contains_key(&name))
         })
     }
 
@@ -1044,11 +1044,11 @@ impl IndexerProtocol for ScriptIndexer {
     }
 
     fn has_feed(&self) -> bool {
-        self.indexer.feed
+        self.indexer.searching.feed
     }
 
     fn priority(&self) -> Option<u32> {
-        self.indexer.priority
+        self.indexer.searching.priority
     }
 
     fn used_for(&self, title: &Title) -> bool {

@@ -17,7 +17,7 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFigures, DownloadFile, DownloadProgress, DownloadState,
 };
-use bowerbird_core::{Nudge, PartState, Release, SeedingRule, SeedingWhen, date};
+use bowerbird_core::{Nudge, PartState, Release, RemoveWhen, SeedingRule, date};
 use bowerbird_engine::{DownloadSettings, Engine, Plugins, SeedingRules};
 use bowerbird_settings::Live;
 use bowerbird_wants::WantSettings;
@@ -135,7 +135,7 @@ async fn fifty_running_downloads_are_read_in_one_request_per_tick() {
 
 #[tokio::test]
 async fn the_seeding_sweep_reads_every_ratio_from_the_rounds_one_list() {
-    let rule = managed(Some(2.0), None, SeedingWhen::Any);
+    let rule = managed(Some(2.0), None, RemoveWhen::Any);
     let (world, engine, _) = downloading(3, fixed(rule)).await;
     for n in 0..3 {
         let path = PathBuf::from(format!("/downloads/{}.mkv", name(n)));
@@ -182,7 +182,7 @@ fn unmanaged() -> Arc<SeedingRules> {
 
 /// `seed_time: 0s`: removed once placed.
 fn remove() -> Arc<SeedingRules> {
-    fixed(managed(None, Some(0), SeedingWhen::Any))
+    fixed(managed(None, Some(0), RemoveWhen::Any))
 }
 
 /// One film, its Download completed and placed at `start`.
@@ -231,7 +231,7 @@ async fn a_seed_time_of_0s_goes_at_the_next_round_after_placing() {
 
 #[tokio::test]
 async fn any_goes_at_its_ratio_or_its_seed_time_whichever_first() {
-    let rule = managed(Some(2.0), Some(5), SeedingWhen::Any);
+    let rule = managed(Some(2.0), Some(5), RemoveWhen::Any);
     let (world, engine, start) = placed_films(2, fixed(rule)).await;
     seed_to(&world, 0, Some(1.9));
     seed_to(&world, 1, Some(0.1));
@@ -248,7 +248,7 @@ async fn any_goes_at_its_ratio_or_its_seed_time_whichever_first() {
 
 #[tokio::test]
 async fn all_goes_only_once_both_hold() {
-    let rule = managed(Some(2.0), Some(5), SeedingWhen::All);
+    let rule = managed(Some(2.0), Some(5), RemoveWhen::All);
     let (world, engine, start) = placed(fixed(rule)).await;
     seed_to(&world, 0, Some(3.0));
     engine.tick_at(start + 4 * DAY).await.unwrap();
@@ -265,7 +265,7 @@ async fn all_goes_only_once_both_hold() {
 
 #[tokio::test]
 async fn an_unreported_ratio_waits_for_the_seed_time_under_any_and_forever_under_all() {
-    let any = managed(Some(2.0), Some(5), SeedingWhen::Any);
+    let any = managed(Some(2.0), Some(5), RemoveWhen::Any);
     let (world, engine, start) = placed(fixed(any)).await;
     seed_to(&world, 0, None);
     engine.tick_at(start + 4 * DAY).await.unwrap();
@@ -273,7 +273,7 @@ async fn an_unreported_ratio_waits_for_the_seed_time_under_any_and_forever_under
     engine.tick_at(start + 5 * DAY).await.unwrap();
     assert_eq!(world.client.removed(), [id(0)]);
 
-    let all = managed(Some(2.0), Some(5), SeedingWhen::All);
+    let all = managed(Some(2.0), Some(5), RemoveWhen::All);
     let (world, engine, start) = placed(fixed(all)).await;
     seed_to(&world, 0, None);
     engine.tick_at(start + 365 * DAY).await.unwrap();
@@ -282,7 +282,7 @@ async fn an_unreported_ratio_waits_for_the_seed_time_under_any_and_forever_under
 
 #[tokio::test]
 async fn a_tracker_removed_from_config_leaves_its_downloads() {
-    let saved = Saved::new(managed(Some(2.0), None, SeedingWhen::Any));
+    let saved = Saved::new(managed(Some(2.0), None, RemoveWhen::Any));
     let (world, engine, start) = placed(saved.rules()).await;
     saved.set(None);
     seed_to(&world, 0, Some(5.0));
@@ -298,7 +298,7 @@ async fn a_saved_rule_applies_at_the_next_round() {
     engine.tick_at(start + DAY).await.unwrap();
     assert_eq!(world.client.removed(), []);
 
-    saved.set(Some(managed(Some(2.0), None, SeedingWhen::Any)));
+    saved.set(Some(managed(Some(2.0), None, RemoveWhen::Any)));
     engine.tick_at(start + DAY + 30).await.unwrap();
     assert_eq!(world.client.removed(), [id(0)]);
 }
@@ -319,11 +319,11 @@ async fn served_seeding(world: &World, engine: &Engine) -> serde_json::Value {
 
 #[tokio::test]
 async fn a_placed_download_serves_its_tracker_s_rule() {
-    let rule = managed(Some(2.0), Some(5), SeedingWhen::All);
+    let rule = managed(Some(2.0), Some(5), RemoveWhen::All);
     let (world, engine, _) = placed(fixed(rule)).await;
     assert_eq!(
         served_seeding(&world, &engine).await,
-        serde_json::json!({"managed": true, "ratio": 2.0, "seed_time": "5d", "when": "all"})
+        serde_json::json!({"managed": true, "ratio": 2.0, "seed_time": "5d", "remove_when": "all"})
     );
 }
 

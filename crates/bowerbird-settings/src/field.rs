@@ -81,6 +81,9 @@ pub struct Field {
     pub restarts: Option<String>,
     /// What it takes, in the words a refused value gets: "a whole number, at least 0".
     pub expects: String,
+    /// A value in the form it takes, which an empty input shows: the type's `example`, else
+    /// its shape's. Absent for a shape picked rather than typed.
+    pub example: Option<String>,
 }
 
 impl Field {
@@ -112,6 +115,31 @@ impl Field {
             Shape::Map | Shape::Group => "keys and values".to_owned(),
             Shape::Any => "a value".to_owned(),
         }
+    }
+
+    /// The written shapes' one form each; a text or a number needs its key's own.
+    fn shape_example(&self) -> Option<&'static str> {
+        match self.shape {
+            Shape::Span => Some("1d12h"),
+            Shape::Rate => Some("1.8GB/h"),
+            Shape::Percent => Some("10%"),
+            Shape::Frequency => Some("10/m"),
+            _ => None,
+        }
+    }
+
+    /// Whether a person types this Field's value, so its input shows [`Self::example`].
+    pub fn typed(&self) -> bool {
+        matches!(
+            self.shape,
+            Shape::Text
+                | Shape::Integer
+                | Shape::Number
+                | Shape::Span
+                | Shape::Rate
+                | Shape::Percent
+                | Shape::Frequency
+        )
     }
 
     /// Each value under `key` this Field's type refuses, by its dotted key, in
@@ -449,6 +477,9 @@ impl Walker<'_> {
                     .and_then(Value::as_str)
                     .map(paragraphs);
                 field.required = required.contains(&name.as_str());
+                if let Some(example) = property.get("examples").and_then(|e| e.get(0)) {
+                    field.set_example(example);
+                }
                 field
             })
             .collect()
@@ -457,6 +488,7 @@ impl Walker<'_> {
     fn field(&self, schema: &Value, key: String, default: Option<Value>, depth: usize) -> Field {
         let mut field = self.read(schema, key, default, depth);
         field.expects = field.wording();
+        field.example = field.shape_example().map(str::to_owned);
         field
     }
 
@@ -477,6 +509,7 @@ impl Walker<'_> {
             locked: None,
             restarts: None,
             expects: String::new(),
+            example: None,
         };
         if depth > MAX_DEPTH {
             return field;
@@ -587,6 +620,28 @@ impl Walker<'_> {
             _ => {}
         }
         field
+    }
+}
+
+impl Field {
+    /// A list's example is a list, whose first entry is its item's; a group's names its keys'.
+    fn set_example(&mut self, example: &Value) {
+        if let (Some(item), Some(first)) = (&mut self.item, example.get(0)) {
+            item.set_example(first);
+        }
+        match example {
+            Value::String(text) if self.typed() => self.example = Some(text.clone()),
+            Value::Number(number) if self.typed() => self.example = Some(number.to_string()),
+            _ => {}
+        }
+        if let Some(values) = example.as_object() {
+            for child in &mut self.fields {
+                let name = child.key.rsplit('.').next().unwrap_or_default();
+                if let Some(value) = values.get(name) {
+                    child.set_example(value);
+                }
+            }
+        }
     }
 }
 

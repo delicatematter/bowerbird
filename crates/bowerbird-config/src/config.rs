@@ -235,6 +235,23 @@ impl Config {
         Ok(())
     }
 
+    /// Each key in an item on disk that no field of its kind names, as `<folder>/<id>.yaml:
+    /// <key>`: what a load leaves out. Blocks on file I/O.
+    pub fn unknown_keys(&self) -> Result<Vec<String>, ConfigError> {
+        let mut found = Vec::new();
+        for (_, any) in &self.kinds {
+            for (id, file) in read_folder(&self.dir.join(any.folder()))? {
+                let Ok(mut content) = file.content else {
+                    continue;
+                };
+                for key in any.drop_unknown(&mut content) {
+                    found.push(format!("{}/{id}.{EXTENSION}: {key}", any.folder()));
+                }
+            }
+        }
+        Ok(found)
+    }
+
     /// Every set Secret named in any item on disk, valid or not. An unset name is left out:
     /// it is most likely a value, and `config_list` names its field. Blocks on file I/O.
     pub fn item_secrets(&self) -> Result<Vec<ItemSecret>, ConfigError> {

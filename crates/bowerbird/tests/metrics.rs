@@ -83,8 +83,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     }});
     let indexer = json!({"kind": "tracker", "id": "one", "item": {
         "script": "tracker_one",
-        "url": "http://127.0.0.1:1/",
-        "access": {"api_key": "tracker.one.access.api_key"},
+        "site": {"url": "http://127.0.0.1:1/", "access": {"api_key": "tracker.one.access.api_key"}},
         "rate_limit": {"calls": "60/m", "burst": 5, "quota": "100/d"},
     }});
     let secrets = json!({"tracker.one.access.api_key": "dummy"});

@@ -920,6 +920,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   not_merged: "Not merged",
   tracker_unavailable: "Not answering",
   history_unreadable: "Not read",
+  unknown_key: "Unknown",
 };
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
@@ -939,6 +940,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   not_merged: "closed",
   tracker_unavailable: "closed",
   history_unreadable: "read again",
+  unknown_key: "gone",
 };
 
 /** A Warning's pill: a `client_unavailable` says the client's state. */
@@ -1004,7 +1006,7 @@ export function scriptSavedWords(script: Pick<ListedScript, "by" | "saved_at">, 
  */
 export function seedingWords(rule: SeedingRule): string {
   if (!rule.managed) return "Unmanaged";
-  const all = rule.when === "all";
+  const all = rule.remove_when === "all";
   const atOnce = rule.seed_time != null && spanSeconds(rule.seed_time) === 0;
   if (atOnce && (!all || rule.ratio == null)) return "At once";
   const terms = [rule.ratio != null && `ratio ${rule.ratio}`, !atOnce && rule.seed_time].filter(Boolean);

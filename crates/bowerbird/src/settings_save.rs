@@ -19,7 +19,7 @@ fn start(dir: &Path) -> crate::App {
 fn tracker_three() -> (Value, Value) {
     let access =
         json!({"username": "tracker.ok.access.username", "password": "tracker.ok.access.password"});
-    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"script": "tracker_three", "url": "http://127.0.0.1:1/", "access": access}});
+    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"script": "tracker_three", "site": {"url": "http://127.0.0.1:1/", "access": access}}});
     let secrets = json!({"tracker.ok.access.username": "x", "tracker.ok.access.password": "x"});
     (indexer, secrets)
 }
@@ -38,7 +38,8 @@ async fn call(app: &crate::App, name: &str, input: Value) -> Value {
 async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let bad_indexer = json!({"kind": "tracker", "id": "broken", "item": {"max_pages": 2}});
+    let bad_indexer =
+        json!({"kind": "tracker", "id": "broken", "item": {"searching": {"max_pages": 2}}});
     let answer = call(
         &app,
         "settings_save",
@@ -242,21 +243,29 @@ async fn an_empty_tracker_field_is_refused_as_required() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     for (item, field, message) in [
-        (json!({"script": "tracker_three", "url": null}), "url", "required"),
-        (json!({"script": "tracker_three", "url": ""}), "url", "required"),
         (
-            json!({"script": "tracker_three", "url": "tracker.example"}),
-            "url",
+            json!({"script": "tracker_three", "site": {"url": null}}),
+            "site.url",
+            "required",
+        ),
+        (
+            json!({"script": "tracker_three", "site": {"url": ""}}),
+            "site.url",
+            "required",
+        ),
+        (
+            json!({"script": "tracker_three", "site": {"url": "tracker.example"}}),
+            "site.url",
             "must start with http:// or https://",
         ),
         (
-            json!({"script": null, "url": "https://tracker.example/"}),
+            json!({"script": null, "site": {"url": "https://tracker.example/"}}),
             "script",
             "required",
         ),
         (
-            json!({"script": "tracker_three", "url": "https://tracker.example/", "access": {"username": ""}}),
-            "access.username",
+            json!({"script": "tracker_three", "site": {"url": "https://tracker.example/", "access": {"username": ""}}}),
+            "site.access.username",
             "required",
         ),
     ] {
@@ -390,15 +399,14 @@ async fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
     let app = start(dir.path());
     let indexer = json!({"kind": "tracker", "id": "one", "item": {
         "script": "tracker_one",
-        "url": "http://127.0.0.1:1/",
-        "access": {"api_key": VALUE},
+        "site": {"url": "http://127.0.0.1:1/", "access": {"api_key": VALUE}},
     }});
     let typed = json!({"config": [indexer], "values": {"tmdb.api_key": VALUE}});
     let answer = call(&app, "settings_save", typed).await;
     let fields: Vec<&str> = (answer["errors"].as_array().expect("errors").iter())
         .filter_map(|error| error["field"].as_str())
         .collect();
-    assert_eq!(fields, ["tmdb.api_key", "access.api_key"], "{answer}");
+    assert_eq!(fields, ["tmdb.api_key", "site.access.api_key"], "{answer}");
     assert!(!answer.to_string().contains(VALUE), "echoed: {answer}");
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
     assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
@@ -414,7 +422,7 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
         dir.path(),
         "trackers",
         "one",
-        "script: tracker_one\nurl: http://127.0.0.1:1/\naccess:\n  api_key: tracker.one.access.api_key\n",
+        "script: tracker_one\nsite:\n  url: http://127.0.0.1:1/\n  access:\n    api_key: tracker.one.access.api_key\n",
     );
     let app = start(dir.path());
     let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
@@ -447,7 +455,7 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
         dir.path(),
         "trackers",
         "ok",
-        "script: tracker_three\nurl: http://127.0.0.1:1/\naccess:\n  username: tracker.ok.access.username\n  password: tracker.ok.access.password\n",
+        "script: tracker_three\nsite:\n  url: http://127.0.0.1:1/\n  access:\n    username: tracker.ok.access.username\n    password: tracker.ok.access.password\n",
     );
     let app = start(dir.path());
     let (_, secrets) = tracker_three();
@@ -512,7 +520,7 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     assert_eq!(kind, bowerbird_core::ErrorKind::Conflict);
     assert_eq!(
         message,
-        "Secret tracker.ok.access.password is used by tracker ok access.password"
+        "Secret tracker.ok.access.password is used by tracker ok site.access.password"
     );
     assert_eq!(
         hint.as_deref(),
@@ -739,7 +747,7 @@ async fn a_script_and_its_indexer_save_in_one_call() {
     needs_key["access"] = json!(["api_key"]);
     let script = |item: &Value| json!({"kind": "tracker_script", "id": "example", "item": item});
     let indexer = json!({"kind": "tracker", "id": "example", "item": {
-        "script": "example", "url": "http://127.0.0.1:1/",
+        "script": "example", "site": {"url": "http://127.0.0.1:1/"},
     }});
     // No Secrets: setting one reloads every kind, which would hide the order they load in.
     let saved = async |changes: Value| {
@@ -760,7 +768,10 @@ async fn a_script_and_its_indexer_save_in_one_call() {
     }
 
     let (answer, _) = saved(json!([indexer, script(&needs_key)])).await;
-    assert_eq!(answer["errors"][0]["field"], "access.api_key", "{answer}");
+    assert_eq!(
+        answer["errors"][0]["field"], "site.access.api_key",
+        "{answer}"
+    );
 
     let mut broken = plain.clone();
     broken["source"] = json!("");
@@ -788,7 +799,7 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
     needs_key["access"] = json!(["api_key"]);
     let script = |id: &str, item: &Value| json!({"kind": "tracker_script", "id": id, "item": item});
     let indexer = |item: Value| json!({"kind": "tracker", "id": "mine", "item": item});
-    let using = |id: &str| json!({"script": id, "url": "http://127.0.0.1:1/"});
+    let using = |id: &str| json!({"script": id, "site": {"url": "http://127.0.0.1:1/"}});
     // Saves the script `id` and the Indexer `mine` using it, then sends `save`; answers each
     // refusal as "kind id field".
     let errors_after = async |id: &str, save: Value| {
@@ -812,7 +823,7 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
     let save = json!({"config": [changed]});
     assert_eq!(
         errors_after("example", save).await,
-        ["tracker mine access.api_key"]
+        ["tracker mine site.access.api_key"]
     );
 
     for config in [
@@ -826,7 +837,7 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
         );
     }
     let mut keyed = using("example");
-    keyed["access"] = json!({"api_key": "tracker.mine.access.api_key"});
+    keyed["site"]["access"] = json!({"api_key": "tracker.mine.access.api_key"});
     let save = json!({
         "config": [changed, indexer(keyed)],
         "secrets": {"tracker.mine.access.api_key": "x"},
@@ -838,8 +849,8 @@ async fn a_script_change_is_checked_against_its_saved_indexers() {
     assert_eq!(
         errors_after("tracker_three", save).await,
         [
-            "tracker mine access.username",
-            "tracker mine access.password"
+            "tracker mine site.access.username",
+            "tracker mine site.access.password"
         ]
     );
 }
@@ -927,7 +938,7 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             (
                 "tracker",
                 "trackers",
-                json!({"script": "tracker_three", "url": url}),
+                json!({"script": "tracker_three", "site": {"url": url}}),
             ),
             (
                 "tracker_script",
@@ -955,7 +966,9 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             let change = json!({"kind": kind, "id": "j", "item": item});
             let answer = call(&app, "settings_save", json!({"config": [change]})).await;
             assert!(
-                fields(&answer["errors"]).contains(&"url".to_owned()),
+                fields(&answer["errors"])
+                    .iter()
+                    .any(|f| f == "url" || f == "site.url"),
                 "{kind}: {answer}"
             );
             unechoed(&answer);
@@ -995,7 +1008,7 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             let listed = call(&app, "config_list", json!({"kind": kind})).await;
             let errors = &listed["kinds"][0]["items"][0]["errors"];
             assert!(
-                fields(errors).contains(&"url".to_owned()),
+                fields(errors).iter().any(|f| f == "url" || f == "site.url"),
                 "{kind}: {listed}"
             );
             unechoed(&listed);
@@ -1245,7 +1258,7 @@ async fn a_trackers_seeding_rule_saves_as_sent() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let (mut tracker, secrets) = tracker_three();
-    let seeding = json!({"managed": true, "ratio": 2.0, "seed_time": "5d", "when": "all"});
+    let seeding = json!({"managed": true, "ratio": 2.0, "seed_time": "5d", "remove_when": "all"});
     tracker["item"]["seeding"] = seeding.clone();
     let save = json!({"config": [tracker.clone()], "secrets": secrets});
     let answer = call(&app, "settings_save", save).await;
@@ -1275,7 +1288,7 @@ async fn a_trackers_seeding_rule_saves_as_sent() {
     // The page draws each one as its own kind of field.
     let schema = call(&app, "config_schema", json!({"kind": "tracker"})).await;
     let fields = schema["fields"]["tracker"].to_string();
-    for key in ["managed", "ratio", "seed_time", "when"] {
+    for key in ["managed", "ratio", "seed_time", "remove_when"] {
         assert!(
             fields.contains(&format!("\"seeding.{key}\"")),
             "{key}: {fields}"
@@ -1315,7 +1328,7 @@ async fn a_trackers_seeding_rule_is_refused_beside_its_field() {
         ),
         (json!({"managed": true}), "seeding.managed", nothing_checked),
         (
-            json!({"managed": true, "when": "all"}),
+            json!({"managed": true, "remove_when": "all"}),
             "seeding.managed",
             nothing_checked,
         ),

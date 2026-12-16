@@ -24,6 +24,7 @@ use crate::sink_runner::{self, BATCH, POLL};
 
 /// Tells a Jellyfin server what changed in the Library, defined in
 /// `config/jellyfin_sinks/<id>.yaml`. A new id starts at the newest Event.
+// #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JellyfinSink {
@@ -31,6 +32,7 @@ pub struct JellyfinSink {
     ///
     /// Jellyfin is told which folders changed whenever files are placed, replaced or deleted, so it
     /// rescans only those.
+    #[schemars(example = "http://jellyfin:8096")]
     pub url: String,
     /// An API key from Jellyfin's Dashboard > API Keys.
     pub api_key: SecretName,
@@ -46,8 +48,10 @@ pub struct JellyfinSink {
 #[serde(deny_unknown_fields)]
 pub struct PathMapping {
     /// A path as Bowerbird sees it, like a Media path's.
+    #[schemars(example = "/media/films")]
     pub local: PathBuf,
     /// The same place as Jellyfin sees it.
+    #[schemars(example = "/data/films")]
     pub jellyfin: PathBuf,
 }
 

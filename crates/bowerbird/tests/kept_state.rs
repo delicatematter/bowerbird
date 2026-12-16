@@ -842,9 +842,21 @@ async fn a_newer_build_reads_every_kept_row() {
 
     let warnings = bowerbird.call("warning_list", json!({})).await;
     let warnings = warnings["items"].as_array().unwrap();
+    // Plus one this start raised: settings.yaml keeps a key #1055 removed (#1805).
+    let dropped: Vec<&Value> = (warnings.iter())
+        .filter(|warning| warning["kind"] == "unknown_key")
+        .collect();
+    assert_eq!(
+        dropped
+            .iter()
+            .map(|warning| &warning["reason"])
+            .collect::<Vec<_>>(),
+        ["settings.yaml: downloads.give_up_after_minutes"],
+        "unknown keys"
+    );
     assert_eq!(
         warnings.len(),
-        count(&store, "warning"),
+        count(&store, "warning") + dropped.len(),
         "every Warning: {warnings:?}"
     );
     for warning in warnings {

@@ -47,6 +47,8 @@ pub enum Subject {
     Library,
     /// A `history_unreadable`'s: its `reason` is `sonarr` or `radarr`.
     History,
+    /// An `unknown_key`'s: its `reason` is the file and the key.
+    Settings,
 }
 
 /// A Warning to raise.
@@ -163,7 +165,7 @@ fn insert(
         Subject::MediaPath(id) => warning.media_path_id = Some(id.clone()),
         Subject::MetadataSource(source) => warning.metadata_source = Some(*source),
         Subject::Indexer(id) => warning.indexer_id = Some(id.clone()),
-        Subject::DownloadClient | Subject::Library | Subject::History => {}
+        Subject::DownloadClient | Subject::Library | Subject::History | Subject::Settings => {}
     }
     write(connection, &warning)?;
     let warning = get(connection, &warning.id)?;
@@ -449,7 +451,9 @@ fn open_ids(
         Subject::MediaPath(id) => (None, Some(id.as_str()), None, None),
         Subject::MetadataSource(source) => (None, None, Some(source.as_str()), None),
         Subject::Indexer(id) => (None, None, None, Some(id.as_str())),
-        Subject::DownloadClient | Subject::Library | Subject::History => (None, None, None, None),
+        Subject::DownloadClient | Subject::Library | Subject::History | Subject::Settings => {
+            (None, None, None, None)
+        }
     };
     let mut statement = connection.prepare(
         "SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1 AND title_id IS ?2
@@ -715,6 +719,40 @@ fn open_history(connection: &Connection, source: &str) -> Result<Option<WarningI
         }
     }
     Ok(None)
+}
+
+/// Raises an `unknown_key` for each of `found` ("file: key") not open yet, and closes each
+/// open one `found` no longer holds, logging each in the caller's transaction.
+pub fn unknown_keys(
+    connection: &Connection,
+    found: &BTreeSet<String>,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut logged = Vec::new();
+    let mut open = BTreeSet::new();
+    for id in open_ids(connection, &Subject::Settings, WarningKind::UnknownKey)? {
+        let reason = read(connection, &id)?.reason.unwrap_or_default();
+        if found.contains(&reason) {
+            open.insert(reason);
+        } else {
+            logged.push(close(connection, &id)?);
+        }
+    }
+    for key in found.difference(&open) {
+        let new = NewWarning {
+            kind: WarningKind::UnknownKey,
+            subject: Subject::Settings,
+            want_id: None,
+            part_ids: Vec::new(),
+            paths: Vec::new(),
+            reason: Some(key.clone()),
+            client: None,
+            release_id: None,
+            release_name: None,
+            message: format!("{key}: unknown key, left out"),
+        };
+        logged.push(insert(connection, &new, Vec::new())?);
+    }
+    Ok(logged)
 }
 
 /// Raises the download client's `client_unavailable`, or rewords the open one when its

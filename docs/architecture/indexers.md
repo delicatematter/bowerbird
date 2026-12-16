@@ -9,7 +9,7 @@
 ### Tracker scripts convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
 **Chose:** a script is pure functions: `feed_request(feed)` and `search_request(query)` describe a Site request, `parse(response)` returns a Listing page. Its header is data (`hosts`, `access`, `search`, `categories`), checked when the Config item is written.
 **Over:** a script that fetches through a host function; a declarative Cardigann-like format.
-**Because:** a script that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside a script would also escape the wall-time check (script.md). Pages per poll are at most 10, per search the Tracker's `max_pages`: the script only says whether there is a `next`.
+**Because:** a script that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside a script would also escape the wall-time check (script.md). Pages per poll are at most 10, per search the Tracker's `searching.max_pages`: the script only says whether there is a `next`.
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
 ### The Script contract is served from the tables the host runs on ([#920](https://github.com/delicatematter/bowerbird/issues/920))
@@ -97,13 +97,13 @@
 **Revisit if:** a site echoes a key transformed. The Fixture key scan is the net.
 
 ### An off Tracker is left out of the Indexers ([#1523](https://github.com/delicatematter/bowerbird/issues/1523))
-**Chose:** a Tracker's `on: false` keeps it in Config and `tracker_list`, but leaves it out of the Indexers the engine asks. The engine then treats it as removed: no search, no Feed poll, no sign-in, its `indexer_failing` closed, and a chosen Release of it refused at the grab. `indexer_test` still calls it live when a person asks.
+**Chose:** a Tracker's `site.on: false` keeps it in Config and `tracker_list`, but leaves it out of the Indexers the engine asks. The engine then treats it as removed: no search, no Feed poll, no sign-in, its `indexer_failing` closed, and a chosen Release of it refused at the grab. `indexer_test` still calls it live when a person asks.
 **Over:** an `on` check in each engine path; a grab that waits for the Tracker to come back on.
 **Because:** one filter where the Indexers are built covers every path that calls a site, today's and later ones. A Tracker may stay off for good, and a Job waiting on it would hold a Title other Trackers have. A live test is how a person checks a site before switching it on.
 **Revisit if:** switching a Tracker off and on again often refuses Releases someone wanted from it.
 
 ### Every script has a Feed; the Tracker turns it off ([#748](https://github.com/delicatematter/bowerbird/issues/748))
-**Chose:** `feed_request` is required of every script; a Tracker's `feed: false` turns its Feed off. The `feed_poll` Schedule and the Tracker's Rate limit pace polls, with no interval per Tracker.
+**Chose:** `feed_request` is required of every script; a Tracker's `searching.feed: false` turns its Feed off. The `feed_poll` Schedule and the Tracker's Rate limit pace polls, with no interval per Tracker.
 **Over:** a header `feed` that excused a script from `feed_request`; a Tracker's `feed_interval_minutes`.
 **Because:** all three built-in sites list newest first, and two switches for one Feed, and a second pace beside the Rate limit, were more to keep than they bought.
 **Revisit if:** a site has no list of its newest Releases, or one tracker needs polling much less often than the rest.
@@ -254,7 +254,7 @@
 **Revisit if:** a tracker counts a connection that failed in TLS.
 
 ### A Tracker's proxy is its own; no client reads the proxy environment ([#1763](https://github.com/delicatematter/bowerbird/issues/1763))
-**Chose:** a Tracker's `proxy` builds that Tracker's own HTTP client, which shares every Rate limit with the rest. Sign-in, Feed, search, link fetch and `indexer_test` all use it. An https request goes through a CONNECT tunnel, so TLS is verified end to end. A proxy that is down or will not open the tunnel fails at connect: the site never saw the call, so it costs no quota and no sign-in. The error names the proxy. No client reads `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`: metadata, the download client, Sonarr and Radarr always go direct. The address is `http://host:port` alone.
+**Chose:** a Tracker's `site.proxy` builds that Tracker's own HTTP client, which shares every Rate limit with the rest. Sign-in, Feed, search, link fetch and `indexer_test` all use it. An https request goes through a CONNECT tunnel, so TLS is verified end to end. A proxy that is down or will not open the tunnel fails at connect: the site never saw the call, so it costs no quota and no sign-in. The error names the proxy. No client reads `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`: metadata, the download client, Sonarr and Radarr always go direct. The address is `http://host:port` alone.
 **Over:** a global proxy setting; reqwest's default of reading the environment; SOCKS or an https proxy; a user and password in the address.
 **Because:** a site may be reachable only through a proxy. A local proxy that splits the hello fixes it for that site, and every other host must stay direct. The environment can only send every host through one proxy. A proxy that holds no credential is no Secret, so it is a plain field.
 **Revisit if:** an http:// Tracker needs a proxy. reqwest sends it a plain proxy request, not a tunnel, so a proxy's refusal there reads as the site's own 403.
@@ -320,9 +320,9 @@
 **Revisit if:** a site's category states more than one audio track.
 
 ### Used for and Preferred for are Placement rules ([#1526](https://github.com/delicatematter/bowerbird/issues/1526))
-**Chose:** a Tracker's `used_for` and `preferred_for` are lists of Placement rules, as a Media path's `placement`. The Kinds its script's `search` lists bound it; a person's rule narrows it. Preferred is a rung of the ranking right after Level, before size and seeders. A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
-**Over:** a rule shape of their own; folding Preferred into `priority`; dropping such a Feed Release unkept.
-**Because:** one shape matches one way and gets one form on the page. The project wanted a preferred Tracker to win inside a Level whatever its size; `priority` sits below seeders and cannot. `tracker_one` lists only `show`, so it stays out of film searches with no setting. Unkept, Compare would read a grab from that Tracker as not seen.
+**Chose:** a Tracker's `searching.used_for` and `searching.preferred_for` are lists of Placement rules, as a Media path's `placement`. The Kinds its script's `search` lists bound it; a person's rule narrows it. Preferred is a rung of the ranking right after Level, before size and seeders. A Feed's Release a Tracker is not used for is kept as a Feed reject, `passed_over`.
+**Over:** a rule shape of their own; folding Preferred into `searching.priority`; dropping such a Feed Release unkept.
+**Because:** one shape matches one way and gets one form on the page. The project wanted a preferred Tracker to win inside a Level whatever its size; `searching.priority` sits below seeders and cannot. `tracker_one` lists only `show`, so it stays out of film searches with no setting. Unkept, Compare would read a grab from that Tracker as not seen.
 **Revisit if:** a Tracker needs a condition a Kind and Tags cannot say.
 
 ### A seeding rule lives only on its Tracker ([#1217](https://github.com/delicatematter/bowerbird/issues/1217))

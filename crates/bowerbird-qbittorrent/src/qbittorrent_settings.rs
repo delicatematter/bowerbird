@@ -12,6 +12,7 @@ pub struct QbittorrentSettings {
     /// qBittorrent's Web UI address, like `http://qbittorrent:8080`.
     ///
     /// If empty, there is no download client and nothing downloads.
+    #[schemars(example = "http://qbittorrent:8080")]
     pub url: Option<String>,
     /// qBittorrent's Web UI user name and password.
     ///
@@ -20,10 +21,12 @@ pub struct QbittorrentSettings {
     /// The qBittorrent category its downloads go in.
     ///
     /// Only torrents in this category are seen or removed, so your other torrents are left alone.
+    #[schemars(example = "bowerbird".to_owned())]
     pub category: String,
     /// Where qBittorrent saves downloads, as qBittorrent sees it.
     ///
     /// If empty, qBittorrent uses the save folder of `category`.
+    #[schemars(example = "/downloads")]
     pub save_path: Option<PathBuf>,
     /// Needed when qBittorrent sees your folders at other paths.
     ///
@@ -63,6 +66,7 @@ impl SettingsSection for QbittorrentSettings {
 #[serde(deny_unknown_fields)]
 pub struct QbittorrentLogin {
     /// qBittorrent's Web UI user name.
+    #[schemars(example = "admin".to_owned())]
     pub username: String,
     /// qBittorrent's Web UI password.
     pub password: SecretName,
@@ -72,8 +76,10 @@ pub struct QbittorrentLogin {
 #[serde(deny_unknown_fields)]
 pub struct PathMapping {
     /// A path as qBittorrent shows it, like `/downloads`.
+    #[schemars(example = "/downloads")]
     pub client: PathBuf,
     /// The same place as Bowerbird sees it, like `/data/torrents`.
+    #[schemars(example = "/data/downloads")]
     pub local: PathBuf,
 }
 

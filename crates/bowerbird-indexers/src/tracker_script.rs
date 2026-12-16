@@ -49,6 +49,7 @@ impl SignIn {
 /// A script per site: a header of data and the Rhai functions of the script protocol, in
 /// `config/tracker_scripts/<id>.yaml` or built in. The header is data so it can be checked
 /// before anything runs.
+// #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrackerScript {
@@ -59,7 +60,7 @@ pub struct TrackerScript {
     pub name: Option<String>,
     /// The site's address, filled in for each new Tracker.
     ///
-    /// It becomes the `url` of each new Tracker that uses this script.
+    /// It becomes the `site.url` of each new Tracker that uses this script.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// The default limit for Trackers that use this script.
@@ -69,7 +70,7 @@ pub struct TrackerScript {
     pub rate_limit: Option<RateLimit>,
     /// The only other hosts the script may reach.
     ///
-    /// It may contact or link to these and the host of the Tracker's `url`. Write each name in
+    /// It may contact or link to these and the host of the Tracker's `site.url`. Write each name in
     /// full, like `api.tracker.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
@@ -89,7 +90,7 @@ pub struct TrackerScript {
     pub plain_params: Vec<String>,
     /// What the site can be searched for: films, shows or both.
     ///
-    /// If empty, it is never searched. A Tracker is used for these Kinds alone; `used_for` narrows them.
+    /// If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.used_for` narrows them.
     #[serde(default)]
     pub search: Vec<Kind>,
     /// `[form]` when the site wants a user name and password.

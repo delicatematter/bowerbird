@@ -24,7 +24,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, ExternalIds, Kind, OperationError, Registry, Release,
-    SeedingRule, SeedingWhen, Span, WarningKind, date,
+    RemoveWhen, SeedingRule, Span, WarningKind, date,
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::OwnFolders;
@@ -660,7 +660,7 @@ async fn a_client_down_at_each_call_is_waited_out_and_loses_nothing() {
         managed: true,
         ratio: None,
         seed_time: Some(Span::from_seconds(3600)),
-        when: SeedingWhen::Any,
+        remove_when: RemoveWhen::Any,
     };
     let asked = json!({"kind": "film", "name": HERON, "year": 2019, "profile_id": "hd"});
     let mut life = Life::seeding(asked, an_hour).await;

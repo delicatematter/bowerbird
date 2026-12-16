@@ -16,7 +16,7 @@ use std::time::Duration;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{UserId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadFile, DownloadState};
-use bowerbird_core::{CallContext, Caller, Mode, PartState, Release, SeedingRule, SeedingWhen};
+use bowerbird_core::{CallContext, Caller, Mode, PartState, Release, RemoveWhen, SeedingRule};
 use bowerbird_engine::{Engine, Plugins, SeedingRules};
 use common::{World, now};
 use serde_json::{Value, json};
@@ -271,7 +271,7 @@ async fn a_cancel_in_shadow_removes_only_a_download_added_while_active() {
 /// in Active. The placed file stays.
 #[tokio::test(start_paused = true)]
 async fn a_download_from_active_seeds_out_in_shadow_and_its_file_stays() {
-    let rule = common::managed(None, Some(3), SeedingWhen::Any);
+    let rule = common::managed(None, Some(3), RemoveWhen::Any);
     let mut h = Harness::downloading(common::fixed(rule)).await;
     let path = PathBuf::from("/downloads/Quillon/quillon.mkv");
     let file = DownloadFile {

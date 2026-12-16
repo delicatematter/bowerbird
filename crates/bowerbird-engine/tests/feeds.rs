@@ -13,7 +13,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, TitleId, UserId, WantId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, OperationError, PartState, Release, SeedingWhen, Span,
+    CallContext, Caller, ErrorKind, Event, OperationError, PartState, Release, RemoveWhen, Span,
     WantDetail,
 };
 use bowerbird_engine::{
@@ -914,7 +914,7 @@ async fn a_download_placed_for_another_title_and_removed_is_refused_after_the_wa
     let world = World::new();
     let indexer = FakeFeed::new(true);
     let plugins = Plugins {
-        seeding_rules: common::fixed(common::managed(None, Some(0), SeedingWhen::Any)),
+        seeding_rules: common::fixed(common::managed(None, Some(0), RemoveWhen::Any)),
         ..plugins(&world, common::indexers(vec![("tracker", indexer.clone())]))
     };
     let engine = world.engine(world.settings(), plugins);
@@ -1127,7 +1127,7 @@ fn removing_at_once() -> Harness {
     let world = World::new();
     let indexer = FakeFeed::new(true);
     let plugins = Plugins {
-        seeding_rules: common::fixed(common::managed(None, Some(0), SeedingWhen::Any)),
+        seeding_rules: common::fixed(common::managed(None, Some(0), RemoveWhen::Any)),
         ..plugins(&world, common::indexers(vec![("tracker", indexer.clone())]))
     };
     let engine = world.engine(world.settings(), plugins);
@@ -1157,8 +1157,8 @@ async fn a_download_another_job_seeds_out_stays_for_its_trackers_rule() {
     let (indexer, quick) = (FakeFeed::new(true), FakeFeed::new(true));
     let plugins = Plugins {
         seeding_rules: Arc::new(|indexer: &IndexerId| match indexer.as_str() {
-            "quick" => common::managed(None, Some(0), SeedingWhen::Any),
-            _ => common::managed(None, Some(3), SeedingWhen::Any),
+            "quick" => common::managed(None, Some(0), RemoveWhen::Any),
+            _ => common::managed(None, Some(3), RemoveWhen::Any),
         }),
         ..plugins(
             &world,
@@ -1446,7 +1446,7 @@ async fn partly_placed() -> (Harness, i64) {
     let world = World::new();
     let indexer = FakeFeed::new(true);
     let plugins = Plugins {
-        seeding_rules: common::fixed(common::managed(None, Some(0), SeedingWhen::Any)),
+        seeding_rules: common::fixed(common::managed(None, Some(0), RemoveWhen::Any)),
         placer: Arc::new(ThirdFails(world.placer.clone())),
         ..plugins(&world, common::indexers(vec![("tracker", indexer.clone())]))
     };

@@ -45,6 +45,7 @@ mod tracker_rename;
 mod tvdb_source;
 #[cfg(test)]
 mod ui_types;
+mod unknown_keys;
 #[cfg(test)]
 mod writes;
 
@@ -99,6 +100,7 @@ struct App {
     compare: Option<bowerbird_compare::Poller>,
     /// What MCP's tool list says in place of an embedded Config item.
     config_pointers: bowerbird_mcp::ConfigPointers,
+    unknown_keys: unknown_keys::UnknownKeys,
 }
 
 /// Every crate with operations exposes `register`; add one line here per crate.
@@ -312,7 +314,7 @@ fn app(
         schedule_work::works(engine.clone(), retention),
     );
     bowerbird_schedules::register(&mut registry, &schedules)?;
-    let outlets = Outlets::new(jellyfin_sinks, store.clone(), bus, http, secrets);
+    let outlets = Outlets::new(jellyfin_sinks, store.clone(), bus.clone(), http, secrets);
     system::register(
         &mut registry,
         mode,
@@ -326,6 +328,13 @@ fn app(
     bowerbird_settings::register(&mut registry, &saved)?;
     let own_secrets = vec![(bowerbird_auth::session_key(), "session")];
     bowerbird_config::register_save(&mut registry, &config, &saved, own_secrets)?;
+    let config_pointers = config.config_schema_pointers();
+    let unknown_keys = unknown_keys::UnknownKeys {
+        saved: Arc::clone(&saved),
+        config,
+        store: store.clone(),
+        bus,
+    };
     Ok(App {
         registry,
         auth,
@@ -336,7 +345,8 @@ fn app(
         store,
         saved,
         compare,
-        config_pointers: config.config_schema_pointers(),
+        config_pointers,
+        unknown_keys,
     })
 }
 
@@ -552,6 +562,7 @@ async fn run() -> anyhow::Result<Exit> {
         saved,
         compare,
         config_pointers,
+        unknown_keys,
     } = tokio::task::spawn_blocking({
         let mode = serve.mode;
         move || {
@@ -567,6 +578,7 @@ async fn run() -> anyhow::Result<Exit> {
     })
     .await??;
     warn_left_out(saved.running());
+    unknown_keys.start().await;
     if let Some(poller) = compare {
         poller.start();
     }

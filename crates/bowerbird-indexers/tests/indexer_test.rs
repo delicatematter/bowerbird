@@ -22,7 +22,7 @@ use tokio::sync::watch;
 fn registry() -> (Registry, EventBus, TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let indexer: Tracker = serde_json::from_value(json!({
-        "script": "tracker_three", "url": "https://tracker-three.example/",
+        "script": "tracker_three", "site": {"url": "https://tracker-three.example/"},
     }))
     .unwrap();
     let mut host = ScriptHost::new(ScriptLimits::default());

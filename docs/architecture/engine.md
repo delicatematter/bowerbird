@@ -19,7 +19,7 @@
 **Revisit if:** Fetch, Process or Place need grouping too.
 
 ### Among equals: the Revision, seeders, the Tracker, the Release id
-**Chose:** after Parts held, Level, a Tracker preferred for the Title ([indexers.md](indexers.md)), on target, distance from the target and the larger at equal distance ([choosing.md](choosing.md)), `bowerbird_rules::Rank` takes the higher Revision, then more seeders by order of magnitude, then the Tracker with the lower `priority` (unset last), then the lower Release id. Decide, `release_explain` (which has no Tracker, so skips `priority` and takes Preferred as input) and the Feed's pick share it.
+**Chose:** after Parts held, Level, a Tracker preferred for the Title ([indexers.md](indexers.md)), on target, distance from the target and the larger at equal distance ([choosing.md](choosing.md)), `bowerbird_rules::Rank` takes the higher Revision, then more seeders by order of magnitude, then the Tracker with the lower `searching.priority` (unset last), then the lower Release id. Decide, `release_explain` (which has no Tracker, so skips `searching.priority` and takes Preferred as input) and the Feed's pick share it.
 **Over:** the first found (Trackers in id order, each in its listing order); exact seeder counts.
 **Because:** a PROPER fixes a broken release, and a healthy torrent finishes. Magnitudes keep 51 against 50 from deciding anything, so the person's Tracker order still matters. Unknown sits above none because a site may omit seeders, while none is a dead torrent. The Release id makes the pick independent of which Tracker answered first, so the same inputs always give the same pick.
 **Revisit if:** seeders should outrank closeness to the target.
@@ -30,8 +30,8 @@
 **Because:** the project: asking is the sign it is wanted now, and only a Feed's find is not urgent. A restart must not lose a pending choice, and a second search costs Tracker calls for what the Feed already brought. A choosing Job with no Feed's `offered` is one a person asked to search; so emptying `offered` is the whole ask. At most 100 rows per Part, the best by Decide's rank, and a sweep each tick of rows no choosing Job holds, keep the table small. Pruning and the Want page rank without the Parts rung, which only Decide can count; Decide ranks again at `choose_at` with it.
 **Revisit if:** a Feed that misses releases leaves a choosing Job with less than a search would find.
 
-### A Tracker's order is a `priority` number, not its file name
-**Chose:** an optional `priority` on the `tracker` kind, lower first, unset after every set one.
+### A Tracker's order is a `searching.priority` number, not its file name
+**Chose:** an optional `searching.priority` on the `tracker` kind, lower first, unset after every set one.
 **Over:** file name order.
 **Because:** the file name is the Tracker's id, which Release ids, Refusals and Feed state key on; reordering by renaming would orphan them. Unset by default keeps every Tracker equal until a person says otherwise.
 **Revisit if:** Config gains an ordered list of Trackers.

@@ -151,9 +151,8 @@ impl Instance {
         let scripts = IndexerScripts::new(watch::channel(Arc::new(scripts)).1);
         let tracker: Tracker = serde_json::from_value(json!({
             "script": "form",
-            "url": url,
+            "site": {"url": url, "access": {"username": "username", "password": "password"}},
             "rate_limit": {"calls": "6000/m", "burst": 100},
-            "access": {"username": "username", "password": "password"},
         }))
         .unwrap();
         let items = if with_td {

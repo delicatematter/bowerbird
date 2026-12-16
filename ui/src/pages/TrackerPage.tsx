@@ -9,7 +9,7 @@ import { DraftPage } from "../form";
 import { redirect } from "../router";
 import { CONDITIONS, type Condition, checked, managed, needsCondition, withChecked, withManaged } from "../seeding-rule";
 import { newTracker, offeredScripts } from "../tracker-add";
-import SECTIONS from "../tracker-sections.json";
+import COLUMNS from "../tracker-sections.json";
 import { at } from "../tree";
 import type { ConfigSchemaOutput, Field, ListedScript, PlacementRule, RateLimit, SignInHold } from "../types";
 import { HOLD_WHY_WORDS, SCRIPT_ORIGIN_WORDS, scriptSavedWords, shortTimeLabel } from "../words";
@@ -17,7 +17,7 @@ import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
 import { useTrackerList } from "../tracker-names";
 import { NEW_TRACKER, StateWord, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
-type Section = keyof typeof SECTIONS;
+type Section = "site" | "script" | "rate_limit" | "seeding" | "searching";
 
 const TITLES: Record<Section, string> = {
   site: "Site",
@@ -26,12 +26,6 @@ const TITLES: Record<Section, string> = {
   seeding: "Seeding",
   searching: "Searching",
 };
-
-/** Two columns on a wide window; one, in `order`, on a narrow one (style.css). */
-const COLUMNS: Section[][] = [
-  ["site", "script", "rate_limit"],
-  ["seeding", "searching"],
-];
 
 export function TrackerPage({ id }: { id: string }) {
   // The add page's Tracker takes its script's id once a site is picked. Kept across the redirect after its first
@@ -72,8 +66,9 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
   if (!adding && !file) return id === picked ? <Loading /> : <NotFound />;
   const fields = schema.value.fields.tracker ?? [];
+  // `site` and `searching` hold their keys; `script` and `rate_limit` are one each.
   const fieldsOf = (section: Section) =>
-    (SECTIONS[section] as string[]).flatMap((key) => fields.find((field) => field.key === key) ?? []);
+    fields.filter((field) => field.key === section).flatMap((field) => (section === "site" || section === "searching" ? field.fields : [field]));
   const seedingField = fields.find((field) => field.key === "seeding");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
   const script = scripts.find((s) => s.id === at(item, "script"));
@@ -109,7 +104,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       <ItemErrors file={file} errors={errors} fields={fields} />
       <SecretNamesUnder value={`tracker.${id}.`}>
         <div className="tracker-sections">
-          {COLUMNS.map((column) => (
+          {(COLUMNS as Section[][]).map((column) => (
             <div key={column[0]} className="tracker-column">
               {column.map((section) =>
                 section === "site" && adding ? (
@@ -149,7 +144,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
 }
 
 /** Keys whose value is a list of placement rules: a Kind and the Tags a Title needs. */
-const RULE_KEYS = ["used_for", "preferred_for"];
+const RULE_KEYS = ["searching.used_for", "searching.preferred_for"];
 
 /** A list of placement rules, edited as a Media path's are. */
 function RuleRows({ field, access, tags }: { field: Field; access: Access; tags: string[] }) {
@@ -176,15 +171,12 @@ function Panel({ section, help, children }: { section: Section; help?: ReactNode
   );
 }
 
-/**
- * `seeding.managed`, then each condition behind its own Switch, then `seeding.when` once both are on. The group's
- * question mark on the heading is the section's only one.
- */
+/** `seeding.managed`, then each condition behind its own Switch, then `seeding.remove_when` once both are on. */
 function Seeding({ field, access }: { field: Field; access: Access }) {
   const seeding = access.read("seeding").value;
   const child = (key: string) => field.fields.find((f) => f.key === `seeding.${key}`);
   // A condition that is on needs a value, so its input never offers unset.
-  const quiet = (f: Field, needed = false): Field => ({ ...f, description: null, nullable: f.nullable && !needed });
+  const needed = (f: Field): Field => ({ ...f, nullable: false });
   const own: Access = {
     ...access,
     write: (key, value) => (key === "seeding.managed" ? access.write("seeding", withManaged(seeding, value === true)) : access.write(key, value)),
@@ -192,14 +184,14 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
     errorOf: (key) => (key === "seeding.managed" && !needsCondition(seeding) ? undefined : access.errorOf(key)),
   };
   const managedField = child("managed");
-  const when = child("when");
+  const removeWhen = child("remove_when");
   const shown = (key: Condition) => {
     const f = child(key);
     return (
       f && (
         <FieldEditor
           key={key}
-          field={quiet(f, true)}
+          field={needed(f)}
           access={own}
           label={f.key}
           check={{ on: checked(seeding, key), onChange: (on) => access.write("seeding", withChecked(seeding, key, on)) }}
@@ -210,11 +202,11 @@ function Seeding({ field, access }: { field: Field; access: Access }) {
   const error = access.errorOf("seeding");
   return (
     <>
-      {managedField && <FieldEditor field={quiet(managedField)} access={own} label={managedField.key} />}
+      {managedField && <FieldEditor field={managedField} access={own} label={managedField.key} />}
       {managed(seeding) && CONDITIONS.map(shown)}
-      {managed(seeding) && when && CONDITIONS.every((key) => checked(seeding, key)) && (
+      {managed(seeding) && removeWhen && CONDITIONS.every((key) => checked(seeding, key)) && (
         // The schema leaves the default out, as the file does: `any` is never written.
-        <FieldEditor field={{ ...quiet(when), default: "any" }} access={own} label={when.key} />
+        <FieldEditor field={{ ...removeWhen, default: "any" }} access={own} label={removeWhen.key} />
       )}
       {error && <p className="field-error">{error}</p>}
     </>

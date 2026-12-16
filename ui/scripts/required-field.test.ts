@@ -13,6 +13,8 @@ const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
 
+const site = (...fields: Field[]) => field("site", "group", { required: true, fields });
+
 const RATE_LIMIT = field("rate_limit", "group", {
   nullable: true,
   expects: "keys and values",
@@ -22,7 +24,7 @@ const RATE_LIMIT = field("rate_limit", "group", {
   ],
 });
 
-const ITEM = { script: "lanternhall", url: "https://lanternhall.example/", rate_limit: { calls: "10/m", burst: 5 } };
+const ITEM = { script: "lanternhall", site: { url: "https://lanternhall.example/" }, rate_limit: { calls: "10/m", burst: 5 } };
 
 const answers = {
   tracker_list: {
@@ -30,7 +32,7 @@ const answers = {
     trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" }],
   },
   config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item: ITEM }] }] },
-  config_schema: { fields: { tracker: [field("url", "text", { required: true }), RATE_LIMIT] }, kinds: {} },
+  config_schema: { fields: { tracker: [site(field("site.url", "text", { required: true })), RATE_LIMIT] }, kinds: {} },
   feed_list: { feeds: [] },
   media_path_list: { media_paths: [], tags: [] },
 };
@@ -54,18 +56,20 @@ test("Add Tracker shows each refusal beside its field, a key's under access", as
     config_schema: {
       fields: {
         tracker: [
-          field("url", "text", { required: true }),
-          field("access", "map", { expects: "keys and values", item: field("", "secret", { expects: "a Secret's name" }) }),
+          site(
+            field("site.url", "text", { required: true }),
+            field("site.access", "map", { expects: "keys and values", item: field("", "secret", { expects: "a Secret's name" }) }),
+          ),
         ],
       },
       kinds: {},
     },
     secret_list: { secrets: [] },
-    settings_save: { errors: [refused("url"), refused("access.api_key")], config: [], secrets: [], settings: [], restarting: false, change: null },
+    settings_save: { errors: [refused("site.url"), refused("site.access.api_key")], config: [], secrets: [], settings: [], restarting: false, change: null },
   });
   await page.choose(page.find<HTMLSelectElement>("Site", "select"), "quietarchive");
   await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0] as HTMLElement);
   const errorAt = (key: string, under = "") => page.findAll((element) => element.dataset.key === key)[0]?.querySelector(`${under} .field-error`)?.textContent;
-  assert.equal(errorAt("url"), "required");
-  assert.equal(errorAt("access", ".map-row"), "required");
+  assert.equal(errorAt("site.url"), "required");
+  assert.equal(errorAt("site.access", ".map-row"), "required");
 });

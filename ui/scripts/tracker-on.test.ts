@@ -9,7 +9,8 @@ after(done);
 
 const { Trackers } = await load<{ Trackers: ComponentType }>("pages/Trackers.tsx");
 
-const ITEM = { script: "lanternhall", url: "https://lanternhall.example/", access: { api_key: "tracker.lanternhall.access.api_key" } };
+const SITE = { url: "https://lanternhall.example/", access: { api_key: "tracker.lanternhall.access.api_key" } };
+const ITEM = { script: "lanternhall", site: SITE };
 
 const answers = (item: object) => ({
   tracker_list: {
@@ -31,15 +32,15 @@ test("an on Tracker's row switches it off, its item kept whole", async () => {
   const on = page.find("Lantern Hall on", "button");
   assert.equal(on.getAttribute("aria-checked"), "true");
   await page.click(on);
-  assert.deepEqual(saved(), [[{ kind: "tracker", id: "lanternhall", item: { ...ITEM, on: false } }]]);
+  assert.deepEqual(saved(), [[{ kind: "tracker", id: "lanternhall", item: { ...ITEM, site: { ...SITE, on: false } } }]]);
 });
 
 test("an off Tracker reads Off and its row switches it on", async () => {
-  const page = await mount(Trackers, "/settings/trackers", answers({ ...ITEM, on: false }));
+  const page = await mount(Trackers, "/settings/trackers", answers({ ...ITEM, site: { ...SITE, on: false } }));
   assert.match(page.text(), /0 of 1 on/);
   assert.ok(page.find("Off"));
   const on = page.find("Lantern Hall on", "button");
   assert.equal(on.getAttribute("aria-checked"), "false");
   await page.click(on);
-  assert.deepEqual(saved(), [[{ kind: "tracker", id: "lanternhall", item: { ...ITEM, on: true } }]]);
+  assert.deepEqual(saved(), [[{ kind: "tracker", id: "lanternhall", item: { ...ITEM, site: { ...SITE, on: true } } }]]);
 });

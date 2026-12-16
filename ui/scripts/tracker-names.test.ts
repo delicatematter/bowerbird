@@ -13,7 +13,7 @@ const { Activity } = await load<{ Activity: ComponentType }>("pages/Activity.tsx
 const { TrackerPage } = await load<{ TrackerPage: ComponentType<{ id: string }> }>("pages/TrackerPage.tsx");
 const { ReleasePicker } = await load<{ ReleasePicker: ComponentType<{ list: unknown; onPick: (name: string) => void }> }>("release-picker.tsx");
 
-const ITEM = { script: "juniperbay", url: "https://juniperbay.example/" };
+const ITEM = { script: "juniperbay", site: { url: "https://juniperbay.example/" } };
 const AT = "2026-12-14T10:00:00Z";
 
 const answers = {
@@ -80,7 +80,7 @@ const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): F
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
 
 test("a Tracker's page asks to delete it by its name", async () => {
-  const item = { script: "lanternhall", url: "https://lanternhall.example/" };
+  const item = { script: "lanternhall", site: { url: "https://lanternhall.example/" } };
   const page = await mount(() => createElement(TrackerPage, { id: "lanternhall" }), "/settings/trackers/lanternhall", {
     tracker_list: {
       scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
@@ -92,7 +92,7 @@ test("a Tracker's page asks to delete it by its name", async () => {
       ],
     },
     config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item }] }] },
-    config_schema: { fields: { tracker: [field("url", "text", { required: true })] }, kinds: {} },
+    config_schema: { fields: { tracker: [field("site", "group", { required: true, fields: [field("site.url", "text", { required: true })] })] }, kinds: {} },
     feed_list: { feeds: [] },
     media_path_list: { media_paths: [], tags: [] },
   });

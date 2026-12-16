@@ -13,6 +13,7 @@ pub struct AuthSettings {
     ///
     /// Like `https://bowerbird.example.com`. Without it, agents cannot use MCP login and `oidc`
     /// cannot be set.
+    #[schemars(example = "https://bowerbird.example")]
     pub public_url: Option<String>,
     /// Sign in with Google, Authentik or another OpenID provider.
     ///
@@ -62,19 +63,23 @@ pub struct OidcSettings {
     /// The provider's issuer URL, like `https://accounts.google.com`.
     ///
     /// It must start with `https://` unless the provider runs on this machine.
+    #[schemars(example = "https://accounts.google.com")]
     pub issuer: String,
     /// The client ID the provider gave you.
+    #[schemars(example = "bowerbird".to_owned())]
     pub client_id: String,
     /// The client secret the provider gave you.
     pub client_secret: SecretName,
     /// The name on the sign-in button.
     #[serde(default = "default_provider_name")]
+    #[schemars(example = "Google".to_owned())]
     pub provider_name: String,
     /// Only emails at these domains may sign in.
     ///
     /// Like `example.com`. If empty, anyone the provider signs in may, so set it when the provider
     /// is open to everyone, as Google is.
     #[serde(default)]
+    #[schemars(example = ["example.com"])]
     pub allowed_domains: Vec<String>,
 }
 

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { checked, needsCondition, withChecked, withManaged } from "../src/seeding-rule.ts";
 import { at, withAt } from "../src/tree.ts";
 
-const tracker = { script: "lanternhall", url: "https://lantern.example" };
+const tracker = { script: "lanternhall", site: { url: "https://lantern.example" } };
 const seed = (item: unknown, next: unknown) => withAt(item, "seeding", next);
 
 test("checking and then unchecking seeding.ratio leaves the item without the key", () => {
@@ -21,9 +21,9 @@ test("checking keeps a value already there", () => {
 });
 
 test("turning seeding.managed off keeps ratio and seed_time", () => {
-  const item = { ...tracker, seeding: { managed: true, ratio: 2, seed_time: "5d", when: "all" } };
+  const item = { ...tracker, seeding: { managed: true, ratio: 2, seed_time: "5d", remove_when: "all" } };
   const off = seed(item, withManaged(item.seeding, false));
-  assert.deepEqual(at(off, "seeding"), { managed: false, ratio: 2, seed_time: "5d", when: "all" });
+  assert.deepEqual(at(off, "seeding"), { managed: false, ratio: 2, seed_time: "5d", remove_when: "all" });
 });
 
 test("turning seeding.managed on and off again leaves no rule", () => {

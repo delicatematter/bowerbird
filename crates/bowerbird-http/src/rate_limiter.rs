@@ -36,6 +36,7 @@ pub struct RateLimit {
     /// How many calls may go at once after a quiet spell.
     ///
     /// Then `calls` slows them down.
+    #[schemars(example = 5)]
     pub burst: u32,
     /// The most calls a day, like 1000/d, from midnight UTC.
     ///

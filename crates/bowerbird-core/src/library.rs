@@ -37,6 +37,7 @@ impl fmt::Display for LibraryPath {
 
 /// The one Library: the Media paths it spans and which Titles each takes. Its file is
 /// `config/library/library.yaml`; an item under any other id is refused.
+// #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
@@ -78,6 +79,7 @@ pub struct MediaPath {
     /// Where it is on disk, as Bowerbird sees it.
     ///
     /// Starts with `/`.
+    #[schemars(example = "/media/films")]
     pub path: PathBuf,
     /// How files are put here.
     #[serde(default)]
@@ -100,6 +102,7 @@ pub struct PlacementRule {
     ///
     /// If none, every film, or every show.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(example = ["anime"])]
     pub tags: Vec<Tag>,
 }
 

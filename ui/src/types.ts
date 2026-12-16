@@ -695,6 +695,11 @@ export type Field = {
    * any later paragraphs, a blank line apart, are detail for agents.
    */
   description: string | null;
+  /**
+   * A value in the form it takes, which an empty input shows: the type's `example`, else
+   * its shape's. Absent for a shape picked rather than typed.
+   */
+  example: string | null;
   /** What it takes, in the words a refused value gets: "a whole number, at least 0". */
   expects: string;
   /** For `group`. */
@@ -2247,6 +2252,8 @@ export type ReleaseInput = {
   seeders?: number | null;
 };
 
+export type RemoveWhen = "any" | "all";
+
 /** A Library file a placement replaced, as it was before. */
 export type ReplacedFile = {
   bytes: number;
@@ -2583,6 +2590,39 @@ export type SearchTerms = {
   terms: string;
 };
 
+export type Searching = {
+  /**
+   * Check this site's newest releases regularly.
+   * 
+   * It takes any that are wanted. When off, Missing search searches it for what is missing
+   * instead.
+   */
+  feed?: boolean;
+  /** The most pages of results to read per search. */
+  max_pages?: number;
+  /**
+   * The films and shows its Releases win for, inside a Level.
+   * 
+   * Its Release beats other Trackers' before size and seeders count. A higher Level from
+   * any Tracker still wins. If empty, preferred for nothing.
+   */
+  preferred_for?: PlacementRule[];
+  /**
+   * Breaks ties: the lower number wins.
+   * 
+   * When two releases are equally good, seeders included, the one from the Tracker with the
+   * lower number is taken. A Tracker without a number comes after every one that has one.
+   */
+  priority?: number | null;
+  /**
+   * The films and shows it is searched for.
+   * 
+   * Its Feed's Releases count only for these too. Narrows the Kinds its script searches; if
+   * empty, every one of them.
+   */
+  used_for?: PlacementRule[];
+};
+
 export type SecretEntry = {
   name: SecretName;
   /** Unset: a setting names it and it has no value. */
@@ -2609,15 +2649,13 @@ export type SeedingRule = {
    * Off, Unmanaged: the client's own limits apply.
    */
   managed: boolean;
-  /** Removed once its ratio reaches this. */
+  /** Removed once its upload ratio reaches this. */
   ratio?: number | null;
+  /** Remove at the first condition met, or once all are. */
+  remove_when?: RemoveWhen;
   /** Removed once it has seeded this long. */
   seed_time?: Span | null;
-  /** Removed once any one condition is met, or all of them. */
-  when?: SeedingWhen;
 };
-
-export type SeedingWhen = "any" | "all";
 
 /**
  * `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}], "seasonless": true}`.
@@ -2668,6 +2706,35 @@ export type SinkStatus = {
   kind: string;
   /** RFC 3339, UTC: the last send that worked. */
   sent_at: string | null;
+};
+
+export type Site = {
+  /**
+   * The keys or passwords this site needs.
+   * 
+   * Each under the name its script gives it, like `api_key`. Each is kept as a Secret, and the
+   * script never sees its value.
+   */
+  access?: Record<string, SecretName>;
+  /**
+   * Use this site.
+   * 
+   * When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
+   * Secrets stay.
+   */
+  on?: boolean;
+  /**
+   * An HTTP proxy every call to this site goes through.
+   * 
+   * As `http://host:port`. If none, Bowerbird reaches the site directly.
+   */
+  proxy?: string | null;
+  /**
+   * The site's address.
+   * 
+   * Bowerbird may always reach this host, as well as the hosts its script lists.
+   */
+  url: string;
 };
 
 export type SiteMethod = "GET" | "POST";
@@ -3225,51 +3292,11 @@ export type Token = {
 /** A Token's id, `token_` and 17 letters or digits. */
 export type TokenId = string;
 
-/** A Tracker, defined in `config/trackers/<id>.yaml`. */
+/**
+ * A Tracker, defined in `config/trackers/<id>.yaml`. Each key sits under the section its
+ * page shows it in (#1805).
+ */
 export type Tracker = {
-  /**
-   * The keys or passwords this site needs.
-   * 
-   * Each under the name its script gives it, like `api_key`. Each is kept as a Secret, and the
-   * script never sees its value.
-   */
-  access?: Record<string, SecretName>;
-  /**
-   * Check this site's newest releases regularly.
-   * 
-   * It takes any that are wanted. When off, Missing search searches it for what is missing
-   * instead.
-   */
-  feed?: boolean;
-  /** The most pages of results to read per search. */
-  max_pages?: number;
-  /**
-   * Use this site.
-   * 
-   * When off, Bowerbird never calls it: no search, no Feed, no sign-in. Its settings and
-   * Secrets stay.
-   */
-  on?: boolean;
-  /**
-   * The films and shows its Releases win for, inside a Level.
-   * 
-   * Its Release beats other Trackers' before size and seeders count. A higher Level from
-   * any Tracker still wins. If empty, preferred for nothing.
-   */
-  preferred_for?: PlacementRule[];
-  /**
-   * Breaks ties: the lower number wins.
-   * 
-   * When two releases are equally good, seeders included, the one from the Tracker with the
-   * lower number is taken. A Tracker without a number comes after every one that has one.
-   */
-  priority?: number | null;
-  /**
-   * An HTTP proxy every call to this site goes through.
-   * 
-   * As `http://host:port`. If none, Bowerbird reaches the site directly.
-   */
-  proxy?: string | null;
   /**
    * How often to call this site.
    * 
@@ -3282,25 +3309,16 @@ export type Tracker = {
    * A built-in one or one of your own.
    */
   script: TrackerScriptId;
+  /** What it is searched for, and how. */
+  searching?: Searching;
   /**
    * When Bowerbird removes this Tracker's downloads.
    * 
    * If empty, Unmanaged.
    */
   seeding?: SeedingRule | null;
-  /**
-   * The site's address.
-   * 
-   * Bowerbird may always reach this host, as well as the hosts its script lists.
-   */
-  url: string;
-  /**
-   * The films and shows it is searched for.
-   * 
-   * Its Feed's Releases count only for these too. Narrows the Kinds its script searches; if
-   * empty, every one of them.
-   */
-  used_for?: PlacementRule[];
+  /** The site and how to reach it. */
+  site: Site;
 };
 
 /**
@@ -3320,7 +3338,7 @@ export type TrackerScript = {
   /**
    * The only other hosts the script may reach.
    * 
-   * It may contact or link to these and the host of the Tracker's `url`. Write each name in
+   * It may contact or link to these and the host of the Tracker's `site.url`. Write each name in
    * full, like `api.tracker.example`.
    */
   hosts?: string[];
@@ -3348,7 +3366,7 @@ export type TrackerScript = {
   /**
    * What the site can be searched for: films, shows or both.
    * 
-   * If empty, it is never searched. A Tracker is used for these Kinds alone; `used_for` narrows them.
+   * If empty, it is never searched. A Tracker is used for these Kinds alone; `searching.used_for` narrows them.
    */
   search?: Kind[];
   /** The cookie a working sign-in sets, like `session`. */
@@ -3365,7 +3383,7 @@ export type TrackerScript = {
   /**
    * The site's address, filled in for each new Tracker.
    * 
-   * It becomes the `url` of each new Tracker that uses this script.
+   * It becomes the `site.url` of each new Tracker that uses this script.
    */
   url?: string | null;
 };
@@ -3660,7 +3678,7 @@ export type WarningDetail = {
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key";
 
 /** An item a save wrote. */
 export type Written = {

@@ -90,9 +90,9 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
         .await
         .unwrap();
     let indexer: Tracker = serde_json::from_value(json!({
-        "script": "site", "url": url, "max_pages": 1,
+        "script": "site", "site": {"url": url, "access": {"api_key": "key"}},
+        "searching": {"max_pages": 1},
         "rate_limit": {"calls": "6000/m", "burst": 100},
-        "access": {"api_key": "key"},
     }))
     .unwrap();
     let script: TrackerScript = serde_saphyr::from_str(SCRIPT).unwrap();

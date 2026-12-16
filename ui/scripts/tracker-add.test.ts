@@ -26,7 +26,6 @@ test("a script a Tracker uses, by its id or as its script, is no longer offered"
 test("a picked script becomes a Tracker at its address with each key left to fill in", () => {
   assert.deepEqual(newTracker(scripts[1] as ListedScript), {
     script: "two",
-    url: "https://two.example",
-    access: { user: "", password: "" },
+    site: { url: "https://two.example", access: { user: "", password: "" } },
   });
 });

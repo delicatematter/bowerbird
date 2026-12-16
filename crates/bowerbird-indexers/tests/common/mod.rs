@@ -48,7 +48,7 @@ pub fn open(script: &str, id: &IndexerId, url: &str, dir: &Path) -> (Indexers, S
     open_trackers(script, &[(id.clone(), json!({"url": url}))], dir)
 }
 
-/// [`open`] with a Tracker for each of `trackers`, its fields over the defaults there.
+/// [`open`] with a Tracker for each of `trackers`, its `site` fields over the defaults there.
 pub fn open_trackers(
     script: &str,
     trackers: &[(IndexerId, Value)],
@@ -57,12 +57,12 @@ pub fn open_trackers(
     let secrets = Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
     let items = trackers.iter().map(|(id, fields)| {
         let mut item = json!({
-            "script": script, "max_pages": 1,
+            "script": script, "searching": {"max_pages": 1},
             "rate_limit": {"calls": "6000/m", "burst": 100},
-            "access": {"username": "username", "password": "password"},
+            "site": {"access": {"username": "username", "password": "password"}},
         });
-        let item_fields = item.as_object_mut().unwrap();
-        item_fields.extend(fields.as_object().unwrap().clone());
+        let site = item["site"].as_object_mut().unwrap();
+        site.extend(fields.as_object().unwrap().clone());
         let tracker: Tracker = serde_json::from_value(item).unwrap();
         (id.clone(), tracker)
     });

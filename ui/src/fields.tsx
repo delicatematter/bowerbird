@@ -1,6 +1,6 @@
 // Inputs drawn from a Field (settings_get, config_schema), so no page names a key. A page's
 // edits wait in one Draft until its Save sends them all in one settings_save.
-import { createContext, useContext, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
 import { ErrorBox, announceChange, toOperationError, useLoad } from "./common";
 import { ProfileSelect } from "./profile-select";
@@ -346,12 +346,12 @@ export function errorLookup(errors: SaveFieldError[]): ErrorLookup {
 /** A condition's Switch before its value; off, the value is hidden. */
 type Check = { on: boolean; onChange: (on: boolean) => void };
 
-/** A Field and everything under it, labeled with its YAML key. `above`: the group it sits in. */
+/** A Field and everything under it, labeled with its whole key (#1805). `above`: the group it sits in. */
 export function FieldEditor(props: { field: Field; access: Access; label?: string; above?: Field; check?: Check }) {
   const { field, access, label, above, check } = props;
   const about = useId();
   if (access.shows && !access.shows(field)) return null;
-  const name = label ?? lastKey(field.key);
+  const name = label ?? field.key;
   const described = field.description ? about : undefined;
   const read = access.read(field.key);
   // A key left out, or a choice set to null, holds its default: the input shows that, not unset.
@@ -369,7 +369,7 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   return (
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key}>
       <span className="field-key">
-        <code>{name}</code>
+        <code>{breakable(name)}</code>
         <RequiredMark when={mustGive(field)} />
         <HelpMark field={field} name={name} id={described} />
         {changed && <span className="visually-hidden"> changed</span>}
@@ -451,6 +451,16 @@ const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "
 /** An empty choice: an unset `filesystem` is the probe's, as the Add Media path form says. */
 const unsetWord = (field: Field) => (field.key === "storage.filesystem" ? "Probe" : "unset");
 
+/** A whole key wraps after a `.` or `_`, never inside a word. */
+function breakable(key: string) {
+  return key.split(/(?<=[._])/).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
 /** A value as its input shows it: "15m", "on", "unset". */
 function shownValue(field: Field, value: unknown): string {
   if (value === null || value === undefined) return unsetWord(field);
@@ -520,7 +530,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
     <fieldset className="field-group" data-key={field.key}>
       <legend>
         <span>
-          <span className="group-name">{groupWords(name)}</span>
+          <span className="group-name">{groupWords(lastKey(name))}</span>
           <HelpMark field={field} name={name} id={about} />
         </span>
         {field.nullable && !field.locked && (
@@ -555,7 +565,7 @@ export function Input(props: {
   switch (field.shape) {
     case "text": {
       const text = typeof value === "string" ? value : "";
-      const placeholder = typeof field.default === "string" ? field.default : field.nullable ? "unset" : undefined;
+      const placeholder = placeholderOf(field);
       const set = (next: string) => onChange(fromText(field, next));
       return text.includes("\n") ? (
         <textarea aria-label={label} aria-describedby={describedBy} value={text} disabled={disabled} rows={Math.min(24, text.split("\n").length + 1)} onChange={(e) => set(e.target.value)} />
@@ -570,7 +580,7 @@ export function Input(props: {
     case "rate":
     case "percent":
     case "frequency": {
-      const placeholder = typeof field.default === "string" ? field.default : field.nullable ? "unset" : undefined;
+      const placeholder = placeholderOf(field);
       return (
         <input
           type="text"
@@ -628,6 +638,13 @@ export function Input(props: {
   }
 }
 
+/** What an empty input shows: a value in the form the Field takes (#1805). */
+/** A cleared input shows the value that will apply, if any, before an example. */
+const placeholderOf = (field: Field) =>
+  typeof field.default === "string" || typeof field.default === "number"
+    ? String(field.default)
+    : field.example ?? (field.nullable ? "unset" : undefined);
+
 function NumberInput(props: {
   field: Field;
   value: unknown;
@@ -651,7 +668,7 @@ function NumberInput(props: {
         aria-label={props.label}
         aria-describedby={props.describedBy}
         value={text}
-        placeholder={typeof field.default === "number" ? String(field.default) : field.nullable ? "unset" : undefined}
+        placeholder={placeholderOf(field)}
         disabled={props.disabled}
         onChange={(event) => {
           setText(event.target.value);

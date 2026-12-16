@@ -12,26 +12,28 @@ pub struct SeedingRule {
     ///
     /// Off, Unmanaged: the client's own limits apply.
     pub managed: bool,
-    /// Removed once its ratio reaches this.
+    /// Removed once its upload ratio reaches this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(example = 2.0)]
     pub ratio: Option<f64>,
     /// Removed once it has seeded this long.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(example = "7d")]
     pub seed_time: Option<Span>,
-    /// Removed once any one condition is met, or all of them.
-    #[serde(default, skip_serializing_if = "SeedingWhen::is_any")]
-    pub when: SeedingWhen,
+    /// Remove at the first condition met, or once all are.
+    #[serde(default, skip_serializing_if = "RemoveWhen::is_any")]
+    pub remove_when: RemoveWhen,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum SeedingWhen {
+pub enum RemoveWhen {
     #[default]
     Any,
     All,
 }
 
-impl SeedingWhen {
+impl RemoveWhen {
     fn is_any(&self) -> bool {
         *self == Self::Any
     }
@@ -42,7 +44,7 @@ impl SeedingRule {
         managed: false,
         ratio: None,
         seed_time: None,
-        when: SeedingWhen::Any,
+        remove_when: RemoveWhen::Any,
     };
 
     pub fn validate(&self) -> Vec<ValidationError> {

@@ -59,19 +59,27 @@ test("a refusal naming a group reads on the group", async () => {
 
 test("a refusal naming one of a Tracker's rules reads on its rules", async () => {
   const rule = field("", "group", { fields: [field("kind", "choice", { choices: ["film", "show"] }), field("tags", "list", { item: field("", "text") })] });
-  const item = { script: "lanternhall", url: "https://lanternhall.example/", used_for: [{ kind: "film" }] };
+  const item = { script: "lanternhall", site: { url: "https://lanternhall.example/" }, searching: { used_for: [{ kind: "film" }] } };
   const page = await mount(() => createElement(TrackerPage, { id: "lanternhall" }), "/settings/trackers/lanternhall", {
     tracker_list: {
       scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
       trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" }],
     },
     config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item }] }] },
-    config_schema: { fields: { tracker: [field("url", "text", { required: true }), field("used_for", "list", { item: rule })] }, kinds: {} },
+    config_schema: {
+      fields: {
+        tracker: [
+          field("site", "group", { required: true, fields: [field("site.url", "text", { required: true })] }),
+          field("searching", "group", { fields: [field("searching.used_for", "list", { item: rule })] }),
+        ],
+      },
+      kinds: {},
+    },
     feed_list: { feeds: [] },
     media_path_list: { media_paths: [], tags: [] },
-    settings_save: { errors: [{ kind: "tracker", id: "lanternhall", field: "used_for.0.tags", message: "no such Tag" }] },
+    settings_save: { errors: [{ kind: "tracker", id: "lanternhall", field: "searching.used_for.0.tags", message: "no such Tag" }] },
   });
-  await page.type(page.find<HTMLInputElement>("url", "input"), "https://lanternhall.example/new");
+  await page.type(page.find<HTMLInputElement>("site.url", "input"), "https://lanternhall.example/new");
   await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Save")[0] as HTMLElement);
-  assert.match(at(page, "used_for"), /no such Tag/);
+  assert.match(at(page, "searching.used_for"), /no such Tag/);
 });

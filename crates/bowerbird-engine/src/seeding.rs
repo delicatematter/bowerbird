@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use bowerbird_core::{RefusalCause, Span};
-use bowerbird_core::{SeedingRule, SeedingWhen};
+use bowerbird_core::{RemoveWhen, SeedingRule};
 
 /// Why its Tracker's `seeding` removes the Download now, if it does. `ratio` is `None` where
 /// the client does not say, which never meets its condition; `seeded` counts from placing,
@@ -31,9 +31,9 @@ pub(crate) fn removal(
     let every = checked.iter().all(Option::is_some);
     let met: Vec<String> = checked.into_iter().flatten().collect();
     let enough = !met.is_empty()
-        && match seeding.when {
-            SeedingWhen::Any => true,
-            SeedingWhen::All => every,
+        && match seeding.remove_when {
+            RemoveWhen::Any => true,
+            RemoveWhen::All => every,
         };
     enough.then(|| met.join(" and "))
 }
@@ -66,12 +66,12 @@ mod tests {
 
     const DAY: Duration = Duration::from_secs(86_400);
 
-    fn managed(ratio: Option<f64>, days: Option<u32>, when: SeedingWhen) -> SeedingRule {
+    fn managed(ratio: Option<f64>, days: Option<u32>, when: RemoveWhen) -> SeedingRule {
         SeedingRule {
             managed: true,
             ratio,
             seed_time: days.map(Span::days),
-            when,
+            remove_when: when,
         }
     }
 
@@ -81,20 +81,20 @@ mod tests {
         assert_eq!(removal(&unmanaged, Some(50.0), DAY * 365), None);
         let off = SeedingRule {
             managed: false,
-            ..managed(Some(1.0), Some(1), SeedingWhen::Any)
+            ..managed(Some(1.0), Some(1), RemoveWhen::Any)
         };
         assert_eq!(removal(&off, Some(50.0), DAY * 365), None);
     }
 
     #[test]
     fn a_seed_time_of_0s_removes_at_once() {
-        let at_once = managed(None, Some(0), SeedingWhen::Any);
+        let at_once = managed(None, Some(0), RemoveWhen::Any);
         assert!(removal(&at_once, None, Duration::ZERO).is_some());
     }
 
     #[test]
     fn any_is_whichever_comes_first() {
-        let any = managed(Some(2.0), Some(5), SeedingWhen::Any);
+        let any = managed(Some(2.0), Some(5), RemoveWhen::Any);
         assert_eq!(removal(&any, Some(1.9), DAY * 4), None);
         assert_eq!(
             removal(&any, Some(2.0), DAY * 4).as_deref(),
@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn all_waits_for_both() {
-        let all = managed(Some(2.0), Some(5), SeedingWhen::All);
+        let all = managed(Some(2.0), Some(5), RemoveWhen::All);
         assert_eq!(removal(&all, Some(2.0), DAY * 4), None);
         assert_eq!(removal(&all, Some(0.1), DAY * 5), None);
         assert_eq!(
@@ -119,18 +119,18 @@ mod tests {
 
     #[test]
     fn a_ratio_the_client_does_not_say_never_meets_its_condition() {
-        let any = managed(Some(2.0), Some(5), SeedingWhen::Any);
+        let any = managed(Some(2.0), Some(5), RemoveWhen::Any);
         assert_eq!(removal(&any, None, DAY * 4), None);
         assert!(removal(&any, None, DAY * 5).is_some());
-        let all = managed(Some(2.0), Some(5), SeedingWhen::All);
+        let all = managed(Some(2.0), Some(5), RemoveWhen::All);
         assert_eq!(removal(&all, None, DAY * 365), None);
-        let ratio = managed(Some(2.0), None, SeedingWhen::Any);
+        let ratio = managed(Some(2.0), None, RemoveWhen::Any);
         assert_eq!(removal(&ratio, None, DAY * 365), None);
     }
 
     #[test]
     fn a_rule_with_no_condition_never_removes() {
-        for when in [SeedingWhen::Any, SeedingWhen::All] {
+        for when in [RemoveWhen::Any, RemoveWhen::All] {
             let empty = managed(None, None, when);
             assert_eq!(removal(&empty, Some(50.0), DAY * 365), None);
         }

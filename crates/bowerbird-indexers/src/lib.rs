@@ -40,7 +40,7 @@ pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions, Standing};
 pub use sign_in_hold::{HoldWhy, SignInHold};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{StoredRateLimits, TABLES};
-pub use tracker::Tracker;
+pub use tracker::{Searching, Site, Tracker};
 pub use tracker_script::{
     IndexerScripts, ScriptOrigin, SignIn, TrackerScript, built_in, check_source,
     validate_indexer_script,
@@ -71,11 +71,11 @@ pub fn validate_indexer(
             return vec![ValidationError::new("script", "no such Tracker script")];
         };
         script
-            .missing_access(|name| indexer.access.contains_key(name))
+            .missing_access(|name| indexer.site.access.contains_key(name))
             .into_iter()
             .map(|name| {
                 ValidationError::new(
-                    format!("access.{name}"),
+                    format!("site.access.{name}"),
                     format!("the script {script_id} needs it: name a Secret"),
                 )
             })

@@ -656,6 +656,9 @@
             "additionalProperties": false,
             "properties": {
               "burst": {
+                "examples": [
+                  5
+                ],
                 "minimum": 0,
                 "type": "integer"
               },

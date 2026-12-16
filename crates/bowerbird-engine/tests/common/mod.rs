@@ -536,13 +536,13 @@ pub fn now() -> i64 {
 pub fn managed(
     ratio: Option<f64>,
     days: Option<u32>,
-    when: bowerbird_core::SeedingWhen,
+    when: bowerbird_core::RemoveWhen,
 ) -> bowerbird_core::SeedingRule {
     bowerbird_core::SeedingRule {
         managed: true,
         ratio,
         seed_time: days.map(bowerbird_core::Span::days),
-        when,
+        remove_when: when,
     }
 }
 

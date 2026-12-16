@@ -141,20 +141,28 @@ test("a Secret never stored shows no mask", async () => {
   assert.equal(page.find<HTMLInputElement>("tmdb.api_key", "input").placeholder, "");
 });
 
-const TRACKER = { script: "lanternhall", url: "https://lanternhall.example/", rate_limit: { calls: "10/m", burst: 5 } };
+const TRACKER = { script: "lanternhall", site: { url: "https://lanternhall.example/" }, rate_limit: { calls: "10/m", burst: 5 } };
 const tracker = {
   tracker_list: {
     scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
     trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" }],
   },
   config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item: TRACKER }] }] },
-  config_schema: { fields: { tracker: [field("url", "text", { required: true }), field("priority", "integer", { default: 25 })] }, kinds: {} },
+  config_schema: {
+    fields: {
+      tracker: [
+        field("site", "group", { required: true, fields: [field("site.url", "text", { required: true })] }),
+        field("searching", "group", { fields: [field("searching.priority", "integer", { default: 25 })] }),
+      ],
+    },
+    kinds: {},
+  },
   feed_list: { feeds: [] },
   media_path_list: { media_paths: [], tags: [] },
   settings_save: {
     change: null,
     config: [],
-    errors: [{ kind: "tracker", id: "lanternhall", field: "url", message: "required" }],
+    errors: [{ kind: "tracker", id: "lanternhall", field: "site.url", message: "required" }],
     restarting: false,
     secrets: [],
     settings: [],
@@ -166,16 +174,16 @@ test("a Tracker's page has Cancel beside both Saves; a required key is marked, a
   saveHasCancel(page);
   assert.equal(page.findAll((element) => element.textContent === "Save").length, 2);
   const marked = (key: string) => !!page.findAll((element) => element.dataset.key === key)[0]?.querySelector(".required-mark");
-  assert.equal(marked("url"), true);
-  assert.equal(marked("priority"), false);
+  assert.equal(marked("site.url"), true);
+  assert.equal(marked("searching.priority"), false);
 });
 
 test("Save stops at an emptied required text, saying required at the field", async () => {
   const page = await mount(() => createElement(TrackerPage, { id: "lanternhall" }), "/settings/trackers/lanternhall", tracker);
-  await page.type(page.find<HTMLInputElement>("url", "input"), "");
-  const error = () => page.findAll((element) => element.dataset.key === "url")[0]?.querySelector(".field-error")?.textContent;
+  await page.type(page.find<HTMLInputElement>("site.url", "input"), "");
+  const error = () => page.findAll((element) => element.dataset.key === "site.url")[0]?.querySelector(".field-error")?.textContent;
   assert.equal(error(), "required");
   await page.click(page.findAll((element) => element.textContent === "Save")[0] as HTMLElement);
   assert.equal(error(), "required");
-  assert.equal(document.activeElement?.getAttribute("aria-label"), "url", "focus at the refused field");
+  assert.equal(document.activeElement?.getAttribute("aria-label"), "site.url", "focus at the refused field");
 });

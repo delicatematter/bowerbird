@@ -79,7 +79,7 @@ fn config(dir: &Path, store: &Store) -> Config {
 fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
     let config = dir.join("config").display().to_string();
     let library = |media_paths: &str| format!("media_paths: {media_paths}\n");
-    let indexer = |more: &str| format!("url: https://a.example/\nscript: tracker_three\n{more}\n");
+    let indexer = |more: &str| format!("site:\n  url: https://a.example/\nscript: tracker_three\n{more}\n");
     let script = |more: &str| format!("source: 'fn search(input) {{ [] }}'\n{more}\n");
     let sink =
         |more: &str| format!("url: https://a.example/\napi_key: jellyfin_sink.s.key\n{more}\n");
@@ -157,14 +157,26 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
                 library("[{id: a, path: /m}]")
             ),
         ),
-        ("tracker", "i", indexer(&format!("max_pages: {TYPED}"))),
-        ("tracker", "i", indexer(&format!("feed: {TYPED}"))),
-        ("tracker", "i", indexer(&format!("rate_limit: {TYPED}"))),
-        ("tracker", "i", indexer(&format!("priority: {TYPED}"))),
         (
             "tracker",
             "i",
-            format!("url: https://a.example/\nscript: {TYPED}\n"),
+            indexer(&format!("searching:\n  max_pages: {TYPED}")),
+        ),
+        (
+            "tracker",
+            "i",
+            indexer(&format!("searching:\n  feed: {TYPED}")),
+        ),
+        ("tracker", "i", indexer(&format!("rate_limit: {TYPED}"))),
+        (
+            "tracker",
+            "i",
+            indexer(&format!("searching:\n  priority: {TYPED}")),
+        ),
+        (
+            "tracker",
+            "i",
+            format!("site:\n  url: https://a.example/\nscript: {TYPED}\n"),
         ),
         ("tracker", "i", format!("url: {TYPED}\nscript: tracker_three\n")),
         ("tracker_script", "s", script(&format!("hosts: [{TYPED}/]"))),

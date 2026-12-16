@@ -27,10 +27,15 @@
 **Because:** with two files a reset had to save the default over the file's value, and a reset on Downloads once wrote null over `qbittorrent.url` and turned the client off (#747); one file has one answer to "where is this set". The cost: comments in `settings.yaml` are lost at the first save, and a read-only `settings.yaml` (a ConfigMap) makes every save fail; such a deployment sets keys by environment instead.
 **Revisit if:** a deployment needs `settings.yaml` read-only and saves through the page.
 
-### A key no Field names is dropped with a warning
-**Chose:** a key in `settings.yaml` that no Field names (the walk `settings_get` serves) is named in one WARN line (file and key) at start and left out of its section; the next save writes the file without it. `settings_save` refuses one by name, and the environment stays strict. A known key of the wrong type still stops the start.
-**Over:** `deny_unknown_fields` refusing the start; keeping it, listing it on the Settings pages and removing it by a reset (#561), which nobody asked for (#746); a Warning; a migration per rename.
-**Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept. A Warning is about a stored thing; this is a file key.
+### A key no Field names is dropped, and raises a Warning
+**Chose:** a key in `settings.yaml` or a Config item's file that no Field names (the walk `settings_get` and `config_schema` serve) is left out at start, named in one WARN line, and raises one `unknown_key` Warning naming the file and the key (#1805). A start or a save that no longer finds it closes it; the next save of its file writes it out. `settings_save` refuses one by name, and the environment stays strict. A known key of the wrong type still stops the start.
+**Over:** `deny_unknown_fields` refusing the start; keeping it, listing it on the Settings pages and removing it by a reset (#561), which nobody asked for (#746); a log line alone; a migration per rename.
+**Because:** an upgrade that removes or renames a key must not cost a start of an instance whose state is kept, and a person must see what it dropped: a log line reaches no one (the project's ruling on #1805).
+
+### Every key is `section.name`
+**Chose:** every key sits under the section the page shows it in: a setting under its `settings.yaml` section, a Tracker's under its page's `site`, `script`, `rate_limit`, `seeding` or `searching` (#1805). Pages show each key whole. Renamed, with no alias: a Tracker's `on`, `url`, `proxy` and `access` to `site.*`; `feed`, `max_pages`, `priority`, `used_for` and `preferred_for` to `searching.*`; `seeding.when` to `seeding.remove_when`. An item edited as one form (a Profile, the Library, a Jellyfin server, a Tracker script) keeps its keys bare under the item until the project rules (#1919).
+**Over:** bare keys on a page beside prefixed ones; leaf keys on the page under a heading; reading the old names as aliases; a start rewrite of old files. An old key raises an `unknown_key` Warning instead, and a person saves the new one: there is no data to keep.
+**Because:** a product decision. A Tracker's `script` waits for the Adapter rename (#1810).
 
 ### A length of time is a Span; no key names its unit
 **Chose:** every setting and Config field that is a length of time is a `Span`, written as whole-number parts largest first (`1w2d`, `5d12h`, `2h15s`, `0s`; a week is 7 days, a day 24 hours), and its key drops the unit (#1212). A Span keeps its parts as written, so `7d` reads back `7d`; two Spans are equal by length. A bare number, a fraction, a negative or an unknown letter is refused, naming the form. Renamed, with no alias:

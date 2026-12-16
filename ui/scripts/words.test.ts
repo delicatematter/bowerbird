@@ -479,16 +479,16 @@ test("a Tracker's seeding rule reads as #1217's decision table names it", () => 
   assert.equal(seedingWords({ managed: false }), "Unmanaged");
   // Conditions saved under Unmanaged are not followed.
   assert.equal(seedingWords({ managed: false, ratio: 2, seed_time: "5d" }), "Unmanaged");
-  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", when: "any" }), "ratio 2 · 5d");
-  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", when: "all" }), "ratio 2 + 5d");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", remove_when: "any" }), "ratio 2 · 5d");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "5d", remove_when: "all" }), "ratio 2 + 5d");
   for (const when of ["any", "all"] as const) {
-    assert.equal(seedingWords({ managed: true, ratio: 1.5, when }), "ratio 1.5", when);
-    assert.equal(seedingWords({ managed: true, seed_time: "1d12h", when }), "1d12h", when);
+    assert.equal(seedingWords({ managed: true, ratio: 1.5, remove_when: when }), "ratio 1.5", when);
+    assert.equal(seedingWords({ managed: true, seed_time: "1d12h", remove_when: when }), "1d12h", when);
   }
   // `0s` is how a person asks for at once (#1217).
   assert.equal(seedingWords({ managed: true, seed_time: "0s" }), "At once");
-  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "0s", when: "any" }), "At once");
-  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "0s", when: "all" }), "ratio 2");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "0s", remove_when: "any" }), "At once");
+  assert.equal(seedingWords({ managed: true, ratio: 2, seed_time: "0s", remove_when: "all" }), "ratio 2");
 });
 
 test("an ended Job reads what became of its files (#906)", () => {

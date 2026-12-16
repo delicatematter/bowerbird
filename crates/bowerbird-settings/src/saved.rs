@@ -141,6 +141,12 @@ impl SavedSettings {
         &self.running
     }
 
+    /// Each key `settings.yaml` holds that no Field names, as the next start reads it.
+    pub fn unknown(&self) -> Result<Vec<String>, SaveError> {
+        let next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
+        Ok(next.unknown.keys().cloned().collect())
+    }
+
     pub fn view(&self) -> Result<SettingsView, SaveError> {
         let next = self.next.lock().map_err(|_| SaveError::Poisoned)?.clone();
         Ok(SettingsView {

@@ -195,6 +195,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   }
   if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT}</Link>;
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
+  if (warning.kind === "unknown_key") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/library">{unplacedWords(warning)}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
@@ -287,7 +288,7 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
             </dd>
           </>
         )}
-        {warning.reason && warning.kind !== "no_media_path" && (
+        {warning.reason && !["no_media_path", "unknown_key"].includes(warning.kind) && (
           <>
             <dt>Reason</dt>
             <dd>{warning.reason}</dd>
@@ -435,6 +436,7 @@ function aboutWords(warning: Warning, names: Names): string {
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
   if (warning.kind === "client_unavailable") return DOWNLOAD_CLIENT;
   if (warning.kind === "history_unreadable") return historySource(warning);
+  if (warning.kind === "unknown_key") return warning.reason ?? "";
   if (warning.kind === "no_media_path") return unplacedWords(warning);
   if (warning.indexer_id) return names.tracker(warning.indexer_id);
   return warning.media_path_id ?? "";

@@ -67,9 +67,9 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 `ui/scripts/copy-check.mjs` runs in CI after the UI build and fails on any string in `ui/src` over twelve words that `ui/scripts/copy-allow.json` does not list with a reason. It also fails on a string of three words or more that reads as prose (a full stop, a joining word, an aside, a verb from a short list): short sentences slipped past the length limit, and narration is mostly short. `--max 5 --list` prints the copy inventory. It also fails on page text naming an operation, on JSX text holding a key such as `media_path` outside a `<code>` (#1655), and on any read of a `hint`. It sees one literal at a time, so a sentence built with `+` or `.join` slips past it. It also holds page text and every tooltip to the writing guide's swap table and tooltip length ([writing.md](../conventions/writing.md#the-check)).
 
 ### Settings subpages edit through Fields and one Draft
-**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labeled with its YAML key; a nested key sits under its group as YAML nests it, the group and section named in words ("Rate limit", `groupWords`) and so is a choice's value (`choiceWords`: `radarr_metadata` reads "Radarr's metadata service", the stored value unchanged). A Media path's empty `filesystem` choice reads Probe, as on the Add Media path form. Every edit of a subpage's own settings waits in one Draft, marked in `--changed` with a dot, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field does the same. Cancel beside it, or Escape in a field, empties the Draft. An item of a list is edited in its own form (below), which holds a Draft of its own with its own Save. Errors show beside their keys, a list row's on its row (#1474). A list drawn as raw JSON lists each refusal inside it below the input, with its key; a group shows its own (#1602). The rest stays as typed. A link away asks once; a reload asks through the browser. Sections fold, open when a page has five or fewer. Scripts' source text stays a plain text area. A key a save restarts for says Restarts beside its input, with `Field.restarts` behind its question mark.
+**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labeled with its whole key (#1805); a nested key sits under its group as YAML nests it, the group and section named in words ("Rate limit", `groupWords`) and so is a choice's value (`choiceWords`: `radarr_metadata` reads "Radarr's metadata service", the stored value unchanged). A Media path's empty `filesystem` choice reads Probe, as on the Add Media path form. Every edit of a subpage's own settings waits in one Draft, marked in `--changed` with a dot, until Save (top right and bottom, only while something changed) sends one `settings_save`; Enter in a field does the same. Cancel beside it, or Escape in a field, empties the Draft. An item of a list is edited in its own form (below), which holds a Draft of its own with its own Save. Errors show beside their keys, a list row's on its row (#1474). A list drawn as raw JSON lists each refusal inside it below the input, with its key; a group shows its own (#1602). The rest stays as typed. A link away asks once; a reload asks through the browser. Sections fold, open when a page has five or fewer. Scripts' source text stays a plain text area. A key a save restarts for says Restarts beside its input, with `Field.restarts` behind its question mark.
 **Over:** a form per page; saving each field as it changes.
-**Because:** the project (#389): everything a field, keys as in YAML, one Save; group names (#842) and choice values (#872) in words, leaf keys as in YAML. Folding keeps a page with many sections within a few screens. Built-in Profiles show as rows too: saving one makes a Config Profile of its id. #1302: a restart is the named exception, so the page names it; the reason comes from `settings_get`, so a person and an agent read the same words. A list row's error sits on its row because `settings_save` names the row or its key (`levels.0`), never the list.
+**Because:** the project (#389): everything a field, keys as in YAML, one Save; group names (#842) and choice values (#872) in words, keys whole as in the schema. Folding keeps a page with many sections within a few screens. Built-in Profiles show as rows too: saving one makes a Config Profile of its id. #1302: a restart is the named exception, so the page names it; the reason comes from `settings_get`, so a person and an agent read the same words. A list row's error sits on its row because `settings_save` names the row or its key (`levels.0`), never the list.
 **Revisit if:** a key needs an input its shape does not give (a duration typed as `1h`); then a shape, not a page.
 
 ### Save and Cancel are one control
@@ -92,6 +92,11 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Over:** serde's message ("invalid type: string, expected u32"); checking only in the browser.
 **Because:** #491: a Rust type name tells the operator nothing, and an agent calling `settings_save` gets the words a person sees.
 
+### An empty input shows a value in its form
+**Chose:** every typed Field serves `example`, a value in the form it takes, and its empty input shows it (#1805). A Span, Rate, Percent or Frequency has its shape's; a text or a number takes its key's `#[schemars(example = ...)]`, which agents read in the schema too. `every_typed_key_has_an_example` fails on one without. A Tracker script has none: no page edits it.
+**Over:** the default, or `unset`, as the placeholder; a hint line under the field.
+**Because:** a product decision. A default is shown as the value already; an example is what to type.
+
 ### A list is rows; Add and Edit open the thing's own form
 A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, users) is rows with nothing editable in a row, one `Add <thing>` at its head, and the row's actions at its end. Add and Edit open the same form: `Dialog` (`ui/src/form.tsx`) for a handful of fields, `FormPage` at its own address for a thing with sections (a Profile at `/settings/profiles/<id>`, a Tracker at `/settings/trackers/<id>`); a page that sets single values stays one form.
 
@@ -106,13 +111,13 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** a product decision. One Draft keeps one Save on a page that also holds `trackers.backlog_search`.
 
 ### A Tracker opens on its own page
-**Chose:** Settings > Trackers is rows (name, state, script, seeding, Feed, and an `on` Switch that saves at once, #1523) and the scripts saved in Config, each with Remove; a row opens the Tracker's page at `/settings/trackers/<id>`, and Add Tracker the same page at `/settings/trackers/new`, whose first field picks a script no Tracker uses yet and gives the Tracker that script's id. The page is one Draft in sections, two columns on a wide window. `ui/src/tracker-sections.json` places each Field, and `every_tracker_field_has_one_section_on_its_page` fails on a Field it leaves out. `trackers.backlog_search` is on Settings > Schedules.
+**Chose:** Settings > Trackers is rows (name, state, script, seeding, Feed, and a `site.on` Switch that saves at once, #1523) and the scripts saved in Config, each with Remove; a row opens the Tracker's page at `/settings/trackers/<id>`, and Add Tracker the same page at `/settings/trackers/new`, whose first field picks a script no Tracker uses yet and gives the Tracker that script's id. The page is one Draft in sections, two columns on a wide window. Each top-level Field is a section; `ui/src/tracker-sections.json` places them in columns, and `every_tracker_field_has_one_section_on_its_page` fails on a Field it leaves out. `trackers.backlog_search` is on Settings > Schedules.
 **Over:** a `FormPage` drawn from the Field list in order, like a Profile's; a dialog; a settings section on the Trackers page for the backlog search.
-**Because:** a product decision. Named sections keep the sign-in, the script, the Rate limit and seeding apart as more settings arrive. The backlog search paces every search, not one Tracker, and the list holds no input but the `on` Switch.
+**Because:** a product decision. Named sections keep the sign-in, the script, the Rate limit and seeding apart as more settings arrive. The backlog search paces every search, not one Tracker, and the list holds no input but the `site.on` Switch.
 **Revisit if:** one section grows taller than the rest of the page together; then it gets a page of its own.
 
 ### A seeding condition is turned on with a Switch
-**Chose:** in a Tracker's Seeding section, `seeding.ratio` and `seeding.seed_time` each have a Switch before their value.
+**Chose:** in a Tracker's Seeding section, `seeding.ratio` and `seeding.seed_time` each have a Switch before their value, and their own question mark.
 **Over:** a checkbox per condition.
 **Because:** every on/off on every page is the one `Switch` (#959), and `switch.test.ts` fails on a checkbox. A Switch reads the same as `seeding.managed` above it.
 **Revisit if:** the project asks for checkboxes here by name.
@@ -301,7 +306,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** a confirm needs more than a sentence and two buttons, such as a choice of what to keep.
 
 ### Activity's Feeds lists only Trackers with a Feed
-**Chose:** a Tracker saved with `feed: false` is left out of Activity's Feeds.
+**Chose:** a Tracker saved with `searching.feed: false` is left out of Activity's Feeds.
 **Over:** listing it with a neutral "No Feed" and its search Schedule.
 **Because:** #829: its row could never change, and `missing_search` searches it instead ([Feed](vocabulary.md)); whether it is failing shows on the Trackers page.
 **Revisit if:** someone looks for a Tracker on Activity and cannot find it.

@@ -103,7 +103,7 @@ impl Indexers {
     /// An off Tracker is left out, so nothing the engine runs can call it.
     fn build(&self, items: &BTreeMap<IndexerId, Tracker>) -> Built {
         let mut indexers = Built::new();
-        for (id, indexer) in items.iter().filter(|(_, indexer)| indexer.on) {
+        for (id, indexer) in items.iter().filter(|(_, indexer)| indexer.site.on) {
             match self.script_indexer(id, indexer) {
                 Ok(built) => {
                     indexers.insert(id.clone(), Arc::new(built));
@@ -164,7 +164,7 @@ impl Indexers {
         let Some(script) = self.scripts.get(&indexer.script) else {
             return StandingDetail::None;
         };
-        let Some(values) = (indexer.access.iter())
+        let Some(values) = (indexer.site.access.iter())
             .map(|(access, name)| Some((access.clone(), self.secrets.get(name)?)))
             .collect::<Option<BTreeMap<String, Plaintext>>>()
         else {
@@ -218,8 +218,8 @@ impl Indexers {
             errors.extend(foreign_secrets(
                 Tracker::KEY,
                 &config_id,
-                (item.access.iter())
-                    .map(|(access, name)| (format!("tracker.access.{access}"), name.as_str())),
+                (item.site.access.iter())
+                    .map(|(access, name)| (format!("tracker.site.access.{access}"), name.as_str())),
             ));
             if saved.is_none()
                 && let Some(other) = (self.items().keys())
@@ -251,16 +251,16 @@ impl Indexers {
                 .with_hint("give script, an unsaved one, or name one tracker_list shows")
             })?,
         };
-        for name in script.missing_access(|name| item.access.contains_key(name)) {
+        for name in script.missing_access(|name| item.site.access.contains_key(name)) {
             errors.push(ValidationError::new(
-                format!("tracker.access.{name}"),
+                format!("tracker.site.access.{name}"),
                 "the script needs it: name a Secret",
             ));
         }
         if !errors.is_empty() {
             return Ok(Err(errors));
         }
-        item.max_pages = 1;
+        item.searching.max_pages = 1;
         // Read again: a save since `saved` owns the limit now.
         if self.get(id).is_none() {
             let key = RateLimitKey::Indexer(id.clone());
@@ -276,12 +276,13 @@ impl Indexers {
         script: TrackerScript,
     ) -> Result<ScriptIndexer, OperationError> {
         let values = indexer
+            .site
             .access
             .iter()
             .map(|(access, name)| Ok((access.clone(), self.secret(name)?)))
             .collect::<Result<BTreeMap<String, Plaintext>, OperationError>>()?;
         // Every Site request and link fetch goes out through the ScriptIndexer's client.
-        let http = match &indexer.proxy {
+        let http = match &indexer.site.proxy {
             Some(proxy) => self.http.through(proxy)?,
             None => self.http.clone(),
         };
@@ -356,6 +357,7 @@ mod tests {
     use tokio::sync::watch;
 
     use super::*;
+    use crate::tracker::{Searching, Site};
 
     fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
@@ -386,27 +388,26 @@ mod tests {
         assert!(indexers.indexers().is_empty());
 
         let indexer = Tracker {
-            on: true,
-            url: "https://tracker-one.example/".to_owned(),
-            proxy: None,
+            site: Site {
+                on: true,
+                url: "https://tracker-one.example/".to_owned(),
+                proxy: None,
+                access: BTreeMap::new(),
+            },
             script: TrackerScriptId::new("tracker_one"),
-            access: BTreeMap::new(),
-            max_pages: 1,
             rate_limit: None,
-            feed: true,
-            priority: None,
-            used_for: Vec::new(),
-            preferred_for: Vec::new(),
             seeding: None,
+            searching: Searching {
+                max_pages: 1,
+                ..Searching::default()
+            },
         };
         let id = IndexerId::new("one");
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), indexer.clone())])));
         assert_eq!(indexers.indexers().keys().collect::<Vec<_>>(), [&id]);
 
-        let off = Tracker {
-            on: false,
-            ..indexer
-        };
+        let mut off = indexer;
+        off.site.on = false;
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), off)])));
         assert!(
             indexers.indexers().is_empty(),
@@ -419,7 +420,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn an_indexer_without_a_rate_limit_takes_its_scripts_100_an_hour() {
         let indexer: Tracker = serde_json::from_value(serde_json::json!({
-            "script": "tracker_one", "url": "https://tracker-one.example/",
+            "script": "tracker_one", "site": {"url": "https://tracker-one.example/"},
         }))
         .unwrap();
         let id = IndexerId::new("one");
@@ -461,18 +462,19 @@ mod tests {
         let key = RateLimitKey::Indexer(id.clone());
         let config = |rate_limit: Option<RateLimit>| {
             let indexer = Tracker {
-                on: true,
-                url: "https://tracker-one.example/".to_owned(),
-                proxy: None,
+                site: Site {
+                    on: true,
+                    url: "https://tracker-one.example/".to_owned(),
+                    proxy: None,
+                    access: BTreeMap::new(),
+                },
                 script: TrackerScriptId::new("tracker_one"),
-                access: BTreeMap::new(),
-                max_pages: 1,
                 rate_limit,
-                feed: true,
-                priority: None,
-                used_for: Vec::new(),
-                preferred_for: Vec::new(),
                 seeding: None,
+                searching: Searching {
+                    max_pages: 1,
+                    ..Searching::default()
+                },
             };
             Arc::new(BTreeMap::from([(id.clone(), indexer)]))
         };
@@ -513,18 +515,19 @@ mod tests {
     #[test]
     fn an_unchanged_config_keeps_its_indexer_until_the_next_apply() {
         let indexer = Tracker {
-            on: true,
-            url: "https://tracker-one.example/".to_owned(),
-            proxy: None,
+            site: Site {
+                on: true,
+                url: "https://tracker-one.example/".to_owned(),
+                proxy: None,
+                access: BTreeMap::new(),
+            },
             script: TrackerScriptId::new("tracker_one"),
-            access: BTreeMap::new(),
-            max_pages: 1,
             rate_limit: None,
-            feed: true,
-            priority: None,
-            used_for: Vec::new(),
-            preferred_for: Vec::new(),
             seeding: None,
+            searching: Searching {
+                max_pages: 1,
+                ..Searching::default()
+            },
         };
         let id = IndexerId::new("one");
         let items = || Arc::new(BTreeMap::from([(id.clone(), indexer.clone())]));

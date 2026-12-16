@@ -8,7 +8,7 @@ import { AddButton } from "../form";
 import { Help } from "../help";
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
-import { at } from "../tree";
+import { at, withAt } from "../tree";
 import { Named, namesOf, useTrackerList, type Names } from "../tracker-names";
 import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedScript, ListedTracker } from "../types";
 import {
@@ -32,7 +32,7 @@ export const NEW_TRACKER = "new";
 export const trackerPage = (id?: string) => `${TRACKERS}/${encodeURIComponent(id ?? NEW_TRACKER)}`;
 
 /** A Tracker item's `on`: absent is on. */
-export const switchedOn = (item: unknown) => at(item, "on") !== false;
+export const switchedOn = (item: unknown) => at(item, "site.on") !== false;
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 
@@ -111,7 +111,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; sc
   const to = trackerPage(file.id);
   const scriptId = at(file.item, "script");
   const script = scripts.find((s) => s.id === scriptId);
-  const feedOn = at(file.item, "feed") !== false;
+  const feedOn = at(file.item, "searching.feed") !== false;
   return (
     <tr
       className="row-link"
@@ -142,7 +142,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; sc
   );
 }
 
-/** Saves the item at once with `on` switched. */
+/** Saves the item at once with `site.on` switched. */
 function OnSwitch({ file, name }: { file: Item; name: string }) {
   const action = useAction();
   const item = file.item;
@@ -153,7 +153,7 @@ function OnSwitch({ file, name }: { file: Item; name: string }) {
         on={switchedOn(item)}
         label={`${name} on`}
         disabled={action.pending}
-        onChange={(on) => action.run(() => saveItems([{ kind: "tracker", id: file.id, item: { ...item, on } }]))}
+        onChange={(on) => action.run(() => saveItems([{ kind: "tracker", id: file.id, item: withAt(item, "site.on", on) }]))}
       />
       {action.error && <ErrorBox error={action.error} />}
     </>

@@ -31,6 +31,7 @@ use tokio::time::Instant;
 #[serde(default, deny_unknown_fields)]
 pub struct ServeSettings {
     /// The address and port to serve pages, REST and MCP on.
+    #[schemars(example = "127.0.0.1:7979")]
     pub listen: SocketAddr,
     /// Shadow chooses Releases, fetches nothing.
     pub mode: Mode,
@@ -886,10 +887,10 @@ pub(crate) mod tests {
             fn parse(response) { #{ listings: [] } }\n";
         let script =
             json!({"name": "Made Up", "url": "https://tracker.example/", "source": source});
-        let tracker = json!({"script": "tracker_three", "url": "https://tracker.example/", "access": {
+        let tracker = json!({"script": "tracker_three", "site": {"url": "https://tracker.example/", "access": {
             "username": "tracker.made-up.access.username",
             "password": "tracker.made-up.access.password",
-        }});
+        }}});
         let jellyfin =
             json!({"url": "http://jellyfin.test:8096", "api_key": "jellyfin_sink.made-up.api_key"});
         let with = |item: &serde_json::Value, key: &str, value: serde_json::Value| {
@@ -943,19 +944,19 @@ pub(crate) mod tests {
             (
                 "tracker",
                 KindCase {
-                    edit: with(&tracker, "max_pages", json!(5)),
+                    edit: with(&tracker, "searching", json!({"max_pages": 5})),
                     // The password typed where the Secret's name goes.
                     mistake: with(
                         &tracker,
-                        "access",
-                        json!({
+                        "site",
+                        json!({"url": "https://tracker.example/", "access": {
                             "username": "tracker.made-up.access.username",
                             "password": TYPED,
-                        }),
+                        }}),
                     ),
                     item: tracker,
                     secrets: json!({"tracker.made-up.access.username": "x", "tracker.made-up.access.password": "x"}),
-                    field: "access.password",
+                    field: "site.access.password",
                     typed: TYPED.to_owned(),
                 },
             ),

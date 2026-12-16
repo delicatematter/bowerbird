@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFigures, DownloadFile, DownloadState, Processor,
 };
 use bowerbird_core::{
-    ErrorKind, OperationError, Part, PartState, Release, SeedingRule, SeedingWhen, Span, date,
+    ErrorKind, OperationError, Part, PartState, Release, RemoveWhen, SeedingRule, Span, date,
 };
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, SeedingRules};
 use bowerbird_settings::Live;
@@ -35,7 +35,7 @@ fn hours(hours: u64) -> SeedingRule {
         managed: true,
         ratio: None,
         seed_time: Some(Span::from_seconds(hours * 3600)),
-        when: SeedingWhen::Any,
+        remove_when: RemoveWhen::Any,
     }
 }
 
@@ -407,7 +407,7 @@ async fn refused_complete(rules: Arc<SeedingRules>) -> (World, Engine, i64) {
 #[tokio::test]
 async fn refused_or_canceled_after_completing_goes_at_its_ratio_as_its_rule_says() {
     for canceled in [false, true] {
-        for when in [SeedingWhen::Any, SeedingWhen::All] {
+        for when in [RemoveWhen::Any, RemoveWhen::All] {
             let rules = fixed(common::managed(Some(2.0), Some(5), when));
             let (world, engine, start) = if canceled {
                 canceled_complete(rules).await
@@ -421,7 +421,7 @@ async fn refused_or_canceled_after_completing_goes_at_its_ratio_as_its_rule_says
             (world.client).set_status(&id(), DownloadState::Completed, 1.0, figures);
             engine.tick_at(start + DAY).await.unwrap();
             let case = format!("canceled {canceled}, {when:?}");
-            if when == SeedingWhen::Any {
+            if when == RemoveWhen::Any {
                 assert_eq!(world.client.removed(), [id()], "{case}: at ratio 2");
                 continue;
             }

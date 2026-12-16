@@ -292,10 +292,9 @@ impl Run {
         ] {
             let indexer: Tracker = serde_json::from_value(json!({
                 "script": script,
-                "url": url,
-                "max_pages": 2,
+                "site": {"url": url, "access": access},
+                "searching": {"max_pages": 2},
                 "rate_limit": rate_limit.clone(),
-                "access": access,
             }))
             .unwrap();
             indexers.insert(IndexerId::new(id), indexer);
@@ -1472,12 +1471,20 @@ fn a_magnet_sending_a_marker_off_the_hosts_is_dropped() {
     assert_eq!(checked.dropped, BTreeMap::from([(DropReason::BadLink, 3)]));
 }
 
-/// An unsaved Indexer on the site, with `public-json`.
+/// An unsaved Indexer on the site, with `public-json`; each section of `more` over its own.
 fn unsaved(run: &Run, more: Value) -> Value {
-    let mut item = json!({ "script": "public-json", "url": run.url });
-    item.as_object_mut()
-        .unwrap()
-        .extend(more.as_object().unwrap().clone());
+    let mut item = json!({ "script": "public-json", "site": {"url": run.url} });
+    for (section, fields) in more.as_object().unwrap() {
+        match (
+            item.get_mut(section).and_then(Value::as_object_mut),
+            fields.as_object(),
+        ) {
+            (Some(own), Some(fields)) => own.extend(fields.clone()),
+            _ => {
+                item[section] = fields.clone();
+            }
+        }
+    }
     item
 }
 
@@ -1493,7 +1500,7 @@ async fn an_unsaved_indexer_sends_one_page_under_its_rate_limit() {
     let input = json!({
         "indexer_id": "draft",
         "tracker": unsaved(&run, json!({
-            "max_pages": 5, "rate_limit": { "calls": "300/m", "burst": 1 },
+            "searching": {"max_pages": 5}, "rate_limit": { "calls": "300/m", "burst": 1 },
         })),
         "query": serde_json::to_value(severance()).unwrap(),
     });
@@ -1569,7 +1576,7 @@ async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
     let keyed = |secret: &str| {
         json!({
             "indexer_id": "draft",
-            "tracker": unsaved(&run, json!({ "access": { "api_key": secret } })),
+            "tracker": unsaved(&run, json!({ "site": { "access": { "api_key": secret } } })),
             "script": script(KEYED),
             "feed": true,
         })
@@ -1578,7 +1585,7 @@ async fn an_unsaved_indexer_names_only_secrets_under_its_own_id() {
     assert_eq!(
         refused["errors"],
         json!([{
-            "field": "tracker.access.api_key",
+            "field": "tracker.site.access.api_key",
             "message": "Secret key is not this item's: name one under tracker.draft.",
         }])
     );

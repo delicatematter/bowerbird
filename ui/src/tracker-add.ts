@@ -15,7 +15,6 @@ export function offeredScripts(scripts: ListedScript[], items: { id: string; ite
 export function newTracker(script: ListedScript): unknown {
   return {
     script: script.id,
-    url: script.url,
-    access: Object.fromEntries(script.access.map((name) => [name, ""])),
+    site: { url: script.url, access: Object.fromEntries(script.access.map((name) => [name, ""])) },
   };
 }

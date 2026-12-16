@@ -117,7 +117,76 @@ async fn every_key_the_settings_form_shows_is_described() {
     );
 }
 
-/// Every tooltip written in Rust, by key: the first paragraph of each Settings, Config and
+/// Each field in `fields` and under it, list items included, that a person types into and
+/// that has no `example` for its empty input.
+fn without_example(whose: &str, fields: &[Value], out: &mut Vec<String>) {
+    const TYPED: [&str; 7] = [
+        "text",
+        "integer",
+        "number",
+        "span",
+        "rate",
+        "percent",
+        "frequency",
+    ];
+    for field in fields {
+        let shape = field["shape"].as_str().unwrap_or_default();
+        if TYPED.contains(&shape) && field["example"].is_null() {
+            out.push(format!(
+                "{whose}: {}",
+                field["key"].as_str().unwrap_or_default()
+            ));
+        }
+        let whose = match field["key"].as_str() {
+            Some(key) if !key.is_empty() => format!("{whose}: {key}"),
+            _ => whose.to_owned(),
+        };
+        if let Some(children) = field["fields"].as_array() {
+            without_example(&whose, children, out);
+        }
+        if field["item"].is_object() {
+            without_example(&whose, std::slice::from_ref(&field["item"]), out);
+        }
+    }
+}
+
+/// #1805: every typed field shows its form before anything is typed.
+#[tokio::test]
+async fn every_typed_key_has_an_example() {
+    use bowerbird_core::{CallContext, Caller};
+
+    let (_dir, app) = crate::test_app();
+    let call = |name: &'static str| {
+        let context = CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        app.registry.call(context, name, serde_json::json!({}))
+    };
+    let settings = call("settings_get").await.expect("settings_get answers");
+    let config = call("config_schema").await.expect("config_schema answers");
+    let mut missing = Vec::new();
+    without_example(
+        "settings",
+        settings["fields"].as_array().expect("fields"),
+        &mut missing,
+    );
+    for (kind, fields) in config["fields"].as_object().expect("fields by kind") {
+        // No page edits a Tracker script: agents write them (#917).
+        if kind != "tracker_script" {
+            without_example(
+                kind,
+                fields.as_array().expect("a kind's fields"),
+                &mut missing,
+            );
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "give each a #[schemars(example = ...)] in the form it takes: {missing:#?}"
+    );
+}
+
+/// Every tooltip written in Rust, by key:the first paragraph of each Settings, Config and
 /// Schedule description. Later paragraphs are for agents.
 async fn tooltips(app: &crate::App) -> std::collections::BTreeMap<String, String> {
     let mut descriptions: Vec<(String, String)> = form_keys(app)

@@ -158,7 +158,7 @@ async fn a_tracker_switched_off_is_never_called_and_on_again_is() {
     .await;
     let mut save = input("settings_save", &script, &url);
     let switch = async |save: &mut Value, on: bool| {
-        save["config"][1]["item"]["on"] = json!(on);
+        save["config"][1]["item"]["site"]["on"] = json!(on);
         let saved = call(&app, "settings_save", save.clone()).await;
         assert_eq!(saved["errors"], json!([]), "{saved}");
     };

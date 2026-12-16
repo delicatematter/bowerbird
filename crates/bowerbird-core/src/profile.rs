@@ -10,6 +10,7 @@ use crate::text_enum;
 
 /// What we look for: Levels best first, and how long to collect releases before choosing.
 /// No id field: as a Config item its id is the file name.
+// #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
@@ -17,6 +18,7 @@ pub struct Profile {
     ///
     /// It says what this Profile prefers and when it stops upgrading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(example = "Small files for the TV")]
     pub description: Option<String>,
     /// The releases to take, best first.
     ///

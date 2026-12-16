@@ -135,6 +135,11 @@ text_enum! {
         /// In Shadow, a read of Sonarr's or Radarr's history failed: one per source, named in
         /// `reason`, the cause in `message`. It takes no answer: the source's next read closes it.
         HistoryUnreadable = "history_unreadable",
+        /// A start found a key this build does not know in `settings.yaml` or a Config item's
+        /// file, and left it out: one per key, `reason` naming the file and the key, as
+        /// `trackers/example.yaml: url`. It takes no answer: a start or save that no longer
+        /// finds it closes it.
+        UnknownKey = "unknown_key",
     }
 }
 
@@ -167,7 +172,8 @@ impl WarningKind {
             | Self::FileIncomplete
             | Self::NotMerged
             | Self::TrackerUnavailable
-            | Self::HistoryUnreadable => &[],
+            | Self::HistoryUnreadable
+            | Self::UnknownKey => &[],
         }
     }
 }

@@ -21,6 +21,7 @@ pub struct CompareSettings {
 #[serde(default, deny_unknown_fields)]
 pub struct Connection {
     /// Its web address, with its port.
+    #[schemars(example = "http://127.0.0.1:8989")]
     pub url: Option<String>,
     /// Its API key, from its Settings > General.
     pub api_key: Option<SecretName>,

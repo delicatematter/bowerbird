@@ -99,14 +99,14 @@ test("a Profile's edit waits on its own page until Save", async () => {
   assert.deepEqual(saves(), [[{ kind: "profile", id: "made-up", item: { note: "new" } }]]);
 });
 
-const TRACKER = { script: "lanternhall", url: "https://lanternhall.example/" };
+const TRACKER = { script: "lanternhall", site: { url: "https://lanternhall.example/" } };
 const tracker = (): Answers => ({
   tracker_list: {
     scripts: [{ id: "lanternhall", name: "Lantern Hall", origin: "builtin", access: [], sign_in: [], url: null, rate_limit: { calls: "10/m", burst: 5 } }],
     trackers: [{ id: "lanternhall", rate_limit: { calls: "10/m", burst: 5 }, seeding: { managed: false }, standing: "none" }],
   },
   config_list: { kinds: [{ kind: "tracker", folder: "trackers", items: [{ id: "lanternhall", errors: [], item: TRACKER }] }] },
-  config_schema: { fields: { tracker: [field("url", "text", { required: true })] }, kinds: {} },
+  config_schema: { fields: { tracker: [field("site", "group", { required: true, fields: [field("site.url", "text", { required: true })] })] }, kinds: {} },
   feed_list: { feeds: [] },
   media_path_list: { media_paths: [], tags: [] },
   settings_save: SAVED,
@@ -115,15 +115,15 @@ const LanternHall = () => createElement(TrackerPage, { id: "lanternhall" });
 
 test("a Tracker's edit waits on its own page until Save", async () => {
   const page = await mount(LanternHall, "/settings/trackers/lanternhall", tracker());
-  await page.type(page.find<HTMLInputElement>("url", "input"), "https://lanternhall.example/new/");
+  await page.type(page.find<HTMLInputElement>("site.url", "input"), "https://lanternhall.example/new/");
   assert.deepEqual(saves(), []);
   await page.click(page.find("Save", "button"));
-  assert.deepEqual(saves(), [[{ kind: "tracker", id: "lanternhall", item: { ...TRACKER, url: "https://lanternhall.example/new/" } }]]);
+  assert.deepEqual(saves(), [[{ kind: "tracker", id: "lanternhall", item: { ...TRACKER, site: { url: "https://lanternhall.example/new/" } } }]]);
 });
 
 test("a confirmed Delete tracker saves at once", async () => {
   const page = await mount(LanternHall, "/settings/trackers/lanternhall", tracker());
-  await page.type(page.find<HTMLInputElement>("url", "input"), "https://lanternhall.example/new/");
+  await page.type(page.find<HTMLInputElement>("site.url", "input"), "https://lanternhall.example/new/");
   await page.click(page.find("Delete tracker…", "button"));
   assert.deepEqual(saves(), []);
   await page.click(page.find("Delete tracker", "button"));

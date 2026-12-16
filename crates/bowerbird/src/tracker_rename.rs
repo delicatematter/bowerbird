@@ -160,13 +160,14 @@ fn rename_secrets(folder: &Path) -> anyhow::Result<usize> {
     Ok(renamed)
 }
 
-/// A Tracker's `access` naming its Secrets under their new names; `None` when it names none
-/// under the old.
+/// A Tracker's `site.access` naming its Secrets under their new names; `None` when it names
+/// none under the old.
 fn tracker(id: &str, item: &Value) -> Option<Value> {
     let old = format!("{OLD}.{id}.");
     let mut item = item.clone();
     let mut changed = false;
-    for name in item.get_mut("access")?.as_object_mut()?.values_mut() {
+    let access = item.get_mut("site")?.get_mut("access")?;
+    for name in access.as_object_mut()?.values_mut() {
         if let Some(rest) = name.as_str().and_then(|name| name.strip_prefix(&old)) {
             *name = Value::String(format!("{}.{id}.{rest}", Tracker::KEY));
             changed = true;
