@@ -1,19 +1,26 @@
-//! The append-only `event` table; triggers reject updates and deletes. Append in the
-//! same transaction as the change the Event describes, so the log never disagrees with
-//! the state, and publish the returned [`LoggedEvent`] on the bus after commit.
+//! The append-only `event` table; triggers reject updates, and deletes of rows younger than
+//! a day. Append in the same transaction as the change the Event describes, so the log
+//! never disagrees with the state, and publish the returned [`LoggedEvent`] on the bus
+//! after commit.
 
 use std::collections::BTreeMap;
 
 use bowerbird_core::id::{EventId, TitleId};
 use bowerbird_core::page::{Offset, Page};
+use bowerbird_core::title::DESCRIBED;
 use bowerbird_core::{ConfigAction, Event, LoggedEvent};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
+use serde_json::Value;
 
 use crate::store::StoreError;
 
+/// Logs `event` without its Titles' [`DESCRIBED`] fields (#2150), and answers it as logged.
 pub fn append(connection: &Connection, event: &Event) -> Result<LoggedEvent, StoreError> {
-    let payload = serde_json::to_string(event)?;
+    let mut payload = serde_json::to_value(event)?;
+    forget_described(&mut payload);
+    let event: Event = serde_json::from_value(payload.clone())?;
+    let payload = payload.to_string();
     let id = EventId::generate();
     let happened_at = connection.query_row(
         "INSERT INTO event (id, seq, name, payload)
@@ -25,13 +32,100 @@ pub fn append(connection: &Connection, event: &Event) -> Result<LoggedEvent, Sto
     Ok(LoggedEvent {
         id,
         happened_at,
-        event: event.clone(),
+        event,
     })
+}
+
+/// Drops [`DESCRIBED`] from each Title the payload holds, wherever an Event kind keeps one:
+/// [`TITLE_ID`]'s paths and `warning.titles`. True when any field went.
+fn forget_described(payload: &mut Value) -> bool {
+    let mut forgot = false;
+    let mut forget = |title: Option<&mut Value>| {
+        if let Some(Value::Object(fields)) = title {
+            for field in DESCRIBED {
+                forgot |= fields.remove(field).is_some();
+            }
+        }
+    };
+    forget(payload.pointer_mut("/title"));
+    forget(payload.pointer_mut("/want/title"));
+    forget(payload.pointer_mut("/warning/title"));
+    if let Some(Value::Array(titles)) = payload.pointer_mut("/warning/titles") {
+        for title in titles.iter_mut() {
+            forget(Some(title));
+        }
+    }
+    forgot
+}
+
+/// Rewrites without their Titles' [`DESCRIBED`] fields up to `limit` Events after `seq`
+/// logged before `before` (Unix seconds): those logged before #2150 hold them. Answers how
+/// [`Forgot`].
+///
+/// The log refuses updates, so each row goes and comes back with its id, `seq` and time: a
+/// Sink's cursor and a Live stream's `after` still find it.
+pub fn forget_described_before(
+    connection: &mut Connection,
+    before: i64,
+    seq: i64,
+    limit: u32,
+) -> Result<Forgot, StoreError> {
+    // A cheap filter; `forget_described` decides.
+    let holds = DESCRIBED.map(|field| format!("payload LIKE '%\"{field}\":%'"));
+    let transaction = connection.transaction()?;
+    let rows: Vec<(i64, String, String, String, String)> = transaction
+        .prepare(&format!(
+            "SELECT seq, id, happened_at, name, payload FROM event
+             WHERE seq > ?1 AND happened_at < strftime('%Y-%m-%dT%H:%M:%SZ', ?2, 'unixepoch')
+               AND ({})
+             ORDER BY seq LIMIT ?3",
+            holds.join(" OR ")
+        ))?
+        .query_map((seq, before, limit), |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut rewritten = 0;
+    for (seq, id, happened_at, name, payload) in &rows {
+        // One that does not decode is skipped by every reader already.
+        let Ok(mut payload) = serde_json::from_str::<Value>(payload) else {
+            continue;
+        };
+        if !forget_described(&mut payload) {
+            continue;
+        }
+        transaction.execute("DELETE FROM event WHERE seq = ?1", [seq])?;
+        transaction.execute(
+            "INSERT INTO event (id, seq, happened_at, name, payload) VALUES (?1, ?2, ?3, ?4, ?5)",
+            (id, seq, happened_at, name, payload.to_string()),
+        )?;
+        rewritten += 1;
+    }
+    transaction.commit()?;
+    let more = rows.len() == limit as usize;
+    Ok(Forgot {
+        rewritten,
+        next_seq: rows.last().filter(|_| more).map(|row| row.0),
+    })
+}
+
+/// What one [`forget_described_before`] batch did.
+#[derive(Debug)]
+pub struct Forgot {
+    pub rewritten: u64,
+    /// The last `seq` read, while there may be more.
+    pub next_seq: Option<i64>,
 }
 
 /// The Title an Event is about, wherever its kind keeps it. `event_title` in tables.sql
 /// indexes this exact text: a query spelling it otherwise walks the log. The UI's
-/// `titleIdOf` in Activity.tsx reads the same three paths.
+/// `titleIdOf` in Activity.tsx and [`forget_described`] read the same three paths.
 const TITLE_ID: &str = "coalesce(json_extract(payload, '$.title.id'), \
     json_extract(payload, '$.want.title.id'), json_extract(payload, '$.warning.title.id'))";
 
@@ -415,6 +509,71 @@ mod tests {
             },
             Event::WarningClosed { warning },
         ]
+    }
+
+    /// `title` as a source describes it: every [`DESCRIBED`] field set.
+    fn described(title: &Title) -> Title {
+        use bowerbird_core::plugin::{Rating, ShowStatus, ShowType};
+        Title {
+            year: Some(2021),
+            poster: Some("https://image.example/p.jpg".into()),
+            aliases: vec!["Other Name".into()],
+            show_type: Some(ShowType::Scripted),
+            status: Some(ShowStatus::Ended),
+            genre: Some("Science Fiction".into()),
+            rating: Rating::out_of_ten(7.8, 100),
+            ..title.clone()
+        }
+    }
+
+    /// Every Title in `event`, wherever its kind keeps one.
+    fn titles_in(event: &Event) -> Vec<Title> {
+        let payload = serde_json::to_value(event).unwrap();
+        let mut titles: Vec<Title> = ["/title", "/want/title", "/warning/title"]
+            .iter()
+            .filter_map(|at| payload.pointer(at))
+            .chain(
+                payload
+                    .pointer("/warning/titles")
+                    .into_iter()
+                    .flat_map(|t| t.as_array().unwrap().iter()),
+            )
+            .map(|title| serde_json::from_value(title.clone()).unwrap())
+            .collect();
+        titles.sort_by(|a, b| a.name.cmp(&b.name));
+        titles
+    }
+
+    /// #2150. Mutations: `append` not calling `forget_described`: each Event read holds the
+    /// poster; `warning.titles` left out: the Warning's other Title keeps it.
+    #[test]
+    fn an_event_keeps_a_titles_name_and_year_and_not_how_its_source_describes_it() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(include_str!("../tables.sql"))
+            .unwrap();
+        let dune = title("Dune");
+        let mut events = about(&described(&dune)).to_vec();
+        let Event::WarningClosed { warning } = &events[2] else {
+            unreachable!()
+        };
+        let alien = title("Alien");
+        let mut warning = warning.clone();
+        warning.titles = vec![described(&alien)];
+        events.push(Event::WarningRaised { warning });
+        for event in &events {
+            append(&connection, event).unwrap();
+        }
+        let read = after(&connection, None, 10).unwrap();
+        assert_eq!(read.len(), 4);
+        let named = |title: &Title| Title {
+            year: Some(2021),
+            ..title.clone()
+        };
+        for logged in &read[..3] {
+            assert_eq!(titles_in(&logged.event), [named(&dune)]);
+        }
+        assert_eq!(titles_in(&read[3].event), [named(&alien), named(&dune)]);
     }
 
     fn ids(events: &[LoggedEvent]) -> Vec<&str> {

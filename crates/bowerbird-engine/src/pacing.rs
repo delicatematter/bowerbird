@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use bowerbird_core::date;
 use bowerbird_core::id::{PartId, TitleId};
 use bowerbird_core::plugin::ShowStatus;
+use bowerbird_core::title::{METADATA_LIMIT, METADATA_REFRESH_AGE};
 use bowerbird_core::{Frequency, Numbering, Part, Title};
 use serde::{Deserialize, Serialize};
 
@@ -259,17 +260,9 @@ pub(crate) fn refresh_due_at(
 
 const DAY: i64 = 86_400;
 
-/// How long TMDB's terms let its data be kept: six months, never fewer than 180 days (#2108,
-/// section 3). A Title's stored metadata older than this is Expired.
-pub(crate) const METADATA_LIMIT: i64 = 180 * DAY;
-
-/// The age from which a Title's stored metadata is refreshed: five months, leaving
-/// [`AGE_SPREAD`] before [`METADATA_LIMIT`].
-const REFRESH_AGE: i64 = 150 * DAY;
-
 /// What refreshes by age are spread over: a whole library aging on one day is refreshed
 /// within it, so before the limit.
-const AGE_SPREAD: i64 = METADATA_LIMIT - REFRESH_AGE;
+const AGE_SPREAD: i64 = METADATA_LIMIT - METADATA_REFRESH_AGE;
 
 /// The wait before a Title whose refresh by age failed is tried again.
 const AGE_BACKOFF: Backoff = Backoff {
@@ -301,7 +294,7 @@ impl AgedRefresh {
                 let retry = (self.failed.get(&title.id)).map_or(i64::MIN, |&(fails, tried)| {
                     tried.saturating_add(AGE_BACKOFF.wait(fails))
                 });
-                at.saturating_add(REFRESH_AGE) <= now && retry <= now
+                at.saturating_add(METADATA_REFRESH_AGE) <= now && retry <= now
             })
             .min_by_key(|(_, at)| *at)?;
         self.next = now.saturating_add(AGE_SPREAD / count);

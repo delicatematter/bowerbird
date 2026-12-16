@@ -2435,8 +2435,47 @@ pub fn unreleased_films(connection: &Connection) -> Result<Vec<Title>, StoreErro
     )
 }
 
+/// Drops what a source described each removed Title with ([`DESCRIBED`], and its Episode
+/// orders) once filled before `before` (Unix seconds): nothing refreshes a removed Title
+/// (#2149). Its name, year, ids and Parts stay. So does `metadata_at`: asked for again, it
+/// is due for a refresh by age at once. Answers how many.
+///
+/// [`DESCRIBED`]: bowerbird_core::title::DESCRIBED
+pub fn forget_removed(connection: &Connection, before: i64) -> Result<u64, StoreError> {
+    let records = title_records_where(
+        connection,
+        "json_extract(title.body, '$.removed_at') IS NOT NULL
+             AND json_extract(title.body, '$.metadata_at') IS NOT NULL",
+        [],
+    )?;
+    let mut forgot = 0;
+    for record in records {
+        let at = record.metadata_at.as_deref().and_then(date::seconds);
+        if at.is_none_or(|at| at >= before) {
+            continue;
+        }
+        // `title::DESCRIBED`'s fields, plus `orders`.
+        let named = TitleRecord {
+            poster: None,
+            aliases: Vec::new(),
+            show_type: None,
+            status: None,
+            genre: None,
+            rating: None,
+            orders: Vec::new(),
+            ..record.clone()
+        };
+        if named != record {
+            write_title(connection, &named)?;
+            forgot += 1;
+        }
+    }
+    Ok(forgot)
+}
+
 /// Every Title a Metadata source filled in and not removed, with when it last did, Unix
-/// seconds: what TMDB's terms cap the age of (#2140). A removed Title's are #2149.
+/// seconds: what TMDB's terms cap the age of (#2140). A removed one's text is dropped
+/// instead ([`forget_removed`]).
 pub fn filled_titles(connection: &Connection) -> Result<Vec<(Title, i64)>, StoreError> {
     let records = title_records_where(
         connection,

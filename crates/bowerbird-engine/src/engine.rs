@@ -1822,7 +1822,8 @@ impl Engine {
         Ok(())
     }
 
-    /// Makes the one `metadata_expired` name the filled Titles past [`pacing::METADATA_LIMIT`].
+    /// Makes the one `metadata_expired` name the filled Titles past
+    /// [`METADATA_LIMIT`](bowerbird_core::title::METADATA_LIMIT).
     async fn warn_expired(&self, filled: &[(Title, i64)], now: i64) -> Result<(), StoreError> {
         let expired: Vec<Title> = (filled.iter())
             .filter(|(_, at)| pacing::expired(*at, now))

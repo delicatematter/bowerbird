@@ -137,6 +137,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** TMDB's terms cap how long its data is kept. The store does not say which source filled a Title, every film source is TMDB's data, and a show can switch sources; refreshing a TheTVDB show too costs about one call a day for 150 shows. Spacing over 30 days finishes a library that aged on one day before the limit; spreading over five months would not, on a first start. In memory, a restart costs one lookup at once, never a burst.
 **Revisit if:** a source's terms set a shorter limit, or the store records which source filled a Title.
 
+### Source text nothing refreshes is dropped at five months ([#2149](https://github.com/delicatematter/bowerbird/issues/2149), [#2150](https://github.com/delicatematter/bowerbird/issues/2150))
+**Chose:** the rule is one: no text a source describes a Title with (`title::DESCRIBED`) is kept past `METADATA_REFRESH_AGE` unless refreshed, whichever source sent it. An Event never stores it; Retention drops it from Events logged before and from removed Titles, deleting and re-inserting each such Event with its id and `seq`. A removed Title keeps `metadata_at`, so asked for again it is refreshed by age at once.
+**Over:** deleting those Events (an open Want's history would go); dropping a Title's text at its removal (asked again within five months it would lose its aliases for nothing); clearing `metadata_at` so asking again matches anew (a canceled Want keeps its match, so nothing would ever refill it); a start rewrite.
+**Because:** Activity names a Title by name and year; the rest serves no history. The log refuses updates and the store is frozen, so delete and re-insert is the one way to keep the row.
+**Revisit if:** an Event reader needs one of those fields.
+
 ### A person's refresh of one Title goes past the File cache ([#1776](https://github.com/delicatematter/bowerbird/issues/1776))
 **Chose:** `title_refresh` with a `title_id` looks the Title up inside `past_the_cache`. Without one, the File cache answers; the worker goes past it only for a feed release the show does not list (3.13).
 **Over:** every refresh past the cache; a `fresh` input, since a click on one Title always means the person wants news.

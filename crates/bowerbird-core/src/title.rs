@@ -52,6 +52,28 @@ impl Numbering {
     }
 }
 
+const DAY: i64 = 86_400;
+
+/// How long TMDB's terms let its data be kept, Unix seconds: six months, never fewer than
+/// 180 days (#2108, section 3). A Title's stored metadata older than this is Expired.
+pub const METADATA_LIMIT: i64 = 180 * DAY;
+
+/// From this age a Metadata source's text is looked up again or dropped: five months,
+/// leaving a month before [`METADATA_LIMIT`].
+pub const METADATA_REFRESH_AGE: i64 = 150 * DAY;
+
+/// The fields of a [`Title`] by which a Metadata source describes it, as serialized. Its
+/// id, Kind, name, year and ids name it and stay; these go from any copy kept past
+/// [`METADATA_REFRESH_AGE`] (#2149, #2150).
+pub const DESCRIBED: [&str; 6] = [
+    "poster",
+    "aliases",
+    "show_type",
+    "status",
+    "genre",
+    "rating",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Title {
     pub id: TitleId,

@@ -2,12 +2,13 @@
 //! never held long, and the rows of ended Sessions and Tokens. Reads the engine's, events' and auth's
 //! tables (`job`, `refusal`, `sink_cursor`, `credential`): the binary always creates them.
 
+use bowerbird_core::title::METADATA_REFRESH_AGE;
 use bowerbird_core::{Event, EventBus, Span};
 use bowerbird_settings::Live;
 use rusqlite::Connection;
 
 use crate::retention_settings::RetentionSettings;
-use crate::want::open_want;
+use crate::want::{self, open_want};
 use bowerbird_store::{Store, StoreError};
 use bowerbird_store::{event_log, feed_reject};
 
@@ -200,7 +201,8 @@ impl Retention {
     }
 
     /// Deletes what `retention.events` and `retention.jobs` let go and Feed rejects past
-    /// [`feed_reject::KEPT_FOR`], and logs `history_pruned` when an Event or a Job went.
+    /// [`feed_reject::KEPT_FOR`], drops Described text past [`METADATA_REFRESH_AGE`], and
+    /// logs `history_pruned` when an Event or a Job went.
     pub async fn prune(&self, now: i64) -> Result<Pruned, StoreError> {
         let pruned = self.prune_batches(now).await?;
         if pruned.events + pruned.jobs > 0 {
@@ -237,7 +239,34 @@ impl Retention {
                 .await?;
             pruned.held_by = self.store.call(move |c| holding_sinks(c, before)).await?;
         }
+        // After the prune, so no Event is rewritten only to be deleted.
+        self.forget_described(now.saturating_sub(METADATA_REFRESH_AGE))
+            .await?;
         Ok(pruned)
+    }
+
+    /// TMDB's terms cap how long its text is kept, whatever `retention.events` says. A
+    /// Title not removed is refreshed by age instead (#2140).
+    async fn forget_described(&self, before: i64) -> Result<(), StoreError> {
+        let titles = self
+            .store
+            .call(move |c| want::forget_removed(c, before))
+            .await?;
+        let mut events = 0;
+        let mut seq = 0;
+        loop {
+            let forgot = self
+                .store
+                .call(move |c| event_log::forget_described_before(c, before, seq, BATCH))
+                .await?;
+            events += forgot.rewritten;
+            let Some(last) = forgot.next_seq else { break };
+            seq = last;
+        }
+        if titles + events > 0 {
+            tracing::info!(titles, events, "Described text past five months dropped");
+        }
+        Ok(())
     }
 
     /// Each batch its own store call, so Jobs and requests get the lock between; answers
@@ -685,6 +714,190 @@ mod tests {
             .unwrap();
         let names: Vec<_> = left.into_iter().map(|reject| reject.name).collect();
         assert_eq!(names, ["Recent"]);
+    }
+
+    /// An Event as a build before #2150 logged it, `title` whole, at `at`.
+    fn logged_whole(c: &Connection, title: &bowerbird_core::Title, at: i64) -> String {
+        let event = Event::TitleChanged {
+            by: None,
+            title: title.clone(),
+            change: "matched".into(),
+        };
+        let id = bowerbird_core::id::EventId::generate();
+        c.execute(
+            "INSERT INTO event (id, seq, happened_at, name, payload)
+             VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), ?2, 'title_changed', ?3)",
+            (
+                &id,
+                date::timestamp(at),
+                serde_json::to_string(&event).unwrap(),
+            ),
+        )
+        .unwrap();
+        id.to_string()
+    }
+
+    /// #2150. Mutations: `forget_described` not run: the old Event keeps its poster; run only
+    /// when `retention.events` is set: the same.
+    #[tokio::test]
+    async fn an_event_older_than_five_months_loses_its_titles_source_text_and_keeps_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let forever = RetentionSettings {
+            events: Span::ZERO,
+            jobs: Span::ZERO,
+        };
+        let (_settings, _saved, live) = started(&forever);
+        let retention = Retention::new(store(&dir), EventBus::default(), live);
+        let now = date::now_seconds();
+        let whole = bowerbird_core::Title {
+            id: bowerbird_core::id::TitleId::generate(),
+            kind: bowerbird_core::Kind::Film,
+            name: "Dune".into(),
+            year: Some(2021),
+            ids: bowerbird_core::ExternalIds::default(),
+            poster: Some("https://image.example/p.jpg".into()),
+            aliases: vec!["Other Name".into()],
+            profile_id: None,
+            never_upgrade: false,
+            removed: false,
+            needs_pick: false,
+            tags: Vec::new(),
+            show_type: None,
+            status: None,
+            namesakes: None,
+            genre: Some("Science Fiction".into()),
+            rating: None,
+        };
+        let at = move |days: i64| now - days * DAY;
+        let rows = |c: &Connection| {
+            ids(
+                c,
+                "SELECT id || ' ' || seq || ' ' || happened_at || ' '
+                     || coalesce(json_extract(payload, '$.title.poster'), '-')
+                     || ' ' || json_extract(payload, '$.title.name') FROM event ORDER BY seq",
+            )
+        };
+        let (before, old, recent) = {
+            let whole = whole.clone();
+            retention
+                .store
+                .call(move |c| {
+                    let old = logged_whole(c, &whole, at(151));
+                    let recent = logged_whole(c, &whole, at(149));
+                    Ok((rows(c), old, recent))
+                })
+                .await
+                .unwrap()
+        };
+        retention.prune(now).await.unwrap();
+        let after = retention.store.call(move |c| Ok(rows(c))).await.unwrap();
+        let poster = "https://image.example/p.jpg";
+        assert_eq!(after[0], before[0].replace(poster, "-"), "{old}");
+        assert!(before[0].contains(poster));
+        assert_eq!(after[1], before[1], "{recent} is younger than five months");
+    }
+
+    /// #2149. Mutations: `forget_removed` not run: the poster stays; `metadata_at` cleared:
+    /// the Title asked for again is never due.
+    #[tokio::test]
+    async fn a_removed_titles_source_text_goes_at_five_months_and_asked_again_it_is_refreshed() {
+        use crate::want::{self, NewWant};
+        use bowerbird_core::plugin::{PartMetadata, TitleMetadata};
+        use bowerbird_core::{ExternalIds, Kind, Scope};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (_settings, _saved, live) = started(&RetentionSettings::default());
+        let retention = Retention::new(store(&dir), EventBus::default(), live);
+        let now = date::now_seconds();
+        let input = NewWant {
+            kind: Kind::Film,
+            name: "Dune".into(),
+            year: Some(2021),
+            ids: ExternalIds::default(),
+            scope: Scope::default(),
+            profile_id: bowerbird_core::id::ProfileId::new("hd"),
+        };
+        let ids = ExternalIds {
+            tmdb_id: Some(438_631),
+            ..ExternalIds::default()
+        };
+        let metadata = TitleMetadata {
+            kind: Kind::Film,
+            name: "Dune".into(),
+            year: Some(2021),
+            ids: ids.clone(),
+            parts: vec![PartMetadata::default()],
+            poster: Some("https://image.example/p.jpg".into()),
+            aliases: vec!["Other Name".into()],
+            original_name: None,
+            overview: None,
+            status: None,
+            facts: bowerbird_core::plugin::TitleFacts {
+                genres: vec!["Science Fiction".into()],
+                ..Default::default()
+            },
+            orders: Vec::new(),
+        };
+        let title_id = {
+            let input = input.clone();
+            retention
+                .store
+                .call(move |c| {
+                    let bus = EventBus::default();
+                    let want = want::add(c, &bus, input, "local")?;
+                    let adopts = want::adopts_nothing();
+                    want::match_title(
+                        c,
+                        &bus,
+                        &want.id,
+                        &metadata,
+                        None,
+                        "2026-12-11",
+                        now,
+                        &adopts,
+                        None,
+                    )?;
+                    let transaction = c.transaction()?;
+                    want::remove_title(&transaction, &want.title.id, "local")?;
+                    transaction.commit()?;
+                    Ok(want.title.id)
+                })
+                .await
+                .unwrap()
+        };
+        let read =
+            |id: bowerbird_core::id::TitleId| retention.store.call(move |c| want::title(c, &id));
+
+        retention.prune(now + 149 * DAY).await.unwrap();
+        let kept = read(title_id.clone()).await.unwrap();
+        assert!(kept.poster.is_some() && kept.genre.is_some(), "{kept:?}");
+
+        // The setup's Events, logged at the real now, fall before this cutoff; `append`
+        // already stripped them, so none is rewritten (a rewrite would hit `event_no_delete`).
+        retention.prune(now + 151 * DAY).await.unwrap();
+        let forgot = read(title_id.clone()).await.unwrap();
+        assert_eq!(
+            (forgot.poster, forgot.aliases, forgot.genre),
+            (None, Vec::new(), None)
+        );
+        assert_eq!(
+            (forgot.name.as_str(), forgot.year, &forgot.ids),
+            ("Dune", Some(2021), &ids)
+        );
+
+        let (again, filled) = retention
+            .store
+            .call(move |c| {
+                let again = want::add(c, &EventBus::default(), input, "local")?;
+                Ok((again, want::filled_titles(c)?))
+            })
+            .await
+            .unwrap();
+        assert_eq!(again.title.id, title_id, "the same Title comes back");
+        let due = (filled.iter()).any(|(title, at)| {
+            title.id == title_id && *at + METADATA_REFRESH_AGE <= now + 151 * DAY
+        });
+        assert!(due, "due for a refresh by age at once: {filled:?}");
     }
 
     #[tokio::test]

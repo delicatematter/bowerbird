@@ -429,11 +429,18 @@ async fn an_exact_tie_takes_the_sources_first() {
     assert_eq!((title.ids.tmdb_id, title.needs_pick), (Some(2082), false));
     assert_eq!(title.namesakes, Some(Namesakes { place: 1, of: 2 }));
     let logged = events.recv().await.unwrap();
+    // An Event holds no Described text (#2150).
+    let named = Title {
+        poster: None,
+        genre: None,
+        rating: None,
+        ..title
+    };
     assert_eq!(
         logged.event,
         Event::TitleChanged {
             by: None,
-            title,
+            title: named,
             change: "matched: 1 of 2 with this name and year".into(),
         }
     );
