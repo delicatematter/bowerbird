@@ -839,12 +839,12 @@ pub fn searched_at(connection: &Connection, ids: &[PartId]) -> Result<Option<i64
     )?)
 }
 
-/// Fills `searched_at` from the Parts in its Scope.
+/// Fills `searched_at` from every Part, a skipped one included: a canceled Want's last
+/// search still happened (#1902).
 pub fn with_searched_at(connection: &Connection, want: &mut WantDetail) -> Result<(), StoreError> {
     want.searched_at = connection.query_row(
-        "SELECT max(json_extract(body, '$.searched_at')) FROM part
-         WHERE title_id = ?1 AND json_extract(body, '$.state') != ?2",
-        (&want.want.title.id, PartState::Skipped.as_str()),
+        "SELECT max(json_extract(body, '$.searched_at')) FROM part WHERE title_id = ?1",
+        [&want.want.title.id],
         |row| row.get(0),
     )?;
     Ok(())
@@ -1319,7 +1319,7 @@ pub fn shadowed(connection: &Connection, part_id: &PartId) -> Result<bool, Store
     )?)
 }
 
-/// The Want of each of `title_ids` that has one, [`with_state`], by Title.
+/// The Want of each of `title_ids` that has one, [`with_state`] and [`with_ask_again`], by Title.
 pub fn wants_of_titles(
     connection: &Connection,
     served: &Served,
@@ -1332,6 +1332,7 @@ pub fn wants_of_titles(
         }
     }
     with_state(connection, served, &mut wants)?;
+    with_ask_again(connection, &mut wants)?;
     Ok(wants
         .into_iter()
         .map(|detail| (detail.want.title.id.clone(), detail))

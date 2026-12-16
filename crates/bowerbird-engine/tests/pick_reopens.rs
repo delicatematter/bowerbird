@@ -187,6 +187,30 @@ async fn want_add_with_a_release_reopens_a_canceled_film_and_takes_it() {
     assert_eq!(h.added(), [LOW]);
 }
 
+/// #1902: a canceled Want's search answers `canceled`, but a pick still reopens it.
+#[tokio::test(start_paused = true)]
+async fn want_search_with_a_release_reopens_a_canceled_film_and_takes_it() {
+    let h = Harness::new(vec![]);
+    let start = now();
+    let input = json!({
+        "kind": "film", "name": "Saltmarsh", "year": 2020, "ids": {"tmdb_id": FILM},
+        "profile_id": "hd",
+    });
+    let added = h.call("want_add", input).await.unwrap();
+    for minute in 0..3 {
+        h.run(start + minute * MINUTE).await;
+    }
+    h.call("want_cancel", json!({"want_id": added["id"]}))
+        .await
+        .unwrap();
+    h.tracker.find(vec![release(BEST), release(LOW)]);
+    let picked = json!({"want_id": added["id"], "release_name": LOW});
+    let answer = h.call("want_search", picked).await.unwrap();
+    assert_eq!(answer["not_searched"], Value::Null, "{answer:#}");
+    h.run(start + 4 * MINUTE).await;
+    assert_eq!(h.added(), [LOW]);
+}
+
 /// An agent asks again for a show it has, naming a pack for the season the Want leaves out.
 #[tokio::test(start_paused = true)]
 async fn want_add_naming_a_season_the_want_leaves_out_takes_that_pack() {

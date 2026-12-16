@@ -104,18 +104,18 @@ const refusal = {
   release_name: "Marrowby.2019.720p.HDTV-OTHER",
 };
 
-type Shape = { state: string; part: string; scope: object; running: boolean; ask_again?: object };
+type Shape = { state: string; part: string; scope: object; running: boolean; ask_again?: object; searched_at?: string };
 
 const ALL = { selection: "all", specials: false, future: false };
 const NOTHING = { selection: { seasons: [], parts: [] }, specials: false, future: false };
 
 const SHAPES: Record<string, Shape> = {
   downloading: { state: "downloading", part: "downloading", scope: ALL, running: true },
-  canceled: { state: "canceled", part: "skipped", scope: NOTHING, running: false, ask_again: ALL },
+  canceled: { state: "canceled", part: "skipped", scope: NOTHING, running: false, ask_again: ALL, searched_at: "2026-12-14T09:30:00Z" },
   done: { state: "available", part: "available", scope: ALL, running: false },
 };
 
-const answers = ({ state, part: partState, scope, running, ask_again }: Shape): Answers => ({
+const answers = ({ state, part: partState, scope, running, ask_again, searched_at }: Shape): Answers => ({
   want_get: {
     seasons: [{ ...counts, parts: [part(partState)], season: null }],
     want: {
@@ -132,6 +132,7 @@ const answers = ({ state, part: partState, scope, running, ask_again }: Shape): 
       progress: { available: state === "available" ? 1 : 0, choosing: 0, downloading: running ? 1 : 0, missing: 0, needs_help: 0, parts: 1, processing: 0 },
       refusals: 1,
       scope,
+      searched_at,
       state,
       title,
     },
@@ -188,6 +189,13 @@ test("a canceled Want offers Ask again alone, which asks for the Scope it had", 
   await page.click(page.find("Ask again", "button"));
   const sent = calls.filter((call) => call.name === "want_rescope").map((call) => call.args);
   assert.deepEqual(sent, [{ want_id: WANT_ID, scope: ALL }]);
+});
+
+// #1902. Mutation: Last search reading never: no time.
+test("a canceled Want reads its last search", async () => {
+  const page = await mount(Page, `/wants/${WANT_ID}`, answers(SHAPES.canceled));
+  const last = page.find("Last search", "dt").nextElementSibling;
+  assert.ok(last?.querySelector("time"), last ? words(last) : "no Last search");
 });
 
 // Mutation: `available` given "cancel" or "forget": the list holds it.

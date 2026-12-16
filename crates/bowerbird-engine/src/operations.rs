@@ -673,7 +673,9 @@ impl Operation for WantSearch {
         takes, reopening it, or makes one; the Title's Profile, or its never_upgrade, stays. \
         A held file goes only once the new one passes Verify. Follow it with job_get. A plan \
         starts nothing and lists the Parts it would search. With no Tracker, the Title's Media path read-only, or no Media path that takes it, it starts nothing, plan or \
-        not, and answers `not_searched` (`no_tracker`, `read_only`, `no_place`), as want_get does.";
+        not, and answers `not_searched` (`no_tracker`, `read_only`, `no_place`), as want_get does. \
+        A canceled Want searches nothing and answers `canceled`, which want_get does not answer \
+        because its state already says Canceled; ask for it again first.";
     type Input = WantSearchInput;
     type Output = WantSearchOutput;
 
@@ -691,6 +693,15 @@ impl Operation for WantSearch {
             (None, Some(title_id)) => title_id,
             _ => return invalid("give want_id or title_id"),
         };
+        // A pick reopens the Want (4.8). Not in `Engine::not_searched`: want_get would
+        // answer it there, and a canceled Want's state already says Canceled.
+        if input.release_name.is_none() && self.engine.is_canceled(&title_id).await? {
+            return Ok(WantSearchOutput {
+                jobs: Vec::new(),
+                part_ids: Vec::new(),
+                not_searched: Some(NotSearched::Canceled),
+            });
+        }
         if input.plan {
             let (part_ids, not_searched) = self.engine.search_plan(title_id).await?;
             return Ok(WantSearchOutput {

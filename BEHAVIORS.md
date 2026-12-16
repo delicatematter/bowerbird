@@ -124,6 +124,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `tag_add_refuses_a_tag_over_forty_characters`; `a_tag_added_holds_at_most_forty_characters`; `tags_are_plain_lowercase_words`; `ui/scripts/tag-form.test.ts`
   - Code: `Tag::MAX_CHARS`, `Tag::check_added` (`bowerbird-core/src/tag.rs`), called by `tag_add` and `want_add`; `tagOf`, `tagTooLong` (`ui/src/placement-rules.ts`), held to Rust's by `tag_forms.json`; `TagEditor` (`ui/src/pages/TitlePage.tsx`)
   - Mutated: `tag_add` without `check_added`: the Rust test takes a 41-character Tag; the preview chip left out, `tagTooLong` always false, suggestions from the Title's own Tags, `tagOf` dropping digits: each fails its UI test
+- **1.31** A canceled request's search result offers Ask again, as its page does. Asking opens the request's page. A search of a canceled request starts nothing and says Canceled. A pick still reopens it (4.8). Already running shows only when nothing else stopped the search. A canceled request still reads its last search.
+  - Tests: `a_canceled_want_says_why_it_is_not_searched` (`crates/bowerbird-engine/tests/asked_again.rs`); `a_canceled_wants_search_result_offers_its_ask_again`; `want_search_with_a_release_reopens_a_canceled_film_and_takes_it`; `ui/scripts/search-ask-again.test.ts`; `ui/scripts/refused-forget.test.ts`; `ui/scripts/want-state-actions.test.ts`
+  - Code: `WantSearch` (`bowerbird-engine/src/operations.rs`); `with_searched_at`, `wants_of_titles` (`bowerbird-wants/src/want.rs`); `ResultRow` (`ui/src/search.tsx`); `searchedNotice` (`ui/src/pages/WantPage.tsx`)
+  - Mutated: `WantSearch` searching a canceled Want (answers no cause); the canceled check also refusing a pick (nothing taken); `with_searched_at` leaving out skipped Parts (never searched); `with_states` dropping `ask_again` (search answers none); `ResultRow` without `AskAgain` (no button), or without `offers` (an open Want offers it); `searchedNotice` reading only `jobs` (Already running); Last search reading never (no time)
 
 ## 2. Quality and profiles
 

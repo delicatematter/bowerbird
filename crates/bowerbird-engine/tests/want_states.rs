@@ -393,6 +393,25 @@ async fn words_of(registry: &Registry, want: &bowerbird_core::Want) -> Vec<Value
     ]
 }
 
+/// #1902: a canceled Want's search result offers the Scope its page's Ask again asks for.
+#[tokio::test]
+async fn a_canceled_wants_search_result_offers_its_ask_again() {
+    let world = World::new();
+    let registry = every_registry(&world, removable(Arc::new(AtomicBool::new(false))));
+    let show = world
+        .matched_show("Ferrowind", 2021, "hd", &[(1, 1), (2, 1)], None)
+        .await;
+    call(&registry, "want_cancel", json!({"want_id": show.id})).await;
+    let got = call(&registry, "want_get", json!({"want_id": show.id})).await;
+    assert!(got["want"]["ask_again"].is_object(), "{got}");
+
+    let search = json!({"name": "Ferrowind", "local": true});
+    let found = call(&registry, "title_search", search).await;
+    let known = &found["titles"][0]["known"];
+    assert_eq!(known["want_state"], "canceled", "{found}");
+    assert_eq!(known["ask_again"], got["want"]["ask_again"], "{found}");
+}
+
 /// The Title, Warning and want_add answers read the same word as want_list and want_get
 /// (#1198, #1215).
 #[tokio::test]

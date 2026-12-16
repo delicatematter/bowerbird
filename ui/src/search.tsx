@@ -4,6 +4,7 @@
 // shows its state and opens it; any other opens the add dialog. Every step is an operation
 // an agent calls the same way.
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { AskAgain } from "./cancel-want";
 import { Dialog } from "./form";
 import { call, type OperationError } from "./api";
 import { MetadataLine } from "./attribution";
@@ -31,6 +32,7 @@ import { ScopePicker, ScopePreview, episodesOf } from "./scope";
 import { scopeSplit } from "./scope-adding";
 import { FOUND, PAUSE_MS, apart, knownPath, merge, parse, type Row } from "./search-results";
 import { Switch } from "./switch";
+import { offers } from "./want-actions";
 import type {
   ExternalIds,
   PartNumber,
@@ -285,6 +287,7 @@ export function SearchBar() {
                   active={at === current}
                   added={added[key]}
                   onChoose={() => choose(row)}
+                  onAsked={go}
                 />
               );
             })}
@@ -363,7 +366,16 @@ function useFound(name: string, year?: number): FoundState {
   return state;
 }
 
-function ResultRow(props: { id: string; row: Row; fact?: string; active: boolean; added?: Added; onChoose: () => void }) {
+function ResultRow(props: {
+  id: string;
+  row: Row;
+  fact?: string;
+  active: boolean;
+  added?: Added;
+  onChoose: () => void;
+  /** Asked again: to the Want's page. */
+  onAsked: (path: string) => void;
+}) {
   const { row, active, added } = props;
   const { title, known } = row.result;
   let state: ReactNode;
@@ -403,6 +415,9 @@ function ResultRow(props: { id: string; row: Row; fact?: string; active: boolean
           </span>
           {state}
         </button>
+        {wanted && known?.want_id && known.ask_again && offers(wanted, "ask_again") && (
+          <AskAgain want={{ id: known.want_id }} scope={known.ask_again} onAsked={() => props.onAsked(`/wants/${known.want_id}`)} />
+        )}
       </div>
       {added?.status === "failed" && <ErrorBox error={added.error} />}
     </li>

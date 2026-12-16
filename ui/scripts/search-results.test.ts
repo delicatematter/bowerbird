@@ -14,7 +14,7 @@ const found = (name: string, kind: Kind = "film", tmdb_id: number | null = null,
     parts: [],
     status: null,
   },
-  known: known && { title_id: "title_1", want_id: null, held: false, gone: false, want_state: null, ...known },
+  known: known && { title_id: "title_1", want_id: null, held: false, gone: false, want_state: null, ask_again: null, ...known },
 });
 
 const names = (rows: { result: Found }[]) => rows.map((row) => row.result.title.name);

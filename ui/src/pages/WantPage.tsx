@@ -53,6 +53,7 @@ import type {
 import {
   DOWNLOAD_WORDS,
   RELEASE_CHOICE_LABEL,
+  WANT_STATE_LABEL,
   countOf,
   countsWords,
   dateLabel,
@@ -430,6 +431,12 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
   );
 }
 
+/** Why a search started nothing; Already running only when no other cause holds. */
+function searchedNotice({ jobs, not_searched }: WantSearchOutput): string | undefined {
+  if (not_searched) return WANT_STATE_LABEL[not_searched];
+  return jobs.length === 0 ? "Already running" : undefined;
+}
+
 /** Starts a search for every missing film or episode of the Want. */
 function SearchNow(props: { want: Want; disabled: boolean; onChanged: (notice?: string) => void }) {
   const { want, disabled, onChanged } = props;
@@ -437,8 +444,7 @@ function SearchNow(props: { want: Want; disabled: boolean; onChanged: (notice?: 
   const search = () =>
     run(
       () => call<WantSearchOutput>("want_search", { want_id: want.id }),
-      // A refusal shows from the re-read Want's `not_searched`.
-      ({ jobs, not_searched }) => onChanged(jobs.length === 0 && !not_searched ? "Already running" : undefined),
+      (answer) => onChanged(searchedNotice(answer)),
     );
   return (
     <>
@@ -536,8 +542,7 @@ async function clearAndSearch(clears: RefusalClearInput[], want: Want): Promise<
   for (const clear of clears) {
     await call<RefusalClearOutput>("refusal_clear", clear);
   }
-  const { jobs, not_searched } = await call<WantSearchOutput>("want_search", { want_id: want.id });
-  return jobs.length === 0 && !not_searched ? "Already running" : undefined;
+  return searchedNotice(await call<WantSearchOutput>("want_search", { want_id: want.id }));
 }
 
 /**

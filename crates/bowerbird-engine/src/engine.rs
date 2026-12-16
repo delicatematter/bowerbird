@@ -2246,6 +2246,15 @@ impl Engine {
         Ok((groups.into_iter().flatten().collect(), None))
     }
 
+    /// Whether the Title's Want is canceled ([`want::is_canceled`]).
+    pub(crate) async fn is_canceled(&self, title_id: &TitleId) -> Result<bool, StoreError> {
+        let id = title_id.clone();
+        self.inner
+            .store
+            .call(move |c| want::is_canceled(c, &id))
+            .await
+    }
+
     /// Why a search for the Title would start nothing, if it would not.
     pub(crate) async fn not_searched(
         &self,

@@ -1011,6 +1011,8 @@ export type KindItems = {
 };
 
 export type Known = {
+  /** A canceled Want's `ask_again`, as want_get serves it. */
+  ask_again: Scope | null;
   /** Not held, and a file of it went from disk (Gone). */
   gone: boolean;
   /** In the Library: a file of it is on disk. */
@@ -1833,7 +1835,7 @@ export type Namesakes = {
 };
 
 /** Why no Job searches for a Title, named as the [`WantState`] it shows as. */
-export type NotSearched = "no_tracker" | "read_only" | "no_place";
+export type NotSearched = "no_tracker" | "read_only" | "no_place" | "canceled";
 
 /** The one error every surface renders. `hint` is the suggested fix, for agents. */
 export type OperationError = {

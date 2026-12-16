@@ -154,6 +154,8 @@ text_enum! {
         ReadOnly = "read_only",
         /// No Media path takes the Title.
         NoPlace = "no_place",
+        /// Its Want is canceled: no Part is wanted, a held one included.
+        Canceled = "canceled",
     }
 }
 
@@ -172,6 +174,7 @@ impl NotSearched {
             Self::NoTracker => "no Tracker",
             Self::ReadOnly => "read-only",
             Self::NoPlace => "no place",
+            Self::Canceled => "canceled",
         }
     }
 }

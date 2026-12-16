@@ -7,7 +7,8 @@ use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery, past_the
 use bowerbird_core::tag::{classify, suggested};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, ExternalIds, Kind, Mode, Nudge, Operation,
-    OperationError, Part, RefreshFailure, Registry, RegistryError, Tag, Title, Want, WantState,
+    OperationError, Part, RefreshFailure, Registry, RegistryError, Scope, Tag, Title, Want,
+    WantState,
 };
 use bowerbird_library::media_file;
 use bowerbird_library::media_path_storage::{self, MediaPathOffer};
@@ -127,6 +128,8 @@ pub struct Known {
     pub removed: bool,
     /// Its Want's `state`, by [`WantState::of_title`].
     pub want_state: Option<WantState>,
+    /// A canceled Want's `ask_again`, as want_get serves it.
+    pub ask_again: Option<Scope>,
 }
 
 /// Fills `want_state` for the Titles with a Want, as `want_list` serves it.
@@ -143,9 +146,11 @@ pub(crate) fn with_states(
         .collect();
     let mut wants = want::wants_of_titles(connection, served, &ids)?;
     for known in found.iter_mut().filter_map(|found| found.known.as_mut()) {
-        known.want_state = wants
-            .remove(&known.title_id)
-            .and_then(|detail| detail.want.state.of_title(known.held));
+        if let Some(detail) = wants.remove(&known.title_id) {
+            known.want_state = detail.want.state.of_title(known.held);
+            // A held Title reads as never requested (1.29), so it offers no Ask again.
+            known.ask_again = known.want_state.and(detail.ask_again);
+        }
     }
     Ok(())
 }
@@ -258,6 +263,7 @@ fn known(connection: &Connection, title: &TitleMetadata) -> Result<Option<Known>
         held: known.held,
         gone: known.gone,
         want_state: None,
+        ask_again: None,
     }))
 }
 

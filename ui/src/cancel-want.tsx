@@ -65,7 +65,8 @@ export function CancelWant(props: { want: Pick<Want, "id" | "title">; downloads:
 }
 
 /** Asks for the Scope the Want had before its cancel, as the server serves it. Reversible, so no confirm. */
-export function AskAgain({ want, scope }: { want: Pick<Want, "id">; scope: Scope }) {
+export function AskAgain(props: { want: Pick<Want, "id">; scope: Scope; onAsked?: () => void }) {
+  const { want, scope, onAsked } = props;
   const { pending: busy, error, run } = useAction();
   return (
     <>
@@ -73,7 +74,7 @@ export function AskAgain({ want, scope }: { want: Pick<Want, "id">; scope: Scope
         type="button"
         className="primary"
         disabled={busy}
-        onClick={() => run(() => call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope }))}
+        onClick={() => run(() => call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope }), onAsked)}
       >
         Ask again
       </button>

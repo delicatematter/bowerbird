@@ -571,6 +571,28 @@ async fn ask_again_offers_the_scope_a_canceled_want_had() {
     assert_eq!(again["want"]["ask_again"], asked, "{again}");
 }
 
+/// #1902: a search asked of a canceled Want starts nothing and says so, and its last search
+/// still reads.
+#[tokio::test(start_paused = true)]
+async fn a_canceled_want_says_why_it_is_not_searched() {
+    let s = Searching::new().await;
+    s.run(common::now()).await;
+    s.call("want_cancel", json!({"want_id": s.want_id})).await;
+    let searches = s.indexer.searches();
+
+    for plan in [false, true] {
+        let asked = json!({"want_id": s.want_id, "plan": plan});
+        let answer = s.call("want_search", asked).await;
+        assert_eq!(answer["not_searched"], "canceled", "{answer}");
+        assert_eq!(answer["jobs"], json!([]));
+    }
+    s.run(common::now() + HOUR).await;
+    assert_eq!(s.indexer.searches(), searches, "nothing searched");
+
+    let got = s.call("want_get", json!({"want_id": s.want_id})).await;
+    assert!(got["want"]["searched_at"].is_string(), "{got}");
+}
+
 /// #1232: the same for a removed Title asked for again.
 #[tokio::test(start_paused = true)]
 async fn a_removed_title_asked_again_is_searched_at_once() {
