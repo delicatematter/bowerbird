@@ -170,6 +170,8 @@ impl Operation for ReleaseExplain {
 pub struct OnDisk {
     /// The languages its Release's name, else its Category, states.
     pub stated: Vec<Language>,
+    /// Its name says `MULTi` or the like.
+    pub several_tracks: bool,
     /// With its size per Part.
     pub quality: Quality,
     pub measured: Measured,
@@ -187,6 +189,7 @@ fn explain(
         let parsed = bowerbird_parser::for_kind(kind).parse(name);
         OnDisk {
             stated: parsed.languages.clone(),
+            several_tracks: parsed.several_tracks,
             quality: parsed.quality.with_size(bytes),
             measured: Measured {
                 bytes,
@@ -255,7 +258,7 @@ pub fn judge(
     };
     let languages = Languages::new(languages, title);
     let on_disk = on_disk.map(|on_disk| {
-        let spoken = languages.spoken_of(&on_disk.stated);
+        let spoken = languages.spoken_of(&on_disk.stated, on_disk.several_tracks);
         (on_disk.quality, on_disk.measured, spoken)
     });
     let mut explained = Vec::with_capacity(releases.len());
@@ -289,7 +292,7 @@ pub fn judge(
             running: running(part_count),
         };
         let fit = profile.fit(&quality, measured);
-        let spoken = languages.spoken_of(&parsed.languages);
+        let spoken = languages.spoken_of(&parsed.languages, parsed.several_tracks);
         let ranked = Rank {
             parts: part_count,
             fit: fit.ok(),

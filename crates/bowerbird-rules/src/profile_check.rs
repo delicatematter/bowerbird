@@ -1,7 +1,8 @@
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::plugin::Verdict;
 use bowerbird_core::{
-    CallContext, ErrorKind, Kind, Language, Operation, OperationError, Profile, Quality, Span,
+    CallContext, ErrorKind, Kind, Language, Languages, Operation, OperationError, Profile, Quality,
+    Span,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -41,7 +42,7 @@ pub struct ProfileCheckInput {
     #[serde(default)]
     pub kind: Option<Kind>,
     /// The film's or show's own languages, as for `release_explain`. Without them, a name
-    /// that states a language is not judged by it.
+    /// that names a language is not judged by it.
     #[serde(default)]
     pub own_languages: Option<Vec<Language>>,
     /// The audio language its Tracker's Category states; counts when the name states none.
@@ -67,7 +68,7 @@ pub struct ProfileCheckOutput {
     /// or 3D.
     pub rule_reason: Option<String>,
     /// False when its language was not judged: no `own_languages` and the name or Category
-    /// states a language, or `engine.languages` lacks `original`. Also false for a Check of
+    /// names a language, or `engine.languages` lacks `original`. Also false for a Check of
     /// a `quality`, which no Rule reads.
     pub language_judged: bool,
     /// Every Level, best first.
@@ -120,11 +121,12 @@ impl ProfileCheck {
         let Some(explained) = explained.first() else {
             return (None, false);
         };
-        // A name stating no language is the original of any film or show; one stating a
-        // language may be the film's own. A plain name is judged only when `original` is
-        // taken, since without the film nothing says whether its original is listed.
+        // One naming a language may be the film's own. One naming none is judged only when
+        // `original` is taken, since without the film nothing says whether its original is
+        // listed.
         let judged = own.is_some()
-            || explained.parsed.languages.is_empty() && order.contains(&Language::Original);
+            || !Languages::names_one(&explained.parsed.languages)
+                && order.contains(&Language::Original);
         let reason = (explained.decision.rules.iter())
             .filter(|rule| NAME_RULES.contains(&rule.rule.as_str()))
             .filter(|rule| judged || rule.rule != LANGUAGES)
@@ -141,7 +143,7 @@ impl Operation for ProfileCheck {
         lacked, with every Level's answer in GB per hour and what that comes to for the running \
         time given (120 minutes a film, 45 an episode, when not given). A name is judged by \
         the Rules that read it alone, as a search judges it: its language only when the film's \
-        or show's own languages are given or it states none.";
+        or show's own languages are given or it names none.";
     const READ_ONLY: bool = true;
     type Input = ProfileCheckInput;
     type Output = ProfileCheckOutput;

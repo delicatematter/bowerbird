@@ -20,12 +20,20 @@ use bowerbird_wants::{tag, want};
 use common::{Uncached, World};
 use serde_json::{Value, json};
 
-/// Name, its Tracker category's language, and whether a language is stated at all.
-const NAMES: [(&str, Option<Language>, bool); 9] = [
+/// Name, its Tracker category's language, and whether a language is named at all. `MULTi`
+/// or Dual Audio alone names none (#2135).
+const NAMES: [(&str, Option<Language>, bool); 12] = [
     ("Glass.Orchard.2019.1080p.WEB-DL-GRP", None, false),
     ("Glass.Orchard.2019.1080p.WEB-DL.ENG-GRP", None, true),
     ("Glass.Orchard.2019.1080p.WEB-DL.ITA-GRP", None, true),
     ("Glass.Orchard.2019.1080p.WEB-DL.ITA.GER-GRP", None, true),
+    ("Glass.Orchard.2019.1080p.WEB-DL.MULTi-GRP", None, false),
+    (
+        "Glass.Orchard.2019.1080p.WEB-DL.Dual.Audio-GRP",
+        None,
+        false,
+    ),
+    ("Glass.Orchard.2019.1080p.WEB-DL.MULTi.ITA-GRP", None, true),
     (
         "Glass.Orchard.2019.1080p.WEB-DL.ITA.ENG-GRP",
         Some(Language::Italian),
@@ -96,7 +104,8 @@ fn same_pill(pill: Option<&str>, verdict: &Verdict) -> bool {
 /// without `own_languages` fails on the `ENG` name, the film's own. Judged only with them
 /// fails on the plain name. The pick list's pill not naming the language, or without
 /// `audio`, fails on `ITA`. Its `reason` left null fails on `ITA`. The pill naming only the
-/// first language held fails on `ITA.GER`.
+/// first language held fails on `ITA.GER`. The Check judging untold only an empty
+/// `languages` fails on `MULTi`.
 #[tokio::test]
 async fn every_reader_gives_one_verdict_and_reason() {
     let world = World::new();

@@ -755,7 +755,8 @@ mod tests {
             "removed": false, "needs_pick": false, "tags": [],
         }))
         .unwrap();
-        Languages::new(&[Language::Original, Language::Hungarian], &title).spoken_of(&[language])
+        Languages::new(&[Language::Original, Language::Hungarian], &title)
+            .spoken_of(&[language], false)
     }
 
     #[test]

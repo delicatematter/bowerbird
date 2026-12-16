@@ -104,7 +104,7 @@ impl Rank {
         Rank {
             parts: 0,
             fit: Some(fit),
-            language: languages.spoken_of(&parsed.languages),
+            language: languages.spoken_of(&parsed.languages, parsed.several_tracks),
             preferred: order.preferred(indexer_id),
             revision: parsed.revision.version,
             seeders,

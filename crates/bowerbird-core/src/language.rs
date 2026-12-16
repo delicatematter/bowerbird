@@ -135,19 +135,24 @@ impl Languages {
             .unwrap_or(Language::Original)
     }
 
+    /// Whether `stated` names a language.
+    pub fn names_one(stated: &[Language]) -> bool {
+        named(stated).next().is_some()
+    }
+
     fn only_english(&self) -> bool {
         !self.own.is_empty() && self.own.iter().all(|own| *own == Language::English)
     }
 
     /// The language standing of a Release or file whose name states `stated`: the one place
-    /// Decide, an upgrade, `release_explain` and the Feed read it from.
-    pub fn spoken_of(&self, stated: &[Language]) -> Spoken {
+    /// Decide, an upgrade, `release_explain` and the Feed read it from. A name saying it
+    /// has `several_tracks` is never alone, whether or not it lists them (#2135).
+    pub fn spoken_of(&self, stated: &[Language], several_tracks: bool) -> Spoken {
         let language = self.of(stated);
         Spoken {
             language,
             place: self.place(language),
-            // #2135: a name marked only MULTi or Dual Audio still counts as alone.
-            alone: self.audio(stated).len() <= 1,
+            alone: !several_tracks && self.audio(stated).len() == 1,
         }
     }
 

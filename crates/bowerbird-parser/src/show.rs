@@ -45,12 +45,13 @@ impl Parser for ShowParser {
         let full = name::strip_extension(name.trim());
         let mut quality = quality::quality(full);
         quality.three_d = quality::three_d(tail, false);
-        let (episode_name, languages) = language::after_episode(tail, group.as_deref());
+        let (episode_name, stated) = language::after_episode(tail, group.as_deref());
         ParsedRelease {
             titles,
             year,
             edition: None,
-            languages,
+            languages: stated.languages,
+            several_tracks: stated.several_tracks,
             quality,
             revision: quality::revision(full),
             group,
@@ -892,6 +893,7 @@ mod tests {
                 revision: Revision::default(),
                 group: Some("GROUP".to_owned()),
                 languages: vec![Language::German],
+                several_tracks: false,
                 hardcoded_subs: None,
                 seasons: vec![2],
                 numbers: vec![5, 6],

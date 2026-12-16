@@ -19,6 +19,8 @@ pub struct ParsedRelease {
     pub group: Option<String>,
     /// Audio languages named in the release, in order of appearance.
     pub languages: Vec<Language>,
+    /// It says `MULTi`, `DUAL` or the like: more than one audio track, listed or not.
+    pub several_tracks: bool,
     pub hardcoded_subs: Option<HardcodedSubs>,
     /// Empty for a film. Several for a multi-season pack; `0` holds specials.
     #[serde(default)]

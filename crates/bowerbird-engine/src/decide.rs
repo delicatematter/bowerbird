@@ -104,6 +104,8 @@ pub(crate) struct Held {
     pub picked: bool,
     /// The languages its Release's name, else its own name, states.
     pub stated: Vec<Language>,
+    /// Its name says `MULTi` or the like.
+    pub several_tracks: bool,
     /// The Tracker its Release came from; `None` for an adopted file.
     pub indexer_id: Option<IndexerId>,
 }
@@ -111,7 +113,7 @@ pub(crate) struct Held {
 impl Held {
     /// Its language, where the Title's list puts it.
     pub fn spoken(&self, languages: &Languages) -> Spoken {
-        languages.spoken_of(&self.stated)
+        languages.spoken_of(&self.stated, self.several_tracks)
     }
 }
 
@@ -498,7 +500,9 @@ fn judge(
     release: Release,
 ) -> Judged {
     let parsed = parser.parse_release(&release);
-    let spoken = wanted.languages.spoken_of(&parsed.languages);
+    let spoken = wanted
+        .languages
+        .spoken_of(&parsed.languages, parsed.several_tracks);
     let audio = wanted.languages.audio(&parsed.languages);
     let refused = |release: Release, reason: String, ruled_out, held, quality, measured| Judged {
         release,
@@ -1192,6 +1196,7 @@ mod tests {
                 measured,
                 picked: false,
                 stated: Vec::new(),
+                several_tracks: false,
                 indexer_id: None,
             },
         )])
@@ -1516,6 +1521,7 @@ mod tests {
             },
             picked: false,
             stated: Vec::new(),
+            several_tracks: false,
             indexer_id: None,
         };
         let both = |tag: &str| {

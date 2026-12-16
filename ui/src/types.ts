@@ -2041,6 +2041,8 @@ export type ParsedRelease = {
   season_part: number | null;
   /** Empty for a film. Several for a multi-season pack; `0` holds specials. */
   seasons: number[];
+  /** It says `MULTi`, `DUAL` or the like: more than one audio track, listed or not. */
+  several_tracks: boolean;
   /** The primary title first, then alternatives split on `AKA` or ` / `. */
   titles: string[];
   year: number | null;
@@ -4236,7 +4238,7 @@ export type ProfileCheckOutput = {
   lacked: string | null;
   /**
    * False when its language was not judged: no `own_languages` and the name or Category
-   * states a language, or `engine.languages` lacks `original`. Also false for a Check of
+   * names a language, or `engine.languages` lacks `original`. Also false for a Check of
    * a `quality`, which no Rule reads.
    */
   language_judged: boolean;
@@ -4342,6 +4344,8 @@ export type ReleaseParseOutput = {
   season_part: number | null;
   /** Empty for a film. Several for a multi-season pack; `0` holds specials. */
   seasons: number[];
+  /** It says `MULTi`, `DUAL` or the like: more than one audio track, listed or not. */
+  several_tracks: boolean;
   /** The primary title first, then alternatives split on `AKA` or ` / `. */
   titles: string[];
   year: number | null;
@@ -5346,7 +5350,7 @@ export type ProfileCheckInput = {
   kind?: Kind | null;
   /**
    * The film's or show's own languages, as for `release_explain`. Without them, a name
-   * that states a language is not judged by it.
+   * that names a language is not judged by it.
    */
   own_languages?: Language[] | null;
   /** How many films or episodes the release holds; 1 when absent. */

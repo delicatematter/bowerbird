@@ -27,6 +27,9 @@ const BESIDE: &str = "Arrow.Lake.2019.2160p.WEB-DL.ENG.HUN-GROUP";
 /// The issue.s own case: Hungarian named first, English, the film.s own, beside it (#2049).
 const HUN_FIRST: &str = "Arrow.Lake.2019.2160p.WEB-DL.HUN.ENG-GROUP";
 const ALONE: &str = "Arrow.Lake.2019.2160p.WEB-DL.ENG-OTHER";
+/// More than one language, none listed (#2135).
+const MULTI: &str = "Arrow.Lake.2019.2160p.WEB-DL.MULTi-GROUP";
+const DUAL_AUDIO: &str = "Arrow.Lake.2019.2160p.WEB-DL.Dual.Audio-GROUP";
 
 /// 2160p in any size, then 1080p.
 fn profiles() -> Profiles {
@@ -224,7 +227,24 @@ impl Harness {
 /// Mutation: `standing` without its `alone` rung: the better-seeded `ENG.HUN` is best.
 #[tokio::test(start_paused = true)]
 async fn an_open_want_ranks_a_language_alone_above_it_beside_another() {
-    let found = vec![release(BESIDE, 500), release(ALONE, 5)];
+    ranks_alone_first(BESIDE).await;
+}
+
+/// A `MULTi` or Dual Audio name listing no language is the original beside others, so it
+/// ranks below the original alone in every reader (#2135).
+///
+/// Mutation: `spoken_of` ignoring `several_tracks`: the better-seeded `MULTi` is best.
+#[tokio::test(start_paused = true)]
+async fn an_open_want_ranks_a_multi_or_dual_audio_name_below_a_language_alone() {
+    for beside in [MULTI, DUAL_AUDIO] {
+        ranks_alone_first(beside).await;
+    }
+}
+
+/// [`ALONE`] is best against `beside`, better seeded, in the pick list, `release_explain`
+/// and the search.
+async fn ranks_alone_first(beside: &str) {
+    let found = vec![release(beside, 500), release(ALONE, 5)];
     let h = Harness::new(true, FakeFeed::finding(found.clone()));
     let (title_id, _) = h.film().await;
 
@@ -235,7 +255,7 @@ async fn an_open_want_ranks_a_language_alone_above_it_beside_another() {
         .filter(|row| row["best"] == true)
         .map(|row| &row["name"])
         .collect();
-    assert_eq!(best, [ALONE], "the pick list: {list:#}");
+    assert_eq!(best, [ALONE], "{beside}: the pick list: {list:#}");
 
     let releases: Vec<Value> = (found.iter())
         .map(|r| json!({ "name": r.name, "bytes": r.bytes, "seeders": r.seeders }))
@@ -250,7 +270,10 @@ async fn an_open_want_ranks_a_language_alone_above_it_beside_another() {
         )
         .await;
     let first = &explained["releases"][0];
-    assert_eq!(first["name"], ALONE, "release_explain: {explained:#}");
+    assert_eq!(
+        first["name"], ALONE,
+        "{beside}: release_explain: {explained:#}"
+    );
     assert!(
         first["why"]
             .as_str()
@@ -261,7 +284,7 @@ async fn an_open_want_ranks_a_language_alone_above_it_beside_another() {
 
     h.engine.search_title(title_id).await.unwrap();
     h.engine.tick_at(now()).await.unwrap();
-    assert_eq!(h.taken(), [ALONE], "the search");
+    assert_eq!(h.taken(), [ALONE], "{beside}: the search");
 }
 
 /// Switched on, a done film held beside another language, named first or second, takes the
@@ -272,7 +295,34 @@ async fn an_open_want_ranks_a_language_alone_above_it_beside_another() {
 /// `can_stand_better` without the beside-another case: the on case takes nothing.
 #[tokio::test(start_paused = true)]
 async fn the_switch_says_whether_a_done_film_swaps_for_a_language_alone() {
-    for held in [BESIDE, HUN_FIRST] {
+    swaps_only_with_the_switch(&[BESIDE, HUN_FIRST]).await;
+}
+
+/// A done film held from a `MULTi` or Dual Audio name holds more than its original, so with
+/// the switch on it takes the original alone from a Feed (#2135).
+///
+/// Mutation: `spoken_of` ignoring `several_tracks`: the on case takes nothing.
+#[tokio::test(start_paused = true)]
+async fn a_done_film_held_from_a_multi_or_dual_audio_name_swaps_with_the_switch() {
+    swaps_only_with_the_switch(&[MULTI, DUAL_AUDIO]).await;
+}
+
+/// The issue's own case: switched on, a done film held from `ENG.HUN` takes no `MULTi` or
+/// Dual Audio copy, which holds no fewer languages (#2135).
+///
+/// Mutation: `spoken_of` ignoring `several_tracks`: the `MULTi` copy is taken.
+#[tokio::test(start_paused = true)]
+async fn a_done_film_never_swaps_for_a_multi_or_dual_audio_name() {
+    let h = Harness::new(true, FakeFeed::new(true));
+    h.done_film(BESIDE).await;
+    h.a_day_then_feed(now(), vec![release(MULTI, 500), release(DUAL_AUDIO, 500)])
+        .await;
+    assert_eq!(h.taken(), Vec::<String>::new());
+}
+
+/// A done film held from each of `held` takes [`ALONE`] from a Feed only when switched on.
+async fn swaps_only_with_the_switch(held: &[&str]) {
+    for &held in held {
         for on in [true, false] {
             let h = Harness::new(on, FakeFeed::new(true));
             let title_id = h.done_film(held).await;
