@@ -6,6 +6,7 @@ import { AskAgain, CancelWant } from "./cancel-want";
 import { ErrorBox, KindTag, Poster, ReleaseName, Tags, mediaPathPage, useAction, useLoad, useMediaPaths, Year } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { named } from "./live";
+import { MissedWords } from "./missed-words";
 import { say, titleNamed } from "./notice";
 import { TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong } from "./placement-rules";
 import type { PickAt } from "./release-pick";
@@ -103,7 +104,7 @@ export function TitleHead(props: {
 export type HeadPanel = { pick: PickAt } | { rematch: true } | undefined;
 
 /**
- * Ask again, Search now, Pick release, Change match…, Cancel want… and Remove…, each where its rule offers it.
+ * Ask again, Search now, Pick release, Change match…, Cancel Want… and Remove…, each where its rule offers it.
  * A button that opens a panel stays, pressed, while its panel is open; a second click closes it.
  */
 export function HeadActions(props: {
@@ -230,7 +231,7 @@ export function Rematch({ title, onDone }: { title: Title; onDone: () => void })
   return (
     <section className="panel">
       <h2>Change match</h2>
-      <TitleSearch kinds={[title.kind]} first={{ kind: title.kind, name: title.name, year: "" }} onPick={choose} onClose={onDone} busy={pick.pending} />
+      <TitleSearch kinds={[title.kind]} first={{ kind: title.kind, name: title.name, year: "" }} onPick={choose} onClose={onDone} busy={pick.pending} matchedTitleId={title.id} />
       {pick.error && <ErrorBox error={pick.error} />}
     </section>
   );
@@ -265,7 +266,7 @@ function Remove({ title, wanted }: { title: Title; wanted: boolean }) {
             ? "No files on disk."
             : plan.deletes_files
               ? `Deletes ${countOf(plan.files, "file")} from disk.`
-              : `${countOf(plan.files, "file")} ${plan.files === 1 ? "stays" : "stay"} on disk; scans skip ${plan.files === 1 ? "it" : "them"}.`}{" "}
+              : `${countOf(plan.files, "file")} ${plan.files === 1 ? "stays" : "stay"} on disk, out of the Library.`}{" "}
           {wanted && "Its Want is canceled. "}
           {plan.kept.length > 0 && (
             <>
@@ -320,13 +321,9 @@ export function MissedFacts({ want, parts }: { want: WantDetail; parts: Part[] }
         {want.missed.map((missed) => (
           <span key={missed.job_id}>
             {which(missed.part_ids)}
-            {missed.words}
-            {missed.best && (
-              <>
-                {" · "}
-                <ReleaseName name={missed.best.release_name} />
-              </>
-            )}
+            <MissedWords missed={missed} />
+            {/* A block of its own: a " · " before it would end the line above. */}
+            {missed.best && <ReleaseName name={missed.best.release_name} />}
           </span>
         ))}
       </dd>

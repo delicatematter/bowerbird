@@ -2,7 +2,7 @@
 import { chosenStart, cleared, episodeToggled, inScope, seasonOn, seasonToggled } from "./scope-adding";
 import { Switch } from "./switch";
 import type { Part, PartNumber, Scope, ShowStatus } from "./types";
-import { PART_STATE_LABEL, countOf, dateLabel, episodeCode, episodeCount, episodeName, newestFirst, pad, seasonLabel, seasonsLabel } from "./words";
+import { PART_STATE_LABEL, countOf, dateLabel, dotJoined, episodeCode, episodeCount, episodeName, newestFirst, pad, seasonLabel, seasonsLabel } from "./words";
 
 /** `held`: in the Library; it joins the Scope only when ticked. `out`: as the server says (`part::is_out`). */
 export type Episode = PartNumber & { name?: string | null; held?: boolean; air?: string | null; out?: boolean };
@@ -169,7 +169,7 @@ export function ScopePicker(props: {
       {chosen && (
         <>
           <button type="button" className="link" disabled={empty} onClick={() => onChange(cleared(scope))}>
-            Clear
+            Clear episodes
           </button>
           <ul className="scope-seasons">
             {seasons.map((season) => (folded.includes(season.season) ? season.season === folded[0] && fold : row(season)))}
@@ -220,7 +220,7 @@ export function ScopePreview(props: {
   if (wanted.length === 0) return <p className="preview">{future ? "New episodes only" : "Nothing"}</p>;
   return (
     <p className="preview">
-      {episodeCount(wanted)} wanted{skipped.length > 0 && `, ${episodeCount(skipped)} not`}
+      {dotJoined([`${episodeCount(wanted)} wanted`, skipped.length > 0 && `${episodeCount(skipped)} ${PART_STATE_LABEL.skipped.toLowerCase()}`])}
     </p>
   );
 }

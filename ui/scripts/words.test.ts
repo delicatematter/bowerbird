@@ -233,7 +233,7 @@ test("a missing Want's line says what its last search saw, and how many were ref
     missed: [missed],
     refusals: 3,
   });
-  assert.deepEqual(got, { words: ["2 missing", "searched 2 h ago", "14 seen, none fit"], refused: 3 });
+  assert.deepEqual(got, { words: ["2 missing", "searched 2 h ago", "14 seen, none fits"], refused: 3 });
   assert.deepEqual(line("missing", { missed: [{ releases: 0 } as Missed] }).words, ["none seen"]);
   assert.equal(line("downloading", { refusals: 3 }).refused, 0, "only while nothing runs for it");
 });
@@ -466,7 +466,7 @@ test("a held file's upgrade word: none without a Profile, then Upgrade or Top", 
   assert.equal(upgradeWord(file(null, true), true)?.word, "Upgrade", "meeting no Level");
   const unmet = (words: string) => upgradeWord({ level: null, wants_better: true, unmet: words } as TitleFile, true)?.help;
   assert.equal(unmet("of unknown size, and Level 2 has a size range"), "Unknown size, and Level 2 has a size range");
-  assert.equal(unmet("no level for 720p"), "No level for 720p");
+  assert.equal(unmet("no Level for 720p"), "No Level for 720p");
 });
 
 test("a Level reads in Rates, or in GB for a film's running time", () => {
@@ -651,4 +651,26 @@ test("an episode name all in capitals reads word by word; a mixed or one-word na
   assert.equal(episodeName("The FBI Files"), "The FBI Files");
   assert.equal(episodeName("UFO"), "UFO");
   assert.equal(episodeName("UFO 2"), "UFO 2");
+});
+
+// #1884, #1882, #1892 (vocabulary.md, "Miss reasons"). Mutation: "None fit", "Not found" for a match, "Stalled 3 d",
+// a closest with no comma, or Skyhook named apart: the assertion on that word fails.
+test("search and match outcomes, a stuck Download, a miss and a source each read one plain name", async () => {
+  const w = await import("../src/words.ts");
+  assert.deepEqual([w.ATTEMPT_OUTCOME_LABEL.none_fit, w.ATTEMPT_OUTCOME_LABEL.not_found], [w.NONE_FITS_LABEL, "No match"]);
+  assert.notEqual(w.NO_MATCH_LABEL, w.NOT_FOUND, "a missing match is not a missing file");
+  assert.equal(w.WANT_STATE_HELP.not_matched.includes(w.NOT_FOUND), false);
+  assert.equal(w.stuckWords({ kind: "stalled", since: "2026-12-11T10:00:00Z" }, Date.parse("2026-12-14T10:00:00Z")), "Stalled for 3 d");
+  assert.equal(w.reportAgeLabel("2026-12-14T10:00:00Z", Date.parse("2026-12-14T10:00:09Z")), "reported 9 s ago");
+  const best = { quality: { source: "web_dl", resolution: "2160p", modifier: null }, lacked: "no Level for 2160p" };
+  assert.equal(w.closestWords(best as Parameters<typeof w.closestWords>[0]), "closest: WEB-DL 2160p, no Level for 2160p");
+  const names = (id: string) => ({ juniperbay: "Juniper Bay" })[id] ?? id;
+  const miss = (over: Partial<Missed>) => ({ releases: 0, asked: 0, unsearched: [], lead: "Nothing on offer", ...over }) as Missed;
+  assert.equal(w.missedLead(miss({ unsearched: ["juniperbay"], lead: "Not searched: juniperbay" }), names), "Not searched: Juniper Bay");
+  assert.equal(w.missedLead(miss({ asked: 1 }), names), "Nothing on offer");
+  assert.deepEqual(w.unmatchedWords({ files: 7, picks: 1, notFound: 2 }), ["1 to match", "2 no match", "7 not recognized"]);
+  assert.equal(w.dotJoined(["S01E01", "", null, false]), "S01E01");
+  assert.equal(w.CURRENT_MATCH_LABEL, "Current match");
+  assert.equal(w.choiceWords("skyhook"), w.METADATA_SOURCE_LABEL.tvdb, "Skyhook reads as the TheTVDB it serves");
+  assert.equal(w.cancelWantQuestion([]), "Cancel the Want? Library files stay.");
 });

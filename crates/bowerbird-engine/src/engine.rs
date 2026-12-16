@@ -3148,7 +3148,7 @@ impl Engine {
                 Choice::Missed(_) => None,
             },
             missed = match &choice {
-                Choice::Missed(missed) => Some(missed.words.as_str()),
+                Choice::Missed(missed) => Some(missed.lead.as_str()),
                 Choice::Chosen { .. } => None,
             },
             "Decide"
@@ -3160,7 +3160,7 @@ impl Engine {
                     Stage::Decide,
                     "choose",
                     StepOutcome::Failed,
-                    missed.words.clone(),
+                    missed.lead.clone(),
                 );
                 choose.detail = Some(Box::new(StepDetail::Missed { missed }));
                 steps.push(choose);

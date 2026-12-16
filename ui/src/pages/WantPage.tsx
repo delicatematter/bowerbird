@@ -51,6 +51,7 @@ import {
   RELEASE_CHOICE_LABEL,
   countOf,
   countsWords,
+  dotJoined,
   episodesLabel,
   isShow,
   nameAndYear,
@@ -388,8 +389,10 @@ function NeedsHelpCauses({ needsHelp, parts, show }: { needsHelp: NeedsHelpLine[
     <ul className="causes">
       {needsHelp.map(({ part_ids, cause }) => (
         <li key={part_ids.join(",")}>
-          {show && `${episodesLabel(partNumbers(parts.filter((part) => part_ids.includes(part.id))))} · `}
-          {cause.from === "job" ? cause.reason : WARNING_KIND_LABEL.file_gone}
+          {dotJoined([
+            show && episodesLabel(partNumbers(parts.filter((part) => part_ids.includes(part.id)))),
+            cause.from === "job" ? cause.reason : WARNING_KIND_LABEL.file_gone,
+          ])}
         </li>
       ))}
     </ul>

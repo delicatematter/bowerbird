@@ -88,9 +88,9 @@ const episode = (number: number) => ({ season: 1, number });
 test("the add dialog counts the specials it leaves out as specials", async () => {
   const preview = (wanted: object[], skipped: object[]) => () => createElement(ScopePreview, { wanted, skipped });
   const page = await mount(preview([episode(1), episode(2)], [special(1), special(2), special(3)]), "/", answers());
-  assert.equal(page.text(), "2 episodes wanted, 3 specials not");
+  assert.equal(page.text(), "2 episodes wanted · 3 specials not wanted");
   const mixed = await mount(preview([episode(1)], [episode(2), special(1)]), "/", answers());
-  assert.equal(mixed.text(), "1 episode wanted, 1 episode and 1 special not");
+  assert.equal(mixed.text(), "1 episode wanted · 1 episode and 1 special not wanted");
 });
 
 test("a Want's rescope counts specials apart too", async () => {

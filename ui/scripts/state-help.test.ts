@@ -86,18 +86,25 @@ test("an episode whose file is gone reads File gone, with no Try again", async (
   assert.match(panel(page), /^Needs help\s*S01E02 · File gone$/);
 });
 
+// #1884. Mutation: put back `${episodes} · ` before the cause: the line ends on a separator.
+test("a cause with no words reads its episodes alone, never ending on a separator", async () => {
+  const page = await wantPage(show, [part("part_e1", "needs_help", 1, 1)], [fromJob(["part_e1"], "")]);
+  const causes = [...document.querySelectorAll(".causes li")].map((line) => line.textContent);
+  assert.deepEqual(causes, ["S01E01"]);
+});
+
 // Mutation: put back the fixed "No level" behind the Upgrade mark: the tip reads it.
 test("a held film that meets no Level reads why behind its Upgrade mark", async () => {
   const file = {
     added_at: "2026-12-01T10:00:00Z", bytes: 4_000_000_000, id: "file_1", level: null, media_path_id: "movies",
     part_id: "part_film", path: "Wrenfield (2021)/Wrenfield (2021).mkv", piece: null,
     quality: { resolution: "720p", source: "web_dl", codec: null, size: null },
-    revision: { version: 1, repack: false }, unchecked: null, unmet: "no level for 720p", wants_better: true,
+    revision: { version: 1, repack: false }, unchecked: null, unmet: "no Level for 720p", wants_better: true,
   };
   const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get: titleGet(film, { ...counts, parts_available: 1, parts_needs_help: 0, held: true, media_files: [file] }),
     tracker_list: { scripts: [], trackers: [] },
     profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
   });
-  assert.equal(tip(page, "Upgrade"), "No level for 720p");
+  assert.equal(tip(page, "Upgrade"), "No Level for 720p");
 });

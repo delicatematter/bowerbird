@@ -1427,7 +1427,7 @@ async fn title_get_says_why_a_file_meets_no_level() {
     };
     assert_eq!(file().await, (json!(1), Value::Null), "p: met");
     h.set_title_profile("s").await;
-    assert_eq!(file().await, (Value::Null, json!("no level for 720p")));
+    assert_eq!(file().await, (Value::Null, json!("no Level for 720p")));
 }
 
 /// The Title page reads a held episode's upgrade from `title_get` (#664): searching, then

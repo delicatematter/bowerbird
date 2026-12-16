@@ -110,7 +110,7 @@ test("Change episodes cleared to nothing reads Nothing and keeps Save off", asyn
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
     await stopped(page.click(page.find("Change episodes", "button")));
-    await stopped(page.click(page.find("Clear", "button")));
+    await stopped(page.click(page.find("Clear episodes", "button")));
     await stopped(page.click(page.find("New episodes", "button")));
     mock.timers.tick(200);
     await stopped(settle());
@@ -133,7 +133,7 @@ test("New episodes off when it is all the Want asks cancels the Want after the c
   });
   await page.click(page.find("Get new episodes", "button"));
   assert.deepEqual(sent("want_cancel"), [], "nothing before the confirm");
-  await page.click(page.find("Cancel want", "button"));
+  await page.click(page.find("Cancel Want", "button"));
   assert.deepEqual(sent("want_cancel"), [{ want_id: WANT_ID }]);
   assert.deepEqual(sent("want_rescope"), []);
 });

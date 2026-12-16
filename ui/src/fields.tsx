@@ -430,7 +430,7 @@ function LockedPill({ why, name }: { why: string; name: string }) {
 function RestartsPill({ why, name }: { why: string; name: string }) {
   return (
     <span className="field-mark">
-      <span className="pill">Restarts</span>
+      <span className="pill pill-off">Restarts</span>
       <Help text={why} about={`${name} restarts`} />
     </span>
   );

@@ -2,7 +2,7 @@
 import { call } from "./api";
 import { useLoad } from "./common";
 import type { LiveMessage } from "./live";
-import type { TrackerListOutput } from "./types";
+import type { SearchTerms, TrackerListOutput } from "./types";
 
 // The `feed` Nudge too: a poll that signs in or has its key answered moves the Tracker's standing.
 const trackerChanged = (change: LiveMessage) =>
@@ -36,6 +36,16 @@ export const Named = ({ id, name }: { id: string; name: string }) => (name === i
 
 export function TrackerName({ id }: { id: string }) {
   return <Named id={id} name={useNames().tracker(id)} />;
+}
+
+/** Each Tracker a search asked, by name, with the terms it was sent. */
+export function AskedTerms({ terms }: { terms: SearchTerms[] }) {
+  return terms.map((one, index) => (
+    <span key={index}>
+      {index > 0 && ", "}
+      <TrackerName id={one.indexer_id} /> <code>{one.terms}</code>
+    </span>
+  ));
 }
 
 /** Several Trackers, comma-joined. */

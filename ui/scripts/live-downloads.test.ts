@@ -83,12 +83,12 @@ test("a downloading bar leads with percent, speed and time left; never 'download
 
 test("a stuck Download leads with Not started or Stalled and how long, not the client's word", () => {
   const unstarted = progress({ progress: 0, stuck: { kind: "not_started", since: "2026-12-13T05:00:00Z" } });
-  assert.deepEqual(downloadWords(unstarted, NOW).lead, ["Not started 5 h"]);
+  assert.deepEqual(downloadWords(unstarted, NOW).lead, ["Not started for 5 h"]);
   const since = "2026-12-10T09:00:00Z";
   const stalled = progress({ progress: 0.4, message: "stalled", stuck: { kind: "stalled", since } });
-  assert.deepEqual(downloadWords(stalled, NOW).lead, ["Stalled 3 d", "40%"]);
+  assert.deepEqual(downloadWords(stalled, NOW).lead, ["Stalled for 3 d", "40%"]);
   const brief = progress({ stuck: { kind: "stalled", since: "2026-12-13T09:48:00Z" } });
-  assert.deepEqual(downloadWords(brief, NOW).lead, ["Stalled 12 min", "25%"]);
+  assert.deepEqual(downloadWords(brief, NOW).lead, ["Stalled for 12 min", "25%"]);
 });
 
 test("each state's bar has one state word", () => {
@@ -145,6 +145,6 @@ test("a report's age shows only once stale, to the second for its first minute",
   const at = Date.parse("2026-12-13T10:00:00Z");
   assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 1_000), null);
   assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 5_900), null);
-  assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 6_000), "6 s ago");
-  assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 125_000), "2 min ago");
+  assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 6_000), "reported 6 s ago");
+  assert.equal(reportAgeLabel("2026-12-13T10:00:00Z", at + 125_000), "reported 2 min ago");
 });

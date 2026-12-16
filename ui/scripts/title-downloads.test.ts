@@ -123,17 +123,17 @@ const want = {
 // #1863. Mutation: the Title page leaving out `CancelWant`, or counting with a bare unit: a check fails.
 test("a Title's open Want can be canceled there, and its count says episodes", async () => {
   const page = await mount(Page, `/titles/${TITLE_ID}`, { title_get: { ...title_get, want } });
-  page.find("Cancel want…", "button");
+  page.find("Cancel Want…", "button");
   const count = page.find("Episodes", "dt").nextElementSibling;
   assert.ok(count);
   assert.match(words(count), /^0 of 2 episodes in library/);
 });
 
-// Mutation: `offers` giving a canceled Want "cancel": Cancel want shows.
-test("a canceled Want offers no Cancel want on its Title's page", async () => {
+// Mutation: `offers` giving a canceled Want "cancel": Cancel Want shows.
+test("a canceled Want offers no Cancel Want on its Title's page", async () => {
   const canceled = { ...want, state: "canceled", scope: { selection: { seasons: [], parts: [] }, future: false } };
   const page = await mount(Page, `/titles/${TITLE_ID}`, { title_get: { ...title_get, downloads: [], want: canceled } });
-  assert.equal(page.findAll((element) => words(element) === "Cancel want…").length, 0);
+  assert.equal(page.findAll((element) => words(element) === "Cancel Want…").length, 0);
 });
 
 // #1903: title_get serves no `want_state` for a held Title's canceled Want.

@@ -241,7 +241,7 @@ async fn the_list_puts_best_first_and_says_why_others_are_ruled_out() {
     assert_eq!(rows[0]["seeders"], 5);
     assert_eq!(
         (&row(LOW)["ruled_out"], &row(LOW)["pickable"]),
-        (&json!("No level"), &json!(true))
+        (&json!("Outside the Profile"), &json!(true))
     );
     assert_eq!(row(LOW)["best"], false);
     assert_eq!(

@@ -86,13 +86,13 @@ async function open(held: { season: number; number: number }[] = []) {
 // Mutation: `chosenStart` keeps season 0: the summary reads "5 episodes and 2 specials wanted".
 test("choosing seasons leaves the specials off, and one episode counts no special", async () => {
   const dialog = await open();
-  assert.match(dialog.footer(), /5 episodes wanted, 2 specials not/);
+  assert.match(dialog.footer(), /5 episodes wanted · 2 specials not wanted/);
   await dialog.click("Choose seasons or episodes");
-  assert.match(dialog.footer(), /5 episodes wanted, 2 specials not/);
+  assert.match(dialog.footer(), /5 episodes wanted · 2 specials not wanted/);
   assert.equal(dialog.on("Specials"), false);
-  await dialog.click("Clear");
+  await dialog.click("Clear episodes");
   await dialog.click("S02E01");
-  assert.match(dialog.footer(), /^1 episode wanted, 4 episodes and 2 specials not$/);
+  assert.match(dialog.footer(), /^1 episode wanted · 4 episodes and 2 specials not wanted$/);
   await dialog.click("Add");
   assert.deepEqual((dialog.added[0] as unknown[])[2], { selection: { seasons: [], parts: [{ season: 2, number: 1 }] }, future: true });
 });
@@ -102,12 +102,12 @@ test("Clear switches every season off at once, and Add refuses Nothing", async (
   const dialog = await open();
   await dialog.click("Choose seasons or episodes");
   await dialog.click("New episodes");
-  await dialog.click("Clear");
+  await dialog.click("Clear episodes");
   assert.equal(dialog.on("Season 1"), false);
   assert.equal(dialog.on("Season 2"), false);
   assert.match(dialog.footer(), /^Nothing$/);
   assert.equal(dialog.add().disabled, true);
-  assert.equal(dialog.named("Clear").hasAttribute("disabled"), true);
+  assert.equal(dialog.named("Clear episodes").hasAttribute("disabled"), true);
   // New episodes alone are still something to ask for.
   await dialog.click("New episodes");
   assert.match(dialog.footer(), /New episodes only/);
@@ -161,7 +161,7 @@ test("an episode of a whole season goes off without switching the season off fir
 test("Pick release stays chosen when nothing is chosen, and Add names what it waits for", async () => {
   const dialog = await open();
   await dialog.click("Choose seasons or episodes");
-  await dialog.click("Clear");
+  await dialog.click("Clear episodes");
   await dialog.click("New episodes");
   await dialog.click("Season 1");
   assert.equal(dialog.on("Pick release"), false);

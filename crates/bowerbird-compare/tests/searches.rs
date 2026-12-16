@@ -256,7 +256,10 @@ async fn a_search_that_takes_nothing_says_why() {
     assert_eq!(row["differs"], json!(["bowerbird_nothing"]), "{row}");
     assert_eq!(row["bowerbird"]["nothing"]["cause"], "ruled_out", "{row}");
     assert_eq!(row["bowerbird"]["nothing"]["by"]["kind"], "search", "{row}");
-    assert_eq!(row["bowerbird"]["nothing"]["reason"], "Too small", "{row}");
+    assert_eq!(
+        row["bowerbird"]["nothing"]["reason"], "Too small for its Level",
+        "{row}"
+    );
 }
 
 /// #1774: a search no Tracker answered says nothing about what they list: the row keeps

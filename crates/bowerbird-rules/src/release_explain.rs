@@ -407,7 +407,7 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
         let level = &release.level_name;
         let refusal = release.upgrade.as_ref().and_then(Upgrade::refusal);
         release.why = if let Some(lacked) = &release.lacked {
-            format!("meets no level: {}, {lacked}", release.quality)
+            format!("meets no Level: {}, {lacked}", release.quality)
         } else if release.decision.verdict == Verdict::Reject {
             let reasons: Vec<String> = release
                 .decision
@@ -504,7 +504,7 @@ mod tests {
         );
         assert_eq!(
             ranked[3].why,
-            "meets no level: WEB-DL 720p, H.264, 4GB, no level for 720p"
+            "meets no Level: WEB-DL 720p, H.264, 4GB, no Level for 720p"
         );
     }
 

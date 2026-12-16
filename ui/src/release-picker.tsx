@@ -4,9 +4,9 @@ import { call } from "./api";
 import { ErrorBox, Loading, StatePill, useAction, useLoad, type Loaded, ReleaseName } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { Help } from "./help";
-import { TrackerName, TrackerNames } from "./tracker-names";
+import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, NotSearched, ReleaseListOutput, Tag, WantSearchOutput } from "./types";
-import { NONE_FITS_LABEL, PART_STATE_LABEL, RULED_OUT_LABEL, WANT_STATE_LABEL, qualityLead } from "./words";
+import { NONE_FITS_LABEL, PART_STATE_LABEL, RELEASE_CHOICE_LABEL, RULED_OUT_LABEL, WANT_STATE_LABEL, qualityLead } from "./words";
 import { listedOf, type Listed, type PickAt } from "./release-pick";
 
 /** A Title in the Library, or one not added yet as the add dialog has it. */
@@ -121,13 +121,7 @@ export function ReleasePicker(props: { list: ReleaseListOutput } & Choice) {
       )}
       {releases.length === 0 && terms.length > 0 && (
         <p className="muted">
-          Asked{" "}
-          {terms.map((one, index) => (
-            <span key={index}>
-              {index > 0 && ", "}
-              <TrackerName id={one.indexer_id} /> <code>{one.terms}</code>
-            </span>
-          ))}
+          Asked <AskedTerms terms={terms} />
         </p>
       )}
       {unsearched.length > 0 && <p className="field-error">Search failed: <TrackerNames ids={unsearched} /></p>}
@@ -210,7 +204,7 @@ function Row(props: {
       </td>
       <td className="release-name" data-label="Release">
         <ReleaseName name={release.name} />
-        {release.best && <span className="pill best">Best</span>}
+        {release.best && <span className="pill best">{RELEASE_CHOICE_LABEL.best}</span>}
         {release.held && <span className="pill">{PART_STATE_LABEL.available}</span>}
         {release.ruled_out && (
           <span className="ruled-out">

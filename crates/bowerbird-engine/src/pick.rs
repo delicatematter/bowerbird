@@ -196,7 +196,7 @@ pub struct ListedRelease {
     /// `Blocked`: a person canceled its Download, and a pick may still take it. `Unsure`: its
     /// numbers read as several episodes, and a pick settles it for this one.
     pub ruled_out: Option<String>,
-    /// `ruled_out` in full, as the search's judged step says it: `meets no level of hd: …`.
+    /// `ruled_out` in full, as the search's judged step says it: `meets no Level of hd: …`.
     /// Null when `ruled_out` is null, and for Running and Not wanted.
     pub reason: Option<String>,
     /// A pick may overrule the Profile and the Rules on seeders, dubs and subtitles, but not

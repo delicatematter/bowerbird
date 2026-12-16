@@ -48,7 +48,7 @@ const want = {
   title,
 };
 
-// The figures #1476 saw: "3% · ↓ 468KB/s · 9 min left · 1 min ago".
+// The figures #1476 saw: "3% · ↓ 468KB/s · 9 min left · reported 1 min ago".
 const download = {
   bytes: 3_000_000_000,
   bytes_done: 90_000_000,

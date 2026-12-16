@@ -66,13 +66,13 @@ impl Unmet {
         }
     }
 
-    /// In a word or two, as a pill: `Too big`, `Cam`.
+    /// In a few words, as a pill: `Too big for its Level`, `Cam`.
     pub fn short(self) -> String {
         let words = match self {
             Self::PreRelease(source) => return words::capitalized(source.as_str()),
             Self::NoLevel(_) => RuledOut::NoLevel.short(None),
-            Self::Over { .. } => "Too big",
-            Self::Under { .. } => "Too small",
+            Self::Over { .. } => "Too big for its Level",
+            Self::Under { .. } => "Too small for its Level",
             Self::Unsized { .. } => "Size unknown",
         };
         words.to_owned()
@@ -412,8 +412,8 @@ impl CompiledProfile {
         };
         match unmet {
             Unmet::PreRelease(source) => format!("a {source}: always refused"),
-            Unmet::NoLevel(Some(resolution)) => format!("no level for {resolution}"),
-            Unmet::NoLevel(None) => "of unknown resolution, which no level takes".to_owned(),
+            Unmet::NoLevel(Some(resolution)) => format!("no Level for {resolution}"),
+            Unmet::NoLevel(None) => "of unknown resolution, which no Level takes".to_owned(),
             Unmet::Over { max, .. } => format!("{size}max {max}{assumed}"),
             Unmet::Under { min, .. } => format!("{size}min {min}{assumed}"),
             Unmet::Unsized { level } => format!(
@@ -1063,7 +1063,7 @@ mod tests {
                 measured,
             )
             .unwrap_err();
-        assert_eq!(profile.unmet_words(unmet, measured), "no level for 720p");
+        assert_eq!(profile.unmet_words(unmet, measured), "no Level for 720p");
     }
 
     #[test]

@@ -73,7 +73,7 @@ async fn a_missing_film_serves_the_best_release_seen_its_trackers_and_why() {
     assert_eq!(seen[0]["quality"]["resolution"], "1080p");
     assert_eq!(seen[0]["indexers"], serde_json::json!(["north", "south"]));
     assert_eq!(seen[0]["ruled_out"], "no_level");
-    assert_eq!(seen[0]["why"], "No level");
+    assert_eq!(seen[0]["why"], "Outside the Profile");
     assert_eq!(got["last_attempt"]["outcome"], "none_fit", "{got}");
     assert_eq!(got["last_attempt"]["at"], got["searched_at"]);
 

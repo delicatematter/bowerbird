@@ -222,6 +222,23 @@ A Release a Job gave up on reads Refused on every page, never "given up" or "fai
 | `error` | Error |
 | `completed` | Downloaded, or Seeding while it seeds for its Job |
 
+A Stuck Download's word reads with its span: "Stalled for 3 d". A stale figure's age reads "reported 26 s ago".
+
+**Miss reasons** (`RuledOut::words`, `RuledOut::short`, `Unmet::short`, `Missed::lead`): why a search took nothing, the same words on every page and in `want_get`. A count leads each group: "12 outside the Profile, 4 in other languages". The pill in Pick release and Best seen is the short form. A Tracker reads by its name (`missedLead`, `MissedWords`). The closest Release follows: "closest: WEB-DL 2160p, no Level for 2160p". No reason line ends on " · " (`dotJoined`).
+
+| Reason | After a count | Pill |
+|---|---|---|
+| `parts` | for other episodes | Other episodes |
+| `refused` | already refused | Refused |
+| `no_level` | outside the Profile | Outside the Profile; a size miss: Too big for its Level, Too small for its Level |
+| `not_upgrade` | no better than the file held | Not better |
+| `one_missing` | season packs, 1 episode missing | 1 episode missing |
+| `unsure` | with unclear episode numbers | Unsure |
+| `rules`, `title_match` | for another title | Other title |
+| `rules`, `languages` | in other languages | Other language |
+
+A last search's word (`AttemptOutcome`): Taken, None fits (a search that took nothing), Failed. A last match's: No match (the metadata source answered and nothing fits), Several matches, No answer. No match is never Not found, a media file a scan could not find. In Change match, the Title's own entry reads Current match (`CURRENT_MATCH_LABEL`).
+
 ## Stages
 
 Rust `Stage`, column `stage`. Fixed, in this order.
@@ -289,7 +306,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Library path | `LibraryPath` | `path` | A path in the Library, relative to its Media path. |
 | Live, replaced (retire) | `media_file::live`, `media_file::retiring`, `media_file::replace`, `media_file::replace_in_place`, `ReplacedFile` | `replaced_by`, `replaced`, `replaced_files` | A media file is live until an upgrade replaces it or a scan marks it gone. A replaced row stays until a file of the same Part is recorded at its path, and the upgrading Job keeps each replaced file as it was. A path only replaced rows hold is not known: a file found there is new. A file of another size at a recorded path is replaced in place: its row takes a new id, and `library_scanned` keeps the old file as it was. |
 | Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `max_gone`, `refused` | A media file a scan found missing from disk and found nowhere else. `max_gone` does not count one whose every Part got a new file in the same scan. |
-| Not found (media file) | `MediaFile::not_found`, `media_file::set_not_found` | `not_found` | A media file a refused scan found missing from its path, until a scan finds it moved or marks it gone; counted beside its Title. Not the metadata source's `not_found`, nor the Not found page an unknown id reads (the operation error kind `not_found`); the same sense as Removed's `files_not_found`. |
+| Not found (media file) | `MediaFile::not_found`, `media_file::set_not_found` | `not_found` | A media file a refused scan found missing from its path, until a scan finds it moved or marks it gone; counted beside its Title. Not the metadata source's `not_found`, which reads No match (`NO_MATCH_LABEL`), nor the Not found page an unknown id reads (the operation error kind `not_found`); the same sense as Removed's `files_not_found`. |
 | Moved (media file) | `media_file::follow` | `moved` | A media file a scan found at another path, by its size and header: its record moves with it. |
 | Adopt | `Adopted`, `media_file::adopt_kept`, `want::AdoptKeptOf` | `adopted`, `library_adopt`, `library_adopted` | Recording a file already in a Media path as a media file. |
 | Adopted by hand | `MediaFile::by_hand`, `media_file::record_by_hand` | `by_hand` | A media file a person said the film or episode of with `library_adopt`. An Import does not move it. |
@@ -301,7 +318,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | File numbering | `FileNumbering` | | Which Part of a show a file names: a Part number, an Air date or an Absolute number. |
 | Scan refusal | `ScanRefusal`, `ScanRefusalCause`, `GoneCounts` | `refused`, `scan_refused`, `too_many_gone`, `empty`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a Media path but not-found marks; `too_many_gone` and `empty` carry the gone counts. Not a Refusal. |
 | Unmatchable | `Unmatchable`, `Unmatched`, `MediaPathUnmatched` | `unmatched`, `reason`, `library_unmatched`, `under`, `waiting` | Why a scan left a file alone. |
-| Unmatched tab | `UnmatchedTab`, `useUnmatched` | `/?unmatched` | The Library's last tab: Titles taken in from disk that need a match or were not found, and files no Title holds; shown only when it has something, a removed Title's kept file or an ignored path included. Not the Unmatchable reason. |
+| Unmatched tab | `UnmatchedTab`, `useUnmatched` | `/?unmatched` | The Library's last tab: Titles taken in from disk that need a match or have no match, and files no Title holds; shown only when it has something, a removed Title's kept file or an ignored path included. Not the Unmatchable reason. |
 | Complete, Incomplete (Title) | `PartCounts::complete`, `TitleFilter::complete` | `complete` | A Title holding every Part its card counts (`parts_out_all`): every episode out, wanted or not, a special once wanted and out, or held, a film once out. Incomplete holds fewer. A Library filter, never stored. Not Incomplete, a too-short file (`file_incomplete`). |
 
 ## Plugin points
@@ -310,7 +327,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 |---|---|---|---|
 | Metadata source | `MetadataSource`, `MetadataSourceName`, `Sources`, `Routing`, `Watched`, `FilmSource`, `ShowSource`, `MetadataSettings`, `MetadataClient`, `SourceKey` | `metadata_source`, `metadata.films`, `metadata.shows` | Where a Title's Parts and dates come from: films from `metadata.films` (`radarr_metadata` by default, or `tmdb`), shows from `metadata.shows` (`skyhook` by default, or `tmdb`). Under `skyhook`, `tvdb.api_key` picks TheTVDB over Skyhook. [metadata.md](metadata.md). |
 | TMDB | `Tmdb`, `TmdbSettings` | `tmdb` | The Movie Database, for films and shows; needs `tmdb.api_key`. Crate `bowerbird-tmdb`. |
-| Skyhook | `Skyhook`, `SkyhookSettings` | `skyhook` | Sonarr's keyless service over TheTVDB's data, for shows. Crate `bowerbird-skyhook`. `SkyhookSettings` holds constants, not a Settings section. |
+| Skyhook | `Skyhook`, `SkyhookSettings` | `skyhook` | Sonarr's keyless service over TheTVDB's data, for shows. Pages name it TheTVDB (`METADATA_SOURCE_LABEL`), the data a person reads. Crate `bowerbird-skyhook`. `SkyhookSettings` holds constants, not a Settings section. |
 | TheTVDB | `Tvdb`, `TvdbSettings` | `tvdb`, `tvdb.api_key`, `tvdb.pin` | TheTVDB's own API, read with the user's key (and PIN, for a subscriber key), for shows. Crate `bowerbird-tvdb`, which also holds TheTVDB's words for countries and genres (`codes`). |
 | Episode order | `EpisodeOrder`, `EpisodeOrderName`, `OrderedEpisode` | `orders`, `dvd`, `absolute`, `alternate`, `regional`, `alternate_dvd`, `alternate_two` | One of a show's other numberings on TheTVDB besides the aired one, which numbers its Parts: each episode's season and number, by Episode id. Kept on the Title's row, not on `Title`; `title_get` serves them. |
 | Episode id | `Part::tvdb_id`, `PartMetadata::tvdb_id` | `tvdb_id` (on a Part) | TheTVDB's id of one episode, from TheTVDB or Skyhook: what joins a Part to its place in each Episode order. |

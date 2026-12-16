@@ -28,12 +28,15 @@ function Question({ tracker, download }: { tracker: string; download: Figures })
   const done = download.bytes_done ?? 0;
   const of = download.bytes ? ` of ${sizeLabel(download.bytes)}` : "";
   return done === 0 ? (
-    <>Cancel and delete it? Nothing came from <TrackerName id={tracker} /> yet.</>
+    // One span: in the Confirm's flex row each loose text node is an item of its own, gapped from the name.
+    <span>
+      Cancel and delete it? Nothing came from <TrackerName id={tracker} /> yet.
+    </span>
   ) : (
-    <>
+    <span>
       Cancel and delete it? {sizeLabel(done)}
       {of} came from <TrackerName id={tracker} />.
-    </>
+    </span>
   );
 }
 

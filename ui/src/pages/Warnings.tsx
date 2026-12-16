@@ -31,6 +31,7 @@ import { type Names, TrackerName, useNames } from "../tracker-names";
 import { trackerPage, useConfigList } from "./Trackers";
 import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
 import {
+  DOWNLOAD_CLIENT_NAME,
   METADATA_SOURCE_LABEL,
   RELEASE_CHOICE_LABEL,
   WARNING_ANSWER_LABEL,
@@ -206,14 +207,12 @@ export function WarningSubject({ warning }: { warning: Warning }) {
       </Link>
     );
   }
-  if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT}</Link>;
+  if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{DOWNLOAD_CLIENT_NAME}</Link>;
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
   if (warning.kind === "unknown_key") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/library">{unplacedWords(warning)}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
-
-const DOWNLOAD_CLIENT = "Download client";
 
 /** A `history_unreadable`'s source, named in its `reason`: "Sonarr". */
 function historySource(warning: Warning): string {
@@ -468,7 +467,7 @@ function titleWords(warning: Warning): string {
 function aboutWords(warning: Warning, names: Names): string {
   if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
-  if (warning.kind === "client_unavailable") return DOWNLOAD_CLIENT;
+  if (warning.kind === "client_unavailable") return DOWNLOAD_CLIENT_NAME;
   if (warning.kind === "history_unreadable") return historySource(warning);
   if (warning.kind === "unknown_key") return warning.reason ?? "";
   if (warning.kind === "no_media_path") return unplacedWords(warning);

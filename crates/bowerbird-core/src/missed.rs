@@ -50,17 +50,10 @@ pub struct Missed {
     /// The Parts every Release that held them held only as Unsure: their page says Unsure.
     #[serde(default)]
     pub unsure: Vec<PartId>,
-    /// Why none was taken, in a few words: `No release fits 4k-bluray`, `3 fit no level,
-    /// 1 too few seeders`.
+    /// Why none was taken, in a few words: `3 outside the Profile, 1 too few seeders`.
     // Rewritten on every read, so older steps get it.
     #[serde(default, skip_deserializing)]
     pub lead: String,
-    /// `lead`, then the Search terms when nothing was found, the closest Release and the
-    /// Indexers not searched: `No release fits
-    /// 4k-bluray · closest Blu-ray 2160p remux 32.9GB/h, max 28GB/h`.
-    // Rewritten on every read, like `lead`.
-    #[serde(default, skip_deserializing)]
-    pub words: String,
     /// What each search that found nothing was asked, so an empty site reads apart from a
     /// query it does not understand.
     #[serde(default)]
@@ -76,7 +69,8 @@ pub struct SearchTerms {
 }
 
 impl Missed {
-    /// Writes `lead` and `words` from its facts.
+    /// Writes `lead` from its facts. Pages add `terms`, `best` and `unsearched` with Trackers
+    /// by name (`MissedWords` in the UI).
     pub fn write_words(&mut self) {
         let holding: Vec<&MissCause> = (self.causes.iter())
             .filter(|cause| cause.ruled_out != RuledOut::Parts)
@@ -84,15 +78,12 @@ impl Missed {
         let unsearched: Vec<&str> = self.unsearched.iter().map(IndexerId::as_str).collect();
         let unsearched = unsearched.join(", ");
         let none_answered = self.releases == 0 && self.asked == 0 && !self.unsearched.is_empty();
-        let lead = match self.causes.as_slice() {
+        self.lead = match self.causes.as_slice() {
             _ if none_answered => format!("Not searched: {unsearched}"),
             _ if self.asked == 0 => "No Tracker".to_owned(),
             _ if self.releases == 0 => "Nothing on offer".to_owned(),
             _ if matches!(holding.as_slice(), [only] if only.ruled_out == RuledOut::OneMissing) => {
                 "Only season packs, 1 episode missing".to_owned()
-            }
-            [only] if only.ruled_out == RuledOut::NoLevel => {
-                format!("No release fits {}", self.profile_id)
             }
             causes => {
                 let groups: Vec<String> = (causes.iter())
@@ -104,28 +95,6 @@ impl Missed {
                 groups.join(", ")
             }
         };
-        let mut words = lead.clone();
-        if self.releases == 0 && !self.terms.is_empty() {
-            let asked: Vec<String> = (self.terms.iter())
-                .map(|one| format!("{} \"{}\"", one.indexer_id, one.terms))
-                .collect();
-            words.push_str(" · asked ");
-            words.push_str(&asked.join(", "));
-        }
-        if let Some(best) = &self.best {
-            words.push_str(" · closest ");
-            words.push_str(&crate::words::quality_lead(&best.quality));
-            if let Some(lacked) = &best.lacked {
-                words.push(' ');
-                words.push_str(lacked);
-            }
-        }
-        if !self.unsearched.is_empty() && !none_answered {
-            words.push_str(" · not searched: ");
-            words.push_str(&unsearched);
-        }
-        self.lead = lead;
-        self.words = words;
     }
 }
 
@@ -136,7 +105,7 @@ impl RuledOut {
         match self {
             Self::Parts => "Other episodes",
             Self::Refused => "Refused",
-            Self::NoLevel => "No level",
+            Self::NoLevel => "Outside the Profile",
             Self::NotUpgrade => "Not better",
             Self::OneMissing => "1 episode missing",
             Self::Unsure => "Unsure",
@@ -144,16 +113,16 @@ impl RuledOut {
         }
     }
 
-    /// Why Releases were ruled out, after their count: `3 fit no level`. `rule` is the
+    /// Why Releases were ruled out, after their count: `3 outside the Profile`. `rule` is the
     /// Rule that turned them down, when `self` is `Rules`.
     pub fn words(self, rule: Option<&str>) -> &'static str {
         match self {
             Self::Parts => "for other episodes",
-            Self::Refused => "refused before",
-            Self::NoLevel => "fit no level",
+            Self::Refused => "already refused",
+            Self::NoLevel => "outside the Profile",
             Self::NotUpgrade => "no better than the file held",
             Self::OneMissing => "season packs, 1 episode missing",
-            Self::Unsure => "unsure",
+            Self::Unsure => "with unclear episode numbers",
             Self::Rules => rule_words(rule).after_count,
         }
     }
@@ -167,11 +136,11 @@ struct RuleWords {
 
 fn rule_words(rule: Option<&str>) -> RuleWords {
     let (short, after_count) = match rule {
-        Some("title_match") => ("Other title", "another title"),
+        Some("title_match") => ("Other title", "for another title"),
         Some("same_named") => ("Same name", "fit more than one title"),
         Some("min_seeders") => ("Few seeders", "too few seeders"),
         Some("languages") => ("Other language", "in other languages"),
-        Some("reject_hardcoded_subs") => ("Hardcoded subs", "hardcoded subtitles"),
+        Some("reject_hardcoded_subs") => ("Hardcoded subs", "with hardcoded subtitles"),
         Some("reject_3d") => ("3D", "in 3D"),
         _ => ("Ruled out", "turned down by a Rule"),
     };
@@ -203,4 +172,105 @@ pub struct BestMissed {
     /// hand: `32.9GB/h, max 28GB/h`.
     #[serde(default)]
     pub lacked: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn missed(releases: usize, causes: Vec<MissCause>) -> Missed {
+        Missed {
+            job_id: JobId::generate(),
+            part_ids: Vec::new(),
+            profile_id: ProfileId::new("hd"),
+            releases,
+            asked: 1,
+            causes,
+            best: None,
+            unsearched: Vec::new(),
+            unsure: Vec::new(),
+            lead: String::new(),
+            terms: Vec::new(),
+        }
+    }
+
+    fn cause(ruled_out: RuledOut, rule: Option<&str>, releases: usize) -> MissCause {
+        MissCause {
+            ruled_out,
+            rule: rule.map(str::to_owned),
+            releases,
+        }
+    }
+
+    // #1884, vocabulary.md "Miss reasons". Mutation: "fit no level" or "refused before" back:
+    // the lead fails; the one-cause NoLevel arm back: the single-cause lead fails.
+    #[test]
+    fn missed_reasons_read_as_words() {
+        let mut some = missed(
+            17,
+            vec![
+                cause(RuledOut::NoLevel, None, 12),
+                cause(RuledOut::Rules, Some("languages"), 4),
+                cause(RuledOut::Refused, None, 1),
+            ],
+        );
+        some.write_words();
+        assert_eq!(
+            some.lead,
+            "12 outside the Profile, 4 in other languages, 1 already refused"
+        );
+
+        let mut one = missed(3, vec![cause(RuledOut::NoLevel, None, 3)]);
+        one.write_words();
+        assert_eq!(one.lead, "3 outside the Profile", "no Profile id");
+
+        for (ruled_out, rule, words, short) in [
+            (
+                RuledOut::Parts,
+                None,
+                "for other episodes",
+                "Other episodes",
+            ),
+            (RuledOut::Refused, None, "already refused", "Refused"),
+            (
+                RuledOut::NoLevel,
+                None,
+                "outside the Profile",
+                "Outside the Profile",
+            ),
+            (
+                RuledOut::NotUpgrade,
+                None,
+                "no better than the file held",
+                "Not better",
+            ),
+            (
+                RuledOut::OneMissing,
+                None,
+                "season packs, 1 episode missing",
+                "1 episode missing",
+            ),
+            (
+                RuledOut::Unsure,
+                None,
+                "with unclear episode numbers",
+                "Unsure",
+            ),
+            (
+                RuledOut::Rules,
+                Some("title_match"),
+                "for another title",
+                "Other title",
+            ),
+            (
+                RuledOut::Rules,
+                Some("languages"),
+                "in other languages",
+                "Other language",
+            ),
+        ] {
+            assert_eq!(ruled_out.words(rule), words);
+            assert_eq!(ruled_out.short(rule), short);
+        }
+    }
 }

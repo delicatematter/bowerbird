@@ -121,11 +121,11 @@ pub(crate) fn unchecked_reason(why: Unchecked) -> &'static str {
     }
 }
 
-/// `{quality} meets no level of {profile}: why`, when it meets none.
+/// `{quality} meets no Level of {profile}: why`, when it meets none.
 fn unmet(profile: &CompiledProfile, quality: &Quality, measured: Measured) -> Option<String> {
     let unmet = profile.fit(quality, measured).err()?;
     Some(format!(
-        "{quality} meets no level of {}: {}",
+        "{quality} meets no Level of {}: {}",
         profile.id(),
         profile.unmet_words(unmet, measured)
     ))
@@ -243,7 +243,7 @@ mod tests {
                 container(6720, 1280, 720),
                 Some(&minimum_1080),
                 Err(
-                    "1280x720 is 720p, not the 1080p the Release claimed: Blu-ray 720p meets no level of hd: no level for 720p",
+                    "1280x720 is 720p, not the 1080p the Release claimed: Blu-ray 720p meets no Level of hd: no Level for 720p",
                 ),
             ),
             (
@@ -304,7 +304,7 @@ mod tests {
             )
             .map_err(|refused| refused.reason),
             Err(
-                "1280x720 is 720p: Blu-ray 720p meets no level of hd: no level for 720p".to_owned()
+                "1280x720 is 720p: Blu-ray 720p meets no Level of hd: no Level for 720p".to_owned()
             ),
             "no claim is still held to the Levels"
         );
@@ -392,7 +392,7 @@ mod tests {
         assert_eq!(
             verified(60 * 60, known, Some(&floor)),
             Err(
-                "1h 0m, 1920x1080: Blu-ray 1080p meets no level of hd: 1GB/h, min 1.5GB/h"
+                "1h 0m, 1920x1080: Blu-ray 1080p meets no Level of hd: 1GB/h, min 1.5GB/h"
                     .to_owned()
             ),
             "the claimed resolution, measured over the real running time"

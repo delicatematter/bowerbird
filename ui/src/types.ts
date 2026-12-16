@@ -1174,7 +1174,7 @@ export type ListedRelease = {
   pickable: boolean;
   quality: Quality;
   /**
-   * `ruled_out` in full, as the search's judged step says it: `meets no level of hd: …`.
+   * `ruled_out` in full, as the search's judged step says it: `meets no Level of hd: …`.
    * Null when `ruled_out` is null, and for Running and Not wanted.
    */
   reason: string | null;
@@ -1899,10 +1899,7 @@ export type Missed = {
   /** Why none was taken, the cause of most Releases first. */
   causes: MissCause[];
   job_id: JobId;
-  /**
-   * Why none was taken, in a few words: `No release fits 4k-bluray`, `3 fit no level,
-   * 1 too few seeders`.
-   */
+  /** Why none was taken, in a few words: `3 outside the Profile, 1 too few seeders`. */
   lead: string;
   /** The Parts the Job looked for. */
   part_ids: PartId[];
@@ -1918,12 +1915,6 @@ export type Missed = {
   unsearched: IndexerId[];
   /** The Parts every Release that held them held only as Unsure: their page says Unsure. */
   unsure: PartId[];
-  /**
-   * `lead`, then the Search terms when nothing was found, the closest Release and the
-   * Indexers not searched: `No release fits
-   * 4k-bluray · closest Blu-ray 2160p remux 32.9GB/h, max 28GB/h`.
-   */
-  words: string;
 };
 
 /** The run mode, not `CollectMode`. */

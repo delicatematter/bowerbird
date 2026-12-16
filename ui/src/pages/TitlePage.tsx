@@ -85,6 +85,7 @@ import {
   notWhole,
   type Tone,
   NOT_FOUND,
+  NO_MATCH_LABEL,
   notFoundLabel,
   nameAndYear,
   RELEASE_CHOICE_LABEL,
@@ -367,7 +368,7 @@ function Unmatched({ title }: { title: Title }) {
   if (attempt?.not_found) {
     return (
       <p className="want-line">
-        <StatePill state="needs_pick" label="Not found" />
+        <StatePill state="needs_pick" label={NO_MATCH_LABEL} />
         <span className="muted">
           Searched: {nameAndYear(attempt.name, attempt.year)}
         </span>

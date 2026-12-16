@@ -1,5 +1,5 @@
 // node --test scripts/
-// #1881: Add, Save and Cancel want each say they worked through the one Notice; a run reads Running until its result.
+// #1881: Add, Save and Cancel Want each say they worked through the one Notice; a run reads Running until its result.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, createElement, Fragment, type ComponentType } from "react";
@@ -143,7 +143,7 @@ test("Add on a Title's page says Added with its link", async () => {
   assert.deepEqual(notice(page), { text: "Added Quillmere (2019)", to: `/titles/${TITLE_ID}` });
 });
 
-// ---- Cancel want.
+// ---- Cancel Want.
 
 const WANT_ID = "want_quillmere000000000";
 const wantPage = (cancel: Answers[string]): Answers => ({
@@ -162,18 +162,18 @@ const wantPage = (cancel: Answers[string]): Answers => ({
 });
 
 // Mutation: `CancelWantConfirm` says nothing: the first fails; it says whatever the answer: the second fails.
-test("Cancel want says Canceled with the Title's link, on the page it goes to", async () => {
+test("Cancel Want says Canceled with the Title's link, on the page it goes to", async () => {
   const page = await mount(withNotice(() => createElement(WantPage, { wantId: WANT_ID })), `/wants/${WANT_ID}`, wantPage({ id: WANT_ID }));
-  await page.click(page.find("Cancel want…", "button"));
-  await page.click(page.find("Cancel want", "button"));
+  await page.click(page.find("Cancel Want…", "button"));
+  await page.click(page.find("Cancel Want", "button"));
   assert.equal(page.address(), "/wants");
   assert.deepEqual(notice(page), { text: "Canceled Quillmere (2019)", to: `/titles/${TITLE_ID}` });
 });
 
-test("a refused Cancel want says nothing", async () => {
+test("a refused Cancel Want says nothing", async () => {
   const page = await mount(withNotice(() => createElement(WantPage, { wantId: WANT_ID })), `/wants/${WANT_ID}`, wantPage(() => refusal("conflict", "busy")));
-  await page.click(page.find("Cancel want…", "button"));
-  await page.click(page.find("Cancel want", "button"));
+  await page.click(page.find("Cancel Want…", "button"));
+  await page.click(page.find("Cancel Want", "button"));
   assert.equal(notice(page), undefined);
 });
 

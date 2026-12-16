@@ -22,16 +22,16 @@ export function CancelWantConfirm(props: {
       if (worked) say({ word: WANT_STATE_LABEL.canceled, ...titleNamed(title) });
     });
   return (
-    <Confirm as="span" back="Keep want" busy={busy} onBack={onBack}>
+    <Confirm as="span" back="Keep Want" busy={busy} onBack={onBack}>
       {cancelWantQuestion(downloads)}{" "}
       <button type="button" className="danger" disabled={busy} onClick={cancel}>
-        Cancel want
+        Cancel Want
       </button>
     </Confirm>
   );
 }
 
-/** Cancel want…, which asks once, in the page. */
+/** Cancel Want…, which asks once, in the page. */
 export function CancelWant(props: { want: Pick<Want, "id" | "title">; downloads: DownloadProgress[]; onChanged?: (want: Want) => void }) {
   const { want, downloads, onChanged } = props;
   const confirm = useConfirm();
@@ -56,7 +56,7 @@ export function CancelWant(props: { want: Pick<Want, "id" | "title">; downloads:
         />
       ) : (
         <button ref={confirm.opener} type="button" disabled={busy} onClick={() => confirm.ask(true)}>
-          Cancel want…
+          Cancel Want…
         </button>
       )}
       {error && <ErrorBox error={error} />}

@@ -21,7 +21,7 @@
   },
   {
     "file": "src/words.ts",
-    "text": "Cancel the want? x Library files stay.",
+    "text": "Cancel the Want? x Library files stay.",
     "reason": "A destructive action's consequence, kept as a sentence (#1905)."
   },
   {
@@ -51,7 +51,7 @@
   },
   {
     "file": "src/title-head.tsx",
-    "text": "x x on disk; scans skip x .",
+    "text": "x x on disk, out of the Library.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {

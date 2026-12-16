@@ -36,7 +36,7 @@ const row = (name: string, more: Record<string, unknown> = {}) => ({
 const BEST = row("Quillmere.2019.1080p.BluRay.x264-DETAiLS", { best: true });
 const FITS = row("Quillmere.2019.1080p.WEB-DL.H.264-Fernbrook");
 const HUNGARIAN = row("Quillmere.2019.HUN.1080p.BluRay.x264-Kestrel", { ruled_out: "Hungarian audio", reason: "Hungarian audio, not in languages" });
-const TOO_BIG = row("Quillmere.2019.2160p.REMUX-Kestrel", { ruled_out: "Too big", reason: "meets no level of hd: 33GB/h, max 28GB/h" });
+const TOO_BIG = row("Quillmere.2019.2160p.REMUX-Kestrel", { ruled_out: "Too big for its Level", reason: "meets no Level of hd: 33GB/h, max 28GB/h" });
 const OTHER_TITLE = row("Quillmere.Returns.2021.1080p.WEB-Wrenfield", { ruled_out: "Other title", pickable: false });
 
 async function picker(releases: unknown[]) {

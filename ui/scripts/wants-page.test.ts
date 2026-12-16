@@ -64,7 +64,7 @@ const want = {
       reason: "",
       lacked: null,
       indexers: ["north"],
-      why: "No level",
+      why: "Outside the Profile",
     },
   ],
   choosing: [],
@@ -116,10 +116,10 @@ test("a Want's card shows its poster, labeled searches and the best Release seen
   assert.equal(posters[1].getAttribute("src"), title.poster);
   assert.ok(posters[0].classList.contains("drawn"));
   const text = page.text();
-  assert.match(text, /Last search2 h ago · None fit/);
+  assert.match(text, /Last search2 h ago · None fits/);
   assert.match(text, /Next search(today |\d{1,2} [A-Z][a-z]{2}( \d{4},)? )\d\d:\d\d/, "five hours on reads its day and clock");
-  assert.match(text, /Best seenWEB-DL 1080p · 7\.1GB · North Shore · No level/);
-  assert.match(text, /Last match10 min ago · Not found/);
+  assert.match(text, /Best seenWEB-DL 1080p · 7\.1GB · North Shore · Outside the Profile/);
+  assert.match(text, /Last match10 min ago · No match/);
   assert.match(text, /Next matchin 30 min/);
   assert.match(text, /Out1 Dec 2021/);
 });

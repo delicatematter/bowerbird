@@ -20,7 +20,7 @@ const MISSED = {
   step: "rule chain",
   outcome: "failed",
   reason: "nothing else fits",
-  detail: { name: "missed", missed: { lead: "nothing else fits" } },
+  detail: { name: "missed", missed: { lead: "nothing else fits", releases: 2, asked: 1, terms: [], unsearched: [], best: null } },
   happened_at: AT,
 };
 

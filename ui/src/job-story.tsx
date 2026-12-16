@@ -2,6 +2,7 @@
 // Ids and Step names stay in `job_get` for agents.
 import { Empty, ReleaseName, When } from "./common";
 import { ChoosingTable } from "./choosing";
+import { MissedWords } from "./missed-words";
 import { TrackerNames, useNames } from "./tracker-names";
 import type { Choosing, StepDetail, StepResult } from "./types";
 import {
@@ -292,13 +293,13 @@ function Steps({ steps }: { steps: StepResult[] }) {
 }
 
 function Outcome({ step }: { step: StepResult }) {
-  if (step.detail?.name === "missed") return <>{step.detail.missed.words}</>;
+  if (step.detail?.name === "missed") return <MissedWords missed={step.detail.missed} />;
   if (step.detail?.name === "needs_help") {
     return (
       <>
         {step.reason}
         <details>
-          <summary>{step.detail.release_names.length} releases</summary>
+          <summary>{countOf(step.detail.release_names.length, "release")}</summary>
           <ul>
             {step.detail.release_names.map((name, at) => (
               <li key={at}>

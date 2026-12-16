@@ -15,7 +15,7 @@ const { navigate } = await load<{ navigate: (to: string) => void }>("router.tsx"
 
 const TITLE_ID = "title_wrenfield00000000";
 const WANT_ID = "want_wrenfield000000000";
-const MISSED = "16 seen, none fit hd";
+const MISSED = "16 outside the Profile";
 
 const title = {
   id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "film", name: "Wrenfield", needs_pick: false,
@@ -32,7 +32,7 @@ const progress = { available: 0, choosing: 0, downloading: 0, missing: 1, needs_
 const want = { added_at: "2026-12-14T09:00:00Z", id: WANT_ID, matched: true, progress, scope: { selection: "all", specials: false, future: false }, state: "missing", title };
 const detail = {
   ...want, best_seen: [], choosing: [], last_attempt: null, picked: [], not_searched: null, refusals: 0,
-  missed: [{ asked: 1, best: null, causes: [], job_id: "job_1", part_ids: ["part_film"], releases: 16, words: MISSED }],
+  missed: [{ asked: 1, best: null, causes: [], job_id: "job_1", part_ids: ["part_film"], releases: 16, lead: MISSED, terms: [], unsearched: [], unsure: [], profile_id: "hd" }],
 };
 const empty = { items: [], total: 0, next_offset: null };
 
@@ -73,7 +73,7 @@ test("a Title's page and its Want's page draw the same action row, every action 
   const title = row(await onTitle());
   const want = row(await onWant());
   assert.deepEqual(title, want);
-  assert.deepEqual(title, ["BUTTON Search now", "BUTTON Pick release", "BUTTON Change match…", "SPAN want-actions Cancel want…", "BUTTON Remove…"]);
+  assert.deepEqual(title, ["BUTTON Search now", "BUTTON Pick release", "BUTTON Change match…", "SPAN want-actions Cancel Want…", "BUTTON Remove…"]);
 });
 
 // Mutation: the Want page's name back in a link: the count is 1.

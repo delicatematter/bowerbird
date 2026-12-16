@@ -56,6 +56,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 - No sentence explains how Bowerbird works, what a page is for, or what a control does in general.
 - One word per state, the same word everywhere.
 - A count says what it counts. A reason is a short phrase with its numbers.
+- A line never ends on a separator (`dotJoined`). Two times side by side each say what they measure: "Stalled for 3 d · reported 26 s ago". `ui/scripts/miss-reasons.test.ts` holds it for a miss.
 - A fact that was a sentence becomes a labeled value, a table column or a short reason. When no operation gives the value, the page leaves it out and an issue asks for it.
 - Empty states are one short line and one action ([below](#an-empty-list-reads-one-way)). Buttons are a verb and an object.
 - A field may carry a hint of at most eight words when its name alone is ambiguous.
@@ -220,7 +221,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** a key's page needs more than its prefix says.
 
 ### TMDB's notice in words, without their logo
-**Chose:** a plain-text notice ("uses the TMDB API but is not endorsed or certified by TMDB") with a link to themoviedb.org, on the Metadata subpage and under the search panel's results. No logo, and nothing fetched at runtime. TheTVDB, read with a key, gets a linked credit in the same two places.
+**Chose:** a plain-text notice ("uses the TMDB API but is not endorsed or certified by TMDB") with a link to themoviedb.org, on the Metadata subpage and under the search panel's results. No logo, and nothing fetched at runtime. TheTVDB gets a linked credit in the same two places whenever shows come from `skyhook`, with or without a key.
 **Over:** their logo file in the repository; a mark drawn after it.
 **Because:** their terms ask for the logo too, but its use rules (approved files only, unaltered) make a redrawn mark an alteration, and a vendored file brings terms of its own into the repository; the notice in words is what is clearly asked and clearly allowed (#330).
 **Revisit if:** someone confirms the logo's terms allow shipping their file in the binary; then add it beside the notice.
@@ -401,7 +402,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 ### An action's sign is one notice in the app's frame, fading by CSS
 **Chose:** `say` (`ui/src/notice.tsx`) sets one notice, a word and what was touched (a Title as a link), drawn by `Notice` in the app's frame, fixed at the bottom. A CSS fade ends it; hovering pauses the fade. Save and Add say it for every page: the shared form code says Saved or Added with what the page's save answers. `CancelWantConfirm` says Canceled.
 **Over:** each page's own notice line; a timer in script; a React context; a `say` call left to each page.
-**Because:** Remove leaves the page it acts on, so its sign has to outlive that page (#1909). Fixed, its going moves nothing. A page test reads it with no clock, since happy-dom never ends an animation. #1881: Save, Add and Cancel want gave no sign. With the answer in the type, a new form cannot compile without saying what it saved. Add from search also empties the search field: the list reopened under the notice and re-sorted as it re-read.
+**Because:** Remove leaves the page it acts on, so its sign has to outlive that page (#1909). Fixed, its going moves nothing. A page test reads it with no clock, since happy-dom never ends an animation. #1881: Save, Add and Cancel Want gave no sign. With the answer in the type, a new form cannot compile without saying what it saved. Add from search also empties the search field: the list reopened under the notice and re-sorted as it re-read.
 **Revisit if:** a sign needs more than a word and a link, such as Undo.
 
 ### Activity's Feeds lists only Trackers with a Feed
@@ -449,7 +450,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #2051: forced colors drop backgrounds, gradients and shadows, the only things that drew a bar, so a Level read as loose numbers. The person's high-contrast colors win over the theme, and a new bar joins by naming its parts. Rules for a mark use `!important`: the person's mode outranks every page's own rule for a part.
 
 ### Every list read a page at a time loads as you scroll; a list above another scrolls in its own box
-**Chose:** one `MoreOnScroll` at the end of every list read a page at a time: the next page is read 800px before the end comes into view. A list with another below it (Activity's Jobs ended; Unmatched's Needs a match and Not found) sits in a `ScrollBox`, 60vh tall, and grows only as that box is scrolled. Activity's lists read by cursor and offset with their own readers, not `usePagedList`.
+**Chose:** one `MoreOnScroll` at the end of every list read a page at a time: the next page is read 800px before the end comes into view. A list with another below it (Activity's Jobs ended; Unmatched's Needs a match and No match) sits in a `ScrollBox`, 60vh tall, and grows only as that box is scrolled. Activity's lists read by cursor and offset with their own readers, not `usePagedList`.
 **Over:** Previous and Next by address; a Show more button; stacked lists growing with the page, which made the list below unreachable once the one above kept loading.
 **Because:** the project asked for no Next control (#1827). Only the last list on a page can grow with the page and leave the rest in reach.
 **Revisit if:** a box inside the page scroll proves awkward on a phone.

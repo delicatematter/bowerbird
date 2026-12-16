@@ -33,6 +33,7 @@ import {
   canceledByLabel,
   configItemWords,
   countOf,
+  dotJoined,
   endedReason,
   episodeCode,
   episodesLabel,
@@ -480,13 +481,13 @@ function collapse(events: LoggedEvent[]): LoggedEvent[] {
 }
 
 /** "chooses 14:05", "No Tracker", "try 2": what a Job waits on or how it ended. */
-function jobPhrase(job: JobSummary): string {
+function jobPhrase(job: JobSummary, tracker: (id: string) => string): string {
   if (job.state === "running") {
     const choosing = job.choose_at && (job.stage === "search" || job.stage === "decide");
     return choosing && job.choose_at ? `chooses ${momentLabel(job.choose_at, Date.now(), true)}` : "";
   }
   const last = job.last_step;
-  if (job.state === "failed" && last) return [canceledByLabel(job), endedReason(last)].filter(Boolean).join(" · ");
+  if (job.state === "failed" && last) return dotJoined([canceledByLabel(job), endedReason(last, tracker)]);
   return takenOverLabel(job) || triesLabel(job);
 }
 
@@ -504,7 +505,7 @@ function JobRow({ job }: { job: JobSummary }) {
   const [open, setOpen] = useState(false);
   useNow();
   const download = job.download && liveDownload(job.download);
-  const phrase = jobPhrase(job);
+  const phrase = jobPhrase(job, useNames().tracker);
   const release = jobReleaseName(job);
   const { word, tone } = jobWord(job, job.state === "running" ? download : undefined);
   return (
@@ -802,8 +803,8 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           {who(event.by)} imported:{" "}
           {[
-            `${event.titles_added} titles`,
-            `${event.files_adopted} files`,
+            countOf(event.titles_added, "title"),
+            countOf(event.files_adopted, "file"),
             `${event.wants_added} wanted`,
             `${event.files_outside} outside every Media path`,
           ].join(", ")}

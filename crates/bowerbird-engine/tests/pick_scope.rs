@@ -323,8 +323,10 @@ async fn a_want_that_found_nothing_says_what_each_tracker_was_asked() {
     let missed = got["want"]["missed"].as_array().unwrap();
     assert!(!missed.is_empty(), "{got}");
     for one in missed {
+        assert_eq!(one["lead"], "Nothing on offer", "{one}");
         assert_eq!(
-            one["words"], "Nothing on offer · asked tracker \"Fernhollow S02E01\"",
+            one["terms"],
+            json!([{ "indexer_id": "tracker", "terms": "Fernhollow S02E01" }]),
             "{one}"
         );
     }

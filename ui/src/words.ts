@@ -1,5 +1,7 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  BestMissed,
+  Missed,
   Span,
   BowerbirdNothing,
   ChoiceKind,
@@ -75,8 +77,11 @@ export const RELEASE_CHOICE_LABEL = { best: "Best release", pick: "Pick release"
 /** A Release the Profile, a Rule or a Refusal turns down, wherever a list shows one. */
 export const RULED_OUT_LABEL = "Ruled out";
 
-/** Pick release's head when Best release would take none of the Releases listed. */
+/** Releases were found and Best release would take none of them: Pick release's head, a last search. */
 export const NONE_FITS_LABEL = "None fits";
+
+/** The metadata source answered and nothing fits the name and year. Never Not found, a media file's. */
+export const NO_MATCH_LABEL = "No match";
 
 export const isShow = (kind: Kind) => kind === "show";
 
@@ -93,6 +98,9 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 
 /** A Part not wanted because its file went, while its `file_gone` Warning is open. */
 export const GONE_LABEL = "Gone";
+
+/** Among Change match's entries, the one the Title is matched to now. */
+export const CURRENT_MATCH_LABEL = "Current match";
 
 /** A Title taken out of the Library; asking for it again brings it back. */
 export const REMOVED_LABEL = "Removed";
@@ -145,6 +153,9 @@ export const withoutYear = (name: string, year?: number | null) =>
 /** "Heat (1995)": the year once, though the name may carry it already. */
 export const nameAndYear = (name: string, year?: number | null) =>
   year != null ? `${withoutYear(name, year)} (${year})` : name;
+
+/** Pieces of one line joined by " · ", empty ones left out, so no line ends on a separator. */
+export const dotJoined = (pieces: (string | false | null | undefined)[]) => pieces.filter(Boolean).join(" · ");
 
 /** "1 episode", "4 releases": every count says what it counts. */
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -214,7 +225,7 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
 /** Each Want state's one line behind its question mark: plain words, no stage names. */
 export const WANT_STATE_HELP: Record<WantState, string> = {
   needs_pick: "Several Titles fit its name: choose one",
-  not_matched: "Not found in the metadata source yet",
+  not_matched: "The metadata source has not matched it yet",
   needs_help: "A download or file failed and needs your choice",
   error: "The download client stopped a download on an error",
   client_down: "No answer from the download client",
@@ -247,9 +258,9 @@ export const ATTEMPT_OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   searching: "Searching",
   choosing: "Choosing",
   taken: "Taken",
-  none_fit: "None fit",
+  none_fit: NONE_FITS_LABEL,
   failed: "Failed",
-  not_found: "Not found",
+  not_found: NO_MATCH_LABEL,
   several: "Several matches",
   unanswered: "No answer",
 };
@@ -296,7 +307,7 @@ function restWords(progress: Partial<WantProgress>, said?: string): string[] {
 
 /**
  * A Want's second line, the counts behind its word: `2 missing · 3 to upgrade · next 14 Jan
- * 2027`, `searched 3 h ago · 14 seen, none fit`. `refused`, shown apart as a link, is 0 when the
+ * 2027`, `searched 3 h ago · 14 seen, none fits`. `refused`, shown apart as a link, is 0 when the
  * line leaves it out. A running Download's bar says the rest.
  */
 export function wantLine(
@@ -319,7 +330,7 @@ export function wantLine(
   if (state !== "missing") return { words, refused: 0 };
   if (want.searched_at) words.push(`searched ${momentLabel(want.searched_at, now)}`);
   const missed = want.missed[0];
-  if (missed) words.push(missed.releases > 0 ? `${missed.releases} seen, none fit` : "none seen");
+  if (missed) words.push(missed.releases > 0 ? `${missed.releases} seen, ${NONE_FITS_LABEL.toLowerCase()}` : "none seen");
   return { words, refused: want.refusals };
 }
 
@@ -521,7 +532,7 @@ export function containerLabel(path: string): string | undefined {
  */
 export function upgradeWord(file: TitleFile, profiled: boolean): { word: string; help: string } | undefined {
   if (!profiled) return undefined;
-  const help = file.level != null ? `Level ${file.level}` : capitalized((file.unmet ?? "no level").replace(/^of /, ""));
+  const help = file.level != null ? `Level ${file.level}` : capitalized((file.unmet ?? "no Level").replace(/^of /, ""));
   if (file.wants_better) return { word: "Upgrade", help };
   if (file.level === 1) return { word: "Top", help };
   return undefined;
@@ -742,9 +753,9 @@ export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
 
 const notRecognized = (files: number) => `${files} not recognized`;
 
-/** `1 to match · 1 not found · 7 not recognized`, zeros left out. */
+/** `1 to match · 1 no match · 7 not recognized`, zeros left out. */
 export function unmatchedWords({ files, picks, notFound }: UnmatchedCounts): string[] {
-  return [picks > 0 && `${picks} to match`, notFound > 0 && `${notFound} not found`, files > 0 && notRecognized(files)].filter(
+  return [picks > 0 && `${picks} to match`, notFound > 0 && `${notFound} ${NO_MATCH_LABEL.toLowerCase()}`, files > 0 && notRecognized(files)].filter(
     (words): words is string => !!words,
   );
 }
@@ -1098,7 +1109,7 @@ export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
 
 export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {
   tmdb: "TMDB",
-  skyhook: "Skyhook",
+  skyhook: "TheTVDB",
   radarr_metadata: "Radarr's metadata service",
   tvdb: "TheTVDB",
 };
@@ -1271,7 +1282,7 @@ export function downloadTone(d: DownloadWordOf): Tone {
 export function cancelWantQuestion(downloads: DownloadProgress[]): string {
   const running = downloads.filter((d) => !d.stopping && d.state !== "completed").length;
   const deleted = running === 0 ? "" : running === 1 ? " Its download is deleted." : ` Its ${running} downloads are deleted.`;
-  return `Cancel the want?${deleted} Library files stay.`;
+  return `Cancel the Want?${deleted} Library files stay.`;
 }
 
 /** The download client's state's tone: anything but answering or not set up is trouble. */
@@ -1302,12 +1313,12 @@ function durationLabel(seconds: number): string {
   return `${Math.floor(minutes / 60)} h ${pad(minutes % 60)} min`;
 }
 
-/** "Not started 5 h", "Stalled 3 d": how long a running Download has had no byte, or no new one. */
+/** "Not started for 5 h", "Stalled for 3 d": how long a running Download has had no byte, or no new one. */
 export function stuckWords(stuck: Stuck, now: number): string {
   const seconds = Math.max(0, (now - new Date(stuck.since).getTime()) / 1000);
   const hours = Math.floor(seconds / 3600);
   const span = hours < 1 ? `${Math.max(1, Math.floor(seconds / 60))} min` : hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
-  return `${STUCK_LABEL[stuck.kind]} ${span}`;
+  return `${STUCK_LABEL[stuck.kind]} for ${span}`;
 }
 
 /** An outage's or a fault's message is a chain of causes, not page words. */
@@ -1355,11 +1366,11 @@ export function downloadWords(d: DownloadProgress, now: number): { lead: string[
 /** The Live read asks every 2 s (`live_progress::READ_EVERY`); older than this, the figures stopped moving. */
 const STALE_AFTER_SECONDS = 5;
 
-/** A stale report's age, to the second for its first minute (never "just now"), then as `momentLabel`; null while fresh. */
+/** A stale report's age, "reported 6 s ago", to the second for its first minute (never "just now"); null while fresh. */
 export function reportAgeLabel(rfc3339: string, now: number): string | null {
   const seconds = Math.floor((now - new Date(rfc3339).getTime()) / 1000);
   if (seconds <= STALE_AFTER_SECONDS) return null;
-  return seconds < 60 ? `${seconds} s ago` : momentLabel(rfc3339, now);
+  return `reported ${seconds < 60 ? `${seconds} s ago` : momentLabel(rfc3339, now)}`;
 }
 
 /** How far several Downloads are together, weighted by size when the client gives every size. */
@@ -1450,10 +1461,18 @@ function leadWords(quality: Quality): string | undefined {
   return lead.length ? lead.join(" ") : undefined;
 }
 
-/** Why a failed Job ended: a miss's lead, else its last step's reason. A miss's reason also names
- * the closest Release and the unsearched; its Steps show those. */
-export function endedReason(step: StepResult): string {
-  return step.detail?.name === "missed" ? step.detail.missed.lead : step.reason;
+/** A miss's served `lead` (`Missed::write_words`), Trackers by name where none answered. */
+export function missedLead(missed: Missed, tracker: (id: string) => string): string {
+  const noneAnswered = missed.releases === 0 && missed.asked === 0 && missed.unsearched.length > 0;
+  return noneAnswered ? `Not searched: ${missed.unsearched.map(tracker).join(", ")}` : missed.lead;
+}
+
+/** "closest: WEB-DL 2160p, no Level for 2160p": the Release a miss came nearest to taking. */
+export const closestWords = (best: BestMissed) => `closest: ${[qualityLead(best.quality), best.lacked].filter(Boolean).join(", ")}`;
+
+/** Why a failed Job ended: a miss's lead, else its last step's reason. Its Steps show the rest of a miss. */
+export function endedReason(step: StepResult, tracker: (id: string) => string): string {
+  return step.detail?.name === "missed" ? missedLead(step.detail.missed, tracker) : step.reason;
 }
 
 /** A Compare row's word. */

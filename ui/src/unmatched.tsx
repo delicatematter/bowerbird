@@ -17,7 +17,7 @@ import type {
   MediaPathUnmatched,
 } from "./types";
 import { type UnmatchedCounts, unmatchedAddress } from "./unmatched-tab";
-import { kindWord, nameAndYear, UNMATCHABLE_SHORT, isShow } from "./words";
+import { kindWord, nameAndYear, NO_MATCH_LABEL, UNMATCHABLE_SHORT, isShow } from "./words";
 
 const KINDS: Kind[] = ["film", "show"];
 
@@ -106,7 +106,7 @@ export function useUnmatched(): UnmatchedCounts {
   return { files, picks: pickCount, notFound: notFoundCount, total, shown: total + onlyByReason(unmatched.value, "") > 0 };
 }
 
-/** The Library's Unmatched tab: its filters, then Needs a match, Not found and Not recognized. */
+/** The Library's Unmatched tab: its filters, then Needs a match, No match and Not recognized. */
 export function UnmatchedTab({ total }: { total?: number }) {
   const filtered = useFiltered();
   return (
@@ -116,7 +116,7 @@ export function UnmatchedTab({ total }: { total?: number }) {
       </div>
       {total === 0 && !filtered.reason && <Empty title="No files to match" />}
       <Attempts heading="Needs a match" needsPick />
-      <Attempts heading="Not found" needsPick={false} />
+      <Attempts heading={NO_MATCH_LABEL} needsPick={false} />
       {filtered.reason === IGNORED ? <Ignored place={filtered.place} /> : <Unrecognized {...filtered} />}
     </>
   );
@@ -442,8 +442,10 @@ export function TitleSearch(props: {
   busy?: boolean;
   /** Kept on screen between the search and its results, given the Kind searched for. */
   extra?: (kind: Kind) => ReactNode;
+  /** A matched Title whose match changes: its own entry reads Current match. */
+  matchedTitleId?: string;
 }) {
-  const { kinds, first, onPick, onClose, busy, extra } = props;
+  const { kinds, first, onPick, onClose, busy, extra, matchedTitleId } = props;
   const [kind, setKind] = useState<Kind>(first.kind);
   const [name, setName] = useState(first.name);
   const [year, setYear] = useState(first.year);
@@ -506,7 +508,7 @@ export function TitleSearch(props: {
       {results && results.length > 0 && !busy && (
         <>
           <p className="muted">Pick one</p>
-          <Candidates found={results} onPick={onPick} />
+          <Candidates found={results} onPick={onPick} matchedTitleId={matchedTitleId} />
         </>
       )}
     </div>

@@ -61,7 +61,7 @@
 
 ### The title Rules read first
 **Chose:** Decide reads `title_match` before anything else: another title's Release reads Other title, whatever its episodes, Refusals or size, and is never a Want's closest. `same_named` reads after the Parts and Refusals and before the Levels (#2021).
-**Over:** reading the Levels first, so a wrong show of no Level read No level and could be the closest; reading `same_named` first too.
+**Over:** reading the Levels first, so a wrong show of no Level read Outside the Profile and could be the closest; reading `same_named` first too.
 **Because:** a Release of another title says nothing about this one: its quality is no near miss. A pick overrules `same_named`, so reading it before a Refusal would make a refused Release pickable.
 **Revisit if:** a pick may ever overrule `title_match`.
 

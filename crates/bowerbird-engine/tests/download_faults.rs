@@ -1953,7 +1953,7 @@ async fn a_profile_change_ruling_out_a_running_download_replaces_it_with_one_kno
         assert!(
             refused[0]
                 .1
-                .starts_with("profile changed: meets no level of low"),
+                .starts_with("profile changed: meets no Level of low"),
             "{of:?}: {}",
             refused[0].1
         );

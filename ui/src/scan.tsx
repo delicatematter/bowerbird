@@ -55,7 +55,7 @@ function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: (
     <Confirm back="Back" busy={busy} onBack={confirm.back} as="span">
       Mark {countOf(refused.gone, "file")} gone? Each raises a File gone Warning.{" "}
       <button type="button" className="danger" disabled={busy} onClick={onScanAnyway}>
-        {busy ? RUNNING_LABEL : "Mark them gone"}
+        {busy ? RUNNING_LABEL : refused.gone === 1 ? "Mark it gone" : "Mark them gone"}
       </button>
     </Confirm>
   ) : (

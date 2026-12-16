@@ -359,7 +359,7 @@ async fn a_pick_on_a_title_with_no_want_makes_one_and_it_stays_never_upgrade() {
         .find(|row| row["name"] == HELD)
         .unwrap();
     assert_eq!(row["held"], true, "{listed:#}");
-    assert_eq!(row["ruled_out"], "Too small", "{listed:#}");
+    assert_eq!(row["ruled_out"], "Too small for its Level", "{listed:#}");
     lib.pick(LOW).await;
     assert_eq!(
         lib.events("want_fulfilled").await,

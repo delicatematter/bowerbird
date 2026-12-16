@@ -64,7 +64,7 @@ const wantAnswers = {
       choosing: [],
       id: WANT_ID,
       matched: true,
-      missed: [{ job_id: "job_tallowmere00000000", part_ids: [PART_ID], releases: 3 }],
+      missed: [{ job_id: "job_tallowmere00000000", part_ids: [PART_ID], releases: 3, asked: 1, causes: [], best: null, lead: "3 outside the Profile", terms: [], unsearched: [], unsure: [] }],
       not_searched: null,
       picked: [],
       progress: { available: 0, choosing: 0, downloading: 0, missing: 1, needs_help: 0, parts: 1, processing: 0, unreleased: 0, wants_better: 0 },

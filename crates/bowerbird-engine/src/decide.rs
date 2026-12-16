@@ -455,7 +455,6 @@ pub(crate) fn missed(
         unsearched,
         unsure,
         lead: String::new(),
-        words: String::new(),
         terms,
     };
     missed.write_words();
@@ -620,7 +619,7 @@ fn judge(
     let fit = match fit {
         Err(unmet) if !decision.rejects(SAME_NAMED) => {
             let reason = format!(
-                "meets no level of {}: {quality}, {}",
+                "meets no Level of {}: {quality}, {}",
                 profile.id(),
                 profile.unmet_words(unmet, measured)
             );
@@ -1610,7 +1609,7 @@ mod tests {
         assert_eq!(judged[3].outcome, StepOutcome::Rejected);
         assert_eq!(
             judged[3].reason,
-            "meets no level of test: WEB-DL 2160p, no level for 2160p"
+            "meets no Level of test: WEB-DL 2160p, no Level for 2160p"
         );
         assert_eq!(judged[4].outcome, StepOutcome::Rejected);
         assert_eq!(
@@ -1750,11 +1749,8 @@ mod tests {
             Vec::new(),
             Vec::new(),
         );
-        let words = miss.words;
-        assert!(
-            words.ends_with("closest Blu-ray 2160p remux 33GB/h, max 28GB/h"),
-            "{words}"
-        );
+        let best = miss.best.expect("a closest Release");
+        assert_eq!(best.lacked.as_deref(), Some("33GB/h, max 28GB/h"));
         let (judged, _) = run_film(
             &profile,
             &HashMap::new(),
@@ -1772,7 +1768,7 @@ mod tests {
         );
         assert_eq!(
             miss.best.and_then(|best| best.lacked).as_deref(),
-            Some("no level for 1080p")
+            Some("no Level for 1080p")
         );
     }
 
@@ -1809,7 +1805,7 @@ mod tests {
             unsearched,
             Vec::new(),
         );
-        assert_eq!(miss.words, "Not searched: x");
+        assert_eq!(miss.lead, "Not searched: x");
     }
 
     /// #1856: a search that found nothing says what each Tracker was asked.
@@ -1831,10 +1827,7 @@ mod tests {
             both,
         );
         assert_eq!(miss.lead, "Nothing on offer");
-        assert_eq!(
-            miss.words,
-            "Nothing on offer · asked tracker_three \"Made Up Show S01E07\", tracker_two \"Made Up Show S01E07\""
-        );
+        assert_eq!(miss.terms.len(), 2);
     }
 
     /// A file stands for its running time's share of the Release, so it measures per hour

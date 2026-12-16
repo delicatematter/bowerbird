@@ -128,10 +128,10 @@ const sent = (name: string) => calls.filter((call) => call.name === name).map((c
 // Mutation: `cancelWantQuestion` answers nothing: the text check fails.
 test("the confirm says the download is deleted and the Library's files stay", async () => {
   const page = await mount(Page, `/wants/${WANT_ID}`, wantPage(false));
-  await page.click(page.find("Cancel want…", "button"));
-  assert.match(page.text(), /Cancel the want\? Its download is deleted\. Library files stay\. Cancel want Keep want/);
+  await page.click(page.find("Cancel Want…", "button"));
+  assert.match(page.text(), /Cancel the Want\? Its download is deleted\. Library files stay\. Cancel Want Keep Want/);
   assert.deepEqual(sent("want_cancel"), [], "nothing before the confirm");
-  await page.click(page.find("Cancel want", "button"));
+  await page.click(page.find("Cancel Want", "button"));
   assert.deepEqual(sent("want_cancel"), [{ want_id: WANT_ID }]);
 });
 
@@ -141,8 +141,8 @@ test("a finished download is not said to be deleted", async () => {
   const titleGet = answers.title_get as { downloads: object[] };
   answers.title_get = { ...titleGet, downloads: [{ ...progress(false), state: "completed", progress: 1 }] };
   const page = await mount(Page, `/wants/${WANT_ID}`, answers);
-  await page.click(page.find("Cancel want…", "button"));
-  assert.match(page.text(), /Cancel the want\? Library files stay\. Cancel want Keep want/);
+  await page.click(page.find("Cancel Want…", "button"));
+  assert.match(page.text(), /Cancel the Want\? Library files stay\. Cancel Want Keep Want/);
 });
 
 // Mutation: `downloadWords` ignores `stopping`: the bar reads its percent and speed instead.

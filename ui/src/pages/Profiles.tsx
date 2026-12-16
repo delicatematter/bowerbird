@@ -239,7 +239,7 @@ function Check({ profile }: { profile: string }) {
                 {!result.language_judged && ", language not checked"}
               </>
             ) : (
-              <span className="trouble">Not taken: {result.rule_reason ?? result.lacked ?? "no level"}</span>
+              <span className="trouble">Not taken: {result.rule_reason ?? result.lacked ?? "no Level"}</span>
             )}
           </p>
           <ul className="evaluated">

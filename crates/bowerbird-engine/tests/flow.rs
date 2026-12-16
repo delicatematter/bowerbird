@@ -323,7 +323,7 @@ async fn a_want_goes_from_pending_to_fulfilled() {
         .unwrap();
     assert_eq!(rejected.release_name.as_deref(), Some("Dune.2021.CAM-X"));
     assert!(
-        rejected.reason.starts_with("meets no level of hd: CAM"),
+        rejected.reason.starts_with("meets no Level of hd: CAM"),
         "{}",
         rejected.reason
     );
@@ -2668,11 +2668,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
     for (indexers, asked, words) in [
         (no_indexers(), 0, "No Tracker"),
         (indexers(Vec::new()), 1, "Nothing on offer"),
-        (
-            three_trackers_down(1),
-            2,
-            "Nothing on offer · not searched: tracker-c",
-        ),
+        (three_trackers_down(1), 2, "Nothing on offer"),
         (
             three_trackers_down(3),
             0,
@@ -2733,7 +2729,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
         let missed = &answer["want"]["missed"][0];
         assert_eq!(missed["releases"], 0, "{answer}");
         assert_eq!(missed["asked"], asked, "{answer}");
-        assert_eq!(missed["words"], words, "{answer}");
+        assert_eq!(missed["lead"], words, "{answer}");
         let (_, steps) = h.job(&jobs[0]).await;
         let choose = steps.iter().rfind(|step| step.step == "choose").unwrap();
         assert_eq!(choose.reason, words);
@@ -2786,11 +2782,8 @@ async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
         serde_json::json!([{ "ruled_out": "no_level", "rule": null, "releases": 2 }])
     );
     assert_eq!(missed["best"]["release_name"], found[1], "{missed}");
-    assert_eq!(missed["best"]["lacked"], "no level for 1080p", "{missed}");
-    assert_eq!(
-        missed["words"], "No release fits uhd · closest WEB-DL 1080p no level for 1080p",
-        "{missed}"
-    );
+    assert_eq!(missed["best"]["lacked"], "no Level for 1080p", "{missed}");
+    assert_eq!(missed["lead"], "2 outside the Profile", "{missed}");
 }
 
 /// #861: with no Indexer, `want_search` starts no Job and says why, and `want_add`,
