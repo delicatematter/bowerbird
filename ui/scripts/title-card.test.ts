@@ -77,3 +77,12 @@ test("a card says a state only when there is something to know", async () => {
   const pills = page.findAll((element) => element.classList.contains("pill")).map(words);
   assert.deepEqual(pills, ["Missing"]);
 });
+
+test("a matched show listing no episode reads Not out yet, an unmatched one Not matched", async () => {
+  const none = { parts_available: 0, parts_out: 0, parts_out_all: 0, bytes: 0, held: false };
+  const listed = { ...summary("title_listed", "show", "Glass Meridian", {}), ...none, want_state: "unreleased" };
+  const unmatched = { ...summary("title_unmatched", "show", "Hollow Pines", {}), ...none, want_state: "not_matched" };
+  const page = await mount(Library, "/", answers([listed, unmatched]));
+  const pills = page.findAll((element) => element.classList.contains("pill")).map(words);
+  assert.deepEqual(pills, ["Not out yet", "Not matched"]);
+});

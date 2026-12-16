@@ -136,6 +136,14 @@ test("a Library card reads its Want's word, a film's too", () => {
   assert.equal(titleState({ ...card, title: { kind: "show" } as Title, want_state: "may_return" }).word, "May return");
 });
 
+test("a show with no Parts reads its Want's word, Not wanted without one (#1777)", () => {
+  const show = { parts_out: 0, parts_available: 0, parts_unreleased: 0, parts_needs_help: 0, title: { kind: "show" } as Title, downloads: [], upgrading: false, unchecked: null };
+  assert.equal(titleState({ ...show, want_state: "unreleased" }).word, "Not out yet");
+  assert.equal(titleState({ ...show, want_state: "not_matched" }).word, "Not matched");
+  assert.equal(titleState({ ...show, want_state: "needs_pick" }).word, "Needs a match");
+  assert.deepEqual(titleState({ ...show, want_state: null }), { word: "Not wanted", tone: "off" });
+});
+
 test("a held film whose file is not whole reads why, not In library (#1865)", () => {
   const film = {
     title: { kind: "film" } as Title,

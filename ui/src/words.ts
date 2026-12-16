@@ -1115,10 +1115,8 @@ export function titleState(
 ): { word: string; tone?: Tone } {
   const { title, parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
   const downloading = downloadsLabel(summary.downloads);
-  if (out === 0 && unreleased === 0) {
-    // A Want without Parts is not matched yet; the metadata source adds them.
-    return summary.want_state != null ? { word: "Not matched" } : { word: "Not wanted", tone: "off" };
-  }
+  // A matched show may list no Part yet (#1777).
+  if (out === 0 && unreleased === 0 && summary.want_state == null) return { word: "Not wanted", tone: "off" };
   if (summary.parts_needs_help > 0 && title.kind === "film") {
     return { word: PART_STATE_LABEL.needs_help, tone: tone("needs_help") };
   }
