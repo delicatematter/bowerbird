@@ -65,7 +65,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     let http = reqwest::Client::new();
     let setup = http
         .post(format!("{url}/auth/setup"))
-        .json(&json!({"email": "root@root.local", "password": "root"}))
+        .json(&json!({"email": "root@root.local", "password": "root horse"}))
         .send()
         .await
         .unwrap();

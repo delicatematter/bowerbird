@@ -42,7 +42,7 @@ async fn user(app: &crate::App, by: &Caller, email: &str) -> Caller {
         app,
         by,
         "user_add",
-        json!({"email": email, "password": "secret"}),
+        json!({"email": email, "password": "secret horse"}),
     )
     .await;
     let id: UserId = serde_json::from_value(user["id"].clone()).expect("user id");

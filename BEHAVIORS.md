@@ -915,9 +915,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
 ## 9. Safety and access
 
-- **9.2** Nobody is anonymous. Everyone signs in by email, with a password or through single sign-on. A Bowerbird with no account yet, fresh or emptied, first asks for one. An agent signs in once a signed-in person allows it. It gets a token that lasts 90 days unless you change that, and then it asks again. Changing your password ends your agents' tokens too. A forgotten password is never reset: Bowerbird is wiped and set up again.
-  - Tests: `setup_first_then_sign_in`; `an_oidc_sign_in_adds_its_user_once_and_checks_the_id_token`; `an_agent_logs_in_calls_and_is_refused_after_revoke_or_its_days`; `a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke`; `a_new_password_ends_every_session_of_its_user_at_once`; `nobody_resets_another_users_password`
-  - Mutated: also invariant 3
+- **9.2** Nobody is anonymous. Everyone signs in by email, with a password or through single sign-on. A Bowerbird with no account yet, fresh or emptied, first asks for one. An agent signs in once a signed-in person allows it. It gets a token that lasts 90 days unless you change that, and then it asks again. Changing your password ends your agents' tokens too. A forgotten password is never reset: Bowerbird is wiped and set up again. A new password needs at least 10 characters, at setup, on a change and for an added person. There is no maximum and no rule on which characters. A shorter password set before that rule still signs in. A product decision.
+  - Tests: `setup_first_then_sign_in`; `setup_refuses_a_password_shorter_than_10_characters`; `a_new_password_shorter_than_10_characters_is_refused`; `ui/scripts/setup.test.ts`; `an_oidc_sign_in_adds_its_user_once_and_checks_the_id_token`; `an_agent_logs_in_calls_and_is_refused_after_revoke_or_its_days`; `a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke`; `a_new_password_ends_every_session_of_its_user_at_once`; `nobody_resets_another_users_password`
+  - Mutated: also invariant 3; the length check dropped (both short-password tests failed); `PASSWORD_MIN` 9 in user.rs (both short-password tests failed); `PASSWORD_MIN` 9 in words.ts (`setup.test.ts` and `account.test.ts` failed)
 - **9.3** Every signed-in person or agent can do everything, except change someone else's password. An agent also cannot add or remove people or change a password. There are no roles.
   - Tests: `nobody_resets_another_users_password`; `a_token_does_not_manage_users`
   - Mutated: no role exists to test

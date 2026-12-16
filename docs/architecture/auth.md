@@ -37,9 +37,9 @@
 **Revisit if:** people mistype paths often; an operation listing folders under an allowed prefix would do.
 
 ### No lockouts, recovery, reset or email
-**Chose:** any password but an empty one, and nothing else. A signed-in user changes their own password with `user_set`, which ends their Sessions and revokes their Tokens. Nobody resets another's, and no host command, operation or mail resets one: a lost password is lost, and the store is wiped.
-**Over:** lockouts, password rules, reset mails.
-**Because:** the project's call, as above. Argon2id and the hashing limit below already make guessing slow.
+**Chose:** a new password of at least 10 characters (#2211), with no maximum and no rule on which characters; a stored shorter one still signs in. A signed-in user changes their own password with `user_set`, which ends their Sessions and revokes their Tokens. Nobody resets another's, and no host command, operation or mail resets one: a lost password is lost, and the store is wiped.
+**Over:** lockouts, other password rules, reset mails.
+**Because:** a product decision; beyond that the operator is trusted. Argon2id and the hashing limit below already make guessing slow.
 **Revisit if:** sign-in is reachable from the internet.
 
 ### The last User stays

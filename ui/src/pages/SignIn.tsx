@@ -4,7 +4,7 @@ import { agent, consent, setup, signIn, startOidc } from "../auth";
 import { ErrorBox, Loading, toOperationError, useAction, useLoad } from "../common";
 import type { SessionState, User } from "../types";
 import { FieldError } from "../fields";
-import { displayNameProblem, emailProblem, passwordMismatch, REQUIRED } from "../words";
+import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem, REQUIRED } from "../words";
 
 /** A small centered card: the pages shown before the app. */
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -64,14 +64,14 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
         <Labeled label="Your email" refusal={missing(email) ?? (email.trim() === "" ? undefined : emailProblem(email))}>
           <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
         </Labeled>
-        <Labeled label="Password" refusal={missing(password)}>
+        <Labeled label="Password" refusal={missing(password) ?? passwordProblem(password)}>
           <input type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </Labeled>
         <Labeled label="Confirm password" refusal={missing(again) ?? passwordMismatch(password, again)}>
           <input type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />
         </Labeled>
         {error && <ErrorBox error={error} />}
-        <button type="submit" className="primary" disabled={busy || again !== password}>
+        <button type="submit" className="primary" disabled={busy || again !== password || passwordProblem(password) !== undefined}>
           Create and sign in
         </button>
       </form>

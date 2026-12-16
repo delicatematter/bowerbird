@@ -330,7 +330,7 @@ async fn setup(State(auth): State<Auth>, bytes: Bytes) -> Result<Response, ApiEr
         .display_name
         .map(|name| operations::display_name(&name))
         .transpose()?;
-    operations::password_given(&input.password)?;
+    operations::new_password(&input.password)?;
     let email = input.email.clone();
     match auth.setup(input.email, display_name, input.password).await {
         Ok(Some(value)) => {
@@ -1509,7 +1509,7 @@ mod tests {
             .operation(
                 "user_set",
                 &login.session,
-                json!({"password": "new horse", "current_password": "correct horse"}),
+                json!({"password": "new white horse", "current_password": "correct horse"}),
             )
             .await;
         assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
@@ -1522,7 +1522,7 @@ mod tests {
             StatusCode::UNAUTHORIZED,
             "a Token ends too"
         );
-        let input = json!({"email": ADA, "password": "new horse"});
+        let input = json!({"email": ADA, "password": "new white horse"});
         let after = send(&login.app, "POST", SIGN_IN_PATH, None, Some(input))
             .await
             .session();
@@ -1709,14 +1709,13 @@ mod tests {
         let bob = json!({"email": "bob@example.com", "password": "bobs horse"});
         let added = login.operation("user_add", &login.session, bob).await;
         assert_eq!(added.status, StatusCode::OK, "{}", added.body);
-        let reset = json!({"email": "bob@example.com", "password": "mine now"});
+        let reset = json!({"email": "bob@example.com", "password": "mine now, Bob"});
         let reset = login.operation("user_set", &login.session, reset).await;
         assert_eq!(reset.status, StatusCode::FORBIDDEN, "{}", reset.body);
         let renamed = json!({"email": "bob@example.com", "display_name": "Bob"});
         let renamed = login.operation("user_set", &login.session, renamed).await;
         assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
-        let own =
-            json!({"email": ADA, "password": "new horse", "current_password": "correct horse"});
+        let own = json!({"email": ADA, "password": "new white horse", "current_password": "correct horse"});
         let own = login.operation("user_set", &login.session, own).await;
         assert_eq!(own.status, StatusCode::OK, "{}", own.body);
     }
@@ -1728,12 +1727,12 @@ mod tests {
         for (what, input, status) in [
             (
                 "missing",
-                json!({"password": "new horse"}),
+                json!({"password": "new white horse"}),
                 StatusCode::UNPROCESSABLE_ENTITY,
             ),
             (
                 "wrong",
-                json!({"password": "new horse", "current_password": "wrong horse"}),
+                json!({"password": "new white horse", "current_password": "wrong horse"}),
                 StatusCode::FORBIDDEN,
             ),
         ] {
@@ -1776,6 +1775,70 @@ mod tests {
         assert_eq!(reply.json()["display_name"], json!(longest));
     }
 
+    /// Characters, not bytes: nine `é` are eighteen bytes and still too short.
+    const NINE: &str = "ééééééééé";
+
+    /// #2211.
+    #[tokio::test]
+    async fn setup_refuses_a_password_shorter_than_10_characters() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = started(AuthSettings::default(), &dir).await;
+        let app = app(&auth);
+        let short = json!({"email": ADA, "password": NINE});
+        let short = send(&app, "POST", SETUP_PATH, None, Some(short)).await;
+        assert_eq!(short.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(short.body.contains("shorter than 10"), "{}", short.body);
+        let state = send(&app, "GET", SESSION_PATH, None, None).await.json();
+        assert_eq!(state["setup"], json!(true));
+        let ten = json!({"email": ADA, "password": format!("{NINE}é")});
+        send(&app, "POST", SETUP_PATH, None, Some(ten))
+            .await
+            .session();
+    }
+
+    /// #2211: `user_set` and `user_add` refuse a short one too; a stored short one signs in.
+    #[tokio::test]
+    async fn a_new_password_shorter_than_10_characters_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let login = login(&dir).await;
+        let short = json!({"password": NINE, "current_password": "correct horse"});
+        let reply = login.operation("user_set", &login.session, short).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.body
+        );
+        let old = json!({"email": ADA, "password": "correct horse"});
+        let reply = send(&login.app, "POST", SIGN_IN_PATH, None, Some(old)).await;
+        assert_eq!(reply.status, StatusCode::OK, "the password is unchanged");
+        let bob = json!({"email": "bob@example.com", "password": NINE});
+        let reply = login.operation("user_add", &login.session, bob).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            reply.body
+        );
+        let bob = json!({"email": "bob@example.com", "password": format!("{NINE}é")});
+        let reply = login.operation("user_add", &login.session, bob).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+        let dir = tempfile::tempdir().unwrap();
+        let auth = started(AuthSettings::default(), &dir).await;
+        auth.setup(ADA.parse().unwrap(), None, NINE.into())
+            .await
+            .unwrap()
+            .unwrap();
+        let stored = json!({"email": ADA, "password": NINE});
+        let reply = send(&app(&auth), "POST", SIGN_IN_PATH, None, Some(stored)).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::OK,
+            "a stored short password signs in"
+        );
+    }
+
     /// #856: an agent could add a user, sign in as it and remove the owner.
     #[tokio::test]
     async fn a_token_does_not_manage_users() {
@@ -1784,7 +1847,8 @@ mod tests {
         let token = login.token().await;
         let bob = json!({"email": "bob@example.com", "password": "bobs horse"});
         let ada = json!({"email": ADA});
-        let new_password = json!({"password": "new horse", "current_password": "correct horse"});
+        let new_password =
+            json!({"password": "new white horse", "current_password": "correct horse"});
         for (name, input) in [
             ("user_add", bob.clone()),
             ("user_remove", ada.clone()),
@@ -1863,7 +1927,7 @@ mod tests {
             .clone();
         for input in [
             json!({"email": "bob@example.com", "display_name": "Bob"}),
-            json!({"password": "new horse", "current_password": "correct horse"}),
+            json!({"password": "new white horse", "current_password": "correct horse"}),
         ] {
             let reply = login.operation("user_set", &login.session, input).await;
             assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
@@ -1894,7 +1958,7 @@ mod tests {
             ]
         );
         let bodies = serde_json::to_string(&logged).unwrap();
-        for password in ["bobs horse", "new horse", "correct horse"] {
+        for password in ["bobs horse", "new white horse", "correct horse"] {
             assert!(!bodies.contains(password), "no password logged");
         }
     }

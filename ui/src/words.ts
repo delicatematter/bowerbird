@@ -975,6 +975,13 @@ export function emailProblem(email: string) {
   return valid ? undefined : "An email address, like ada@example.org";
 }
 
+/** `PASSWORD_MIN` in bowerbird-auth's user.rs, counted in characters as Rust does. */
+export const PASSWORD_MIN = 10;
+
+/** A new password too short; nothing while the box is empty. */
+export const passwordProblem = (password: string) =>
+  password !== "" && [...password].length < PASSWORD_MIN ? `At least ${PASSWORD_MIN} characters` : undefined;
+
 /** A typed-again password that differs; nothing while the second box is empty. */
 export const passwordMismatch = (password: string, again: string) => (again !== "" && again !== password ? "Passwords differ" : undefined);
 

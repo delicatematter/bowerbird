@@ -87,6 +87,9 @@ impl Email {
 /// The longest display name, in characters (#1864).
 pub const DISPLAY_NAME_MAX: usize = 64;
 
+/// The shortest new password, in characters (#2211). A stored shorter one still signs in.
+pub const PASSWORD_MIN: usize = 10;
+
 /// A name nobody typed, from an email or the OIDC provider: cut, never refused.
 pub(crate) fn display_name_cut(name: &str) -> String {
     name.trim().chars().take(DISPLAY_NAME_MAX).collect()

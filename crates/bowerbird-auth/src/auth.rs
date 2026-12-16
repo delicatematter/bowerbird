@@ -448,7 +448,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let auth = fresh(&dir).await;
         assert!(auth.setup_needed().await.unwrap(), "fresh");
-        // Any password but an empty one: the operator's choice.
+        // This layer still takes a short password: a stored one signs in (#2211).
         auth.setup(email("Root@Root.local"), None, "root".into())
             .await
             .unwrap()

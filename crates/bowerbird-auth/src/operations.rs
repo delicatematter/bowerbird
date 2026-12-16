@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::auth::Auth;
 use crate::token::{self, Token};
-use crate::user::{self, DISPLAY_NAME_MAX, Email, NewUser, User};
+use crate::user::{self, DISPLAY_NAME_MAX, Email, NewUser, PASSWORD_MIN, User};
 
 pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryError> {
     registry
@@ -91,19 +91,19 @@ pub(crate) fn display_name(text: &str) -> Result<String, OperationError> {
     Ok(name)
 }
 
-/// Any password but an empty one: how long is the project's call (#351).
-pub(crate) fn password_given(password: &str) -> Result<(), OperationError> {
-    if password.is_empty() {
+/// Refused shorter than `PASSWORD_MIN` characters (#2211).
+pub(crate) fn new_password(password: &str) -> Result<(), OperationError> {
+    if password.chars().count() < PASSWORD_MIN {
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
-            "password is empty",
+            format!("password is shorter than {PASSWORD_MIN} characters"),
         ));
     }
     Ok(())
 }
 
 async fn hash(auth: &Auth, password: String) -> Result<String, OperationError> {
-    password_given(&password)?;
+    new_password(&password)?;
     Ok(auth.hash_password(password).await?)
 }
 
@@ -115,9 +115,9 @@ pub struct UserAddInput {
     #[serde(default)]
     #[schemars(length(max = DISPLAY_NAME_MAX))]
     pub display_name: Option<String>,
-    /// Any but empty. Without one the user signs in through OIDC only.
+    /// Without one the user signs in through OIDC only.
     #[serde(default)]
-    #[schemars(extend("writeOnly" = true))]
+    #[schemars(length(min = PASSWORD_MIN), extend("writeOnly" = true))]
     pub password: Option<String>,
 }
 
@@ -221,10 +221,10 @@ pub struct UserSetInput {
     #[serde(default)]
     #[schemars(length(max = DISPLAY_NAME_MAX))]
     pub display_name: Option<String>,
-    /// A new password for the caller themselves, any but empty. Ends their Sessions and
-    /// revokes their Tokens.
+    /// A new password for the caller themselves. Ends their Sessions and revokes their
+    /// Tokens.
     #[serde(default)]
-    #[schemars(extend("writeOnly" = true))]
+    #[schemars(length(min = PASSWORD_MIN), extend("writeOnly" = true))]
     pub password: Option<String>,
     /// The caller's password now, needed with `password` unless they have none yet.
     #[serde(default)]

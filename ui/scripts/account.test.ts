@@ -31,8 +31,8 @@ test("Change password names its fields and refuses two different new passwords",
   const page = await open();
   await page.click(page.find("Change", "button"));
   await page.type(input("Current password"), "correct horse");
-  await page.type(input("New password"), "new horse");
-  await page.type(input("Confirm new password"), "new hose");
+  await page.type(input("New password"), "new white horse");
+  await page.type(input("Confirm new password"), "new white hose");
   assert.equal(refusal("Confirm new password"), "Passwords differ");
   assert.equal(button("Save").disabled, true);
   await act(async () => dialog()?.querySelector("form")?.requestSubmit());
@@ -41,8 +41,22 @@ test("Change password names its fields and refuses two different new passwords",
     [],
   );
 
-  await page.type(input("Confirm new password"), "new horse");
+  await page.type(input("Confirm new password"), "new white horse");
   assert.equal(refusal("Confirm new password"), undefined);
+  assert.equal(button("Save").disabled, false);
+});
+
+test("a new password under 10 characters reads At least 10 characters and keeps Save off", async () => {
+  const page = await open();
+  await page.click(page.find("Change", "button"));
+  await page.type(input("Current password"), "correct horse");
+  await page.type(input("New password"), "ééééééééé");
+  await page.type(input("Confirm new password"), "ééééééééé");
+  assert.equal(refusal("New password"), "At least 10 characters");
+  assert.equal(button("Save").disabled, true);
+  await page.type(input("New password"), "éééééééééé");
+  await page.type(input("Confirm new password"), "éééééééééé");
+  assert.equal(refusal("New password"), undefined);
   assert.equal(button("Save").disabled, false);
 });
 

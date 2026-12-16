@@ -8,7 +8,7 @@ import { FieldError, RequiredMark } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
-import { displayNameProblem, emailProblem, passwordMismatch } from "../words";
+import { displayNameProblem, emailProblem, passwordMismatch, passwordProblem } from "../words";
 
 /** Your display name and password, how people sign in and who can, and the Tokens agents got through MCP login. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
@@ -59,7 +59,7 @@ function Row(props: { id: string; label: string; required?: boolean; refusal?: s
   );
 }
 
-/** A new password typed twice; Save waits until the two agree. */
+/** A new password typed twice; Save waits until it is long enough and the two agree. */
 function NewPassword(props: {
   id: string;
   label: string;
@@ -73,7 +73,7 @@ function NewPassword(props: {
   const { id, label, value, again, required, autoFocus, onChange, onAgain } = props;
   return (
     <>
-      <Row id={id} label={label} required={required}>
+      <Row id={id} label={label} required={required} refusal={passwordProblem(value)}>
         <input
           id={id}
           type="password"
@@ -155,7 +155,7 @@ function PasswordDialog({ user, onChanged, onClose }: { user: User; onChanged: (
       label="Password"
       submit="Save"
       dirty={current !== "" || next !== "" || again !== ""}
-      ready={next !== "" && again === next && (!user.password || current !== "")}
+      ready={next !== "" && !passwordProblem(next) && again === next && (!user.password || current !== "")}
       busy={pending}
       actions={error && <ErrorBox error={error} />}
       onSubmit={save}
@@ -268,7 +268,7 @@ function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; o
       label="Add User"
       submit="Add"
       dirty={email !== "" || password !== "" || again !== ""}
-      ready={!badEmail && (!passwordNeeded || password !== "") && again === password}
+      ready={!badEmail && (!passwordNeeded || password !== "") && !passwordProblem(password) && again === password}
       busy={pending}
       actions={error && <ErrorBox error={error} />}
       onSubmit={() => run(() => call<User>("user_add", password === "" ? { email } : { email, password }), onClose).then((worked) => worked && { name: email })}

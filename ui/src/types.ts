@@ -5707,7 +5707,7 @@ export type UserAddInput = {
   /** Asked for at their first sign-in when left out. */
   display_name?: string | null;
   email: Email;
-  /** Any but empty. Without one the user signs in through OIDC only. */
+  /** Without one the user signs in through OIDC only. */
   password?: string | null;
 };
 
@@ -5725,8 +5725,8 @@ export type UserSetInput = {
   /** The user to change. Defaults to the caller. */
   email?: Email | null;
   /**
-   * A new password for the caller themselves, any but empty. Ends their Sessions and
-   * revokes their Tokens.
+   * A new password for the caller themselves. Ends their Sessions and revokes their
+   * Tokens.
    */
   password?: string | null;
 };
