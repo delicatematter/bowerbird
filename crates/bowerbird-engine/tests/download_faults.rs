@@ -1547,31 +1547,6 @@ impl Offered {
             .await
     }
 
-    /// A User named `name`, as `user_add` stores one.
-    async fn person(&self, name: &'static str) -> Caller {
-        let id = UserId::generate();
-        let user = id.clone();
-        (self.world.store)
-            .call(move |c| {
-                let body = serde_json::json!({
-                    "id": user,
-                    "email": "someone@example.test",
-                    "display_name": name,
-                    "password_hash": null,
-                    "new_want_profile_id": null,
-                    "added_at": "2026-12-01T00:00:00Z",
-                });
-                c.execute(
-                    "INSERT INTO user (id, email, body) VALUES (?1, ?2, ?3)",
-                    (&user, "someone@example.test", body.to_string()),
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        Caller::User(id)
-    }
-
     /// `download_cancel` on the Title's running Job, by `caller`.
     async fn cancel_download_as(
         &self,
@@ -1620,7 +1595,7 @@ async fn a_job_whose_cancel_left_nothing_to_send_names_who_canceled() {
     for of in BOTH {
         let offered = offered(of, World::new(), None).await;
         let [first, second] = offered.names;
-        let ada = offered.person("Ada").await;
+        let ada = offered.world.person("Ada").await;
         offered.tick().await;
         offered.cancel_download_as(ada.clone()).await.unwrap();
         offered.tick().await;

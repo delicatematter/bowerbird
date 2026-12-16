@@ -4,7 +4,19 @@ import { Help } from "../help";
 import { type LiveMessage, named } from "../live";
 import { TrackerName } from "../tracker-names";
 import type { JobListOutput, JobSummary, ReplacedFile, Title } from "../types";
-import { canceledByLabel, countOf, pillClass, endedReason, episodesLabel, jobWord, qualityLabel, sizeTextLabel, triesLabel } from "../words";
+import {
+  canceledByLabel,
+  countOf,
+  pillClass,
+  endedReason,
+  episodesLabel,
+  jobReleaseName,
+  jobWord,
+  qualityLabel,
+  sizeTextLabel,
+  takenOverLabel,
+  triesLabel,
+} from "../words";
 
 function refreshes(title: Title) {
   return (change: LiveMessage) =>
@@ -55,7 +67,8 @@ export function History({ title }: { title: Title }) {
 
 function Row({ job }: { job: JobSummary }) {
   const { word, tone } = jobWord(job);
-  const phrase = canceledByLabel(job) || triesLabel(job);
+  const phrase = canceledByLabel(job) || takenOverLabel(job) || triesLabel(job);
+  const release = jobReleaseName(job);
   return (
     <tr>
       <td data-label="When">
@@ -67,7 +80,7 @@ function Row({ job }: { job: JobSummary }) {
       </td>
       <td data-label="Release">
         {job.part_numbers.length > 0 && <b>{episodesLabel(job.part_numbers)} </b>}
-        {job.release_name ? <ReleaseName name={job.release_name} /> : <span className="muted">{job.last_step && endedReason(job.last_step)}</span>}
+        {release ? <ReleaseName name={release} /> : <span className="muted">{job.last_step && endedReason(job.last_step)}</span>}
       </td>
       <td data-label="Quality">{job.release_quality && qualityLabel(job.release_quality)}</td>
       <td data-label="Size" className="num">

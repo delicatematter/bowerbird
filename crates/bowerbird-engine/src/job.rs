@@ -497,6 +497,13 @@ pub enum StepDetail {
     NeedsHelp { release_names: Vec<String> },
     /// On the refuse step of a person's cancel: the Caller who canceled.
     Canceled { by: String },
+    /// On a `step aside` step: the Job that took the Part, and the Caller who picked its
+    /// Release when a person did.
+    TakenOver {
+        job_id: JobId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
 }
 
 impl StepDetail {
@@ -870,7 +877,12 @@ pub(crate) fn start_picked(
     for part_id in parts {
         if let Some(other) = held_elsewhere(transaction, None, part_id)? {
             // Its Feed's Releases are dropped: nothing betters a picked file.
-            take_from(transaction, &other, part_id, (&id, Some(release)), now)?;
+            let by = Taker {
+                job: &id,
+                release: Some(release),
+                picked_by: Some(by),
+            };
+            take_from(transaction, &other, part_id, by, now)?;
         }
     }
     let want_id = want::of_title(transaction, title_id)?.map(|want| want.id);
@@ -1137,7 +1149,11 @@ pub(crate) fn apply(
     if let Some(kept) = &transition.parts {
         for part_id in kept {
             if let Some(other) = held_elsewhere(transaction, Some(&job.id), part_id)? {
-                let by = (&job.id, transition.release.as_ref());
+                let by = Taker {
+                    job: &job.id,
+                    release: transition.release.as_ref(),
+                    picked_by: None,
+                };
                 let fed = take_from(transaction, &other, part_id, by, now)?;
                 // A Feed shows a Release once: the taker judges what the other had yet to.
                 // Unjudged, so kept past `ALTERNATIVES_KEPT` until the next ranking (#1724).
@@ -1343,15 +1359,32 @@ pub(crate) fn apply(
     })
 }
 
-/// Takes `part_id` from `other`, a Job that has not chosen, for the Job `by` and the Release it
-/// chose; `other` ends `canceled` once it holds no Part. A Job that has chosen keeps its
+/// A `step aside` step's reason: what took `label`, never by its Job id (#1908).
+fn taken_over_reason(picked: bool, label: &str) -> String {
+    if picked {
+        format!("a pick takes {label}")
+    } else {
+        format!("another Job takes {label}")
+    }
+}
+
+/// The Job taking a Part in [`take_from`].
+struct Taker<'a> {
+    job: &'a JobId,
+    release: Option<&'a Release>,
+    /// The Caller who picked `release`; none when Decide chose it.
+    picked_by: Option<&'a str>,
+}
+
+/// Takes `part_id` from `other`, a Job that has not chosen, for `by`; `other` ends `canceled`
+/// once it holds no Part. A Job that has chosen keeps its
 /// Parts: Decide leaves them out, so a claim on one was judged on a stale read. Answers the
 /// Feed's Releases `other` had yet to judge, which may be for the Part taken (#1669).
 fn take_from(
     transaction: &Connection,
     other: &JobId,
     part_id: &PartId,
-    (by, release): (&JobId, Option<&Release>),
+    by: Taker<'_>,
     now: i64,
 ) -> Result<Vec<Release>, StoreError> {
     let mut record = read(transaction, other)?;
@@ -1367,9 +1400,13 @@ fn take_from(
         record.stage,
         STEP_ASIDE_STEP,
         StepOutcome::Ok,
-        format!("job {by} takes {label}"),
+        taken_over_reason(by.picked_by.is_some(), &label),
     );
-    step.release_name = release.map(|release| release.name.clone());
+    step.release_name = by.release.map(|release| release.name.clone());
+    step.detail = Some(Box::new(StepDetail::TakenOver {
+        job_id: by.job.clone(),
+        by: by.picked_by.map(str::to_owned),
+    }));
     record_step(transaction, other, &step)?;
     let mut fed = record.from_feed.clone();
     if record.found_by.is_none() {
@@ -2119,13 +2156,7 @@ pub(crate) fn last_step(
         )
         .optional()?;
     found
-        .map(|(id, body)| {
-            let mut step: StepRecord = record::decode("step_result", &id, &body)?;
-            if let Some(detail) = &mut step.step.detail {
-                detail.write_words();
-            }
-            Ok(step.step)
-        })
+        .map(|(id, body): (String, String)| decode_step(&id, &body))
         .transpose()
 }
 
@@ -2162,15 +2193,19 @@ fn steps_of(
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    let mut steps = Vec::new();
-    for (id, body) in found {
-        let mut step: StepRecord = record::decode("step_result", &id, &body)?;
-        if let Some(detail) = &mut step.step.detail {
-            detail.write_words();
-        }
-        steps.push(step.step);
+    found
+        .iter()
+        .map(|(id, body)| decode_step(id, body))
+        .collect()
+}
+
+/// A stored step as served: its words written.
+fn decode_step(id: &str, body: &str) -> Result<StepResult, StoreError> {
+    let mut step: StepRecord = record::decode("step_result", id, body)?;
+    if let Some(detail) = &mut step.step.detail {
+        detail.write_words();
     }
-    Ok(steps)
+    Ok(step.step)
 }
 
 pub(crate) fn parsed<T>(row: &Row<'_>, index: usize) -> rusqlite::Result<T>

@@ -109,6 +109,9 @@ export const coveredHelp = (by: string[]) => `Its Titles go to ${by.join(", ")} 
 /** A run under way: a Schedule's or a scan's, from its start until its result shows. */
 export const RUNNING_LABEL = "Running";
 
+/** `missing_search`'s outcome with no Tracker, as `MissingSearch::NoTracker` in `bowerbird-core/src/want.rs` words it. */
+export const NO_TRACKER_OUTCOME = "no Tracker";
+
 /** Beside Missing: the last search found only Releases whose numbers read two ways. */
 export const UNSURE_LABEL = "Unsure";
 
@@ -1120,7 +1123,8 @@ const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
 
 /** A Job's one word and its tone: a running one's Stage, or in Fetch its `download`'s word; an ended one's outcome. */
 export function jobWord(
-  job: Pick<JobSummary, "state" | "stage"> & Partial<Pick<JobSummary, "needs_help" | "placed" | "shadowed_at" | "canceled">>,
+  job: Pick<JobSummary, "state" | "stage"> &
+    Partial<Pick<JobSummary, "needs_help" | "placed" | "shadowed_at" | "canceled" | "taken_over">>,
   download?: DownloadWordOf | null,
 ): { word: string; tone?: Tone } {
   const placed = job.state === "succeeded" && job.placed ? PLACED_LABEL[job.placed] : undefined;
@@ -1136,7 +1140,23 @@ export function jobWord(
     return { word: JOB_STATE_LABEL.failed, tone: tone("missing") };
   }
   if (job.state === "succeeded") return { word: JOB_STATE_LABEL.succeeded };
+  if (job.taken_over) return { word: TAKEN_OVER_LABEL, tone: "off" };
   return { word: JOB_STATE_LABEL[job.state], tone: "off" };
+}
+
+/** A Job whose Parts another Job took: its row's word and its Job story's for that step (#1908). */
+const TAKEN_OVER_LABEL = "Taken over";
+
+/** "by Ada's pick": what took a Taken over Job's Parts, when a person picked it; "" otherwise. */
+export function takenOverLabel(job: Pick<JobSummary, "taken_over">): string {
+  if (!job.taken_over?.picked) return "";
+  const name = job.taken_over.by?.name;
+  return name ? `by ${name}'s pick` : "by a pick";
+}
+
+/** The Release a Job row names: its own, else the one that took it over. */
+export function jobReleaseName(job: Pick<JobSummary, "release_name" | "taken_over" | "last_step">): string | null {
+  return job.release_name ?? (job.taken_over ? (job.last_step?.release_name ?? null) : null);
 }
 
 /** "by Ada": who canceled the Download a Job ended on; "" when no one is named. */
@@ -1390,7 +1410,7 @@ const STEP_WORDS: Record<string, string> = {
   placer: "Placed",
   "needs help": "Needs help",
   cancel: "Stopped",
-  "step aside": "Taken over",
+  "step aside": TAKEN_OVER_LABEL,
   engine: "Stopped",
 };
 

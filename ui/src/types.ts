@@ -997,6 +997,11 @@ export type JobSummary = {
   /** RFC 3339, UTC. A folded Job's first search, and its last. */
   started_at: string;
   state: JobState;
+  /**
+   * A canceled Job whose Parts another Job took (its `step aside` step). It reads Taken
+   * over, not Canceled.
+   */
+  taken_over: JobTakenOver | null;
   title: Title;
   title_id: TitleId;
   updated_at: string;
@@ -1005,6 +1010,16 @@ export type JobSummary = {
    * may be gone since.
    */
   want_id: WantId | null;
+};
+
+/** What took a canceled Job's Parts. */
+export type JobTakenOver = {
+  /** Who picked it; absent when no one did, or the Caller is no longer known by name. */
+  by: CallerName | null;
+  /** The Job that took them. */
+  job_id: JobId;
+  /** A person picked that Job's Release. */
+  picked: boolean;
 };
 
 /**
@@ -3068,6 +3083,10 @@ export type StepDetail = {
 } | {
   by: string;
   name: "canceled";
+} | {
+  by?: string | null;
+  job_id: JobId;
+  name: "taken_over";
 };
 
 export type StepOutcome = "ok" | "accepted" | "rejected" | "failed";

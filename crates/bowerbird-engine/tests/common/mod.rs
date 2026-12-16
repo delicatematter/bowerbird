@@ -15,15 +15,15 @@ use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMetadataSource, FakePlacer,
 };
 use bowerbird_core::id::{
-    IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId,
+    IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, UserId,
 };
 use bowerbird_core::plugin::{
     DownloadClient, IndexerProtocol, MetadataSource, PartMetadata, ReleaseDates, ShowStatus,
     TitleFacts, TitleMetadata, TitleQuery,
 };
 use bowerbird_core::{
-    DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, OperationError, PartState,
-    PlacementRule, Profile, Registry, Release, Revision, Scope, Storage, Want, Warning,
+    Caller, DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, OperationError,
+    PartState, PlacementRule, Profile, Registry, Release, Revision, Scope, Storage, Want, Warning,
     WarningKind,
 };
 use bowerbird_engine::{
@@ -89,6 +89,31 @@ impl World {
 
     pub fn path(&self, relative: impl AsRef<Path>) -> PathBuf {
         self.dir.path().join(relative)
+    }
+
+    /// A User named `name`, as `user_add` stores one.
+    pub async fn person(&self, name: &'static str) -> Caller {
+        let id = UserId::generate();
+        let user = id.clone();
+        self.store
+            .call(move |c| {
+                let body = serde_json::json!({
+                    "id": user,
+                    "email": "someone@example.test",
+                    "display_name": name,
+                    "password_hash": null,
+                    "new_want_profile_id": null,
+                    "added_at": "2026-12-01T00:00:00Z",
+                });
+                c.execute(
+                    "INSERT INTO user (id, email, body) VALUES (?1, ?2, ?3)",
+                    (&user, "someone@example.test", body.to_string()),
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        Caller::User(id)
     }
 
     /// The open Warnings of `kind`.

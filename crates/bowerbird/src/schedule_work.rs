@@ -89,7 +89,9 @@ fn title_refresh(e: Engine) -> Work {
                 .refresh_titles_since(run.started_at)
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok(Outcome::nothing_if(titles == 0, count(titles, "Title")))
+            // Due, not refreshed: the worker looks them up at its own pace (#1910).
+            let said = format!("{} due", count(titles, "Title"));
+            Ok(Outcome::nothing_if(titles == 0, said))
         }
     })
 }
@@ -226,7 +228,7 @@ mod tests {
         assert_eq!(outcome("feed_poll"), "no Feed");
         assert_eq!(outcome("missing_search"), "no Tracker");
         assert_eq!(outcome("library_scan"), "1 new");
-        assert_eq!(outcome("title_refresh"), "0 Titles");
+        assert_eq!(outcome("title_refresh"), "0 Titles due");
         assert_eq!(outcome("retention"), "0 Events and 0 Jobs pruned");
         let titles = call(registry, "title_list", json!({})).await;
         assert_eq!(titles["total"], 1, "the scan took it in: {titles}");

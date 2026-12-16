@@ -310,6 +310,17 @@ impl Harness {
         name: &str,
         input: Value,
     ) -> Result<Value, bowerbird_core::OperationError> {
+        let caller = bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate());
+        self.call_as(caller, name, input).await
+    }
+
+    /// An operation, as `caller` calls it.
+    async fn call_as(
+        &self,
+        caller: bowerbird_core::Caller,
+        name: &str,
+        input: Value,
+    ) -> Result<Value, bowerbird_core::OperationError> {
         let mut registry = bowerbird_core::Registry::default();
         bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
         bowerbird_wants::register(
@@ -328,9 +339,7 @@ impl Harness {
             &self.engine.pick_of(),
         )
         .unwrap();
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
+        let context = bowerbird_core::CallContext { caller };
         registry.call(context, name, input).await
     }
 
@@ -753,6 +762,48 @@ async fn choose_after_zero_chooses_at_once() {
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
         assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"], "{way:?}");
     }
+}
+
+/// #1908: a pick takes the Part of a Job still choosing, which ends Taken over. `job_list`
+/// names who picked, and the reason names no Job id.
+/// Mutations: `take_from` writing no detail (no `taken_over`); `taken_over` naming no picker
+/// (`by` null); the reason as before ("job job_… takes").
+#[tokio::test]
+async fn a_pick_takes_over_a_choosing_job_and_names_who_picked() {
+    let h = Harness::new(Way::Feed, profile(json!([uhd()]), "1h")).await;
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
+    assert_eq!(h.choose_at().await, Some(start + HOUR), "choosing");
+    let title_id = h.title_id.clone();
+    let want_id = (h.store)
+        .call(move |c| Ok(want::of_title(c, &title_id)?.unwrap().id))
+        .await
+        .unwrap();
+    let ada = h.person("Ada").await;
+    let picked = "Dune.S01E01.2160p.BluRay.x265-A";
+    let input = json!({ "want_id": want_id, "release_name": picked });
+    h.call_as(ada, "want_search", input).await.unwrap();
+
+    let jobs = h.call("job_list", json!({})).await.unwrap();
+    let items = jobs["items"].as_array().unwrap();
+    let canceled: Vec<&Value> = (items.iter())
+        .filter(|job| job["state"] == "canceled")
+        .collect();
+    let [taken] = canceled.as_slice() else {
+        panic!("{jobs:#}");
+    };
+    let pick = items.iter().find(|job| job["picked"] == true).unwrap();
+    assert_eq!(
+        taken["taken_over"],
+        json!({ "job_id": pick["id"], "picked": true, "by": { "name": "Ada", "removed": false } }),
+        "{taken:#}"
+    );
+    let last = &taken["last_step"];
+    assert_eq!(
+        (&last["reason"], &last["release_name"]),
+        (&json!("a pick takes S01E01"), &json!(picked)),
+        "{last:#}"
+    );
 }
 
 /// Adding a Want is the sign it is wanted now: the search on adding takes a Release

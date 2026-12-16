@@ -16,6 +16,12 @@
 **Over:** queueing every missing Part at each run.
 **Because:** engine.md's "Follow Feeds" decision: with Feeds, timed searches only cost requests. The threshold is lost on restart; the next run sets it again.
 
+### A stale Last run is marked on the page, not run again
+**Chose:** the Schedules page strikes through `missing_search`'s "no Tracker" once `tracker_list` lists one, and shows a Media path's scan newer than `library_scan`'s last run in its place.
+**Over:** running `missing_search` when the first Tracker is added; recording a Library scan as a `library_scan` run.
+**Because:** #1910. A run on adding a Tracker could search it hours before its daily run, a Tracker call nobody asked for. A scan of one Media path is not the Schedule's run of all, and `media_path_list` already serves each scan.
+**Revisit if:** another outcome goes stale before its next run; then `schedule_list` should mark it.
+
 ### Kept in the store; defaults built in
 **Chose:** each Schedule's on/off, `when` and next run are rows in the database (`schedule`), with its last 10 runs (`schedule_run`). A row missing at start is seeded from `BUILT_IN`. `schedule_set` changes it at once, no restart.
 **Over:** Schedules as Config items, settings read every start, or a settings key per default.

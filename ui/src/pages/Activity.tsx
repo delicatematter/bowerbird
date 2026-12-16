@@ -36,6 +36,7 @@ import {
   endedReason,
   episodeCode,
   episodesLabel,
+  jobReleaseName,
   jobWord,
   nameAndYear,
   pillClass,
@@ -43,6 +44,7 @@ import {
   scopeLabel,
   scanWords,
   momentLabel,
+  takenOverLabel,
   titleRunLabel,
   triesLabel,
   warningAnswerLabel,
@@ -485,7 +487,7 @@ function jobPhrase(job: JobSummary): string {
   }
   const last = job.last_step;
   if (job.state === "failed" && last) return [canceledByLabel(job), endedReason(last)].filter(Boolean).join(" · ");
-  return triesLabel(job);
+  return takenOverLabel(job) || triesLabel(job);
 }
 
 function Jobs({ jobs }: { jobs: JobSummary[] }) {
@@ -503,6 +505,7 @@ function JobRow({ job }: { job: JobSummary }) {
   useNow();
   const download = job.download && liveDownload(job.download);
   const phrase = jobPhrase(job);
+  const release = jobReleaseName(job);
   const { word, tone } = jobWord(job, job.state === "running" ? download : undefined);
   return (
     <li className="panel job">
@@ -512,7 +515,7 @@ function JobRow({ job }: { job: JobSummary }) {
           <TitleName title={job.title} to={job.want_id ? `/wants/${job.want_id}` : undefined} />
           {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}
           {phrase && <span className="job-phrase"> · {phrase}</span>}
-          {job.release_name && <ReleaseName name={job.release_name} className="muted" />}
+          {release && <ReleaseName name={release} className="muted" />}
         </span>
         <span className="muted job-when">
           <When at={job.updated_at} />

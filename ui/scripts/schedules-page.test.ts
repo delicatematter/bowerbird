@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, createElement, type ComponentType, type ReactNode } from "react";
-import { calls, done, load, mount, settle, type Page } from "./page.ts";
+import { calls, done, load, mount, settle, words, type Page } from "./page.ts";
 
 after(done);
 
@@ -87,4 +87,59 @@ test("a wrong cadence is refused where it is typed and never sent", async () => 
   await key(every, "Enter");
   await page.click(saveButtons(page)[0]!);
   assert.deepEqual(sets(), []);
+});
+
+// #1910: a Last run cell, read as a person reads it.
+const { momentLabel, NO_TRACKER_OUTCOME } = await load<{ momentLabel: (at: string, now: number) => string; NO_TRACKER_OUTCOME: string }>(
+  "words.ts",
+);
+const lastRun = (page: Page, name: string) => {
+  const [cell] = page.findAll((element) => element.dataset.label === "Last run" && element.closest("tr")?.dataset.schedule === name);
+  assert.ok(cell, name);
+  return words(cell);
+};
+const RAN = "2026-12-10T05:43:00Z";
+const ran = (name: string, id: string, outcome: string) => ({
+  ...schedule(name, id, "6h"),
+  runs: [{ id: "schedule_run_1", schedule_id: id, started_at: RAN, finished_at: RAN, failed: false, outcome, by: null }],
+});
+const HELD = { titles: 0, files: 0, bytes: 0 };
+const mediaPath = (id: string, at: string) => ({
+  media_path_id: id,
+  path: `/library/${id}`,
+  effective_methods: [],
+  held: HELD,
+  placement: [],
+  last_scan: { adopted: 0, at, gone: 0, known: 1, seconds: 1, unmatched: 0 },
+});
+
+// Mutation: `LastScan` keeps the Schedule's run whatever scanned since: the row reads "no change".
+test("a scan from the Library shows on library_scan's row as its last run", async () => {
+  const scanned = new Date().toISOString();
+  const page = await mount(Page, "/settings/schedules", {
+    schedule_list: { schedules: [ran("library_scan", "schedule_scan", "no change")] },
+    media_path_list: { media_paths: [mediaPath("movies", scanned), mediaPath("series", RAN)], held: HELD },
+  });
+  assert.equal(lastRun(page, "library_scan"), `${momentLabel(scanned, Date.now())} · scanned movies`);
+});
+
+// Mutation: `LastScan`'s newer test made `>=`: the scan the Schedule's run made replaces its outcome.
+test("the Schedule's own scan keeps its outcome", async () => {
+  const page = await mount(Page, "/settings/schedules", {
+    schedule_list: { schedules: [ran("library_scan", "schedule_scan", "1 new")] },
+    media_path_list: { media_paths: [mediaPath("movies", RAN)], held: HELD },
+  });
+  assert.match(lastRun(page, "library_scan"), / · 1 new$/);
+});
+
+// Mutation: `LastSearch` passing no `stale`: "no Tracker" reads as current.
+test("no Tracker is struck through once a Tracker is listed", async () => {
+  const schedules = { schedules: [ran("missing_search", "schedule_missing", NO_TRACKER_OUTCOME)] };
+  const none = await mount(Page, "/settings/schedules", { schedule_list: schedules, tracker_list: { scripts: [], trackers: [] } });
+  assert.equal(none.findAll((element) => element.tagName === "S").length, 0, "true while there is none");
+  const page = await mount(Page, "/settings/schedules", {
+    schedule_list: schedules,
+    tracker_list: { scripts: [], trackers: [{ id: "lantern", name: "Lantern" }] },
+  });
+  assert.deepEqual(page.findAll((element) => element.tagName === "S").map(words), [NO_TRACKER_OUTCOME]);
 });

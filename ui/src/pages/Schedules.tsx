@@ -1,13 +1,14 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { ErrorBox, Joined, Loading, useAction, useLoad, When } from "../common";
+import { ErrorBox, Joined, Loading, useAction, useLoad, useMediaPaths, When } from "../common";
 import { useDraft } from "../fields";
 import type { LiveMessage } from "../live";
-import type { Schedule, ScheduleListOutput } from "../types";
-import { RUNNING_LABEL, everyError } from "../words";
+import type { Schedule, ScheduleListOutput, ScheduleRun } from "../types";
+import { NO_TRACKER_OUTCOME, RUNNING_LABEL, everyError } from "../words";
 import { Help } from "../help";
 import { Switch } from "../switch";
+import { useTrackerList } from "../tracker-names";
 
 export const schedulesChanged = (change: LiveMessage) =>
   (change.kind === "event" && ["schedule_ran", "schedule_changed"].includes(change.event.name)) ||
@@ -91,10 +92,12 @@ function Row({ schedule }: { schedule: Schedule }) {
       <td className="muted" data-label="Last run">
         {running ? (
           RUNNING_LABEL
-        ) : last ? (
-          <Joined parts={[<When at={last.started_at} />, `${last.failed ? "failed: " : ""}${last.outcome ?? ""}`]} />
+        ) : name === "library_scan" ? (
+          <LastScan last={last} />
+        ) : name === "missing_search" ? (
+          <LastSearch last={last} />
         ) : (
-          "never"
+          <LastRun last={last} />
         )}
       </td>
       <td className="muted nowrap" data-label="Next run">
@@ -108,6 +111,51 @@ function Row({ schedule }: { schedule: Schedule }) {
         {refused && <ErrorBox error={refused} />}
       </td>
     </tr>
+  );
+}
+
+/** "3 h ago · 2 new": the run's start and outcome; struck through with `stale`'s tip. */
+function LastRun({ last, stale }: { last: ScheduleRun | undefined; stale?: string }) {
+  if (!last) return <>never</>;
+  const outcome = `${last.failed ? "failed: " : ""}${last.outcome ?? ""}`;
+  return (
+    <Joined
+      parts={[
+        <When at={last.started_at} />,
+        stale ? (
+          <>
+            <s>{outcome}</s>
+            <Help text={stale} about={outcome} />
+          </>
+        ) : (
+          outcome
+        ),
+      ]}
+    />
+  );
+}
+
+/** "no Tracker" would stand until the next run, a day off: once a Tracker is listed it is struck through (#1910). */
+function LastSearch({ last }: { last: ScheduleRun | undefined }) {
+  const trackers = useTrackerList();
+  const listed = trackers.status === "ready" && trackers.value.trackers.length > 0;
+  const stale = listed && !last?.failed && last?.outcome === NO_TRACKER_OUTCOME;
+  return <LastRun last={last} stale={stale ? "From before the first Tracker" : undefined} />;
+}
+
+/** A scan newer than the Schedule's last run, the Library's Scan or any other, shows in its place (#1910). */
+function LastScan({ last }: { last: ScheduleRun | undefined }) {
+  const loaded = useMediaPaths();
+  const ran = last?.finished_at ?? last?.started_at;
+  const scans = loaded.status === "ready" ? loaded.value.media_paths : [];
+  const newer = scans.flatMap((media_path) => {
+    const at = media_path.last_scan?.at;
+    return at && (!ran || Date.parse(at) > Date.parse(ran)) ? [{ id: media_path.media_path_id, at }] : [];
+  });
+  const newest = newer.map((scan) => scan.at).sort().at(-1);
+  if (!newest) return <LastRun last={last} />;
+  return (
+    <Joined parts={[<When at={newest} />, `scanned ${newer.map((scan) => scan.id).join(", ")}`]} />
   );
 }
 

@@ -311,6 +311,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_tracker_file_that_fails_to_load_keeps_its_session` (`crates/bowerbird-indexers/tests/site_session.rs`); `ids_on_disk_counts_a_file_that_fails_to_load`
   - Code: `follow_config`, `TrackersOnDisk` (`bowerbird-indexers/src/indexers.rs`), `Config::ids_on_disk` (`bowerbird-config/src/config.rs`)
   - Mutated: the start forgetting all but the loaded Trackers failed it ("td's session was forgotten")
+- **3.29** On the Schedules page, a last run says what is true now. A scan from the Library newer than the library scan's own run shows in its place, with the Media paths it scanned. The missing search's "no Tracker" is struck through once a Tracker is added; nothing searches early for it. The title refresh counts the films and shows due, and says so.
+  - Tests: `run_now_does_the_work_each_schedule_names`; `ui/scripts/schedules-page.test.ts`
+  - Code: `title_refresh` (`crates/bowerbird/src/schedule_work.rs`); `LastScan`, `LastSearch` (`ui/src/pages/Schedules.tsx`)
+  - Mutated: the library scan's row keeping its own run (it read "no change"); a scan the run made itself taken as newer (the run's "1 new" was lost); no strike-through (it read "no Tracker"): each failed its page test
 
 ## 4. Choosing a release
 
@@ -643,6 +647,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/downloads-page.test.ts`
   - Code: `SeedingWords` (`ui/src/common.tsx`); `DownloadSummary::indexer_id`
   - Mutated: the mark dropped, or the link dropped (the page test fails)
+- **5.39** A Job still searching or choosing gives way to your pick of a Release for the same episodes or film. It then reads Taken over, not Canceled, in Activity and in the Title's history. It names who picked, and the Release that took over. Taken over by another Job's season pack, it names that pack. No page and no agent reads a Job's id in its reason.
+  - Tests: `a_pick_takes_over_a_choosing_job_and_names_who_picked` (`crates/bowerbird-engine/tests/choosing.rs`); `ui/scripts/job-taken-over.test.ts`
+  - Code: `take_from` (`bowerbird-engine/src/job.rs`), `taken_over` (`bowerbird-engine/src/operations.rs`), `jobWord`, `takenOverLabel` and `jobReleaseName` (`ui/src/words.ts`)
+  - Mutated: `take_from` writing no detail (no `taken_over`); `taken_over` naming no picker; the reason naming the Job id; `jobWord` leaving out `taken_over` (it reads Canceled); Activity and History leaving out `takenOverLabel` (no name); Activity naming only the Job's own Release (none shown)
 
 ## 6. When things come out
 

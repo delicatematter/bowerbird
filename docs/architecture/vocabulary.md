@@ -45,7 +45,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | On target | `Fit::on_target` | `on_target` | Within the Profile's `tolerance` of its Level's target; a file on target is never replaced within its Level. |
 | Choose after | `Profile::choose_after`, `CompiledProfile::choose_after_seconds` | `choose_after` | How long after the first better release a Feed brought was published Bowerbird collects before it chooses. A search chooses at once. |
 | Choosing | `Job::choosing`, `Job::choose_at`, `job::Collected`, `WantDetail::choosing`, `Choosing`, `CollectedRelease`, `StepDetail::Choosing` | `choosing`, `choose_at`, `collected_release`, `collected`, `indexers`, `rate` | A Job whose Feed brought something better than what is held (`JobRow::fed`). It collects Releases until `choose_at`, then picks one. The stored step detail keeps its old name, `collecting`; a stored collected Release keeps `bytes_per_hour`. |
-| Unchosen, Chosen | `decide::Holder`, `job::holders`, `job::take_from` | `step aside` | How a running Job holds a Part. Unchosen: at Search or Decide, Choosing or not; another Job's season pack or a Pick release takes the Part. Chosen: past Decide, a Shadow choice too; the Part stays, except when a Pick release replaces its Download. |
+| Unchosen, Chosen | `decide::Holder`, `job::holders`, `job::take_from`, `StepDetail::TakenOver`, `JobTakenOver` | `step aside`, `taken_over` | How a running Job holds a Part. Unchosen: at Search or Decide, Choosing or not; another Job's season pack or a Pick release takes the Part. Chosen: past Decide, a Shadow choice too; the Part stays, except when a Pick release replaces its Download. |
 | Running time | `Running`, `PartMetadata::running_minutes`, `Measured` | `running`, `running_minutes` | A Part's length, or a held file's own as its container gives it; sizes are measured per hour of it. Served as a Span, `running`; `profile_check` serves `running.length` beside `running.assumed`; a stored record keeps `running_minutes` (settings.md). |
 | Tolerance | `Profile::tolerance` | `tolerance` | How far from the target still counts as On target. |
 | Library | `Library`, `LibraryId` | `library` | The one catalog of everything Bowerbird holds (invariant 1), and its Config item `config/library/library.yaml`. |
@@ -204,6 +204,7 @@ Rust `JobState`, column `state`.
 | `failed`, `needs_help` | Needs help |
 | `failed`, `canceled` (it ended in Decide and its newest refuse step is a person's cancel: the search after found nothing to send) | Canceled, then who canceled |
 | `failed`, otherwise | Failed |
+| `canceled`, its Parts taken by another Job (`taken_over`) | Taken over, then who picked when a pick took them |
 | `canceled` | Canceled |
 
 A Release a Job gave up on reads Refused on every page, never "given up" or "failed".

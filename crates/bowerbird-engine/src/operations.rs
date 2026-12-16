@@ -1450,6 +1450,9 @@ pub struct JobSummary {
     /// A failed Job that ended on a person's cancel: the search after it found nothing to
     /// send. It reads Canceled, not Failed.
     pub canceled: Option<JobCanceled>,
+    /// A canceled Job whose Parts another Job took (its `step aside` step). It reads Taken
+    /// over, not Canceled.
+    pub taken_over: Option<JobTakenOver>,
     /// Its newest step result other than the bare `needs help` marker: what an ended Job
     /// ended on, and why.
     pub last_step: Option<StepResult>,
@@ -1469,6 +1472,17 @@ pub struct JobSummary {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct JobCanceled {
     /// Absent when the Caller is no longer known by name.
+    pub by: Option<CallerName>,
+}
+
+/// What took a canceled Job's Parts.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct JobTakenOver {
+    /// The Job that took them.
+    pub job_id: JobId,
+    /// A person picked that Job's Release.
+    pub picked: bool,
+    /// Who picked it; absent when no one did, or the Caller is no longer known by name.
     pub by: Option<CallerName>,
 }
 
@@ -1527,6 +1541,32 @@ fn canceled(
     }))
 }
 
+/// What took a canceled Job's Parts, from its last step.
+fn taken_over(
+    connection: &Connection,
+    job: &Job,
+    last: Option<&StepResult>,
+) -> Result<Option<JobTakenOver>, StoreError> {
+    let Some(job::StepDetail::TakenOver { job_id, by }) = last
+        .filter(|_| job.state == JobState::Canceled)
+        .and_then(|step| step.detail.as_ref())
+    else {
+        return Ok(None);
+    };
+    let picked = by.is_some();
+    let by_name = match by {
+        Some(caller) => {
+            caller_names(connection, date::now_seconds(), Some(caller.as_str()))?.remove(caller)
+        }
+        None => None,
+    };
+    Ok(Some(JobTakenOver {
+        job_id: job_id.clone(),
+        picked,
+        by: by_name,
+    }))
+}
+
 /// The Title, read once per list.
 fn title_of(
     connection: &Connection,
@@ -1555,6 +1595,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
         let title = title_of(connection, &mut titles, &job.title_id)?;
         let parser = bowerbird_parser::for_kind(title.kind);
         let needs_help = job::left_needs_help(connection, &job.id)?;
+        let last_step = job::last_step(connection, &job.id)?;
         summaries.push(JobSummary {
             placed: placed(connection, &job)?,
             indexer_id: release.as_ref().map(|release| release.indexer_id.clone()),
@@ -1575,8 +1616,9 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
             },
             refusals: job::refusals(connection, &job.id)?,
             canceled: canceled(connection, &job, needs_help)?,
+            taken_over: taken_over(connection, &job, last_step.as_ref())?,
             needs_help,
-            last_step: job::last_step(connection, &job.id)?,
+            last_step,
             part_numbers: part_numbers(connection, &job.part_ids)?,
             job,
             title,
