@@ -33,7 +33,7 @@ function answers(kind: "film" | "show", dates: object, state = "unreleased") {
     not_searched: null, out_date: "2027-03-15", picked: [], progress, refusals: 0, released: "2027-03-15",
     scope: { selection: "all", specials: false, future: true }, search_at: null, state, title,
   };
-  const seasons = [{ ...counts, bytes: 0, first_out_date: "2027-03-15", last_out_date: "2027-03-15", parts: [part], parts_total: 1, parts_total_out: 0, season: part.season }];
+  const seasons = [{ ...counts, bytes: 0, first_out_date: "2027-03-15", last_out_date: "2027-03-15", parts: [part], parts_total: 1, season: part.season }];
   const summary = {
     ...counts, bytes: 0, downloads: [], held: false, not_found: 0, resolution: null, title, unchecked: null, upgrading: false,
     want_state: state,

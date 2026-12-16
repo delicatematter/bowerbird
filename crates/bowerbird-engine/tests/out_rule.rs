@@ -139,8 +139,8 @@ impl Harness {
         Value::Array(out)
     }
 
-    /// `title_get`'s `out` for each episode, in source order, and season 1's `parts_total_out`.
-    async fn counted(&self, title_id: &TitleId) -> (Value, Value) {
+    /// `title_get`'s `out` for each episode, in source order.
+    async fn counted(&self, title_id: &TitleId) -> Value {
         let got = self
             .call(
                 "title_get",
@@ -161,7 +161,7 @@ impl Harness {
             .map(|part| part["out"].clone())
             .collect();
         out.push(specials["parts"][0]["out"].clone());
-        (Value::Array(out), first["parts_total_out"].clone())
+        Value::Array(out)
     }
 
     /// Adds Marrowby and matches it, as the worker would: its Parts are stored.
@@ -193,7 +193,7 @@ impl Harness {
 
 /// Mutation: `title_lookup` reads the source's dates only (`ReleaseDates::out_day`): its
 /// `out` stays `[true, false, false, false]` once held, and disagrees with `release_list`.
-/// Mutation: `DatedPart::out` by dates only: `title_get` counts 1 of season 1 out.
+/// Mutation: `DatedPart::out` by dates only: `title_get` reads S01E02 and S01E03 not out.
 #[tokio::test(start_paused = true)]
 async fn a_part_held_or_on_its_way_is_out_on_every_page() {
     let h = Harness::new();
@@ -202,7 +202,7 @@ async fn a_part_held_or_on_its_way_is_out_on_every_page() {
     let by_dates = json!([true, false, false, false]);
     assert_eq!(h.looked_up().await, by_dates, "airs today: out tomorrow");
     assert_eq!(h.listed().await, by_dates);
-    assert_eq!(h.counted(&title_id).await, (by_dates, json!(1)));
+    assert_eq!(h.counted(&title_id).await, by_dates);
 
     h.set(&title_id, 1, 2, PartState::Downloading).await;
     h.set(&title_id, 1, 3, PartState::Available).await;
@@ -210,7 +210,7 @@ async fn a_part_held_or_on_its_way_is_out_on_every_page() {
     let all = json!([true, true, true, true]);
     assert_eq!(h.looked_up().await, all, "held or on its way");
     assert_eq!(h.listed().await, all);
-    assert_eq!(h.counted(&title_id).await, (all, json!(3)));
+    assert_eq!(h.counted(&title_id).await, all);
 }
 
 /// A Title Bowerbird does not have is out by its dates alone; a `missing` Part is out
@@ -228,5 +228,5 @@ async fn a_title_not_added_goes_by_its_dates_and_a_missing_part_is_out() {
     let missing = json!([true, true, false, false]);
     assert_eq!(h.looked_up().await, missing);
     assert_eq!(h.listed().await, missing);
-    assert_eq!(h.counted(&title_id).await, (missing, json!(2)));
+    assert_eq!(h.counted(&title_id).await, missing);
 }

@@ -69,7 +69,7 @@ const season = {
   last_out_date: "2020-01-01",
   parts: [part(1), part(2)],
   parts_total: 2,
-  parts_total_out: 2,
+ 
   season: 1,
 };
 

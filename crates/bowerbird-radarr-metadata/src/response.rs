@@ -2,7 +2,9 @@
 //! serde skips the rest. Lists may come as `null`, so each is an `Option`.
 
 use bowerbird_core::date::day;
-use bowerbird_core::plugin::{PartMetadata, Rating, ReleaseDates, TitleFacts, TitleMetadata};
+use bowerbird_core::plugin::{
+    PartMetadata, Rating, ReleaseDates, SourceRating, TitleFacts, TitleMetadata,
+};
 use bowerbird_core::title::{aliases, non_empty, original_name};
 use bowerbird_core::{ExternalIds, Kind};
 use serde::Deserialize;
@@ -47,10 +49,17 @@ pub struct Movie {
     pub original_language: Option<String>,
     #[serde(default)]
     pub alternative_titles: Option<Vec<AlternativeTitle>>,
-    /// Each site's score by its name: `{"Tmdb": {"Count": 1200, "Value": 7.8}, "Imdb": ...}`,
-    /// in Radarr's shape; #1838 checks it against a recorded answer; #1941 types it.
+    /// #1838 checks it against a recorded answer.
     #[serde(default)]
-    pub movie_ratings: Option<serde_json::Value>,
+    pub movie_ratings: Option<MovieRatings>,
+}
+
+/// Each site's score by its name; only TMDB's is read.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct MovieRatings {
+    #[serde(default)]
+    pub tmdb: Option<SourceRating>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,6 +96,7 @@ impl Movie {
             .into_iter()
             .find(|image| image.cover_type.eq_ignore_ascii_case("poster"))
             .map(|image| image.url.replacen(ORIGINAL, CARD, 1));
+        let tmdb = (self.movie_ratings.as_ref()).and_then(|ratings| ratings.tmdb.as_ref());
         let others = self
             .alternative_titles
             .unwrap_or_default()
@@ -120,11 +130,8 @@ impl Movie {
                 countries: Vec::new(),
                 show_type: None,
                 // TMDB's, so a film scores the same whichever film source is chosen.
-                rating: (self.movie_ratings.as_ref())
-                    .and_then(|ratings| ratings.get("Tmdb"))
-                    .and_then(Rating::from_votes),
-                votes: (self.movie_ratings.as_ref())
-                    .and_then(|ratings| ratings.get("Tmdb")?.get("Count")?.as_u64()),
+                rating: tmdb.and_then(Rating::from_source),
+                votes: tmdb.map(|rating| rating.count),
                 name_languages: None,
             },
             orders: Vec::new(),

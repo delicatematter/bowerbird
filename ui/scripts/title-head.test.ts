@@ -27,7 +27,7 @@ const part = {
   state: "missing", title_id: TITLE_ID, running: "1h50m",
 };
 const counts = { parts_available: 0, parts_missing: 1, parts_needs_help: 0, parts_out: 1, parts_out_all: 1, parts_processing: 0, parts_unreleased: 0 };
-const season = { ...counts, bytes: 0, first_out_date: "2021-06-01", last_out_date: "2021-06-01", parts: [part], parts_total: 1, parts_total_out: 1, season: null };
+const season = { ...counts, bytes: 0, first_out_date: "2021-06-01", last_out_date: "2021-06-01", parts: [part], parts_total: 1, season: null };
 const progress = { available: 0, choosing: 0, downloading: 0, missing: 1, needs_help: 0, parts: 1, processing: 0, queued: 0, searching: 0, unreleased: 0, wants_better: 0 };
 const want = { added_at: "2026-12-14T09:00:00Z", id: WANT_ID, matched: true, progress, scope: { selection: "all", specials: false, future: false }, state: "missing", title };
 const detail = {

@@ -3443,8 +3443,6 @@ export type TitleSeason = {
   parts_processing: number;
   /** Its Parts, `skipped` ones too. */
   parts_total: number;
-  /** Of `parts_total`, the ones `out`. */
-  parts_total_out: number;
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   season: number | null;

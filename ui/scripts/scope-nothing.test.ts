@@ -84,7 +84,7 @@ const title_get = (scope: object) => ({
       parts_out: 2,
       parts_out_all: 2,
       parts_total: 2,
-      parts_total_out: 2,
+     
       season: 1,
     },
   ],

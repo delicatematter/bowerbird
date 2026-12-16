@@ -1163,8 +1163,6 @@ pub struct TitleSeason {
     pub counts: PartCounts,
     /// Its Parts, `skipped` ones too.
     pub parts_total: u32,
-    /// Of `parts_total`, the ones `out`.
-    pub parts_total_out: u32,
     /// Bytes of its live files, a multi-episode file once.
     pub bytes: u64,
     /// The earliest `out_date` of its Parts; null with none known.
@@ -1202,7 +1200,6 @@ impl TitleSeason {
             season: group.season,
             counts: group.counts,
             parts_total: count(group.parts.len()),
-            parts_total_out: count(group.parts.iter().filter(|dated| dated.out).count()),
             bytes: distinct_files.iter().map(|(_, _, bytes)| bytes).sum(),
             first_out_date: dates().min(),
             last_out_date: dates().max(),
@@ -2176,11 +2173,7 @@ mod tests {
             .iter()
             .find(|group| group.season == Some(1))
             .unwrap();
-        assert_eq!(
-            (s1.parts_total, s1.parts_total_out),
-            (4, 2),
-            "S1E3 airs today, so is out tomorrow"
-        );
+        assert_eq!(s1.parts_total, 4);
         assert_eq!(
             (s1.first_out_date.as_deref(), s1.last_out_date.as_deref()),
             (Some("2022-02-19"), Some("2099-01-02"))
@@ -2231,14 +2224,15 @@ mod tests {
             &HashSet::new(),
             &date::today(),
         );
-        let season = TitleSeason::of(groups.into_iter().next().unwrap(), &[], false);
-        assert_eq!(
-            (
-                season.counts.parts_available,
-                season.parts_total_out,
-                season.parts_total
-            ),
-            (2, 2, 3)
-        );
+        // Served, so the season carries its Parts to read `out` from.
+        let season = TitleSeason::of(groups.into_iter().next().unwrap(), &[], true);
+        let out: Vec<bool> = season
+            .parts
+            .iter()
+            .flatten()
+            .map(|dated| dated.out)
+            .collect();
+        assert_eq!(season.counts.parts_available, 2);
+        assert_eq!(out, vec![true, true, false]);
     }
 }

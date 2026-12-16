@@ -26,7 +26,7 @@ const FILE = {
 const TITLE = { id: TITLE_ID, ids: IDS, kind: "film", name: "Quillmere", needs_pick: false, never_upgrade: false, profile_id: "hd", removed: false, tags: [], year: 2019 };
 const title_get = {
   ...counts, bytes: 4 * GB, downloads: [], file_gone: [], held: true, jobs: [], media_files: [FILE], not_found: 0, resolution: null,
-  seasons: [{ ...counts, bytes: 4 * GB, first_out_date: "2019-01-01", last_out_date: "2019-01-01", parts: [part], parts_total: 1, parts_total_out: 1, season: null }],
+  seasons: [{ ...counts, bytes: 4 * GB, first_out_date: "2019-01-01", last_out_date: "2019-01-01", parts: [part], parts_total: 1, season: null }],
   title: TITLE, unchecked: null, upgrades: [], upgrading: false, want: null,
 };
 const FILES = [

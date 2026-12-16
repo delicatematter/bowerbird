@@ -41,7 +41,7 @@ const season = (number: number, more: object) => ({
   parts_out: 0,
   parts_out_all: 0,
   parts_total: 0,
-  parts_total_out: 0,
+ 
   season: number,
   ...more,
 });
@@ -65,10 +65,10 @@ const title_get = {
   parts_out_all: 39,
   resolution: null,
   seasons: [
-    season(0, { parts_total: 21, parts_total_out: 21 }),
-    season(1, { parts: seasonOne, parts_available: 9, parts_out: 9, parts_out_all: 9, parts_total: 10, parts_total_out: 9 }),
-    season(2, { parts: seasonTwo, parts_available: 4, parts_out: 20, parts_out_all: 20, parts_total: 20, parts_total_out: 20 }),
-    season(3, { parts_out_all: 10, parts_total: 10, parts_total_out: 10 }),
+    season(0, { parts_total: 21 }),
+    season(1, { parts: seasonOne, parts_available: 9, parts_out: 9, parts_out_all: 9, parts_total: 10 }),
+    season(2, { parts: seasonTwo, parts_available: 4, parts_out: 20, parts_out_all: 20, parts_total: 20 }),
+    season(3, { parts_out_all: 10, parts_total: 10 }),
   ],
   title: {
     id: TITLE_ID,

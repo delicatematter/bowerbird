@@ -31,7 +31,7 @@ const titleGet = (title: object, files = [file(1), file(2)]) => ({
   ...counts, bytes: 0, downloads: [], file_gone: [], held: files.length > 0, jobs: [], media_files: files, not_found: 0, resolution: null,
   seasons: [{
     ...counts, bytes: 0, first_out_date: "2021-03-02", last_out_date: "2021-03-02", parts: [part(1, "available"), part(2, "available"), part(3, "skipped")],
-    parts_total: 3, parts_total_out: 3, season: 1,
+    parts_total: 3, season: 1,
   }],
   title: {
     id: TITLE_ID, ids, kind: "show", name: "Hollowmere", needs_pick: false, never_upgrade: false, profile_id: null, removed: false,

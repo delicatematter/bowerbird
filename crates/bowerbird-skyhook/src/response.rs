@@ -3,7 +3,7 @@
 
 use bowerbird_core::date::{day, year};
 use bowerbird_core::plugin::{
-    PartMetadata, Rating, ReleaseDates, ShowStatus, TitleFacts, TitleMetadata,
+    PartMetadata, Rating, ReleaseDates, ShowStatus, SourceRating, TitleFacts, TitleMetadata,
 };
 use bowerbird_core::title::{aliases, non_empty};
 use bowerbird_core::{ExternalIds, Kind, Language};
@@ -41,10 +41,9 @@ pub struct Show {
     pub original_country: Option<String>,
     #[serde(default)]
     pub genres: Option<Vec<String>>,
-    /// TheTVDB's users' score: `{"count": 1200, "value": 8.6}`, in Sonarr's shape; #1838
-    /// checks it against a recorded answer; #1941 types it.
+    /// TheTVDB's users' score; #1838 checks it against a recorded answer.
     #[serde(default)]
-    pub rating: Option<serde_json::Value>,
+    pub rating: Option<SourceRating>,
     #[serde(default)]
     pub images: Option<Vec<Image>>,
     #[serde(default)]
@@ -157,8 +156,8 @@ impl Show {
                 original_language,
                 countries,
                 show_type,
-                rating: self.rating.as_ref().and_then(Rating::from_votes),
-                votes: (self.rating.as_ref()).and_then(|rating| rating.get("count")?.as_u64()),
+                rating: self.rating.as_ref().and_then(Rating::from_source),
+                votes: self.rating.as_ref().map(|rating| rating.count),
                 name_languages: None,
             },
             orders: Vec::new(),
@@ -240,8 +239,6 @@ mod tests {
         assert_eq!(number.facts.rating.map(Rating::score), Some(7.3));
         let unrated = show(serde_json::json!({"count": 0, "value": 0}));
         assert_eq!(unrated.facts.rating, None, "no votes is no score");
-        let odd = show(serde_json::json!("8.6"));
-        assert_eq!(odd.facts.rating, None, "another shape is no rating");
     }
 
     /// The recorded answers were trimmed of `tvdbId`; this one is made up in their shape.

@@ -206,22 +206,36 @@ impl Rating {
         Some(Self((score * 10.0).round() as u8))
     }
 
-    /// From `{"value": 8.6, "count": 1200}`, either key capitalized and the score possibly
-    /// text, as Skyhook and Radarr's metadata service send it. Any other shape is no rating,
-    /// never a failed answer.
-    pub fn from_votes(votes: &serde_json::Value) -> Option<Self> {
-        let field = |lower: &str, upper: &str| votes.get(lower).or_else(|| votes.get(upper));
-        let score = match field("value", "Value")? {
-            serde_json::Value::Number(number) => number.as_f64()?,
-            serde_json::Value::String(text) => text.trim().parse().ok()?,
-            _ => return None,
+    /// `None` when the score is text that is not a number.
+    pub fn from_source(rating: &SourceRating) -> Option<Self> {
+        let score = match &rating.value {
+            Score::Number(number) => *number,
+            Score::Text(text) => text.trim().parse().ok()?,
         };
-        Self::out_of_ten(score, field("count", "Count")?.as_u64()?)
+        Self::out_of_ten(score, rating.count)
     }
 
     pub fn score(self) -> f64 {
         f64::from(self.0) / 10.0
     }
+}
+
+/// A users' score, a number or text, and how many voted: `count` and `value` from Skyhook,
+/// `Count` and `Value` from Radarr's metadata service. Any other shape fails the whole
+/// answer: neither service sends one.
+#[derive(Debug, Deserialize)]
+pub struct SourceRating {
+    #[serde(alias = "Count")]
+    pub count: u64,
+    #[serde(alias = "Value")]
+    value: Score,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Score {
+    Number(f64),
+    Text(String),
 }
 
 impl Serialize for Rating {

@@ -40,7 +40,7 @@ const season = (number: number, length: number) => ({
   parts_out: length,
   parts_out_all: length,
   parts_total: length,
-  parts_total_out: length,
+ 
   season: number,
 });
 

@@ -125,7 +125,7 @@ const part = {
 };
 const titleGet = {
   ...counts, bytes: 0, downloads: [], file_gone: [], held: false, jobs: [], media_files: [], not_found: 0, resolution: null,
-  seasons: [{ ...counts, bytes: 0, first_out_date: "2019-01-01", last_out_date: "2019-01-01", parts: [part], parts_total: 1, parts_total_out: 1, season: null }],
+  seasons: [{ ...counts, bytes: 0, first_out_date: "2019-01-01", last_out_date: "2019-01-01", parts: [part], parts_total: 1, season: null }],
   title: { ...TITLE, removed: true }, unchecked: null, upgrades: [], upgrading: false, want: null,
 };
 
