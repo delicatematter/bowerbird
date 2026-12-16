@@ -13,8 +13,8 @@ use bowerbird_core::{
     PartState, Quality, Release, SearchTerms, Spoken, Title, language_words,
 };
 use bowerbird_rules::{
-    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Preferred, Rank, Running,
-    TrackerOrder, Unmet, Upgrade,
+    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Preferred, Rank, Running, SAME_NAMED,
+    TITLE_MATCH, TrackerOrder, Unmet, Upgrade,
 };
 use bowerbird_wants::want::TrackerOrderOf;
 
@@ -523,7 +523,7 @@ fn judge(
         languages: wanted.languages,
     });
     // Another title first: its episodes, a Refusal and its Level are not this Title's to read.
-    if rejects(&decision, TITLE_MATCH) {
+    if decision.rejects(TITLE_MATCH) {
         let quality = parsed.quality.with_size(release.bytes);
         let measured = own_measure(&parsed, wanted, release.bytes);
         let reason = rejection_reasons(&decision);
@@ -613,7 +613,7 @@ fn judge(
     // Only a fitting Release is accepted: `decide` and `collect` skip a Judged without a fit.
     // A name more than one Title fits reads so at every size.
     let fit = match fit {
-        Err(unmet) if !rejects(&decision, SAME_NAMED) => {
+        Err(unmet) if !decision.rejects(SAME_NAMED) => {
             let reason = format!(
                 "meets no level of {}: {quality}, {}",
                 profile.id(),
@@ -680,16 +680,6 @@ fn judge(
             std::mem::take(&mut held),
         ),
     }
-}
-
-/// The rule a pick never overrules: a Release for another film or show is not this one.
-pub(crate) const TITLE_MATCH: &str = "title_match";
-const SAME_NAMED: &str = "same_named";
-
-pub(crate) fn rejects(decision: &ChainDecision, rule: &str) -> bool {
-    decision
-        .rejections()
-        .any(|rejection| rejection.rule == rule)
 }
 
 fn rejection_reasons(decision: &ChainDecision) -> String {

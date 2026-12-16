@@ -15,6 +15,7 @@ use bowerbird_import::ImportSource;
 use bowerbird_library::media_file;
 use bowerbird_rules::{
     CompiledProfile, OnDisk, Profiles, ReleaseExplain, ReleaseExplainInput, ReleaseInput,
+    TITLE_MATCH,
 };
 use bowerbird_settings::Live;
 use bowerbird_store::feed_reject::{self, FeedReject};
@@ -1711,7 +1712,7 @@ fn verdict(
     );
     let release = judged.into_iter().next()?;
     let rejections: Vec<_> = release.decision.rejections().collect();
-    if let Some(other) = rejections.iter().find(|r| r.rule == "title_match") {
+    if let Some(other) = rejections.iter().find(|r| r.rule == TITLE_MATCH) {
         return Some(CompareVerdict::OtherTitle {
             reason: other.decision.reason.clone(),
         });

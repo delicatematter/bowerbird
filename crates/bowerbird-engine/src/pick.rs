@@ -15,7 +15,7 @@ use bowerbird_core::{
     SearchTerms, Size, Tag, Title, date, language_words,
 };
 use bowerbird_library::media_file;
-use bowerbird_rules::{CompiledProfile, Unmet};
+use bowerbird_rules::{CompiledProfile, TITLE_MATCH, Unmet};
 use bowerbird_store::StoreError;
 use bowerbird_wants::want;
 use schemars::JsonSchema;
@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use crate::decide::Holder;
-use crate::decide::{self, Judged, TITLE_MATCH, Wanted, rejects};
+use crate::decide::{self, Judged, Wanted};
 use crate::engine::{DecideInputs, Engine, asked_terms, decide_inputs_at, judged_step};
 use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
 
@@ -379,7 +379,7 @@ fn named(
 
 /// Why a pick may not overrule it, in a word or two.
 fn not_pickable(judged: &Judged, subject: &Subject, parts: &[PartId]) -> Option<&'static str> {
-    let other_title = (judged.decision.as_ref()).is_some_and(|d| rejects(d, TITLE_MATCH));
+    let other_title = (judged.decision.as_ref()).is_some_and(|d| d.rejects(TITLE_MATCH));
     if other_title {
         // `rule_words` holds the title_match words.
         return Some(RuledOut::Rules.short(Some(TITLE_MATCH)));

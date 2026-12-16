@@ -26,5 +26,5 @@ pub use release_explain::{
     ExplainedRelease, LanguagesOf, OnDisk, ReleaseExplain, ReleaseExplainInput,
     ReleaseExplainOutput, ReleaseInput, judge,
 };
-pub use rule_chain::{ChainDecision, RULE_CHAIN, RuleDecision};
+pub use rule_chain::{ChainDecision, RULE_CHAIN, RuleDecision, SAME_NAMED, TITLE_MATCH};
 pub use running::{Measured, Running};

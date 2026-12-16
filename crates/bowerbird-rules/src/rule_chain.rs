@@ -8,10 +8,14 @@ use crate::builtin::{
 
 type Rule = fn(&Candidate<'_>) -> Decision;
 
+/// The Rule a pick never overrules: a Release for another film or show is not this one.
+pub const TITLE_MATCH: &str = "title_match";
+pub const SAME_NAMED: &str = "same_named";
+
 /// The Rules every Release passes, whatever its Profile, in order.
 pub const RULE_CHAIN: [(&str, Rule); 6] = [
-    ("title_match", title_match),
-    ("same_named", same_named),
+    (TITLE_MATCH, title_match),
+    (SAME_NAMED, same_named),
     ("min_seeders", min_seeders),
     ("languages", languages),
     ("reject_hardcoded_subs", reject_hardcoded_subs),
@@ -55,6 +59,10 @@ impl ChainDecision {
         self.rules
             .iter()
             .filter(|rule| rule.decision.verdict == Verdict::Reject)
+    }
+
+    pub fn rejects(&self, rule: &str) -> bool {
+        self.rejections().any(|rejection| rejection.rule == rule)
     }
 }
 
