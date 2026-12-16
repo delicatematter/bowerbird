@@ -22,8 +22,8 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 ## One place
 
 - The same rule written twice drifted apart (#676, #648, #643, #700, #707), and #1501 moved test helpers into `test_router.rs` but wrote a second MCP request builder beside the one it left behind: one function, moved whole; the server serves the result a page needs.
-- Merged changes left the old word or behavior in docs and operation descriptions (#458, #605; #1108 left Want states' "for an hour" after the stall limits went to days; #1199's review renamed `refused` to `refusals` and `want_get`'s description kept the old name; #1417 brought back `fulfil` in the hour #1415 renamed it): the pull request fixes every text it makes false. #1647 merged its `BEHAVIORS.md` lines and vocabulary row twice: after a rebase, read the doc diff once more.
-- A behavior statement was rewritten to match faulty code (#651): where code and [`BEHAVIORS.md`](../../BEHAVIORS.md) disagree, file the fault.
+- Merged changes left the old word or behavior in docs and operation descriptions (#458, #605; #1108 left Want states' "for an hour" after the stall limits went to days; #1199's review renamed `refused` to `refusals` and `want_get`'s description kept the old name; #1417 brought back `fulfil` in the hour #1415 renamed it): the pull request fixes every text it makes false. #1647 merged its `BEHAVIORS.md` lines and vocabulary row twice: after a rebase, read the doc diff once more. A behavior statement was rewritten to match faulty code (#651): where code and [`BEHAVIORS.md`](../../BEHAVIORS.md) disagree, file the fault.
+- Never upgrade rode in the Profile select as a fake Profile id, so a held film with no Want could pick only it, and every focused field was drawn red like an error (#1802): a second setting gets its own control, and red means only an error.
 
 ## Outside services
 
