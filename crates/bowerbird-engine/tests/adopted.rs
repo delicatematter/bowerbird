@@ -318,6 +318,27 @@ async fn a_lookup_keeps_the_genre_and_rating_and_title_get_and_title_list_serve_
     );
 }
 
+/// #2203: the genre and rating come from the search; no lookup is sent.
+#[tokio::test]
+async fn a_search_answered_whole_serves_its_genre_and_rating_in_title_list() {
+    let source = Arc::new(Uncached::searching_whole(catalog()));
+    let mut h = Harness::new(1);
+    h.catalog = source.clone();
+    let engine = h.engine();
+    let film = h.adopt("dune", 2021, ExternalIds::default()).await;
+
+    engine.match_adopted_at(now()).await.unwrap();
+
+    assert_eq!(source.requests_sent(), 1, "one search, no lookup");
+    let listed = call(&h.registry(&engine), "title_list", json!({}))
+        .await
+        .unwrap();
+    let served = &listed["items"][0]["title"];
+    assert_eq!(served["id"], film.as_str(), "{listed}");
+    assert_eq!(served["genre"], "Science Fiction", "{listed}");
+    assert_eq!(served["rating"], 7.8, "{listed}");
+}
+
 /// #1032: the folder's name finds nothing; the file's finds the film.
 #[tokio::test]
 async fn a_folder_name_that_finds_nothing_tries_the_files() {
