@@ -1002,7 +1002,7 @@ td .field-error {
   padding: 8px 12px;
   border-radius: 6px;
   background: var(--field);
-  box-shadow: inset 2px 0 0 var(--red);
+  box-shadow: inset 2px 0 0 var(--ink);
   font-size: var(--type-m);
 }
 
@@ -1016,7 +1016,7 @@ td .field-error {
   max-width: calc(100vw - 32px);
   margin: 0;
   box-shadow:
-    inset 2px 0 0 var(--red),
+    inset 2px 0 0 var(--ink),
     0 4px 16px rgb(0 0 0 / 0.4);
   transform: translateX(-50%);
   animation: notice-fades 0.4s ease-in 5s forwards;
@@ -1113,15 +1113,15 @@ td .field-error {
 }
 
 .frame-fetching {
-  background: var(--redhi);
+  background: var(--beam);
 }
 
 .frame-fetching[style] {
-  background: linear-gradient(90deg, var(--redhi) var(--done), var(--red-dim) var(--done));
+  background: linear-gradient(90deg, var(--beam) var(--done), var(--slate) var(--done));
 }
 
 .frame-wanted {
-  box-shadow: inset 0 0 0 1px var(--red);
+  box-shadow: inset 0 0 0 1px var(--dim);
 }
 
 .frame-upcoming,
@@ -1150,7 +1150,7 @@ td .field-error {
 }
 
 .bar-fill.fetching {
-  background: var(--redhi);
+  background: var(--beam);
 }
 
 .bar-fill.queued {
@@ -1251,6 +1251,11 @@ td .field-error {
 
   button.switch[aria-checked="true"]:disabled::after {
     background: Canvas !important;
+  }
+
+  /* Its edge is a shadow, which color off drops. */
+  .notice {
+    outline: 1px solid CanvasText;
   }
 
   /* Opted out of the text's backplate, which is Canvas and would hide Canvas text. */
@@ -2082,7 +2087,7 @@ td .field-error {
   box-shadow: none;
 }
 
-/* Each number meets 4.5:1 on its frame: black on the light and red ones. */
+/* Each number meets 4.5:1 on its frame: black on the light ones. */
 .strip .frames i {
   height: 18px;
   overflow: hidden;
@@ -2099,7 +2104,7 @@ td .field-error {
 }
 
 .strip .frames .frame-wanted {
-  color: var(--redhi);
+  color: var(--ink);
 }
 
 .strip .frames .frame-upcoming,
@@ -4158,7 +4163,7 @@ td.row-actions {
   mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent);
 }
 
-/* Taller than the track and red: shape and color both say target. */
+/* Taller than the track: its shape says target. */
 .level-target {
   position: absolute;
   top: -5px;
@@ -4166,7 +4171,7 @@ td.row-actions {
   width: 3px;
   margin-left: -1.5px;
   border-radius: 2px;
-  background: var(--redhi);
+  background: var(--ink);
   box-shadow: 0 0 0 1.5px var(--graphite);
 }
 
@@ -4241,19 +4246,17 @@ td.row-actions {
   pointer-events: auto;
 }
 
-/* A diamond: shape, not only red, tells the target from the ends. */
+/* A diamond: its shape tells the target from the ends. */
 .level-handle-target::-webkit-slider-thumb {
   width: 13px;
   height: 13px;
   margin-top: 5.5px;
-  border-color: var(--redhi);
   transform: rotate(45deg);
 }
 
 .level-handle-target::-moz-range-thumb {
   width: 9px;
   height: 9px;
-  border-color: var(--redhi);
   transform: rotate(45deg);
 }
 

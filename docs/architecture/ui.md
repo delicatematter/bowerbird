@@ -105,9 +105,9 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Because:** #2117: four rows each drew the pill flush against the name or state before it, so a Tracker read "Not set upignored".
 
 ### Red is a refusal; a state reads with color off
-**Chose:** the error tokens (`--red`, `--redhi`) draw only a refusal, trouble or danger. A Draft's edit, a pressed filter, a Switch that is on (a light track, a dark knob) and the current nav or Settings entry are `--ink`; the focus ring is `--beam`. Every state also differs from its opposite by shape, fill, weight or a glyph, so it reads with color off: on and pressed are filled, current is edged, focus is a ring, a Kind is its mark's shape. Held by `ui/scripts/color-off.test.ts`.
-**Over:** red for changed, on and current; a lighter shade for pressed; a new accent color, which waits on a theme.
-**Because:** #2003: a valid edit read as a fault, and a pressed filter looked like an unpressed one in grayscale. #2085: an on Switch and the current page read as faults. #2112, #2079: with color off the Switch and the kind mark were not drawn at all.
+**Chose:** the error tokens (`--red`, `--redhi`, `--red-dim`, `--red-ground`) draw only a refusal, trouble or danger. A Draft's edit, a pressed filter, a Switch that is on (a light track, a dark knob) and the current nav or Settings entry are `--ink`; the focus ring is `--beam`. A download in progress is `--beam`, a wanted frame's edge `--dim`, and a Level's target and a notice's edge (the Notice and a page's own notice line, such as Account's Revoked) `--ink`. Every state also differs from its opposite by shape, fill, weight or a glyph, so it reads with color off: on and pressed are filled, current is edged, focus is a ring, a Kind is its mark's shape, fetching is striped, a target stands taller or is a diamond. Held by `ui/scripts/color-off.test.ts`.
+**Over:** red for changed, on and current, fetching, wanted, target and a notice; a lighter shade for pressed; a new accent color, which waits on a theme.
+**Because:** #2003: a valid edit read as a fault, and a pressed filter looked like an unpressed one in grayscale. #2085: an on Switch and the current page read as faults. #2112, #2079: with color off the Switch and the kind mark were not drawn at all. #2154: a download in progress, a wanted episode and a saved form read as faults.
 **Revisit if:** the theme gains an accent; on, current and focus may take it, and still need their shape.
 
 ### A typed name is made valid as it is typed

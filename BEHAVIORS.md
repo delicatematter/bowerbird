@@ -1016,10 +1016,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/item-trouble.test.ts`
   - Code: `ItemTrouble` (`ui/src/common.tsx`); `itemTroubleWord` (`ui/src/words.ts`)
   - Mutated: `ItemTrouble` without its space failed both tests in `ui/scripts/item-trouble.test.ts`; `itemTroubleWord` reading `errors` first failed the YAML test
-- **9.32** Red means a refusal, trouble or danger only. A switch that is on, the page you are on, a pressed filter and a focused control are never red. With color off (the browser's high-contrast colors), every switch still shows. On reads apart from off, a pressed button from the others, and the page you are on from the rest. A film's mark reads apart from a show's.
+- **9.32** Red means a refusal, trouble or danger only. A switch that is on, the page you are on, a pressed filter and a focused control are never red. Nor are a download in progress, a wanted episode, a Level's target or a notice. With color off (the browser's high-contrast colors), every switch still shows. On reads apart from off, a pressed button from the others, and the page you are on from the rest. A film's mark reads apart from a show's. A fetching frame reads apart from a held one, and the notice keeps its edge.
   - Tests: `ui/scripts/color-off.test.ts`
   - Code: `Switch` (`ui/src/switch.tsx`); the `forced-colors` block in `ui/src/style.css`
-  - Mutated: `style.css` as before #2085 failed both tests; the forced rules for the current Settings entry, the kind mark and a pressed button each dropped failed the color-off test, and so did a pressed button whose text sat on the browser's backplate; a Switch on drawn in `--red` failed the red test
+  - Mutated: `style.css` as before #2085 failed both tests; the forced rules for the current Settings entry, the kind mark and a pressed button each dropped failed the color-off test, and so did a pressed button whose text sat on the browser's backplate; a Switch on drawn in `--red` failed the red test; each of a fetching frame, a fetching bar, a wanted frame, a Level's target, its handle (read from its CSS rules: Chrome computes no style for a thumb) and the action notice drawn as before #2154 failed the red test, and a fetching frame drawn solid or the notice without its edge with color off failed the color-off test
 
 ## 10. Not yet
 

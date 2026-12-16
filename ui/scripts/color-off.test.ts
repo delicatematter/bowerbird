@@ -1,20 +1,23 @@
 // pnpm test
-// #2085, #2094, #2112, #2079: the shared controls' states with color off, and red kept for a refusal.
+// #2085, #2094, #2112, #2079, #2154: the shared controls' states with color off, and red kept for a refusal.
 // happy-dom draws the pages; headless Chrome lays them out with style.css, in forced colors or not.
 // Sibling of bars-color-off.test.ts, which reads the CSS text: pressed and current need real layout.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import type { ComponentType } from "react";
+import { act, type ComponentType } from "react";
+import type { Field } from "../src/types.ts";
 import { measure, noChrome } from "./chrome-frame.ts";
-import { done, load, mount, type Answers } from "./page.ts";
+import { done, load, mount, type Answers, type Page } from "./page.ts";
 
 after(done);
 
 const { App } = await load<{ App: ComponentType }>("App.tsx");
+const { say } = await load<{ say: (said: { word: string }) => void }>("notice.tsx");
+const { DONE_LABEL } = await load<{ DONE_LABEL: { Save: string } }>("words.ts");
 
 const AT = "2026-12-14T10:00:00Z";
 
-const card = (id: string, kind: "film" | "show", name: string) => ({
+const card = (id: string, kind: "film" | "show", name: string, more: Record<string, unknown> = {}) => ({
   title: { id, kind, name, year: 2019, ids: {}, poster: null, profile_id: null, never_upgrade: false, removed: false, needs_pick: false, tags: [] },
   bytes: 2_000_000_000,
   downloads: [],
@@ -31,7 +34,20 @@ const card = (id: string, kind: "film" | "show", name: string) => ({
   unchecked: null,
   upgrading: false,
   want_state: null,
+  ...more,
 });
+
+const download = {
+  bytes: 4e9, bytes_done: 1.6e9, bytes_downloaded: null, bytes_per_second: null, bytes_uploaded: null, client_download_id: "d1",
+  leechers: null, message: null, part_ids: ["p1", "p2"], progress: 0.4, ratio: null, reported_at: AT, reported_state: null,
+  seconds_left: null, seeders: null, seeding: null, seeding_since: null, state: "downloading", upload_bytes_per_second: null,
+};
+
+// A show fetching two episodes, in frames and past MAX_FRAMES in the plain bar.
+const fetching = (id: string, name: string, out: number) =>
+  card(id, "show", name, {
+    downloads: [download], parts_available: out - 5, parts_missing: 5, parts_out: out, parts_out_all: out, want_state: "downloading",
+  });
 
 const schedule = (name: string, on: boolean) => ({
   id: `schedule_${name}`,
@@ -54,10 +70,15 @@ const answers: Answers = {
   onboarding_get: { media_paths: 1, metadata: null, skipped: false, unfinished: false },
   media_path_list: { held: { bytes: 4_000_000_000, files: 2, titles: 2 }, media_paths: [], tags: [] },
   title_list: {
-    all: 2,
-    items: [card("title_a", "film", "Quiet Orchard"), card("title_b", "show", "Copper Harbor")],
-    media_paths: [{ media_path_id: "movies", titles: 2 }],
-    total: 2,
+    all: 4,
+    items: [
+      card("title_a", "film", "Quiet Orchard"),
+      card("title_b", "show", "Copper Harbor"),
+      fetching("title_c", "Lantern Row", 12),
+      fetching("title_d", "Salt Meadow", 120),
+    ],
+    media_paths: [{ media_path_id: "movies", titles: 4 }],
+    total: 4,
     next_offset: null,
   },
   library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
@@ -99,18 +120,33 @@ const titlePage: Answers = {
   profile_list: { profiles: [], new_want_profile_id: "hd", new_want_users: {}, titles: {} },
 };
 
+// A Profile's editor, its one Level with every end set.
+const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
+  ({ key, shape, nullable: true, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, ...more }) as Field;
+const LEVELS = field("levels", "list", {
+  item: field("", "group", { fields: [field("resolution", "choice", { choices: ["1080p"] }), field("min", "rate"), field("max", "rate"), field("target", "rate")] }),
+});
+const profilePage: Answers = {
+  ...answers,
+  profile_list: { profiles: [], titles: {} },
+  config_schema: { fields: { profile: [LEVELS] } },
+  config_list: {
+    kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: { levels: [{ resolution: "1080p", min: "2GB/h", target: "5GB/h", max: "10GB/h" }] } }] }],
+  },
+};
+
 /**
  * What an element and its `::before` and `::after` paint, each color read as the system color it
  * is: with color off a theme color is replaced, so a state told by it alone looks the same here.
  * Paint on the page's own ground counts as none. `unseen`: a theme color kept, or text that does
- * not show. `reds`: states drawn in an error token.
+ * not show. `reds`: states drawn in an error token, of the pairs and of `calm`.
  */
-const LOOK = (pairs: [string, string, string][], paints: string[]) => `(() => {
+const LOOK = (pairs: [string, string, string][], paints: string[], calm: string[] = []) => `(() => {
   const probe = document.createElement("i");
   document.body.append(probe);
   const rgb = (color) => { probe.style.color = color; return getComputedStyle(probe).color; };
   const ground = rgb("Canvas");
-  const reds = [rgb("var(--red)"), rgb("var(--redhi)")];
+  const reds = ["--red", "--redhi", "--red-dim", "--red-ground"].map((token) => rgb("var(" + token + ")"));
   const shows = (color) => color !== ground && !/rgba\\(.*, 0\\)$/.test(color) && color !== "transparent";
   const roles = ["CanvasText", "ButtonFace", "ButtonText", "Highlight", "HighlightText", "GrayText", "LinkText"].map((name) => [name, rgb(name)]);
   const role = (color) => color === ground ? "Canvas" : roles.find(([, value]) => value === color)?.[0] ?? "other";
@@ -118,7 +154,7 @@ const LOOK = (pairs: [string, string, string][], paints: string[]) => `(() => {
   const look = (element) => boxes(element).map(([pseudo, s]) => {
     if (pseudo && (s.content === "none" || s.display === "none")) return null;
     const paint = {};
-    if (shows(s.backgroundColor) || s.backgroundImage !== "none") paint.fill = [role(s.backgroundColor), s.backgroundImage, s.maskImage];
+    if (shows(s.backgroundColor) || s.backgroundImage !== "none") paint.fill = [shows(s.backgroundColor) ? role(s.backgroundColor) : "none", s.backgroundImage, s.maskImage];
     for (const side of ["Top", "Right", "Bottom", "Left"]) {
       const color = s["border" + side + "Color"];
       if (parseFloat(s["border" + side + "Width"]) > 0 && s["border" + side + "Style"] !== "none" && shows(color)) paint["border" + side] = [s["border" + side + "Width"], role(color)];
@@ -131,8 +167,14 @@ const LOOK = (pairs: [string, string, string][], paints: string[]) => `(() => {
     if (!pseudo) Object.assign(paint, { weight: s.fontWeight, line: s.textDecorationLine, text: text ? (hidden ? "hidden" : role(s.color)) : undefined });
     return Object.keys(paint).length > 0 ? paint : null;
   });
-  const red = (element) => boxes(element).filter(([, s]) =>
-    [s.backgroundColor, s.borderTopColor, s.borderLeftColor, s.borderBottomColor, s.outlineStyle === "none" ? "" : s.outlineColor, s.boxShadow]
+  // Chrome computes no style for a range input's thumb, so its rules are read instead.
+  const rules = (list) => [...list].flatMap((rule) => [rule, ...(rule.cssRules ? rules(rule.cssRules) : [])]);
+  const thumbs = rules([...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]))
+    .filter((rule) => rule.selectorText?.includes("::-webkit-slider-thumb"));
+  const redThumb = (element) => thumbs.some((rule) => /var\\(--red/.test(rule.style.cssText) &&
+    rule.selectorText.split(",").some((one) => one.includes("::-webkit-slider-thumb") && element.matches(one.replace("::-webkit-slider-thumb", ""))));
+  const red = (element) => redThumb(element) || boxes(element).filter(([, s]) =>
+    [s.color, s.backgroundColor, s.backgroundImage, s.borderTopColor, s.borderLeftColor, s.borderBottomColor, s.outlineStyle === "none" ? "" : s.outlineColor, s.boxShadow]
       .some((color) => reds.some((r) => color.includes(r)))).length > 0;
   const one = (selector) => {
     const found = document.querySelector(selector);
@@ -161,14 +203,15 @@ const LOOK = (pairs: [string, string, string][], paints: string[]) => `(() => {
     if (drawn.every((box) => box === null || Object.keys(box).every((key) => ["weight", "line", "text"].includes(key)))) seen.blank.push(selector);
     if (/"(other|hidden)"/.test(JSON.stringify(drawn))) seen.unseen.push(selector);
   }
+  for (const selector of ${JSON.stringify(calm)}) if (red(one(selector))) seen.reds.push(selector);
   return seen;
 })()`;
 
 type Seen = { pairs: Record<string, [string, string]>; blank: string[]; unseen: string[]; reds: string[] };
 
 // Each pair: a state and its opposite; only the state is checked for the error tokens. Then what must
-// draw at all, and the page's answers and a button to press first.
-const PAGES: [string, [string, string, string][], string[], Answers, string?][] = [
+// draw at all, the page's answers, what else must not be red, and what to do before it is read.
+const PAGES: [string, [string, string, string][], string[], Answers, string[]?, ((page: Page) => Promise<void>)?][] = [
   [
     "/settings/schedules",
     [
@@ -188,25 +231,38 @@ const PAGES: [string, [string, string, string][], string[], Answers, string?][] 
       ["a film's mark against a show's", ".kind-mark-film", ".kind-mark-show"],
       ["a show's card against a film's", ".card-show .gate", ".card-film .gate"],
       ["a button", ".site-header .account button", "focus"],
+      ["a fetching frame against a held one", ".frame-fetching", ".frame-held"],
+      ["a wanted frame against a held one", ".frame-wanted", ".frame-held"],
+      ["a bar's fetching part against its held part", ".bar-fill.fetching", '.bar-fill[data-mark="held"]'],
     ],
-    [".kind-mark-film", ".kind-mark-show", ".poster.drawn"],
+    [".kind-mark-film", ".kind-mark-show", ".poster.drawn", ".action-notice"],
     answers,
+    [".action-notice"],
+    async () => act(async () => say({ word: DONE_LABEL.Save })),
   ],
   [
     `/titles/${TITLE_ID}`,
     [["a pressed head button against one not pressed", '.head-actions button[aria-pressed="true"]', '.head-actions button[aria-pressed="false"]']],
     [],
     titlePage,
-    "Pick release",
+    [],
+    (page) => page.click(page.find("Pick release", "button")),
+  ],
+  [
+    "/settings/profiles/made-up",
+    [["a Level's target against its range", ".level-target", ".level-range"]],
+    [],
+    profilePage,
+    [".level-handle-target"],
   ],
 ];
 
 /** Every page drawn in one frame, each in its own box, so Chrome starts once per test. */
 async function drawAll() {
   let html = "";
-  for (const [at, [address, , , given, press]] of PAGES.entries()) {
+  for (const [at, [address, , , given, , before]] of PAGES.entries()) {
     const page = await mount(App, address, given);
-    if (press) await page.click(page.find(press, "button"));
+    await before?.(page);
     html += `<div id="page${at}">${document.body.innerHTML}</div>`;
   }
   return html;
@@ -217,6 +273,7 @@ const PAIRS = PAGES.flatMap(([address, pairs], at) =>
   pairs.map(([name, state, other]): [string, string, string] => [`${address}: ${name}`, within(at, state), within(at, other)]),
 );
 const PAINTS = PAGES.flatMap(([, , paints], at) => paints.map((selector) => within(at, selector)));
+const CALM = PAGES.flatMap(([, , , , calm = []], at) => calm.map((selector) => within(at, selector)));
 
 test("with color off every state differs from its opposite by more than color", { skip: noChrome }, async () => {
   const seen = measure<Seen>(await drawAll(), 1440, LOOK(PAIRS, PAINTS), { whole: true, colorOff: true });
@@ -225,7 +282,7 @@ test("with color off every state differs from its opposite by more than color", 
   assert.deepEqual(seen.unseen, [], `in system colors, text shown: ${JSON.stringify(seen.unseen.map((name) => seen.pairs[name]))}`);
 });
 
-test("on, current, pressed and focused never wear the error color", { skip: noChrome }, async () => {
-  const seen = measure<Seen>(await drawAll(), 1440, LOOK(PAIRS, PAINTS), { whole: true });
+test("on, current, pressed, focused, fetching, wanted, a target and a notice never wear the error color", { skip: noChrome }, async () => {
+  const seen = measure<Seen>(await drawAll(), 1440, LOOK(PAIRS, PAINTS, CALM), { whole: true });
   assert.deepEqual(seen.reds, []);
 });
