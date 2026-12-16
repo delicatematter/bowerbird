@@ -4,6 +4,7 @@
 
 mod adopted;
 mod attempt;
+mod by_id;
 mod by_name;
 mod local;
 mod metadata_settings;

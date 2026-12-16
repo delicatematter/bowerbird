@@ -203,6 +203,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** editors translate a show's name into more languages the more widely it is watched, and the answer already holds them, so the stand-in costs no call. A famous show is named in dozens of languages and a famous film has tens of thousands of Votes; an obscure show is named in one or two and an obscure film has a few dozen. 500 sets those side by side.
 **Revisit if:** with a `tvdb.api_key`, a known show still ranks under an obscure film of its name, or an obscure show over a known film.
 
+### A search typed as an IMDb id is looked up as a film, then a show ([#2210](https://github.com/delicatematter/bowerbird/issues/2210))
+**Chose:** with no Kind asked, an IMDb id costs one lookup through the film source and, when it does not know the id, one through the show source. A bare `tmdb:` number is a film.
+**Over:** both lookups at once, which spends two calls on every id; one call that answers both Kinds, which only TMDB's `/find` has, and the default sources are two others.
+**Because:** an IMDb id does not say its Kind, and films and shows can come from different sources. TMDB numbers films and shows apart, so a bare number names neither; Radarr reads `tmdb:` as a film. A TMDB link names its Kind and costs one lookup.
+**Revisit if:** most ids typed are shows', so the film lookup is mostly a wasted call.
+
 ## Sources
 
 Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `metadata.shows` (`tmdb` or `skyhook`); they default to the keyless `radarr_metadata` and `skyhook`. Under `skyhook`, shows are read from TheTVDB itself once `tvdb.api_key` names a Secret, else from Skyhook; a subscriber key also needs `tvdb.pin`. Bowerbird needs a TMDB key only while either choice is `tmdb`, and `onboarding_get`'s `metadata` says so while it is missing; the same goes for a `tvdb.api_key` whose Secret is not set.

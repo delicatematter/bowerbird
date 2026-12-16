@@ -14,12 +14,12 @@ use bowerbird_tvdb::testing::{KEY, TOKEN};
 use serde_json::{Value, json};
 
 /// The instance's own TMDB key.
-const OWN_TMDB_KEY: &str = "made-up-own-tmdb-key";
+pub(crate) const OWN_TMDB_KEY: &str = "made-up-own-tmdb-key";
 /// The key the stand-in relay holds for TMDB.
-const RELAY_TMDB_KEY: &str = "made-up-relay-tmdb-key";
+pub(crate) const RELAY_TMDB_KEY: &str = "made-up-relay-tmdb-key";
 const ABOUT: &[u8] = include_bytes!("../tests/fixtures/relay/about.json");
 
-async fn call(app: &crate::App, name: &str, input: Value) -> Result<Value, String> {
+pub(crate) async fn call(app: &crate::App, name: &str, input: Value) -> Result<Value, String> {
     let context = CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };
@@ -29,13 +29,13 @@ async fn call(app: &crate::App, name: &str, input: Value) -> Result<Value, Strin
         .map_err(|error| format!("{error:?}"))
 }
 
-async fn ok(app: &crate::App, name: &str, input: Value) -> Value {
+pub(crate) async fn ok(app: &crate::App, name: &str, input: Value) -> Value {
     call(app, name, input)
         .await
         .unwrap_or_else(|error| panic!("{name}: {error}"))
 }
 
-async fn save(app: &crate::App, input: Value) {
+pub(crate) async fn save(app: &crate::App, input: Value) {
     let saved = ok(app, "settings_save", input).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
 }
@@ -44,7 +44,7 @@ const FILM: fn() -> Value = || json!({"kind": "film", "tmdb_id": 438631});
 const SHOW: fn() -> Value = || json!({"kind": "show", "tvdb_id": 900001});
 
 /// A TMDB answering any call with a key from the recorded film; every key it got, in order.
-async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
+pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
     let keys = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&keys);
     let dir =
@@ -122,14 +122,14 @@ impl IntoResponse for RelayRefusal {
 /// TMDB's own 404, as it answers an id it does not have.
 const TMDB_NOT_FOUND: &str = r#"{"success":false,"status_code":34,"status_message":"The resource you requested could not be found."}"#;
 
-struct StandInRelay {
-    url: String,
+pub(crate) struct StandInRelay {
+    pub(crate) url: String,
     seen: Arc<Mutex<Vec<String>>>,
     refusal: Arc<Mutex<Option<RelayRefusal>>>,
 }
 
 impl StandInRelay {
-    fn seen(&self) -> Vec<String> {
+    pub(crate) fn seen(&self) -> Vec<String> {
         self.seen.lock().expect("seen").clone()
     }
 
@@ -140,7 +140,7 @@ impl StandInRelay {
 
 /// Passes `/tmdb/…` to `tmdb` with its own key and `/tvdb/…` to `tvdb` with its own token;
 /// while refusing, answers every call but `/about` with the refusal.
-async fn relay(tmdb: &str, tvdb: &str) -> StandInRelay {
+pub(crate) async fn relay(tmdb: &str, tvdb: &str) -> StandInRelay {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let refusal = Arc::new(Mutex::new(None::<RelayRefusal>));
     let (tmdb, tvdb) = (tmdb.to_owned(), tvdb.to_owned());
@@ -194,7 +194,7 @@ async fn pass(uri: &Uri, tmdb: &str, tvdb: &str) -> Response {
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
-async fn app(dir: &std::path::Path, tmdb: &str, tvdb: &str) -> crate::App {
+pub(crate) async fn app(dir: &std::path::Path, tmdb: &str, tvdb: &str) -> crate::App {
     crate::folders::Folders::under(dir);
     let sources = crate::SourceConstants {
         tmdb_url: Some(tmdb.to_owned()),

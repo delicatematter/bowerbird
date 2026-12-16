@@ -33,6 +33,8 @@ mod relay_source;
 #[cfg(test)]
 mod repeats;
 mod schedule_work;
+#[cfg(test)]
+mod search_by_id;
 mod secret_command;
 #[cfg(test)]
 mod secret_values;

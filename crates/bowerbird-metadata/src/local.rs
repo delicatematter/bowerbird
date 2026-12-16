@@ -310,7 +310,7 @@ pub(crate) fn rank_answer(found: Vec<Found>, name: &str, year: Option<u16>) -> V
     fitted.into_iter().map(|(_, found)| found).collect()
 }
 
-fn found_of(known: KnownTitle) -> Found {
+pub(crate) fn found_of(known: KnownTitle) -> Found {
     let KnownTitle {
         title,
         want_id,

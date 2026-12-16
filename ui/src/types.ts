@@ -833,7 +833,8 @@ export type Found = {
   /** Set when it is a Title Bowerbird has; want_add would change that Title. */
   known: Known | null;
   /**
-   * Parts are not filled in: a film has only its cinema date, a show none. From a
+   * A show's Parts are not filled in. A film found by name has only its cinema date, one
+   * found by id its whole Part. From a
    * `local` search, a Title's own fields: no overview or original name.
    */
   title: TitleMetadata;
@@ -5682,7 +5683,10 @@ export type TitleSearchInput = {
    * Titles first, then the better known.
    */
   local?: boolean;
-  /** The Title's name, or part of it. */
+  /**
+   * The Title's name, or part of it. Or one id, answered with that Title alone: `tt…`,
+   * `tmdb:…` (a film), `tvdb:…`, or an IMDb, TMDB or TheTVDB link.
+   */
   name: string;
   /** The year it came out, to narrow the matches. */
   year?: number | null;

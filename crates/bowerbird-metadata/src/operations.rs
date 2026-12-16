@@ -23,8 +23,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::adopted::find_for_adopted;
 use crate::attempt::leave_adopted_unmatched;
+use crate::by_id::{self, SearchedId};
 use crate::by_name;
-use crate::local::{Query, SearchedCache, local, rank_answer, remember, searched_cache};
+use crate::local::{Query, SearchedCache, found_of, local, rank_answer, remember, searched_cache};
 use crate::pick::{Matched, find_for_want, with_namesakes};
 
 #[derive(Debug, thiserror::Error)]
@@ -83,7 +84,8 @@ pub struct TitleSearchInput {
     /// `film` or `show`; left out, both, ranked together.
     #[serde(default)]
     pub kind: Option<Kind>,
-    /// The Title's name, or part of it.
+    /// The Title's name, or part of it. Or one id, answered with that Title alone: `tt…`,
+    /// `tmdb:…` (a film), `tvdb:…`, or an IMDb, TMDB or TheTVDB link.
     pub name: String,
     /// The year it came out, to narrow the matches.
     #[serde(default)]
@@ -108,7 +110,8 @@ pub struct TitleSearchOutput {
 /// A metadata source's Title, and whether Bowerbird already has it.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Found {
-    /// Parts are not filled in: a film has only its cinema date, a show none. From a
+    /// A show's Parts are not filled in. A film found by name has only its cinema date, one
+    /// found by id its whole Part. From a
     /// `local` search, a Title's own fields: no overview or original name.
     pub title: TitleMetadata,
     /// Set when it is a Title Bowerbird has; want_add would change that Title.
@@ -182,6 +185,10 @@ impl Operation for TitleSearch {
         _: CallContext,
         input: TitleSearchInput,
     ) -> Result<TitleSearchOutput, OperationError> {
+        if let Some(typed) = by_id::searched_id(&input.name) {
+            let titles = self.by_id(typed, input.kind, input.local).await?;
+            return Ok(TitleSearchOutput { titles });
+        }
         if input.local {
             let searched = self.searched.clone();
             let served = self.served.clone();
@@ -251,6 +258,67 @@ impl Operation for TitleSearch {
             .await?;
         remember(&self.searched, &titles);
         Ok(TitleSearchOutput { titles })
+    }
+}
+
+impl TitleSearch {
+    /// The one Title with `typed`'s id: a stored one with no call, else one lookup per Kind
+    /// it may be, until one finds it. Not found anywhere is an empty answer.
+    async fn by_id(
+        &self,
+        typed: SearchedId,
+        asked: Option<Kind>,
+        local: bool,
+    ) -> Result<Vec<Found>, OperationError> {
+        let kinds = typed.kinds(asked);
+        let ids = typed.ids;
+        let served = self.served.clone();
+        let (stored_kinds, stored_ids) = (kinds.clone(), ids.clone());
+        let stored = self
+            .store
+            .call(move |connection| {
+                for kind in stored_kinds {
+                    if let Some(known) = want::by_ids(connection, kind, &stored_ids)? {
+                        let mut found = vec![found_of(known)];
+                        with_states(connection, &served, &mut found)?;
+                        return Ok(found);
+                    }
+                }
+                Ok(Vec::new())
+            })
+            .await?;
+        if local || !stored.is_empty() {
+            return Ok(stored);
+        }
+        let mut failed = None;
+        for kind in kinds {
+            let mut title = match self.source.lookup(kind, &ids).await {
+                Ok(title) => title,
+                Err(error) if error.kind == ErrorKind::NotFound => continue,
+                Err(error) => {
+                    failed = failed.or(Some(error));
+                    continue;
+                }
+            };
+            // As a search answers it: a show's episodes are title_lookup's.
+            if title.kind.is_show() {
+                title.parts.clear();
+                title.orders.clear();
+            }
+            let served = self.served.clone();
+            let found = self
+                .store
+                .call(move |connection| {
+                    let known = known(connection, &title)?;
+                    let mut found = vec![Found { title, known }];
+                    with_states(connection, &served, &mut found)?;
+                    Ok(found)
+                })
+                .await?;
+            remember(&self.searched, &found);
+            return Ok(found);
+        }
+        failed.map_or(Ok(Vec::new()), Err)
     }
 }
 

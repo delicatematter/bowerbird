@@ -1,0 +1,142 @@
+//! #2210: the search finds a Title by its IMDb, TMDB or TheTVDB id or link. A Title
+//! Bowerbird has costs no call; any other one lookup by id, never a search by name.
+
+use bowerbird_tvdb::testing::KEY;
+use serde_json::{Value, json};
+
+use crate::relay_source::{OWN_TMDB_KEY, RELAY_TMDB_KEY, app, call, ok, relay, save, tmdb};
+
+const LINK: &str = "https://www.themoviedb.org/movie/438631-a-name";
+
+fn own_keys() -> Value {
+    json!({
+        "secrets": {"tmdb.api_key": OWN_TMDB_KEY, "tvdb.api_key": KEY},
+        "values": {"tmdb.api_key": "tmdb.api_key", "tvdb.api_key": "tvdb.api_key",
+            "metadata.films": "tmdb", "metadata.shows": "skyhook"},
+    })
+}
+
+fn only(found: &Value) -> &Value {
+    let titles = found["titles"].as_array().expect("titles");
+    assert_eq!(titles.len(), 1, "{found}");
+    &titles[0]
+}
+
+#[tokio::test]
+async fn a_tmdb_link_finds_its_film_with_one_lookup_direct_and_through_the_relay() {
+    let (tmdb, keys) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let direct = app(dir.path(), &tmdb, &tvdb).await;
+    save(&direct, own_keys()).await;
+    let found = ok(&direct, "title_search", json!({"name": LINK})).await;
+    assert_eq!(only(&found)["title"]["ids"]["tmdb_id"], 438631);
+    assert_eq!(only(&found)["known"], Value::Null);
+    assert_eq!(*keys.lock().expect("keys"), [OWN_TMDB_KEY], "one call");
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let relayed = app(dir.path(), &tmdb, &tvdb).await;
+    let through = json!({"values": {"metadata.films": "relay", "relay.addresses": [relay.url]}});
+    save(&relayed, through).await;
+    let found = ok(&relayed, "title_search", json!({"name": LINK})).await;
+    assert_eq!(only(&found)["title"]["ids"]["tmdb_id"], 438631);
+    let asked: Vec<String> = (relay.seen().into_iter())
+        .filter(|request| !request.contains("/about"))
+        .collect();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].contains("/tmdb/movie/438631"), "{asked:?}");
+    assert_eq!(
+        *keys.lock().expect("keys"),
+        [OWN_TMDB_KEY, RELAY_TMDB_KEY],
+        "one call through the relay"
+    );
+}
+
+#[tokio::test]
+async fn a_tvdb_id_finds_its_show_with_no_search_by_name() {
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = app(dir.path(), &tmdb, &tvdb).await;
+    let through = json!({"values": {"metadata.shows": "relay", "relay.addresses": [relay.url]}});
+    save(&app, through).await;
+
+    let found = ok(&app, "title_search", json!({"name": "tvdb:900001"})).await;
+    let show = only(&found);
+    assert_eq!(
+        (&show["title"]["kind"], &show["title"]["ids"]["tvdb_id"]),
+        (&json!("show"), &json!(900001))
+    );
+    assert_eq!(show["title"]["parts"], json!([]), "as a search answers it");
+    let asked: Vec<String> = (relay.seen().into_iter())
+        .filter(|request| !request.contains("/about"))
+        .collect();
+    assert!(!asked.is_empty());
+    assert!(
+        asked
+            .iter()
+            .all(|request| request.contains("/tvdb/series/900001")),
+        "the show's lookup alone: {asked:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_title_bowerbird_has_is_found_by_any_of_its_ids_with_no_call() {
+    let (tmdb, keys) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = app(dir.path(), &tmdb, &tvdb).await;
+    let films = dir.path().join("films");
+    std::fs::create_dir_all(&films).expect("folder");
+    let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
+        {"id": "films", "path": films, "placement": [{"kind": "film"}]},
+    ], "default_for_films": "films", "default_for_shows": "films"}});
+    save(&app, json!({"config": [library]})).await;
+    save(&app, own_keys()).await;
+    let looked = ok(
+        &app,
+        "title_lookup",
+        json!({"kind": "film", "tmdb_id": 438631}),
+    )
+    .await;
+    let imdb_id = looked["title"]["ids"]["imdb_id"]
+        .as_str()
+        .expect("an IMDb id")
+        .to_owned();
+    let added = json!({"kind": "film", "name": looked["title"]["name"],
+        "ids": looked["title"]["ids"], "profile_id": "4k"});
+    let added = ok(&app, "want_add", added).await;
+    // A lookup would fail now, even one the File cache could answer.
+    save(&app, json!({"values": {"metadata.films": "relay"}})).await;
+    let calls = keys.lock().expect("keys").len();
+
+    for name in [imdb_id.as_str(), "tmdb:438631", LINK] {
+        for local in [true, false] {
+            let found = ok(&app, "title_search", json!({"name": name, "local": local})).await;
+            let known = &only(&found)["known"];
+            assert_eq!(known["title_id"], added["title"]["id"], "{name}: {found}");
+            assert_eq!(known["want_id"], added["id"], "{name}");
+        }
+    }
+    let wrong_kind = json!({"name": imdb_id, "kind": "show", "local": true});
+    let found = ok(&app, "title_search", wrong_kind).await;
+    assert_eq!(found["titles"], json!([]), "no show has it");
+    assert_eq!(keys.lock().expect("keys").len(), calls, "no call");
+}
+
+#[tokio::test]
+async fn an_id_the_source_does_not_know_finds_nothing() {
+    let (tmdb, keys) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = app(dir.path(), &tmdb, &tvdb).await;
+    save(&app, own_keys()).await;
+    let found = call(&app, "title_search", json!({"name": "tmdb:900002"}))
+        .await
+        .expect("an answer, not an error");
+    assert_eq!(found["titles"], json!([]));
+    assert_eq!(keys.lock().expect("keys").len(), 1, "one lookup");
+}

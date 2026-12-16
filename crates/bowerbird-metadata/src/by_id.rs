@@ -1,0 +1,182 @@
+//! A search typed as one external id (#2210): `title_search` answers that Title alone, never
+//! a search by name.
+
+use bowerbird_core::{ExternalIds, Kind};
+
+/// An id read from search text.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SearchedId {
+    /// The Kind the id itself names: a TMDB link's `movie` or `tv`, TheTVDB's show.
+    kind: Option<Kind>,
+    pub(crate) ids: ExternalIds,
+}
+
+impl SearchedId {
+    /// The Kinds to look in, in order; none when the asked Kind is not the id's. An IMDb id
+    /// does not say its Kind, so without one it is a film, then a show. A bare TMDB number
+    /// is a film: TMDB numbers films and shows apart.
+    pub(crate) fn kinds(&self, asked: Option<Kind>) -> Vec<Kind> {
+        match (self.kind, asked) {
+            (Some(own), Some(asked)) if own != asked => Vec::new(),
+            (Some(kind), _) | (None, Some(kind)) => vec![kind],
+            (None, None) if self.ids.imdb_id.is_some() => vec![Kind::Film, Kind::Show],
+            (None, None) => vec![Kind::Film],
+        }
+    }
+}
+
+/// `tt0000001`; `imdb:`, `tmdb:` or `tvdb:` and a number; or an IMDb, TMDB or TheTVDB link
+/// that holds the number. `None` for anything else, which is a name.
+pub(crate) fn searched_id(text: &str) -> Option<SearchedId> {
+    let lower = text.trim().to_ascii_lowercase();
+    if let Some(imdb_id) = imdb(&lower) {
+        return Some(imdb_of(imdb_id));
+    }
+    if let Some((prefix, rest)) = lower.split_once(':') {
+        let rest = rest.trim();
+        match prefix.trim() {
+            "imdb" => return bowerbird_core::title::imdb_id(rest).map(imdb_of),
+            "tmdb" => return number(rest).map(|id| tmdb(None, id)),
+            "tvdb" => return number(rest).map(tvdb),
+            _ => {}
+        }
+    }
+    link(&lower)
+}
+
+fn link(lower: &str) -> Option<SearchedId> {
+    let rest = (lower.strip_prefix("https://"))
+        .or_else(|| lower.strip_prefix("http://"))
+        .unwrap_or(lower);
+    let (host, rest) = rest.split_once('/')?;
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    let segments: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let after = |name: &str| {
+        let at = segments.iter().position(|segment| *segment == name)?;
+        segments.get(at + 1).copied()
+    };
+    match host {
+        "imdb.com" => after("title").and_then(imdb).map(imdb_of),
+        // `/movie/603-a-name`: the number before the name.
+        "themoviedb.org" => {
+            let leading = |segment: &str| {
+                let digits = segment.split('-').next().unwrap_or_default();
+                number(digits)
+            };
+            if let Some(id) = after("movie").and_then(leading) {
+                Some(tmdb(Some(Kind::Film), id))
+            } else {
+                after("tv")
+                    .and_then(leading)
+                    .map(|id| tmdb(Some(Kind::Show), id))
+            }
+        }
+        // `/series/81189`. A link by the show's slug holds no number: #2217.
+        "thetvdb.com" => after("series").and_then(number).map(tvdb),
+        _ => None,
+    }
+}
+
+/// `tt` and digits, the whole text.
+fn imdb(text: &str) -> Option<String> {
+    text.strip_prefix("tt")
+        .filter(|digits| !digits.starts_with('t'))?;
+    bowerbird_core::title::imdb_id(text)
+}
+
+fn number(text: &str) -> Option<u64> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok().filter(|id| *id > 0)
+}
+
+fn imdb_of(imdb_id: String) -> SearchedId {
+    SearchedId {
+        kind: None,
+        ids: ExternalIds {
+            imdb_id: Some(imdb_id),
+            ..ExternalIds::default()
+        },
+    }
+}
+
+fn tmdb(kind: Option<Kind>, tmdb_id: u64) -> SearchedId {
+    SearchedId {
+        kind,
+        ids: ExternalIds {
+            tmdb_id: Some(tmdb_id),
+            ..ExternalIds::default()
+        },
+    }
+}
+
+fn tvdb(tvdb_id: u64) -> SearchedId {
+    SearchedId {
+        kind: Some(Kind::Show),
+        ids: ExternalIds {
+            tvdb_id: Some(tvdb_id),
+            ..ExternalIds::default()
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str) -> Option<(Option<Kind>, ExternalIds)> {
+        searched_id(text).map(|typed| (typed.kind, typed.ids))
+    }
+
+    #[test]
+    fn ids_and_links_read_as_ids() {
+        let imdb = Some((None, imdb_of("tt0900001".to_owned()).ids));
+        assert_eq!(read("tt0900001"), imdb);
+        assert_eq!(read("  TT900001 "), imdb, "padded as IMDb writes it");
+        assert_eq!(read("imdb:tt0900001"), imdb);
+        assert_eq!(read("https://www.imdb.com/title/tt0900001/"), imdb);
+        assert_eq!(read("imdb.com/title/tt0900001/?ref_=x"), imdb);
+        assert_eq!(read("tmdb:900002"), Some((None, tmdb(None, 900002).ids)));
+        let film = Some((Some(Kind::Film), tmdb(None, 900002).ids));
+        assert_eq!(
+            read("https://www.themoviedb.org/movie/900002-a-name?language=en"),
+            film
+        );
+        assert_eq!(read("themoviedb.org/movie/900002"), film);
+        assert_eq!(
+            read("https://www.themoviedb.org/tv/900003-a-name/season/1"),
+            Some((Some(Kind::Show), tmdb(None, 900003).ids))
+        );
+        let show = Some((Some(Kind::Show), tvdb(900004).ids));
+        assert_eq!(read("tvdb: 900004"), show);
+        assert_eq!(read("https://thetvdb.com/series/900004"), show);
+    }
+
+    #[test]
+    fn names_stay_names() {
+        for name in [
+            "1917",
+            "tt",
+            "ttx",
+            "Tt Twelve",
+            "tmdb:",
+            "tmdb:0",
+            "tmdb: a name",
+            "Number: Two",
+            "https://thetvdb.com/series/a-name",
+            "https://thetvdb.com/?tab=episode&seriesid=900004&id=900005",
+            "https://example.org/movie/900002",
+            "https://www.themoviedb.org/person/900005-a-name",
+        ] {
+            assert_eq!(read(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn an_asked_kind_overrides_a_bare_number_but_not_the_ids_own() {
+        assert_eq!(tmdb(None, 1).kinds(Some(Kind::Show)), [Kind::Show]);
+        assert_eq!(tvdb(1).kinds(Some(Kind::Film)), [], "no film has it");
+    }
+}
