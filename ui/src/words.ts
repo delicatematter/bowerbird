@@ -195,7 +195,7 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
 
 /** Each Want state's one line behind its question mark: plain words, no stage names. */
 export const WANT_STATE_HELP: Record<WantState, string> = {
-  needs_pick: "Several titles fit its name: choose one",
+  needs_pick: "Several Titles fit its name: choose one",
   not_matched: "Not found in the metadata source yet",
   needs_help: "A download or file failed and needs your choice",
   error: "The download client stopped a download on an error",
@@ -493,7 +493,7 @@ export function containerLabel(path: string): string | undefined {
  */
 export function upgradeWord(file: TitleFile, profiled: boolean): { word: string; help: string } | undefined {
   if (!profiled) return undefined;
-  const help = file.level != null ? `Level ${file.level}` : capitalized(file.unmet ?? "no level");
+  const help = file.level != null ? `Level ${file.level}` : capitalized((file.unmet ?? "no level").replace(/^of /, ""));
   if (file.wants_better) return { word: "Upgrade", help };
   if (file.level === 1) return { word: "Top", help };
   return undefined;

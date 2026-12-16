@@ -564,7 +564,7 @@ function needsHelpCauses(parts: Part[], jobs: JobSummary[]): { partIds: Part["id
 
 /** Each needing Part's cause, one line per cause. */
 function NeedsHelpCauses({ parts, want }: { parts: Part[]; want: Want }) {
-  // Newest first: the first Job naming a Part is the one that left it needing help.
+  // Last changed first: the first Job naming a Part is the one that left it needing help.
   const jobs = useLoad(
     `job_list:${want.id}:${parts.map((part) => part.id).join(",")}`,
     () => call<JobListOutput>("job_list", { want_id: want.id, limit: MAX_PAGE }),
@@ -577,7 +577,7 @@ function NeedsHelpCauses({ parts, want }: { parts: Part[]; want: Want }) {
   return (
     <ul className="causes">
       {causes.map(({ partIds, cause }) => (
-        <li key={cause}>
+        <li key={partIds.join()}>
           {show && `${episodesLabel(partNumbers(parts.filter((part) => partIds.includes(part.id))))} · `}
           {cause}
         </li>

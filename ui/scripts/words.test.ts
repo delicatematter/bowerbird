@@ -465,6 +465,9 @@ test("a held file's upgrade word: none without a Profile, then Upgrade or Top", 
   assert.equal(upgradeWord(file(2, false), true), undefined, "a canceled Want's file is not Top");
   assert.equal(upgradeWord(file(null, false), true), undefined, "nor one meeting no Level");
   assert.equal(upgradeWord(file(null, true), true)?.word, "Upgrade", "meeting no Level");
+  const unmet = (words: string) => upgradeWord({ level: null, wants_better: true, unmet: words } as TitleFile, true)?.help;
+  assert.equal(unmet("of unknown size, and Level 2 has a size range"), "Unknown size, and Level 2 has a size range");
+  assert.equal(unmet("no level for 720p"), "No level for 720p");
 });
 
 test("a Level reads in Rates, or in GB for a film's running time", () => {
