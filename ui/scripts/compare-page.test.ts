@@ -35,7 +35,8 @@ test("#1640: a source read four minutes ago says how far, one that stopped reads
   };
   const page = await mount(Compare, "/compare", { compare_list: list(0, read) });
   const sonarr = page.find(/^Sonarr read to/, "span");
-  assert.match(words(sonarr), /^Sonarr read to \d\d:\d\d, 4 min ago$/);
+  // Within 30 minutes of midnight the read point is yesterday, so it carries its day.
+  assert.match(words(sonarr), /^Sonarr read to (\d\d? \w{3} )?\d\d:\d\d, 4 min ago$/);
   const radarr = page.find("Radarr Late", "span");
   assert.equal(radarr.querySelector(".pill-trouble")?.textContent, "Late");
   assert.equal(sonarr.querySelector(".pill"), null);
