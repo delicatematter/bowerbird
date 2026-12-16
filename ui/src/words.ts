@@ -1071,6 +1071,12 @@ export function jobWord(
   return { word: JOB_STATE_LABEL[job.state], tone: "off" };
 }
 
+/** "try 3": the send a succeeded Job placed, counting forgotten refusals; "" on its first. */
+export function triesLabel(job: Pick<JobSummary, "state" | "refusals">): string {
+  const refused = job.refusals.length;
+  return job.state === "succeeded" && refused > 0 ? `try ${refused + 1}` : "";
+}
+
 /** A running Job's word: its Stage in the Want's words. Placing is processing to a person. */
 const STAGE_LABEL: Record<Stage, string> = {
   search: "Searching",

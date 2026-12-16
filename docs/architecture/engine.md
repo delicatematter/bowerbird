@@ -270,6 +270,12 @@
 **Because:** `Release` carries no guid, and the info hash is known only after Fetch. The same name on two Trackers is almost always the same upload, so refusing it everywhere is what we want.
 **Revisit if:** different uploads under one name get refused together often enough to matter.
 
+### A Job's refusal reads forgotten from the stored Refusals (#1867)
+**Chose:** each `refuse` step of a Job is a `JobRefusal`, `forgotten` when no Refusal of that Job names its Release any more. Forgotten ones still count as tries; Activity's Refused table leaves them out.
+**Over:** matching each refuse step to a later step that took the same Release again.
+**Because:** the stored Refusal is what Decide skips, so it is what "refused" means; step names that take a Release would be a second list to keep in step. The cost: a Job that refused a Release, had it forgotten, took it again and refused it again reads both refusals as kept.
+**Revisit if:** that case turns up on a real Job.
+
 ### Stall clocks live in memory, their start in the stored progress
 **Chose:** the worker keeps each running Download's last progress and when it last moved, by Job, in memory. The clock runs only while the client says `downloading`. Once a Download has been stuck 10 minutes, its kind and start go into the stored `DownloadProgress.stuck`; a restart resumes the clock from there.
 **Over:** a column per Download; restarting the clock at each start.

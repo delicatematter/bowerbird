@@ -41,6 +41,7 @@ import {
   scanWords,
   shortTimeLabel,
   titleRunLabel,
+  triesLabel,
   warningAnswerLabel,
   whenLabel,
 } from "../words";
@@ -430,15 +431,13 @@ function collapse(events: LoggedEvent[]): LoggedEvent[] {
 
 /** "chooses 14:05", "No Tracker", "try 2": what a Job waits on or how it ended. */
 function jobPhrase(job: JobSummary): string {
-  const refused = job.refusals.length;
   if (job.state === "running") {
     const choosing = job.choose_at && (job.stage === "search" || job.stage === "decide");
     return choosing && job.choose_at ? `chooses ${shortTimeLabel(job.choose_at, Date.now())}` : "";
   }
   const last = job.last_step;
   if (job.state === "failed" && last) return endedReason(last);
-  if (job.state === "succeeded" && refused > 0) return `try ${refused + 1}`;
-  return "";
+  return triesLabel(job);
 }
 
 function Jobs({ jobs }: { jobs: JobSummary[] }) {
@@ -510,9 +509,10 @@ function Steps({ job }: { job: JobSummary }) {
   return <JobStory steps={loaded.value.steps} choosing={loaded.value.choosing} />;
 }
 
-/** Each Release the Job refused, and why. */
+/** Each Release the Job refused, and why; a forgotten one no longer refuses. */
 function Refusals({ job }: { job: JobSummary }) {
-  if (job.refusals.length === 0) return null;
+  const refused = job.refusals.filter((refusal) => !refusal.forgotten);
+  if (refused.length === 0) return null;
   return (
     <div className="table-scroll">
       <table className="data gave-up stack">
@@ -523,7 +523,7 @@ function Refusals({ job }: { job: JobSummary }) {
           </tr>
         </thead>
         <tbody>
-          {job.refusals.map((refusal, index) => (
+          {refused.map((refusal, index) => (
             <tr key={index}>
               <td data-label="Refused">
                 <code className="release">{refusal.release_name}</code>

@@ -607,6 +607,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed` (`crates/bowerbird-engine/tests/too_short.rs`); `ui/scripts/warning-actions.test.ts`
   - Code: `WarningKind::links_title_want` (`bowerbird-core/src/warning.rs`); `WarningAnswers` (`ui/src/pages/Warnings.tsx`); `ScanButton`, `refusalWords` (`ui/src/scan.tsx`); `TitlePick` (`ui/src/title-pick.tsx`)
   - Mutated: the row's Scan anyway left out (both refused-scan page tests and the every-kind test failed); Pick release opened on the whole Title for an episode (the incomplete-file page test failed); `links_title_want` without `file_incomplete` (`a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed` failed)
+- **7.11** A job lists under Refused only the releases it still refuses. A refusal you forgot leaves that list. A release the job placed never reads refused. A job that placed after refusals shows its try, like `try 3`, in Activity and in the title's History. Forgotten refusals count as tries.
+  - Tests: `a_refusal_forgotten_and_its_release_placed_reads_forgotten` (`crates/bowerbird-engine/tests/download_faults.rs`); `ui/scripts/job-tries.test.ts`
+  - Code: `job::refusals`, `JobRefusal::forgotten`; `triesLabel` (`ui/src/words.ts`), `Refusals` (`ui/src/pages/Activity.tsx`), `History` (`ui/src/pages/TitleHistory.tsx`)
+  - Mutated: every refusal read as kept (the engine test failed); Activity's Refused table not leaving out forgotten ones, and History without `triesLabel` (each page test failed)
 
 ## 8. Your existing library
 

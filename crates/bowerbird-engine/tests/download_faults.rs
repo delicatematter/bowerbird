@@ -1376,6 +1376,73 @@ async fn a_canceled_download_is_removed_and_the_next_best_is_taken() {
     }
 }
 
+/// #1867: a person cancels the first, forgets its Refusal, cancels the second, and the Job
+/// takes the first again and places it. Its answer reads the first forgotten, not refused.
+/// Mutation: `job::refusals` reads every refusal as kept: the first reads refused.
+#[tokio::test]
+async fn a_refusal_forgotten_and_its_release_placed_reads_forgotten() {
+    let offered = offered(Of::Film, World::new(), None).await;
+    let [first, second] = offered.names;
+    offered.tick().await;
+    offered.cancel_download().await.unwrap();
+    offered.tick().await;
+    offered.tick().await;
+    assert_eq!(offered.added(), [first, second]);
+
+    let mut registry = Registry::default();
+    bowerbird_engine::register(&mut registry, &offered.engine, &offered.world.store).unwrap();
+    let call = |operation: &'static str, input: serde_json::Value| {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, operation, input)
+    };
+    let title_id = offered.title_id.clone();
+    let parts = (offered.world.store)
+        .call(move |c| want::parts(c, &title_id))
+        .await
+        .unwrap();
+    let input = serde_json::json!({ "part_id": parts[0].id });
+    call("refusal_clear", input).await.unwrap();
+    offered.cancel_download().await.unwrap();
+    offered.tick().await;
+    offered.tick().await;
+    assert_eq!(offered.added(), [first, second, first], "taken again");
+    let file = DownloadFile {
+        path: PathBuf::from(format!("/downloads/{first}.mkv")),
+        bytes: 4 * GB,
+    };
+    // The client keeps one id per Release: the first's comes back.
+    offered.world.client.complete(&id(1), vec![file]);
+    offered.tick().await;
+    offered.tick().await;
+
+    let listed = call(
+        "job_list",
+        serde_json::json!({ "title_id": offered.title_id }),
+    )
+    .await
+    .unwrap();
+    let job_id = &listed["items"][0]["id"];
+    let got = call("job_get", serde_json::json!({ "job_id": job_id }))
+        .await
+        .unwrap();
+    assert_eq!(got["job"]["state"], "succeeded", "{got:#}");
+    assert_eq!(got["job"]["release_name"], first, "{got:#}");
+    let refusals: Vec<(String, bool)> = (got["refusals"].as_array().unwrap().iter())
+        .map(|refusal| {
+            let name = refusal["release_name"].as_str().unwrap().to_owned();
+            (name, refusal["forgotten"].as_bool().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        refusals,
+        [(first.to_owned(), true), (second.to_owned(), false)],
+        "{got:#}"
+    );
+    assert_eq!(listed["items"].as_array().unwrap().len(), 1, "one Job");
+}
+
 /// A complete Download is removed at once too: the cancel does not wait out its Tracker's
 /// rule, as a refused one does.
 /// Mutation: `cancel_download` lets go of it as complete: it stays to seed.

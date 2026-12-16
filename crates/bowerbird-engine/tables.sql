@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS refusal (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS refusal_part_id ON refusal (part_id);
+CREATE INDEX IF NOT EXISTS refusal_job_id ON refusal (job_id);
 
 -- Where each Indexer's Feed was left off; `body` is its `FeedRecord`.
 CREATE TABLE IF NOT EXISTS feed (

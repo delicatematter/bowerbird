@@ -1878,17 +1878,26 @@ pub(crate) fn list(
 pub struct JobRefusal {
     pub release_name: String,
     pub reason: String,
+    /// No Refusal of this Job names the Release now, so Decide may take it again (#1867).
+    pub forgotten: bool,
 }
 
-/// Oldest first.
+/// Oldest first. Each refuse step counts, forgotten or not: a Job's tries are its refusals.
 pub(crate) fn refusals(connection: &Connection, id: &JobId) -> Result<Vec<JobRefusal>, StoreError> {
-    let refusals = steps_of(connection, id, Some(REFUSE_STEP))?
-        .into_iter()
-        .map(|step| JobRefusal {
-            release_name: step.release_name.unwrap_or_default(),
+    let mut statement = connection.prepare(
+        "SELECT EXISTS (SELECT 1 FROM refusal WHERE job_id = ?1
+             AND lower(json_extract(body, '$.release_name')) = lower(?2))",
+    )?;
+    let mut refusals = Vec::new();
+    for step in steps_of(connection, id, Some(REFUSE_STEP))? {
+        let release_name = step.release_name.unwrap_or_default();
+        let kept: bool = statement.query_row((id, &release_name), |row| row.get(0))?;
+        refusals.push(JobRefusal {
+            release_name,
             reason: step.reason,
-        })
-        .collect();
+            forgotten: !kept,
+        });
+    }
     Ok(refusals)
 }
 

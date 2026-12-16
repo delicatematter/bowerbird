@@ -4,7 +4,7 @@ import { Help } from "../help";
 import { type LiveMessage, named } from "../live";
 import { TrackerName } from "../tracker-names";
 import type { JobListOutput, JobSummary, ReplacedFile, Title } from "../types";
-import { countOf, pillClass, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeTextLabel, timeLabel } from "../words";
+import { countOf, pillClass, dateLabel, endedReason, episodesLabel, jobWord, qualityLabel, sizeTextLabel, timeLabel, triesLabel } from "../words";
 
 function refreshes(title: Title) {
   return (change: LiveMessage) =>
@@ -55,6 +55,7 @@ export function History({ title }: { title: Title }) {
 
 function Row({ job }: { job: JobSummary }) {
   const { word, tone } = jobWord(job, false);
+  const tries = triesLabel(job);
   return (
     <tr>
       <td data-label="When">
@@ -64,6 +65,7 @@ function Row({ job }: { job: JobSummary }) {
       </td>
       <td data-label="State">
         <span className={pillClass(tone)}>{word}</span>
+        {tries && <span className="job-phrase"> · {tries}</span>}
       </td>
       <td data-label="Release">
         {job.part_numbers.length > 0 && <b>{episodesLabel(job.part_numbers)} </b>}

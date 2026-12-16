@@ -893,6 +893,8 @@ export type JobId = string;
 
 /** A Refusal recorded by a Job. */
 export type JobRefusal = {
+  /** No Refusal of this Job names the Release now, so Decide may take it again (#1867). */
+  forgotten: boolean;
   reason: string;
   release_name: string;
 };
@@ -931,7 +933,7 @@ export type JobSummary = {
   picked: boolean;
   /** A succeeded Job's files now; null for any other. */
   placed: Placed | null;
-  /** Its Refusals, oldest first. */
+  /** Its Refusals, oldest first, forgotten ones too. */
   refusals: JobRefusal[];
   /** The chosen Release's id and name. */
   release_id: ReleaseId | null;
@@ -3844,6 +3846,8 @@ export type IndexerTestOutput = {
 
 export type JobGetOutput = {
   job: Job;
+  /** Its Refusals, oldest first, forgotten ones too. */
+  refusals: JobRefusal[];
   /** Every Step, in order: what each plugin did and why. */
   steps: StepResult[];
 };

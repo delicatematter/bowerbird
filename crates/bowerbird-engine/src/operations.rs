@@ -1401,7 +1401,7 @@ pub struct JobSummary {
     pub title: Title,
     /// Where its Parts sit in a show, in order; empty for a film.
     pub part_numbers: Vec<PartNumber>,
-    /// Its Refusals, oldest first.
+    /// Its Refusals, oldest first, forgotten ones too.
     pub refusals: Vec<job::JobRefusal>,
     /// It left a Part `needs_help`: a failed Job reads Needs help, else Failed.
     pub needs_help: bool,
@@ -1561,6 +1561,8 @@ pub struct JobGetOutput {
     pub job: Job,
     /// Every Step, in order: what each plugin did and why.
     pub steps: Vec<StepResult>,
+    /// Its Refusals, oldest first, forgotten ones too.
+    pub refusals: Vec<job::JobRefusal>,
 }
 
 pub struct JobGet {
@@ -1585,7 +1587,12 @@ impl Operation for JobGet {
             .call(move |connection| {
                 let job = job::get(connection, &input.job_id)?.job;
                 let steps = job::steps(connection, &input.job_id)?;
-                Ok(JobGetOutput { job, steps })
+                let refusals = job::refusals(connection, &input.job_id)?;
+                Ok(JobGetOutput {
+                    job,
+                    steps,
+                    refusals,
+                })
             })
             .await?;
         Ok(output)
