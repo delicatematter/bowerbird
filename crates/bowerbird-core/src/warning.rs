@@ -67,8 +67,8 @@ pub struct Warning {
 pub struct WarningDetail {
     #[serde(flatten)]
     pub warning: Warning,
-    /// A `file_gone`'s Title's open Want, which answering `want` puts the gone Parts back
-    /// under instead of adding one.
+    /// A `file_gone`'s or `file_incomplete`'s Title's open Want: answering `want` on a
+    /// `file_gone` puts the gone Parts back under it instead of adding one.
     pub title_want: Option<Want>,
 }
 
@@ -159,6 +159,11 @@ text_enum! {
 }
 
 impl WarningKind {
+    /// Served with its Title's open Want, whose state says what is done about the file.
+    pub fn links_title_want(self) -> bool {
+        matches!(self, Self::FileGone | Self::FileIncomplete)
+    }
+
     pub fn answers(self) -> &'static [WarningAnswer] {
         match self {
             Self::StillWanted => &[WarningAnswer::Keep, WarningAnswer::Cancel],

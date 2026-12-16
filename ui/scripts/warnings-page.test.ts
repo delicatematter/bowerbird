@@ -18,7 +18,7 @@ const warning = (id: string, name: string, kind: string, answers: string[]) => (
   paths: [],
   raised_at: "2026-01-01T00:00:00Z",
   reason: null,
-  title: { id: `title_${id}`, name, year: 2019 },
+  title: { id: `title_${id}`, ids: { imdb_id: null, tmdb_id: null, tvdb_id: null }, name, year: 2019 },
   titles: [],
   want_id: null,
 });

@@ -427,6 +427,22 @@ async fn a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed() 
         1,
         "raised once"
     );
+    // #1883: its row shows the Want that searches for a whole file.
+    let context = CallContext {
+        caller: Caller::User(UserId::generate()),
+    };
+    let listed = world
+        .registry(&common::profiles(json!({})))
+        .call(context, "warning_list", json!({}))
+        .await
+        .unwrap();
+    let served = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|warning| warning["kind"] == "file_incomplete")
+        .map(|warning| warning["title_want"]["id"].clone());
+    assert_eq!(served, Some(json!(want.id)), "{listed:#}");
     assert!(short.exists(), "kept until a new file is placed");
 
     engine.search(want.id.clone()).await.unwrap();

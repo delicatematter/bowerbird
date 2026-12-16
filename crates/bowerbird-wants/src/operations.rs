@@ -6,7 +6,7 @@ use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Offset, Operation, OperationError, Page, Part, PartActivity, PartChange,
     PartState, Registry, RegistryError, Scope, Span, Tag, Want, WantDetail, WantState, Warning,
-    WarningDetail, WarningKind, date,
+    WarningDetail, date,
 };
 use bowerbird_rules::{LanguagesOf, ProfileSummary, Profiles};
 use rusqlite::Connection;
@@ -1104,7 +1104,7 @@ fn title_wants(
 ) -> Result<HashMap<TitleId, WantDetail>, StoreError> {
     let title_ids: HashSet<TitleId> = warnings
         .iter()
-        .filter(|warning| warning.kind == WarningKind::FileGone)
+        .filter(|warning| warning.kind.links_title_want())
         .filter_map(|warning| warning.title.as_ref().map(|title| title.id.clone()))
         .collect();
     let title_ids: Vec<TitleId> = title_ids.into_iter().collect();
@@ -1113,7 +1113,7 @@ fn title_wants(
 
 fn detail(warning: Warning, title_wants: &HashMap<TitleId, WantDetail>) -> WarningDetail {
     let title_want = match &warning.title {
-        Some(title) if warning.kind == WarningKind::FileGone => {
+        Some(title) if warning.kind.links_title_want() => {
             title_wants.get(&title.id).map(|detail| detail.want.clone())
         }
         _ => None,
@@ -1185,7 +1185,7 @@ pub fn check_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), 
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::{Caller, PartState};
+    use bowerbird_core::{Caller, PartState, WarningKind};
 
     use super::*;
     use crate::testing;

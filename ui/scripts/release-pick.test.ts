@@ -1,7 +1,7 @@
 // node --test scripts/
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addedWith, canAdd, listedOf, pickAtOf } from "../src/release-pick.ts";
+import { addedWith, canAdd, listedOf, pickAtOf, pickAtParts } from "../src/release-pick.ts";
 
 const chosen = (seasons: number[], parts: { season: number; number: number }[]) => ({
   selection: { seasons, parts },
@@ -22,6 +22,13 @@ test("a film, one season or one episode can be picked for; a whole show or more 
   assert.equal(pickAtOf("show", chosen([1, 2], []), episodes), undefined);
   assert.equal(pickAtOf("show", chosen([1], [{ season: 2, number: 1 }]), episodes), undefined);
   assert.equal(pickAtOf("show", chosen([], []), episodes), undefined);
+});
+
+test("a file's Parts pick at their episode, their one season, or the whole Title", () => {
+  assert.deepEqual(pickAtParts(film(true)), {});
+  assert.deepEqual(pickAtParts(episodes.slice(1, 2)), { season: 1, episode: 2 });
+  assert.deepEqual(pickAtParts(episodes.slice(0, 2)), { season: 1 });
+  assert.deepEqual(pickAtParts(episodes), {});
 });
 
 // Mutation: pickAtOf ignores `out`: each line below answers a PickAt.

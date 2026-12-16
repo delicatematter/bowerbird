@@ -25,13 +25,13 @@ function useScanning(): Running {
   return running;
 }
 
-/** Why a scan changed nothing in a place: "4 of 6 files missing, limit 10%". */
-function refusalWords(refused: ScanRefusal): string {
+/** Why a scan changed nothing in a place: "4 of 6 files not found · limit 10% · nothing removed". */
+export function refusalWords(refused: ScanRefusal): string {
   switch (refused.cause) {
     case "too_many_gone":
-      return `${refused.gone} of ${refused.recorded} files missing, limit ${refused.max_gone}`;
+      return `${refused.gone} of ${refused.recorded} files not found · limit ${refused.max_gone} · nothing removed`;
     case "empty":
-      return `Empty, ${refused.recorded} files recorded`;
+      return `Empty · ${countOf(refused.recorded, "file")} recorded · nothing removed`;
     case "missing":
       return "Folder missing";
     case "unreadable":
@@ -53,7 +53,7 @@ function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: (
   const confirm = useConfirm();
   return confirm.asking ? (
     <Confirm back="Back" busy={busy} onBack={confirm.back} as="span">
-      Mark {refused.gone} files gone? Each raises a File gone Warning.{" "}
+      Mark {countOf(refused.gone, "file")} gone? Each raises a File gone Warning.{" "}
       <button type="button" className="danger" disabled={busy} onClick={onScanAnyway}>
         {busy ? "Scanning…" : "Mark them gone"}
       </button>
@@ -73,24 +73,18 @@ function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: (
 export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; figures?: boolean }) {
   const loaded = useMediaPaths();
   const running = useScanning();
-  const scan = useAction();
   if (loaded.status !== "ready") return null;
   const listed = loaded.value.media_paths;
   const one = mediaPath ? listed.find((media_path) => media_path.media_path_id === mediaPath) : undefined;
   if (listed.length === 0 || (mediaPath && !one)) return null;
   const covered = one ? [one] : listed;
-  const scanning = scan.pending || covered.some((media_path) => running[media_path.media_path_id]);
   const held = one ? one.held : loaded.value.held;
-  const refused = one && !scanning ? one.refused : undefined;
+  const refused = one && !running[one.media_path_id] ? one.refused : undefined;
   const latest = covered
     .map((media_path) => media_path.last_scan?.at)
     .filter((at): at is string => !!at)
     .sort()
     .at(-1);
-  const start = (confirmGone = false) =>
-    scan.run(() => call("library_scan", { ...(one ? { media_path_id: one.media_path_id } : {}), ...(confirmGone ? { confirm_gone: true } : {}) }));
-  // A refusal shows as the head's state, or on its tab from Everything; the call's error would only repeat it.
-  const error = scan.error && !covered.some((media_path) => media_path.refused) ? scan.error : undefined;
   return (
     <div className="library-scan">
       <span className="library-scan-state" role="status">
@@ -127,8 +121,38 @@ export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; fig
             )}
           </>
         )}
-        {error && <span className="trouble">{figures && " · "}{errorWords(error)}</span>}
       </span>
+      <ScanButton mediaPath={mediaPath} />
+    </div>
+  );
+}
+
+/**
+ * Scan for one Media path, or with no `mediaPath` for all; Scan anyway… in its place while that
+ * Media path's refused scan saw files missing. The Library head's and a `scan_refused` Warning's.
+ */
+export function ScanButton({ mediaPath }: { mediaPath: string }) {
+  const loaded = useMediaPaths();
+  const running = useScanning();
+  const scan = useAction();
+  if (loaded.status !== "ready") return null;
+  const listed = loaded.value.media_paths;
+  const one = mediaPath ? listed.find((media_path) => media_path.media_path_id === mediaPath) : undefined;
+  if (listed.length === 0 || (mediaPath && !one)) return null;
+  const covered = one ? [one] : listed;
+  const scanning = scan.pending || covered.some((media_path) => running[media_path.media_path_id]);
+  const refused = one && !scanning ? one.refused : undefined;
+  const start = (confirmGone = false) =>
+    scan.run(() => call("library_scan", { ...(one ? { media_path_id: one.media_path_id } : {}), ...(confirmGone ? { confirm_gone: true } : {}) }));
+  // A refusal already says why; the call's error would only repeat it.
+  const error = scan.error && !covered.some((media_path) => media_path.refused) ? scan.error : undefined;
+  return (
+    <>
+      {error && (
+        <span className="trouble" role="alert">
+          {errorWords(error)}
+        </span>
+      )}
       {refused && overridable(refused) ? (
         <ScanAnyway refused={refused} busy={scan.pending} onScanAnyway={() => start(true)} />
       ) : (
@@ -136,6 +160,6 @@ export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; fig
           {scanning ? "Scanning…" : "Scan"}
         </button>
       )}
-    </div>
+    </>
   );
 }

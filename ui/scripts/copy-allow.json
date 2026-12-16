@@ -6,7 +6,7 @@
   },
   {
     "file": "src/scan.tsx",
-    "text": "Mark x files gone? Each raises a File gone Warning.",
+    "text": "Mark x gone? Each raises a File gone Warning.",
     "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {

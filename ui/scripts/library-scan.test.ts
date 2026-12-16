@@ -119,7 +119,7 @@ test("a refused scan shows its cause and the last good scan, and Scan anyway… 
   // "Media path tab head: the cause in trouble red, `· last good scan 2 d ago`, and Scan anyway… (same confirm) in place of Scan"
   const page = await mount(Library, "/?media_path=series", answers([MOVIES, REFUSED]));
   const trouble = page.findAll((element) => element.className === "trouble").map((element) => element.textContent);
-  assert.deepEqual(trouble, ["Scan refused · 4 of 6 files missing, limit 10%"]);
+  assert.deepEqual(trouble, ["Scan refused · 4 of 6 files not found · limit 10% · nothing removed"]);
   assert.match(head(page), / · last good scan \S/);
   assert.equal(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Scan").length, 0);
   await page.click(page.find("Scan anyway…", "button"));

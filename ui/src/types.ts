@@ -3665,8 +3665,8 @@ export type WarningDetail = {
    */
   title?: Title | null;
   /**
-   * A `file_gone`'s Title's open Want, which answering `want` puts the gone Parts back
-   * under instead of adding one.
+   * A `file_gone`'s or `file_incomplete`'s Title's open Want: answering `want` on a
+   * `file_gone` puts the gone Parts back under it instead of adding one.
    */
   title_want: Want | null;
   /** The Titles a `no_media_path` holds back; the other Title a `not_merged` names. */
@@ -4725,8 +4725,8 @@ export type WarningGetOutput = {
    */
   title?: Title | null;
   /**
-   * A `file_gone`'s Title's open Want, which answering `want` puts the gone Parts back
-   * under instead of adding one.
+   * A `file_gone`'s or `file_incomplete`'s Title's open Want: answering `want` on a
+   * `file_gone` puts the gone Parts back under it instead of adding one.
    */
   title_want: Want | null;
   /** The Titles a `no_media_path` holds back; the other Title a `not_merged` names. */

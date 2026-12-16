@@ -42,6 +42,14 @@ export function scopeAt(kind: Kind, scope: Scope): PickAt | undefined {
   return undefined;
 }
 
+/** Where Pick release opens for a file's Parts: its episode, its season, or the whole Title. */
+export function pickAtParts(parts: { season: number | null; number: number | null }[]): PickAt {
+  const [first] = parts;
+  if (first?.season == null) return {};
+  if (parts.length === 1 && first.number != null) return { season: first.season, episode: first.number };
+  return parts.every((part) => part.season === first.season) ? { season: first.season } : {};
+}
+
 /** Where Pick release's list stands: coming, with a Release to pick, or with none. */
 export type Listed = "loading" | "some" | "nothing";
 

@@ -600,6 +600,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_working_instance_has_none_whatever_its_warnings`; `nothing_set_is_a_hard_error_with_no_warning`; `the_client_unavailable_is_a_hard_error_naming_its_warning`; `a_client_that_answers_but_stopped_a_download_is_no_hard_error`; `every_media_path_absent_or_read_only_is_a_hard_error`; `every_tracker_on_failing_is_a_hard_error`; `ui/scripts/library-warnings.test.ts`
   - Code: `hard_errors`, `system_info` (`crates/bowerbird/src/system.rs`); `scan_refusal::absent_by_refusal`; `HardErrors` (`ui/src/hard-errors.tsx`)
   - Mutated: every Tracker read as failing once one is (`a_working_instance_has_none_whatever_its_warnings` and `nothing_set_is_a_hard_error_with_no_warning` failed); any open `scan_refused` read as not mounted (`every_media_path_absent_or_read_only_is_a_hard_error` failed); the Library's top drawing nothing (the Hard error test in `ui/scripts/library-warnings.test.ts` failed)
+- **7.10** A Warning shows what you can do about it on its own row. A refused scan offers Scan anyway, with the same confirm as the library. A refused scan that saw no files missing offers Scan. A too-short file offers Pick release for its film or episode. Its row also shows the state of the title's request. A refused scan's reason gives its numbers: files not found, the limit, and that nothing was removed.
+  - Tests: `a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed` (`crates/bowerbird-engine/tests/too_short.rs`); `ui/scripts/warning-actions.test.ts`
+  - Code: `WarningKind::links_title_want` (`bowerbird-core/src/warning.rs`); `WarningAnswers` (`ui/src/pages/Warnings.tsx`); `ScanButton`, `refusalWords` (`ui/src/scan.tsx`); `TitlePick` (`ui/src/title-pick.tsx`)
+  - Mutated: the row's Scan anyway left out (both refused-scan page tests and the every-kind test failed); Pick release opened on the whole Title for an episode (the incomplete-file page test failed); `links_title_want` without `file_incomplete` (`a_short_file_in_the_library_is_wanted_again_and_replaced_once_placed` failed)
 
 ## 8. Your existing library
 

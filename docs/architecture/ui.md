@@ -181,7 +181,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** the page gets a filter narrower than dismissed or not; then the call takes that filter too.
 
 ### A Warning's answers are one component
-**Chose:** `WarningAnswers` renders every Warning's answers, in its panel and on the Warnings page's row alike; one that asks first (a Profile, a confirmation) opens in place. A `file_gone` whose Title has an open Want (`WarningDetail.title_want`) links that Want by its state.
+**Chose:** `WarningAnswers` renders every Warning's answers, in its panel and on the Warnings page's row alike; one that asks first (a Profile, a confirmation) opens in place. A `file_gone` or `file_incomplete` whose Title has an open Want (`WarningDetail.title_want`) links that Want by its state. A kind that takes no answer carries the existing operation a person would run instead, never a second copy of it (#1883).
 **Over:** the line linking to the Warning's page for answers that ask first.
 **Because:** the same answer took one click on some rows and two on others (#611).
 

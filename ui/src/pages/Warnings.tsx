@@ -21,12 +21,17 @@ import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
 import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
+import { pickAtParts } from "../release-pick";
+import { isWantable } from "../rematch";
 import { Link, navigate, useLocation } from "../router";
+import { ScanButton, refusalWords } from "../scan";
+import { TitlePick } from "../title-pick";
 import { type Names, TrackerName, useNames } from "../tracker-names";
 import { trackerPage, useConfigList } from "./Trackers";
 import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
 import {
   METADATA_SOURCE_LABEL,
+  RELEASE_CHOICE_LABEL,
   WARNING_ANSWER_LABEL,
   episodesLabel,
   nameAndYear,
@@ -229,6 +234,13 @@ function MediaPathPath({ mediaPathId }: { mediaPathId: string }) {
   );
 }
 
+/** A refusal in the Library head's words while the Media path keeps it; the Warning's own reason otherwise. */
+function RefusalReason({ mediaPathId, reason }: { mediaPathId: string; reason: string }) {
+  const media_paths = useMediaPaths();
+  const refused = media_paths.status === "ready" ? media_paths.value.media_paths.find((media_path) => media_path.media_path_id === mediaPathId)?.refused : undefined;
+  return <>{refused ? refusalWords(refused) : reason}</>;
+}
+
 export function WarningPill({ warning }: { warning: Warning }) {
   return <span className="pill pill-trouble">{warningWord(warning)}</span>;
 }
@@ -291,7 +303,13 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
         {warning.reason && !["no_media_path", "unknown_key"].includes(warning.kind) && (
           <>
             <dt>Reason</dt>
-            <dd>{warning.reason}</dd>
+            <dd>
+              {warning.kind === "scan_refused" && warning.media_path_id ? (
+                <RefusalReason mediaPathId={warning.media_path_id} reason={warning.reason} />
+              ) : (
+                warning.reason
+              )}
+            </dd>
           </>
         )}
         <dt>{warning.kind === "indexer_failing" || warning.kind === "client_unavailable" ? "Since" : "Raised"}</dt>
@@ -335,14 +353,19 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
       },
     );
   };
+  const [picking, setPicking] = useState(false);
+  const refusedPath = warning.kind === "scan_refused" ? warning.media_path_id : undefined;
+  const pickable = warning.kind === "file_incomplete" && warning.title && isWantable(warning.title) ? warning.title : undefined;
   // Failed: the answers come back, with the error beside them.
   const answered = action.error ? undefined : sent;
-  if (!want && warning.answers.length === 0) return null;
+  if (!want && warning.answers.length === 0 && !refusedPath && !pickable) return null;
   const episodes = episodesLabel(partNumbers(warning.parts));
   return (
-    <div className={choosing || removing || action.error ? "warning-answers open" : "warning-answers"}>
+    <div className={choosing || removing || picking || action.error ? "warning-answers open" : "warning-answers"}>
       {answered ? (
         <p className="muted">{warningAnswerLabel(warning.kind, answered)}…</p>
+      ) : picking && pickable ? (
+        <TitlePick title={pickable} at={pickAtParts(warning.parts)} onClose={() => setPicking(false)} />
       ) : choosing ? (
         <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
       ) : removing ? (
@@ -370,6 +393,12 @@ function WarningAnswers({ warning }: { warning: WarningDetail }) {
               {choice === "remove" && "…"}
             </button>
           ))}
+          {refusedPath && <ScanButton mediaPath={refusedPath} />}
+          {pickable && (
+            <button type="button" onClick={() => setPicking(true)}>
+              {RELEASE_CHOICE_LABEL.pick}
+            </button>
+          )}
         </div>
       )}
       {action.error && <ErrorBox error={action.error} />}
