@@ -540,7 +540,9 @@ impl Placer for Upsetting {
         methods: &[PlacementMethod],
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        if destination.as_path().to_string_lossy().contains("cd2") {
+        // File name only: the temp folder can hold the marker too (#1940).
+        let name = destination.as_path().file_name().unwrap_or_default();
+        if name.to_string_lossy().contains("cd2") {
             match self.upset {
                 Upset::Nothing => {}
                 Upset::Fails => {

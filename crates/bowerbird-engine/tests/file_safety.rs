@@ -2195,13 +2195,13 @@ async fn an_unpack_cut_short_is_cleared_and_the_next_run_places() {
     assert_eq!(tree(&lib, "downloads"), download);
 }
 
-/// Reads a video's length from its name: each `(marker, minutes)` whose marker the name holds.
-/// Other videos say nothing.
+/// Reads a video's length from its file name, never the temp folder (#1940): each
+/// `(marker, minutes)` whose marker the name holds. Other videos say nothing.
 struct Lengths(Vec<(&'static str, u64)>);
 
 impl ContainerReader for Lengths {
     fn read<'a>(&'a self, path: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
-        let name = path.to_string_lossy();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
         let minutes = self.0.iter().find(|(marker, _)| name.contains(marker));
         let container = minutes.map(|(_, minutes)| Container {
             duration: Some(std::time::Duration::from_secs(minutes * 60)),

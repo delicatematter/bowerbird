@@ -1446,7 +1446,9 @@ impl bowerbird_core::plugin::Placer for ThirdFails {
         '_,
         Result<bowerbird_core::plugin::Placed, bowerbird_core::OperationError>,
     > {
-        if destination.as_path().to_string_lossy().contains("E03") {
+        // File name only: the temp folder can hold the marker too (#1940).
+        let name = destination.as_path().file_name().unwrap_or_default();
+        if name.to_string_lossy().contains("E03") {
             let error = OperationError::new(ErrorKind::Internal, "no space left on the device");
             return Box::pin(std::future::ready(Err(error)));
         }
