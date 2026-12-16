@@ -21,6 +21,12 @@ export const titleNamed = (title: { id: string; name: string; year?: number | nu
   to: `/titles/${title.id}`,
 });
 
+/** Added names the Want it made, by its Title's name. */
+export const wantNamed = (want: { id: string; title: { name: string; year?: number | null } }): NoticeTarget => ({
+  name: nameAndYear(want.title.name, want.title.year),
+  to: `/wants/${want.id}`,
+});
+
 type Shown = Said & { at: number };
 
 let count = 0;

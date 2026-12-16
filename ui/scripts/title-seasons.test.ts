@@ -176,7 +176,7 @@ test("on a held show with no Want, a season's switch asks for its unheld episode
     title_get: held,
     tracker_list: { scripts: [], trackers: [] },
     profile_list: { new_want_profile_id: "any", new_want_users: {}, profiles: [], titles: {} },
-    title_lookup: { known: null, media_path_choice: null, media_paths: [], out: [], suggested_tags: [], tags: ["show"], title: { ...held.title, parts: [] } },
+    title_lookup: { known: null, media_path_choice: null, media_paths: [], out: [], out_dates: [], suggested_tags: [], tags: ["show"], title: { ...held.title, parts: [] } },
     release_list: { out: true, unsearched: [], releases: [] },
     want_add: { id: "want_1", matched: true, state: "wanted" },
   });

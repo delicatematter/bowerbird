@@ -1,5 +1,5 @@
 // A few routes do not need a router library: the path, history.pushState and popstate.
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
 const CHANGE = "bowerbird:navigate";
 
@@ -89,9 +89,17 @@ export function useLocation(): { path: string; query: URLSearchParams } {
   return { path: url.pathname, query: url.searchParams };
 }
 
-/** `pointerOnly`: a second link beside one that names the place, skipped by the keyboard and screen readers. */
+/** Set by `Modal`: a dialog's state lives in the page that opened it, which a same-tab link would drop. */
+export const InDialog = createContext(false);
+
+/**
+ * `pointerOnly`: a second link beside one that names the place, skipped by the keyboard and screen readers. Inside a
+ * dialog it opens a new tab.
+ */
 export function Link(props: { to: string; className?: string; title?: string; pointerOnly?: boolean; children: ReactNode }) {
+  const inDialog = useContext(InDialog);
   const onClick = (event: MouseEvent) => {
+    if (inDialog) return;
     // Let the browser handle new-tab and other modified clicks.
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return;
@@ -104,6 +112,8 @@ export function Link(props: { to: string; className?: string; title?: string; po
       href={props.to}
       className={props.className}
       title={props.title}
+      target={inDialog ? "_blank" : undefined}
+      rel={inDialog ? "noreferrer" : undefined}
       onClick={onClick}
       tabIndex={props.pointerOnly ? -1 : undefined}
       aria-hidden={props.pointerOnly || undefined}

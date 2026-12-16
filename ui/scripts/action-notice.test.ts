@@ -89,6 +89,7 @@ const title_lookup = {
   media_path_choice: { matches: ["films"], media_path_id: "films", path: "/media/films", reason: "rule", rule: null },
   media_paths: [{ media_path_id: "films", read_only: false }],
   out: [true],
+  out_dates: ["2019-03-01"],
   suggested_tags: [],
   tags: [],
   title: { kind: "film", name: "Quillmere", year: 2019, ids: IDS, parts: [{ season: null, number: null, running_minutes: 110 }] },
@@ -99,7 +100,7 @@ const addInDialog = (page: Page) =>
   page.click([...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => words(button) === "Add") ?? assert.fail("the dialog's Add"));
 
 // Mutation: the panel reopened after Add, as Cancel reopens it: the listbox check fails.
-test("Add from search says Added with the Title's link, and ends the search", async () => {
+test("Add from search says Added with the Want's link, and ends the search", async () => {
   const found = { title: { ...title_lookup.title, facts: { countries: [], genres: [], keywords: [], original_language: null, show_type: null, studios: [] }, status: null }, known: null };
   const page = await mount(withNotice(() => createElement(SearchBar)), "/", {
     title_search: { titles: [found] },
@@ -112,7 +113,7 @@ test("Add from search says Added with the Title's link, and ends the search", as
   await page.click(page.findAll((element) => element.matches("[role=option] button"))[0] ?? assert.fail("its row"));
   await addInDialog(page);
   assert.equal(dialog(), null);
-  assert.deepEqual(notice(page), { text: "Added Quillmere (2019)", to: `/titles/${TITLE_ID}` });
+  assert.deepEqual(notice(page), { text: "Added Quillmere (2019)", to: "/wants/want_1" });
   assert.equal(document.querySelector("[role=listbox]"), null, "no results reopened under the notice");
   assert.equal(page.find<HTMLInputElement>("Search films and shows", "input").value, "");
 });
@@ -130,7 +131,7 @@ const titleGet = {
 };
 
 // Mutation: the Title page's Add answers nothing to the dialog: the notice check fails.
-test("Add on a Title's page says Added with its link", async () => {
+test("Add on a Title's page says Added with the Want's link", async () => {
   const page = await mount(withNotice(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} })), `/titles/${TITLE_ID}`, {
     title_get: titleGet,
     tracker_list: { scripts: [], trackers: [] },
@@ -140,7 +141,7 @@ test("Add on a Title's page says Added with its link", async () => {
   });
   await page.click(page.find("Add", "button"));
   await addInDialog(page);
-  assert.deepEqual(notice(page), { text: "Added Quillmere (2019)", to: `/titles/${TITLE_ID}` });
+  assert.deepEqual(notice(page), { text: "Added Quillmere (2019)", to: "/wants/want_1" });
 });
 
 // ---- Cancel Want.

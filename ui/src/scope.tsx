@@ -2,19 +2,19 @@
 import { chosenStart, cleared, episodeToggled, inScope, seasonOn, seasonToggled } from "./scope-adding";
 import { Switch } from "./switch";
 import type { Part, PartNumber, Scope, ShowStatus } from "./types";
-import { PART_STATE_LABEL, countOf, dateLabel, dotJoined, episodeCode, episodeCount, episodeName, newestFirst, pad, seasonLabel, seasonsLabel } from "./words";
+import { PART_STATE_LABEL, countOf, dotJoined, episodeCode, episodeCount, episodeName, newestFirst, pad, partDateLabel, seasonLabel, seasonsLabel } from "./words";
 
-/** `held`: in the Library; it joins the Scope only when ticked. `out`: as the server says (`part::is_out`). */
-export type Episode = PartNumber & { name?: string | null; held?: boolean; air?: string | null; out?: boolean };
+/** `held`: in the Library; it joins the Scope only when ticked. `out` and `out_date`: as the server says (`part::is_out`, `part::out_day`). */
+export type Episode = PartNumber & { name?: string | null; held?: boolean; air?: string | null; out?: boolean; out_date?: string | null };
 
 /** The Parts the picker lists: those with a season and number. */
 export function episodesOf(
-  parts: (Pick<Part, "season" | "number" | "name"> & { release_dates?: Part["release_dates"]; out?: boolean })[],
+  parts: (Pick<Part, "season" | "number" | "name"> & { release_dates?: Part["release_dates"]; out?: boolean; out_date?: string | null })[],
   held: PartNumber[] = [],
 ): Episode[] {
-  return parts.flatMap(({ season, number, name, release_dates, out }) =>
+  return parts.flatMap(({ season, number, name, release_dates, out, out_date }) =>
     season != null && number != null
-      ? [{ season, number, name, air: release_dates?.air, out, held: held.some((p) => p.season === season && p.number === number) }]
+      ? [{ season, number, name, air: release_dates?.air, out, out_date, held: held.some((p) => p.season === season && p.number === number) }]
       : [],
   );
 }
@@ -77,10 +77,11 @@ export function ScopePicker(props: {
       return (
         <li key={season.season}>
           <span className="check held">
-            <span className="pill">{PART_STATE_LABEL.available}</span>
+            <span className="switch-room" />
             <span>
               {seasonLabel(season.season)} <span className="muted">{countOf(held, "episode")}</span>
             </span>
+            <span className="pill">{PART_STATE_LABEL.available}</span>
           </span>
         </li>
       );
@@ -109,8 +110,9 @@ export function ScopePicker(props: {
                 <li key={episode.number}>
                   {episode.held ? (
                     <span className="check held">
-                      <span className="pill">{PART_STATE_LABEL.available}</span>
+                      <span className="switch-room" />
                       <EpisodeName episode={episode} />
+                      <span className="pill">{PART_STATE_LABEL.available}</span>
                     </span>
                   ) : (
                     <label className="check">
@@ -149,18 +151,25 @@ export function ScopePicker(props: {
   return (
     <div className="scope">
       {seasons.length > 0 && (
-        <div className="segmented" role="group" aria-label="Which episodes">
-          <button
-            type="button"
-            className={chosen ? undefined : "on"}
-            aria-pressed={chosen === undefined}
-            onClick={() => onChange({ ...scope, selection: "all" })}
-          >
-            Every episode
-          </button>
-          <button type="button" className={chosen ? "on" : undefined} aria-pressed={chosen !== undefined} onClick={() => chosen || onChange(chosenStart(scope, episodes))}>
-            Choose seasons or episodes
-          </button>
+        <div className="scope-head">
+          <div className="segmented" role="group" aria-label="Which episodes">
+            <button
+              type="button"
+              className={chosen ? undefined : "on"}
+              aria-pressed={chosen === undefined}
+              onClick={() => onChange({ ...scope, selection: "all" })}
+            >
+              Every episode
+            </button>
+            <button type="button" className={chosen ? "on" : undefined} aria-pressed={chosen !== undefined} onClick={() => chosen || onChange(chosenStart(scope, episodes))}>
+              Choose seasons or episodes
+            </button>
+          </div>
+          {chosen && (
+            <button type="button" disabled={empty} onClick={() => onChange(cleared(scope))}>
+              Clear episodes
+            </button>
+          )}
         </div>
       )}
       {seasons.length === 0 && (
@@ -168,9 +177,6 @@ export function ScopePicker(props: {
       )}
       {chosen && (
         <>
-          <button type="button" className="link" disabled={empty} onClick={() => onChange(cleared(scope))}>
-            Clear episodes
-          </button>
           <ul className="scope-seasons">
             {seasons.map((season) => (folded.includes(season.season) ? season.season === folded[0] && fold : row(season)))}
           </ul>
@@ -187,10 +193,11 @@ export function ScopePicker(props: {
 }
 
 function EpisodeName({ episode }: { episode: Episode }) {
+  const date = partDateLabel({ episode: true, out: !!episode.out, out_date: episode.out_date ?? null, air: episode.air });
   return (
     <span>
       <code>{episodeCode(episode.season, episode.number) || pad(episode.number)}</code> {episode.name && episodeName(episode.name)}
-      {episode.air && <span className="muted"> {dateLabel(episode.air)}</span>}
+      {date && <span className="muted"> {date}</span>}
     </span>
   );
 }

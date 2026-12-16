@@ -709,6 +709,17 @@ export function dateLabel(value: string): string {
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+/**
+ * A Part's date, the one reading on every page: an episode not out yet by the day it airs, else the
+ * served `out_date`, which for an episode is the day after it airs. `bare` drops the word.
+ */
+export function partDateLabel(part: { episode: boolean; out: boolean; out_date: string | null; air?: string | null }, bare = false): string | null {
+  const airs = part.episode && !part.out;
+  const date = airs ? (part.air ?? part.out_date) : part.out_date;
+  if (!date) return null;
+  return bare ? dateLabel(date) : `${airs ? "Airs" : "Out"} ${dateLabel(date)}`;
+}
+
 /** "11 Dec 2026, 14:05", local time. */
 export function timeLabel(rfc3339: string): string {
   const date = new Date(rfc3339);

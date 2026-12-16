@@ -24,6 +24,7 @@ const title_lookup = {
   media_path_choice: null,
   media_paths: [],
   out: numbers.map(() => true),
+  out_dates: numbers.map(() => "2011-01-02"),
   suggested_tags: [],
   tags: ["show"],
   title: {

@@ -21,7 +21,7 @@ import { RunningDownload } from "../cancel-download";
 import { CancelWantConfirm } from "../cancel-want";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link } from "../router";
-import { titleNamed } from "../notice";
+import { wantNamed, type Saved } from "../notice";
 import { AddDialog, SearchButton, addWant, type Pick } from "../search";
 import { episodesOf, offersNewEpisodes } from "../scope";
 import { asked, asks, scopeIsEmpty, seasonInScope, seasonToggled, showClick } from "../scope-adding";
@@ -54,6 +54,7 @@ import {
   WANTED_LABEL,
   containerLabel,
   dateLabel,
+  partDateLabel,
   headerLabels,
   momentLabel,
   revisionWord,
@@ -226,14 +227,18 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
       held={held}
       adding={adding.pending}
       error={adding.error}
-      onAdd={(chosen, profileId, scope, mediaPathId, tags, releaseName) =>
-        adding
+      onAdd={(chosen, profileId, scope, mediaPathId, tags, releaseName) => {
+        let added: Saved = false;
+        return adding
           .run(
             () => addWant(chosen, profileId, scope, mediaPathId, tags, releaseName),
-            () => setAsking(undefined),
+            ({ want }) => {
+              added = wantNamed(want);
+              setAsking(undefined);
+            },
           )
-          .then((worked) => worked && titleNamed(title))
-      }
+          .then(() => added);
+      }}
       onClose={() => {
         adding.clear();
         setAsking(undefined);
@@ -1067,17 +1072,11 @@ function InClient({ download }: { download: DownloadProgress }) {
  */
 function ReleaseDate({ part }: { part: DatedPart }) {
   const heldOrOnItsWay = part.state === "available" || part.state === "downloading" || part.state === "processing";
-  if (!part.out_date || heldOrOnItsWay) return null;
+  if (heldOrOnItsWay) return null;
   const episode = part.season != null;
-  const word = episode && !part.out ? "Airs " : part.state === "unreleased" ? "" : "Out ";
-  return (
-    <span className="muted">
-      {" "}
-      {word}
-      {/* `out_date` is the day after airing, unless the source gave no air date. */}
-      {dateLabel(episode && !part.out ? (part.release_dates.air ?? part.out_date) : part.out_date)}
-    </span>
-  );
+  // A film not out has its Not out pill beside it.
+  const date = partDateLabel({ episode, out: part.out, out_date: part.out_date, air: part.release_dates.air }, !episode && part.state === "unreleased");
+  return date && <span className="muted"> {date}</span>;
 }
 
 /** Each file's quality, size, what its headers say, when it came in and where it is. */

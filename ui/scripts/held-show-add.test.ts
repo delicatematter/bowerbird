@@ -40,7 +40,7 @@ const titleGet = (title: object, files = [file(1), file(2)]) => ({
   unchecked: null, upgrades: [], upgrading: false, want: null,
 });
 const lookup = (status: string) => ({
-  known: null, media_path_choice: null, media_paths: [], out: [true, true, true], suggested_tags: [], tags: ["show"],
+  known: null, media_path_choice: null, media_paths: [], out: [true, true, true], out_dates: [null, null, null], suggested_tags: [], tags: ["show"],
   title: { kind: "show", name: "Hollowmere", year: 2011, ids, status, parts: [1, 2, 3].map((number) => ({ season: 1, number, name: `Chapter ${number}` })) },
 });
 const profile = (id: string) => ({ choose_after: "1d", description: null, id, item: {}, levels: [], origin: "builtin", tolerance: "10%" });

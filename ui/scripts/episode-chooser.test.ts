@@ -1,6 +1,6 @@
 // pnpm test
 // #2029: the Add dialog's episode chooser opens at the newest season with an episode out, folds the
-// seasons before it into one row, and shows each episode's air date.
+// seasons before it into one row, and shows each episode's date as the Title page does.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
@@ -26,6 +26,8 @@ const title_lookup = {
   media_path_choice: null,
   media_paths: [],
   out: parts.map((part) => part.season !== 6),
+  // `part::out_day`: the day after airing.
+  out_dates: parts.map((part) => `${2015 + part.season}-03-0${part.number + 1}`),
   suggested_tags: [],
   tags: ["show"],
   title: { kind: "show", name: "Quillon Harbor", year: 2016, ids, parts },
@@ -59,8 +61,8 @@ const seasons = () =>
     });
 
 // Mutations: `bySeason` oldest first (Season 1 leads); `opened` the newest season whatever is out
-// (Season 6 opens); no fold (Seasons 1, 2, 3 each get a row); `EpisodeName` without `air`.
-test("the chooser opens at the newest season out, folds the older ones and shows air dates", async () => {
+// (Season 6 opens); no fold (Seasons 1, 2, 3 each get a row); `EpisodeName` without its date.
+test("the chooser opens at the newest season out, folds the older ones and shows each date", async () => {
   await open();
   assert.deepEqual(seasons(), [
     "Season 6 all 3 episodes, and any added later",
@@ -68,7 +70,7 @@ test("the chooser opens at the newest season out, folds the older ones and shows
     "Seasons 1–4 12 of 12 episodes",
     "Specials 3 episodes",
   ]);
-  assert.match(words(document.querySelector("[role=dialog]")!), /S05E02 Made-up 5\.2 2 Mar 2020/);
+  assert.match(words(document.querySelector("[role=dialog]")!), /S05E02 Made-up 5\.2 Out 3 Mar 2020/);
 });
 
 // Mutation: the fold's `open` ignoring a season picked in part: Season 2's episode stays hidden.

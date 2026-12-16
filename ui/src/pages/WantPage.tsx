@@ -105,7 +105,7 @@ export function WantPage({ wantId }: { wantId: string }) {
   const { want, seasons, needsHelp, title: got, warnings } = loaded.value;
   const { title } = want;
   const parts = seasons.flatMap((group) => group.parts);
-  const episodes = episodesOf(parts.map((part) => ({ ...part, out: part.state !== "unreleased" })));
+  const episodes = episodesOf(parts);
   const show = isShow(title.kind);
   const minutes = show ? undefined : spanMinutes(parts[0]?.running);
   const refresh = (said?: string) => {

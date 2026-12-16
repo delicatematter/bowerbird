@@ -1,7 +1,7 @@
 // The one shell over the page: every dialog and the leave question open in it (#1890).
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { setBackCloses } from "./router";
+import { InDialog, setBackCloses } from "./router";
 
 const FOCUSABLE = ["a[href]", "button", "input:not([type='hidden'])", "select", "textarea", "[tabindex]:not([tabindex='-1'])"].join(", ");
 
@@ -83,7 +83,7 @@ export function Modal(props: {
         onSubmit={props.onSubmit ?? ((event) => event.preventDefault())}
         onKeyDown={props.onKeyDown}
       >
-        {props.children}
+        <InDialog.Provider value={true}>{props.children}</InDialog.Provider>
       </form>
     </div>,
     document.body,

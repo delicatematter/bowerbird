@@ -16,6 +16,7 @@ const title_lookup = {
     { media_path_id: "archive", read_only: true },
   ],
   out: [true],
+  out_dates: ["2019-03-01"],
   suggested_tags: [],
   tags: [],
   title: { kind: "film", name: "Quillmere", year: 2019, ids: { tmdb_id: 7, tvdb_id: null, imdb_id: null }, parts: [{ season: null, number: null, running_minutes: 110 }] },

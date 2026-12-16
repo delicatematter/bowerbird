@@ -9,12 +9,11 @@ import { Dialog } from "./form";
 import { FieldError } from "./fields";
 import { call, type OperationError } from "./api";
 import { MetadataLine } from "./attribution";
-import { titleNamed, type Saved } from "./notice";
+import { wantNamed, type Saved } from "./notice";
 import { Help } from "./help";
 import {
   ErrorBox,
   KindTag,
-  Loading,
   Poster,
   StatePill,
   announceChange,
@@ -198,7 +197,7 @@ export function SearchBar() {
         setOpen(false);
         setText("");
         announceChange();
-        return titleNamed(done.want.title);
+        return wantNamed(done.want);
       },
       (e: unknown) => {
         setAdded((now) => ({ ...now, [key]: { status: "failed", error: toOperationError(e) } }));
@@ -487,7 +486,7 @@ export function AddDialog(props: {
   const [taken, setTaken] = useState<{ listed: string; name: string }>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const held = props.held ?? [];
-  const episodes = episodesOf(looked?.title.parts.map((part, i) => ({ ...part, out: looked.out[i] })) ?? [], held);
+  const episodes = episodesOf(looked?.title.parts.map((part, i) => ({ ...part, out: looked.out[i], out_date: looked.out_dates[i] })) ?? [], held);
   const { wanted, skipped } = scopeSplit(scope, episodes);
   const boxes = Object.entries(NUMBERING_TAGS).map(([tag, words]) => ({
     tag,
@@ -523,6 +522,7 @@ export function AddDialog(props: {
   // On a show's Scope of nothing or several, Pick Release stays chosen and Add waits.
   const kept = show && !notOut && release === "pick";
   const asked: ReleaseChoice = pickAt || kept ? release : "best";
+  // With nothing to pick, Pick Release stays chosen and Add sends Best Release (BEHAVIORS 1.14).
   const releaseChoice = pickAt ? addedWith(asked, list.listed) : asked;
   const listed = JSON.stringify([pickAt, chosen, tags]);
   const releaseName = taken?.listed === listed ? taken.name : undefined;
@@ -537,7 +537,7 @@ export function AddDialog(props: {
   return (
     <Dialog
       label={`Add ${pick.name}`}
-      className="add-dialog"
+      className={asked === "pick" ? "add-dialog picking" : "add-dialog"}
       loading={lookup.status === "loading" || choices.status === "loading"}
       head={
         <div className="dialog-head">
@@ -628,15 +628,16 @@ export function AddDialog(props: {
                 key={one}
                 type="button"
                 role="radio"
-                aria-checked={releaseChoice === one}
-                className={releaseChoice === one ? "on" : undefined}
-                disabled={one === "pick" && releaseChoice !== "pick" && (!pickAt || (asked === "pick" && list.listed === "nothing"))}
+                aria-checked={asked === one}
+                className={asked === one ? "on" : undefined}
+                disabled={one === "pick" && asked !== "pick" && !pickAt}
                 onClick={() => setRelease(one)}
               >
                 {RELEASE_CHOICE_LABEL[one]}
               </button>
             ))}
           </div>
+          {show && !pickAt && <Help text="Pick Release takes one season or one episode" about={RELEASE_CHOICE_LABEL.pick} />}
           {nothing && <span className="muted"> {nothing}</span>}
         </dd>
         {show &&
@@ -659,8 +660,7 @@ export function AddDialog(props: {
       {lookup.status === "failed" && <ErrorBox error={lookup.error} />}
       {show && <ScopePicker episodes={episodes} scope={scope} onChange={setScope} status={looked?.title.status} />}
       {asked === "pick" && list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
-      {releaseChoice === "pick" && list.loaded.status === "loading" && <Loading />}
-      {releaseChoice === "pick" && list.loaded.status === "ready" && list.loaded.value && (
+      {asked === "pick" && list.loaded.status === "ready" && list.loaded.value && (
         <ReleasePicker list={list.loaded.value} picked={releaseName} onPick={(name) => setTaken({ listed, name })} />
       )}
     </Dialog>

@@ -6,7 +6,7 @@ import { Confirm, useConfirm } from "./confirm";
 import { Help } from "./help";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, NotSearched, ReleaseListOutput, Tag, WantSearchOutput } from "./types";
-import { NONE_FITS_LABEL, PART_STATE_LABEL, RELEASE_CHOICE_LABEL, RULED_OUT_LABEL, WANT_STATE_LABEL, qualityLead, sizeTextLabel } from "./words";
+import { JOB_OUTCOME_LABEL, PART_STATE_LABEL, RELEASE_CHOICE_LABEL, RULED_OUT_LABEL, WANT_STATE_LABEL, qualityLead, sizeTextLabel } from "./words";
 import { listedOf, type Listed, type PickAt } from "./release-pick";
 
 /** A Title in the Library, or one not added yet as the add dialog has it. */
@@ -31,15 +31,15 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
 const isRuledOut = (release: ListedRelease) => !release.best && release.ruled_out !== null;
 
 /**
- * Pick Release's head in a word or two: nothing out, nothing found, or none Best Release would
- * take. Null while one is Best or fits.
+ * Pick Release's head in a word or two: nothing out, nothing found, or none that fits and may be
+ * picked. Null while one does.
  */
 export function headWords(list: ReleaseList): string | null {
   if (list.loaded.status !== "ready" || !list.loaded.value) return null;
   const { out, releases } = list.loaded.value;
   if (!out) return PART_STATE_LABEL.unreleased;
-  if (releases.length === 0) return "Nothing found";
-  return releases.some((release) => !isRuledOut(release)) ? null : NONE_FITS_LABEL;
+  if (releases.length === 0) return JOB_OUTCOME_LABEL.nothing_found;
+  return releases.some((release) => release.pickable && !isRuledOut(release)) ? null : JOB_OUTCOME_LABEL.none_fit;
 }
 
 /** Best, then the Releases that fit, then those ruled out: one body each, in the served order. */

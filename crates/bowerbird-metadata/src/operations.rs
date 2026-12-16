@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::id::{PartId, TitleId, WantId};
-use bowerbird_core::part::is_out;
+use bowerbird_core::part::{is_out, out_day};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery, past_the_cache};
 use bowerbird_core::tag::{classify, suggested};
 use bowerbird_core::{
@@ -305,6 +305,9 @@ pub struct TitleLookupOutput {
     /// One per `title.parts`, in order: out today (`part::is_out`). Pick Release lists only
     /// what is out.
     pub out: Vec<bool>,
+    /// One per `title.parts`, in order: the day it is out (`part::out_day`), `YYYY-MM-DD`,
+    /// UTC; null with no date known.
+    pub out_dates: Vec<Option<String>>,
 }
 
 pub struct TitleLookup {
@@ -415,6 +418,9 @@ impl Operation for TitleLookup {
         let out = (title.parts.iter())
             .map(|part| is_out(part, &title.parts, state(part.season, part.number), &today))
             .collect();
+        let out_dates = (title.parts.iter())
+            .map(|part| out_day(part, &title.parts).map(bowerbird_core::date::date))
+            .collect();
         Ok(TitleLookupOutput {
             title,
             tags,
@@ -423,6 +429,7 @@ impl Operation for TitleLookup {
             known,
             suggested_tags,
             out,
+            out_dates,
         })
     }
 }

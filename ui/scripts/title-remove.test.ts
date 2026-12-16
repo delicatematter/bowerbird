@@ -46,6 +46,7 @@ const title_lookup = {
   media_path_choice: { matches: ["films"], media_path_id: "films", path: "/media/films", reason: "rule", rule: null },
   media_paths: [{ media_path_id: "films", read_only: false }],
   out: [true],
+  out_dates: ["2019-03-01"],
   suggested_tags: [],
   tags: [],
   title: { kind: "film", name: "Quillmere", year: 2019, ids: IDS, parts: [{ season: null, number: null, running_minutes: 110 }] },

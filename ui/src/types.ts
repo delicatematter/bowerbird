@@ -4698,6 +4698,11 @@ export type TitleLookupOutput = {
    */
   out: boolean[];
   /**
+   * One per `title.parts`, in order: the day it is out (`part::out_day`), `YYYY-MM-DD`,
+   * UTC; null with no date known.
+   */
+  out_dates: Array<string | null>;
+  /**
    * Tags it does not have that the source suggests: `daily` for a talk or news show,
    * `anime` for a show the source calls anime. Only offered; pass them to want_add's
    * `tags` or tag_add to take them.

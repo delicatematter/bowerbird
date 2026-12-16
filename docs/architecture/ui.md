@@ -365,7 +365,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** a second per-user preference appears; then auth should own a preferences read.
 
 ### The episode chooser opens at the newest season out
-**Chose:** `ScopePicker` lists seasons newest first (`newestFirst`, as the Title page), opens the newest season with an episode out (`title_lookup`'s `out`), folds the seasons before it into one row, and shows each episode's air date. The folded row opens when a season in it is picked in part.
+**Chose:** `ScopePicker` lists seasons newest first (`newestFirst`, as the Title page), opens the newest season with an episode out (`title_lookup`'s `out`), folds the seasons before it into one row, and shows each episode's date as the Title page does (`partDateLabel`, from `title_lookup`'s `out_dates`). The folded row opens when a season in it is picked in part.
 **Over:** every season a row, oldest first, all folded; scrolling the dialog to the newest.
 **Because:** #2029: one episode of a 29-season show meant scrolling past 28 rows, and without dates "last week's" had to be counted. The newest out season is what a person adding one episode most likely wants. A scroll would still leave 28 rows below it.
 **Revisit if:** people mostly add an old season of a long show.
@@ -526,3 +526,9 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Over:** the section's Fields under one page Save with a Test button in the page head, as before #1806; testing only on a click.
 **Because:** the project (#1806): the Fields read as broken. An address and its key only work together, and a state shown far from its connection, gone on reload, said nothing. A test only reads, one status call to each, so showing the state without a click costs little.
 **Revisit if:** Compare holds more than one Sonarr or Radarr; then the rows come from a list, not two fixed keys.
+
+### A link inside a dialog opens a new tab
+**Chose:** `Modal` sets `InDialog`, and `Link` inside it opens its page in a new tab. Held by `ui/scripts/add-dialog-pick.test.ts`.
+**Over:** a same-tab link, or keeping each dialog's choices in the address to restore them on Back.
+**Because:** a dialog's choices live in the page that opened it; the Add dialog's Profiles link dropped them (#2193). A new tab costs nothing to keep.
+**Revisit if:** a dialog needs a link that should leave it.
