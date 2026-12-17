@@ -15,8 +15,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::relay_source::{
-    OWN_TMDB_KEY, RelayRefusal, StandInRelay, app, app_at, call, clock, ok, relay, retry_after_of,
-    save,
+    OWN_TMDB_KEY, QUERY, RelayRefusal, StandInRelay, app, app_at, call, clock, ok, relay,
+    retry_after_of, save,
 };
 
 /// A film id whose answer is not the relay's format.
@@ -121,6 +121,13 @@ fn search(query: &str) -> (String, Option<String>) {
     (q, year)
 }
 
+/// As bowerbird-relay reads a search: a text, and a year of 4 digits if any.
+fn well_asked(query: &str) -> bool {
+    let (q, year) = search(query);
+    let four_digits = |year: &str| year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit());
+    !q.is_empty() && year.as_deref().is_none_or(four_digits)
+}
+
 fn films_found(query: &str) -> Vec<TitleMetadata> {
     let (q, year) = search(query);
     let year = year.map(|year| format!("_{year}")).unwrap_or_default();
@@ -151,6 +158,9 @@ pub(crate) fn own_answer(uri: &Uri, headers: &HeaderMap) -> Option<Response> {
     let segments: Vec<&str> = uri.path().split('/').collect();
     let id = |id: &str| id.parse::<u64>().expect("a number");
     let title = match segments.as_slice() {
+        ["", "search", _] if !well_asked(query) => {
+            return Some(QUERY.into_response());
+        }
         ["", "search", "film"] => {
             return Some(served(&relay::encode_search(&films_found(query)), headers));
         }
@@ -281,6 +291,57 @@ async fn the_relays_own_answers_read_as_the_own_keys_read_the_same_fixture() {
         seen.iter()
             .any(|request| request.starts_with("GET /search/film?q=dune&year=2021 ")),
         "{seen:?}"
+    );
+}
+
+/// #2318: the relay refuses a blank search and a year not of 4 digits; the own keys and the
+/// relay answer both alike.
+#[tokio::test]
+async fn a_blank_search_asks_nothing_and_a_year_not_of_4_digits_is_left_off() {
+    let (tmdb, _) = crate::relay_source::tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    relay.serve(about_own());
+    let direct_dir = tempfile::tempdir().expect("temp dir");
+    let direct = app(direct_dir.path(), &tmdb, &tvdb).await;
+    save(&direct, own_keys()).await;
+    let relayed_dir = tempfile::tempdir().expect("temp dir");
+    let relayed = app(relayed_dir.path(), &tmdb, &tvdb).await;
+    save(&relayed, through(&relay)).await;
+
+    let blank = json!({"name": " \t "});
+    for app in [&direct, &relayed] {
+        let found = ok(app, "title_search", blank.clone()).await;
+        assert_eq!(found["titles"], json!([]), "{found}");
+    }
+    assert!(
+        !relay
+            .seen()
+            .iter()
+            .any(|request| request.contains("/search")),
+        "{:?}",
+        relay.seen()
+    );
+
+    let show = |year: Option<u16>| json!({"kind": "show", "name": "Harbor Lights", "year": year});
+    let own = ok(&direct, "title_search", show(None)).await;
+    assert!(!names_and_ids(&own).is_empty(), "{own}");
+    for year in [0, 999, 12345] {
+        for app in [&direct, &relayed] {
+            let found = ok(app, "title_search", show(Some(year))).await;
+            assert_eq!(names_and_ids(&found), names_and_ids(&own), "{year}");
+        }
+        let film = json!({"kind": "film", "name": "Dune", "year": year});
+        ok(&relayed, "title_search", film).await;
+    }
+    // Each search with its year left off is one URL, so the cache answers the repeats.
+    let searched: Vec<String> = (relay.seen().into_iter())
+        .filter_map(|request| Some(request.split_once(' ')?.1.split_once(' ')?.0.to_owned()))
+        .filter(|path| path.starts_with("/search/"))
+        .collect();
+    assert_eq!(
+        searched,
+        ["/search/show?q=harbor+lights", "/search/film?q=dune"]
     );
 }
 

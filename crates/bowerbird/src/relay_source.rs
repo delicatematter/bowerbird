@@ -81,6 +81,7 @@ pub(crate) struct RelayRefusal(
 );
 
 const UNKNOWN_PATH: RelayRefusal = RelayRefusal(StatusCode::NOT_FOUND, "unknown_path", None);
+pub(crate) const QUERY: RelayRefusal = RelayRefusal(StatusCode::NOT_FOUND, "query", None);
 const CLIENT_LIMIT: RelayRefusal =
     RelayRefusal(StatusCode::TOO_MANY_REQUESTS, "client_limit", Some("120"));
 
@@ -96,7 +97,7 @@ const REFUSALS: [RelayRefusal; 14] = [
     SEARCH_BUDGET,
     CLIENT_TOO_OLD,
     UNKNOWN_PATH,
-    RelayRefusal(StatusCode::NOT_FOUND, "query", None),
+    QUERY,
     RelayRefusal(StatusCode::METHOD_NOT_ALLOWED, "method", None),
     CLIENT_LIMIT,
     RelayRefusal(StatusCode::TOO_MANY_REQUESTS, "address_limit", Some("120")),

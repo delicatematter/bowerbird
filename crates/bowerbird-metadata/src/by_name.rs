@@ -11,10 +11,20 @@ const JOINS: [&str; 3] = [" with ", ": ", " - "];
 /// before its first [`JOINS`] (#2023): a source can miss a long name whole that it finds
 /// by its start. Callers rank the answers against the whole name, so one named exactly
 /// that is still an exact fit, and anything else is no better than before.
+///
+/// A blank name finds nothing with no call, and a year not of 4 digits is left off (#2318):
+/// the relay refuses both, so every source answers them alike.
 pub(crate) async fn search(
     source: &dyn MetadataSource,
     query: &TitleQuery,
 ) -> Result<Vec<TitleMetadata>, OperationError> {
+    if query.name.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let query = &TitleQuery {
+        year: query.year.filter(|year| (1000..=9999).contains(year)),
+        ..query.clone()
+    };
     let found = source.search(query).await;
     let nothing = match &found {
         Ok(found) => found.is_empty(),
