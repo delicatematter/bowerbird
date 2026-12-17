@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::{Frequency, Kind, Span};
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use crate::http_client::Connections;
 use crate::{Clock, HttpClient, HttpError, RateLimit, lock_or_reset};
@@ -61,24 +62,36 @@ const MIN_KEEP: i64 = 60;
 
 /// The relay's config document at `/about`. A relay from before #14 serves `upstreams`
 /// alone; each missing field is the built-in default.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct RelayConfig {
     #[serde(default)]
     pub upstreams: Vec<ServedUpstream>,
+    #[serde(skip_serializing)]
+    #[schemars(skip)]
     pub pace: Option<Pace>,
     /// The lowest Bowerbird the relay serves, `MAJOR.MINOR.PATCH`.
+    #[serde(skip_serializing)]
+    #[schemars(skip)]
     pub min_version: Option<String>,
+    #[serde(skip_serializing)]
+    #[schemars(skip)]
     pub keep_secs: Option<u64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ServedUpstream {
     /// `tmdb` or `tvdb`.
     pub name: String,
+    /// The text to show.
+    pub attribution: String,
+    pub terms: String,
+    pub link: String,
+    #[serde(skip_serializing)]
+    #[schemars(skip)]
     pub paths: Option<Vec<PathRule>>,
 }
 
-/// One path the relay passes on, as its router matches it: the longest `prefix` a path is
+/// One path the relay serves, as its router matches it: the longest `prefix` a path is
 /// under decides, and only `query`'s names may follow.
 #[derive(Debug, Clone, Deserialize)]
 pub struct PathRule {
@@ -173,8 +186,9 @@ pub struct RelayAddress {
 
 #[derive(Default)]
 struct State {
+    /// The built-in defaults until one is `taken`.
     config: RelayConfig,
-    document: Option<serde_json::Value>,
+    taken: bool,
     /// Unix seconds; `None` until the first fetch since start.
     next_fetch: Option<i64>,
     refused: Option<Refused>,
@@ -287,9 +301,9 @@ impl RelayAddress {
 
     /// Takes `document`, fetched now: asked again after its `keep_secs`, or a day. The Rate
     /// limit to set on the address.
-    pub fn follow_fetched(&self, document: serde_json::Value) -> RateLimit {
+    pub fn follow_fetched(&self, document: RelayConfig) -> RateLimit {
         let mut state = self.state();
-        self.take(&mut state, document);
+        take(&mut state, document);
         let keep = match state.config.keep_secs {
             Some(keep) => i64::try_from(keep).unwrap_or(i64::MAX).max(MIN_KEEP),
             None => DAY,
@@ -299,28 +313,12 @@ impl RelayAddress {
 
     /// After a failed fetch: takes `document`, kept from before start; `None` keeps the one
     /// held, else the built-in defaults. Asked again in a minute.
-    pub fn follow_kept(&self, document: Option<serde_json::Value>) -> RateLimit {
+    pub fn follow_kept(&self, document: Option<RelayConfig>) -> RateLimit {
         let mut state = self.state();
         if let Some(document) = document {
-            self.take(&mut state, document);
+            take(&mut state, document);
         }
         self.next_fetch(&mut state, MIN_KEEP)
-    }
-
-    fn take(&self, state: &mut State, document: serde_json::Value) {
-        match serde_json::from_value::<RelayConfig>(document.clone()) {
-            Ok(config) => {
-                let changed = |refused: &Refused| refused.min_version != config.min_version;
-                if state.refused.as_ref().is_some_and(changed) {
-                    state.refused = None;
-                }
-                state.config = config;
-                state.document = Some(document);
-            }
-            Err(error) => {
-                tracing::warn!(address = %self.address, %error, "the relay's /about is not read");
-            }
-        }
     }
 
     fn next_fetch(&self, state: &mut State, keep: i64) -> RateLimit {
@@ -329,8 +327,9 @@ impl RelayAddress {
     }
 
     /// The document held: fetched, kept from before start, or `None`.
-    pub fn document(&self) -> Option<serde_json::Value> {
-        self.state().document.clone()
+    pub fn document(&self) -> Option<RelayConfig> {
+        let state = self.state();
+        state.taken.then(|| state.config.clone())
     }
 
     /// The relay refuses this Bowerbird: its 426, until the daily check or a new
@@ -400,6 +399,15 @@ impl RelayAddress {
     }
 }
 
+fn take(state: &mut State, config: RelayConfig) {
+    let changed = |refused: &Refused| refused.min_version != config.min_version;
+    if state.refused.as_ref().is_some_and(changed) {
+        state.refused = None;
+    }
+    state.config = config;
+    state.taken = true;
+}
+
 /// `prefix` itself, or a path under it, as the relay's router reads it.
 fn under(path: &str, prefix: &str) -> bool {
     path.strip_prefix(prefix)
@@ -422,14 +430,21 @@ mod tests {
 
     use super::*;
 
-    fn address(document: serde_json::Value) -> RelayAddress {
+    /// Each upstream without a credit gets an empty one: a relay always serves it.
+    fn address(mut document: serde_json::Value) -> RelayAddress {
+        for upstream in document["upstreams"].as_array_mut().unwrap() {
+            let upstream = upstream.as_object_mut().unwrap();
+            for field in ["attribution", "terms", "link"] {
+                upstream.entry(field).or_insert(json!(""));
+            }
+        }
         let http = HttpClient::new().unwrap();
         let clock: Clock = std::sync::Arc::new(|| 0);
         let address =
             RelayAddress::new("http://relay.example", &http, Duration::from_secs(1), clock)
                 .unwrap()
                 .at_version("1.4.0");
-        address.follow_fetched(document);
+        address.follow_fetched(serde_json::from_value(document).unwrap());
         address
     }
 
@@ -504,6 +519,20 @@ mod tests {
         assert!(!passed.serves_format(Kind::Film), "pass-through paths only");
         let unlisted = address(json!({"upstreams": [{"name": "tmdb"}]}));
         assert!(!unlisted.serves_format(Kind::Film), "no paths at all");
+    }
+
+    /// #2296: `relay_about` serves the document's credit and nothing of its rules.
+    #[test]
+    fn the_document_serializes_as_its_credit_alone() {
+        let served = address(json!({"upstreams": [{"name": "tmdb", "attribution": "A",
+            "terms": "T", "link": "L", "paths": [{"prefix": "/movie/"}]}],
+            "pace": {"per_second": 1.0, "burst": 1}, "min_version": "1.0.0", "keep_secs": 60,
+            "serves": {"films": "tmdb"}}));
+        assert_eq!(
+            serde_json::to_value(served.document()).unwrap(),
+            json!({"upstreams": [{"name": "tmdb", "attribution": "A", "terms": "T",
+                "link": "L"}]})
+        );
     }
 
     #[test]

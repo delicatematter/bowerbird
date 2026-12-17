@@ -23,6 +23,6 @@ pub use operations::{
     TitleSearchOutput, WantMatch, WantMatchInput, WantMatchOutput, refresh, register,
 };
 pub use pick::{Matched, NoMatch, Pick, find, find_for_want, pick, with_namesakes};
-pub use relay::{About, Relay, RelayAbout, RelayAboutInput, Through, Upstream};
+pub use relay::{Relay, RelayAbout, RelayAboutInput, Through};
 pub use relay_format::RelayFormat;
 pub use sources::{Routing, Sources, Watched};

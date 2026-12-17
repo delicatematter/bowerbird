@@ -5,12 +5,12 @@ use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::{
     CallContext, ErrorKind, ExternalIds, Frequency, Kind, Operation, OperationError,
 };
-use bowerbird_http::{HttpError, MetadataClient, RelayAddress};
+use bowerbird_http::{HttpError, MetadataClient, RelayAddress, RelayConfig};
 use bowerbird_settings::Live;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::RelayFormat;
 use crate::metadata_settings::RelaySettings;
@@ -118,13 +118,15 @@ impl Relay {
         if !through.address.due() {
             return Ok(());
         }
-        let fetched = through.about.relay_document().await;
-        let limit = match &fetched {
-            Ok(document) => through.address.follow_fetched(document.clone()),
-            Err(_) => (through.address).follow_kept(through.about.kept_document().await),
+        let (limit, fetched) = match through.about.relay_document().await {
+            Ok(document) => (through.address.follow_fetched(document), Ok(())),
+            Err(error) => {
+                let kept = through.about.kept_document().await;
+                (through.address.follow_kept(kept), Err(error))
+            }
         };
         through.about.pace(limit);
-        fetched.map(|_| ())
+        fetched
     }
 
     /// The first answer: not found is one. A refusal or no answer goes on to the next, and
@@ -180,7 +182,7 @@ impl Relay {
     }
 
     /// What the first address that answers says to credit; empty with no address.
-    pub async fn about(&self) -> Result<About, OperationError> {
+    pub async fn about(&self) -> Result<RelayConfig, OperationError> {
         let addresses = self.settings.get().addresses.clone();
         let mut refused = None;
         for address in addresses {
@@ -189,7 +191,7 @@ impl Relay {
                 refused = Some(error);
             }
             if let Some(document) = through.address.document() {
-                return serde_json::from_value(document).map_err(|e| through.about.unreadable(e));
+                return Ok(document);
             }
             // Not due again yet, and nothing held from before.
             refused.get_or_insert_with(|| {
@@ -199,7 +201,7 @@ impl Relay {
                 )
             });
         }
-        refused.map_or_else(|| Ok(About::default()), Err)
+        refused.map_or_else(|| Ok(RelayConfig::default()), Err)
     }
 }
 
@@ -275,22 +277,6 @@ impl MetadataSource for Relay {
     }
 }
 
-/// The relay's `/about`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
-pub struct About {
-    pub upstreams: Vec<Upstream>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct Upstream {
-    /// `tmdb` or `tvdb`.
-    pub name: String,
-    /// The text to show.
-    pub attribution: String,
-    pub terms: String,
-    pub link: String,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RelayAboutInput {}
@@ -304,9 +290,13 @@ impl Operation for RelayAbout {
     const DESCRIPTION: &'static str = "The relay's credit for each source.";
     const READ_ONLY: bool = true;
     type Input = RelayAboutInput;
-    type Output = About;
+    type Output = RelayConfig;
 
-    async fn call(&self, _: CallContext, _: RelayAboutInput) -> Result<About, OperationError> {
+    async fn call(
+        &self,
+        _: CallContext,
+        _: RelayAboutInput,
+    ) -> Result<RelayConfig, OperationError> {
         self.relay.about().await
     }
 }

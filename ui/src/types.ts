@@ -3014,6 +3014,15 @@ export type SeedingRule = {
  */
 export type Selection = AllWord | Chosen;
 
+export type ServedUpstream = {
+  /** The text to show. */
+  attribution: string;
+  link: string;
+  /** `tmdb` or `tvdb`. */
+  name: string;
+  terms: string;
+};
+
 /** What a Field holds, and so which input edits it. */
 export type Shape = "text" | "integer" | "number" | "switch" | "span" | "rate" | "percent" | "frequency" | "choice" | "secret" | "profile" | "media_path" | "list" | "map" | "group" | "any";
 
@@ -3727,15 +3736,6 @@ export type Upgrade = {
   reason: string;
 };
 
-export type Upstream = {
-  /** The text to show. */
-  attribution: string;
-  link: string;
-  /** `tmdb` or `tvdb`. */
-  name: string;
-  terms: string;
-};
-
 export type User = {
   /** RFC 3339, UTC. */
   added_at: string;
@@ -4369,7 +4369,7 @@ export type RefusalListOutput = {
 };
 
 export type RelayAboutOutput = {
-  upstreams: Upstream[];
+  upstreams: ServedUpstream[];
 };
 
 export type ReleaseExplainOutput = {

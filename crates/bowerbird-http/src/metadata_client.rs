@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 
 use crate::http_client::authority;
 use crate::rate_limiter::retry_after;
-use crate::relay::{RELAY_RATE_LIMIT, RelayCall, TOO_OLD_HINT};
+use crate::relay::{RELAY_RATE_LIMIT, RelayCall, RelayConfig, TOO_OLD_HINT};
 use crate::{
     HttpClient, HttpError, MAX_BODY_BYTES, RateLimit, RateLimitKey, RelayAddress, read_body,
 };
@@ -118,7 +118,7 @@ impl MetadataClient {
 
     /// The relay's config document, kept in the File cache. Asked outside the Rate limit:
     /// the relay serves it to every client, and a spent day must not hide a new one.
-    pub async fn relay_document(&self) -> Result<serde_json::Value, OperationError> {
+    pub async fn relay_document(&self) -> Result<RelayConfig, OperationError> {
         let url = self.url(DOCUMENT, &[])?;
         self.sent.fetch_add(1, Ordering::Relaxed);
         let fetched = match self
@@ -141,7 +141,7 @@ impl MetadataClient {
     }
 
     /// The config document [`Self::relay_document`] last kept, while the File cache holds it.
-    pub async fn kept_document(&self) -> Option<serde_json::Value> {
+    pub async fn kept_document(&self) -> Option<RelayConfig> {
         let url = self.url(DOCUMENT, &[]).ok()?;
         let body = self.cache.get(url.as_str()).await?;
         serde_json::from_slice(&body).ok()
