@@ -21,7 +21,7 @@ import { RunningDownload } from "../cancel-download";
 import { CancelWantConfirm } from "../cancel-want";
 import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
 import { Link } from "../router";
-import { wantNamed, type Saved } from "../notice";
+import { sayChanged, wantNamed, type Saved } from "../notice";
 import { AddDialog, SearchButton, addWant, type Pick } from "../search";
 import { episodesOf, offersNewEpisodes } from "../scope";
 import { asked, asks, scopeIsEmpty, seasonInScope, seasonToggled, showClick } from "../scope-adding";
@@ -538,6 +538,7 @@ function Facts(props: {
       <dt>Profile</dt>
       <dd>
         <ProfileSetting
+          title={title}
           current={title.profile_id}
           onChoose={(profile_id) => call<TitleSetOutput>("title_set", { title_id: title.id, profile_id })}
           minutes={spanMinutes(part?.running)}
@@ -549,7 +550,9 @@ function Facts(props: {
         <SavedSwitch
           label="Never upgrade"
           on={title.never_upgrade}
-          onSet={(never_upgrade) => call<TitleSetOutput>("title_set", { title_id: title.id, never_upgrade })}
+          onSet={(never_upgrade) =>
+            call<TitleSetOutput>("title_set", { title_id: title.id, never_upgrade }).then((changed) => sayChanged(title, changed))
+          }
         />
       </dd>
       {show && offersNewEpisodes(title.status) && (

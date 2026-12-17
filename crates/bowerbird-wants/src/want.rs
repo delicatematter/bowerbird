@@ -2731,36 +2731,39 @@ fn change_scope(
     Ok(rescoped)
 }
 
-/// [`widen`] in the caller's transaction, answering the Events to publish after commit:
-/// none when the Want already had that Scope and no Part moved.
+/// [`widen`] in the caller's transaction, answering what it did and the Events to publish
+/// after commit: none when the Want already had that Scope and no Part moved.
 pub fn widen_in(
     transaction: &Connection,
     id: &WantId,
     asked: &Scope,
     today: &str,
     by: Option<&str>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(Rescoped, Vec<LoggedEvent>), StoreError> {
     let widened = |before: &Scope| before.widened(asked);
-    let (_, logged) = change_scope_in(transaction, id, widened, today, Moves::Unskip, by)?;
-    Ok(logged)
+    change_scope_in(transaction, id, widened, today, Moves::Unskip, by)
 }
 
 /// A pick is an ask: the Title's one Want widened to the Parts picked for, which reopens a
 /// done or canceled one, else a new matched Want of just those Parts (#1057). The Title's
 /// Profile, or its never-upgrade, stays. A new Want of held Parts is done at once, without
 /// `want_fulfilled`: nothing is fetched yet, as in [`give_adopted_profile`]. Answers the
-/// Want and the Events to publish after commit.
+/// episodes it unskipped, in order, and the Events to publish after commit.
 pub fn ask_pick(
     transaction: &Connection,
     title_id: &TitleId,
     picked: &[Part],
     by: &str,
-) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
+) -> Result<(Vec<PartNumber>, Vec<LoggedEvent>), StoreError> {
     let scope = held_scope(title(transaction, title_id)?.kind, picked, false);
     let today = date::today();
     if let Some(id) = held_by(transaction, title_id, None)? {
-        let logged = widen_in(transaction, &id, &scope, &today, Some(by))?;
-        return Ok((id, logged));
+        let (rescoped, logged) = widen_in(transaction, &id, &scope, &today, Some(by))?;
+        let mut numbers: Vec<PartNumber> = (rescoped.unskipped.iter())
+            .filter_map(|change| change.part.part_number())
+            .collect();
+        numbers.sort();
+        return Ok((numbers, logged));
     }
     let now = date::timestamp(date::now_seconds());
     let mut record = WantRecord::new(title_id.clone(), &scope, Some(now.clone()));
@@ -2777,7 +2780,7 @@ pub fn ask_pick(
         by: Some(by.to_owned()),
         want,
     };
-    Ok((record.id, vec![event_log::append(transaction, &event)?]))
+    Ok((Vec::new(), vec![event_log::append(transaction, &event)?]))
 }
 
 fn change_scope_in(

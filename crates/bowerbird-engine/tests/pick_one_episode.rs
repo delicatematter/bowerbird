@@ -215,3 +215,23 @@ async fn a_running_episode_reads_running_on_its_season_list() {
     assert!(rows.iter().all(|row| row["best"] == false), "{rows:#?}");
     assert_eq!(row(&rows, E2_UHD)["ruled_out"], "Not wanted", "{rows:#?}");
 }
+
+/// Taking a season pack for a one-episode Want answers the episodes it widened the Want by;
+/// taking that episode alone answers none (#2220). Mutation: `ask_pick` answering no
+/// episodes fails the pack.
+#[tokio::test(start_paused = true)]
+async fn a_pack_taken_for_one_episode_answers_the_episodes_it_widened_by() {
+    const PACK: &str = "Fernhollow.S01.2160p.WEB-DL-GROUP";
+    for (name, widened) in [
+        (E1_UHD, json!([])),
+        (PACK, json!([{"season": 1, "number": 2}])),
+    ] {
+        let h = Harness::new();
+        let title_id = h.wanted_first_episode().await;
+        h.tracker.find(vec![release(E1_UHD), release(PACK)]);
+        h.season_list(&title_id).await;
+        let input = json!({"title_id": title_id, "release_name": name});
+        let taken = h.call("want_search", input).await.unwrap();
+        assert_eq!(taken["widened"], widened, "{name}: {taken:#?}");
+    }
+}

@@ -115,6 +115,8 @@ pub struct Changed {
     pub jobs: Vec<Job>,
     /// Why a new Profile searched nothing; null when it searched or the Profile stayed.
     pub not_searched: Option<NotSearched>,
+    /// It started a search. A Job only judged again is not one.
+    pub searching: bool,
 }
 
 pub(crate) struct Inner {
@@ -2438,13 +2440,14 @@ impl Engine {
     /// `want_changed` says what it did when the Title has a Want, `title_changed` otherwise; a call
     /// that changes nothing logs nothing. A Title given its first Want logs `want_added`, then
     /// `want_changed`. A running Download the new Profile rules out is
-    /// replaced once another is found ([`Engine::ruled_out`]).
+    /// replaced once another is found ([`Engine::ruled_out`]). Answers also the Want it gave
+    /// a Title that had none.
     pub async fn set_title(
         &self,
         title_id: TitleId,
         change: TitleChange,
         by: String,
-    ) -> Result<(Title, Changed), OperationError> {
+    ) -> Result<(Title, Changed, Option<WantId>), OperationError> {
         if let Some(profile_id) = change.profile_id.clone() {
             bowerbird_wants::check_profile(&self.inner.plugins.profiles, &profile_id)?;
             // The Profile is the Want's: only a Want looks for better. A Title with none
@@ -2497,6 +2500,7 @@ impl Engine {
                             before.name
                         )));
                     };
+                    let want_id = want.id.clone();
                     let event = Event::WantChanged {
                         by: Some(by),
                         want,
@@ -2504,10 +2508,10 @@ impl Engine {
                     };
                     let events = vec![added, event_log::append(&transaction, &event)?];
                     transaction.commit()?;
-                    Ok(Some((title, events, said, started)))
+                    Ok(Some((title, events, said, started, want_id)))
                 })
                 .await?;
-            if let Some((title, events, said, started)) = adopted {
+            if let Some((title, events, said, started, want_id)) = adopted {
                 self.searched_seasons(&started).await;
                 for event in events {
                     self.inner.bus.publish(event);
@@ -2515,16 +2519,17 @@ impl Engine {
                 self.started(started.iter().map(|job| &job.id));
                 let changed = Changed {
                     change: Some(said),
+                    searching: !started.is_empty(),
                     jobs: started,
                     not_searched: unsearched,
                 };
-                return Ok((title, changed));
+                return Ok((title, changed, Some(want_id)));
             }
         }
         loop {
             let set = self.try_set_title(title_id.clone(), change.clone(), by.clone());
-            if let Some(set) = set.await? {
-                return Ok(set);
+            if let Some((title, changed)) = set.await? {
+                return Ok((title, changed, None));
             }
             tracing::info!(%title_id, "the Job or its Title changed while judging; judging again");
         }
@@ -2709,6 +2714,7 @@ impl Engine {
                     change: said.clone().or_else(|| settings.clone()),
                     jobs,
                     not_searched: unsearched,
+                    searching: !searched.is_empty(),
                 };
                 let event = match (said, settings) {
                     (Some(change), _) => Some(match want {
@@ -2773,7 +2779,7 @@ impl Engine {
         if want.title.profile_id.as_ref() == Some(&profile_id) {
             return Ok((want, Changed::default()));
         }
-        let (_, changed) = self.set_title(want.title.id, change, by).await?;
+        let (_, changed, _) = self.set_title(want.title.id, change, by).await?;
         let want = self
             .inner
             .store

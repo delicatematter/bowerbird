@@ -245,6 +245,7 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
       <dt>Profile</dt>
       <dd>
         <ProfileSetting
+          title={want.title}
           current={want.title.profile_id}
           minutes={minutes}
           onChoose={(profile_id) => call<WantSetOutput>("want_set", { want_id: want.id, profile_id })}

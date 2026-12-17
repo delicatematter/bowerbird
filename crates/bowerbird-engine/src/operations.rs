@@ -669,6 +669,8 @@ pub struct WantSearchOutput {
     pub part_ids: Vec<PartId>,
     /// Why it searched nothing, or for a plan would: no Job started.
     pub not_searched: Option<NotSearched>,
+    /// The episodes a pick widened the Title's Want by, in order.
+    pub widened: Vec<PartNumber>,
 }
 
 pub struct WantSearch {
@@ -713,6 +715,7 @@ impl Operation for WantSearch {
                 jobs: Vec::new(),
                 part_ids: Vec::new(),
                 not_searched: Some(NotSearched::Canceled),
+                widened: Vec::new(),
             });
         }
         if input.plan {
@@ -721,6 +724,7 @@ impl Operation for WantSearch {
                 jobs: Vec::new(),
                 part_ids,
                 not_searched,
+                widened: Vec::new(),
             });
         }
         // The plan's refusal: no Job is started only to fail.
@@ -729,17 +733,22 @@ impl Operation for WantSearch {
                 jobs: Vec::new(),
                 part_ids: Vec::new(),
                 not_searched: Some(why),
+                widened: Vec::new(),
             });
         }
-        let jobs = match input.release_name {
-            Some(name) => (self.engine).pick(title_id, name, &context.caller).await?,
-            None => self.engine.search_title(title_id).await?,
+        let (jobs, widened) = match input.release_name {
+            Some(name) => {
+                let (job, widened) = (self.engine).pick(title_id, name, &context.caller).await?;
+                (vec![job], widened)
+            }
+            None => (self.engine.search_title(title_id).await?, Vec::new()),
         };
         let part_ids = jobs.iter().flat_map(|job| job.part_ids.clone()).collect();
         Ok(WantSearchOutput {
             jobs,
             part_ids,
             not_searched: None,
+            widened,
         })
     }
 }
@@ -885,6 +894,8 @@ pub struct TitleSetOutput {
     pub title: Title,
     #[serde(flatten)]
     pub changed: Changed,
+    /// The Want a Profile gave a Title that had none.
+    pub want_added: Option<WantId>,
 }
 
 pub struct TitleSet {
@@ -912,11 +923,15 @@ impl Operation for TitleSet {
             profile_id: input.profile_id,
             never_upgrade: input.never_upgrade,
         };
-        let (title, changed) = self
+        let (title, changed, want_added) = self
             .engine
             .set_title(input.title_id, change, context.caller.to_string())
             .await?;
-        Ok(TitleSetOutput { title, changed })
+        Ok(TitleSetOutput {
+            title,
+            changed,
+            want_added,
+        })
     }
 }
 
@@ -1725,10 +1740,7 @@ impl Operation for JobGet {
 fn part_numbers(connection: &Connection, ids: &[PartId]) -> Result<Vec<PartNumber>, StoreError> {
     let mut numbers = Vec::new();
     for id in ids {
-        let part = want::part(connection, id)?;
-        if let (Some(season), Some(number)) = (part.season, part.number) {
-            numbers.push(PartNumber { season, number });
-        }
+        numbers.extend(want::part(connection, id)?.part_number());
     }
     numbers.sort();
     Ok(numbers)

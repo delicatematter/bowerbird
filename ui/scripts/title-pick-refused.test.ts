@@ -59,7 +59,7 @@ test("a Take refused for no Tracker says No Tracker", async () => {
 });
 
 test("a Take that starts a Job closes the panel", async () => {
-  const page = await take({ jobs: [job], part_ids: ["part_film"], not_searched: null });
+  const page = await take({ jobs: [job], part_ids: ["part_film"], not_searched: null, widened: [] });
   assert.ok(!takeShown(page), "the panel closed");
   assert.doesNotMatch(page.text(), /Read-only|No Tracker|No place/);
 });

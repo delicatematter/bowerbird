@@ -364,8 +364,8 @@ pub fn import_item(
         Some(held) if held.state == WantState::Canceled => {}
         Some(held) => {
             let today = date::today();
-            let widened = want::widen_in(connection, &held.id, &scope, &today, by)?;
-            brought.logged.extend(widened);
+            let (_, logged) = want::widen_in(connection, &held.id, &scope, &today, by)?;
+            brought.logged.extend(logged);
         }
         None => {
             let new = want::NewWant {

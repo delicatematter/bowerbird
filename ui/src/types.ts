@@ -4856,7 +4856,11 @@ export type TitleSetOutput = {
   jobs: Job[];
   /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */
   not_searched: NotSearched | null;
+  /** It started a search. A Job only judged again is not one. */
+  searching: boolean;
   title: Title;
+  /** The Want a Profile gave a Title that had none. */
+  want_added: WantId | null;
 };
 
 export type TokenListOutput = {
@@ -5050,6 +5054,8 @@ export type WantSearchOutput = {
   not_searched: NotSearched | null;
   /** The Parts searched, or for a plan those it would search. */
   part_ids: PartId[];
+  /** The episodes a pick widened the Title's Want by, in order. */
+  widened: PartNumber[];
 };
 
 export type WantSetOutput = {
@@ -5065,6 +5071,8 @@ export type WantSetOutput = {
   jobs: Job[];
   /** Why a new Profile searched nothing; null when it searched or the Profile stayed. */
   not_searched: NotSearched | null;
+  /** It started a search. A Job only judged again is not one. */
+  searching: boolean;
   /** As it is now. */
   want: Want;
 };

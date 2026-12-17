@@ -111,7 +111,7 @@ test("an incomplete file's row shows its Want and picks a Release for its episod
         releases: [{ best: true, held: false, indexer_id: "t", name: RELEASE, pickable: true, quality: { resolution: "1080p", source: "web_dl", modifier: null }, ruled_out: null, seeders: 9, size: "2GB" }],
         unsearched: [],
       },
-      want_search: { jobs: [{ id: "job_1" }], part_ids: ["part_s1e2"], not_searched: null },
+      want_search: { jobs: [{ id: "job_1" }], part_ids: ["part_s1e2"], not_searched: null, widened: [] },
     }),
   );
   assert.deepEqual(actions(rows(page)[0]), ["Searching", "Pick Release"]);

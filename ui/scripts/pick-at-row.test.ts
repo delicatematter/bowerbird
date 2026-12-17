@@ -95,7 +95,7 @@ async function page() {
     title_get,
     tracker_list: { scripts: [], trackers: [] },
     release_list: { out: true, releases: [PACK, TOO_BIG, OTHER], unsearched: [], terms: [], running_release: null },
-    want_search: { jobs: [{ id: "job_1" }], part_ids: [], not_searched: null },
+    want_search: { jobs: [{ id: "job_1" }], part_ids: [], not_searched: null, widened: [] },
   });
 }
 

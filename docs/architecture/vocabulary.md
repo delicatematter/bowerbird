@@ -117,7 +117,7 @@ One Want per Title, for the Title's whole life: never deleted, never replaced. I
 | Step | Meaning |
 |---|---|
 | Ask | `want_add`, Event `want_added`: the Title's first ask makes its Want. |
-| Widen | `want::widen`, `Scope::widened`: asking again for a Title with a Want, or clicking a season on its page, makes its Scope the union of the old and the asked, which reopens it. A Profile named replaces the Title's. |
+| Widen | `want::widen`, `Scope::widened`: asking again for a Title with a Want, or clicking a season on its page, makes its Scope the union of the old and the asked, which reopens it. A Profile named replaces the Title's. A pick widens too; `want_search` answers the episodes it added as `widened`. |
 | Matched | `Want::matched`: a Metadata source confirmed the Title and added its Parts. |
 | Needs a match | `Title::needs_pick`: several of the source's Titles fit its name, or a Near match its files contradict, and nothing settles it; an id resolves it. |
 | Near match | `Pick::Near`: the only search result agreeing with a Title's name, and only by a stripped suffix, an alias or a year off. |

@@ -11,8 +11,8 @@ use bowerbird_core::part;
 use bowerbird_core::plugin::{EpisodeOrder, PartMetadata};
 use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::{
-    Caller, ErrorKind, ExternalIds, Kind, OperationError, Part, PartState, Quality, Release,
-    SearchTerms, Size, Tag, Title, date, languages_words,
+    Caller, ErrorKind, ExternalIds, Kind, OperationError, Part, PartNumber, PartState, Quality,
+    Release, SearchTerms, Size, Tag, Title, date, languages_words,
 };
 use bowerbird_library::media_file;
 use bowerbird_rules::{CompiledProfile, TITLE_MATCH, Unmet};
@@ -805,13 +805,14 @@ impl Engine {
     /// Takes the Release named for the Title, from the newest list still good, else from
     /// one more search: the Title's Want is asked for its Parts (`want::ask_pick`), its Job
     /// starts at Fetch, and its Parts are marked picked. `caller` judges a Title with no
-    /// Profile under their New Want Profile.
+    /// Profile under their New Want Profile. Answers the Job and the episodes the ask
+    /// widened the Want by.
     pub(crate) async fn pick(
         &self,
         title_id: TitleId,
         name: String,
         caller: &Caller,
-    ) -> Result<Vec<Job>, OperationError> {
+    ) -> Result<(Job, Vec<PartNumber>), OperationError> {
         self.check_placeable(&title_id).await?;
         let mut subject = self.stored(title_id.clone()).await?;
         if subject.title.removed {
@@ -866,7 +867,7 @@ impl Engine {
         let release = chosen.release;
         let picked = subject.of(&parts);
         let by = caller.to_string();
-        let (job, logged) = self
+        let (job, widened, logged) = self
             .inner
             .store
             .call(move |c| {
@@ -879,7 +880,7 @@ impl Engine {
                     let other = bowerbird_core::title::name_and_year(&other.name, other.year);
                     return Err(StoreError::Conflict(format!("{other} is downloading it")));
                 }
-                let (_, mut logged) = want::ask_pick(&transaction, &title_id, &picked, &by)?;
+                let (widened, mut logged) = want::ask_pick(&transaction, &title_id, &picked, &by)?;
                 if let Some(replacing) = &replacing {
                     let in_pick = |part: &PartId| parts.contains(part);
                     if replacing.part_ids.iter().all(in_pick) {
@@ -889,7 +890,7 @@ impl Engine {
                         };
                         let job = job::ask_pick_over(&transaction, replacing, pick, &steps, by)?;
                         transaction.commit()?;
-                        return Ok((job, logged));
+                        return Ok((job, widened, logged));
                     }
                     let taken: Vec<PartId> = (replacing.part_ids.iter())
                         .filter(|part| in_pick(part))
@@ -901,14 +902,14 @@ impl Engine {
                     job::start_picked(&transaction, &title_id, &parts, &release, &steps, &by)?;
                 transaction.commit()?;
                 logged.push(started);
-                Ok((job, logged))
+                Ok((job, widened, logged))
             })
             .await?;
         for event in logged {
             self.inner.bus.publish(event);
         }
         self.started([&job.id]);
-        Ok(vec![job])
+        Ok((job, widened))
     }
 
     /// What want_add's `release_name` needs: a check before the Want is written, and the

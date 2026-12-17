@@ -41,6 +41,16 @@ pub struct Part {
     pub tvdb_id: Option<u64>,
 }
 
+impl Part {
+    /// Where it sits in a show; `None` for a film or a Part not numbered by season.
+    pub fn part_number(&self) -> Option<PartNumber> {
+        Some(PartNumber {
+            season: self.season?,
+            number: self.number?,
+        })
+    }
+}
+
 /// What [`out_day`] reads of a Part, stored or only listed by the metadata source.
 #[derive(Debug, Clone, Copy)]
 pub struct Dated<'a> {

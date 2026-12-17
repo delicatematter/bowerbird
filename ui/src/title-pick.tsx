@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { call } from "./api";
+import { sayTaken } from "./notice";
 import type { PickAt } from "./release-pick";
 import { PickPanel, useReleaseList } from "./release-picker";
 import type { Part, Title, WantSearchOutput } from "./types";
@@ -35,7 +36,10 @@ export function TitlePick(props: { title: Title; parts: Part[]; at: PickAt; onCl
       heading={RELEASE_CHOICE_LABEL.pick}
       list={list}
       take={(name) => call<WantSearchOutput>("want_search", { title_id: title.id, release_name: name })}
-      onTaken={onClose}
+      onTaken={(answer) => {
+        sayTaken(title, answer);
+        onClose();
+      }}
       onClose={onClose}
     >
       {show && (

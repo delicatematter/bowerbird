@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { ErrorBox, ErrorWords, Loading, useAction, useChoices } from "./common";
 import { Link } from "./router";
 import { ProfileLevels } from "./level-bar";
+import { type Changed, type Titled, sayChanged } from "./notice";
 import { DEFAULT_PROFILE_LABEL } from "./words";
 
 export function ProfileSelect(props: {
@@ -61,14 +62,15 @@ export function ProfileSelect(props: {
   );
 }
 
-/** A Profile saved as soon as it is picked; `current` null is none yet. */
+/** A Profile saved as soon as it is picked, saying what it did; `current` null is none yet. */
 export function ProfileSetting(props: {
+  title: Titled;
   current: string | null;
-  onChoose: (profileId: string) => Promise<unknown>;
+  onChoose: (profileId: string) => Promise<Changed>;
   beside?: ReactNode;
   minutes?: number | null;
 }) {
-  const { onChoose, beside, minutes } = props;
+  const { title, onChoose, beside, minutes } = props;
   const current = props.current ?? "";
   const action = useAction();
   const [picked, setPicked] = useState<string>();
@@ -76,7 +78,7 @@ export function ProfileSetting(props: {
   useEffect(() => setPicked(undefined), [current, action.error]);
   const choose = (id: string) => {
     setPicked(id);
-    action.run(() => onChoose(id));
+    action.run(() => onChoose(id), (changed) => sayChanged(title, changed));
   };
   return (
     <>

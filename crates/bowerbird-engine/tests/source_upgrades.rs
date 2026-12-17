@@ -576,3 +576,27 @@ async fn upgrades_turned_on_with_a_profile_search_alike_with_a_want_or_none() {
         );
     }
 }
+
+/// #2220: `title_set` answers that it started a search, and names the Want a Profile gave a
+/// Title with none, so a page can say both. Mutation: `searching: false` in either arm of
+/// `set_title`, or `want_added: None` in the adopted one, fails a case.
+#[tokio::test(start_paused = true)]
+async fn a_new_profile_answers_its_search_and_the_want_it_gave() {
+    for monitored in [true, false] {
+        let mut h = Harness::new(&[1, 2, 3], &[]);
+        h.monitored = monitored;
+        h.import(Upgrades::Off).await;
+        h.run(now() - HOUR, 1).await;
+        let title_id = h.title_id().await;
+        let on = json!({ "title_id": title_id, "profile_id": "uhd", "never_upgrade": false });
+        let answer = h.call("title_set", on.clone()).await;
+        assert_eq!(answer["searching"], true, "{answer:#}");
+        let want_id = answer["jobs"][0]["want_id"].clone();
+        let added = if monitored { Value::Null } else { want_id };
+        assert_eq!(answer["want_added"], added, "{answer:#}");
+
+        let again = h.call("title_set", on).await;
+        assert_eq!(again["searching"], false, "{again:#}");
+        assert_eq!(again["want_added"], Value::Null, "{again:#}");
+    }
+}

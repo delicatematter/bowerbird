@@ -2,7 +2,8 @@
 // it has a page. It lives in the app's frame, so one said before a page change shows on the next page.
 import { useEffect, useState } from "react";
 import { Link } from "./router";
-import { DONE_LABEL, nameAndYear } from "./words";
+import type { TitleSetOutput, WantSearchOutput } from "./types";
+import { ATTEMPT_OUTCOME_LABEL, DONE_LABEL, WANTED_LABEL, WANT_STATE_LABEL, episodesLabel, nameAndYear } from "./words";
 
 /** What an action touched: its name, and its page when it has one. */
 export type NoticeTarget = { name?: string; to?: string };
@@ -52,6 +53,29 @@ export async function sayDone(submit: Submit, saving: Promise<Saved>): Promise<S
   }
   if (saved) say({ word: DONE_LABEL[submit], ...saved });
   return saved;
+}
+
+export type Titled = { id: string; name: string; year?: number | null };
+
+/** What `title_set` and `want_set` answer they did; only `title_set` can add a Want. */
+export type Changed = Pick<TitleSetOutput, "change" | "searching" | "not_searched"> & Partial<Pick<TitleSetOutput, "want_added">>;
+
+/**
+ * A Profile or Never upgrade saved: Wanted, linking the Want it gave a Title with none, else Saved; then
+ * whether it searched (#2220).
+ */
+export function sayChanged(title: Titled, changed: Changed) {
+  if (changed.change === null) return;
+  const { searching, not_searched, want_added } = changed;
+  const answer = searching ? WANT_STATE_LABEL.searching : not_searched ? WANT_STATE_LABEL[not_searched] : undefined;
+  if (want_added) say({ word: WANTED_LABEL, ...wantNamed({ id: want_added, title }), answer });
+  else say({ word: DONE_LABEL.Save, ...titleNamed(title), answer });
+}
+
+/** A Take: Taken, then the episodes it widened the Want by (#2220). */
+export function sayTaken(title: Titled, { widened }: Pick<WantSearchOutput, "widened">) {
+  const answer = widened.length > 0 ? `${WANTED_LABEL} ${episodesLabel(widened)}` : undefined;
+  say({ word: ATTEMPT_OUTCOME_LABEL.taken, ...titleNamed(title), answer });
 }
 
 /** Mounted once; it fades out by CSS and goes when the fade ends. */
