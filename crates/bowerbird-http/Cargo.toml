@@ -12,7 +12,7 @@ bowerbird-core.workspace = true
 futures.workspace = true
 jiff.workspace = true
 metrics.workspace = true
-regex = { workspace = true, optional = true }
+regex.workspace = true
 reqwest.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -25,12 +25,11 @@ webpki-root-certs.workspace = true
 [dev-dependencies]
 axum.workspace = true
 flate2.workspace = true
-regex.workspace = true
 tokio = { workspace = true, features = ["test-util", "io-util"] }
 
 [features]
 # `testing::replay`, the stand-in proxy and the Fixture scrubber, for other crates' tests.
-testing = ["dep:axum", "dep:regex", "tokio/io-util"]
+testing = ["dep:axum", "tokio/io-util"]
 
 [[example]]
 name = "scrub"

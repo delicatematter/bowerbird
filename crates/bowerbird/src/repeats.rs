@@ -8,6 +8,7 @@ const EXEMPT: &[(&str, &[&str])] = &[
     (
         "a repeat is not found or a conflict",
         &[
+            "adapter_fixture_remove",
             "library_adopt",
             "secret_remove",
             "sign_in_hold_clear",

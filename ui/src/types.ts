@@ -142,6 +142,17 @@ export type AdapterContractLimits = {
   sign_ins: Frequency;
 };
 
+/** A Recorded response kept with an Adapter, and what it should yield. */
+export type AdapterFixture = {
+  by?: CallerName | null;
+  expect?: FixtureExpect | null;
+  function: RequestFunction;
+  /** RFC 3339, UTC. Absent for a built-in Adapter's fixture, which is read only. */
+  kept_at?: string | null;
+  name: FixtureName;
+  response: SiteResponse;
+};
+
 /** An Adapter's id: its Config item's name, or a built-in Adapter's. */
 export type AdapterId = string;
 
@@ -918,6 +929,32 @@ export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
 
 /** Which Metadata source serves films. */
 export type FilmSource = "tmdb" | "radarr_metadata" | "relay";
+
+/**
+ * What a fixture should yield. Unset: no error and no failure thrown, and from a Listing
+ * page at most half its Listings dropped.
+ */
+export type FixtureExpect = {
+  failure: string;
+} | {
+  at_least: number;
+};
+
+export type FixtureName = string;
+
+export type FixtureSource = {
+  recent: {
+    index: number;
+    indexer_id: IndexerId;
+  };
+} | {
+  response: RecordedResponse;
+} | {
+  fixture: {
+    adapter: AdapterId;
+    name: FixtureName;
+  };
+};
 
 /** A metadata source's Title, and whether Bowerbird already has it. */
 export type Found = {
@@ -4092,6 +4129,30 @@ export type AdapterContractOutput = {
   other_errors: string;
 };
 
+export type AdapterFixtureKeepOutput = {
+  by?: CallerName | null;
+  /**
+   * `kept` or `replaced`; null when that name already held the same fixture, which then
+   * keeps its `kept_at`.
+   */
+  change: string | null;
+  expect?: FixtureExpect | null;
+  function: RequestFunction;
+  /** RFC 3339, UTC. Absent for a built-in Adapter's fixture, which is read only. */
+  kept_at?: string | null;
+  name: FixtureName;
+  response: SiteResponse;
+};
+
+export type AdapterFixtureListOutput = {
+  /** By name. */
+  fixtures: AdapterFixture[];
+};
+
+export type AdapterFixtureRemoveOutput = {
+  removed: FixtureName;
+};
+
 export type AdapterListOutput = {
   /** Built in or from Config, by id. */
   adapters: ListedAdapter[];
@@ -5233,6 +5294,26 @@ export type WarningListOutput = {
 export type AdapterContractInput = {
   /** A built-in Adapter whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none. */
   adapter?: AdapterId | null;
+};
+
+export type AdapterFixtureKeepInput = {
+  /** An added Adapter. */
+  adapter: AdapterId;
+  expect?: FixtureExpect | null;
+  /** Where the response comes from. */
+  from: FixtureSource;
+  /** Keeping a name again replaces that fixture. */
+  name: FixtureName;
+};
+
+export type AdapterFixtureListInput = {
+  adapter: AdapterId;
+};
+
+export type AdapterFixtureRemoveInput = {
+  adapter: AdapterId;
+  /** As `adapter_fixture_list` names it. */
+  name: FixtureName;
 };
 
 export type AdapterListInput = Record<string, never>;

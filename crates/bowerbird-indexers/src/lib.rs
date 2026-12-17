@@ -3,6 +3,7 @@
 
 mod adapter;
 mod adapter_contract;
+mod adapter_fixture;
 mod gauges;
 mod host_functions;
 mod html;
@@ -26,6 +27,11 @@ pub use adapter_contract::{
     AdapterContract, AdapterContractBuiltIn, AdapterContractFailure, AdapterContractFunction,
     AdapterContractHostFunction, AdapterContractInput, AdapterContractLimits,
     AdapterContractOutput,
+};
+pub use adapter_fixture::{
+    AdapterFixture, AdapterFixtureInput, AdapterFixtureKeep, AdapterFixtureKeepInput,
+    AdapterFixtureKept, AdapterFixtureList, AdapterFixtureListInput, AdapterFixtureListOutput,
+    AdapterFixtureRemove, AdapterFixtureRemoved, FixtureExpect, FixtureName, FixtureSource,
 };
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;

@@ -468,4 +468,11 @@ CREATE TABLE comb (
 INSERT INTO comb VALUES(1,'{"last":"2026-12-15T07:00:00Z","after_season":[{"part_id":"part_0VdiXxLs7yxtqtXi2","at":"2026-12-15T07:00:00Z"},{"part_id":"part_0VdiXxLtHSS3VGN3m","at":"2026-12-15T07:00:00Z"}]}');
 INSERT INTO event VALUES('event_0VdulFOVFyIIjsPv1',99,'2026-12-15T22:53:38Z','warning_restored','{"name":"warning_restored","by":"user_0VdiXxBmOlyfS6ISf","warning":{"id":"warning_0VdiY5ZK77fsbCQLH","kind":"scan_refused","media_path_id":"standup","want_id":null,"parts":[],"paths":[],"reason":"the folder is not there","message":"standup: the folder is not there; mount it, or change the Media path","answers":[],"raised_at":"2026-12-13T20:46:06Z"}}');
 INSERT INTO event VALUES('event_0VdydslcM5axCbP2D',109,'2026-12-16T14:49:29Z','title_moved','{"name":"title_moved","by":"user_0VdiXxBmOlyfS6ISf","title":{"id":"title_0VdiXxKILCbPcajs5","kind":"film","name":"Paper Lanterns","year":2016,"ids":{"tmdb_id":517573,"imdb_id":"tt5569122","tvdb_id":null},"poster":"https://image.tmdb.org/t/p/w342/madeUpPosterPath00000000000.jpg","profile_id":null,"never_upgrade":false,"removed":false,"needs_pick":false,"tags":["2010s","documentary","english","film"],"namesakes":{"place":1,"of":1},"genre":"Documentary"},"from":"movies","to":"standup","from_folder":"/tmp/bowerbird-kept-state/library/movies/Paper Lanterns (2016)","to_folder":"/tmp/bowerbird-kept-state/library/standup/Paper Lanterns (2016)","files":1,"copied":false,"kept":[]}');
+CREATE TABLE adapter_fixture (
+    adapter_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    body TEXT NOT NULL CHECK (json_valid(body)),
+    PRIMARY KEY (adapter_id, name)
+) STRICT;
+INSERT INTO adapter_fixture VALUES('example','feed-signed-out','{"adapter_id":"example","name":"feed-signed-out","function":"feed_request","response":{"status":200,"url":"http://127.0.0.1:9/torrents.php","headers":{"content-type":"text/html; charset=utf-8","set-cookie":"<set-cookie>"},"body":"<html><form action=\"login.php\"></form></html>","state":null},"expect":{"failure":"signed_out"},"kept_at":"2026-12-17T10:00:00Z","by":"user_0VdiXxBmOlyfS6ISf"}');
 COMMIT;

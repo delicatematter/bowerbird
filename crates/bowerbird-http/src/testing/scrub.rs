@@ -1,17 +1,15 @@
-//! The one scrubber and key scan for Fixtures recorded from a real service. Both go by a
-//! key's look: 16 or more letters and digits in a row, with at least one of each. Only
-//! fields and query parameters a folder's [`ScrubRules`] name in `as_is` are let through.
+//! The one scrubber for Fixtures recorded from a real service, with the key scan over them
+//! ([`crate::key_scan`]). Only fields and query parameters a folder's [`ScrubRules`] name
+//! in `as_is` are let through.
 
 #[cfg(test)]
 use std::fmt;
-use std::ops::Range;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde_json::{Map, Value};
 
-/// What a scrubbed value becomes.
-const SCRUBBED: &str = "SCRUBBED";
+#[cfg(test)]
+use crate::key_scan::key_runs;
+use crate::key_scan::{SCRUBBED, pieces};
 
 /// How the Fixtures in one folder are scrubbed and scanned.
 pub struct ScrubRules {
@@ -488,10 +486,9 @@ fn walk(value: &Value, rules: &ScrubRules, at: String, found: &mut Vec<Found>) {
             }
         }
         Value::String(text) => {
-            let keys = pieces(text, rules.as_is).keys;
-            found.extend(keys.into_iter().map(|run| Found {
+            found.extend(key_runs(text, rules.as_is).into_iter().map(|run| Found {
                 at: at.clone(),
-                length: run.len(),
+                length: run.length,
             }));
         }
         _ => {}
@@ -503,91 +500,6 @@ fn keeps(rules: &ScrubRules, name: &str) -> bool {
         Some(prefix) => name.starts_with(prefix),
         None => *kept == name,
     })
-}
-
-/// Whether `as_is` names the query parameter `name` on a link to `file`.
-fn names(as_is: &[&str], file: &str, name: &str) -> bool {
-    as_is.iter().any(|id| match id.split_once('?') {
-        Some((on, id)) => on == file && id == name,
-        None => *id == name,
-    })
-}
-
-/// A link's query pair: `?name=value`, `&name=value`, `&amp;name=value` or `;name=value`.
-static QUERY: LazyLock<Regex> =
-    LazyLock::new(|| regex(r#"(?:&amp;|[?&;])([A-Za-z0-9_.\[\]%-]+)=([^&;#"'\s<>\\]*)"#));
-
-/// `-` and `_` break a run on purpose: an episode named `N2-O2-Ar-CO2-Ne-He-CH4` is no key.
-static RUN: LazyLock<Regex> = LazyLock::new(|| regex(r"[A-Za-z0-9]{16,}"));
-
-#[allow(
-    clippy::expect_used,
-    reason = "every pattern is a literal, and the tests run each one"
-)]
-fn regex(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("literal pattern compiles")
-}
-
-struct Pieces {
-    /// What the scrubber replaces: query values not named an id, and runs outside them
-    /// that look like keys.
-    scrubbed: Vec<Range<usize>>,
-    /// What the scan reports: runs that look like keys, outside values named an id.
-    keys: Vec<Range<usize>>,
-}
-
-fn pieces(text: &str, as_is: &[&str]) -> Pieces {
-    let mut pieces = Pieces {
-        scrubbed: Vec::new(),
-        keys: Vec::new(),
-    };
-    let mut gap = 0;
-    // The file of the link the pairs belong to: `details.php` in `/details.php?id=1`.
-    let mut file = "";
-    for pair in QUERY.captures_iter(text) {
-        let (Some(whole), Some(name), Some(value)) = (pair.get(0), pair.get(1), pair.get(2)) else {
-            continue;
-        };
-        let outside = runs(text, gap..whole.start());
-        pieces.keys.extend(outside.iter().cloned());
-        pieces.scrubbed.extend(outside);
-        gap = whole.end();
-        if whole.as_str().starts_with('?') {
-            let link = &text[..whole.start()];
-            file = link
-                .rfind(['/', '"', '\'', ' ', '='])
-                .map_or(link, |at| &link[at + 1..]);
-        }
-        if names(as_is, file, name.as_str()) {
-            continue;
-        }
-        pieces.keys.extend(runs(text, value.range()));
-        let left = value.as_str();
-        // `⟦access:…⟧`: Bowerbird's marker, standing for a value it never shows.
-        let done = left.is_empty() || left.eq_ignore_ascii_case(SCRUBBED) || left.starts_with('⟦');
-        if !done {
-            pieces.scrubbed.push(value.range());
-        }
-    }
-    let outside = runs(text, gap..text.len());
-    pieces.keys.extend(outside.iter().cloned());
-    pieces.scrubbed.extend(outside);
-    pieces
-}
-
-/// Runs in `text[within]` that look like keys. 40 hex digits are an info hash.
-fn runs(text: &str, within: Range<usize>) -> Vec<Range<usize>> {
-    let start = within.start;
-    let found = RUN.find_iter(&text[within]);
-    let keys = found.filter(|run| {
-        let run = run.as_str();
-        let info_hash = run.len() == 40 && run.bytes().all(|b| b.is_ascii_hexdigit());
-        run.bytes().any(|b| b.is_ascii_alphabetic())
-            && run.bytes().any(|b| b.is_ascii_digit())
-            && !info_hash
-    });
-    keys.map(|run| start + run.start()..start + run.end())
-        .collect()
 }
 
 fn scrub_text(text: &str, as_is: &[&str]) -> String {

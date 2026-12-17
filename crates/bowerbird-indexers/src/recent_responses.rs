@@ -13,6 +13,8 @@ use crate::site_request::{SiteRequest, SiteResponse};
 const KEPT: usize = 4;
 /// A body past this is cut: enough for a page to copy into a fixture, not a memory sink.
 const BODY_CAP: usize = 256_000;
+/// What a kept Set-Cookie reads.
+pub(crate) const BLANKED_COOKIE: &str = "<set-cookie>";
 
 /// One Site request and what came back, as the Adapter wrote and saw them: markers, never
 /// values.
@@ -44,7 +46,7 @@ impl RecentResponses {
         let mut response = response.clone();
         // A tracker's session cookie is a credential, and this output can become a fixture.
         if let Some(cookie) = response.headers.get_mut("set-cookie") {
-            *cookie = "<set-cookie>".to_owned();
+            *cookie = BLANKED_COOKIE.to_owned();
         }
         let cut = response.body.len() > BODY_CAP;
         if cut {

@@ -34,6 +34,8 @@ const WRITES: &[&str] = &[
     "user_remove",
     "token_remove",
     "secret_remove",
+    "adapter_fixture_keep",
+    "adapter_fixture_remove",
 ];
 
 #[test]

@@ -12,6 +12,10 @@ const UNPAGED: &[(&str, &str)] = &[
         "adapter_list",
         "Config, written by a person, and three built-in Adapters",
     ),
+    (
+        "adapter_fixture_list",
+        "one Adapter's fixtures, kept by a person or built in",
+    ),
     ("cache_stats", "one per registered cache"),
     ("config_list", "Config, written by a person"),
     ("config_schema", "one per Config kind"),

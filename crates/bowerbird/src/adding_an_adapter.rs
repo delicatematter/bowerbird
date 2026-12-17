@@ -128,6 +128,13 @@ async fn the_page_adds_a_working_tracker() {
         .find(|s| s["id"] == "example")
         .expect("the Adapter is listed");
     assert_eq!(added["origin"], "added", "{added}");
+    let fixture = call(
+        &app,
+        "adapter_fixture_keep",
+        input("adapter_fixture_keep", &adapter, &url),
+    )
+    .await;
+    assert_eq!(fixture["expect"], json!({"at_least": 2}), "{fixture}");
 
     // 7. The first Feed poll.
     let started = call(&app, "schedule_run", input("schedule_run", &adapter, &url)).await;

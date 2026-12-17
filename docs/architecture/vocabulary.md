@@ -428,6 +428,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Listing, Listing page | `Listing`, `ListingPage` | `listings`, `next` | The contract: one release as a site reports it, and what one Site response yields. |
 | Recent Site responses | `RecentResponses`, `RecentResponse` | `indexer_response`, `responses` | An Adapter Indexer's last 4 Site requests and responses, in memory, for repair. |
 | Recorded response | `RecordedResponse`, `RequestFunction`, `TestedResponse`, `Yield`, `run_recorded` | `responses`, `yields` | A Site response, real or hand-written, with the function it answered, and what the Adapter yields on it with no network. |
+| Adapter fixture | `AdapterFixture`, `FixtureExpect`, `FixtureName`, `FixtureSource` | `adapter_fixture`, `adapter_fixture_keep`, `expect`, `at_least` | A Recorded response kept with an Adapter under a name, and what it should yield. A built-in Adapter's come from the binary, read only. |
 | Listing report | `ListingReport`, `ListingDrop` | `listings`, `read`, `dropped` | What the Contract check made of one Listing in `indexer_test`. |
 | Site id | `Listing::site_id` | `site_id` | The site's own torrent id. |
 | Contract check | `Contract`, `Checked`, `DropReason`, `Dropped` | `dropped`, `bowerbird_indexer_listings_dropped_total` | Turns Listings into Releases, dropping and counting those that break the contract. |
@@ -682,6 +683,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | HTTP client | `HttpClient` | `http` | The one outbound client. Not a Download client. |
 | Rate limit | `RateLimit`, `RateLimitKey` | `rate_limit`, `calls`, `burst` | How often Bowerbird may call one service. |
 | Proxy | `Site::proxy`, `HttpClient::through` | `site.proxy` | An HTTP proxy one Tracker's calls all go through, `http://host:port`. Only a Tracker names one; no client reads the proxy environment variables. |
-| Fixture | `bowerbird_http::testing::scrub`, `SCRUB_RULES` | | A response from an outside service saved for tests: recorded, written by hand in its shape, or synthetic, as the README beside it says. A recorded one goes through the scrubber first. |
+| Fixture | `bowerbird_http::testing::scrub`, `SCRUB_RULES` | | A response from an outside service saved for tests: recorded, written by hand in its shape, or synthetic, as the README beside it says. A recorded one goes through the scrubber first. A built-in Adapter's are also its Adapter fixtures. |
+| Key scan | `bowerbird_http::key_runs`, `KeyRun` | | Finds runs of 16 or more letters and digits, at least one of each, outside a query value named plain and other than a 40-digit hex info hash: what a key looks like. Says where and how long, never the value. |
 | Client category | | `qbittorrent.category` | The label the download client files Bowerbird's Downloads under. Not a Category. |
 | Path mapping | `PathMapping`, `map_prefix` | `path_mappings`, `local` | A prefix swap between Bowerbird's paths and an outside service's. |

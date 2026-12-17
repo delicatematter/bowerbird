@@ -942,6 +942,16 @@ async fn a_newer_build_reads_every_kept_row() {
         ],
         "Config items; the old build's webhook_sinks/hook.yaml is dropped at load (#915)"
     );
+    let fixtures = json!({"adapter": "example"});
+    let fixtures = bowerbird.call("adapter_fixture_list", fixtures).await;
+    let fixture = &fixtures["fixtures"][0];
+    assert_eq!(fixture["name"], "feed-signed-out", "{fixtures}");
+    assert_eq!(
+        fixture["expect"],
+        json!({"failure": "signed_out"}),
+        "{fixtures}"
+    );
+    assert!(fixture["by"]["name"].is_string(), "its keeper: {fixtures}");
     let profile = config["kinds"]
         .as_array()
         .unwrap()

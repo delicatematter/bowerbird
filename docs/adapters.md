@@ -174,7 +174,7 @@ The answer lists the Releases found, and each Listing with the fields it gave or
 {"indexer_id": "example"}
 ```
 
-Each entry there can go into `responses` in step 3. Keep a few that matter (a full page, an empty search, a refused key), so the next fix is tested on what the site really says.
+Each entry there can go into `responses` in step 3. Keep a few that matter as fixtures once the Adapter is saved (step 6): a full page, an empty search, a refused key. The next fix is then tested on what the site really says.
 
 ## 6. Save
 
@@ -197,6 +197,22 @@ Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply
 `adapter_list` now shows the Adapter with `origin` `added` and who saved it. An Adapter saved under a built-in's id runs in its place (`replaces_builtin`). To change an Adapter, send it whole again. To remove it, send `"item": null`. A save that removes or changes an Adapter is refused while a saved Tracker no longer fits it, and names that Tracker, checked against the built-in when the removed Adapter replaced one; remove or change the Tracker in the same save.
 
 An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the page, and the Tracker is failing (`changed`). The Tracker's `seeding` says when Bowerbird removes its downloads. Without it, the Tracker is Unmanaged: Bowerbird never removes them.
+
+### Keep fixtures
+
+`adapter_fixture_keep` keeps a Site response with a saved Adapter: an entry of `indexer_response`, one written by hand, or another Adapter's fixture. `expect` says what it should yield: a `failure`, or `at_least` so many Listings. Without it, no error and no failure; from a Listing page, at most half its Listings dropped. adapter_check (#1817) judges it.
+
+<!-- example: adapter_fixture_keep -->
+```json
+{
+  "adapter": "example",
+  "name": "feed",
+  "expect": {"at_least": 2},
+  "from": {"recent": {"indexer_id": "example", "index": 0}}
+}
+```
+
+A cookie refuses the keep. So does a run of 16 or more letters and digits, unless it is a 40-digit hex info hash or the value of a parameter `plain_params` names. The refusal says where the run is, never what it is: replace it with `SCRUBBED`. `adapter_fixture_list` reads the fixtures back. A built-in Adapter's are read only. A copy takes them with `from.fixture`.
 
 ## 7. Watch the first Feed poll
 

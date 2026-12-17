@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::adapter::{Adapter, SignIn, check_source};
 use crate::adapter_contract::AdapterContract;
+use crate::adapter_fixture::{AdapterFixtureKeep, AdapterFixtureList, AdapterFixtureRemove};
 use crate::indexers::Indexers;
 use crate::listing::ListingReport;
 use crate::recent_responses::RecentResponse;
@@ -45,6 +46,15 @@ pub fn register(
         indexers: Arc::clone(indexers),
     })?;
     registry.register(AdapterList {
+        indexers: Arc::clone(indexers),
+    })?;
+    registry.register(AdapterFixtureKeep {
+        indexers: Arc::clone(indexers),
+    })?;
+    registry.register(AdapterFixtureRemove {
+        indexers: Arc::clone(indexers),
+    })?;
+    registry.register(AdapterFixtureList {
         indexers: Arc::clone(indexers),
     })?;
     registry.register(SignInHoldClear {

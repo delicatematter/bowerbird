@@ -1,6 +1,7 @@
 //! The one outbound HTTP client.
 
 mod http_client;
+mod key_scan;
 mod metadata_client;
 mod rate_limiter;
 mod redact;
@@ -14,6 +15,7 @@ pub use http_client::{
     CHALLENGE_HINT, HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, MITIGATED, Turn,
     USER_AGENT, client_builder, is_challenge, read_body, refused_for_good, refuses_the_key,
 };
+pub use key_scan::{KeyRun, key_runs};
 pub use metadata_client::{MetadataClient, SourceKey};
 pub use rate_limiter::{
     Clock, Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState, RateLimitStore,
