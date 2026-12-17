@@ -4,6 +4,7 @@ import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { useCancelDownload } from "../cancel-download";
 import { ClientWord, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, When, toOperationError } from "../common";
+import { useDraft } from "../fields";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { MoreOnScroll, usePagedList } from "../paged-list";
@@ -45,8 +46,14 @@ export function useClientState(): Pick<DownloadListOutput, "client" | "error"> |
   return useDownloads().last;
 }
 
-/** The client's state and a Test that asks it again: Settings > Downloads and onboarding's client step. */
-export function ClientHead({ title }: { title: ReactNode }) {
+// Not `draft.changes`: Settings > Downloads' Draft also holds `downloads.*` keys, which the Test does not read.
+const isClientKey = (key: string) => key === "qbittorrent" || key.startsWith("qbittorrent.");
+
+/** The client's state and a Test that answers for the client settings in view (#2427). Needs a DraftProvider. */
+export function ClientHead({ title, savesFirst }: { title: ReactNode; savesFirst?: boolean }) {
+  const draft = useDraft();
+  // Any Secret: the password is the only one on either page, and a custom name is keyed by that name.
+  const edited = Object.keys(draft.settings).some(isClientKey) || Object.keys(draft.secrets).length > 0;
   const shown = useClientState();
   const [tested, setTested] = useState<Pick<DownloadListOutput, "client" | "error">>();
   const [failed, setFailed] = useState<OperationError>();
@@ -58,7 +65,9 @@ export function ClientHead({ title }: { title: ReactNode }) {
     setTested(undefined);
     setFailed(undefined);
   }, [shown]);
-  const test = () => {
+  const test = async () => {
+    // A refused save shows at its field; the Test then says nothing.
+    if (edited && !(await draft.save(true))) return undefined;
     const run = ++latest.current;
     setFailed(undefined);
     return call<DownloadListOutput>("download_list", { limit: 1 }).then(
@@ -74,7 +83,7 @@ export function ClientHead({ title }: { title: ReactNode }) {
   };
   return (
     <>
-      <PageHead title={title} summary={<ClientPill client={tested ?? shown} />} actions={<TestButton name={DOWNLOAD_CLIENT_NAME} ask={test} />} />
+      <PageHead title={title} summary={<ClientPill client={tested ?? shown} />} actions={<TestButton name={DOWNLOAD_CLIENT_NAME} disabled={edited && !savesFirst} ask={test} />} />
       {failed && <ErrorBox error={failed} />}
     </>
   );

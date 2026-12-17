@@ -376,3 +376,51 @@ test("Skip is a button beside each step's own Next or Done", async () => {
     );
   }
 });
+
+// #2427: Test answers for the address in the field, never for a saved one behind it.
+const TYPED = "http://client.example:8080/";
+/** The client answers once the typed address is saved, and is not set up before. */
+const clientAtSaved = (): Answers => {
+  let url: unknown = null;
+  return {
+    ...answers(),
+    settings_save: (args) => ((url = (args.values as Record<string, unknown>)["qbittorrent.url"] ?? url), SAVED),
+    download_list: () => ({ client: url ? "ready" : "off", error: null, items: [], total: 0, next_offset: null }),
+  };
+};
+const settingsDownloads = () =>
+  createElement(Fragment, null, createElement(SettingsSubpage, { page: "downloads", user: USER, onChanged: () => {} }), createElement(Notice));
+const testButton = (page: Page) => page.find<HTMLButtonElement>("Test", "button");
+
+// Mutation: ClientHead's Test without its save first (the notice reads Not set up, no settings_save).
+test("on the client step, Test saves the typed address, then answers for it and stays", async () => {
+  const page = await mount(withNotice, "/start?step=client", clientAtSaved());
+  await page.type(page.find<HTMLInputElement>("qbittorrent.url", "input"), TYPED);
+  const before = calls.length;
+  await page.click(testButton(page));
+  const asked = calls.slice(before).filter((call) => call.name === "settings_save" || call.name === "download_list");
+  assert.deepEqual(
+    asked.map((call) => call.name),
+    ["settings_save", "download_list"],
+  );
+  assert.deepEqual(asked[0]?.args.values, { "qbittorrent.url": TYPED });
+  assert.equal(notice(page), "Tested qBittorrent · Answering");
+  assert.equal(head(page), "qBittorrent Answering");
+  assert.equal(page.address(), "/start?step=client");
+});
+
+// Mutation: ClientHead's Test never disabled (it stays enabled with the edit).
+test("on Settings > Downloads, Test is disabled while the address holds an unsaved edit", async () => {
+  const page = await mount(settingsDownloads, "/settings/downloads", clientAtSaved());
+  const url = () => page.find<HTMLInputElement>("qbittorrent.url", "input");
+  await page.type(url(), TYPED);
+  assert.equal(testButton(page).disabled, true, "with the edit");
+  await page.click(page.find("Cancel", "button"));
+  assert.equal(testButton(page).disabled, false, "after Cancel");
+  await page.type(url(), TYPED);
+  await page.click(page.find("Save", "button"));
+  assert.equal(testButton(page).disabled, false, "after Save");
+  await page.click(testButton(page));
+  assert.equal(notice(page), "Tested qBittorrent · Answering");
+});
+

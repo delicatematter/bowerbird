@@ -89,10 +89,10 @@ export function Onboarding() {
       Skip
     </button>
   );
-  return (
-    <section className="onboarding">
+  const body = (
+    <>
       {step === "client" ? (
-        <ClientHead title={STEPS[at]?.title} />
+        <ClientHead title={STEPS[at]?.title} savesFirst />
       ) : (
         <PageHead
           title={
@@ -117,9 +117,19 @@ export function Onboarding() {
       {step === "paths" && <Paths onNext={() => go("tracker")} />}
       {step === "tracker" && <TrackerStep onNext={() => go("import")} skip={skip} />}
       {step === "import" && <ImportStep onNext={() => go("client")} skip={skip} />}
-      {step === "client" && <ClientStep onNext={() => go("scan")} skip={skip} />}
+      {step === "client" && <ClientFields onNext={() => go("scan")} skip={skip()} />}
       {step === "scan" && <FirstScan skip={skip} />}
       {skipping.error && <ErrorBox error={skipping.error} />}
+    </>
+  );
+  return (
+    <section className="onboarding">
+      {step === "client" ? (
+        // One Draft for the fields and the head's Test.
+        <DraftProvider onSaved={() => go("scan")}>{body}</DraftProvider>
+      ) : (
+        body
+      )}
     </section>
   );
 }
@@ -249,15 +259,6 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onCancel: () => voi
 }
 
 /** Settings > Downloads' address and sign-in fields; the head's Test is that page's too. Next is the only Save. */
-function ClientStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
-  // With `onSaved` the Draft draws no Save bar; it calls `onNext` once its leave guard is gone.
-  return (
-    <DraftProvider onSaved={onNext}>
-      <ClientFields onNext={onNext} skip={skip()} />
-    </DraftProvider>
-  );
-}
-
 function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
   const draft = useDraft();
   const next = (event: FormEvent) => {

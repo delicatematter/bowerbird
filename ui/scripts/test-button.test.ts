@@ -15,6 +15,9 @@ after(done);
 
 const { Notice } = await load<{ Notice: ComponentType }>("notice.tsx");
 const { ClientHead } = await load<{ ClientHead: ComponentType<{ title: ReactNode }> }>("pages/Downloads.tsx");
+const { DraftProvider } = await load<{ DraftProvider: ComponentType<{ children: ReactNode }> }>("fields.tsx");
+/** The head as Settings > Downloads draws it, inside the page's Draft. */
+const clientHead = () => createElement(DraftProvider, null, createElement(ClientHead, { title: "Downloads" }));
 const { SettingsSubpage } = await load<{ SettingsSubpage: ComponentType<{ page: string; user: User; onChanged: () => void }> }>("pages/Settings.tsx");
 const { ProfilePage } = await load<{ ProfilePage: ComponentType<{ id: string }> }>("pages/Profiles.tsx");
 
@@ -41,7 +44,7 @@ test("Test on the download client reads Testing while it asks, then says the sam
   const off = { client: "off", error: null, items: [], total: 0, next_offset: null };
   const later = held(off);
   let asked = 0;
-  const page = await mount(withNotice(() => createElement(ClientHead, { title: "Downloads" })), "/settings/downloads", {
+  const page = await mount(withNotice(clientHead), "/settings/downloads", {
     download_list: () => (asked++ === 0 ? off : later.asked),
   });
   const button = page.find<HTMLButtonElement>("Test", "button");
@@ -57,7 +60,7 @@ test("Test on the download client reads Testing while it asks, then says the sam
 test("a Test whose call fails says Failed", async () => {
   const off = { client: "off", error: null, items: [], total: 0, next_offset: null };
   let asked = 0;
-  const page = await mount(withNotice(() => createElement(ClientHead, { title: "Downloads" })), "/settings/downloads", {
+  const page = await mount(withNotice(clientHead), "/settings/downloads", {
     download_list: () => (asked++ === 0 ? off : refusal("unavailable", "no answer", 503)),
   });
   await page.click(page.find("Test", "button"));

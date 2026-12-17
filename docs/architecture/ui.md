@@ -482,6 +482,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #2192: a Test whose answer matched what the page already showed changed nothing, so the click looked dead. A disabled button is drawn faded and reads as unavailable. Held by `ui/scripts/test-button.test.ts`, which also fails on a Test or Check button drawn without `TestButton`.
 **Revisit if:** a Test takes long enough to need its progress shown.
 
+### A Test answers for the values in view
+**Chose:** the download client's Test (`ClientHead`) never answers for a saved value while an edit of it waits. On Settings > Downloads an unsaved `qbittorrent` edit disables it, as a Tracker's Test is. On onboarding's client step, where Next is the only Save (BEHAVIORS 8.12), Test saves the step's edit first and stays on the step. The answer stays in the head's state word.
+**Over:** one rule for both pages; a test of unsaved values, which needs an operation that takes an address.
+**Because:** #2427: a typed address tested as "Not set up" read as a verdict on that address. Disabled on the step, Test could never run before the step is left. Held by `ui/scripts/onboarding-steps.test.ts`.
+**Revisit if:** an operation tests unsaved client settings.
+
 ### A Switch reads its value at once, busy while it saves
 **Chose:** a Switch that saves on its click is `SavedSwitch`. It shows the new value at once and is `busy` until the save answers. `disabled` stays for a Switch that cannot change, such as a locked key. Hover rings the track and never recolors it.
 **Over:** disabling it while it saves; a lighter or grayer track under the pointer.

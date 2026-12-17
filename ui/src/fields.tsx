@@ -85,8 +85,8 @@ type Draft = {
   saving: boolean;
   /** A save that failed as a whole, not by field. */
   failed?: OperationError;
-  /** True once nothing refused it. */
-  save: () => Promise<boolean>;
+  /** True once nothing refused it. With `stay`, a form's `onSaved` is not called: it stays open. */
+  save: (stay?: boolean) => Promise<boolean>;
 };
 
 const DraftContext = createContext<Draft | null>(null);
@@ -231,7 +231,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     return true;
   };
 
-  const save = async (): Promise<boolean> => {
+  const save = async (stay?: boolean): Promise<boolean> => {
     // A cadence refused where it was typed is not sent; its row may be off screen.
     if (Object.values(schedules).some((edit) => everyError(edit.when.trim()))) {
       document.querySelector<HTMLInputElement>("tr[data-schedule] input[aria-invalid]")?.focus();
@@ -242,9 +242,8 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     try {
       const [schedulesSaved, settingsSaved] = await Promise.all([saveSchedules(), saveSettings()]);
       const worked = schedulesSaved && settingsSaved;
-      if (worked) setDone((n) => n + 1);
-      // Once React has drawn the refusals.
-      else setTimeout(stopAt);
+      if (!worked) setTimeout(stopAt); // Once React has drawn the refusals.
+      else if (!stay) setDone((n) => n + 1);
       announceChange();
       return worked;
     } catch (error: unknown) {
