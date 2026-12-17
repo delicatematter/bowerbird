@@ -157,9 +157,8 @@ function ProfileRow(props: {
           <td colSpan={4}>
             <Confirm
               as="span"
-              action={verb}
+              action={refused.length > 0 ? undefined : verb}
               busy={remove.pending}
-              refused={refused.length > 0}
               onConfirm={() => remove.run(() => saveItems([{ kind: "profile", id, item: null }]), confirm.done)}
               onBack={confirm.back}
             >

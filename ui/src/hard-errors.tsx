@@ -3,7 +3,8 @@ import { useLoad } from "./common";
 import type { LiveMessage } from "./live";
 import { Link } from "./router";
 import type { HardError, HardErrorKind, SystemInfoOutput } from "./types";
-import { CLIENT_STATE_WORDS, NO_MEDIA_PATH_LABEL, kindWord } from "./words";
+import { CLIENT_STATE_WORDS, NO_MEDIA_PATH_LABEL } from "./words";
+import { kindsWord } from "./placement-rules";
 
 /** `unset`: the words when nothing is set, so no Warning stands behind it. */
 const HARD_ERROR: Record<HardErrorKind, { broken: string; unset?: string; to: string; fix: string }> = {
@@ -17,7 +18,7 @@ function hardErrorWords({ kind, warning_ids, missing, client }: HardError): stri
   const { broken, unset } = HARD_ERROR[kind];
   // #2208
   if (client) return `Download client ${CLIENT_STATE_WORDS[client].toLowerCase()}`;
-  if (missing.length > 0) return `${broken} for ${missing.map((k) => `${kindWord(k).toLowerCase()}s`).join(" or ")}`;
+  if (missing.length > 0) return `${broken} for ${missing.map(kindsWord).join(" or ")}`;
   return warning_ids.length === 0 && unset ? unset : broken;
 }
 

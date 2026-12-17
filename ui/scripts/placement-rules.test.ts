@@ -1,10 +1,13 @@
 // pnpm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { moved, ruleOf, tagSuggestions } from "../src/placement-rules.ts";
+import { movedPast, ruleOf, tagSuggestions } from "../src/placement-rules.ts";
 
-test("moving the second Media path up swaps the first two", () => {
-  assert.deepEqual(moved(["movies", "standup", "series"], 1, -1), ["standup", "movies", "series"]);
+// #2518: a card moves past its neighbor in its column; Media paths of other columns between them stay put.
+test("a Media path moved past another lands just before or just after it", () => {
+  const order = ["standup", "series", "movies", "kids"];
+  assert.deepEqual(movedPast(order, "movies", "standup", -1), ["movies", "standup", "series", "kids"]);
+  assert.deepEqual(movedPast(order, "standup", "movies", 1), ["series", "movies", "standup", "kids"]);
 });
 
 test("a rule of film and comedy saves as Config writes it", () => {

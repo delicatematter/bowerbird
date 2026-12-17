@@ -116,16 +116,15 @@ const removable = (titles: number, refused?: string[]) =>
 const saves = () => calls.filter((call) => call.name === "settings_save").map((call) => call.args.config);
 
 // #2219, #2310: the save refuses it, as its Titles would be left on a Profile that is gone; the server says so.
+// #2448: a confirm that cannot act offers Keep alone, as a Media path's does.
 // Mutation: the row ignores `remove_refused`: it asks "Remove made-up-small?" and Remove is live.
-test("Remove on a Profile the save refuses says the server's reason and removes nothing", async () => {
+test("Remove on a Profile the save refuses says the server's reason and offers Keep alone", async () => {
   const page = await removable(2, ["used by 2 Titles: A Film (2001), Another Film (2001)"]);
   await page.click(page.find("Remove made-up-small", "button"));
   const confirm = page.findAll((element) => element.classList.contains("confirm"))[0];
   assert.ok(confirm);
-  assert.match(words(confirm), /^Used by 2 Titles: A Film \(2001\), Another Film \(2001\) Remove Keep$/);
-  const remove = page.find<HTMLButtonElement>("Remove", "button");
-  assert.ok(remove.disabled);
-  await page.click(remove);
+  assert.match(words(confirm), /^Used by 2 Titles: A Film \(2001\), Another Film \(2001\) Keep$/);
+  assert.equal(confirm.querySelector("button.danger"), null);
   assert.deepEqual(saves(), []);
 });
 

@@ -436,7 +436,8 @@ fn profile_remove_refused_of(
 }
 
 /// [`bowerbird_config::Config::replace_refused`] on the Library without each Media path, as
-/// `media_path_list` asks it.
+/// `media_path_list` asks it. A default it was moves to the first Media path left, as a Remove
+/// that names the new default saves it (#2518).
 fn media_path_remove_refused_of(
     config: bowerbird_config::Config,
     library_config: bowerbird_library::LibraryConfig,
@@ -452,6 +453,15 @@ fn media_path_remove_refused_of(
             for id in ids {
                 let mut without = library.clone();
                 without.media_paths.retain(|media_path| media_path.id != id);
+                let next = without.media_paths.first().map(|left| left.id.clone());
+                for default in [
+                    &mut without.default_for_films,
+                    &mut without.default_for_shows,
+                ] {
+                    if default.as_ref() == Some(&id) {
+                        default.clone_from(&next);
+                    }
+                }
                 let messages = config.replace_refused(library_id.clone(), &without).await?;
                 if !messages.is_empty() {
                     refused.insert(id, messages);

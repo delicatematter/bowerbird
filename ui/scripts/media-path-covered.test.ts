@@ -1,6 +1,6 @@
 // pnpm test
-// #2027: a Media path whose every rule an earlier one's takes first reads Covered where the Media paths are listed, its mark
-// naming them. The page reads `covered_by`; it never judges the rules itself.
+// #2027: a Media path whose every rule an earlier one's takes first reads Covered on its cards, its mark naming them. The
+// page reads `covered_by` and `takes_untagged`; it never judges the rules itself.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
@@ -59,28 +59,31 @@ const answers = (covered: ByPath, untagged: ByPath = { films: ["film"], shows: [
 
 const settings = () => createElement(SettingsSubpage, { page: "library", user: USER, onChanged: () => {} });
 
-const row = (id: string) => document.querySelector<HTMLElement>(`tr[data-media-path="${id}"]`) as HTMLElement;
+/** Every card of the Media path, in each column it shows in. */
+const cards = (id: string) => [...document.querySelectorAll<HTMLElement>(`.media-card[data-media-path="${id}"]`)];
+const row = (id: string) => cards(id).map(words).join(" | ");
 
 /** The tip behind a help mark, found by the thing it is about. */
 const tip = (page: Page, about: string) =>
   document.getElementById(page.find(`About ${about}`, "button").getAttribute("aria-describedby") ?? "")?.textContent ?? "";
 
-// Mutation: drop the Covered pill from `MediaPathRow`: the standup row reads only its rules.
+// Mutation: drop the Covered pill from `MediaPathCard`: the standup cards read only their Tags.
 for (const [where, page, address] of [
   ["Settings > Library", settings, "/settings/library"],
 ] as const) {
   test(`${where}: a Media path the paths above it cover reads Covered, its mark naming them`, async () => {
     const shown = await mount(page, address, answers({ standup: ["films", "shows"] }));
-    assert.match(words(row("standup")), /Covered/);
+    assert.equal(cards("standup").length, 2);
+    for (const card of cards("standup")) assert.match(words(card), /Covered/);
     assert.equal(tip(shown, "standup covered"), "Its Titles go to films, shows first");
-    for (const id of ["films", "shows"]) assert.doesNotMatch(words(row(id)), /Covered/, id);
+    for (const id of ["films", "shows"]) assert.doesNotMatch(row(id), /Covered/, id);
   });
 }
 
 // Mutation: judge the rules on the page (an earlier rule of the Kind with no Tag covers it): the row reads Covered.
 test("the same rules read no Covered when the server serves no verdict", async () => {
   await mount(settings, "/settings/library", answers({}));
-  for (const [id] of RULES) assert.doesNotMatch(words(row(id)), /Covered/, id);
+  for (const [id] of RULES) assert.doesNotMatch(row(id), /Covered/, id);
 });
 
 // #1890: a screen reader lists controls by name, so a row's control names its row. Mutations: the placement mark's
@@ -97,11 +100,16 @@ test("no two controls on Settings > Library share a name, and a placement mark n
   assert.equal(tip(page, "Hard link on standup"), "A second name for the download's file; no extra space");
 });
 
-const summary = () => [...document.querySelectorAll<HTMLElement>(".placement-catch-alls [data-kind]")].map(words);
+const fallback = (kind: string) => document.querySelector<HTMLElement>(`.media-column[data-kind="${kind}"] .media-default`) as HTMLElement;
 
-// #2205: the summary reads where the server sends an untagged new Title. Mutations: the summary read from `default_for`,
-// or from the rules on the page: either reads "Films → films".
-test("Films and Shows name where the server sends a new Title, not the default its rules pass over", async () => {
-  await mount(settings, "/settings/library", answers({}, { standup: ["film"], shows: ["show"] }, { films: ["film", "show"] }));
-  assert.deepEqual(summary(), ["Films → standup", "Shows → shows"]);
+// #2205: a Default reads Covered when the server sends its Kind's untagged Titles to a Catch-all above it. Mutations:
+// Covered read from `default_for`, or from the rules on the page: the films Default reads no Covered.
+test("a Default the server passes over for a Catch-all reads Covered, its mark naming the Catch-all", async () => {
+  const given = answers({}, { standup: ["film"], shows: ["show"] }, { films: ["film", "show"] });
+  const items = (given.config_list as { kinds: { items: { item: Record<string, unknown> }[] }[] }).kinds[0].items[0].item;
+  Object.assign(items, { default_for_films: "films", default_for_shows: "shows" });
+  const page = await mount(settings, "/settings/library", given);
+  assert.match(words(fallback("film")), /Covered/);
+  assert.equal(tip(page, "films covered in Every other film"), "Its Titles go to standup first");
+  assert.doesNotMatch(words(fallback("show")), /Covered/);
 });

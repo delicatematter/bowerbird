@@ -2,6 +2,9 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { KEEP_LABEL } from "./words";
 
+/** Closes the one confirm open: opening another closes it (#2448). */
+let closeOpen: (() => void) | undefined;
+
 /**
  * Whether a confirm is open, and what it asks about. Put `opener` on the button that opens it:
  * backing out puts focus back there, since the confirm replaces it while open.
@@ -10,6 +13,11 @@ export function useConfirm<T = true>() {
   const [asking, setAsking] = useState<T>();
   const opener = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
+  const close = useRef(() => setAsking(undefined)).current;
+  const closed = () => {
+    if (closeOpen === close) closeOpen = undefined;
+  };
+  useEffect(() => closed, []);
   useLayoutEffect(() => {
     if (asking !== undefined || !refocus.current) return;
     refocus.current = false;
@@ -18,13 +26,21 @@ export function useConfirm<T = true>() {
   return {
     asking,
     opener,
-    ask: (about: T) => setAsking(about),
+    ask: (about: T) => {
+      if (closeOpen !== close) closeOpen?.();
+      closeOpen = close;
+      setAsking(about);
+    },
     back: () => {
+      closed();
       refocus.current = true;
       setAsking(undefined);
     },
     /** After the action: the opener may be gone, so focus is left where it is. */
-    done: () => setAsking(undefined),
+    done: () => {
+      closed();
+      setAsking(undefined);
+    },
   };
 }
 
@@ -34,11 +50,12 @@ export function useConfirm<T = true>() {
  * The one place a destructive button is drawn (`button.danger`).
  */
 export function Confirm(props: {
-  action: ReactNode;
+  /** Absent when it cannot be done: only Keep shows (#2448). */
+  action?: ReactNode;
   onConfirm: () => void;
   onBack: () => void;
   busy?: boolean;
-  /** Offers only Keep: the action cannot be done as asked. */
+  /** The action shows disabled: it becomes possible once the confirm's own choice is made. */
   refused?: boolean;
   as?: "p" | "span" | "div";
   children?: ReactNode;
@@ -59,9 +76,13 @@ export function Confirm(props: {
       <span className="confirm-choices">
         {other}
         {other != null && " "}
-        <button type="button" className="danger" disabled={busy || refused} onClick={onConfirm}>
-          {action}
-        </button>{" "}
+        {action != null && (
+          <>
+            <button type="button" className="danger" disabled={busy || refused} onClick={onConfirm}>
+              {action}
+            </button>{" "}
+          </>
+        )}
         <button ref={safe} type="button" disabled={busy} onClick={onBack}>
           {KEEP_LABEL}
         </button>

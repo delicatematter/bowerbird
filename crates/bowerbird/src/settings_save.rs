@@ -431,7 +431,8 @@ async fn media_paths_save_only_with_both_defaults() {
 }
 
 /// #2222: `media_path_list` says why a Media path cannot be removed in the words the save
-/// refuses its removal with, so Remove says it before asking.
+/// refuses its removal with, so Remove says it before asking. #2518: a default can go in a save
+/// that names the new default, so its removal is refused only by a save that does not.
 #[tokio::test]
 async fn a_media_path_says_what_a_save_removing_it_refuses() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -465,14 +466,9 @@ async fn a_media_path_says_what_a_save_removing_it_refuses() {
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     let listed = call(&app, "media_path_list", json!({})).await;
-    let said = json!(["cannot remove `films`: it is the default for films"]);
-    assert_eq!(remove_refused(&listed, "films"), said.clone(), "{listed}");
-    assert_eq!(
-        remove_refused(&listed, "shows"),
-        json!(["cannot remove `shows`: it is the default for shows"]),
-        "{listed}"
-    );
-    assert_eq!(remove_refused(&listed, "extra"), json!([]), "{listed}");
+    for id in ["films", "shows", "extra"] {
+        assert_eq!(remove_refused(&listed, id), json!([]), "{id}: {listed}");
+    }
     let answer = call(
         &app,
         "settings_save",
@@ -480,7 +476,18 @@ async fn a_media_path_says_what_a_save_removing_it_refuses() {
     )
     .await;
     let messages: Vec<String> = refusals(&answer).into_iter().map(|(_, m)| m).collect();
-    assert_eq!(json!(messages), said, "{answer}");
+    assert_eq!(
+        json!(messages),
+        json!(["cannot remove `films`: it is the default for films"]),
+        "{answer}"
+    );
+    let answer = call(
+        &app,
+        "settings_save",
+        library(&["shows", "extra"], "extra", "shows"),
+    )
+    .await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
 
     let answer = call(&app, "settings_save", library(&["films"], "films", "films")).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");

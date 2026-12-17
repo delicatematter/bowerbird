@@ -34,12 +34,11 @@ export const ruleOf = (kind: RuleKind, typed: string): PlacementRule => {
   return tags.length > 0 ? { kind, tags } : { kind };
 };
 
-/** `list` with the item at `index` swapped with its neighbor `by` away. */
-export function moved<T>(list: T[], index: number, by: -1 | 1): T[] {
-  const to = index + by;
-  const next = [...list];
-  [next[index], next[to]] = [next[to], next[index]];
-  return next;
+/** `list` with `item` just before `past` (`by` -1) or just after it (1): a card moved past its neighbor in a column. */
+export function movedPast<T>(list: T[], item: T, past: T, by: -1 | 1): T[] {
+  const rest = list.filter((other) => other !== item);
+  const at = rest.indexOf(past) + (by > 0 ? 1 : 0);
+  return [...rest.slice(0, at), item, ...rest.slice(at)];
 }
 
 /** `mediaPaths` with `entry` in place of the one of its id; a new id goes last. */

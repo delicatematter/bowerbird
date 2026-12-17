@@ -142,30 +142,46 @@ test("a confirmed Remove of a Tracker saves at once", async () => {
   assert.deepEqual(saves(), [[{ kind: "tracker", id: "lanternhall", item: null }]]);
 });
 
-// Media paths: rows on the Library page.
+// Media paths: a board on the Library page, a column per Kind ending in its Default (#2518).
 
-const path = (id: string) => ({ id, path: `/srv/${id}` });
-const status = (id: string) => ({
+const NONE = { bytes: 0, files: 0, titles: 0 };
+type Rules = { kind: string; tags?: string[] }[];
+
+// Direction B's seven Media paths: `standup` takes both Kinds by Tag, `films` and `shows` are the Defaults.
+const SEVEN: [string, Rules][] = [
+  ["standup", [{ kind: "film", tags: ["standup"] }, { kind: "show", tags: ["standup"] }]],
+  ["documentaries", [{ kind: "film", tags: ["documentary"] }]],
+  ["films-4k", [{ kind: "film", tags: ["4k"] }]],
+  ["kids", [{ kind: "show", tags: ["kids"] }]],
+  ["cartoons", [{ kind: "show", tags: ["kids", "animation"] }]],
+  ["films", [{ kind: "film" }]],
+  ["shows", [{ kind: "show" }]],
+];
+const DEFAULTS = { default_for_films: "films", default_for_shows: "shows" };
+
+const status = (id: string, placement: Rules = []) => ({
   media_path_id: id,
   path: `/srv/${id}`,
-  placement: [],
+  placement,
+  covered_by: [],
   default_for: [],
-  takes_untagged: ({ films: ["film"], shows: ["show"] } as Record<string, string[]>)[id] ?? [],
+  remove_refused: [],
+  takes_untagged: [],
   effective_methods: ["hardlink"],
   storage: { filesystem: null },
   probe: null,
-  held: { bytes: 0, files: 0, titles: 0 },
+  held: NONE,
 });
+
+const MEDIA_PATH_FIELD = field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) });
+
 // The page re-reads `config_list` after a save; answering the old item makes a slow run see the old order.
-const library = (): Answers => {
-  let item: unknown = { media_paths: ["films", "shows", "extra"].map(path) };
+const library = (paths: [string, Rules][] = SEVEN, defaults: Record<string, string> = DEFAULTS): Answers => {
+  let item: unknown = { media_paths: paths.map(([id, placement]) => ({ id, path: `/srv/${id}`, placement })), ...defaults };
   return {
-    media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: ["films", "shows", "extra"].map(status), tags: [] },
+    media_path_list: { held: NONE, media_paths: paths.map(([id, placement]) => status(id, placement)), tags: [] },
     config_list: () => ({ kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item }] }] }),
-    config_schema: {
-      fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) })] },
-      kinds: {},
-    },
+    config_schema: { fields: { library: [MEDIA_PATH_FIELD] }, kinds: {} },
     settings_get: NO_SETTINGS,
     settings_save: (args: Record<string, unknown>) => {
       item = (args.config as { item: unknown }[])[0].item;
@@ -174,38 +190,74 @@ const library = (): Answers => {
   };
 };
 
+// Three Media paths with no rule and no Default: each in the tray.
+const bare = () => library(["films", "shows", "extra"].map((id) => [id, []]), {});
+
 const orders = () =>
   saves().map((config) => ((config as { item: { media_paths: { id: string }[] } }[])[0]?.item.media_paths ?? []).map((entry) => entry.id));
 
-const rows = (page: Page) => page.findAll((element) => element.dataset.mediaPath !== undefined).map((row) => row.dataset.mediaPath);
+const lastSaved = () => (saves().at(-1) as { item: Record<string, unknown> }[])[0]?.item ?? {};
 
-test("moving a Media path up or down saves the new order at once, each move building on the last", async () => {
-  const page = await mount(subpage("library"), "/settings/library", library());
-  await page.click(page.find("Move films down", "button"));
-  assert.deepEqual(orders(), [["shows", "films", "extra"]]);
-  assert.deepEqual(rows(page), ["shows", "films", "extra"]);
-  await page.click(page.find("Move extra up", "button"));
-  assert.deepEqual(orders(), [
-    ["shows", "films", "extra"],
-    ["shows", "extra", "films"],
-  ]);
+const column = (kind: string) => document.querySelector<HTMLElement>(`.media-column[data-kind="${kind}"]`) as HTMLElement;
+const cards = (kind: string) => [...column(kind).querySelectorAll<HTMLElement>(".media-card")].map((card) => card.dataset.mediaPath);
+const card = (kind: string, id: string) => column(kind).querySelector<HTMLElement>(`.media-card[data-media-path="${id}"]`) as HTMLElement;
+const fallback = (kind: string) => column(kind).querySelector<HTMLElement>(".media-default") as HTMLElement;
+const named = (element: Element) => element.querySelector(".row-name")?.textContent;
+const tray = () => [...document.querySelectorAll<HTMLElement>(".media-tray .media-card")].map((card) => card.dataset.mediaPath);
+
+// Mutations: a column of every Media path with a rule (the Default's own untagged rule kept as a card): Films reads
+// four cards; "also" dropped: the standup cards read no other column.
+test("seven Media paths read as a Films column of three cards over its Default, and Shows the same", async () => {
+  await mount(subpage("library"), "/settings/library", library());
+  assert.deepEqual(cards("film"), ["standup", "documentaries", "films-4k"]);
+  assert.deepEqual(cards("show"), ["standup", "kids", "cartoons"]);
+  for (const [kind, id] of [["film", "films"], ["show", "shows"]]) {
+    assert.match(words(fallback(kind)), new RegExp(`^Every other ${kind}`));
+    assert.equal(named(fallback(kind)), id);
+    assert.equal(fallback(kind).querySelector("code.path")?.textContent, `/srv/${id}`);
+  }
+  assert.match(words(card("film", "standup")), /also shows/);
+  assert.match(words(card("show", "standup")), /also films/);
+  assert.doesNotMatch(words(card("film", "documentaries")), /also/);
+  assert.deepEqual(
+    [...column("show").querySelectorAll(".position")].map(words),
+    ["1st", "2nd", "3rd"],
+  );
+  assert.equal(words(column("film").querySelector("h3") as Element), "Films 3 by rule · 1 default");
+  assert.deepEqual(tray(), []);
 });
 
-// #1823: the order decides where a new Title goes, so each row shows its position, and it moves with the row.
-test("each Media path shows its position in the order", async () => {
+// #1823: a rule drawn as a chip read as the Title's own Tag `film`. The column names the Kind, so a chip is a Tag only.
+// Mutation: RuleTags draws the rule's Kind too: a chip reads `film`.
+test("a card's chips are its rule's Tags, joined by +, and never its Kind", async () => {
+  await mount(subpage("library"), "/settings/library", library());
+  const chips = (kind: string, id: string) => [...card(kind, id).querySelectorAll(".tag")].map(words);
+  assert.deepEqual(chips("show", "cartoons"), ["kids", "animation"]);
+  assert.deepEqual(
+    [...(card("show", "cartoons").querySelector(".media-tags")?.children ?? [])].map(words),
+    ["kids", "+", "animation"],
+  );
+  const all = [...document.querySelectorAll(".media-board .tag")].map(words);
+  assert.ok(!all.includes("film") && !all.includes("show"), all.join(" "));
+});
+
+// Mutation: ↑ swaps with the neighbor in the one order (`films-4k`, not `kids`, the card above in Shows): cartoons
+// stays under kids.
+test("↑ moves a card past the one above it in its column, saved at once in the one order, and a card in both columns moves in both", async () => {
   const page = await mount(subpage("library"), "/settings/library", library());
-  const positions = () => page.findAll((element) => element.classList.contains("position")).map((position) => position.textContent);
-  assert.deepEqual(positions(), ["1st", "2nd", "3rd"]);
-  await page.click(page.find("Move films down", "button"));
-  assert.deepEqual(rows(page), ["shows", "films", "extra"]);
-  assert.deepEqual(positions(), ["1st", "2nd", "3rd"]);
-  assert.equal(page.find("Add Media path", "button").textContent, "Add");
+  await page.click(page.find("Move cartoons up in Shows", "button"));
+  assert.deepEqual(orders(), [["standup", "documentaries", "films-4k", "cartoons", "kids", "films", "shows"]]);
+  assert.deepEqual(cards("show"), ["standup", "cartoons", "kids"]);
+  await page.click(page.find("Move standup down in Shows", "button"));
+  assert.deepEqual(orders()[1], ["documentaries", "films-4k", "cartoons", "standup", "kids", "films", "shows"]);
+  assert.deepEqual(cards("show"), ["cartoons", "standup", "kids"]);
+  assert.deepEqual(cards("film"), ["documentaries", "films-4k", "standup"]);
 });
 
 // #2006: a hidden arrow left the order column ragged. Mutation: the end arrow `hidden` instead of disabled.
-test("every Media path row keeps both arrow slots, and an arrow that cannot move shows disabled", async () => {
-  const page = await mount(subpage("library"), "/settings/library", library());
-  const arrows = page.findAll((element) => element.matches("td.move")).map((cell) =>
+test("each card keeps both arrow slots, and an arrow that cannot move in its column shows disabled", async () => {
+  await mount(subpage("library"), "/settings/library", library());
+  const arrows = [...column("film").querySelectorAll(".move")].map((cell) =>
     [...cell.querySelectorAll("button")].map((button) => `${button.textContent}${button.disabled ? " disabled" : ""}`),
   );
   assert.deepEqual(arrows, [
@@ -215,68 +267,58 @@ test("every Media path row keeps both arrow slots, and an arrow that cannot move
   ]);
 });
 
-// #1823: a rule drawn as a chip read as the Title's own Tag `film`.
-test("a Media path's placement rules read as words, and none reads None", async () => {
-  const answers = library();
-  const placed = { films: [{ kind: "film" }], shows: [{ kind: "show", tags: ["standup"] }], extra: [] };
-  answers.config_list = {
-    kinds: [
-      {
-        kind: "library",
-        folder: "library",
-        items: [{ id: "library", errors: [], item: { media_paths: ["films", "shows", "extra"].map((id) => ({ ...path(id), placement: placed[id as keyof typeof placed] })) } }],
-      },
-    ],
-  };
-  const page = await mount(subpage("library"), "/settings/library", answers);
-  const cells = page.findAll((element) => element.dataset.label === "Placement");
-  assert.deepEqual(cells.map(words), ["Films", "Shows + standup", "None"]);
-  assert.equal(cells.flatMap((cell) => [...cell.querySelectorAll(".tag")]).length, 0);
+// Mutations: Change opens a dialog, or saves the whole Library without the new Default; the replaced Default kept out of
+// the tray while it is no Default.
+test("Change then a pick saves the Default at once, with no dialog, and the Default it replaced lands in Takes nothing new", async () => {
+  const paths: [string, Rules][] = [["films-4k", [{ kind: "film", tags: ["4k"] }]], ["films", []], ["shows", [{ kind: "show" }]]];
+  const page = await mount(subpage("library"), "/settings/library", library(paths));
+  assert.deepEqual(tray(), []);
+  await page.click(page.find("Change Every other film", "button"));
+  assert.equal(dialog(), null);
+  const picks = page.findAll((element) => element.matches(".media-default-pick"));
+  assert.deepEqual(picks.map((pick) => pick.querySelector(".row-name")?.textContent), ["films-4k", "films", "shows"]);
+  await page.click(picks[0] as HTMLElement);
+  assert.equal(saves().length, 1);
+  assert.equal(lastSaved().default_for_films, "films-4k");
+  assert.equal(lastSaved().default_for_shows, "shows");
+  assert.deepEqual(orders(), [["films-4k", "films", "shows"]]);
+  assert.equal(named(fallback("film")), "films-4k");
+  assert.deepEqual(tray(), ["films"]);
+});
+
+// Mutation: the board's Kinds read from a literal pair: no Books column.
+test("a board fed three Kinds draws three columns, each over its own Default", async () => {
+  const { MediaPaths } = await load<{ MediaPaths: ComponentType<{ kinds: readonly string[] }> }>("pages/SettingsBlocks.tsx");
+  const { DraftProvider } = await load<{ DraftProvider: ComponentType<{ children: unknown }> }>("fields.tsx");
+  const paths: [string, Rules][] = [["comics", [{ kind: "book", tags: ["comics"] }]], ...SEVEN, ["books", [{ kind: "book" }]]];
+  const board = () => createElement(DraftProvider, null, createElement(MediaPaths, { kinds: ["film", "show", "book"] }));
+  await mount(board, "/settings/library", library(paths, { ...DEFAULTS, default_for_books: "books" }));
+  assert.deepEqual(
+    [...document.querySelectorAll<HTMLElement>(".media-column")].map((section) => section.dataset.kind),
+    ["film", "show", "book"],
+  );
+  assert.deepEqual(cards("book"), ["comics"]);
+  for (const kind of ["film", "show", "book"]) assert.match(words(fallback(kind)), new RegExp(`^Every other ${kind}`));
+  assert.equal(named(fallback("book")), "books");
 });
 
 // #1945
-test("adding a Media path puts it last, so each Kind's catch-all stays", async () => {
-  const answers = library();
-  const placed = { films: [{ kind: "film" }], shows: [{ kind: "show" }], extra: [] };
-  const saved = () => {
-    const last = saves().at(-1) as { item: unknown }[] | undefined;
-    return last?.[0]?.item ?? { media_paths: ["films", "shows", "extra"].map((id) => ({ ...path(id), placement: placed[id as keyof typeof placed] })) };
-  };
-  answers.config_list = () => ({ kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item: saved() }] }] });
-  const page = await mount(subpage("library"), "/settings/library", answers);
-  const summary = () => page.findAll((element) => element.parentElement?.classList.contains("placement-catch-alls") ?? false).map(words);
-  assert.deepEqual(summary(), ["Films → films", "Shows → shows"]);
+test("adding a Media path puts it last in the one order", async () => {
+  const page = await mount(subpage("library"), "/settings/library", library());
   await page.click(page.find("Add Media path", "button"));
-  await page.type(inDialog("id") as HTMLInputElement, "standup");
-  await page.type(inDialog("path") as HTMLInputElement, "/srv/standup");
+  await page.type(inDialog("id") as HTMLInputElement, "anime");
+  await page.type(inDialog("path") as HTMLInputElement, "/srv/anime");
   await page.click(inDialog("Add"));
-  assert.deepEqual(orders(), [["films", "shows", "extra", "standup"]]);
-  const added = (saved() as { media_paths: { id: string; placement: unknown }[] }).media_paths.at(-1);
+  assert.deepEqual(orders(), [[...SEVEN.map(([id]) => id), "anime"]]);
+  const added = (lastSaved() as { media_paths: { id: string; placement: unknown }[] }).media_paths.at(-1);
   assert.deepEqual(added?.placement, [{ kind: "film" }, { kind: "show" }]);
-  assert.deepEqual(summary(), ["Films → films", "Shows → shows"]);
-});
-
-// #2127, #2205: the summary reads where `media_path_list` sends an untagged Title. Mutation: `takes_untagged` ignored.
-test("a Kind no rule takes reads its default Media path", async () => {
-  const answers = library();
-  answers.media_path_list = {
-    held: { bytes: 0, files: 0, titles: 0 },
-    media_paths: ["films", "shows", "extra"].map((id) => ({ ...status(id), default_for: id === "extra" ? ["film", "show"] : [], takes_untagged: id === "extra" ? ["film", "show"] : [] })),
-    tags: [],
-  };
-  const page = await mount(subpage("library"), "/settings/library", answers);
-  const summary = page.findAll((element) => element.parentElement?.classList.contains("placement-catch-alls") ?? false).map(words);
-  assert.deepEqual(summary, ["Films → extra", "Shows → extra"]);
 });
 
 // #2127: a save without both defaults is refused, so Add asks for those the Library lacks. Mutation: `unset` always empty.
 test("adding a Media path to a Library without defaults picks them in the same dialog", async () => {
-  const answers = library();
+  const answers = bare();
   const defaults = [field("default_for_films", "media_path", { nullable: true }), field("default_for_shows", "media_path", { nullable: true })];
-  answers.config_schema = {
-    fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) }), ...defaults] },
-    kinds: {},
-  };
+  answers.config_schema = { fields: { library: [MEDIA_PATH_FIELD, ...defaults] }, kinds: {} };
   const page = await mount(subpage("library"), "/settings/library", answers);
   await page.click(page.find("Add Media path", "button"));
   await page.type(inDialog("id") as HTMLInputElement, "media");
@@ -285,26 +327,16 @@ test("adding a Media path to a Library without defaults picks them in the same d
   await page.choose(select("default_for_films"), "media");
   await page.choose(select("default_for_shows"), "films");
   await page.click(inDialog("Add"));
-  const item = (saves().at(-1) as { item: Record<string, unknown> }[])[0]?.item;
-  assert.deepEqual([item?.default_for_films, item?.default_for_shows], ["media", "films"]);
+  assert.deepEqual([lastSaved().default_for_films, lastSaved().default_for_shows], ["media", "films"]);
   assert.deepEqual(orders(), [["films", "shows", "extra", "media"]]);
 });
 
 // #2144: an edit is refused while a default is missing, so a Media path's own dialog picks the missing one; a set one
 // is not drawn. Mutation: `unset` empty unless adding.
 test("editing a Media path in a Library missing a default picks it in the same dialog", async () => {
-  const answers = library();
+  const answers = library(["films", "shows", "extra"].map((id) => [id, []]), { default_for_shows: "shows" });
   const defaults = [field("default_for_films", "media_path", { nullable: true }), field("default_for_shows", "media_path", { nullable: true })];
-  answers.config_schema = {
-    fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) }), ...defaults] },
-    kinds: {},
-  };
-  let item: Record<string, unknown> = { media_paths: ["films", "shows", "extra"].map(path), default_for_shows: "shows" };
-  answers.config_list = () => ({ kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item }] }] });
-  answers.settings_save = (args: Record<string, unknown>) => {
-    item = (args.config as { item: Record<string, unknown> }[])[0].item;
-    return SAVED;
-  };
+  answers.config_schema = { fields: { library: [MEDIA_PATH_FIELD, ...defaults] }, kinds: {} };
   const page = await mount(subpage("library"), "/settings/library", answers);
   await page.click(page.find("Edit Media path extra", "button"));
   const select = (key: string) => dialog()?.querySelector<HTMLSelectElement>(`select[aria-label="${key}"]`);
@@ -316,11 +348,21 @@ test("editing a Media path in a Library missing a default picks it in the same d
   );
   await page.choose(films, "extra");
   await page.click(inDialog("Save"));
-  assert.deepEqual([item.default_for_films, item.default_for_shows], ["extra", "shows"]);
+  assert.deepEqual([lastSaved().default_for_films, lastSaved().default_for_shows], ["extra", "shows"]);
+});
+
+// Mutation: the fields panel keeps every Library field: `default_for_films` shows as a select there too.
+test("the Defaults leave the fields panel: they are the cards that end each column", async () => {
+  const answers = library();
+  const defaults = [field("default_for_films", "media_path", { nullable: true }), field("default_for_shows", "media_path", { nullable: true })];
+  answers.config_schema = { fields: { library: [MEDIA_PATH_FIELD, ...defaults, field("max_gone", "number")] }, kinds: {} };
+  const page = await mount(subpage("library"), "/settings/library", answers);
+  assert.ok(page.find("max_gone", "input"));
+  assert.deepEqual(page.findAll((element) => element.dataset.key?.startsWith("default_for_") ?? false), []);
 });
 
 test("a Media path's Remove asks first, Keep sends nothing, and a confirmed Remove saves at once", async () => {
-  const page = await mount(subpage("library"), "/settings/library", library());
+  const page = await mount(subpage("library"), "/settings/library", bare());
   await page.click(page.find("Remove Media path shows", "button"));
   assert.match(page.text(), /Remove shows\?/);
   await page.click(page.find("Keep", "button"));
@@ -328,4 +370,13 @@ test("a Media path's Remove asks first, Keep sends nothing, and a confirmed Remo
   await page.click(page.find("Remove Media path shows", "button"));
   await page.click(confirmed(page));
   assert.deepEqual(orders(), [["films", "extra"]]);
+});
+
+// #2448. Mutation: `useConfirm` keeps no record of the one open: both confirms stay.
+test("opening a second confirm closes the first", async () => {
+  const page = await mount(subpage("library"), "/settings/library", library());
+  await page.click(page.find("Remove Media path kids", "button"));
+  await page.click(page.find("Remove Media path documentaries", "button"));
+  const open = page.findAll((element) => element.matches(".confirm"));
+  assert.deepEqual(open.map(words), ["Remove documentaries? Remove Keep"]);
 });

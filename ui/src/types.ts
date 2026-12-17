@@ -2262,8 +2262,8 @@ export type MediaPathStatus = {
    */
   refused?: ScanRefusal | null;
   /**
-   * What a save without it would refuse; empty when it can be removed. Not the scan's
-   * `refused`.
+   * What a save without it would refuse, each default it was given to the first Media path
+   * left; empty when it can be removed. Not the scan's `refused`.
    */
   remove_refused: string[];
   /** A scan of it runs now; `last_scan` is the one before. */

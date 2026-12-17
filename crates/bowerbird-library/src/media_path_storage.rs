@@ -364,8 +364,8 @@ pub struct MediaPathStatus {
     /// The Kinds whose new Title with no Tags comes here: the first Media path with a rule
     /// naming the Kind and no Tag, else the Kind's default.
     pub takes_untagged: Vec<Kind>,
-    /// What a save without it would refuse; empty when it can be removed. Not the scan's
-    /// `refused`.
+    /// What a save without it would refuse, each default it was given to the first Media path
+    /// left; empty when it can be removed. Not the scan's `refused`.
     pub remove_refused: Vec<String>,
     /// As Config gives it; unset fields mean the probe decides.
     pub storage: Storage,

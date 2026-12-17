@@ -143,6 +143,12 @@ export const COVERED_LABEL = "Covered";
 /** Behind Covered's mark: where its Titles go instead. */
 export const coveredHelp = (by: string[]) => `Its Titles go to ${by.join(", ")} first`;
 
+/** A Kind's Default card: what no card above it takes. */
+export const everyOther = (kind: string) => `Every other ${kind}`;
+
+/** A Media path with no rule that is no default: only a pick or a move puts a Title there. */
+export const NOTHING_NEW_LABEL = "Takes nothing new";
+
 /** Every confirm's safe choice (#1870). */
 export const KEEP_LABEL = "Keep";
 

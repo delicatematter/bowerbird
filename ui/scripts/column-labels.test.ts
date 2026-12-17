@@ -19,36 +19,6 @@ const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): F
 const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
 const subpage = (page: string) => () => createElement(SettingsSubpage, { page, user: USER, onChanged: () => {} });
 
-const PATHS = [
-  { id: "films", path: "/srv/media/films", placement: [{ kind: "film" }] },
-  { id: "shows", path: "/srv/media/shows", placement: [] },
-];
-const HELD = { bytes: 0, files: 0, titles: 0 };
-const LIBRARY: Answers = {
-  media_path_list: {
-    held: HELD,
-    media_paths: PATHS.map(({ id, path, placement }) => ({
-      media_path_id: id,
-      path,
-      placement,
-      covered_by: [],
-      default_for: [],
-      takes_untagged: placement.map((rule) => rule.kind),
-      effective_methods: ["hardlink"],
-      storage: { filesystem: null },
-      probe: { found: "hardlink" },
-      held: HELD,
-    })),
-    tags: [],
-  },
-  config_list: { kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item: { media_paths: PATHS } }] }] },
-  config_schema: {
-    fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) })] },
-    kinds: {},
-  },
-  settings_get: { fields: [], values: {}, origins: {} },
-};
-
 const connection = (source: string) =>
   field(`compare.${source}`, "group", { fields: [field(`compare.${source}.api_key`, "secret"), field(`compare.${source}.url`, "text")] });
 const CONNECTIONS: Answers = {
@@ -106,7 +76,6 @@ const TRACKERS: Answers = {
 const TRACKER_ROW = ["State", "Adapter", "Seeding", "Feed", "On"];
 
 const PAGES: { name: string; page: ComponentType; address: string; answers: Answers; labels: string[] }[] = [
-  { name: "Media paths", page: subpage("library"), address: "/settings/library", answers: LIBRARY, labels: ["Order", "Placement", "Method", "Order", "Placement", "Method"] },
   { name: "Connections", page: subpage("connections"), address: "/settings/connections", answers: CONNECTIONS, labels: ["Address", "State", "State", "State"] },
   { name: "Trackers", page: Trackers, address: "/settings/trackers", answers: TRACKERS, labels: [...TRACKER_ROW, ...TRACKER_ROW, ...TRACKER_ROW, "Origin", "Saved", "Origin", "Saved"] },
 ];

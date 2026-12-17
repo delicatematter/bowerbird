@@ -102,8 +102,8 @@ const inDialog = (name: string) => {
 const refusals = (where: Element) => [...where.querySelectorAll(".field-error")].map(words);
 
 /** The Library page with one Media path; each settings_save answers the next of `answers`, and saves when it is empty. */
-function library(answers: SaveFieldError[][]) {
-  let item: unknown = { media_paths: [{ id: "library", path: "/srv/media" }] };
+function library(answers: SaveFieldError[][], media_paths = [{ id: "library", path: "/srv/media" }]) {
+  let item: unknown = { media_paths };
   return {
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
     config_list: () => ({ kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item }] }] }),
@@ -187,15 +187,19 @@ test("a refused edit stays while another field changes, and goes once it changes
 });
 
 test("a refused Remove's banner goes once a later save of the Media paths succeeds", async () => {
-  const page = await mount(subpage("library"), "/settings/library", library([[refused("media_paths", "at least one Media path")]]));
+  const paths = [
+    { id: "library", path: "/srv/media" },
+    { id: "films", path: "/srv/media/films" },
+  ];
+  const page = await mount(subpage("library"), "/settings/library", library([[refused("media_paths", INSIDE)]], paths));
   await page.click(page.find("Remove Media path library", "button"));
   await page.click(page.findAll((element) => element.matches(".confirm button.danger"))[0] as HTMLElement);
-  assert.match(page.text(), /at least one Media path/i);
-  await page.click(page.find("Edit Media path library", "button"));
-  await page.type(inDialog("path") as HTMLInputElement, "/srv/elsewhere");
+  assert.match(page.text(), new RegExp(INSIDE, "i"));
+  await page.click(page.find("Edit Media path films", "button"));
+  await page.type(inDialog("path") as HTMLInputElement, "/srv/films");
   await page.click(inDialog("Save"));
   assert.equal(dialog(), null);
-  assert.doesNotMatch(page.text(), /at least one Media path/i);
+  assert.doesNotMatch(page.text(), new RegExp(INSIDE, "i"));
 });
 
 test("a section folded away opens when a save refuses a key in it", async () => {

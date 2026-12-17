@@ -1,12 +1,12 @@
 // What a Settings subpage edits of Config and the settings: only the keys and Config kinds
 // `settings-homes.json` gives it, each drawn from its Field.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
 import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords } from "../common";
-import { PlacementRules, ruleWords } from "../placement-rule-list";
+import { ruleWords } from "../placement-rule-list";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
-import { RULE_KINDS, defaultKey, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
+import { RULE_KINDS, defaultKey, kindsWord, movedPast, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
@@ -33,6 +33,8 @@ import type {
 } from "../types";
 import {
   COVERED_LABEL,
+  DONE_LABEL,
+  NOTHING_NEW_LABEL,
   NOT_VALID_YAML,
   PLACEMENT_METHOD_LABEL,
   PLACEMENT_METHOD_WORDS,
@@ -40,13 +42,16 @@ import {
   configItemWords,
   configKindMany,
   configKindOne,
+  capitalized,
   countOf,
   coveredHelp,
+  everyOther,
   groupWords,
   kindWord,
   typedName,
 } from "../words";
 import { Help } from "../help";
+import { say } from "../notice";
 
 export type SettingsPage = keyof typeof HOMES;
 
@@ -277,8 +282,8 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
     write: (key, value) => replace(withAt(item, key, value)),
     pinned: (key) => at(item, key) !== undefined,
     ...errorLookup(errors),
-    // Each Media path is edited in its own dialog (`MediaPaths`).
-    shows: (field) => !(kind === LIBRARY && field.key === "media_paths"),
+    // Each Media path is edited in its own dialog, and the Defaults on their cards (`MediaPaths`).
+    shows: (field) => !(kind === LIBRARY && (field.key === "media_paths" || DEFAULT_KEYS.includes(field.key))),
     inForce: inForce && ((field) => inForce(item, field)),
     input,
     media_paths: kind === LIBRARY ? (mediaPathList(at(item, "media_paths")) ?? []).map(idOf) : undefined,
@@ -565,10 +570,43 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   );
 }
 
-const MediaPathOrderHelp = () => <Help text="The first with a matching rule takes a new Title" about="Media path order" />;
+const MediaPathOrderHelp = () => <Help text="The first that takes a new film or show gets it" about="Media path order" />;
 
-/** Each Media path as a row, in Config's order, and the one form that adds and edits one. */
-export function MediaPaths() {
+/** A Media path as the board draws it. */
+type Placed = {
+  id: string;
+  path?: string;
+  rules: PlacementRule[];
+  /** Absent for one not saved yet. */
+  status?: MediaPathStatus;
+  /** In the Library item, so Edit and Remove change it. */
+  editable: boolean;
+};
+
+/** One Kind's column: the Media paths with a rule for it, in Config's order, then its Default. */
+type Column = { kind: string; cards: Placed[]; defaultId?: string; fallback?: Placed };
+
+function columnsOf(kinds: readonly string[], placed: Placed[], item: unknown): Column[] {
+  return kinds.map((kind) => {
+    const set = at(item, defaultKey(kind));
+    const defaultId = typeof set === "string" ? set : undefined;
+    const taking = placed.filter((entry) => entry.rules.some((rule) => rule.kind === kind));
+    const last = taking.at(-1);
+    // The Default's untagged rule, last in its column, says only what the Default card says.
+    const folded = last?.id === defaultId && last !== undefined && last.rules.every((rule) => rule.kind !== kind || !rule.tags?.length);
+    return { kind, cards: folded ? taking.slice(0, -1) : taking, defaultId, fallback: placed.find((entry) => entry.id === defaultId) };
+  });
+}
+
+/** A card's or Default card's move; `n` makes each one new, so a second move the same way refocuses too. */
+type Moving = { id: string; kind: string; by: -1 | 1; n: number };
+
+/**
+ * The Media paths as a board: a column per Kind, each its cards in Config's order and its Default last (#2518), then
+ * those that take nothing new. The one form adds and edits one.
+ */
+export function MediaPaths(props: { kinds?: readonly string[] }) {
+  const kinds = props.kinds ?? RULE_KINDS;
   const loaded = useMediaPaths();
   const list = useLibraryConfig();
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
@@ -577,46 +615,62 @@ export function MediaPaths() {
   const shown = useLocation().query.get("media_path");
   const [open, setOpen] = useState<{ id?: string }>();
   const [refused, setRefused] = useState<OperationError>();
-  // A move or removal shows at once, and the next one builds on it before the save's reload.
-  const [sent, setSent] = useState<Record<string, unknown>[]>();
+  // A move, removal or new Default shows at once, and the next one builds on it before the save's reload.
+  const [sent, setSent] = useState<Record<string, unknown>>();
   // Saves go one after another, so a quick second move is not lost to the first.
   const queue = useRef<{ last: Promise<void>; waiting: number }>({ last: Promise.resolve(), waiting: 0 });
-  // The row last moved, so its arrow keeps focus after React reorders the rows.
+  // The card last moved, so its arrow keeps focus after React reorders the cards.
   const [moving, setMoving] = useState<Moving>();
   const savedItem = list.status === "ready" ? list.value.kinds[0]?.items.find((entry) => entry.id === LIBRARY) : undefined;
   useEffect(() => {
     if (queue.current.waiting === 0) setSent(undefined);
   }, [list.status === "ready" ? list.value : undefined]);
+  const ready = loaded.status === "ready" && list.status === "ready";
+  useEffect(() => {
+    if (shown) document.querySelector(`[data-media-path="${CSS.escape(shown)}"]`)?.scrollIntoView({ block: "start" });
+  }, [shown, ready]);
   const failed = [loaded, list, schema].find((load) => load.status === "failed");
-  // A page edit of the Library item holds the Media paths of when it began: a save here puts the new ones in it.
-  // A save returns after later renders: read the Draft as it is then, and compare against what was saved.
+  // A page edit of the Library item holds the Media paths and Defaults of when it began: a save here puts the new
+  // ones in it. A save returns after later renders: read the Draft as it is then, and compare against what was saved.
   const latest = useRef(page);
   latest.current = page;
-  const rebase = (media_paths: Record<string, unknown>[]) => {
+  const rebase = (next: Record<string, unknown>) => {
     const drafted = latest.current.items[`${LIBRARY}/${LIBRARY}`];
-    const saved = { ...mapping(savedItem?.item), media_paths };
-    if (drafted?.item) latest.current.setItem(LIBRARY, LIBRARY, { ...mapping(drafted.item), media_paths }, saved);
+    const own = Object.fromEntries(["media_paths", ...kinds.map(defaultKey)].filter((key) => key in next).map((key) => [key, next[key]]));
+    if (drafted?.item) latest.current.setItem(LIBRARY, LIBRARY, { ...mapping(drafted.item), ...own }, { ...mapping(savedItem?.item), ...own });
   };
   const body = () => {
     if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
     if (loaded.status !== "ready" || list.status !== "ready" || schema.status !== "ready") return <Loading />;
     const mediaPathField = schema.value.fields.library?.find((field) => field.key === "media_paths")?.item ?? undefined;
-    const saved = mediaPathList(at(savedItem?.item, "media_paths"));
-    const media_paths = sent ?? saved;
+    const item = sent ?? mapping(savedItem?.item) ?? {};
+    const media_paths = mediaPathList(at(item, "media_paths"));
     const statuses = loaded.value.media_paths;
     const ids = [...new Set([...(media_paths ?? []).map(idOf), ...statuses.map((status) => status.media_path_id)])];
-    const order = (media_paths ?? []).map(idOf);
-    const save = (next: Record<string, unknown>[]) => {
+    const rulesIn = (entry: unknown) => (Array.isArray(at(entry, "placement")) ? (at(entry, "placement") as PlacementRule[]) : []);
+    const placed: Placed[] = ids.map((id) => {
+      const status = statuses.find((s) => s.media_path_id === id);
+      const entry = media_paths?.find((e) => idOf(e) === id);
+      const path = at(entry, "path");
+      return {
+        id,
+        path: typeof path === "string" ? path : status?.path,
+        rules: entry ? rulesIn(entry) : (status?.placement ?? []),
+        status,
+        editable: entry !== undefined && mediaPathField !== undefined,
+      };
+    });
+    const save = (next: Record<string, unknown>, onSaved?: () => void) => {
       setSent(next);
       setRefused(undefined);
-      const item = { ...mapping(savedItem?.item), media_paths: next };
       queue.current.waiting++;
       queue.current.last = queue.current.last
-        .then(() => saveItems([{ kind: LIBRARY, id: LIBRARY, item }]))
+        .then(() => saveItems([{ kind: LIBRARY, id: LIBRARY, item: next }]))
         .then(
           () => {
             rebase(next);
             announceChange();
+            onSaved?.();
           },
           (error: unknown) => {
             setRefused(toOperationError(error));
@@ -625,11 +679,19 @@ export function MediaPaths() {
         )
         .finally(() => queue.current.waiting--);
     };
-    const move = (id: string, by: -1 | 1) => {
-      save(moved(media_paths ?? [], order.indexOf(id), by));
-      setMoving((last) => ({ id, by, n: (last?.n ?? 0) + 1 }));
+    const columns = columnsOf(kinds, placed, item);
+    const move = (kind: string, cards: Placed[], index: number, by: -1 | 1) => {
+      const entries = media_paths ?? [];
+      const find = (id: string) => entries.find((entry) => idOf(entry) === id);
+      const [entry, past] = [find(cards[index].id), find(cards[index + by].id)];
+      if (!entry || !past) return;
+      save({ ...item, media_paths: movedPast(entries, entry, past, by) });
+      setMoving((last) => ({ id: entry.id as string, kind, by, n: (last?.n ?? 0) + 1 }));
     };
-    const rulesIn = (entry: unknown) => (Array.isArray(at(entry, "placement")) ? (at(entry, "placement") as PlacementRule[]) : []);
+    const remove = (id: string, defaults: Record<string, string>) =>
+      save({ ...item, ...defaults, media_paths: (media_paths ?? []).filter((other) => idOf(other) !== id) });
+    const change = (kind: string, id: string) =>
+      save({ ...item, [defaultKey(kind)]: id }, () => say({ word: DONE_LABEL.Save, name: `${everyOther(kind)} → ${id}` }));
     // A move or rule edit shows before `media_path_list` re-reads, and its verdict was for the list before.
     const shape = (id: string, rules: PlacementRule[]) => [id, rules.map((rule) => [rule.kind, rule.tags ?? []])];
     const servedAsShown =
@@ -638,62 +700,97 @@ export function MediaPaths() {
         media_paths.map((entry) => shape(idOf(entry), rulesIn(entry))),
         statuses.map((status) => shape(status.media_path_id, status.placement)),
       );
-    // As placed: a move shows here once it is saved and read again (#2205).
-    const goesTo = (kind: RuleKind) => statuses.find((status) => status.takes_untagged.includes(kind))?.media_path_id;
+    // The first place a Media path shows keeps its controls' plain names; a later one names its column (#1890).
+    const first = new Map<string, string>();
+    for (const column of columns) {
+      for (const card of column.cards) if (!first.has(card.id)) first.set(card.id, column.kind);
+      if (column.fallback && !first.has(column.fallback.id)) first.set(column.fallback.id, `${column.kind} default`);
+    }
+    const suffix = (id: string, place: string, words: string) => (first.get(id) === place ? "" : ` in ${words}`);
+    const sits = (id: string) =>
+      columns.filter((column) => column.cards.some((card) => card.id === id) || column.defaultId === id).map((column) => column.kind);
+    const tray = placed.filter((entry) => entry.rules.length === 0 && !columns.some((column) => column.defaultId === entry.id));
+    const removal = (entry: Placed, named: string) => ({
+      id: entry.id,
+      named,
+      others: placed.filter((other) => other.id !== entry.id && other.editable),
+      defaultOf: columns.filter((column) => column.defaultId === entry.id).map((column) => column.kind),
+      status: entry.status,
+      onRemove: (defaults: Record<string, string>) => remove(entry.id, defaults),
+    });
     return (
       <>
         {refused && <ErrorBox error={refused} />}
-        {ids.length > 0 && (
-          <p className="placement-catch-alls">
-            {RULE_KINDS.map((kind) => (
-              <span key={kind} data-kind={kind}>
-                {kindWord(kind)}s →{" "}
-                {goesTo(kind) ? <code>{goesTo(kind)}</code> : <span className="pill pill-trouble">none</span>}
-              </span>
-            ))}
-          </p>
-        )}
         {ids.length === 0 ? (
           <Empty title="No Media paths" />
         ) : (
-          <div className="media-paths-fit">
-            <table className="list stack media-paths">
-              <thead>
-                <tr>
-                  <th>Order</th>
-                  <th>Name</th>
-                  <th>Placement</th>
-                  <th>Method</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {ids.map((id) => {
-                  const status = statuses.find((s) => s.media_path_id === id);
-                  const entry = media_paths?.find((e) => idOf(e) === id);
-                  return (
-                    <MediaPathRow
-                      key={id}
-                      id={id}
-                      position={order.includes(id) ? order.indexOf(id) + 1 : undefined}
-                      path={typeof at(entry, "path") === "string" ? (at(entry, "path") as string) : status?.path}
-                      rules={entry ? rulesIn(entry) : (status?.placement ?? [])}
-                      up={order.indexOf(id) > 0 ? () => move(id, -1) : undefined}
-                      down={order.includes(id) && order.indexOf(id) < order.length - 1 ? () => move(id, 1) : undefined}
-                      moved={moving?.id === id ? moving : undefined}
-                      onFocused={() => setMoving(undefined)}
-                      status={status}
-                      coveredBy={servedAsShown ? status?.covered_by : undefined}
-                      editable={entry !== undefined && mediaPathField !== undefined}
-                      onEdit={() => setOpen({ id })}
-                      onRemove={() => save((media_paths ?? []).filter((other) => idOf(other) !== id))}
-                      shown={shown === id}
-                    />
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="media-board" style={{ "--kinds": kinds.length } as CSSProperties}>
+            {columns.map((column) => {
+              const { kind, cards, fallback } = column;
+              // As placed: the untagged go to the Catch-all above it, once saved and read again (#2205).
+              const takenBy = statuses.find((status) => status.takes_untagged.includes(kind as RuleKind))?.media_path_id;
+              const covered = servedAsShown && fallback?.status && takenBy !== undefined && takenBy !== fallback.id ? [takenBy] : undefined;
+              return (
+                <section key={kind} className="media-column" data-kind={kind}>
+                  <h3 className="media-column-head">
+                    {capitalized(kindsWord(kind))}{" "}
+                    <span className="muted">
+                      {cards.length} by rule{fallback && " · 1 default"}
+                    </span>
+                  </h3>
+                  {cards.length > 0 && (
+                    <ol className="media-cards">
+                      {cards.map((entry, index) => {
+                        const own = suffix(entry.id, kind, capitalized(kindsWord(kind)));
+                        return (
+                          <MediaPathCard
+                            key={entry.id}
+                            entry={entry}
+                            kind={kind}
+                            position={index + 1}
+                            up={entry.editable && index > 0 ? () => move(kind, cards, index, -1) : undefined}
+                            down={entry.editable && index < cards.length - 1 ? () => move(kind, cards, index, 1) : undefined}
+                            moved={moving?.id === entry.id && moving.kind === kind ? moving : undefined}
+                            onFocused={() => setMoving(undefined)}
+                            coveredBy={servedAsShown ? entry.status?.covered_by : undefined}
+                            also={sits(entry.id).filter((other) => other !== kind)}
+                            suffix={own}
+                            onEdit={() => setOpen({ id: entry.id })}
+                            removal={removal(entry, own)}
+                          />
+                        );
+                      })}
+                    </ol>
+                  )}
+                  <DefaultCard
+                    kind={kind}
+                    entry={fallback}
+                    placed={placed}
+                    coveredBy={covered}
+                    suffix={fallback ? suffix(fallback.id, `${kind} default`, everyOther(kind)) : ""}
+                    onChange={(id) => change(kind, id)}
+                    onEdit={() => fallback && setOpen({ id: fallback.id })}
+                    removal={fallback && removal(fallback, suffix(fallback.id, `${kind} default`, everyOther(kind)))}
+                  />
+                </section>
+              );
+            })}
           </div>
+        )}
+        {tray.length > 0 && (
+          <section className="media-tray">
+            <h3 className="media-column-head">
+              <span>
+                {NOTHING_NEW_LABEL}
+                <Help text="Keeps its files; takes only a pick or a move" about={NOTHING_NEW_LABEL} />
+              </span>
+            </h3>
+            <ul className="media-cards">
+              {tray.map((entry) => (
+                <TrayCard key={entry.id} entry={entry} onEdit={() => setOpen({ id: entry.id })} removal={removal(entry, "")} />
+              ))}
+            </ul>
+          </section>
         )}
         {open && mediaPathField && (
           <MediaPathDialog
@@ -705,7 +802,7 @@ export function MediaPaths() {
             onDone={(next) => {
               setOpen(undefined);
               if (!next) return;
-              rebase(next);
+              rebase({ media_paths: next });
               // A saved list answers what a refused Remove or move said of the one before.
               setRefused(undefined);
             }}
@@ -731,36 +828,167 @@ export function MediaPaths() {
   );
 }
 
-/** A Media path's move; `n` makes each one new, so a second move the same way refocuses too. */
-type Moving = { id: string; by: -1 | 1; n: number };
+/** How files are put in a Media path, as its probe and Config say; nothing while unknown. */
+function methodOf(status?: MediaPathStatus): { word: string; detail?: string; trouble?: string } | undefined {
+  // The server gives no effective methods only to a Media path its probe found read-only.
+  const first = status?.effective_methods[0];
+  const probe = status?.probe;
+  if (status !== undefined && first === undefined) return { word: "Read-only", detail: probe?.error ?? undefined, trouble: "pill pill-trouble" };
+  // Without Config or a probe the methods are only a default guess: say nothing about them.
+  if (first && (status?.storage.filesystem != null || probe?.found != null)) return { word: PLACEMENT_METHOD_LABEL[first], detail: PLACEMENT_METHOD_WORDS[first] };
+  // Unprobed (always so in Shadow, which writes nothing there) shows nothing: no one can act on it.
+  if (probe?.error) return { word: "Check failed", detail: probe.error, trouble: "trouble" };
+  return undefined;
+}
 
-function MediaPathRow(props: {
+function MethodWord({ id, status, suffix }: { id: string; status?: MediaPathStatus; suffix: string }) {
+  const method = methodOf(status);
+  if (!method) return null;
+  return (
+    <span className="nowrap media-method">
+      <span className={method.trouble}>{method.word}</span>
+      <Help text={method.detail} about={`${method.word} on ${id}${suffix}`} />
+    </span>
+  );
+}
+
+/** A Media path's Tags for one Kind, each rule's joined by `+`; none when a rule takes the whole Kind. */
+function RuleTags({ rules, kind }: { rules: PlacementRule[]; kind: string }) {
+  const own = rules.filter((rule) => rule.kind === kind);
+  if (own.some((rule) => !rule.tags?.length)) return null;
+  return (
+    <span className="media-tags">
+      {own.map((rule, index) => (
+        <Fragment key={index}>
+          {index > 0 && <span className="muted">or</span>}
+          {(rule.tags ?? []).map((tag, at) => (
+            <Fragment key={tag}>
+              {at > 0 && <span className="muted">+</span>}
+              <span className="tag rule">{tag}</span>
+            </Fragment>
+          ))}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+function Covered({ id, by, suffix }: { id: string; by?: string[]; suffix: string }) {
+  if (!by || by.length === 0) return null;
+  return (
+    <span className="nowrap">
+      <span className="pill pill-trouble">{COVERED_LABEL}</span>
+      <Help text={coveredHelp(by)} about={`${id} covered${suffix}`} />
+    </span>
+  );
+}
+
+type Removal = {
   id: string;
-  /** Its place in the order placing tries, from 1; absent for one not in Config. */
-  position?: number;
-  path?: string;
-  rules: PlacementRule[];
-  /** Moves it one place up or down the order; absent at that end. */
+  /** Where this Remove is, beside its Media path's name: empty where the Media path first shows. */
+  named: string;
+  others: Placed[];
+  /** The Kinds whose Default it is: the confirm picks the next one of each. */
+  defaultOf: string[];
+  status?: MediaPathStatus;
+  onRemove: (defaults: Record<string, string>) => void;
+};
+
+/**
+ * Remove and its confirm. The last Media path cannot go; a Default goes in one save with the Default picked in its
+ * place (BEHAVIORS 8.32).
+ */
+function useRemove(props: Removal) {
+  const { id, named, others, defaultOf, status } = props;
+  const confirm = useConfirm();
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const label = `Remove Media path ${id}${named}`;
+  if (others.length === 0) {
+    return {
+      asking: false,
+      button: (
+        <span className="nowrap">
+          <button type="button" aria-label={label} disabled>
+            Remove
+          </button>
+          <Help text="The last Media path stays" about={label} />
+        </span>
+      ),
+      confirm: null,
+    };
+  }
+  const refused = status?.remove_refused ?? [];
+  const held = status && status.held.files > 0 ? status.held : undefined;
+  const chosen = Object.fromEntries(defaultOf.map((kind) => [defaultKey(kind), picked[kind] ?? others[0].id]));
+  return {
+    asking: confirm.asking !== undefined,
+    button: (
+      <button ref={confirm.opener} type="button" aria-label={label} onClick={() => confirm.ask(true)}>
+        Remove
+      </button>
+    ),
+    confirm: confirm.asking && (
+      <Confirm
+        as="div"
+        action={refused.length > 0 ? undefined : "Remove"}
+        onConfirm={() => {
+          confirm.done();
+          props.onRemove(chosen);
+        }}
+        onBack={confirm.back}
+      >
+        {refused.length > 0 ? (
+          refusalWords(refused)
+        ) : (
+          <>
+            Remove {id}?
+            {held && (
+              <>
+                {" "}
+                {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · stays on disk
+              </>
+            )}
+            {defaultOf.map((kind) => (
+              <span key={kind} className="nowrap">
+                {" · "}
+                {everyOther(kind)} →{" "}
+                <select aria-label={`${everyOther(kind)} then`} value={chosen[defaultKey(kind)]} onChange={(event) => setPicked({ ...picked, [kind]: event.target.value })}>
+                  {others.map((other) => (
+                    <option key={other.id} value={other.id}>
+                      {other.id}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            ))}
+          </>
+        )}
+      </Confirm>
+    ),
+  };
+}
+
+function MediaPathCard(props: {
+  entry: Placed;
+  kind: string;
+  /** Its place in its column, from 1. */
+  position: number;
+  /** Moves it past the card above or below it in its column; absent at that end. */
   up?: () => void;
   down?: () => void;
   /** Its last move, to keep focus on that arrow; `onFocused` once it has. */
   moved?: Moving;
   onFocused: () => void;
-  /** Absent for a Media path not saved yet. */
-  status?: MediaPathStatus;
   /** The earlier Media paths taking every Title its rules match; absent while the served order is not the one shown. */
   coveredBy?: string[];
-  /** In the Library item, so Edit and Remove change it. */
-  editable: boolean;
+  /** The other Kinds' columns it shows in. */
+  also: string[];
+  suffix: string;
   onEdit: () => void;
-  onRemove: () => void;
-  shown: boolean;
+  removal: Removal;
 }) {
-  const { id, status, shown, up, down } = props;
-  const row = useRef<HTMLTableRowElement>(null);
-  useEffect(() => {
-    if (shown) row.current?.scrollIntoView({ block: "start" });
-  }, [shown]);
+  const { entry, kind, up, down, suffix } = props;
+  const { id } = entry;
   const upButton = useRef<HTMLButtonElement>(null);
   const downButton = useRef<HTMLButtonElement>(null);
   const atTop = up === undefined;
@@ -773,113 +1001,152 @@ function MediaPathRow(props: {
     (toward && !toward.disabled ? toward : other)?.focus();
     props.onFocused();
   }, [props.moved, atTop, atBottom]);
-  const confirm = useConfirm();
-  const held = status && status.held.files > 0 ? status.held : undefined;
-  const removeRefused = status?.remove_refused ?? [];
-  // The server gives no effective methods only to a Media path its probe found read-only.
-  const first = status?.effective_methods[0];
-  const readOnly = status !== undefined && first === undefined;
-  const probe = status?.probe;
-  const fromConfig = status?.storage.filesystem != null;
-  // Without Config or a probe the methods are only a default guess: say nothing about them.
-  const known = status && first && (fromConfig || probe?.found != null);
-  // Unprobed (always so in Shadow, which writes nothing there) shows nothing: no one can act on it.
-  const placement = readOnly ? (
-    <span className="pill pill-trouble">Read-only</span>
-  ) : known ? (
-    PLACEMENT_METHOD_LABEL[first]
-  ) : probe?.error ? (
-    <span className="trouble">Check failed</span>
-  ) : undefined;
-  const detail = probe?.error || (known && first ? PLACEMENT_METHOD_WORDS[first] : undefined);
-  const placementWord = readOnly ? "Read-only" : known ? PLACEMENT_METHOD_LABEL[first] : "Check failed";
+  const remove = useRemove(props.removal);
+  const column = capitalized(kindsWord(kind));
   return (
-    <>
-      <tr ref={row} data-media-path={id}>
-        <td className="move" data-label="Order">
-          <span className="position figure">{props.position !== undefined && ordinal(props.position)}</span>
-          {props.editable && !(atTop && atBottom) && (
-            <span className="arrows">
-              <button ref={upButton} type="button" className="link" aria-label={`Move ${id} up`} title="Move up" disabled={atTop} onClick={up}>
-                ↑
-              </button>
-              <button ref={downButton} type="button" className="link" aria-label={`Move ${id} down`} title="Move down" disabled={atBottom} onClick={down}>
-                ↓
-              </button>
-            </span>
-          )}
-        </td>
-        <td className="row-name">
-          {id}
-          {props.path && <PathName path={props.path} />}
-        </td>
-        <td data-label="Placement">
-          <PlacementRules rules={props.rules} />
-          {props.coveredBy && props.coveredBy.length > 0 && (
-            <span className="nowrap">
-              <span className="pill pill-trouble">{COVERED_LABEL}</span>
-              <Help text={coveredHelp(props.coveredBy)} about={`${id} covered`} />
-            </span>
-          )}
-        </td>
-        {/* It wraps between words when tight, the mark held to the last one. */}
-        <td data-label="Method">
-          {/* One span: in a stacked cell each child is a flex item, and the gap doubled the space between words. */}
-          {status && placement && (
-            <span>
-              {typeof placement === "string" && placement.slice(0, placement.lastIndexOf(" ") + 1)}
-              <span className="nowrap">
-                {typeof placement === "string" ? placement.slice(placement.lastIndexOf(" ") + 1) : placement}
-                <Help text={detail || undefined} about={`${placementWord} on ${id}`} />
-              </span>
-            </span>
-          )}
-        </td>
-        {/* The confirm opens in a row of its own: in this cell it took the path column's width (#2190). */}
-        <td className={confirm.asking ? "row-actions asking" : "row-actions"}>
-          {props.editable && (
-            <>
-              <button type="button" aria-label={`Edit Media path ${id}`} onClick={props.onEdit}>
-                Edit
-              </button>
-              <button ref={confirm.opener} type="button" aria-label={`Remove Media path ${id}`} onClick={() => confirm.ask(true)}>
-                Remove
-              </button>
-            </>
-          )}
-        </td>
-      </tr>
-      {props.editable && confirm.asking && (
-        <tr className="confirm-row">
-          <td colSpan={5}>
-            <Confirm
-              as="span"
-              action="Remove"
-              refused={removeRefused.length > 0}
-              onConfirm={() => {
-                confirm.done();
-                props.onRemove();
+    <li className="media-card" data-media-path={id}>
+      <span className="move">
+        <span className="position figure">{ordinal(props.position)}</span>
+        {entry.editable && (
+          <span className="arrows">
+            <button ref={upButton} type="button" className="link" aria-label={`Move ${id} up in ${column}`} title="Move up" disabled={atTop} onClick={up}>
+              ↑
+            </button>
+            <button ref={downButton} type="button" className="link" aria-label={`Move ${id} down in ${column}`} title="Move down" disabled={atBottom} onClick={down}>
+              ↓
+            </button>
+          </span>
+        )}
+      </span>
+      <span className="media-card-line">
+        <span className="row-name">{id}</span>
+        <RuleTags rules={entry.rules} kind={kind} />
+        <Covered id={id} by={props.coveredBy} suffix={suffix} />
+      </span>
+      <span className={remove.asking ? "row-actions asking" : "row-actions"}>
+        {entry.editable && (
+          <>
+            <button type="button" aria-label={`Edit Media path ${id}${suffix}`} onClick={props.onEdit}>
+              Edit
+            </button>
+            {remove.button}
+          </>
+        )}
+      </span>
+      <span className="media-card-line media-card-sub">
+        {entry.path && <PathName path={entry.path} />}
+        <MethodWord id={id} status={entry.status} suffix={suffix} />
+        {props.also.length > 0 && <span className="muted">· also {props.also.map(kindsWord).join(", ")}</span>}
+      </span>
+      {remove.confirm}
+    </li>
+  );
+}
+
+/** A Kind's Default: where what no card above takes goes. Change picks another in place, saved at once. */
+function DefaultCard(props: {
+  kind: string;
+  /** Absent while the Library names no listed Media path as this Kind's Default. */
+  entry?: Placed;
+  placed: Placed[];
+  /** The Catch-all above it, as placed: its untagged go there instead. */
+  coveredBy?: string[];
+  suffix: string;
+  onChange: (id: string) => void;
+  onEdit: () => void;
+  removal?: Removal;
+}) {
+  const { kind, entry, suffix } = props;
+  const [changing, setChanging] = useState(false);
+  const panel = useFocusBack<HTMLDivElement>();
+  const remove = useRemove(props.removal ?? { id: "", named: "", others: [], defaultOf: [], onRemove: () => {} });
+  const words = everyOther(kind);
+  return (
+    <div className="media-default" data-media-path={entry?.id} data-kind={kind}>
+      <span className="media-default-head">
+        <span>
+          {words}
+          <Help text={`A ${kind} no card above takes`} about={words} />
+        </span>
+        {entry && <MethodWord id={entry.id} status={entry.status} suffix={suffix} />}
+      </span>
+      {changing ? (
+        <div ref={panel} className="media-default-picks" role="group" aria-label={`Change ${words}`}>
+          {props.placed.filter((other) => other.editable).map((other) => (
+            <button
+              key={other.id}
+              type="button"
+              className="media-default-pick"
+              aria-pressed={other.id === entry?.id}
+              onClick={() => {
+                setChanging(false);
+                if (other.id !== entry?.id) props.onChange(other.id);
               }}
-              onBack={confirm.back}
             >
-              {removeRefused.length > 0 ? (
-                refusalWords(removeRefused)
-              ) : (
-                <>
-                  Remove {id}?
-                  {held && (
-                    <>
-                      {" "}
-                      {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · stays on disk
-                    </>
-                  )}
-                </>
-              )}
-            </Confirm>
-          </td>
-        </tr>
+              <span className="radio" aria-hidden="true" />
+              <span className="row-name">{other.id}</span>
+              {other.path && <PathName path={other.path} />}
+              <span className="muted">{methodOf(other.status)?.word}</span>
+            </button>
+          ))}
+          <button type="button" className="link" onClick={() => setChanging(false)}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <span className="media-card-line">
+          <span className="muted" aria-hidden="true">
+            →
+          </span>
+          {entry ? <span className="row-name">{entry.id}</span> : <span className="pill pill-trouble">none</span>}
+          {entry && <Covered id={entry.id} by={props.coveredBy} suffix={suffix} />}
+          <span className={remove.asking ? "row-actions asking" : "row-actions"}>
+            <button type="button" aria-label={`Change ${words}`} onClick={() => setChanging(true)}>
+              Change
+            </button>
+            {entry?.editable && (
+              <>
+                <button type="button" aria-label={`Edit Media path ${entry.id}${suffix}`} onClick={props.onEdit}>
+                  Edit
+                </button>
+                {remove.button}
+              </>
+            )}
+          </span>
+        </span>
       )}
-    </>
+      {!changing && entry?.path && (
+        <span className="media-card-line">
+          <PathName path={entry.path} />
+        </span>
+      )}
+      {remove.confirm}
+    </div>
+  );
+}
+
+function TrayCard(props: { entry: Placed; onEdit: () => void; removal: Removal }) {
+  const { entry } = props;
+  const remove = useRemove(props.removal);
+  return (
+    <li className="media-card" data-media-path={entry.id}>
+      <span className="media-card-line">
+        <span className="row-name">{entry.id}</span>
+        {entry.path && <PathName path={entry.path} />}
+        <MethodWord id={entry.id} status={entry.status} suffix="" />
+      </span>
+      <span className={remove.asking ? "row-actions asking" : "row-actions"}>
+        {entry.editable && (
+          <>
+            <button type="button" aria-label={`Edit Media path ${entry.id}`} onClick={props.onEdit}>
+              Edit
+            </button>
+            {remove.button}
+          </>
+        )}
+      </span>
+      {remove.confirm}
+    </li>
   );
 }
 
