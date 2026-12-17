@@ -2435,3 +2435,36 @@ async fn a_setting_takes_the_secret_set_under_its_key_until_removed() {
     let listed = call(&app, "secret_list", json!({})).await;
     assert!(!listed.to_string().contains("tmdb.api_key"), "{listed}");
 }
+
+/// #2396: the save that removes an added Adapter removes its kept fixtures, so one saved later
+/// under the same id starts with none. A changed Adapter keeps them.
+#[tokio::test]
+async fn a_removed_adapter_takes_its_fixtures_and_one_saved_again_has_none() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let save = async |item: Value| {
+        let config = json!([{"kind": "adapter", "id": "example", "item": item}]);
+        let answer = call(&app, "settings_save", json!({ "config": config })).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+    };
+    let fixtures = async || {
+        let listed = call(&app, "adapter_fixture_list", json!({"adapter": "example"})).await;
+        listed["fixtures"].clone()
+    };
+
+    save(adapter("Example")).await;
+    let response = json!({
+        "status": 200, "url": "https://tracker.example/rss", "headers": {},
+        "body": "<rss></rss>", "state": null,
+    });
+    let from = json!({"response": {"function": "feed_request", "response": response}});
+    let keep = json!({"adapter": "example", "name": "empty-feed", "from": from});
+    let kept = call(&app, "adapter_fixture_keep", keep).await;
+    assert_eq!(kept["change"], "kept", "{kept}");
+    save(adapter("Example changed")).await;
+    assert_eq!(fixtures().await[0]["name"], "empty-feed");
+
+    save(Value::Null).await;
+    save(adapter("Example again")).await;
+    assert_eq!(fixtures().await, json!([]));
+}

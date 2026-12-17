@@ -180,10 +180,14 @@ pub struct Config {
     builtins: BTreeSet<(&'static str, ConfigItemId)>,
     /// By kind: why the store keeps an item from being deleted, if it does.
     in_use: BTreeMap<&'static str, InUse>,
+    /// By kind: the store rows an item owns, deleted with it.
+    delete_owned: BTreeMap<&'static str, DeleteOwned>,
 }
 
 type InUse =
     Arc<dyn Fn(&Connection, &ConfigItemId) -> Result<Option<String>, StoreError> + Send + Sync>;
+
+type DeleteOwned = Arc<dyn Fn(&Connection, &ConfigItemId) -> Result<(), StoreError> + Send + Sync>;
 
 /// Where a Config item names a Secret.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -205,6 +209,7 @@ impl Config {
             kinds: Vec::new(),
             builtins: BTreeSet::new(),
             in_use: BTreeMap::new(),
+            delete_owned: BTreeMap::new(),
         }
     }
 
@@ -220,6 +225,18 @@ impl Config {
         + 'static,
     ) {
         self.in_use.insert(K::KEY, Arc::new(in_use));
+    }
+
+    /// Deletes the store rows a `K` item owns, such as an Adapter's fixtures, in the
+    /// transaction of the save that deletes it. A built-in's reset deletes them too.
+    pub fn delete_with<K: ConfigKind>(
+        &mut self,
+        delete_owned: impl Fn(&Connection, &ConfigItemId) -> Result<(), StoreError>
+        + Send
+        + Sync
+        + 'static,
+    ) {
+        self.delete_owned.insert(K::KEY, Arc::new(delete_owned));
     }
 
     /// Names the `K` items Bowerbird ships, so a save over one logs `update` and its delete
@@ -783,6 +800,11 @@ impl Config {
                 .collect(),
         };
         let logged = event_log::append(&transaction, &event)?;
+        for write in writes.iter().filter(|write| write.item.is_none()) {
+            if let Some(delete_owned) = self.delete_owned.get(write.kind.as_str()) {
+                delete_owned(&transaction, &write.id)?;
+            }
+        }
         let mut touched = BTreeSet::new();
         let written = self
             .write_files(writes, &mut touched)

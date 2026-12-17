@@ -34,6 +34,7 @@ pub use adapter_fixture::{
     AdapterFixture, AdapterFixtureInput, AdapterFixtureKeep, AdapterFixtureKeepInput,
     AdapterFixtureKept, AdapterFixtureList, AdapterFixtureListInput, AdapterFixtureListOutput,
     AdapterFixtureRemove, AdapterFixtureRemoved, FixtureExpect, FixtureName, FixtureSource,
+    delete_fixtures,
 };
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;

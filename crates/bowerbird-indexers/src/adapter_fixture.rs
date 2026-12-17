@@ -340,6 +340,14 @@ fn delete(c: &Connection, adapter: &AdapterId, name: &FixtureName) -> Result<boo
     Ok(deleted > 0)
 }
 
+pub fn delete_fixtures(c: &Connection, adapter: &AdapterId) -> Result<(), StoreError> {
+    c.execute(
+        "DELETE FROM adapter_fixture WHERE adapter_id = ?1",
+        [adapter.as_str()],
+    )?;
+    Ok(())
+}
+
 fn no_adapter(adapter: &AdapterId) -> OperationError {
     OperationError::new(ErrorKind::NotFound, format!("no Adapter {adapter}"))
         .with_hint("adapter_list shows them")
@@ -354,17 +362,13 @@ fn read_only(adapter: &AdapterId) -> OperationError {
 }
 
 /// Every fixture of `adapter`: a built-in's from the binary, else those kept, by name.
-// #2396: a removed Adapter's kept fixtures stay in the store.
 async fn fixtures_of(
     indexers: &Indexers,
     adapter: &AdapterId,
 ) -> Result<Vec<AdapterFixture>, OperationError> {
-    let origin = indexers
-        .adapters()
-        .all()
-        .remove(adapter)
-        .map(|(_, origin)| origin);
-    if origin == Some(AdapterOrigin::Builtin) {
+    let (_, origin) =
+        (indexers.adapters().all().remove(adapter)).ok_or_else(|| no_adapter(adapter))?;
+    if origin == AdapterOrigin::Builtin {
         return Ok(built_in(adapter));
     }
     let id = adapter.clone();
@@ -376,9 +380,6 @@ async fn fixtures_of(
             Ok((records, callers))
         })
         .await?;
-    if origin.is_none() && records.is_empty() {
-        return Err(no_adapter(adapter));
-    }
     Ok(records
         .into_iter()
         .map(|kept| AdapterFixture {

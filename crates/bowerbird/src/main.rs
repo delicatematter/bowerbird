@@ -235,6 +235,12 @@ fn app(
     let adapters = bowerbird_indexers::Adapters::new(
         config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
     );
+    config.delete_with::<bowerbird_indexers::Adapter>(|connection, id| {
+        bowerbird_indexers::delete_fixtures(
+            connection,
+            &bowerbird_core::id::AdapterId::new(id.as_str()),
+        )
+    });
     let indexers = config.kind_validated::<bowerbird_indexers::Tracker>(
         bowerbird_indexers::validate_indexer(adapters.clone()),
     )?;
