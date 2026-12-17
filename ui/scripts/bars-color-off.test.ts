@@ -84,7 +84,7 @@ const level = (min: string | null, target: string | null, max: string | null) =>
 
 const profiles: Answers = {
   profile_list: {
-    profiles: [{ id: "made-up-hd", origin: "builtin", levels: [level("4GB", "10GB", "20GB")], item: { levels: [] }, choose_after: "1h", tolerance: "10%", description: null }],
+    profiles: [{ id: "made-up-hd", origin: "builtin", levels: [level("4GB", "10GB", "20GB")], item: { levels: [] }, choose_after: "1h", tolerance: "20%", description: null }],
     new_want_profile_id: "made-up-hd",
     titles: {},
     remove_refused: {},

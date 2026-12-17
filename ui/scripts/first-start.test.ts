@@ -37,7 +37,7 @@ const importGet = (error: object | null) => ({
   started_at: null,
 });
 
-const profile = (id: string) => ({ choose_after: "1d", description: null, id, item: {}, levels: [], origin: "builtin", tolerance: "10%" });
+const profile = (id: string) => ({ choose_after: "1d", description: null, id, item: {}, levels: [], origin: "builtin", tolerance: "20%" });
 
 const answers = (error: object | null = null): Answers => ({
   profile_list: { new_want_profile_id: "any", profiles: [profile("any"), profile("1080p")], titles: {} },

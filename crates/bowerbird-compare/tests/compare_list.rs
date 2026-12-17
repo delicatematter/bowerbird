@@ -2014,7 +2014,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
                     "upgrade",
                     level_1.clone(),
                     "not better: Level 1, 1080p, as on disk, and not nearer the 3GB/h target by more \
-                     than 300MB/h (8GB/h against 7GB/h on disk)"
+                     than 600MB/h (8GB/h against 7GB/h on disk)"
                 )
             ),
             (
@@ -2191,14 +2191,14 @@ impl World {
 }
 
 /// #1771: a held two-episode file is measured as Decide measures it: its bytes split across
-/// its episodes, over its container's running time. 5 GB over two hours is 2.5 GB/h held;
-/// their 1.5 GB episode is 2 GB/h, farther off the 3 GB/h target, so not better. Measured
-/// whole over one listed episode, the file would read 6.75 GB/h and theirs Takes.
+/// its episodes, over its container's running time. 4 GB over two hours is 2 GB/h held, off
+/// the 3 GB/h target; their 1.5 GB episode is 2 GB/h too, no nearer, so not better. Measured
+/// whole over one listed episode, the file would read 5.4 GB/h and theirs Takes.
 #[tokio::test]
 async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
     let mut world = World::new(true);
     let (_, parts) = world.show("Twin Harbour", 61, 2).await;
-    world.shared_file(&parts, 5, 10.0).await;
+    world.shared_file(&parts, 4, 10.0).await;
     world.bytes = Some(1_500_000_000);
     world
         .grab(
@@ -2217,7 +2217,7 @@ async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
         verdict["reason"]
             .as_str()
             .unwrap()
-            .contains("2.5GB/h on disk"),
+            .contains("2GB/h on disk"),
         "{list}"
     );
 }

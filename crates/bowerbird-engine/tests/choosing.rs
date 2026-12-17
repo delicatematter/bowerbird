@@ -34,14 +34,15 @@ const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
 const GB: u64 = 1_000_000_000;
 
-/// choosing.md's Level: a two-hour film meets it at 20 to 60 GB, on target at 36 to 44.
+/// choosing.md's Level: a two-hour film meets it at 20 to 60 GB, on target at 32 to 48.
 fn uhd() -> Value {
     json!({"resolution": "2160p", "min": "10GB/h", "max": "30GB/h",
            "target": "20GB/h"})
 }
 
+/// A Profile at the default tolerance.
 fn profile(levels: Value, choose_after: &str) -> Value {
-    json!({"levels": levels, "tolerance": "10%", "choose_after": choose_after})
+    json!({"levels": levels, "choose_after": choose_after})
 }
 
 /// `Dune.S01E01.2160p.BluRay-{group}` of `gb` GB, published at `at`.
@@ -583,7 +584,7 @@ async fn neither_on_target_at_the_same_distance_the_larger_wins() {
     example(
         json!([uhd()]),
         None,
-        &[("A", "2160p", 35, 0), ("B", "2160p", 45, 0)],
+        &[("A", "2160p", 30, 0), ("B", "2160p", 50, 0)],
         Some("B"),
     )
     .await;
@@ -594,7 +595,7 @@ async fn on_target_beats_closer_to_nothing() {
     example(
         json!([uhd()]),
         None,
-        &[("A", "2160p", 36, 0), ("B", "2160p", 45, 0)],
+        &[("A", "2160p", 32, 0), ("B", "2160p", 50, 0)],
         Some("A"),
     )
     .await;
@@ -648,7 +649,7 @@ async fn a_file_off_target_is_replaced_by_one_on_target() {
 async fn closer_but_still_off_target_replaces_nothing() {
     example(
         json!([uhd()]),
-        Some(("2160p", 26)),
+        Some(("2160p", 22)),
         &[("A", "2160p", 30, 0)],
         None,
     )
@@ -701,7 +702,7 @@ async fn without_a_target_a_file_in_range_is_kept() {
 }
 
 /// #2106's Level: 1080p of 1.8 to 10 GB/h, with `target` when given. At a target of 5GB/h
-/// and tolerance 10% the band is 4.5 to 5.5 GB/h, 0.5 GB/h wide.
+/// and the default tolerance the band is 4 to 6 GB/h, 1 GB/h wide.
 fn band_level(target: Option<&str>) -> Value {
     let mut level = json!({"resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h"});
     if let Some(target) = target {
@@ -759,7 +760,7 @@ async fn a_file_inside_the_band_is_kept() {
 
 #[tokio::test]
 async fn a_release_nearer_the_target_by_more_than_the_band_replaces_the_file() {
-    band_example(Some("5GB/h"), 30, 38, Held::Open, true).await;
+    band_example(Some("5GB/h"), 20, 35, Held::Open, true).await;
 }
 
 #[tokio::test]
@@ -779,14 +780,14 @@ async fn without_a_target_a_file_in_range_is_kept_whatever_is_offered() {
 
 #[tokio::test]
 async fn a_never_upgraded_titles_file_is_kept_though_a_release_is_a_band_nearer() {
-    band_example(Some("5GB/h"), 30, 38, Held::NeverUpgrade, false).await;
+    band_example(Some("5GB/h"), 20, 35, Held::NeverUpgrade, false).await;
 }
 
 /// #2142: a done Want's file off target is not truly done: a Release a band nearer replaces
 /// it, from the Feed and from a search, as for an open Want.
 #[tokio::test]
 async fn a_done_wants_file_off_target_is_replaced_from_a_feed_or_a_search() {
-    band_example(Some("5GB/h"), 30, 38, Held::Done, true).await;
+    band_example(Some("5GB/h"), 20, 35, Held::Done, true).await;
 }
 
 /// #2142: a file on target is never swapped for another on target.
@@ -798,7 +799,7 @@ async fn a_done_wants_file_on_target_is_kept() {
 /// #2142: never upgrade still means no swap of any kind.
 #[tokio::test]
 async fn a_never_upgraded_done_titles_file_off_target_is_kept() {
-    band_example(Some("5GB/h"), 30, 38, Held::DoneNeverUpgrade, false).await;
+    band_example(Some("5GB/h"), 20, 35, Held::DoneNeverUpgrade, false).await;
 }
 
 /// A held Title collecting a same-Level upgrade whose Profile loses its target: the Job
@@ -1036,17 +1037,53 @@ async fn two_levels_of_one_resolution_take_web_then_the_remux() {
     }
 }
 
-/// 36 GB is 18 GB/h, exactly 10 % under the target: on target, so it replaces a file
-/// that is not.
+/// Whether `title_get` reads the film held at `tenths` of a GB/h over its two hours as on
+/// target under one Level of 2160p, 4 to 45 GB/h, target `target` GB/h.
+async fn held_on_target(tolerance: Option<&str>, target: u64, tenths: u64) -> bool {
+    let level = json!({"resolution": "2160p", "min": "4GB/h", "max": "45GB/h",
+                       "target": format!("{target}GB/h")});
+    let mut profile = profile(json!([level]), "1h");
+    if let Some(tolerance) = tolerance {
+        profile["tolerance"] = json!(tolerance);
+    }
+    let h = Harness::new(Way::Search, profile).await;
+    h.hold_bytes("2160p", tenths * 2 * GB / 10).await;
+    let (level, wants_better) = h.judged().await;
+    assert_eq!(level, json!(1), "{tenths}");
+    // At the top Level, only an off-target file wants better.
+    wants_better == false
+}
+
+/// 32 GB is 16 GB/h, exactly 20 % under the 20 GB/h target.
 #[tokio::test]
 async fn the_edge_of_the_tolerance_is_on_target() {
-    example(
-        json!([uhd()]),
-        Some(("2160p", 26)),
-        &[("A", "2160p", 36, 0)],
-        Some("A"),
-    )
-    .await;
+    assert!(held_on_target(None, 20, 160).await);
+    assert!(held_on_target(None, 20, 240).await);
+}
+
+/// #2378: the default tolerance is 20%, so a 9 GB/h target is on target from 7.2 to 10.8.
+#[tokio::test]
+async fn by_default_a_file_within_20_percent_of_the_target_is_on_target() {
+    for tenths in [73, 90, 107] {
+        assert!(held_on_target(None, 9, tenths).await, "{tenths}");
+    }
+}
+
+#[tokio::test]
+async fn by_default_a_file_past_20_percent_of_the_target_is_off_target() {
+    for tenths in [71, 109] {
+        assert!(!held_on_target(None, 9, tenths).await, "{tenths}");
+    }
+}
+
+/// #2378: a Profile that states its own tolerance keeps it: at 10% a 9 GB/h target is on
+/// target from 8.1 to 9.9.
+#[tokio::test]
+async fn a_profile_stating_10_percent_judges_as_before() {
+    for (tenths, on_target) in [(73, false), (82, true), (98, true), (107, false)] {
+        let got = held_on_target(Some("10%"), 9, tenths).await;
+        assert_eq!(got, on_target, "{tenths}");
+    }
 }
 
 /// `uhd` with its target at 15 GB/h, chosen after half an hour: a 30 GB film is on target.
@@ -2172,7 +2209,7 @@ async fn a_replacement_that_measures_no_better_than_the_file_held_is_refused() {
     assert!(reason.contains("not better"), "{reason}");
 }
 
-/// #1210: the 50 GB file held runs three hours, 16.7 GB/h, off target. A 40 GB Release is
+/// #1210: the 45 GB file held runs three hours, 15 GB/h, off target. A 40 GB Release is
 /// on target over the metadata's two hours, but 13.3 GB/h over the three the file held
 /// runs, no better. It is never taken.
 #[tokio::test(start_paused = true)]
@@ -2183,8 +2220,8 @@ async fn a_replacement_is_judged_over_the_running_time_of_the_file_held() {
         ..Reads::DUNE
     });
     let start = now();
-    h.at(start, vec![offer("A", "2160p", 50, start)]).await;
-    h.place(start + HOUR, 50).await;
+    h.at(start, vec![offer("A", "2160p", 45, start)]).await;
+    h.place(start + HOUR, 45).await;
     assert_eq!(h.judged().await, (json!(1), json!(true)), "off target");
 
     let later = start + WEEK;
@@ -2204,18 +2241,18 @@ async fn an_unread_file_is_held_to_its_own_size() {
     assert_eq!(h.jobs("succeeded").await, 0, "refused");
 }
 
-/// A 37 GB Release is on target (18.5 GB/h); its 35 GB film alone would not be. Measured as
+/// A 33 GB Release is on target (16.5 GB/h); its 31 GB film alone would not be. Measured as
 /// the Release was, the Profile wants nothing better, so the same size is not fetched again.
 #[tokio::test]
 async fn a_file_placed_on_target_is_not_fetched_again() {
     let h = Harness::new(Way::Search, profile(json!([uhd()]), "1h")).await;
     let start = now();
-    h.at(start, vec![offer("A", "2160p", 37, start)]).await;
+    h.at(start, vec![offer("A", "2160p", 33, start)]).await;
     h.at(start + HOUR, Vec::new()).await;
-    h.place_with_sample(start + HOUR, 35, 2).await;
+    h.place_with_sample(start + HOUR, 31, 2).await;
     assert_eq!(h.judged().await, (json!(1), json!(false)));
     let later = start + WEEK;
-    h.at(later, vec![offer("B", "2160p", 37, later)]).await;
+    h.at(later, vec![offer("B", "2160p", 33, later)]).await;
     h.at(later + HOUR, Vec::new()).await;
     assert_eq!(h.taken(), ["Dune.S01E01.2160p.BluRay.x265-A"]);
 }

@@ -40,7 +40,7 @@ pub struct Profile {
     /// Measured from a Level's `target`. A file on target is never replaced by another of the
     /// same Level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(extend("default" = "10%"))]
+    #[schemars(extend("default" = "20%"))]
     pub tolerance: Option<Percent>,
 }
 
@@ -145,7 +145,7 @@ impl Level {
 
 impl Profile {
     pub const DEFAULT_CHOOSE_AFTER: Span = Span::hours(1);
-    pub const DEFAULT_TOLERANCE: Percent = Percent::whole(10);
+    pub const DEFAULT_TOLERANCE: Percent = Percent::whole(20);
 
     pub fn choose_after(&self) -> Span {
         self.choose_after.unwrap_or(Self::DEFAULT_CHOOSE_AFTER)

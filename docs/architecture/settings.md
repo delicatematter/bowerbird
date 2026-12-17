@@ -63,10 +63,10 @@ An old settings key is dropped as unknown and its setting reads its default. A P
 | Profile Level `min_gb_per_hour` | `min` | half of `target`, else no limit |
 | Profile Level `max_gb_per_hour` | `max` | double `target`, else no limit |
 | Profile Level `target_gb_per_hour` | `target` | none |
-| Profile `tolerance_percent` | `tolerance` | `10%` |
+| Profile `tolerance_percent` | `tolerance` | `20%` |
 | Library `max_gone_percent` | Library `max_gone` | `10%` |
 
-No settings key held a size or a share. A Profile or `library.yaml` written with an old key is rewritten at start: each number becomes the Rate nearest it to the byte (`0.9` to `900MB/h`), which reads back as the very same number, so a saved Profile judges every file as before. One that is not a number 0 or more is left as written and refused by its key. `max_gone` stays a whole percentage, at most `100%`. A scan refusal stores and serves it as `max_gone` too; one kept with `max_gone_percent` reads through the same rewrite and stays as stored until the Media path's next scan overwrites or drops it (#1290).
+No settings key held a size or a share. A Profile or `library.yaml` written with an old key is rewritten at start: each number becomes the Rate nearest it to the byte (`0.9` to `900MB/h`), which reads back as the very same number, so a saved Profile judges every file as before. One that states no tolerance reads the default, `20%` since #2378. One that is not a number 0 or more is left as written and refused by its key. `max_gone` stays a whole percentage, at most `100%`. A scan refusal stores and serves it as `max_gone` too; one kept with `max_gone_percent` reads through the same rewrite and stays as stored until the Media path's next scan overwrites or drops it (#1290).
 **Over:** keeping the parts as written, as a Span does; binary units; a number of bytes; rewriting kept refusals in SQL at open, as removed Kinds are.
 **Because:** a product decision. No SQL reads a refusal's limit, so rewriting it as it is read is enough. Bytes, not a float of GB, keep a Rate exact; writing it in the largest unit means no second form of the same value to keep.
 

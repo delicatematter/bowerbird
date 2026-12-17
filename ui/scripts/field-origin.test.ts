@@ -25,7 +25,7 @@ const originAt = (page: Page, key: string) => {
 };
 
 const CHOOSE_AFTER = field("choose_after", "span", { nullable: true, default: "1h", expects: "a length of time" });
-const TOLERANCE = field("tolerance", "percent", { nullable: true, default: "10%", expects: "a percentage" });
+const TOLERANCE = field("tolerance", "percent", { nullable: true, default: "20%", expects: "a percentage" });
 
 test("a Config item's field at its default reads default, and a set one nothing", async () => {
   const page = await mount(() => createElement(ProfilePage, { id: "made-up" }), "/settings/profiles/made-up", {
@@ -36,7 +36,7 @@ test("a Config item's field at its default reads default, and a set one nothing"
   assert.equal(originAt(page, "choose_after"), "default");
   assert.equal(page.find<HTMLInputElement>("choose_after", "input").value, "1h", "the default as the value, not a placeholder");
   assert.equal(originAt(page, "tolerance"), undefined);
-  await page.click(page.find("Reset tolerance to: 10%", "button"));
+  await page.click(page.find("Reset tolerance to: 20%", "button"));
   assert.equal(originAt(page, "tolerance"), "default");
 });
 

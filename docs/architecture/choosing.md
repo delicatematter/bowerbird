@@ -7,7 +7,7 @@ A Profile is a short list of levels, best first, each a resolution with a size r
 ```yaml
 4k:
   choose_after: 1h
-  tolerance: 10%
+  tolerance: 20%
   levels:                             # first is best
     - {resolution: 2160p, min: 10GB/h, max: 30GB/h, target: 20GB/h}
     - {resolution: 1080p, min: 2.5GB/h, max: 10GB/h, target: 5GB/h}
@@ -36,17 +36,17 @@ flowchart TD
 
 ## Examples
 
-Each row is a test in `crates/bowerbird-engine/tests/choosing.rs`, through the Feed and through a search. Level `{resolution: 2160p, min: 10GB/h, max: 30GB/h, target: 20GB/h}`, tolerance 10 %, a two-hour film: 20 to 60 GB meets it, the target is 40 GB, and 36 to 44 GB is on target. For a three-hour film the same level means 30 to 90 GB, target 60.
+Each row is a test in `crates/bowerbird-engine/tests/choosing.rs`, through the Feed and through a search. Level `{resolution: 2160p, min: 10GB/h, max: 30GB/h, target: 20GB/h}`, tolerance 20 % (the default), a two-hour film: 20 to 60 GB meets it, the target is 40 GB, and 32 to 48 GB is on target. For a three-hour film the same level means 30 to 90 GB, target 60.
 
 | On offer when it chooses, or held | Taken | Why |
 |---|---|---|
-| 35 GB and 45 GB | 45 GB | neither on target, same distance; the larger wins |
-| 36 GB and 45 GB | 36 GB | on target |
+| 30 GB and 50 GB | 50 GB | neither on target, same distance; the larger wins |
+| 32 GB and 50 GB | 32 GB | on target |
 | 120 GB only | nothing | over the max; keep waiting |
 | 120 GB, then 26 GB a week later | 26 GB | the first that meets it |
 | 42 GB held; 41 GB appears | nothing | already on target |
 | 26 GB held; 39 GB appears | 39 GB | held is off target, this is on target |
-| 26 GB held; 30 GB appears | nothing | nearer by exactly the band (4 GB) |
+| 22 GB held; 30 GB appears | nothing | nearer by exactly the band (8 GB) |
 | 1080p 10 GB held; 2160p 30 GB appears | 2160p 30 GB, once `choose_after` has passed | higher level |
 
 Without a target, the same level is 20 to 60 GB:
@@ -56,12 +56,12 @@ Without a target, the same level is 20 to 60 GB:
 | 26, 39, 55 and 61 GB | 55 GB | the largest in range; 61 is over the max |
 | 26 GB held; 55 GB appears | nothing | the file is in range |
 
-A Level of 1080p, 1.8 to 10 GB/h, target 5 GB/h ([#2106](https://github.com/delicatematter/bowerbird/issues/2106)). The band is 4.5 to 5.5 GB/h, 0.5 GB/h wide.
+A Level of 1080p, 1.8 to 10 GB/h, target 5 GB/h ([#2106](https://github.com/delicatematter/bowerbird/issues/2106)). The band is 4 to 6 GB/h, 1 GB/h wide.
 
 | Held | Appears | Taken | Why |
 |---|---|---|---|
 | 5.3 GB/h | 5.0 GB/h | nothing | the file is inside the band |
-| 3.0 GB/h | 3.8 GB/h | 3.8 GB/h | nearer by 0.8, more than 0.5 |
+| 2.0 GB/h | 3.5 GB/h | 3.5 GB/h | nearer by 1.5, more than 1 |
 | 3.0 GB/h | 3.3 GB/h | nothing | nearer by only 0.3 |
 | 9.0 GB/h | 6.0 GB/h | 6.0 GB/h | nearer by 3.0 |
 | 3.0 GB/h, no target | 8.0 GB/h | nothing | in range |
@@ -82,7 +82,7 @@ Two levels may share a resolution. Wanting the disc copy but taking the web copy
 | `target` | level | the sweet spot | the largest in range wins; a file in range is kept |
 | `levels` | Profile | the levels, first is best | |
 | `choose_after` | Profile | how long to collect before choosing; `0s` takes the first release that meets a level | `1h` |
-| `tolerance` | Profile | how far from `target` still counts as on target | `10%` |
+| `tolerance` | Profile | how far from `target` still counts as on target | `20%` |
 
 Plain YAML; a size per hour is a Rate (`1.8GB/h`), a share a Percent and a length of time a Span (settings.md). A season pack is measured against the running time of the episodes it holds. The UI shows the per-hour numbers and what they come to for the title in hand.
 
@@ -96,7 +96,7 @@ Numbers are from the [measured timings](https://github.com/delicatematter/bowerb
 | A size range stands in for source | size alone tells remux from web, so a level needs no source | 2160p web about 9 GB/h, 4K remux a median 32 GB/h (6 of 8 films). Web and a Blu-ray encode overlap, so each gets its own built-in Profile: `1080p` and `1080p-bluray`, `4k` and `4k-bluray` (sizes in [rules.md](rules.md#the-built-in-levels), #2105). Cams and telesyncs are always refused |
 | `choose_after`, counted from publish time | taking the first release at once downloads twice when a better one follows minutes later | double downloads fall from 24 to 12 of 53 episodes after 1 h; the 12 left are broadcast shows whose 4K comes 1 to 12 days later, which no wait fixes. Air time is no clock: the first release ranged from 14 days before it to 24 h after |
 | Default 1 hour, films and episodes alike | catches most of both | streaming 1080p and 2160p web episodes land a median 4 min apart, 23 of 25 within 1 h. Films: the copy worth keeping came at the same moment in 9 of 14, within 6 h in 13; 1 h catches 4 of the 6 web doubles, 6 h all of them (28 downloads fall to 22 for 15 films) |
-| Tolerance, and within a level a replacement only when it comes nearer the target by more than the band | a product decision One number to set. The cost: a file above the band is replaced by a smaller one, and a clearly nearer release counts though it is not on target | re-downloading freely within a level (a 48 h upgrade window) cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept |
+| Tolerance, and within a level a replacement only when it comes nearer the target by more than the band | a product decision One number to set. Its default is 20% ([#2378](https://github.com/delicatematter/bowerbird/issues/2378)) The cost: a file above the band is replaced by a smaller one, and a clearly nearer release counts though it is not on target | re-downloading freely within a level (a 48 h upgrade window) cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept |
 | Nothing outside every level's range is taken, however long the wait | a person reads a Profile and predicts what it fetches (BEHAVIORS.md, rules.md) | the 120 GB rows above |
 | Closest by distance in GB, the larger at equal distance | a product decision | |
 

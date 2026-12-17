@@ -736,7 +736,7 @@ mod tests {
     #[test]
     fn on_target_is_within_the_tolerance() {
         let profile = four_k();
-        for (gb, on_target) in [(36, true), (44, true), (40, true), (35, false), (45, false)] {
+        for (gb, on_target) in [(32, true), (48, true), (40, true), (31, false), (49, false)] {
             let fit = profile.fit(&uhd(), film(gb)).unwrap();
             assert_eq!(fit.on_target, on_target, "{gb} GB");
         }
@@ -749,7 +749,7 @@ mod tests {
         let cases = [
             ((uhd(), 42), (uhd(), 41), false),
             ((uhd(), 26), (uhd(), 39), true),
-            ((uhd(), 26), (uhd(), 30), false),
+            ((uhd(), 22), (uhd(), 30), false),
             ((hd(), 10), (uhd(), 30), true),
             ((uhd(), 30), (hd(), 10), false),
             ((uhd(), 40), (uhd(), 40), false),
@@ -900,22 +900,22 @@ mod tests {
     /// #2142: a done Want's file off target still wants a Release a band nearer at its Level;
     /// one on target, or at a Level with no target, wants nothing there.
     ///
-    /// Mutation: `off_target` always false: the 13 GB/h rows fail.
+    /// Mutation: `off_target` always false: the 11 GB/h rows fail.
     #[test]
     fn a_done_wants_file_off_target_takes_one_a_band_nearer() {
         let profile = four_k();
-        // Target 20 GB/h, band 18 to 22: film(26) is 13 GB/h, film(40) 20, film(34) 17.
+        // Target 20 GB/h, band 16 to 24: film(22) is 11 GB/h, film(40) 20, film(31) 15.5.
         let wants = |gb| profile.wants_better_when_done(&uhd(), film(gb), ORIGINAL, LevelOnly);
-        assert!(wants(26), "off target");
+        assert!(wants(22), "off target");
         assert!(!wants(40), "on target");
         let takes = |held: u64, offered: u64| {
             let fit = profile.fit(&uhd(), film(offered)).unwrap();
             let held = (&uhd(), film(held), ORIGINAL);
             (profile.upgrade_when_done(held, (&fit, ORIGINAL), UNKNOWN, LevelOnly)).is_upgrade
         };
-        assert!(takes(26, 40), "on target replaces off target");
-        assert!(takes(26, 34), "a band nearer");
-        assert!(!takes(26, 28), "nearer by less than the band");
+        assert!(takes(22, 40), "on target replaces off target");
+        assert!(takes(22, 31), "a band nearer");
+        assert!(!takes(22, 28), "nearer by less than the band");
         assert!(!takes(40, 42), "on target is never swapped");
         assert!(!takes(42, 40), "on target is never swapped");
         let plain = plain();
@@ -1071,8 +1071,8 @@ mod tests {
         assert_eq!(upgrade.reason, "Level 1, 1080p, as on disk, and in range");
     }
 
-    /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, tolerance 10%: the band is 4.5 to
-    /// 5.5 GB/h and its width 0.5 GB/h.
+    /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: the band is 4
+    /// to 6 GB/h and its width 1 GB/h.
     #[test]
     fn outside_the_band_only_a_release_nearer_the_target_by_a_band_replaces() {
         let level = |target: Option<&str>| {
@@ -1084,12 +1084,12 @@ mod tests {
         };
         let cases = [
             (5.3, 5.0, Some("5GB/h"), false),
-            (3.0, 3.8, Some("5GB/h"), true),
+            (2.0, 3.5, Some("5GB/h"), true),
             (3.0, 3.3, Some("5GB/h"), false),
             (9.0, 6.0, Some("5GB/h"), true),
             (3.0, 8.0, None, false),
             // Exactly one band nearer is not more than one.
-            (3.0, 3.5, Some("5GB/h"), false),
+            (2.0, 3.0, Some("5GB/h"), false),
         ];
         for (held, offered, target, expected) in cases {
             let profile = level(target);
@@ -1101,12 +1101,12 @@ mod tests {
             );
         }
         let profile = level(Some("5GB/h"));
-        let fit = profile.fit(&hd(), at(3.8)).unwrap();
-        let upgrade = profile.upgrade((&hd(), at(3.0), ORIGINAL), (&fit, ORIGINAL), UNKNOWN);
+        let fit = profile.fit(&hd(), at(3.5)).unwrap();
+        let upgrade = profile.upgrade((&hd(), at(2.0), ORIGINAL), (&fit, ORIGINAL), UNKNOWN);
         assert_eq!(
             upgrade.reason,
-            "Level 1, 1080p, as on disk, and nearer the 5GB/h target by more than 500MB/h \
-             (3.8GB/h against 3GB/h on disk)"
+            "Level 1, 1080p, as on disk, and nearer the 5GB/h target by more than 1GB/h \
+             (3.5GB/h against 2GB/h on disk)"
         );
     }
 

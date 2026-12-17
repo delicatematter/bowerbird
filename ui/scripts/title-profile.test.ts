@@ -22,7 +22,7 @@ const titleGet = (title: object) => ({
   title: { id: TITLE_ID, ids: { imdb_id: null, tmdb_id: 7, tvdb_id: null }, kind: "film", name: "Quillmere", needs_pick: false, never_upgrade: false, profile_id: null, removed: false, tags: [], year: 2019, ...title },
   unchecked: null, upgrades: [], upgrading: false, want: null,
 });
-const profile = (id: string, origin = "builtin") => ({ choose_after: "1d", description: null, id, item: {}, levels: [], origin, tolerance: "10%" });
+const profile = (id: string, origin = "builtin") => ({ choose_after: "1d", description: null, id, item: {}, levels: [], origin, tolerance: "20%" });
 const profile_list = { new_want_profile_id: "any", new_want_users: {}, profiles: [profile("1080p"), profile("4k"), profile("everyday", "config")], titles: {} };
 
 async function page(title: object, answers: Answers = { profile_list }) {

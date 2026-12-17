@@ -140,8 +140,8 @@ levels:
         ),
     ];
 
-    /// #1213: a saved Profile from before reads as the very numbers it held, so every file is
-    /// judged as it was, a saved copy of a built-in too.
+    /// #1213: a saved Profile from before reads as the numbers it stated, a saved copy of a
+    /// built-in too. One that states no tolerance reads the default (#2378).
     #[test]
     fn a_profile_saved_before_judges_as_it_did() {
         use bowerbird_core::Rate;
@@ -162,7 +162,8 @@ levels:
                     number(old, "min_gb_per_hour")
                 );
             }
-            let tolerance = old["tolerance_percent"].as_f64().unwrap_or(10.0);
+            let tolerance = old["tolerance_percent"].as_f64();
+            let tolerance = tolerance.unwrap_or(Profile::DEFAULT_TOLERANCE.value());
             assert_eq!(profile.tolerance().value(), tolerance, "{id}");
         }
     }

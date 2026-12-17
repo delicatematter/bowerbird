@@ -11,7 +11,7 @@ after(done);
 const { AddDialog } = await load<{ AddDialog: ComponentType<Record<string, unknown>> }>("search.tsx");
 const { emit } = await load<{ emit: (change: unknown) => void }>("live.ts");
 
-const profile = (id: string) => ({ id, origin: "builtin", levels: [], item: { levels: [] }, choose_after: "1h", tolerance: "10%", description: null });
+const profile = (id: string) => ({ id, origin: "builtin", levels: [], item: { levels: [] }, choose_after: "1h", tolerance: "20%", description: null });
 const ids = { tmdb_id: 7, tvdb_id: null, imdb_id: null };
 const title_lookup = {
   known: null,

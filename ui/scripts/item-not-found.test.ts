@@ -38,7 +38,7 @@ const ANSWERS: Answers = {
   media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
   profile_list: {
     new_want_profile_id: "made-up-hd",
-    profiles: [{ choose_after: "1d", description: null, id: "made-up-hd", item: {}, levels: [], origin: "builtin", tolerance: "10%" }],
+    profiles: [{ choose_after: "1d", description: null, id: "made-up-hd", item: {}, levels: [], origin: "builtin", tolerance: "20%" }],
     titles: {},
   },
   config_list: (args: Record<string, unknown>) => ({ kinds: [{ kind: args.kind, folder: `${String(args.kind)}s`, items: [] }] }),

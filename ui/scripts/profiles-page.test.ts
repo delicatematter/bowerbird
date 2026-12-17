@@ -21,7 +21,7 @@ const level = (resolution: LevelSummary["resolution"], min: string | null, targe
 };
 
 const profile = (id: string, levels: LevelSummary[], origin: ProfileSummary["origin"] = "builtin") =>
-  ({ id, origin, levels, item: { levels: [] }, choose_after: "1h", tolerance: "10%", description: null }) as ProfileSummary;
+  ({ id, origin, levels, item: { levels: [] }, choose_after: "1h", tolerance: "20%", description: null }) as ProfileSummary;
 
 const PROFILES = [
   profile("made-up-hd", [level("1080p", "2GB", "5GB", "10GB")]),

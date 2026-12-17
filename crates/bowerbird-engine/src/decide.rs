@@ -1785,13 +1785,13 @@ mod tests {
         };
         let a = "Dune.2021.2160p.WEB-DL-A";
         let b = "Dune.2021.2160p.WEB-DL-B";
-        // choosing.md's rows: 35 and 45 GB, the larger at equal distance; 36 on target.
+        // choosing.md's rows: 30 and 50 GB, the larger at equal distance; 32 on target.
         assert_eq!(
-            pick(vec![sized(a, 35), sized(b, 45)]),
+            pick(vec![sized(a, 30), sized(b, 50)]),
             (b.to_owned(), DecidedBy::Size)
         );
         assert_eq!(
-            pick(vec![sized(a, 36), sized(b, 45)]),
+            pick(vec![sized(a, 32), sized(b, 50)]),
             (a.to_owned(), DecidedBy::OnTarget)
         );
         assert_eq!(

@@ -668,7 +668,7 @@ mod tests {
         assert_eq!(
             ranked[1].why,
             "not better: Level 1, 1080p, as on disk, and not nearer the 3GB/h target by more \
-             than 300MB/h (6.8GB/h against 7GB/h on disk)"
+             than 600MB/h (6.8GB/h against 7GB/h on disk)"
         );
     }
 

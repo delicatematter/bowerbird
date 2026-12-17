@@ -43,7 +43,7 @@ const lookup = (status: string) => ({
   known: null, media_path_choice: null, media_paths: [], out: [true, true, true], out_dates: [null, null, null], suggested_tags: [], tags: ["show"],
   title: { kind: "show", name: "Hollowmere", year: 2011, ids, status, parts: [1, 2, 3].map((number) => ({ season: 1, number, name: `Chapter ${number}` })) },
 });
-const profile = (id: string) => ({ choose_after: "1d", description: null, id, item: {}, levels: [], origin: "builtin", tolerance: "10%" });
+const profile = (id: string) => ({ choose_after: "1d", description: null, id, item: {}, levels: [], origin: "builtin", tolerance: "20%" });
 const profile_list = { new_want_profile_id: "1080p", new_want_users: {}, profiles: [profile("1080p"), profile("4k")], titles: {} };
 
 async function titlePage(title: object, files?: object[]) {

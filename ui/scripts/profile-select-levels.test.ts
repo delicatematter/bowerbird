@@ -18,7 +18,7 @@ const profile = {
   description: null,
   item: {},
   origin: "added",
-  tolerance: "10%",
+  tolerance: "20%",
   levels: [
     { resolution: "2160p", target: "9GB/h", two_hours: { min: "8GB", max: "90GB", target: "18GB" } },
     { resolution: "1080p", two_hours: { min: "1.8GB", max: "20GB", target: null } },

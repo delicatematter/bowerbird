@@ -51,7 +51,7 @@ const answers: Answers = {
   profile_list: {
     profiles: [
       {
-        id: "made-up-uhd", origin: "builtin", item: { levels: [] }, choose_after: "1h", tolerance: "10%", description: null,
+        id: "made-up-uhd", origin: "builtin", item: { levels: [] }, choose_after: "1h", tolerance: "20%", description: null,
         levels: [level("2160p", "9GB", "20GB", "100GB"), level("1080p", "2.2GB", "6.7GB", "22GB")],
       },
     ],

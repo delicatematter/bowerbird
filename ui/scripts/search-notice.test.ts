@@ -29,7 +29,7 @@ const titleGet = (state: string, title: object = {}) => {
     unchecked: null, upgrades: [], upgrading: false, want: null,
   };
 };
-const profile = (id: string) => ({ choose_after: "1d", description: null, id, item: {}, levels: [], origin: "builtin", tolerance: "10%" });
+const profile = (id: string) => ({ choose_after: "1d", description: null, id, item: {}, levels: [], origin: "builtin", tolerance: "20%" });
 const profile_list = { new_want_profile_id: "hd", new_want_users: {}, profiles: [profile("hd"), profile("4k")], titles: {} };
 
 const withNotice = () => createElement(Fragment, null, createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), createElement(Notice));
