@@ -1219,6 +1219,95 @@ async fn a_failing_adapter_is_refused_over_one_an_on_tracker_uses_and_saved_when
     assert_eq!(problems[0]["line"], "fn parse(response) {", "{answer}");
 }
 
+/// #2477: a save that turns a Tracker on over a failing Adapter, or switches a Tracker that is
+/// on to one, is refused on that Tracker with the check's problems. A Tracker that is off may
+/// point at a failing Adapter, a save that fixes the Adapter may turn it on, and an edit to a
+/// Tracker already on is not checked.
+#[tokio::test]
+async fn a_tracker_turned_on_or_switched_over_a_failing_adapter_is_refused() {
+    let adapter = |id: &str, item: &Value| json!({"kind": "adapter", "id": id, "item": item});
+    let tracker = |adapter: &str, on: bool| {
+        json!({"kind": "tracker", "id": "mine", "item": {
+            "adapter": adapter, "site": {"on": on, "url": "http://127.0.0.1:1/"},
+        }})
+    };
+    // A fixture on `failing`'s empty feed page that wants `at_least` Listings.
+    let feed_fixture = |at_least: u32| {
+        let page = json!({"function": "feed_request", "response": {
+            "status": 200, "url": "https://tracker.example/rss", "headers": {}, "body": "",
+        }});
+        json!({"adapter": "failing", "name": "feed", "expect": {"at_least": at_least},
+            "from": {"response": page}})
+    };
+    // `failing` keeps a fixture that wants a Listing and gives none; `passing` has no fixture.
+    // The Tracker starts as `first`; answers the save of `then`.
+    let save_after = async |first: Value, then: Value| {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = start(dir.path());
+        let saved = json!([
+            adapter("failing", &giving(1)),
+            adapter("passing", &giving(0))
+        ]);
+        let answer = call(&app, "settings_save", json!({"config": saved})).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        call(&app, "adapter_fixture_keep", feed_fixture(1)).await;
+        let broken = json!([adapter("failing", &giving(0)), first]);
+        let answer = call(&app, "settings_save", json!({"config": broken})).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        call(&app, "settings_save", json!({"config": then})).await
+    };
+
+    for (first, then) in [
+        (tracker("failing", false), tracker("failing", true)),
+        (tracker("passing", true), tracker("failing", true)),
+    ] {
+        let refused = save_after(first, json!([then])).await;
+        let errors = refused["errors"].as_array().expect("errors");
+        assert_eq!(errors.len(), 1, "{refused}");
+        let error = &errors[0];
+        assert_eq!(
+            [&error["kind"], &error["id"], &error["field"]],
+            [&json!("tracker"), &json!("mine"), &json!("adapter")],
+            "{refused}"
+        );
+        assert_eq!(
+            error["message"], "fixture feed: 0 Listings, expected at least 1 Listing",
+            "{refused}"
+        );
+        assert_eq!(error["problems"][0]["got"], "0 Listings", "{refused}");
+        assert_eq!(refused["config"], json!([]), "{refused}");
+    }
+
+    for (first, then) in [
+        (tracker("passing", true), json!([tracker("failing", false)])),
+        (
+            tracker("passing", false),
+            json!([tracker("failing", false)]),
+        ),
+        (tracker("failing", false), json!([tracker("passing", true)])),
+        (
+            tracker("failing", false),
+            json!([tracker("failing", true), adapter("failing", &giving(1))]),
+        ),
+    ] {
+        let saved = save_after(first, then).await;
+        assert_eq!(saved["errors"], json!([]), "{saved}");
+    }
+
+    // A fixture kept after the Tracker went on fails with no save; the Tracker's next edit
+    // stays its own.
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let on = json!([adapter("failing", &giving(1)), tracker("failing", true)]);
+    let answer = call(&app, "settings_save", json!({"config": on})).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    call(&app, "adapter_fixture_keep", feed_fixture(2)).await;
+    let mut edited = tracker("failing", true);
+    edited["item"]["site"]["url"] = json!("http://127.0.0.1:2/");
+    let answer = call(&app, "settings_save", json!({"config": [edited]})).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+}
+
 /// #1817: a save that adds a host to an Adapter answers `hosts_added`; its `config_applied`
 /// names the Caller and the hosts before and after, which Activity reads.
 #[tokio::test]

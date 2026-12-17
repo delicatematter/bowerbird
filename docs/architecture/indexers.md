@@ -172,7 +172,13 @@
 **Chose:** settings_save's joint checks are async, and the Adapter's runs its fixtures before `Config::save` takes the store's one connection. It refuses on a header or source problem always, and on a failing fixture only while a Tracker that is on uses the Adapter, as the same save leaves the Trackers. Activity names the hosts a save added from `config_applied`'s `values`; nothing new is stored.
 **Over:** running fixtures inside the save's store call; a field for added hosts on the stored Event.
 **Because:** fixtures run Rhai for up to the Script limits each, and the store has one connection every page waits on. A fixture kept between the check and the write is the only race, and the next check sees it. The Event already holds `hosts` before and after.
-**Revisit if:** a Tracker switched to a failing draft must be refused too (#2477): only a save of the Adapter runs the check.
+**Revisit if:** keeping a fixture that fails must be refused while a Tracker that is on uses the Adapter (see #2477 below).
+
+### A save that turns a Tracker on checks the Adapter it ends on ([#2477](https://github.com/delicatematter/bowerbird/issues/2477))
+**Chose:** `check_save` checks a Tracker the save leaves on when it was not on over the same Adapter before. A failing fixture refuses it on the Tracker's `adapter`, with the Adapter's `problems`. An edit to a Tracker already on over a failing Adapter is not checked.
+**Over:** checking every saved Tracker that is on.
+**Because:** a Tracker already on over a failing Adapter got there by no save (a fixture kept, a new built-in). Refusing its other edits would block a fix to its Access while the Adapter's own fix is pending.
+**Revisit if:** a Tracker on over a failing Adapter should refuse every edit until it is off.
 
 ### `indexer_test` calls a site live for an unsaved Tracker under its id's limits ([#918](https://github.com/delicatematter/bowerbird/issues/918))
 **Chose:** an unsaved `tracker` or `adapter` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `tracker.<indexer_id>.`. With no saved Tracker of that id, its `rate_limit`, else the Adapter's, stays set on the id.

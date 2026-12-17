@@ -1,4 +1,5 @@
-//! A save of an `adapter` runs `adapter_check` (#1817); `Indexers::check_save` holds the rule.
+//! A save of an `adapter` (#1817), or one that turns a Tracker on over an Adapter (#2477), runs
+//! `adapter_check`; `Indexers::check_save` holds the rule.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -32,12 +33,17 @@ pub(crate) fn joint_check(indexers: Arc<Indexers>) -> JointCheck {
             for checked in indexers.check_save(adapters, trackers).await? {
                 let SaveChecked {
                     id,
+                    tracker,
                     problems,
                     total,
                     refused,
                     hosts_added,
                 } = checked;
-                let id = ConfigItemId::from(id);
+                let (kind, id, field) = match tracker {
+                    Some(tracker) => (Tracker::KEY, ConfigItemId::from(tracker), "adapter"),
+                    None => (Adapter::KEY, ConfigItemId::from(id), ""),
+                };
+                let kind = kind.to_owned();
                 let message = problems
                     .first()
                     .map(|first| match total {
@@ -49,11 +55,10 @@ pub(crate) fn joint_check(indexers: Arc<Indexers>) -> JointCheck {
                     .map(serde_json::to_value)
                     .collect::<Result<Vec<Value>, _>>()
                     .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
-                let kind = Adapter::KEY.to_owned();
                 if refused {
                     joint.refused.push(SaveFieldError {
                         problems,
-                        ..SaveFieldError::new(Some(kind), Some(id), "", message)
+                        ..SaveFieldError::new(Some(kind), Some(id), field, message)
                     });
                 } else {
                     let note = SaveNote {

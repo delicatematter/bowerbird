@@ -1,7 +1,7 @@
 //! `adapter_check`: what is wrong with an Adapter, in a shape a language model can act on.
-//! A save of an `adapter` runs the same check.
+//! A save of an `adapter`, or one turning a Tracker on over a saved Adapter, runs the same check.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::{AdapterId, IndexerId};
@@ -373,11 +373,13 @@ impl Operation for AdapterCheck {
     }
 }
 
-/// What a save of an Adapter is told: its check, whether that refuses it, and the hosts it
-/// adds.
+/// What a save is told of one Adapter's check: whether that refuses it, and the hosts it adds.
 #[derive(Debug)]
 pub struct SaveChecked {
     pub id: AdapterId,
+    /// The Tracker the save turns on over the saved Adapter `id`, or switches to it while on;
+    /// the refusal is that Tracker's. `None` for a save of the Adapter itself.
+    pub tracker: Option<IndexerId>,
     /// At most 20, as `adapter_check` lists them.
     pub problems: Vec<AdapterProblem>,
     pub total: usize,
@@ -388,31 +390,38 @@ pub struct SaveChecked {
 
 impl Indexers {
     /// Checks each of `adapters` a save writes, against the Trackers as the same save leaves
-    /// them: `trackers` are its Tracker changes, `None` a delete.
+    /// them: `trackers` are its Tracker changes, `None` a delete. Each Tracker the save turns
+    /// on, or switches while on, has the saved Adapter it ends on checked too, unless the save
+    /// writes that Adapter; only a refusal is answered for it.
     pub async fn check_save(
         &self,
         adapters: Vec<(AdapterId, Adapter)>,
         trackers: BTreeMap<IndexerId, Option<Tracker>>,
     ) -> Result<Vec<SaveChecked>, OperationError> {
-        let mut after = (*self.items()).clone();
+        let before = self.items();
+        let mut after = (*before).clone();
+        let written: BTreeSet<AdapterId> = adapters.iter().map(|(id, _)| id.clone()).collect();
+        let mut to_check: BTreeMap<AdapterId, Vec<IndexerId>> = BTreeMap::new();
         for (id, tracker) in trackers {
-            match tracker {
-                Some(tracker) => after.insert(id, tracker),
-                None => after.remove(&id),
+            let Some(tracker) = tracker else {
+                after.remove(&id);
+                continue;
             };
+            let was_on =
+                (before.get(&id)).is_some_and(|old| old.site.on && old.adapter == tracker.adapter);
+            if tracker.site.on && !was_on && !written.contains(&tracker.adapter) {
+                (to_check.entry(tracker.adapter.clone()).or_default()).push(id.clone());
+            }
+            after.insert(id, tracker);
         }
         let mut checked = Vec::with_capacity(adapters.len());
         for (id, adapter) in adapters {
-            let kept = fixtures(self, &id).await?.unwrap_or_default();
             let before = self.adapters().get(&id).map(|adapter| adapter.hosts);
             let hosts_added = (adapter.hosts.iter())
                 .filter(|host| !before.as_ref().is_some_and(|hosts| hosts.contains(host)))
                 .cloned()
                 .collect();
-            let host = Arc::clone(self.host());
-            let found = tokio::task::spawn_blocking(move || check(&host, &adapter, &kept, &[]))
-                .await
-                .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+            let found = self.check_kept(&id, adapter).await?;
             let used_on = (after.values()).any(|tracker| tracker.adapter == id && tracker.site.on);
             let refused = !found.problems.is_empty() && (!found.ran || used_on);
             let AdapterCheckOutput {
@@ -420,12 +429,44 @@ impl Indexers {
             } = AdapterCheckOutput::new(found);
             checked.push(SaveChecked {
                 id,
+                tracker: None,
                 problems,
                 total,
                 refused,
                 hosts_added,
             });
         }
+        for (id, trackers) in to_check {
+            // An id no Adapter has is refused by the Tracker's own check. One this save deletes
+            // is still found here; the save is refused either way.
+            let Some(adapter) = self.adapters().get(&id) else {
+                continue;
+            };
+            let found = self.check_kept(&id, adapter).await?;
+            if found.problems.is_empty() {
+                continue;
+            }
+            let AdapterCheckOutput {
+                problems, total, ..
+            } = AdapterCheckOutput::new(found);
+            checked.extend(trackers.into_iter().map(|tracker| SaveChecked {
+                id: id.clone(),
+                tracker: Some(tracker),
+                problems: problems.clone(),
+                total,
+                refused: true,
+                hosts_added: Vec::new(),
+            }));
+        }
         Ok(checked)
+    }
+
+    /// `adapter` run on the fixtures kept for `id`.
+    async fn check_kept(&self, id: &AdapterId, adapter: Adapter) -> Result<Found, OperationError> {
+        let kept = fixtures(self, id).await?.unwrap_or_default();
+        let host = Arc::clone(self.host());
+        tokio::task::spawn_blocking(move || check(&host, &adapter, &kept, &[]))
+            .await
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
     }
 }

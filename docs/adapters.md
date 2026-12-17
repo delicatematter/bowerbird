@@ -228,7 +228,7 @@ A cookie refuses the keep. So does a run of 16 or more letters and digits, unles
 
 ### What a save checks
 
-A save of an Adapter runs `adapter_check` on its fixtures. A header or source problem refuses the save. A fixture that fails refuses it while a Tracker that is on uses the Adapter. Otherwise the Adapter saves, and the answer lists its `problems`. A refusal carries the same `problems`.
+A save of an Adapter runs `adapter_check` on its fixtures. A header or source problem refuses the save. A fixture that fails refuses it while a Tracker that is on uses the Adapter. A save that turns a Tracker on over such an Adapter is refused on the Tracker's `adapter`, and so is one that switches a Tracker that is on to it. Otherwise the Adapter saves, and the answer lists its `problems`. A refusal carries the same `problems`.
 
 A save that adds a host answers `hosts_added`. A Tracker's key can be sent to those hosts, so Activity names them, with who saved.
 
