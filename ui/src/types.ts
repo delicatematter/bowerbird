@@ -1079,9 +1079,9 @@ export type Found = {
   /** Set when it is a Title Bowerbird has; want_add would change that Title. */
   known: Known | null;
   /**
-   * A show's Parts are not filled in. A film found by name has only its cinema date, one
-   * found by id or looked up for `running` its whole Part. From a
-   * `local` search, a Title's own fields: no overview or original name.
+   * A Search row unless the source searches whole: no Parts and no overview. A film found
+   * by id or looked up for `running` has its whole Part. From a `local` search, a Title's
+   * own fields: no overview or original name.
    */
   title: TitleMetadata;
 };
@@ -3754,9 +3754,9 @@ export type TitleMetadata = {
   orders?: EpisodeOrder[];
   /** The name in its original language and script, when it differs from `name`. */
   original_name?: string | null;
-  /** The source's synopsis, to tell same-named Titles apart. */
+  /** The source's synopsis of the Title. A Search row has none. */
   overview?: string | null;
-  /** A film has exactly one; a show one per episode. */
+  /** A film has exactly one; a show one per episode; a Search row none. */
   parts: PartMetadata[];
   /** An image URL. */
   poster?: string | null;

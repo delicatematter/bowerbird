@@ -643,6 +643,25 @@ mod tests {
         }
     }
 
+    /// #2517: a Search row from the relay still carries the names a folder is matched by.
+    #[test]
+    fn matching_by_folder_name_still_works_on_a_search_answer() {
+        let mut lantern = found("Copper Lantern", 2031, 900_201);
+        lantern.original_name = Some("La Lanterne de Cuivre".into());
+        lantern.aliases = vec!["The Copper Lamp".into()];
+        lantern.overview = Some("A keeper and a ledger.".into());
+        let older = found("Copper Lantern", 1988, 900_202);
+        let bytes = bowerbird_upstream::relay::encode_search(&[lantern, older]).unwrap();
+        let rows = bowerbird_upstream::relay::decode_search(&bytes).unwrap();
+        for folder in ["La Lanterne de Cuivre", "The Copper Lamp", "Copper Lantern"] {
+            let picked = match pick(&title(folder, Some(2031)), &rows) {
+                Pick::One(picked) | Pick::Near(picked) => picked.ids.tmdb_id,
+                other => panic!("{folder}: {other:?}"),
+            };
+            assert_eq!(picked, Some(900_201), "{folder}");
+        }
+    }
+
     #[test]
     fn an_original_name_agrees_like_a_name() {
         let mut heist = found("Money Heist", 2017, 71_446);

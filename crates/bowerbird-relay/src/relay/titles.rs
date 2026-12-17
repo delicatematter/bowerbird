@@ -1,6 +1,6 @@
-//! The relay's own answers: one protobuf `Title` or `Titles` per request, built from the
-//! upstream's JSON with `bowerbird-upstream` and stored gzipped. Clients read one format,
-//! whichever upstream it came from.
+//! The relay's own answers: one JSON `TitleMetadata` or list of Search rows per
+//! request, built from the upstream's JSON with `bowerbird-upstream` and stored
+//! gzipped. Clients read one format, whichever upstream it came from.
 
 use std::io::Write as _;
 use std::time::Duration;
@@ -27,7 +27,7 @@ use crate::upstream::{Budget, Conditional, FetchError, Share, Upstream};
 /// shows have a few thousand.
 const MAX_PAGES: u32 = 40;
 
-pub const CONTENT_TYPE: &str = "application/x-protobuf";
+pub const CONTENT_TYPE: &str = "application/json";
 
 /// Whether a stored key is one of these answers.
 pub fn is_own(key: &str) -> bool {
@@ -210,12 +210,13 @@ enum Built {
     Titles(Vec<TitleMetadata>),
 }
 
-/// The one place the answer format is chosen: protobuf, gzipped once.
+/// The one place the answer format is chosen: JSON, gzipped once.
 fn pack(built: &Built) -> std::io::Result<Vec<u8>> {
     let bytes = match built {
         Built::Title(title) => relay::encode(title),
         Built::Titles(titles) => relay::encode_search(titles),
-    };
+    }
+    .map_err(std::io::Error::other)?;
     let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
     gzip.write_all(&bytes)?;
     gzip.finish()
@@ -227,11 +228,6 @@ fn with_poster_url(mut title: TitleMetadata) -> TitleMetadata {
         false => poster,
     });
     title
-}
-
-/// Every result. Whether to serve only the first few waits.
-fn served(results: Vec<TitleMetadata>) -> Vec<TitleMetadata> {
-    results
 }
 
 /// One build's steps. The first may be refused at once. Later ones take turns with other
@@ -447,7 +443,7 @@ impl Relay {
             .into_iter()
             .map(|film| with_poster_url(film.into_metadata()))
             .collect();
-        Ok(Some(Built::Titles(served(titles))))
+        Ok(Some(Built::Titles(titles)))
     }
 
     async fn film(
@@ -485,7 +481,7 @@ impl Relay {
             .into_iter()
             .filter_map(|show| show.into_metadata(Kind::Show))
             .collect();
-        Ok(Some(Built::Titles(served(titles))))
+        Ok(Some(Built::Titles(titles)))
     }
 
     /// The record, then every page of the aired order and of each other order it names.

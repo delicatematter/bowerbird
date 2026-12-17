@@ -2,7 +2,7 @@
 
 use bowerbird_metadata_types::date::{day, year};
 use bowerbird_metadata_types::metadata::{
-    PartMetadata, Rating, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
+    PartMetadata, Rating, ReleaseDates, SearchRow, ShowStatus, ShowType, TitleFacts, TitleMetadata,
 };
 use bowerbird_metadata_types::title::{
     ExternalIds, Kind, aliases, non_empty, original_name as original,
@@ -26,8 +26,6 @@ pub struct SearchResult {
     #[serde(default)]
     pub poster_path: Option<String>,
     #[serde(default)]
-    pub overview: Option<String>,
-    #[serde(default)]
     pub vote_count: Option<u64>,
 }
 
@@ -41,8 +39,6 @@ pub struct ShowResult {
     pub first_air_date: Option<String>,
     #[serde(default)]
     pub poster_path: Option<String>,
-    #[serde(default)]
-    pub overview: Option<String>,
     #[serde(default)]
     pub vote_count: Option<u64>,
 }
@@ -257,32 +253,24 @@ const DIGITAL: u8 = 4;
 const PHYSICAL: u8 = 5;
 
 impl SearchResult {
-    /// Search results carry only the primary release date, taken as the cinema date;
-    /// [`Movie::into_metadata`] has them all.
+    /// A Search row: [`Movie::into_metadata`] has the rest.
     pub fn into_metadata(self) -> TitleMetadata {
-        let original_name = original(&self.title, self.original_title.as_deref());
-        let aliases = aliases(&self.title, self.original_title);
-        TitleMetadata {
-            original_name,
-            overview: non_empty(self.overview),
-            facts: TitleFacts {
-                votes: self.vote_count,
-                ..TitleFacts::default()
+        SearchRow {
+            kind: Kind::Film,
+            original_name: original(&self.title, self.original_title.as_deref()),
+            aliases: aliases(&self.title, self.original_title),
+            name: self.title,
+            year: self.release_date.as_deref().and_then(year),
+            ids: ExternalIds {
+                tmdb_id: Some(self.id),
+                ..ExternalIds::default()
             },
-            ..film(
-                self.title,
-                aliases,
-                ExternalIds {
-                    tmdb_id: Some(self.id),
-                    ..ExternalIds::default()
-                },
-                ReleaseDates {
-                    cinema: self.release_date.as_deref().and_then(day),
-                    ..ReleaseDates::default()
-                },
-                non_empty(self.poster_path),
-            )
+            poster: non_empty(self.poster_path),
+            network: None,
+            votes: self.vote_count,
+            name_languages: None,
         }
+        .into()
     }
 }
 
@@ -343,12 +331,11 @@ impl Movie {
 }
 
 impl ShowResult {
-    /// No Parts: [`Show::into_metadata`] has the episodes.
+    /// A Search row: [`Show::into_metadata`] has the rest.
     pub fn into_metadata(self, kind: Kind) -> TitleMetadata {
-        TitleMetadata {
+        SearchRow {
             kind,
             original_name: original(&self.name, self.original_name.as_deref()),
-            overview: non_empty(self.overview),
             aliases: aliases(&self.name, self.original_name),
             name: self.name,
             year: self.first_air_date.as_deref().and_then(year),
@@ -356,15 +343,12 @@ impl ShowResult {
                 tmdb_id: Some(self.id),
                 ..ExternalIds::default()
             },
-            parts: Vec::new(),
             poster: non_empty(self.poster_path),
-            status: None,
-            facts: TitleFacts {
-                votes: self.vote_count,
-                ..TitleFacts::default()
-            },
-            orders: Vec::new(),
+            network: None,
+            votes: self.vote_count,
+            name_languages: None,
         }
+        .into()
     }
 }
 

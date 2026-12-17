@@ -14,7 +14,7 @@ pub struct TitleMetadata {
     pub name: String,
     pub year: Option<u16>,
     pub ids: ExternalIds,
-    /// A film has exactly one; a show one per episode.
+    /// A film has exactly one; a show one per episode; a Search row none.
     pub parts: Vec<PartMetadata>,
     /// An image URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -25,7 +25,7 @@ pub struct TitleMetadata {
     /// The name in its original language and script, when it differs from `name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_name: Option<String>,
-    /// The source's synopsis, to tell same-named Titles apart.
+    /// The source's synopsis of the Title. A Search row has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overview: Option<String>,
     /// A show's; `None` for a film or when the source does not say.
@@ -36,6 +36,75 @@ pub struct TitleMetadata {
     /// A show's other Episode orders; empty when the source gives none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub orders: Vec<EpisodeOrder>,
+}
+
+/// A Title as a search by name lists it (#2517): what the search bar shows (poster, name,
+/// year, and a show's network beside a namesake), the other names the folder-name matcher
+/// reads, and what ranking reads (`votes`, else `name_languages`). The rest is the Title's
+/// own lookup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchRow {
+    pub kind: Kind,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<u16>,
+    pub ids: ExternalIds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poster: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_name: Option<String>,
+    /// A show's first studio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub votes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_languages: Option<u32>,
+}
+
+impl From<TitleMetadata> for SearchRow {
+    fn from(title: TitleMetadata) -> Self {
+        Self {
+            kind: title.kind,
+            name: title.name,
+            year: title.year,
+            ids: title.ids,
+            poster: title.poster,
+            aliases: title.aliases,
+            original_name: title.original_name,
+            network: (title.kind.is_show())
+                .then(|| title.facts.studios.into_iter().next())
+                .flatten(),
+            votes: title.facts.votes,
+            name_languages: title.facts.name_languages,
+        }
+    }
+}
+
+impl From<SearchRow> for TitleMetadata {
+    fn from(row: SearchRow) -> Self {
+        Self {
+            kind: row.kind,
+            name: row.name,
+            year: row.year,
+            ids: row.ids,
+            parts: Vec::new(),
+            poster: row.poster,
+            aliases: row.aliases,
+            original_name: row.original_name,
+            overview: None,
+            status: None,
+            facts: TitleFacts {
+                studios: row.network.into_iter().collect(),
+                votes: row.votes,
+                name_languages: row.name_languages,
+                ..TitleFacts::default()
+            },
+            orders: Vec::new(),
+        }
+    }
 }
 
 text_enum! {

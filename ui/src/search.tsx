@@ -413,10 +413,6 @@ function ResultRow(props: {
               {title.year != null && <span className="muted"> (<Year year={title.year} />)</span>} <KindTag kind={title.kind} />
               {props.fact && <span className="muted figure"> {props.fact}</span>}
             </span>
-            {!known && title.original_name && title.original_name !== title.name && (
-              <span className="muted">Originally “{title.original_name}”</span>
-            )}
-            {!known && title.overview && <span className="overview">{title.overview}</span>}
           </span>
           {state}
         </button>

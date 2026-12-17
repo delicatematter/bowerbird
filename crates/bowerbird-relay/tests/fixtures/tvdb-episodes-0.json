@@ -1,5 +1,5 @@
 {"status":"success","data":{"series":{"id":81001},"episodes":[
- {"id":9100101,"seasonNumber":1,"number":1,"name":"The Lamp","aired":"2019-03-04","runtime":55,"absoluteNumber":1},
+ {"id":9100101,"seasonNumber":1,"number":1,"name":"The Lamp","overview":"A keeper lights the lamp.","aired":"2019-03-04","runtime":55,"absoluteNumber":1},
  {"id":9100102,"seasonNumber":1,"number":2,"name":"Fog","aired":"2019-03-11","runtime":0,"absoluteNumber":2},
  {"id":9100100,"seasonNumber":0,"number":1,"name":"Behind the Light","aired":"2019-02-20"}
 ]},"links":{"prev":null,"self":"https://api.example.org/v4/series/81001/episodes/official/eng?page=0","next":"https://api.example.org/v4/series/81001/episodes/official/eng?page=1"}}

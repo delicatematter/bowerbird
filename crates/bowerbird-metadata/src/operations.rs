@@ -116,9 +116,9 @@ pub struct TitleSearchOutput {
 /// A metadata source's Title, and whether Bowerbird already has it.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Found {
-    /// A show's Parts are not filled in. A film found by name has only its cinema date, one
-    /// found by id or looked up for `running` its whole Part. From a
-    /// `local` search, a Title's own fields: no overview or original name.
+    /// A Search row unless the source searches whole: no Parts and no overview. A film found
+    /// by id or looked up for `running` has its whole Part. From a `local` search, a Title's
+    /// own fields: no overview or original name.
     pub title: TitleMetadata,
     /// Set when it is a Title Bowerbird has; want_add would change that Title.
     pub known: Option<Known>,
@@ -182,7 +182,7 @@ pub struct TitleSearch {
 impl Operation for TitleSearch {
     const NAME: &'static str = "title_search";
     const DESCRIPTION: &'static str = "Search the metadata source for films or shows by `name` \
-        and `year` if known. Same-named results differ in year, original_name and overview. \
+        and `year` if known. Same-named results differ in year and original_name. \
         Pass the chosen one's ids (tmdb_id, or tvdb_id for a show the source knows only by \
         it) to title_lookup and to want_add. `known` is set when it is a Title Bowerbird \
         has, and its `held` when it is in the Library. `local: true` asks only what Bowerbird already \

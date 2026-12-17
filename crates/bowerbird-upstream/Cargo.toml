@@ -8,17 +8,12 @@ publish.workspace = true
 # The relay depends on this crate too: nothing here may reach for the store, HTTP or a runtime.
 [dependencies]
 bowerbird-metadata-types.workspace = true
-prost.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
-
-[build-dependencies]
-prost-build.workspace = true
-protox.workspace = true
 
 [dev-dependencies]
 bowerbird-core.workspace = true
-serde_json.workspace = true
 
 [lints]
 workspace = true

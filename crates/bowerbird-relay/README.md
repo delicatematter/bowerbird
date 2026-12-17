@@ -2,7 +2,7 @@
 
 A cache relay in front of TMDB and TheTVDB for Bowerbird. It holds the keys and caches the answers. It serves two kinds of path:
 
-- **Its own format** (bowerbird-relay#16): one gzip protobuf answer per film, show or search, built from the upstream's JSON with Bowerbird's own mapping (`bowerbird-upstream`). The answer is the same whichever upstream it came from.
+- **Its own format** (bowerbird-relay#16): one gzip JSON answer per film, show or search, built from the upstream's JSON with Bowerbird's own mapping (`bowerbird-upstream`). The answer is the same whichever upstream it came from.
 - **Pass-through** (`/tmdb/...`, `/tvdb/...`): allowed calls forwarded, and the answers returned byte for byte. Bowerbird asks these where the own format does not take the call, such as a TheTVDB slug lookup.
 
 Design: #2108.
@@ -78,6 +78,8 @@ Check it locally against stand-in sources: `pnpm install`, then `wrangler dev` w
 | `/metrics` | `127.0.0.1:9090` on the host | `127.0.0.1:9090` |
 | Logs | `docker logs` | the journal |
 
+Own-format answers cached before #2517 are protobuf, which clients no longer read. Delete `cache_dir` when first deploying a relay built after it.
+
 Keys and certificates are files. They never go in arguments or the relay's environment, where `ps`, `docker inspect` and crash reports can show them. On Cloudflare they arrive as environment variables, and `start.sh` turns them into the files.
 
 **Network.** On one server the relay sits behind a tunnel with no open port: the example listens on `127.0.0.1:8080`. Binding to all addresses is a choice for the operator of another deployment. Behind a tunnel, the tunnel ends TLS. On Cloudflare the container has no public address, and the Worker reaches it on port 8080.
@@ -136,14 +138,14 @@ Each `[[upstream]]`:
 
 | Path | Answer | Upstream calls on a miss |
 | --- | --- | --- |
-| `GET /search/show?q=&year=` | `Titles`, every result | TheTVDB `/search`, on the search share |
-| `GET /show/tvdb/{id}` | `Title` with every episode and order | TheTVDB's record, then every page of the aired order and of each other order it names |
-| `GET /show/tmdb/{id}`, `/show/imdb/{id}` | the same `Title` | TheTVDB `/search/remoteid`, then the show as above |
-| `GET /search/film?q=&year=` | `Titles`, every result | TMDB `/search/movie`, on the search share |
-| `GET /film/tmdb/{id}` | `Title` | TMDB `/movie/{id}` with its release dates, outside ids, other titles and keywords appended |
-| `GET /film/imdb/{id}` | the same `Title` | TMDB `/find/{id}?external_source=imdb_id`, then the film as above |
+| `GET /search/show?q=&year=` | a list of Search rows, every result | TheTVDB `/search`, on the search share |
+| `GET /show/tvdb/{id}` | `TitleMetadata` with every episode and order | TheTVDB's record, then every page of the aired order and of each other order it names |
+| `GET /show/tmdb/{id}`, `/show/imdb/{id}` | the same answer | TheTVDB `/search/remoteid`, then the show as above |
+| `GET /search/film?q=&year=` | a list of Search rows, every result | TMDB `/search/movie`, on the search share |
+| `GET /film/tmdb/{id}` | `TitleMetadata` | TMDB `/movie/{id}` with its release dates, outside ids, other titles and keywords appended |
+| `GET /film/imdb/{id}` | the same answer | TMDB `/find/{id}?external_source=imdb_id`, then the film as above |
 
-- **Format:** `bowerbird.relay.Title` or `Titles` from `proto/title.proto` in `bowerbird-upstream`, decoded by `bowerbird_upstream::relay::decode`. `Content-Type: application/x-protobuf`. The answer is compressed once when stored and sent with `Content-Encoding: gzip`. A client that does not take gzip gets the plain bytes.
+- **Format:** JSON of `TitleMetadata`, or of a list of `SearchRow`, from `bowerbird-metadata-types`, written and read by `bowerbird_upstream::relay`. `Content-Type: application/json`. An episode holds no overview. The answer is compressed once when stored and sent with `Content-Encoding: gzip`. A client that does not take gzip gets the plain bytes.
 - **Caching:** kept for the upstream's `lifetime_secs` and served stale for up to `max_stale_secs` when the upstream fails, as on the pass-through paths. `Cache-Control: public, max-age=…`. A title asked for by an outside id is answered from the one kept under the upstream's own id. The relay remembers which own id an outside id names for as long as an answer lasts, at most 100,000 of them.
 - **Posters:** a whole URL. A TMDB poster path, one that starts with `/`, goes on `https://image.tmdb.org/t/p/w342`, the host and size Bowerbird uses with its own key.
 - **Unknown title:** 404 `{"error":"not_found"}`, kept 5 minutes.

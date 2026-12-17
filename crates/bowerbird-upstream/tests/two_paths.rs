@@ -11,10 +11,10 @@ use bowerbird_core::plugin::{
     ShowType, TitleFacts, TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind};
-use bowerbird_upstream::relay::{self, FormatError, proto};
+use bowerbird_upstream::relay;
 use bowerbird_upstream::{tmdb, tvdb};
-use prost::Message as _;
 use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
 
 fn read<T: DeserializeOwned>(path: &Path) -> T {
     let bytes = fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -40,12 +40,12 @@ fn file_name(path: &Path) -> &str {
 }
 
 fn same_through_the_relay(title: &TitleMetadata, from: &str) {
-    let relayed = relay::decode(&relay::encode(title)).unwrap();
+    let relayed = relay::decode(&relay::encode(title).unwrap()).unwrap();
     assert_eq!(&relayed, title, "{from}");
 }
 
 fn same_search_through_the_relay(found: &[TitleMetadata], from: &str) {
-    let relayed = relay::decode_search(&relay::encode_search(found)).unwrap();
+    let relayed = relay::decode_search(&relay::encode_search(found).unwrap()).unwrap();
     assert_eq!(relayed, found, "{from}");
 }
 
@@ -247,51 +247,73 @@ fn a_missing_value_stays_apart_from_an_empty_one() {
 #[test]
 fn an_older_client_reads_a_newer_relays_answer() {
     let title = every_field_set();
-    let mut newer = proto::Title::from(&title);
-    if let Some(facts) = newer.facts.as_mut() {
-        facts.show_type = 99;
-    }
-    newer.orders.push(proto::Order {
-        name: 99,
-        tvdb_ids: vec![1],
-        seasons: vec![1],
-        numbers: vec![1],
-    });
-    let mut bytes = newer.encode_to_vec();
-    // Field 99, a varint 1: a field this client was built before.
-    bytes.extend([0x98, 0x06, 0x01]);
-    let read = relay::decode(&bytes).unwrap();
+    let mut newer: Value = serde_json::from_slice(&relay::encode(&title).unwrap()).unwrap();
+    newer["facts"]["show_type"] = json!("sketch");
+    newer["status"] = json!("on_hiatus");
+    newer["orders"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"order": "festival", "episodes": [{"tvdb_id": 1, "season": 1, "number": 1}]}));
+    newer["field_99"] = json!(1);
+    let read = relay::decode(&serde_json::to_vec(&newer).unwrap()).unwrap();
     let expected = TitleMetadata {
         facts: TitleFacts {
             show_type: None,
             ..title.facts.clone()
         },
+        status: None,
         ..title
     };
     assert_eq!(
         read, expected,
-        "unknown field, enum value and order skipped"
+        "unknown field, show status, show type and order skipped"
     );
 }
 
 #[test]
 fn an_answer_that_is_not_a_title_is_refused() {
-    let no_kind = proto::Title {
-        name: "Nameless".to_owned(),
-        ..proto::Title::default()
-    };
-    let refused = relay::decode(&no_kind.encode_to_vec());
-    assert!(matches!(refused, Err(FormatError::NoKind)), "{refused:?}");
-    let mut uneven = proto::Title::from(&every_field_set());
-    uneven.orders[0].numbers.push(2);
-    let refused = relay::decode(&uneven.encode_to_vec());
-    assert!(
-        matches!(refused, Err(FormatError::UnevenOrder)),
-        "{refused:?}"
-    );
+    let mut no_kind: Value =
+        serde_json::from_slice(&relay::encode(&every_field_set()).unwrap()).unwrap();
+    no_kind["kind"] = json!("podcast");
+    let refused = relay::decode(&serde_json::to_vec(&no_kind).unwrap());
+    assert!(refused.is_err(), "an unknown kind: {refused:?}");
     let refused = relay::decode(br#"{"error":"too old"}"#);
-    assert!(
-        matches!(refused, Err(FormatError::Decode(_))),
-        "{refused:?}"
-    );
+    assert!(refused.is_err(), "{refused:?}");
+    let refused = relay::decode_search(b"\x0a\x02");
+    assert!(refused.is_err(), "not JSON: {refused:?}");
+}
+
+/// #2517: a search row is what the search bar shows, the names matching reads and what
+/// ranking reads; nothing a detail view alone shows, so no overview.
+#[test]
+fn a_search_answer_holds_no_overview() {
+    let mut film = every_field_set();
+    film.kind = Kind::Film;
+    let rows: Value =
+        serde_json::from_slice(&relay::encode_search(&[film, every_field_set()]).unwrap()).unwrap();
+    for row in rows.as_array().unwrap() {
+        let mut keys: Vec<&str> = row
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        let mut expected = vec![
+            "aliases",
+            "ids",
+            "kind",
+            "name",
+            "original_name",
+            "poster",
+            "votes",
+            "name_languages",
+            "year",
+        ];
+        if row["kind"] == "show" {
+            expected.push("network");
+        }
+        expected.sort_unstable();
+        assert_eq!(keys, expected, "{row}");
+    }
 }

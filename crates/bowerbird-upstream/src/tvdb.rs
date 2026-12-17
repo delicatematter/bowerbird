@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use bowerbird_metadata_types::date::{day, year};
 use bowerbird_metadata_types::language::Language;
 use bowerbird_metadata_types::metadata::{
-    EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata, ReleaseDates, ShowStatus,
-    TitleFacts, TitleMetadata,
+    EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata, ReleaseDates, SearchRow,
+    ShowStatus, TitleFacts, TitleMetadata,
 };
 use bowerbird_metadata_types::title::{ExternalIds, Kind, aliases, non_empty, original_name};
 use serde::{Deserialize, Deserializer};
@@ -57,11 +57,7 @@ pub struct SearchResult {
     pub year: Option<String>,
     #[serde(default)]
     pub first_air_time: Option<String>,
-    #[serde(default)]
-    pub overview: Option<String>,
     /// By three-letter language code.
-    #[serde(default, deserialize_with = "or_default")]
-    pub overviews: HashMap<String, String>,
     #[serde(default, deserialize_with = "or_default")]
     pub translations: HashMap<String, String>,
     #[serde(default, deserialize_with = "or_default")]
@@ -69,16 +65,7 @@ pub struct SearchResult {
     #[serde(default)]
     pub image_url: Option<String>,
     #[serde(default)]
-    pub status: Option<String>,
-    #[serde(default)]
     pub network: Option<String>,
-    #[serde(default, deserialize_with = "or_default")]
-    pub genres: Vec<String>,
-    #[serde(default)]
-    pub primary_language: Option<String>,
-    /// ISO 3166-1 alpha-3, lowercase.
-    #[serde(default)]
-    pub country: Option<String>,
     #[serde(default, deserialize_with = "or_default")]
     pub remote_ids: Vec<RemoteId>,
 }
@@ -297,8 +284,13 @@ fn facts(
         // show reads it.
         rating: None,
         votes: None,
-        name_languages: u32::try_from(name_languages).ok().filter(|&n| n > 0),
+        name_languages: languages(name_languages),
     }
+}
+
+/// None counts as unknown.
+fn languages(count: usize) -> Option<u32> {
+    u32::try_from(count).ok().filter(|&n| n > 0)
 }
 
 /// The English name where TheTVDB has one, as release names are; else its own, which is
@@ -314,15 +306,14 @@ fn english_name(own: String, english: Option<String>) -> (String, Option<String>
 }
 
 impl SearchResult {
-    /// No Parts: [`Series::into_metadata`] has the episodes.
+    /// A Search row: [`Series::into_metadata`] has the rest.
     pub fn into_metadata(mut self, kind: Kind) -> Option<TitleMetadata> {
         let tvdb_id = self.tvdb_id.trim().parse().ok()?;
         let name_languages = self.translations.len();
         let english = self.translations.remove(ENGLISH);
         let (name, original) = english_name(self.name, english);
         let others = original.clone().into_iter().chain(self.aliases);
-        let overview = self.overviews.remove(ENGLISH).or(self.overview);
-        Some(TitleMetadata {
+        let row = SearchRow {
             kind,
             aliases: aliases(&name, others),
             year: self
@@ -333,19 +324,12 @@ impl SearchResult {
             ids: ids(tvdb_id, &self.remote_ids),
             name,
             original_name: original,
-            overview: non_empty(overview),
-            parts: Vec::new(),
             poster: non_empty(self.image_url),
-            status: self.status.as_deref().and_then(show_status),
-            facts: facts(
-                self.genres,
-                self.network,
-                self.primary_language.as_deref(),
-                self.country.as_deref(),
-                name_languages,
-            ),
-            orders: Vec::new(),
-        })
+            network: non_empty(self.network),
+            votes: None,
+            name_languages: languages(name_languages),
+        };
+        Some(row.into())
     }
 }
 

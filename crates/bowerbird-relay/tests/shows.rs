@@ -46,7 +46,7 @@ async fn relay() -> (Setup, TestRelay) {
 }
 
 #[tokio::test]
-async fn a_show_by_tvdb_id_is_the_mapping_as_protobuf() {
+async fn a_show_by_tvdb_id_is_the_mapping_as_json() {
     let (setup, relay) = relay().await;
 
     let plain = relay.get("/show/tvdb/81001").await;
@@ -59,7 +59,7 @@ async fn a_show_by_tvdb_id_is_the_mapping_as_protobuf() {
         expected_show().await,
         "the mapping"
     );
-    assert_eq!(plain.header("content-type"), Some("application/x-protobuf"));
+    assert_eq!(plain.header("content-type"), Some("application/json"));
     assert_eq!(plain.header("cache-control"), Some("public, max-age=86400"));
     assert_eq!(
         zipped.header("content-encoding"),
@@ -93,6 +93,32 @@ async fn a_show_by_tvdb_id_is_the_mapping_as_protobuf() {
     );
 }
 
+/// #2517: an episode is its season, number, name and air date; the upstream's overview stays
+/// behind.
+#[tokio::test]
+async fn a_shows_episodes_hold_no_overview_and_hold_season_number_name_and_air_date() {
+    let (_setup, relay) = relay().await;
+
+    let served = relay.get("/show/tvdb/81001").await;
+
+    let show: serde_json::Value = serde_json::from_slice(&served.body).unwrap();
+    let parts = show["parts"].as_array().unwrap();
+    assert!(!parts.is_empty());
+    for part in parts {
+        assert!(part.get("overview").is_none(), "{part}");
+        assert!(part["season"].is_u64(), "{part}");
+        assert!(part["number"].is_u64(), "{part}");
+        assert!(part["release_dates"].get("air").is_some(), "{part}");
+    }
+    let first = parts.iter().find(|p| p["tvdb_id"] == 9_100_101).unwrap();
+    assert_eq!(first["name"], "The Lamp");
+    assert_eq!(first["release_dates"]["air"], "2019-03-04");
+    assert!(
+        !String::from_utf8_lossy(&served.body).contains("A keeper lights the lamp."),
+        "the upstream's episode overview"
+    );
+}
+
 #[tokio::test]
 async fn a_show_by_tmdb_or_imdb_id_is_found_through_tvdb() {
     let (setup, relay) = relay().await;
@@ -121,7 +147,7 @@ async fn a_show_by_tmdb_or_imdb_id_is_found_through_tvdb() {
 }
 
 #[tokio::test]
-async fn a_show_search_is_the_mapping_as_protobuf() {
+async fn a_show_search_is_the_mapping_as_json() {
     let setup = Setup::new(Options::default()).await;
     setup
         .tvdb

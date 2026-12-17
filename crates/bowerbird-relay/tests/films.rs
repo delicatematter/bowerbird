@@ -39,7 +39,7 @@ fn gunzip(bytes: &[u8]) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_film_by_tmdb_id_is_the_mapping_as_protobuf() {
+async fn a_film_by_tmdb_id_is_the_mapping_as_json() {
     let setup = Setup::new(Options::default()).await;
     setup.tmdb.route(FILM, 200, "tmdb-movie.json").await;
     let relay = setup.relay(clock()).await;
@@ -54,7 +54,7 @@ async fn a_film_by_tmdb_id_is_the_mapping_as_protobuf() {
         expected_film().await,
         "the mapping"
     );
-    assert_eq!(plain.header("content-type"), Some("application/x-protobuf"));
+    assert_eq!(plain.header("content-type"), Some("application/json"));
     assert_eq!(plain.header("cache-control"), Some("public, max-age=3600"));
     assert_eq!(zipped.header("content-encoding"), Some("gzip"));
     assert_eq!(gunzip(&zipped.body), plain.body, "the same bytes");
@@ -103,7 +103,7 @@ async fn a_film_by_imdb_id_is_found_through_tmdb() {
 }
 
 #[tokio::test]
-async fn a_film_search_is_the_mapping_as_protobuf() {
+async fn a_film_search_is_the_mapping_as_json() {
     let setup = Setup::new(Options::default()).await;
     setup
         .tmdb

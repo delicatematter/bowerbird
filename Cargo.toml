@@ -71,10 +71,6 @@ hyper-util = { version = "0.1", features = ["tokio", "server-graceful"] }
 jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
-# The relay's answer format. `protox` compiles `title.proto` in pure Rust: no `protoc` anywhere.
-prost = { version = "0.14", default-features = false, features = ["std", "derive"] }
-prost-build = { version = "0.14", default-features = false }
-protox = "0.10"
 # Pure Rust RAR 2.9-5 reader, libarchive lineage; see process.md.
 rar-reader = "0.1"
 regex = "1"

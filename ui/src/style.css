@@ -945,14 +945,6 @@ main {
   min-width: 0;
 }
 
-.overview {
-  overflow: hidden;
-  color: var(--mute);
-  font-size: var(--type-s);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .known {
   font-size: var(--type-m);
   white-space: nowrap;

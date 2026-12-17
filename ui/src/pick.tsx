@@ -33,8 +33,6 @@ export function Candidates(props: {
                   {title.year != null && <span className="muted"> (<Year year={title.year} />)</span>} <KindTag kind={title.kind} />
                 </span>
                 {heldSeconds && listed ? <Lengths held={heldSeconds} listed={listed} /> : null}
-                {title.original_name && <span className="muted">Originally “{title.original_name}”</span>}
-                {title.overview && <span className="overview">{title.overview}</span>}
               </span>
             </button>
             {current ? (

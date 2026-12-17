@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::http::StatusCode;
 use bowerbird_cache::Caches;
 use bowerbird_core::plugin::{
-    EpisodeOrder, EpisodeOrderName, MetadataSource, ShowStatus, ShowType, TitleQuery,
+    EpisodeOrder, EpisodeOrderName, MetadataSource, ShowStatus, TitleQuery,
 };
 use bowerbird_core::{ErrorKind, ExternalIds, Kind};
 use bowerbird_http::HttpClient;
@@ -83,13 +83,10 @@ async fn a_show_is_found_by_its_english_name_with_its_ids() {
         ["Kikō no Akari", "Harbour Lights"],
         "Latin only"
     );
-    assert_eq!(
-        first.overview.as_deref(),
-        Some("A lighthouse keeper's town by the sea.")
-    );
-    assert_eq!(first.facts.original_language.as_deref(), Some("ja"));
-    assert_eq!(first.facts.countries, ["JP"]);
-    assert_eq!(first.facts.show_type, Some(ShowType::Miniseries));
+    // A Search row (#2517): the rest is the show's lookup.
+    assert_eq!(first.overview, None);
+    assert_eq!(first.facts.original_language, None);
+    assert_eq!(first.facts.show_type, None);
     assert!(first.parts.is_empty(), "a search lists no episodes");
     assert_eq!(first.facts.votes, None);
     assert_eq!(first.facts.name_languages, Some(2));
