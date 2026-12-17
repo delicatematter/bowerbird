@@ -110,8 +110,8 @@ pub struct Adoption {
 /// `available`; a multi-episode file is recorded once for each Part it holds. Without
 /// `auto_adopt`, only files known before come back. A new file of a Part that [`holds`]
 /// another is listed `extra_video` instead (#1480). `gone` is what this scan found missing
-/// from the Media path. Runs in the caller's transaction: a failed scan must leave nothing
-/// half adopted.
+/// from the Media path. Runs in the caller's transaction, so a file is adopted whole or not
+/// at all.
 pub fn adopt(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -207,7 +207,7 @@ pub fn adopt(
     }
     for show in shows {
         // Looked up at the first new episode: a rescan finds every file known.
-        let mut title: Option<(TitleId, String)> = None;
+        let mut title: Option<(TitleId, String, want::ShowParts)> = None;
         let mut removed = false;
         for episode in show.episodes {
             if removed {
@@ -231,8 +231,8 @@ pub fn adopt(
                 adoption.leave(episode.path, Unmatchable::AutoAdoptOff);
                 continue;
             }
-            let (title_id, title_name, mut title_created) = match &title {
-                Some((id, name)) => (id.clone(), name.clone(), false),
+            let ((title_id, title_name, mut show_parts), mut title_created) = match title.take() {
+                Some(title) => (title, false),
                 None => {
                     let (name, year) = (&show.name, show.year);
                     let found = match folder_title(connection, media_path_id, &show.folder)? {
@@ -259,18 +259,19 @@ pub fn adopt(
                         continue;
                     };
                     let name = want::title(connection, &id)?.name;
-                    title = Some((id.clone(), name.clone()));
-                    (id, name, created)
+                    let parts = want::ShowParts::read(connection, &id)?;
+                    ((id, name, parts), created)
                 }
             };
             // A multi-episode file still holds the episodes that have no file.
             let mut part_ids = Vec::with_capacity(episode.parts.len());
             for numbering in &episode.parts {
-                let part_id = want::show_part(connection, &title_id, numbering)?;
+                let part_id = show_parts.part(connection, numbering)?;
                 if !holds(connection, media_path_id, &part_id, &episode.path, gone)? {
                     part_ids.push(part_id);
                 }
             }
+            title = Some((title_id.clone(), title_name.clone(), show_parts));
             if part_ids.is_empty() {
                 adoption.leave(episode.path, Unmatchable::ExtraVideo);
                 continue;
@@ -431,6 +432,13 @@ fn lost_own(
 }
 
 impl Adoption {
+    /// Adds what a later `adopt` of the same scan did.
+    pub(crate) fn extend(&mut self, later: Self) {
+        self.adopted.extend(later.adopted);
+        self.known += later.known;
+        self.unmatched.extend(later.unmatched);
+    }
+
     /// A recorded file found again: known, or listed if it is a removed Title's.
     pub fn known_at(
         &mut self,
@@ -1428,9 +1436,11 @@ pub(crate) fn is_known(
     media_path_id: &MediaPathId,
     path: &LibraryPath,
 ) -> Result<bool, StoreError> {
+    // The unary `+` keeps the planner off `media_file_live_media_path`, which it would walk
+    // over every live file; the UNIQUE key finds the path's rows (#2472).
     let mut statement = connection.prepare(
         "SELECT 1 FROM media_file WHERE media_path_id = ?1 AND path = ?2
-             AND json_extract(body, '$.replaced_by') IS NULL",
+             AND +json_extract(body, '$.replaced_by') IS NULL",
     )?;
     Ok(statement.exists((media_path_id.as_str(), path.as_str()))?)
 }

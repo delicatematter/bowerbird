@@ -91,9 +91,9 @@
 **Revisit if:** placing names stop adding a suffix, or a filesystem with a shorter limit is supported.
 
 ### A scan is one Event per Media path, with counts
-**Chose:** one `library_scanned` per Media path scanned that changed something (adopted, gone, profiled, or a different unmatched list) or is the Media path's first, carrying the Media path id and counts, appended in the adoption's transaction; no progress reporting.
+**Chose:** one `library_scanned` per Media path scanned that changed something (adopted, gone, profiled, or a different unmatched list) or is the Media path's first, carrying the Media path id and counts, appended in the scan's commit; no progress reporting. Files a stopped scan's chunks adopted are counted as known by the next scan.
 **Over:** a `part_available` per adopted file, or progress Events during the walk; an Event for every scan.
-**Because:** a first scan adopts hundreds of films, which would flood Sinks. A scan of 500 film folders takes well under a second, too short to need progress. 6k episodes adopt in under 100 ms. The worker scans every interval, and an Event per scan buried Activity under identical lines (#263); whoever starts a scan gets its result in the output.
+**Because:** a first scan adopts hundreds of films, which would flood Sinks. A scan of 500 film folders takes well under a second. 10,000 new episodes take about 28 s, past the revisit point below; chunked adoption keeps pages answering, so progress is still not needed. The worker scans every interval, and an Event per scan buried Activity under identical lines (#263); whoever starts a scan gets its result in the output.
 **Revisit if:** a scan on a cold spinning-disk Media path takes more than a few seconds, or a Sink needs the adopted paths.
 
 ### Each Media path's last scan is stored, one row per Media path
@@ -334,3 +334,9 @@
 **Over:** dropping the key at start and keeping the rest.
 **Because:** this is how every Config item's reference to another reads, like a Tracker's `adapter`. A Profile that is gone would fail every adopted Title's search as a Job. Only a hand-edited file can reach start this way, and its page says why.
 **Revisit if:** a Library ignored at start for this costs a scan people needed.
+
+### A scan with no file missing adopts in chunks
+**Chose:** a scan that found no file missing adopts its films and episodes 250 files to a store call, each chunk its own transaction, then commits the rest (gone files, Warnings, the unmatched list, `library_scanned`) in one more. A scan with a file missing adopts everything in its commit, as before (#2472).
+**Over:** every adoption in the commit's one transaction; chunks for every scan.
+**Because:** one transaction over 10,000 new episodes held the one connection for 464 s on a debug build, every page and sign-in waiting; in chunks the longest hold was 2.1 s. Each chunk commits whole files, so a scan stopped between chunks leaves the store consistent and the next scan adopts the rest. Until the commit, a Title a chunk created has no adopted Profile or follow setting; the commit, or the next scan's after a stop, gives them. With a file missing, whether a new file stands in for it decides the unmounted-disk refusal, and a refused scan must have adopted nothing.
+**Revisit if:** a scan with thousands of files missing and new at once, such as a library renamed whole, holds the store too long.

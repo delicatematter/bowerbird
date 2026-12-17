@@ -137,6 +137,12 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
     insert(connection, new, Vec::new())
 }
 
+/// [`raise`] when this transaction already raised one of the same kind and subject; the
+/// caller tracks that.
+pub fn raise_another(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, StoreError> {
+    insert(connection, new, Vec::new())
+}
+
 /// [`raise`] without raising the open ones again.
 fn insert(
     connection: &Connection,

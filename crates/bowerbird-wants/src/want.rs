@@ -5533,6 +5533,14 @@ pub fn show_part(
     if let Some(id) = find_show_part(connection, title_id, numbering)? {
         return Ok(id);
     }
+    new_show_part(connection, title_id, numbering)
+}
+
+fn new_show_part(
+    connection: &Connection,
+    title_id: &TitleId,
+    numbering: &FileNumbering,
+) -> Result<PartId, StoreError> {
     let (season, number, air) = match numbering {
         FileNumbering::Numbered(at) => (Some(at.season), Some(at.number), None),
         FileNumbering::Aired(date) => (None, None, Some(date.clone())),
@@ -5556,6 +5564,56 @@ pub fn show_part(
     Ok(part.part.id)
 }
 
+/// A show's numbered Parts, read once: [`find_show_part`] reads every Part of the Title per
+/// call, so a scan adopting one show's thousands of episodes took minutes (#2472).
+pub struct ShowParts {
+    title_id: TitleId,
+    numbered: HashMap<PartNumber, PartId>,
+}
+
+impl ShowParts {
+    pub fn read(connection: &Connection, title_id: &TitleId) -> Result<Self, StoreError> {
+        let mut statement = connection.prepare(
+            "SELECT id, json_extract(body, '$.season'), json_extract(body, '$.number')
+             FROM part WHERE title_id = ?1 ORDER BY id",
+        )?;
+        let rows = statement.query_map([title_id], |row| {
+            Ok((
+                row.get::<_, PartId>(0)?,
+                row.get::<_, Option<u32>>(1)?,
+                row.get::<_, Option<u32>>(2)?,
+            ))
+        })?;
+        let mut numbered = HashMap::new();
+        for row in rows {
+            if let (id, Some(season), Some(number)) = row? {
+                numbered.entry(PartNumber { season, number }).or_insert(id);
+            }
+        }
+        Ok(Self {
+            title_id: title_id.clone(),
+            numbered,
+        })
+    }
+
+    /// [`show_part`] of this show.
+    pub fn part(
+        &mut self,
+        connection: &Connection,
+        numbering: &FileNumbering,
+    ) -> Result<PartId, StoreError> {
+        let FileNumbering::Numbered(at) = numbering else {
+            return show_part(connection, &self.title_id, numbering);
+        };
+        if let Some(id) = self.numbered.get(at) {
+            return Ok(id.clone());
+        }
+        let id = new_show_part(connection, &self.title_id, numbering)?;
+        self.numbered.insert(*at, id.clone());
+        Ok(id)
+    }
+}
+
 /// [`show_part`] without creating one.
 pub fn find_show_part(
     connection: &Connection,
@@ -5567,7 +5625,8 @@ pub fn find_show_part(
         FileNumbering::Numbered(at) => connection
             .query_row(
                 "SELECT id FROM part WHERE title_id = ?1 AND json_extract(body, '$.season') = ?2
-                     AND json_extract(body, '$.number') = ?3",
+                     AND json_extract(body, '$.number') = ?3
+                 ORDER BY id LIMIT 1",
                 (title, at.season, at.number),
                 |row| row.get(0),
             )

@@ -126,7 +126,14 @@ pub struct LibraryScan {
     /// Held by the scan a `library_scan` call started, so a second call starts none.
     called: Arc<tokio::sync::Mutex<()>>,
     scanning: Scanning,
+    /// Awaited after each chunk of [`adopt_chunk`] commits.
+    #[cfg(test)]
+    between_chunks: Option<BetweenChunks>,
 }
+
+#[cfg(test)]
+type BetweenChunks =
+    Arc<dyn Fn() -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 /// The Media paths a scan is in now, as `media_path_list` serves them: a page opened mid-scan
 /// missed the start Nudge. Counted, since the Schedule's scan and a call's may overlap.
@@ -240,6 +247,8 @@ impl LibraryScan {
             reader,
             called: Arc::default(),
             scanning: Scanning::default(),
+            #[cfg(test)]
+            between_chunks: None,
         }
     }
 
@@ -626,6 +635,24 @@ impl LibraryScan {
             .filter(|(_, read)| matches!(read, Ok(Some(_))))
             .count();
         let walk_ms = started.elapsed().as_millis();
+        // With a file missing, the commit adopts in its one transaction: whether a new file
+        // stands in for a gone one decides a refusal, and a refused scan adopts nothing.
+        if missing.is_empty() {
+            for chunk in walked.chunks() {
+                let (id, path) = (media_path_id.clone(), media_path.clone());
+                let auto_adopt = options.auto_adopt;
+                let (adopted, left) = self
+                    .store
+                    .call(move |connection| adopt_chunk(connection, &id, &path, chunk, auto_adopt))
+                    .await?;
+                walked.adopted.extend(adopted);
+                walked.put_back(left);
+                #[cfg(test)]
+                if let Some(gate) = &self.between_chunks {
+                    gate().await;
+                }
+            }
+        }
         let id = media_path_id.clone();
         let bus = self.bus.clone();
         let library_config = self.library_config.clone();
@@ -1257,14 +1284,15 @@ fn record_scan(
         media_file::fill_resolution(&transaction, media_path_id, &found.path, found.resolution)?;
     }
     let reads = std::mem::take(&mut walked.reads);
-    let mut adoption = media_file::adopt(
+    let mut adoption = walked.adopted;
+    adoption.extend(media_file::adopt(
         &transaction,
         media_path_id,
         walked.films,
         walked.shows,
         options.auto_adopt,
         gone,
-    )?;
+    )?);
     // After adopting, so a new file's rows are there to fill.
     for (path, read) in reads {
         // Under the store's lock, as `record_resized` checks a size.
@@ -1622,15 +1650,18 @@ fn warn_incomplete(
     media_path_id: &MediaPathId,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let found = media_file::incomplete(connection, media_path_id)?;
-    let is_found = |title_id: &TitleId, path: &str| {
-        found
-            .iter()
-            .any(|file| file.title_id == *title_id && file.path.as_str() == path)
-    };
+    // Sets: one show's first scan may find thousands of files.
+    let found_at: HashSet<(TitleId, String)> = (found.iter())
+        .map(|file| (file.title_id.clone(), file.path.as_str().to_owned()))
+        .collect();
+    let is_found =
+        |title_id: &TitleId, path: &str| found_at.contains(&(title_id.clone(), path.to_owned()));
     let mut logged = Vec::new();
-    let mut open = Vec::new();
+    let mut open: HashSet<(TitleId, String)> = HashSet::new();
+    let mut raised = HashSet::new();
     let mut changed = BTreeSet::new();
     // A refused Release's closes on placement instead.
+    // #2545: every open Warning, read in full while the commit holds the store.
     for warning in warning::list(connection)? {
         let Some(title) = &warning.title else {
             continue;
@@ -1654,7 +1685,7 @@ fn warn_incomplete(
                 }
             }
         } else {
-            open.push((title.id.clone(), warning.paths));
+            open.extend((warning.paths.into_iter()).map(|path| (title.id.clone(), path)));
         }
     }
     for file in found {
@@ -1676,14 +1707,16 @@ fn warn_incomplete(
             }
         }
         let path = file.path.as_str().to_owned();
-        let warned = open
-            .iter()
-            .any(|(title_id, paths)| *title_id == title.id && paths.contains(&path));
-        if warned {
+        if open.contains(&(title.id.clone(), path.clone())) {
             continue;
         }
         let found = file.why.words();
-        logged.push(warning::raise(
+        let raise = if raised.insert(title.id.clone()) {
+            warning::raise
+        } else {
+            warning::raise_another
+        };
+        logged.push(raise(
             connection,
             &NewWarning {
                 kind: WarningKind::FileIncomplete,
@@ -1698,7 +1731,7 @@ fn warn_incomplete(
                 message: format!("{}: {path} · {found}", title.name),
             },
         )?);
-        open.push((title.id, vec![path]));
+        open.insert((title.id, path));
     }
     for title_id in changed {
         logged.extend(want::fulfill(connection, &title_id)?);
@@ -1727,6 +1760,8 @@ struct Walked {
     reads: Vec<(LibraryPath, Result<Option<Container>, ReadFailure>)>,
     /// Recorded paths whose file is now another size, and that size: each is a new file.
     resized: HashMap<LibraryPath, u64>,
+    /// What [`adopt_chunk`] adopted ahead of the commit.
+    adopted: Adoption,
 }
 
 impl Walked {
@@ -1747,6 +1782,164 @@ impl Walked {
             .retain(|film| !awaits(&film.path, film.pieces.as_deref()));
         self.unmatched.retain(|u| !awaiting.contains(&u.path));
     }
+
+    /// Takes the films and episodes that need nothing of the commit before adopting: not
+    /// resized, and not of a set no longer one film, which the commit splits first.
+    fn chunks(&mut self) -> Vec<Chunk> {
+        let unjoined: HashSet<LibraryPath> = self.unjoined.iter().flatten().cloned().collect();
+        let mut chunks = Vec::new();
+        let mut chunk = Chunk::default();
+        for film in std::mem::take(&mut self.films) {
+            if self.resized.contains_key(&film.path) || unjoined.contains(&film.path) {
+                self.films.push(film);
+                continue;
+            }
+            chunk.files += 1 + film.pieces.as_ref().map_or(0, Vec::len);
+            chunk.films.push(film);
+            chunk.cut_into(&mut chunks);
+        }
+        for mut show in std::mem::take(&mut self.shows) {
+            for episode in std::mem::take(&mut show.episodes) {
+                if self.resized.contains_key(&episode.path) {
+                    show.episodes.push(episode);
+                    continue;
+                }
+                chunk.files += 1;
+                chunk.push_episode(&show, episode);
+                chunk.cut_into(&mut chunks);
+            }
+            if !show.episodes.is_empty() {
+                self.shows.push(show);
+            }
+        }
+        if chunk.files > 0 {
+            chunks.push(chunk);
+        }
+        let chunk_of: HashMap<LibraryPath, usize> = (chunks.iter().enumerate())
+            .flat_map(|(at, chunk)| chunk.paths().into_iter().map(move |path| (path, at)))
+            .collect();
+        for (path, read) in std::mem::take(&mut self.reads) {
+            match chunk_of.get(&path).and_then(|&at| chunks.get_mut(at)) {
+                Some(chunk) => chunk.reads.push((path, read)),
+                None => self.reads.push((path, read)),
+            }
+        }
+        chunks
+    }
+
+    /// What [`adopt_chunk`] left for the commit.
+    fn put_back(&mut self, left: Chunk) {
+        self.films.extend(left.films);
+        self.shows.extend(left.shows);
+        self.reads.extend(left.reads);
+    }
+}
+
+/// Files one store call adopts ahead of the commit: thousands in one call held the store for
+/// minutes, every read in the app waiting (#2472). Retention bounds its store calls the same
+/// way with `BATCH`.
+const CHUNK: usize = if cfg!(test) { 3 } else { 250 };
+
+/// About [`CHUNK`] files, with what reading them found.
+#[derive(Debug, Default)]
+struct Chunk {
+    films: Vec<FoundFilm>,
+    shows: Vec<FoundShow>,
+    reads: Vec<(LibraryPath, Result<Option<Container>, ReadFailure>)>,
+    files: usize,
+}
+
+impl Chunk {
+    fn paths(&self) -> HashSet<LibraryPath> {
+        let films =
+            (self.films.iter()).flat_map(|film| film_paths(&film.path, film.pieces.as_deref()));
+        let episodes = (self.shows.iter())
+            .flat_map(|show| &show.episodes)
+            .map(|episode| episode.path.clone());
+        films.chain(episodes).collect()
+    }
+
+    /// Puts `episode` last, under `show` if the last show is not already it.
+    fn push_episode(&mut self, show: &FoundShow, episode: FoundEpisode) {
+        match self.shows.last_mut() {
+            Some(last) if last.folder == show.folder => last.episodes.push(episode),
+            _ => self.shows.push(FoundShow {
+                episodes: vec![episode],
+                ..without_episodes(show)
+            }),
+        }
+    }
+
+    /// Moves this chunk to `chunks` once it holds [`CHUNK`] files.
+    fn cut_into(&mut self, chunks: &mut Vec<Chunk>) {
+        if self.files >= CHUNK {
+            chunks.push(std::mem::take(self));
+        }
+    }
+}
+
+fn without_episodes(show: &FoundShow) -> FoundShow {
+    FoundShow {
+        folder: show.folder.clone(),
+        numbering: show.numbering,
+        name: show.name.clone(),
+        year: show.year,
+        folder_ids: show.folder_ids.clone(),
+        episodes: Vec::new(),
+    }
+}
+
+/// Adopts `chunk` in a transaction of its own, and records what reading its files found.
+/// Files being placed, ignored, or at a path only replaced rows hold are left for the commit,
+/// which handles them as for any scan. Run only when the scan found no file missing, so
+/// `adopt` has no gone file.
+fn adopt_chunk(
+    connection: &mut Connection,
+    media_path_id: &MediaPathId,
+    media_path: &Path,
+    chunk: Chunk,
+    auto_adopt: bool,
+) -> Result<(Adoption, Chunk), StoreError> {
+    let transaction = connection.transaction()?;
+    let in_flight = in_flight::paths(&transaction, media_path_id)?;
+    let ignored = unmatched::ignored(&transaction, media_path_id)?;
+    // Every replaced path, not only known ones as the commit leaves out: the commit decides.
+    let replaced = media_file::replaced_paths(&transaction, media_path_id)?;
+    let left_out = |path: &LibraryPath| {
+        in_flight.contains(path) || ignored.covers(path) || replaced.contains(path)
+    };
+    let mut left = Chunk::default();
+    let (films, left_films) = (chunk.films.into_iter())
+        .partition(|film| !film_paths(&film.path, film.pieces.as_deref()).any(|p| left_out(&p)));
+    left.films = left_films;
+    let mut shows = Vec::new();
+    for show in chunk.shows {
+        let shell = without_episodes(&show);
+        let (kept, out): (Vec<_>, Vec<_>) =
+            (show.episodes.into_iter()).partition(|episode| !left_out(&episode.path));
+        for (episodes, to) in [(out, &mut left.shows), (kept, &mut shows)] {
+            if !episodes.is_empty() {
+                to.push(FoundShow {
+                    episodes,
+                    ..shell.clone()
+                });
+            }
+        }
+    }
+    let adoption = media_file::adopt(&transaction, media_path_id, films, shows, auto_adopt, &[])?;
+    let left_paths = left.paths();
+    for (path, read) in chunk.reads {
+        if left_paths.contains(&path) {
+            left.reads.push((path, read));
+            continue;
+        }
+        let modified = fs::metadata(media_path.join(path.as_str()))
+            .ok()
+            .and_then(|metadata| media_file::modified(&metadata));
+        media_file::fill_read(&transaction, media_path_id, &path, &read, modified)?;
+    }
+    transaction.commit()?;
+    Ok((adoption, left))
 }
 
 #[derive(Debug)]
@@ -2563,6 +2756,85 @@ mod tests {
             _ => None,
         });
         assert_eq!(scanned, None, "nothing changed, so nothing is logged");
+    }
+
+    /// Places an upgrade of `old` while the scan reads `old`'s headers: after the walk,
+    /// before the scan adopts.
+    struct UpgradeOnRead {
+        store: Store,
+        media_path: PathBuf,
+        old: &'static str,
+        new: &'static str,
+    }
+
+    impl ContainerReader for UpgradeOnRead {
+        fn read<'a>(
+            &'a self,
+            path: &'a Path,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
+        > {
+            Box::pin(async move {
+                if path != self.media_path.join(self.old) {
+                    return Ok(None);
+                }
+                touch(&self.media_path, self.new, 2000);
+                let (old, new) = (LibraryPath::new(self.old), LibraryPath::new(self.new));
+                self.store
+                    .call(move |connection| {
+                        let films = MediaPathId::new("films");
+                        let part_id = media_file::live_at(connection, &films, &old)?.remove(0);
+                        let file = media_file::NewMediaFile {
+                            part_id: part_id.clone(),
+                            media_path_id: films,
+                            path: new,
+                            bytes: 2000,
+                            quality: Default::default(),
+                            revision: Default::default(),
+                            unchecked: None,
+                            judged_bytes: None,
+                            header: Default::default(),
+                            piece: None,
+                        };
+                        let id = media_file::record(connection, &file)?;
+                        media_file::retire(connection, &part_id, &id)
+                    })
+                    .await
+                    .unwrap();
+                Ok(None)
+            })
+        }
+    }
+
+    /// The file an upgrade replaced during the walk, kept on disk, is neither adopted again
+    /// nor listed when the scan adopts in chunks: a path only replaced rows hold is the
+    /// commit's to leave out.
+    #[tokio::test]
+    async fn a_file_an_upgrade_replaced_during_a_chunked_scan_is_not_adopted_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("films");
+        let old = "Paper Lantern (2011)/Paper Lantern (2011) [HDTV-720p].mkv";
+        let new = "Paper Lantern (2011)/Paper Lantern (2011) [Bluray-1080p].mkv";
+        touch(&media_path, old, 1000);
+        let store = store_in(dir.path());
+        scan(&store, &EventBus::default(), &media_path).await;
+
+        let reader = UpgradeOnRead {
+            store: store.clone(),
+            media_path: media_path.clone(),
+            old,
+            new,
+        };
+        scanner(&store, &[("films", media_path.clone())], reader)
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        let live = store
+            .call(|connection| media_file::live_paths(connection, &MediaPathId::new("films")))
+            .await
+            .unwrap();
+        assert_eq!(live, [LibraryPath::new(new)]);
+        assert_eq!(listed(&store).await, Vec::<String>::new());
     }
 
     /// Each recorded file's id, path, size and resolution, by path.
@@ -3384,6 +3656,161 @@ mod tests {
         let (adoption, _) = scan(&store, &EventBus::default(), &media_path).await;
         let created: Vec<bool> = adoption.adopted.iter().map(|a| a.title_created).collect();
         assert_eq!(created, [true, false, false, false]);
+    }
+
+    /// Two films and eight episodes: four chunks of at most [`CHUNK`] (3).
+    fn many_new_files(media_path: &Path) {
+        for film in ["Paper Lantern (2011)", "Quiet Harbor (2015)"] {
+            touch(media_path, &format!("{film}/{film}.1080p.mkv"), 900);
+        }
+        for episode in 1..=8 {
+            let file = format!("Made Up Show/Season 01/Made Up Show.S01E{episode:02}.720p.mkv");
+            touch(media_path, &file, 900);
+        }
+    }
+
+    /// A scanner of `media_path` as Media path `shows`, awaiting `gate` after each chunk.
+    fn gated(store: &Store, media_path: &Path, gate: BetweenChunks) -> LibraryScan {
+        let mut scan = scanner(
+            store,
+            &[("shows", media_path.to_owned())],
+            Tagged(BTreeMap::new()),
+        );
+        scan.between_chunks = Some(gate);
+        scan
+    }
+
+    async fn live_files(store: &Store) -> i64 {
+        store
+            .call(|connection| {
+                Ok(connection.query_row(
+                    "SELECT count(*) FROM media_file WHERE json_extract(body, '$.gone_at') IS NULL",
+                    [],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// Each Title's name and kind, and each file's path, Part and Part state.
+    async fn adopted(
+        store: &Store,
+    ) -> (
+        Vec<(String, String)>,
+        Vec<(String, Option<u32>, Option<u32>, String)>,
+    ) {
+        store
+            .call(|connection| {
+                let titles = connection
+                    .prepare(
+                        "SELECT json_extract(body, '$.name'), json_extract(body, '$.kind')
+                         FROM title ORDER BY 1",
+                    )?
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<Result<_, _>>()?;
+                let files = connection
+                    .prepare(
+                        "SELECT media_file.path, json_extract(part.body, '$.season'),
+                             json_extract(part.body, '$.number'), json_extract(part.body, '$.state')
+                         FROM media_file JOIN part ON part.id = media_file.part_id ORDER BY 1",
+                    )?
+                    .query_map([], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })?
+                    .collect::<Result<_, _>>()?;
+                Ok((titles, files))
+            })
+            .await
+            .unwrap()
+    }
+
+    /// Each `library_scanned`'s `adopted`, `known` and `titles`.
+    async fn scans_logged(store: &Store) -> Vec<(u32, u32, u32)> {
+        store
+            .call(|connection| {
+                Ok(connection
+                    .prepare(
+                        "SELECT json_extract(payload, '$.adopted'), json_extract(payload, '$.known'),
+                             json_extract(payload, '$.titles')
+                         FROM event WHERE name = 'library_scanned' ORDER BY seq",
+                    )?
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                    .collect::<Result<_, _>>()?)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// #2472: a scan adopting thousands of files held the store for minutes, every read
+    /// waiting. A read from another task, made after each chunk, sees the files adopted so far.
+    #[tokio::test]
+    async fn each_chunk_is_committed_before_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("shows");
+        many_new_files(&media_path);
+        let store = bowerbird_wants::testing::store(&dir);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (reader, seen_by_gate) = (store.clone(), seen.clone());
+        let gate: BetweenChunks = Arc::new(move || {
+            let (reader, seen) = (reader.clone(), seen_by_gate.clone());
+            Box::pin(async move {
+                let read = tokio::spawn(async move { live_files(&reader).await });
+                let files = read.await.unwrap();
+                seen.lock().unwrap().push(files);
+            })
+        });
+        gated(&store, &media_path, gate)
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        assert_eq!(*seen.lock().unwrap(), [3, 6, 9, 10]);
+        assert_eq!(scans_logged(&store).await, [(10, 0, 3)]);
+    }
+
+    /// A scan stopped between chunks keeps what it adopted, and the next scan adopts the
+    /// rest: the same Titles, files and Part states as one scan that ran through.
+    #[tokio::test]
+    async fn a_scan_stopped_between_chunks_leaves_the_rest_to_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("shows");
+        many_new_files(&media_path);
+        let (through_dir, stopped_dir) =
+            (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let through = bowerbird_wants::testing::store(&through_dir);
+        let media_paths = [("shows", media_path.clone())];
+        scanner(&through, &media_paths, Tagged(BTreeMap::new()))
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+
+        let stopped = bowerbird_wants::testing::store(&stopped_dir);
+        let (stop, mut at_stop) = tokio::sync::mpsc::unbounded_channel();
+        let chunks = Arc::new(Mutex::new(0));
+        let gate: BetweenChunks = Arc::new(move || {
+            let mut chunks = chunks.lock().unwrap();
+            *chunks += 1;
+            if *chunks < 2 {
+                return Box::pin(async {});
+            }
+            stop.send(()).unwrap();
+            Box::pin(std::future::pending())
+        });
+        let scan = gated(&stopped, &media_path, gate);
+        tokio::select! {
+            _ = scan.scan(LibraryScanInput::default()) => panic!("the scan ran through"),
+            _ = at_stop.recv() => {}
+        }
+        assert_eq!(live_files(&stopped).await, 6);
+        assert!(scans_logged(&stopped).await.is_empty());
+
+        scanner(&stopped, &media_paths, Tagged(BTreeMap::new()))
+            .scan(LibraryScanInput::default())
+            .await
+            .unwrap();
+        assert_eq!(adopted(&stopped).await, adopted(&through).await);
+        assert_eq!(scans_logged(&through).await, [(10, 0, 3)]);
+        assert_eq!(scans_logged(&stopped).await, [(4, 6, 1)]);
     }
 
     /// Says what a test's files carry inside them, by file name.
