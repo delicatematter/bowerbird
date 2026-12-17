@@ -390,8 +390,7 @@ type Check = { on: boolean; onChange: (on: boolean) => void };
 export function FieldEditor(props: { field: Field; access: Access; label?: string; above?: Field; check?: Check }) {
   const { field, access, label, above, check } = props;
   const about = useId();
-  // A changed value is judged once the person has left the field, not on opening a form (#2200); a save's refusal shows at once.
-  const [left, setLeft] = useState(false);
+  const [shown, leave] = useShown();
   if (access.shows && !access.shows(field)) return null;
   const name = label ?? field.key;
   const described = field.description ? about : undefined;
@@ -409,12 +408,12 @@ export function FieldEditor(props: { field: Field; access: Access; label?: strin
   const changed = !same(value, original);
   const disabled = access.disabled || field.locked != null;
   const off = check && !check.on;
-  const error = off ? undefined : ((changed && left ? invalid(field, value) : undefined) ?? access.errorOf(field.key));
+  const error = off ? undefined : ((changed && shown ? invalid(field, value) : undefined) ?? access.errorOf(field.key));
   const origin = simple(field) || field.locked ? originMark(field, read.value, changed, access.origin?.(field.key), above) : undefined;
   // Without a mark, an unseen default still holds its room: the word may wrap to a line of its own (#2179).
   const room = !origin && simple(field) && field.default != null;
   return (
-    <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={() => setLeft(true)}>
+    <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key} onBlur={leave}>
       {/* The Origin mark beside the key, so a mark coming or going never moves the input (#2008). */}
       <FieldKey name={name} origin={(origin || room) && <OriginWord mark={origin ?? { origin: "default" }} name={name} room={room} />}>
         <RequiredMark when={mustGive(field)} />
@@ -459,6 +458,15 @@ export function OriginWord({ mark, name, room }: { mark: OriginMark; name: strin
       <Help text={mark.why ?? DEFAULT_HELP} about={`${name} ${word}`} />
     </span>
   );
+}
+
+/**
+ * Whether a field's refusal shows: once the person has left it or `tried` to send its form, never while typing (#2200, #2433).
+ * `leave` goes on the field's, or its row's, `onBlur`.
+ */
+export function useShown(tried = false): [boolean, () => void] {
+  const [left, setLeft] = useState(false);
+  return [left || tried, () => setLeft(true)];
 }
 
 /**

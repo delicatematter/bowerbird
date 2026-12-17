@@ -4,7 +4,7 @@ import { ListHead, PageHead } from "../page-head";
 import { Empty, ErrorBox, Loading, When, useAction, useLoad } from "../common";
 import { Confirm, useConfirm } from "../confirm";
 import { session, signIn } from "../auth";
-import { FieldError, RequiredMark } from "../fields";
+import { FieldError, RequiredMark, useShown } from "../fields";
 import { AddButton, Dialog } from "../form";
 import { followSession, type LiveMessage } from "../live";
 import type { Token, TokenListOutput, User, UserListOutput } from "../types";
@@ -44,9 +44,11 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
 
 /** One labeled row of a dialog, its refusal beside the input. */
 function Row(props: { id: string; label: string; required?: boolean; refusal?: string; children: ReactNode }) {
-  const { id, label, required = false, refusal, children } = props;
+  const { id, label, required = false, children } = props;
+  const [shown, leave] = useShown();
+  const refusal = shown ? props.refusal : undefined;
   return (
-    <div className={refusal ? "field invalid" : "field"}>
+    <div className={refusal ? "field invalid" : "field"} onBlur={leave}>
       <label className="field-key" htmlFor={id}>
         {label}
         <RequiredMark when={required} />
@@ -257,8 +259,6 @@ function Users({ user }: { user: User }) {
 
 function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; onClose: () => void }) {
   const [email, setEmail] = useState("");
-  // Said once the field is left: an email is invalid until its last letters are typed.
-  const [emailLeft, setEmailLeft] = useState(false);
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const { pending, error, run } = useAction();
@@ -274,7 +274,7 @@ function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; o
       onSubmit={() => run(() => call<User>("user_add", password === "" ? { email } : { email, password }), onClose).then((worked) => worked && { name: email })}
       onClose={onClose}
     >
-      <Row id="user-email" label="Email" required refusal={emailLeft && email !== "" ? badEmail : undefined}>
+      <Row id="user-email" label="Email" required refusal={email !== "" ? badEmail : undefined}>
         <input
           id="user-email"
           type="email"
@@ -283,7 +283,6 @@ function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; o
           autoComplete="off"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          onBlur={() => setEmailLeft(true)}
         />
       </Row>
       <NewPassword
