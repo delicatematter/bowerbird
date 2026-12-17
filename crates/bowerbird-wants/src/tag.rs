@@ -129,6 +129,7 @@ mod tests {
             orders: Vec::new(),
             genre: None,
             rating: None,
+            first_file_id: None,
         };
         let facts = TitleFacts {
             genres: vec!["Anime".into()],

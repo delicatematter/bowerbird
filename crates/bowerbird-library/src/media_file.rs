@@ -714,6 +714,7 @@ pub fn replace_in_place(
             category_language: None,
             ..old.clone()
         };
+        want::keep_first_file(connection, &old.part_id)?;
         connection.execute(
             "UPDATE media_file SET id = ?1 WHERE id = ?2",
             (&new.id, &old.id),
@@ -980,6 +981,7 @@ pub fn relink(
         match spare.pop() {
             Some(mut row) => {
                 clear_retired(connection, media_path_id, path, part_id)?;
+                want::keep_first_file(connection, &row.part_id)?;
                 row.part_id = part_id.clone();
                 connection.execute(
                     "UPDATE media_file SET part_id = ?2, body = ?3 WHERE id = ?1",
@@ -992,6 +994,7 @@ pub fn relink(
         }
     }
     for row in spare {
+        want::keep_first_file(connection, &row.part_id)?;
         connection.execute("DELETE FROM media_file WHERE id = ?1", [&row.id])?;
     }
     left.sort();
@@ -1042,6 +1045,7 @@ fn clear_retired(
     path: &LibraryPath,
     part_id: &PartId,
 ) -> Result<(), StoreError> {
+    want::keep_first_file(connection, part_id)?;
     connection.execute(
         "DELETE FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3",
         (media_path_id.as_str(), path.as_str(), part_id),
@@ -1453,6 +1457,7 @@ fn make_room(
     path: &LibraryPath,
     part_id: &PartId,
 ) -> Result<(), StoreError> {
+    want::keep_first_file(connection, part_id)?;
     connection.execute(
         "DELETE FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3
              AND json_extract(body, '$.replaced_by') IS NOT NULL",
@@ -2089,6 +2094,7 @@ pub fn split(
         )?;
         for mut file in pieces {
             if kept.contains(&file.part_id) {
+                want::keep_first_file(connection, &file.part_id)?;
                 connection.execute("DELETE FROM media_file WHERE id = ?1", [&file.id])?;
                 split.push(path.clone());
             } else {
@@ -2239,6 +2245,62 @@ mod tests {
             ..size
         };
         assert_eq!(names(unknown).await, [show]);
+    }
+
+    /// #2466: an upgrade placed at the old file's path deletes the replaced row; the Title
+    /// still arrived when its first file did.
+    #[tokio::test]
+    async fn an_upgrade_at_the_same_path_keeps_the_titles_place_in_recently_added() {
+        use bowerbird_wants::want::{self, TitleFilter, TitleSort};
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let order = store
+            .call(|c| {
+                let file = |part_id: &PartId, path: &str| NewMediaFile {
+                    part_id: part_id.clone(),
+                    media_path_id: MediaPathId::new("media"),
+                    path: LibraryPath::new(path),
+                    bytes: 10,
+                    quality: Quality::default(),
+                    revision: Revision::default(),
+                    unchecked: None,
+                    header: Header::default(),
+                    judged_bytes: None,
+                    piece: None,
+                };
+                let film = |name| {
+                    let title =
+                        want::title_for(c, Kind::Film, name, None, &ExternalIds::default())?;
+                    want::film_part(c, &title.unwrap().0)
+                };
+                let first = film("First")?;
+                record(c, &file(&first, "First/First.mkv"))?;
+                let later = film("Later")?;
+                record(c, &file(&later, "Later/Later.mkv"))?;
+                // The upgrade: placed beside the old file, which it replaces, then renamed onto
+                // the old file's path.
+                let upgrade = record(c, &file(&first, "First/First.upgrade.mkv"))?;
+                retire(c, &first, &upgrade)?;
+                record(c, &file(&first, "First/First.mkv"))?;
+                let page = want::titles(
+                    c,
+                    &testing::served(),
+                    &TitleFilter {
+                        held: Some(true),
+                        sort: TitleSort::Added,
+                        limit: 10,
+                        ..TitleFilter::default()
+                    },
+                )?;
+                Ok(page
+                    .titles
+                    .into_iter()
+                    .map(|summary| summary.title.name)
+                    .collect::<Vec<_>>())
+            })
+            .await
+            .unwrap();
+        assert_eq!(order, ["Later", "First"]);
     }
 
     #[tokio::test]

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
-import { act } from "react";
+import { act, createElement, Fragment } from "react";
 import { calls, done, load, mount, settle, stepped, words, type Answers, type Page } from "./page.ts";
 
 after(done);
@@ -13,6 +13,7 @@ const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
 const { Warnings } = await load<{ Warnings: ComponentType }>("pages/Warnings.tsx");
 const { App } = await load<{ App: ComponentType }>("App.tsx");
 const { emit } = await load<{ emit: (change: unknown) => void }>("live.ts");
+const { Notice } = await load<{ Notice: ComponentType }>("notice.tsx");
 
 const GB = 1_000_000_000;
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
@@ -185,7 +186,7 @@ test("Scan on Everything refused again, its Warning dismissed, reads the refusal
     Library,
     "/",
     answers([{ ...MOVIES, last_scan: lastScan(hoursAgo(0)) }, REFUSED], {
-      library_scan: { started_at: hoursAgo(0), media_paths: { series: { refused: REFUSED.refused } } },
+      library_scan: { started_at: hoursAgo(0), media_paths: ["series"] },
     }),
   );
   await page.click(page.find("Scan", "button"));
@@ -194,6 +195,29 @@ test("Scan on Everything refused again, its Warning dismissed, reads the refusal
   assert.deepEqual(sent("library_scan"), [{}]);
   assert.equal(head(page), "47 files · 58.9GB · Scan refused: series");
   assert.doesNotMatch(page.text(), /just now/);
+});
+
+// #2463: on a small Library the button read Running for a moment at most, and nothing else said Scan ran.
+// Mutation: ScanButton never calls `sayScanEnded`: no notice, and the last check fails.
+test("Scan says Scanned in the notice with what it found once the scan ends", async () => {
+  const started = hoursAgo(0);
+  let movies = { ...MOVIES, scanning: false };
+  const page = await mount(
+    () => createElement(Fragment, null, createElement(Library), createElement(Notice)),
+    "/?media_path=movies",
+    answers([], {
+      media_path_list: () => ({ held: { bytes: 58.9 * GB, files: 47, titles: 17 }, media_paths: [movies, SERIES], tags: [] }),
+      library_scan: { started_at: started, media_paths: ["movies"] },
+    }),
+  );
+  const notice = () => page.findAll((element) => element.classList.contains("action-notice")).map(words);
+  await stepped(() => page.click(page.find("Scan", "button")));
+  movies = { ...movies, scanning: true };
+  await nudged("movies", true);
+  assert.deepEqual(notice(), [], "nothing said while it runs");
+  movies = { ...MOVIES, scanning: false, last_scan: { ...lastScan(started), adopted: 2, known: 4 } };
+  await nudged("movies", false);
+  assert.deepEqual(notice(), ["Scanned movies · 4 known, 2 new"]);
 });
 
 test("Everything reads its oldest scan, not the newest", async () => {

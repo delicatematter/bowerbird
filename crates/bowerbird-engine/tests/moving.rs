@@ -691,3 +691,59 @@ async fn a_media_path_for_both_kinds_takes_a_film() {
     assert_eq!(read(&lib.path(format!("both/{FILM}"))), VIDEO);
     assert_eq!(lib.files().await, [format!("both:{FILM}")]);
 }
+
+/// `films` holds a second film, Dune Lantern, held after Copper Harbor.
+async fn two_films() -> Lib {
+    let lib = lib(Arc::new(Across::default())).await;
+    let (_, part) = lib
+        .matched_film("Dune Lantern", 2021, "hd", PartState::Available, None)
+        .await;
+    write(&lib, &format!("films/{LATER}"), VIDEO);
+    hold(&lib, &part, "films", LATER).await;
+    lib
+}
+
+const LATER: &str = "Dune Lantern (2021)/Dune Lantern (2021).mkv";
+
+impl Lib {
+    /// Held Titles' names, Recently added first.
+    async fn recently_added(&self) -> Vec<String> {
+        let listed = self
+            .call("title_list", json!({"sort": "added"}))
+            .await
+            .unwrap();
+        (listed["items"].as_array().unwrap().iter())
+            .map(|item| item["title"]["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+const ADDED_ORDER: [&str; 2] = ["Dune Lantern", "Copper Harbor"];
+
+/// #2466: a move is no arrival. Recently added keeps the moved Title's place, after the
+/// move and after a scan.
+#[tokio::test]
+async fn a_move_keeps_the_titles_place_in_recently_added() {
+    let lib = two_films().await;
+    assert_eq!(lib.recently_added().await, ADDED_ORDER);
+    let plan = lib.plan("archive").await;
+    lib.apply("archive", &plan).await.unwrap();
+    assert_eq!(lib.recently_added().await, ADDED_ORDER, "after the move");
+    lib.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(lib.recently_added().await, ADDED_ORDER, "after a scan");
+}
+
+/// #2466: a scan that finds another file at a Title's own path records it under a new id;
+/// the Title still arrived when its first file did.
+#[tokio::test]
+async fn a_file_replaced_on_disk_keeps_the_titles_place_in_recently_added() {
+    let lib = two_films().await;
+    write(
+        &lib,
+        &format!("films/{FILM}"),
+        b"another, longer file at the same path",
+    );
+    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(scanned.media_paths[&MediaPathId::new("films")].adopted, 1);
+    assert_eq!(lib.recently_added().await, ADDED_ORDER);
+}

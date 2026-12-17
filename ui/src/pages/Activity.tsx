@@ -52,6 +52,7 @@ import {
   nameAndYear,
   pillClass,
   RUN_CAUSE_LABEL,
+  SCANNED_LABEL,
   partNumbers,
   scopeLabel,
   scanWords,
@@ -329,7 +330,7 @@ export const EVENTS: Record<EventName, Described> = {
   part_needs_help: { label: "Needs help", group: "downloads" },
   refusal_cleared: { label: "Refusals cleared", group: "downloads" },
   part_available: { label: "In Library", group: "downloads" },
-  library_scanned: { label: "Scanned", group: "library" },
+  library_scanned: { label: SCANNED_LABEL, group: "library" },
   library_adopted: { label: "Adopted", group: "library" },
   library_ignored: { label: "Ignored", group: "library" },
   library_unignored: { label: "Unignored", group: "library" },
@@ -784,7 +785,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "library_scanned":
       return (
         <>
-          {lead(event.by, "Scanned", who)} <b>{event.media_path_id}</b>: {scanWords(event)}
+          {lead(event.by, SCANNED_LABEL, who)} <b>{event.media_path_id}</b>: {scanWords(event)}
         </>
       );
     case "library_adopted":

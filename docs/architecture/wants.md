@@ -13,9 +13,9 @@
 **Revisit if:** EXPLAIN QUERY PLAN shows a hot `part` query reading the body.
 
 ### The name, year and added sorts use no index
-**Chose:** `title_list` sorts by `year` on `json_extract` like the name order, and by `added` on the Title's first media file id, which sorts by creation.
-**Over:** an expression index for the year; an `added_at` in the body; the Title's own id, which dates a wanted Title from its Want, not its first file.
-**Because:** at 5,000 Titles, 14,000 Parts and 11,000 files (release build, median of 9) a first page takes 16 ms by name, 16 by year and 19 by added; the filter, not the sort, is the cost. A file's id already is its arrival time, so a stored time would be a second copy. The cost: a Title whose files all went and came back keeps its place by its first file.
+**Chose:** `title_list` sorts by `year` on `json_extract` like the name order, and by `added` on the Title's first media file id, which sorts by creation. Before a Title's row is deleted or given a new id, `keep_first_file` copies its oldest id onto the Title as `first_file_id`, once (#2466).
+**Over:** an expression index for the year; an `added_at` in the body; the Title's own id, which dates a wanted Title from its Want, not its first file; an arrival time written with every Title's first file.
+**Because:** at 5,000 Titles, 14,000 Parts and 11,000 files (release build, median of 9) a first page takes 16 ms by name, 16 by year and 19 by added; the filter, not the sort, is the cost. A file's id already is its arrival time while its row stays. An upgrade at the old file's path deletes the replaced row, and a file found replaced on disk gets a new id: either put the Title first though nothing new arrived. Kept only then, a Title stored before needs no rewrite. The cost: a Title whose files all went and came back keeps its place by its first file.
 **Revisit if:** a first page passes 50 ms.
 
 ### The size sort reads a liveness index

@@ -83,7 +83,7 @@ const answers: Answers = {
   },
   library_unmatched: { ignored: {}, items: [], media_paths: {}, next_offset: null, reasons: {}, total: 0, waiting: 0 },
   match_attempt_list: { adopted_needs_pick: 0, adopted_waiting: 0, library_matched: 0, items: [], total: 0, next_offset: null },
-  library_scan: { media_paths: {} },
+  library_scan: { started_at: "2026-01-01T00:00:00Z", media_paths: [] },
   warning_list: { items: [], total: 0, next_offset: null },
   schedule_list: { schedules: [schedule("feed_poll", true), schedule("retention", false)] },
 };

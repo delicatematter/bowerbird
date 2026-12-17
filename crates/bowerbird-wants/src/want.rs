@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId,
+    IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId,
 };
 use bowerbird_core::part;
 use bowerbird_core::plugin::{
@@ -3985,13 +3985,32 @@ impl TitleSort {
                  json_extract(title.body, '$.year') DESC, {SORT_NAME}, title.id"
             ),
             // Not the Title's id: a wanted Title's dates from its Want, not its first file.
-            Self::Added => "(SELECT MIN(media_file.id) FROM part CROSS JOIN media_file
-                 ON media_file.part_id = part.id WHERE part.title_id = title.id) DESC, \
-                 title.id DESC"
-                .to_owned(),
+            Self::Added => {
+                format!("coalesce(min({KEPT}, {FIRST}), {FIRST}, {KEPT}) DESC, title.id DESC")
+            }
             Self::Size => format!("{HELD_BYTES} DESC, {SORT_NAME}, title.id"),
         }
     }
+}
+
+/// The Title's oldest media file id still stored, live or not.
+const FIRST: &str = "(SELECT MIN(media_file.id) FROM part CROSS JOIN media_file
+    ON media_file.part_id = part.id WHERE part.title_id = title.id)";
+/// The stored copy of [`FIRST`] that outlives deleted or re-id'd rows.
+const KEPT: &str = "json_extract(title.body, '$.first_file_id')";
+
+/// Keeps the Title's oldest media file id on the Title, the first time one of its rows is
+/// to be deleted or given a new id, so Recently added keeps its place (#2466).
+pub fn keep_first_file(connection: &Connection, part_id: &PartId) -> Result<(), StoreError> {
+    connection.execute(
+        &format!(
+            "UPDATE title SET body = json_set(body, '$.first_file_id', {FIRST})
+             WHERE id = (SELECT title_id FROM part WHERE id = ?1)
+                 AND {KEPT} IS NULL AND {FIRST} IS NOT NULL"
+        ),
+        [part_id],
+    )?;
+    Ok(())
 }
 
 /// Bytes of the Title's live files, a multi-episode file once: what `title_list` serves
@@ -5126,6 +5145,7 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
         orders: Vec::new(),
         genre: None,
         rating: None,
+        first_file_id: None,
     };
     // What the Classifier can say from Kind and year alone, before any metadata.
     tag::replace_classified(
@@ -5464,6 +5484,12 @@ fn merge(
             record.tags.insert(tag.clone(), *origin);
         }
     }
+    record.first_file_id = record
+        .first_file_id
+        .take()
+        .into_iter()
+        .chain(other.first_file_id.clone())
+        .min();
     let ids = &mut record.ids;
     ids.tmdb_id = ids.tmdb_id.or(other.ids.tmdb_id);
     ids.tvdb_id = ids.tvdb_id.or(other.ids.tvdb_id);
@@ -5994,6 +6020,10 @@ pub(crate) struct TitleRecord {
     pub genre: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<Rating>,
+    /// Its oldest media file id, which dates its arrival, kept by [`keep_first_file`] before
+    /// a row of it is deleted or given a new id; absent until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_file_id: Option<MediaFileId>,
 }
 
 impl TitleRecord {
@@ -6580,6 +6610,7 @@ mod tests {
             orders: Vec::new(),
             genre: None,
             rating: None,
+            first_file_id: None,
         }
     }
 
@@ -8944,6 +8975,7 @@ mod tests {
             orders: Vec::new(),
             genre: None,
             rating: None,
+            first_file_id: None,
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,

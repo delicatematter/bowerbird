@@ -134,6 +134,9 @@ export const DONE_LABEL = { Save: "Saved", Add: "Added" } as const;
 /** An onboarding step passed over with Skip. */
 export const SKIPPED_LABEL = "Skipped";
 
+/** A Library scan that ended: its Activity row and its notice (#2463). */
+export const SCANNED_LABEL = "Scanned";
+
 /** An onboarding step's mark in the step line. */
 export const STEP_MARK_WORDS = { done: "Done", skipped: SKIPPED_LABEL } as const;
 

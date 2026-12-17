@@ -100,7 +100,7 @@ const answers = (files = FILES, picks: unknown[] = [PICK], notFound: unknown[] =
   library_ignore: { change: "ignored", ignored: true, media_path_id: "movies", path: "home video 03.mkv" },
   library_adopt: { adopted: [], title: { id: "title_new", ids: { imdb_id: null, tmdb_id: null, tvdb_id: null } } },
   title_refresh: { failed: [], refreshed: [] },
-  library_scan: { media_paths: {} },
+  library_scan: { started_at: "2026-01-01T00:00:00Z", media_paths: [] },
 });
 
 /** A section's panel: its heading, its count, its rows. */

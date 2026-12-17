@@ -161,6 +161,7 @@ mod tests {
             orders: Vec::new(),
             genre: None,
             rating: None,
+            first_file_id: None,
         };
         want::write_title(&connection, &today).unwrap();
         connection
