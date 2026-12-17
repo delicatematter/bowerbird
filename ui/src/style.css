@@ -4405,6 +4405,7 @@ td.row-actions {
 
 .level-table {
   flex: 1 1 100%;
+  container-type: inline-size;
 }
 
 .level-rows {
@@ -4415,10 +4416,47 @@ td.row-actions {
   width: 6.5rem;
 }
 
+/* A narrow box puts each bar under its inputs (ui.md, #2305). The last track is fixed so the header's empty cell
+   and a row's remove button take the same width. */
+@media (min-width: 40.01rem) {
+  @container (max-width: 50rem) {
+    .level-rows,
+    .level-rows thead,
+    .level-rows tbody {
+      display: block;
+    }
+
+    .level-rows tr {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr)) 30px;
+    }
+
+    .level-rows .level-bar-cell {
+      grid-area: 2 / 1 / 3 / 5;
+      min-width: 0;
+    }
+
+    .level-rows th:last-child,
+    .level-rows td.row-end {
+      grid-area: 2 / 5;
+      padding-right: 0;
+    }
+
+    .level-rows td > select,
+    .level-rows input.span {
+      width: 100%;
+    }
+  }
+}
+
 @media (max-width: 40rem) {
   .stack td.level-bar-cell {
     display: block;
     min-width: 0;
+  }
+
+  .level-rows td[data-label]::before {
+    font-family: var(--mono);
   }
 }
 

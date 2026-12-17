@@ -504,6 +504,11 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** linear squeezes a 700MB/h Level into a few pixels beside 200GB/h. A fitted scale moves under a dragged handle and differs page to page. Under the bar, a narrow Level's numbers (11, 16, 28GB/h) overlap on a phone. An arrow key moves a handle one two-digit value, since one step of the 1000 rounds back to where it was.
 **Revisit if:** Levels past 1TB/h become common.
 
+### The Levels editor moves its bars under the inputs when its box is narrow
+**Chose:** in a box under 50rem, each Level's bar takes a line under its four inputs, and the axis a line under the keys; every row shares the same tracks. Below 40rem the table stacks like every `.stack` table.
+**Over:** a narrower bar beside the inputs; scrolling inside the box.
+**Because:** #2305: at 1024 the Settings side list and the key column leave the editor about 530 px. The four inputs need most of it, so the box scrolled and cut the bars.
+
 ### Every bar reads with color off
 **Chose:** each part of a bar names its meaning in `data-mark`. One `@media (forced-colors: active)` block in `style.css` draws each mark in system colors, and marks on one bar differ by shape. `data-mark` is reserved for bar parts: that block blanks the background of anything carrying it.
 **Over:** `forced-color-adjust: none` on the bars, keeping the theme's colors; a border on every bar in every mode.

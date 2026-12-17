@@ -190,7 +190,7 @@ export function LevelsInput({ field, value, disabled, errors, onChange }: InputP
     if (!column) return null;
     const error = errorAt(index, key);
     return (
-      <td key={key}>
+      <td key={key} data-label={key}>
         <Input
           field={column}
           value={at(row, key)}
@@ -204,7 +204,7 @@ export function LevelsInput({ field, value, disabled, errors, onChange }: InputP
   };
   return (
     <div className="table-scroll level-table" role="group" aria-label={label}>
-      <table className="list rows level-rows">
+      <table className="list rows stack level-rows">
         {rows.length > 0 && (
           <thead>
             <tr>
