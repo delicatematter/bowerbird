@@ -85,6 +85,9 @@ pub struct Quality {
     pub codec: Option<Codec>,
     #[serde(default)]
     pub hdr: Option<Hdr>,
+    /// Where a Release's `hdr` was read; absent with no HDR.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hdr_from: Option<HdrFrom>,
     #[serde(default)]
     pub audio: Option<Audio>,
     /// Full 3D, side-by-side or over-under.
@@ -103,6 +106,18 @@ pub struct Quality {
 impl Quality {
     pub fn with_size(self, size: Option<u64>) -> Self {
         Self { size, ..self }
+    }
+
+    /// As a file holds it: a file's HDR is measured or stated (BEHAVIORS 8.1), never read
+    /// from its Release's source.
+    #[must_use]
+    pub fn as_file(self) -> Self {
+        let hdr = self.hdr.filter(|_| self.hdr_from != Some(HdrFrom::Source));
+        Self {
+            hdr,
+            hdr_from: None,
+            ..self
+        }
     }
 }
 
@@ -217,6 +232,15 @@ impl Hdr {
             Hdr::DolbyVisionHdr10Plus => (true, Some(Hdr::Hdr10Plus)),
             Hdr::DolbyVisionHlg => (true, Some(Hdr::Hlg)),
         }
+    }
+}
+
+text_enum! {
+    /// Where a Release's HDR is read from: what its name states, or its 2160p disc source,
+    /// whose base is HDR10 (#2562).
+    pub enum HdrFrom ("hdr_from") {
+        Name = "name",
+        Source = "source",
     }
 }
 

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::IndexerId;
 use crate::language::Language;
-use crate::parsed_release::{Hdr, Resolution, Source};
+use crate::parsed_release::{Hdr, HdrFrom, Resolution, Source};
 use crate::size::{Percent, Rate};
 use crate::text_enum;
 
@@ -125,6 +125,9 @@ pub struct Facts {
     pub resolution: Option<Resolution>,
     pub source: Option<Source>,
     pub hdr: HdrSeen,
+    /// Where a Release's HDR was read; absent for a held file and with no HDR.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hdr_from: Option<HdrFrom>,
     /// As the Profile measured it, a pack over every episode it holds; absent without a size.
     pub bytes_per_hour: Option<u64>,
     /// Held Parts read as one: the largest of theirs, `bytes_per_hour` the smallest.

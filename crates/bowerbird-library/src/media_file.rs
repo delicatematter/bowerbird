@@ -1655,7 +1655,7 @@ fn record_with(
         media_path_id: file.media_path_id.clone(),
         path: file.path.clone(),
         bytes: file.bytes,
-        quality: file.quality,
+        quality: file.quality.as_file(),
         revision: file.revision,
         unchecked: file.unchecked,
         added_at: date::timestamp(date::now_seconds()),

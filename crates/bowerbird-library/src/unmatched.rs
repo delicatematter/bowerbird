@@ -170,7 +170,7 @@ impl Operation for LibraryAdopt {
             .next()
             .unwrap_or_default()
             .to_owned();
-        let parsed = bowerbird_parser::for_kind(input.kind).parse(&file_name);
+        let parsed = bowerbird_parser::for_kind(input.kind).parse_file(&file_name);
         let by = context.caller.to_string();
         let bus = self.bus.clone();
         self.store
@@ -292,7 +292,7 @@ pub fn adopt_known(
         return Ok(None);
     }
     let file_name = path.as_str().rsplit('/').next().unwrap_or_default();
-    let parsed = bowerbird_parser::for_kind(kind).parse(file_name);
+    let parsed = bowerbird_parser::for_kind(kind).parse_file(file_name);
     let mut recorded = Vec::new();
     for part_id in part_ids {
         want::set_part_state(connection, part_id, PartState::Available)?;

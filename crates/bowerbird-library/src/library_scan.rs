@@ -2448,7 +2448,7 @@ fn show_folder(media_path: &Path, name: &str, inside: Vec<Entry>, walked: &mut W
             path: format!("{folder}/{file}"),
             bytes: entry.bytes,
             season,
-            parsed: ShowParser.parse(file),
+            parsed: ShowParser.parse_file(file),
         });
     };
     for entry in inside {

@@ -45,8 +45,9 @@ pub fn placed_path(
     let name = clip(&safe(&title.name), TITLE_BYTES).to_owned();
     let bare = clip(&safe(without_year(&title.name, title.year)), TITLE_BYTES).to_owned();
     let year = title.year.map(|year| year.to_string()).unwrap_or_default();
-    let quality = quality_name(parsed.quality).unwrap_or_default();
-    let hdr = parsed.quality.hdr.map(hdr_name).unwrap_or_default();
+    let quality = parsed.quality.as_file();
+    let hdr = quality.hdr.map(hdr_name).unwrap_or_default();
+    let quality = quality_name(quality).unwrap_or_default();
     let padded = |n: Option<u32>| n.map(|n| format!("{n:02}")).unwrap_or_default();
     let tidy = |text: &str| {
         tidy(text).ok_or_else(|| NamingError(format!("{} gives an empty name", title.name)))
@@ -308,7 +309,7 @@ mod tests {
                 format!("Quiet Harbor (2018)/Season 01/Quiet Harbor - S01E05 {written}.mkv"),
             );
             let file = path.as_str().rsplit('/').next().unwrap();
-            let read = ShowParser.parse(file).quality;
+            let read = ShowParser.parse_file(file).quality;
             assert_eq!(
                 (read.hdr, read.resolution, read.source),
                 (hdr, Some(Resolution::P2160), Some(Source::WebDl)),
@@ -670,7 +671,7 @@ mod tests {
                 ..Quality::default()
             };
             let name = quality_name(quality).unwrap();
-            let parsed = FilmParser.parse(&format!("Film (2020) [{name}].mkv"));
+            let parsed = FilmParser.parse_file(&format!("Film (2020) [{name}].mkv"));
             assert_eq!(parsed.quality, quality, "{name}");
         }
     }

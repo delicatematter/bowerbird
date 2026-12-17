@@ -140,7 +140,7 @@ pub fn identify(
             .filter(|_| has_name || !clues.ids.is_empty()),
         ids: clues.ids.clone(),
     };
-    let parsed = FilmParser.parse(file);
+    let parsed = FilmParser.parse_file(file);
     let named = folder.and_then(named_folder);
     let folder_parsed = folder.map(|folder| FilmParser.parse(folder));
     let name_title = named

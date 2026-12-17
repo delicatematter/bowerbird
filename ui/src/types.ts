@@ -1026,6 +1026,8 @@ export type Facts = {
   /** Held Parts read as one: the largest of theirs, `bytes_per_hour` the smallest. */
   bytes_per_hour_up_to?: number | null;
   hdr: HdrSeen;
+  /** Where a Release's HDR was read; absent for a held file and with no HDR. */
+  hdr_from?: HdrFrom | null;
   language: Language;
   /** 1 is best; absent when it meets no Level. */
   level: number | null;
@@ -1211,6 +1213,12 @@ export type HardcodedSubs = "generic" | {
  * `DolbyVision` holds no base.
  */
 export type Hdr = "hdr10" | "hdr10_plus" | "dolby_vision" | "hlg" | "dolby_vision_hdr10" | "dolby_vision_hdr10_plus" | "dolby_vision_hlg";
+
+/**
+ * Where a Release's HDR is read from: what its name states, or its 2160p disc source,
+ * whose base is HDR10 (#2562).
+ */
+export type HdrFrom = "name" | "source";
 
 /** A side's HDR: none read is `sdr`; a held file not read for it yet is `unread`. */
 export type HdrSeen = "sdr" | "unread" | Hdr;
@@ -2739,6 +2747,8 @@ export type Quality = {
   audio: Audio | null;
   codec: Codec | null;
   hdr: Hdr | null;
+  /** Where a Release's `hdr` was read; absent with no HDR. */
+  hdr_from?: HdrFrom | null;
   /** Named with an `i` height, as `1080i`. No Level reads it. */
   interlaced: boolean;
   modifier: Modifier | null;
@@ -2762,6 +2772,8 @@ export type QualityInput = {
   audio?: Audio | null;
   codec?: Codec | null;
   hdr?: Hdr | null;
+  /** Where a Release's `hdr` was read; absent with no HDR. */
+  hdr_from?: HdrFrom | null;
   /** Named with an `i` height, as `1080i`. No Level reads it. */
   interlaced?: boolean;
   modifier?: Modifier | null;

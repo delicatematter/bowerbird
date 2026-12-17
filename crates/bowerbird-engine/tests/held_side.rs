@@ -299,3 +299,76 @@ async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_r
         assert_eq!(compared["held"]["language"], "hungarian", "{compared:#}");
     }
 }
+
+/// #2562: a held Dolby Vision over HDR10 episode against a 2160p Blu-ray copy whose name
+/// states no HDR. The copy reads HDR10 from its source in every reader, so it is no
+/// `hdr_loss`: two HDR copies are judged by size, and the copy on target replaces the file
+/// off target.
+///
+/// Mutation: the parser's source reading removed: every reader serves `hdr_loss` and
+/// nothing is taken.
+#[tokio::test]
+async fn a_held_dolby_vision_file_is_no_hdr_loss_against_a_2160p_disc_silent_on_hdr() {
+    let world = World::new();
+    let offered = Release {
+        bytes: Some(18 * GB),
+        ..common::release_from("fake", "Copper.Kettle.S01E01.2160p.BluRay.x265-GRP")
+    };
+    let tracker = FakeFeed::finding(vec![offered.clone()]);
+    let profiles = common::profiles(json!({"uhd": {
+        "levels": [{ "resolution": "2160p", "min": "4GB/h", "max": "45GB/h", "target": "9GB/h",
+                     "prefer_hdr": true }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", tracker)]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let want = world
+        .matched_show("Copper Kettle", 2024, "uhd", &[(1, 1)], Some(120))
+        .await;
+    let title_id = want.title.id.clone();
+    let id = title_id.clone();
+    let part_id = world
+        .store
+        .call(move |c| Ok(want::parts(c, &id)?.remove(0).id))
+        .await
+        .unwrap();
+    let held = HeldFile {
+        path: "Copper Kettle/Season 01/Copper Kettle S01E01 WEBDL-2160p.mkv",
+        quality: json!({"source": "web_dl", "resolution": "2160p",
+                        "hdr": "dolby_vision_hdr10"}),
+        bytes: 30 * GB,
+    };
+    hold(&world, part_id, held).await;
+    let served = served(
+        &world,
+        &engine,
+        &profiles,
+        (
+            title_id.clone(),
+            json!({ "title_id": title_id, "season": 1 }),
+        ),
+        &offered,
+        json!({
+            "profile_id": "uhd", "title_id": title_id,
+            "releases": [{ "name": offered.name, "bytes": offered.bytes }],
+        }),
+    )
+    .await;
+    served.agree("nearer_target");
+    for compared in [&served.step, &served.listed, &served.explained] {
+        let release = &compared["release"];
+        assert_eq!(
+            (&release["hdr"], &release["hdr_from"]),
+            (&json!("hdr10"), &json!("source")),
+            "{compared:#}"
+        );
+    }
+    let taken: Vec<String> = (world.client.added().into_iter())
+        .map(|release| release.name)
+        .collect();
+    assert_eq!(taken, [offered.name]);
+}

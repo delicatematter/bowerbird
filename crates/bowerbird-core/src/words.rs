@@ -243,6 +243,7 @@ mod tests {
             modifier: Some(Modifier::Remux),
             codec: Some(Codec::H265),
             hdr: Some(Hdr::Hdr10),
+            hdr_from: None,
             audio: Some(Audio::TrueHd),
             three_d: false,
             interlaced: false,
