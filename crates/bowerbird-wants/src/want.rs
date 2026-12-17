@@ -1620,7 +1620,7 @@ pub fn refresh_title(
         title_id,
         metadata,
         Announced::Later,
-        true,
+        Says::All,
         today,
     )?;
     logged.extend(fulfill(&transaction, title_id)?);
@@ -1631,14 +1631,13 @@ pub fn refresh_title(
 
 /// [`refresh_title`] in the caller's transaction; publish the Events after commit.
 /// `announced` is when Parts the Title lacks became known: [`Announced::Before`] at a first
-/// match, so `future` never takes a show's back catalog. `tags_and_poster` is false under a
-/// match or merge, whose own `title_changed` stands for what it changed.
+/// match, so `future` never takes a show's back catalog.
 fn refresh_in(
     transaction: &Connection,
     title_id: &TitleId,
     metadata: &TitleMetadata,
     announced: Announced,
-    tags_and_poster: bool,
+    says: Says,
     today: &str,
 ) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
     let want = match held_by(transaction, title_id, None)? {
@@ -1664,7 +1663,7 @@ fn refresh_in(
         metadata.aliases.iter().cloned().chain(earlier),
     );
     // Taken before merge_holders: a holder's merge logs its own Event.
-    let change = refresh_change(&shown, &record.title(), tags_and_poster);
+    let change = refresh_change(&shown, &record.title(), says);
     let (mut logged, moved) = merge_holders(transaction, &mut record, &before)?;
     if let Some(change) = change {
         logged.push(event_log::append(
@@ -1702,14 +1701,23 @@ fn refresh_in(
     Ok((refreshed, logged))
 }
 
+/// What a refresh's `title_changed` names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Says {
+    /// Name, Tags and poster.
+    All,
+    /// Under a match or merge, whose own Event stands for the Tags and poster.
+    Rename,
+}
+
 /// What a refresh changed that a person sees, as `title_changed` says it: `renamed from
 /// <old> · tagged <new> · untagged <gone> · new poster`; `None` when nothing.
-fn refresh_change(before: &Title, after: &Title, tags_and_poster: bool) -> Option<String> {
+fn refresh_change(before: &Title, after: &Title, says: Says) -> Option<String> {
     let mut said = Vec::new();
     if before.name != after.name {
         said.push(format!("renamed from {}", before.name));
     }
-    if tags_and_poster {
+    if says == Says::All {
         let listed = |of: &Title, not_in: &Title| {
             (of.tags.iter())
                 .filter(|tag| !not_in.tags.contains(tag))
@@ -1836,7 +1844,7 @@ fn join(
         &held.id,
         metadata,
         Announced::Later,
-        false,
+        Says::Rename,
         today,
     )?;
     logged.extend(refresh_logged);
@@ -2026,7 +2034,7 @@ fn take_match(
         &title_id,
         metadata,
         Announced::Before,
-        false,
+        Says::Rename,
         today,
     )
 }
