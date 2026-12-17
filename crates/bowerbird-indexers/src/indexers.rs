@@ -136,6 +136,14 @@ impl Indexers {
         Arc::clone(&self.config.borrow())
     }
 
+    /// The Trackers naming the Adapter, on or off.
+    pub fn used_by(&self, adapter: &AdapterId) -> Vec<IndexerId> {
+        (self.items().iter())
+            .filter(|(_, tracker)| tracker.adapter == *adapter)
+            .map(|(tracker, _)| tracker.clone())
+            .collect()
+    }
+
     pub fn http(&self) -> &HttpClient {
         &self.http
     }

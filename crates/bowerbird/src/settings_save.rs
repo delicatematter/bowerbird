@@ -1425,6 +1425,103 @@ async fn an_added_adapter_names_its_saver_beside_the_built_in_it_copies() {
     );
 }
 
+/// The listed Adapters by id.
+async fn adapters_by_id(app: &crate::App) -> std::collections::BTreeMap<String, Value> {
+    let listed = call(app, "adapter_list", json!({})).await;
+    (listed["adapters"].as_array().expect("adapters").iter())
+        .map(|adapter| {
+            (
+                adapter["id"].as_str().expect("id").to_owned(),
+                adapter.clone(),
+            )
+        })
+        .collect()
+}
+
+/// #1818: a copy names its built-in and the hash of the YAML it copied; once the built-in
+/// ships other YAML, the copy shows it.
+#[tokio::test]
+async fn a_copy_shows_built_in_changed_when_the_built_in_differs() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let contract = call(&app, "adapter_contract", json!({"adapter": "tracker_three"})).await;
+    let yaml = contract["adapter"]["yaml"].as_str().expect("tracker_three's YAML");
+    let tracker_three: Value = serde_saphyr::from_str(yaml).expect("YAML");
+    let hash = (contract["built_in"].as_array().expect("built_in").iter())
+        .find(|built_in| built_in["id"] == "tracker_three")
+        .map(|built_in| built_in["hash"].clone())
+        .expect("tracker_three is built in");
+    let copy = |hash: &Value| {
+        let mut copy = tracker_three.clone();
+        copy["based_on"] = json!({"id": "tracker_three", "hash": hash});
+        copy
+    };
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"config": [
+            {"kind": "adapter", "id": "tracker_three-same", "item": copy(&hash)},
+            {"kind": "adapter", "id": "tracker_three-older", "item": copy(&json!("0123abcd"))},
+        ]}),
+    )
+    .await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+
+    let listed = adapters_by_id(&app).await;
+    let changed = |id: &str| {
+        (
+            &listed[id]["built_in_changed"],
+            &listed[id]["based_on"]["id"],
+        )
+    };
+    assert_eq!(changed("tracker_three-same"), (&json!(false), &json!("tracker_three")));
+    assert_eq!(changed("tracker_three-older"), (&json!(true), &json!("tracker_three")));
+    assert_eq!(listed["tracker_three"]["built_in_changed"], false, "not a copy");
+
+    let mut of_a_copy = copy(&hash);
+    of_a_copy["based_on"]["id"] = json!("tracker_three-same");
+    let change = json!({"kind": "adapter", "id": "own", "item": of_a_copy});
+    let answer = call(&app, "settings_save", json!({"config": [change]})).await;
+    assert_eq!(
+        answer["errors"][0]["field"], "based_on.id",
+        "only a built-in: {answer}"
+    );
+}
+
+/// #1818: `adapter_list` names every Tracker using an Adapter, on or off, and its check.
+#[tokio::test]
+async fn adapter_list_names_the_trackers_that_use_each() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let (on, mut secrets) = tracker_three();
+    let mut off = on.clone();
+    off["id"] = json!("off");
+    off["item"]["site"]["on"] = json!(false);
+    for name in ["username", "password"] {
+        let secret = format!("tracker.off.access.{name}");
+        off["item"]["site"]["access"][name] = json!(secret);
+        secrets[secret] = json!("x");
+    }
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"config": [on, off], "secrets": secrets}),
+    )
+    .await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+
+    let listed = adapters_by_id(&app).await;
+    assert_eq!(listed["tracker_three"]["used_by"], json!(["off", "ok"]));
+    assert_eq!(listed["tracker_two"]["used_by"], json!([]));
+    for (id, adapter) in &listed {
+        assert_eq!(
+            adapter["check"],
+            json!({"passes": true, "total": 0}),
+            "{id}"
+        );
+    }
+}
+
 /// #2018: a built-in Profile never stops existing, so a first save over it is a change and
 /// deleting that save is a reset; an item of a new id is added and removed.
 #[tokio::test]

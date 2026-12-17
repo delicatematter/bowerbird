@@ -24,16 +24,16 @@ mod stored_rate_limits;
 mod tracker;
 
 pub use adapter::{
-    Adapter, AdapterOrigin, Adapters, SignIn, built_in, check_source, validate_adapter,
+    Adapter, AdapterOrigin, Adapters, BasedOn, SignIn, built_in, check_source, validate_adapter,
 };
 pub use adapter_check::{
     AdapterCheck, AdapterCheckInput, AdapterCheckOutput, AdapterProblem, AdapterProblemKind,
-    SaveChecked,
+    ListedCheck, SaveChecked,
 };
 pub use adapter_contract::{
-    AdapterContract, AdapterContractBuiltIn, AdapterContractFailure, AdapterContractFunction,
-    AdapterContractHostFunction, AdapterContractInput, AdapterContractLimits,
-    AdapterContractOutput,
+    AdapterContract, AdapterContractAdapter, AdapterContractBody, AdapterContractBuiltIn,
+    AdapterContractFailure, AdapterContractFunction, AdapterContractHostFunction,
+    AdapterContractInput, AdapterContractLimits, AdapterContractOutput, AdapterContractParts,
 };
 pub use adapter_fixture::{
     AdapterFixture, AdapterFixtureInput, AdapterFixtureKeep, AdapterFixtureKeepInput,

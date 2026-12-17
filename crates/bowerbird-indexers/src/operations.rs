@@ -13,8 +13,8 @@ use bowerbird_store::event_log;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::adapter::{Adapter, AdapterOrigin, SignIn};
-use crate::adapter_check::AdapterCheck;
+use crate::adapter::{Adapter, AdapterOrigin, BasedOn, SignIn};
+use crate::adapter_check::{AdapterCheck, ListedCheck};
 use crate::adapter_contract::AdapterContract;
 use crate::adapter_fixture::{AdapterFixtureKeep, AdapterFixtureList, AdapterFixtureRemove};
 use crate::indexers::Indexers;
@@ -32,7 +32,7 @@ pub fn register(
     feed_pages: u32,
 ) -> Result<(), RegistryError> {
     registry.register(AdapterContract {
-        script_limits: indexers.script_limits().clone(),
+        indexers: Arc::clone(indexers),
         feed_pages,
     })?;
     registry.register(AdapterCheck {
@@ -98,6 +98,15 @@ pub struct ListedAdapter {
     /// RFC 3339, UTC: when `by` saved it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_at: Option<String>,
+    /// The Trackers naming it, on or off.
+    pub used_by: Vec<IndexerId>,
+    /// `adapter_check` on its fixtures.
+    pub check: ListedCheck,
+    /// The built-in it is a copy of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub based_on: Option<BasedOn>,
+    /// A copy whose built-in now ships other YAML than `based_on.hash`.
+    pub built_in_changed: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -194,8 +203,9 @@ pub struct AdapterList {
 impl Operation for AdapterList {
     const NAME: &'static str = "adapter_list";
     const DESCRIPTION: &'static str = "Every Adapter with its site, Sign-ins, Rate limit, \
-        the Access names a new Tracker using it gives, its `origin` (built in or added) \
-        and who saved it.";
+        the Access names a new Tracker using it gives, its `origin` (built in or added), \
+        who saved it, the Trackers using it, its `adapter_check` result, and for a copy its \
+        built-in and whether that built-in changed since.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = AdapterListOutput;
@@ -209,27 +219,35 @@ impl Operation for AdapterList {
                 Ok((saved, callers))
             })
             .await?;
-        let adapters = (self.indexers.adapters().all().into_iter())
-            .map(|(id, (adapter, origin))| {
-                let saved = (origin != AdapterOrigin::Builtin)
-                    .then(|| saved.get(id.as_str()))
-                    .flatten();
-                ListedAdapter {
-                    access: (adapter.access_names().into_iter())
-                        .map(str::to_owned)
-                        .collect(),
-                    used_for: kinds_used_for(&adapter.search).to_vec(),
-                    name: adapter.name,
-                    url: adapter.url,
-                    rate_limit: adapter.rate_limit.unwrap_or(RateLimit::INDEXER),
-                    sign_in: adapter.sign_in,
-                    origin,
-                    by: saved.and_then(|saved| callers.get(&saved.by).cloned()),
-                    saved_at: saved.map(|saved| saved.at.clone()),
-                    id,
-                }
-            })
-            .collect();
+        let mut adapters = Vec::new();
+        for (id, (adapter, origin)) in self.indexers.adapters().all() {
+            let saved = (origin != AdapterOrigin::Builtin)
+                .then(|| saved.get(id.as_str()))
+                .flatten();
+            let check = match self.indexers.check_saved(&id).await? {
+                Some((_, checked)) => ListedCheck::from(&checked),
+                // Removed by a save since `all` read it.
+                None => continue,
+            };
+            adapters.push(ListedAdapter {
+                access: (adapter.access_names().into_iter())
+                    .map(str::to_owned)
+                    .collect(),
+                used_for: kinds_used_for(&adapter.search).to_vec(),
+                used_by: self.indexers.used_by(&id),
+                check,
+                built_in_changed: adapter.built_in_changed(),
+                based_on: adapter.based_on,
+                name: adapter.name,
+                url: adapter.url,
+                rate_limit: adapter.rate_limit.unwrap_or(RateLimit::INDEXER),
+                sign_in: adapter.sign_in,
+                origin,
+                by: saved.and_then(|saved| callers.get(&saved.by).cloned()),
+                saved_at: saved.map(|saved| saved.at.clone()),
+                id,
+            });
+        }
         Ok(AdapterListOutput { adapters })
     }
 }

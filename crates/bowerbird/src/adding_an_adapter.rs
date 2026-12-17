@@ -70,11 +70,10 @@ async fn the_page_adds_a_working_tracker() {
         let contract = call(&app, "adapter_contract", json!({"adapter": built_in})).await;
         let listed = contract["built_in"].as_array().expect("built_in");
         assert!(
-            listed
-                .iter()
-                .any(|s| s["id"] == built_in && s["yaml"].is_string()),
-            "{built_in}"
+            listed.iter().any(|s| s["id"] == built_in),
+            "{built_in} is listed"
         );
+        assert!(contract["adapter"]["yaml"].is_string(), "{built_in}'s YAML");
     }
 
     // 2. and 3. The Adapter on step 3's Feed page.
@@ -232,6 +231,92 @@ async fn the_pages_login_throws_challenge_on_a_captcha() {
         json!({"failure": "challenge"})
     );
     assert_eq!(tested["responses"][1]["yields"], json!({"request": null}));
+}
+
+/// #1818: `adapter_contract` with `text` is one document an agent fetches whole: this page,
+/// the contract, then the Adapter's YAML, its fixtures, its problems and who uses it.
+#[tokio::test]
+async fn the_contract_text_holds_the_guide_and_the_adapters_source() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = crate::app_in(dir.path());
+    let adapter: Value = serde_saphyr::from_str(block("adapter")).expect("the Adapter is YAML");
+    let secrets = input("settings_save secrets", &adapter, SITE);
+    let saved = call(&app, "settings_save", secrets).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let saved = call(
+        &app,
+        "settings_save",
+        input("settings_save", &adapter, SITE),
+    )
+    .await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+
+    let source_line = |source: &str| -> String {
+        let line = source.lines().map(str::trim).find(|line| line.len() > 20);
+        line.expect("a line of source").to_owned()
+    };
+    let cases = [
+        ("example", "Used by: example.", "None.\n"),
+        ("tracker_three", "Used by: none.", "- feed\n"),
+    ];
+    for (id, used_by, fixture) in cases {
+        let answer = call(
+            &app,
+            "adapter_contract",
+            json!({"adapter": id, "text": true}),
+        )
+        .await;
+        let keys: Vec<&String> = answer.as_object().expect("an object").keys().collect();
+        assert_eq!(keys, ["text"], "{id}: only the text");
+        let text = answer["text"].as_str().expect("text");
+        let structured = call(&app, "adapter_contract", json!({"adapter": id})).await;
+        let source = structured["adapter"]["yaml"].as_str().expect("its YAML");
+        // An agent copies it, edits it and saves it back.
+        serde_saphyr::from_str::<bowerbird_indexers::Adapter>(source)
+            .unwrap_or_else(|error| panic!("{id}: its YAML is an Adapter: {error}"));
+        let source: Value = serde_saphyr::from_str(source).expect("YAML");
+        let line = source_line(source["source"].as_str().expect("source"));
+        assert!(text.starts_with(PAGE), "{id}: the guide comes first");
+        // Each part after the one before it.
+        let mut rest = &text[PAGE.len()..];
+        let parts = [
+            "\n# The contract\n".to_owned(),
+            format!("\n# The Adapter {id}\n"),
+            used_by.to_owned(),
+            line,
+            "\n## Fixtures\n".to_owned(),
+            fixture.to_owned(),
+            "\n## Problems\n".to_owned(),
+        ];
+        for part in parts {
+            let at = rest.find(&part);
+            let at = at.unwrap_or_else(|| panic!("{id}: {part:?} follows in the text"));
+            rest = &rest[at + part.len()..];
+        }
+    }
+
+    // An agent reads any answer in one call. `text` counts the document, not its JSON escaping.
+    let listed = call(&app, "adapter_contract", json!({})).await;
+    let built_in = listed["built_in"].as_array().expect("built_in");
+    let ids = (built_in
+        .iter()
+        .map(|adapter| adapter["id"].as_str().expect("an id")))
+    .chain(["example"]);
+    for id in ids {
+        for text in [false, true] {
+            let answer = call(
+                &app,
+                "adapter_contract",
+                json!({"adapter": id, "text": text}),
+            )
+            .await;
+            let bytes = match answer["text"].as_str() {
+                Some(text) => text.len(),
+                None => answer.to_string().len(),
+            };
+            assert!(bytes <= 48 * 1024, "{id}, text {text}: {bytes} bytes");
+        }
+    }
 }
 
 /// The page's site: step 3's Feed page for the key step 4 sets, 401 for any other. It keeps

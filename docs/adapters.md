@@ -8,7 +8,7 @@ Every JSON block below is the input of the operation named above it, or its answ
 
 Call `adapter_contract`. It gives the functions an Adapter defines, what each gets and returns, the host functions it can call, the failures it throws, the limits, and the schema of the header.
 
-For a worked example, ask for a built-in Adapter's YAML: `{"adapter": "tracker_three"}` (HTML pages and a sign-in form) or `{"adapter": "tracker_one"}` (JSON and a key).
+For a worked example, ask for a built-in Adapter's YAML: `{"adapter": "tracker_three"}` (HTML pages and a sign-in form) or `{"adapter": "tracker_one"}` (JSON and a key). Any saved Adapter's id gives its YAML, fixtures, check and the Trackers using it. Add `"text": true` for all of it, this page included, as one Markdown document.
 
 ## 2. Write the Adapter
 
@@ -199,7 +199,7 @@ Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply
 ]}
 ```
 
-`adapter_list` now shows the Adapter with `origin` `added` and who saved it. A built-in's id is refused: to change a built-in Adapter, save a copy under another id, such as `tracker_three-own`, and point the Tracker's `adapter` at it. To change an Adapter, send it whole again. To remove it, send `"item": null`. A save that removes or changes an Adapter is refused while a saved Tracker no longer fits it, and names that Tracker; remove or change the Tracker in the same save.
+`adapter_list` now shows the Adapter with `origin` `added` and who saved it. A built-in's id is refused: to change a built-in Adapter, save a copy under another id, such as `tracker_three-own`, and point the Tracker's `adapter` at it. Give the copy `based_on`: the built-in's `id` and its `hash` from `adapter_contract`'s `built_in`. `adapter_list` then shows `built_in_changed` once a new Bowerbird ships other YAML for it. To change an Adapter, send it whole again. To remove it, send `"item": null`. A save that removes or changes an Adapter is refused while a saved Tracker no longer fits it, and names that Tracker; remove or change the Tracker in the same save.
 
 An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the page, and the Tracker is failing (`changed`). The Tracker's `seeding` says when Bowerbird removes its downloads. Without it, the Tracker is Unmanaged: Bowerbird never removes them.
 

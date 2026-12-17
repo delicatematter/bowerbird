@@ -14,7 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::adapter::{Adapter, missing_functions};
-use crate::adapter_fixture::{AdapterFixture, FixtureExpect, fixtures};
+use crate::adapter_fixture::{AdapterFixture, FixtureExpect, FixtureName, fixtures};
 use crate::indexers::Indexers;
 use crate::listing::{ListingDrop, mostly_dropped};
 use crate::recorded::{RecordedResponse, RequestFunction, TestedResponse, Yield, run_recorded};
@@ -319,6 +319,23 @@ impl AdapterCheckOutput {
     }
 }
 
+/// An Adapter's check, counted.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ListedCheck {
+    pub passes: bool,
+    /// Problems found.
+    pub total: usize,
+}
+
+impl From<&AdapterCheckOutput> for ListedCheck {
+    fn from(checked: &AdapterCheckOutput) -> Self {
+        Self {
+            passes: checked.passes,
+            total: checked.total,
+        }
+    }
+}
+
 pub struct AdapterCheck {
     pub(crate) indexers: Arc<Indexers>,
 }
@@ -389,6 +406,25 @@ pub struct SaveChecked {
 }
 
 impl Indexers {
+    /// `adapter_check` of a saved Adapter on its fixtures, with their names; `None` for an id
+    /// no Adapter has.
+    pub(crate) async fn check_saved(
+        &self,
+        id: &AdapterId,
+    ) -> Result<Option<(Vec<FixtureName>, AdapterCheckOutput)>, OperationError> {
+        let (Some(adapter), Some(kept)) = (self.adapters().get(id), fixtures(self, id).await?)
+        else {
+            return Ok(None);
+        };
+        let mut names: Vec<FixtureName> = kept.iter().map(|fixture| fixture.name.clone()).collect();
+        names.sort();
+        let host = Arc::clone(self.host());
+        let found = tokio::task::spawn_blocking(move || check(&host, &adapter, &kept, &[]))
+            .await
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        Ok(Some((names, AdapterCheckOutput::new(found))))
+    }
+
     /// Checks each of `adapters` a save writes, against the Trackers as the same save leaves
     /// them: `trackers` are its Tracker changes, `None` a delete. Each Tracker the save turns
     /// on, or switches while on, has the saved Adapter it ends on checked too, unless the save

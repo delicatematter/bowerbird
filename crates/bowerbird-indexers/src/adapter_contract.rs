@@ -1,7 +1,9 @@
 //! `adapter_contract`: what an agent writes an Adapter against, built from
 //! the tables and constants the host enforces, so it cannot drift from them.
 
-use bowerbird_core::id::AdapterId;
+use std::sync::Arc;
+
+use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::{CallContext, ErrorKind, Frequency, Operation, OperationError, Size, Span};
 use bowerbird_http::RateLimit;
 use bowerbird_script::ScriptLimits;
@@ -9,21 +11,50 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::adapter::{Adapter, BUILT_IN, FUNCTIONS, read_schema};
+use crate::adapter::{Adapter, AdapterOrigin, BUILT_IN, FUNCTIONS, read_schema, yaml_hash};
+use crate::adapter_check::{AdapterProblem, ListedCheck};
+use crate::adapter_fixture::FixtureName;
 use crate::host_functions::{FAILURES, HOST_FUNCTIONS, REGEX_BYTES, UNTYPED_ERROR};
+use crate::indexers::Indexers;
 use crate::sign_in::{SIGN_IN_STEPS, SIGN_INS_PER_DAY};
 use crate::tracker::{MAX_PAGES, default_max_pages};
+
+/// How to add an Adapter, as this build ships it.
+const GUIDE: &str = include_str!("../../../docs/adapters.md");
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdapterContractInput {
-    /// A built-in Adapter whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none.
+    /// An Adapter, built in or added, to include in `adapter`, e.g. `tracker_three`. Unset: none.
     #[serde(default)]
     pub adapter: Option<AdapterId>,
+    /// Answer only `text`: all of it as one Markdown document.
+    #[serde(default)]
+    pub text: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct AdapterContractOutput {
+    /// Absent with `text`.
+    #[serde(flatten)]
+    pub contract: Option<AdapterContractParts>,
+    /// The guide, the contract as JSON, then `adapter`'s YAML, fixtures and problems.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct AdapterContractParts {
+    /// How to add an Adapter: `docs/adapters.md` as this build ships it.
+    pub guide: &'static str,
+    #[serde(flatten)]
+    pub contract: AdapterContractBody,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapter: Option<AdapterContractAdapter>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct AdapterContractBody {
     /// The functions an Adapter defines, each taking one input.
     pub functions: Vec<AdapterContractFunction>,
     /// Everything an Adapter can call besides Rhai's own functions. None reads a file, the
@@ -40,6 +71,22 @@ pub struct AdapterContractOutput {
     pub header: Value,
     /// The Adapters Bowerbird ships, as worked examples.
     pub built_in: Vec<AdapterContractBuiltIn>,
+}
+
+/// The Adapter asked for.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct AdapterContractAdapter {
+    pub id: AdapterId,
+    pub origin: AdapterOrigin,
+    /// As an `adapter` Config item.
+    pub yaml: String,
+    pub fixtures: Vec<FixtureName>,
+    /// `adapter_check` on its fixtures.
+    pub check: ListedCheck,
+    /// The first 20 of `check`'s problems.
+    pub problems: Vec<AdapterProblem>,
+    /// The Trackers naming it, on or off.
+    pub used_by: Vec<IndexerId>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -106,23 +153,20 @@ pub struct AdapterContractLimits {
 pub struct AdapterContractBuiltIn {
     pub id: AdapterId,
     pub name: Option<String>,
-    /// Of `yaml`.
+    /// Of its YAML.
     pub size: Size,
-    /// As shipped, an `adapter` Config item; only for the one asked for in
-    /// `built_in`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub yaml: Option<&'static str>,
+    /// SHA-256 of its YAML, in hex: a copy's `based_on.hash`.
+    pub hash: String,
 }
 
 pub struct AdapterContract {
-    /// The Script host's, which every Adapter call runs under.
-    pub(crate) script_limits: ScriptLimits,
+    pub(crate) indexers: Arc<Indexers>,
     pub(crate) feed_pages: u32,
 }
 
 impl Operation for AdapterContract {
     const NAME: &'static str = "adapter_contract";
-    const DESCRIPTION: &'static str = "What an Adapter is written against, for adding one for a site Bowerbird ships no Adapter for: the functions an Adapter defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every Adapter to, and the JSON Schema of an `adapter` Config item (`header`). `built_in` lists the Adapters Bowerbird ships; name one in the input's `adapter` to get its YAML as a worked example. An Adapter is saved with settings_save as an `adapter` Config item, and a Tracker names it in `adapter`. A Tracker that names a `site.proxy` sends every Site request and link fetch through it; an Adapter never sees it.";
+    const DESCRIPTION: &'static str = "What an Adapter is written against, for adding one for a site Bowerbird ships no Adapter for: the functions an Adapter defines (when each is called, when it is required, the JSON Schema of its one input and of what it returns), the host functions it can call, the failures it throws and what each makes the Tracker read, the limits Bowerbird holds every Adapter to, and the JSON Schema of an `adapter` Config item (`header`). `guide` says how to add one. `built_in` lists the Adapters Bowerbird ships; name any Adapter in the input's `adapter` to get its YAML, fixtures, check and the Trackers using it. `text: true` answers all of it as one Markdown document. An Adapter is saved with settings_save as an `adapter` Config item, and a Tracker names it in `adapter`. A Tracker that names a `site.proxy` sends every Site request and link fetch through it; an Adapter never sees it.";
     const READ_ONLY: bool = true;
     type Input = AdapterContractInput;
     type Output = AdapterContractOutput;
@@ -132,60 +176,139 @@ impl Operation for AdapterContract {
         _: CallContext,
         input: AdapterContractInput,
     ) -> Result<AdapterContractOutput, OperationError> {
-        self.contract(input.adapter.as_ref())
+        let contract = contract(self.indexers.script_limits().clone(), self.feed_pages);
+        let adapter = match input.adapter {
+            Some(id) => Some(self.adapter(id).await?),
+            None => None,
+        };
+        let parts = AdapterContractParts {
+            guide: GUIDE,
+            contract,
+            adapter,
+        };
+        if input.text {
+            return Ok(AdapterContractOutput {
+                contract: None,
+                text: Some(text(&parts)?),
+            });
+        }
+        Ok(AdapterContractOutput {
+            contract: Some(parts),
+            text: None,
+        })
     }
 }
 
 impl AdapterContract {
-    fn contract(&self, asked: Option<&AdapterId>) -> Result<AdapterContractOutput, OperationError> {
-        let built_in = built_in_adapters(asked)?;
-        let limits = self.script_limits.clone();
-        Ok(AdapterContractOutput {
-            functions: FUNCTIONS
-                .iter()
-                .map(|function| AdapterContractFunction {
-                    name: function.name,
-                    called: function.called,
-                    required: function.required.when(),
-                    input: (function.input)(),
-                    output: (function.output)(),
-                })
-                .collect(),
-            host_functions: HOST_FUNCTIONS
-                .iter()
-                .map(|function| AdapterContractHostFunction {
-                    name: function.name,
-                    signature: function.signature,
-                    meaning: function.meaning,
-                })
-                .collect(),
-            failures: FAILURES
-                .iter()
-                .map(|failure| AdapterContractFailure {
-                    name: failure.name,
-                    signature: failure.signature(),
-                    when: failure.when,
-                    reads: failure.reads,
-                })
-                .collect(),
-            other_errors: UNTYPED_ERROR.to_owned(),
-            limits: AdapterContractLimits {
-                response_body: limits.max_string_size,
-                per_call: limits,
-                feed_pages: self.feed_pages,
-                search_pages: default_max_pages(),
-                search_pages_max: MAX_PAGES,
-                sign_ins: Frequency::new(SIGN_INS_PER_DAY, Span::days(1)),
-                sign_in_requests: SIGN_IN_STEPS,
-                rate_limit: RateLimit::INDEXER,
-                html_depth: crate::html::MAX_DEPTH,
-                html_nesting: crate::html::MAX_NESTING,
-                selector: bytes(crate::html::MAX_SELECTOR),
-                regex: bytes(REGEX_BYTES),
-            },
-            header: read_schema::<Adapter>(),
-            built_in,
+    async fn adapter(&self, id: AdapterId) -> Result<AdapterContractAdapter, OperationError> {
+        let not_found = || {
+            OperationError::new(ErrorKind::NotFound, format!("no Adapter {id}"))
+                .with_hint("adapter_list shows them")
+        };
+        let (adapter, origin) =
+            (self.indexers.adapters().all().remove(&id)).ok_or_else(not_found)?;
+        let (fixtures, check) = (self.indexers.check_saved(&id).await?).ok_or_else(not_found)?;
+        let yaml = match crate::adapter::built_in_yaml(&id) {
+            Some(yaml) if origin == AdapterOrigin::Builtin => yaml.to_owned(),
+            _ => serde_saphyr::to_string(&adapter)
+                .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?,
+        };
+        let used_by = self.indexers.used_by(&id);
+        Ok(AdapterContractAdapter {
+            id,
+            origin,
+            yaml,
+            fixtures,
+            check: ListedCheck::from(&check),
+            problems: check.problems,
+            used_by,
         })
+    }
+}
+
+/// The guide, then the contract, then the Adapter: one document an agent reads top down.
+fn text(parts: &AdapterContractParts) -> Result<String, OperationError> {
+    let mut text = format!(
+        "{}\n# The contract\n\n```json\n{}\n```\n",
+        parts.guide,
+        json(&parts.contract)?
+    );
+    if let Some(adapter) = &parts.adapter {
+        let used_by: Vec<&str> = adapter.used_by.iter().map(IndexerId::as_str).collect();
+        let used_by = match used_by.is_empty() {
+            true => "none".to_owned(),
+            false => used_by.join(", "),
+        };
+        let mut fixtures: String = (adapter.fixtures.iter())
+            .map(|name| format!("- {name}\n"))
+            .collect();
+        if fixtures.is_empty() {
+            fixtures.push_str("None.\n");
+        }
+        let yaml = adapter.yaml.trim_end();
+        text.push_str(&format!(
+            "\n# The Adapter {id}\n\nOrigin: {origin}. Used by: {used_by}.\n\n```yaml\n{yaml}\n```\n\n\
+             ## Fixtures\n\n{fixtures}\n## Problems\n\n```json\n{check}\n```\n",
+            id = adapter.id,
+            origin = adapter.origin,
+            check = json(&serde_json::json!({"check": adapter.check, "problems": adapter.problems}))?,
+        ));
+    }
+    Ok(text)
+}
+
+fn json(value: &impl Serialize) -> Result<String, OperationError> {
+    serde_json::to_string(value)
+        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
+}
+
+/// Built from the tables and constants the host enforces.
+fn contract(limits: ScriptLimits, feed_pages: u32) -> AdapterContractBody {
+    AdapterContractBody {
+        functions: FUNCTIONS
+            .iter()
+            .map(|function| AdapterContractFunction {
+                name: function.name,
+                called: function.called,
+                required: function.required.when(),
+                input: (function.input)(),
+                output: (function.output)(),
+            })
+            .collect(),
+        host_functions: HOST_FUNCTIONS
+            .iter()
+            .map(|function| AdapterContractHostFunction {
+                name: function.name,
+                signature: function.signature,
+                meaning: function.meaning,
+            })
+            .collect(),
+        failures: FAILURES
+            .iter()
+            .map(|failure| AdapterContractFailure {
+                name: failure.name,
+                signature: failure.signature(),
+                when: failure.when,
+                reads: failure.reads,
+            })
+            .collect(),
+        other_errors: UNTYPED_ERROR.to_owned(),
+        limits: AdapterContractLimits {
+            response_body: limits.max_string_size,
+            per_call: limits,
+            feed_pages,
+            search_pages: default_max_pages(),
+            search_pages_max: MAX_PAGES,
+            sign_ins: Frequency::new(SIGN_INS_PER_DAY, Span::days(1)),
+            sign_in_requests: SIGN_IN_STEPS,
+            rate_limit: RateLimit::INDEXER,
+            html_depth: crate::html::MAX_DEPTH,
+            html_nesting: crate::html::MAX_NESTING,
+            selector: bytes(crate::html::MAX_SELECTOR),
+            regex: bytes(REGEX_BYTES),
+        },
+        header: read_schema::<Adapter>(),
+        built_in: built_in_adapters(),
     }
 }
 
@@ -193,30 +316,16 @@ fn bytes(count: usize) -> Size {
     Size::from_bytes(u64::try_from(count).unwrap_or(u64::MAX))
 }
 
-fn built_in_adapters(
-    asked: Option<&AdapterId>,
-) -> Result<Vec<AdapterContractBuiltIn>, OperationError> {
-    if let Some(id) = asked
-        && !BUILT_IN
-            .iter()
-            .any(|(built_in, _)| *built_in == id.as_str())
-    {
-        let ids: Vec<&str> = BUILT_IN.iter().map(|(id, _)| *id).collect();
-        return Err(
-            OperationError::new(ErrorKind::NotFound, format!("no built-in Adapter {id}"))
-                .with_hint(format!("the built-in Adapters: {}", ids.join(", "))),
-        );
-    }
+fn built_in_adapters() -> Vec<AdapterContractBuiltIn> {
     let built_in = crate::adapter::built_in();
-    let adapters = BUILT_IN.iter().map(|&(id, yaml)| AdapterContractBuiltIn {
-        id: AdapterId::new(id),
-        name: (built_in.get(&AdapterId::new(id))).and_then(|adapter| adapter.name.clone()),
-        size: bytes(yaml.len()),
-        yaml: asked
-            .is_some_and(|asked| asked.as_str() == id)
-            .then_some(yaml),
-    });
-    Ok(adapters.collect())
+    (BUILT_IN.iter())
+        .map(|&(id, yaml)| AdapterContractBuiltIn {
+            name: (built_in.get(&AdapterId::new(id))).and_then(|adapter| adapter.name.clone()),
+            id: AdapterId::new(id),
+            size: bytes(yaml.len()),
+            hash: yaml_hash(yaml),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -234,12 +343,8 @@ mod tests {
     use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
     use crate::site_request::{SiteRequest, SiteResponse};
 
-    pub(super) fn contract(asked: Option<&str>) -> Result<AdapterContractOutput, OperationError> {
-        let operation = AdapterContract {
-            script_limits: ScriptLimits::default(),
-            feed_pages: 10,
-        };
-        operation.contract(asked.map(AdapterId::new).as_ref())
+    pub(super) fn contract() -> AdapterContractBody {
+        super::contract(ScriptLimits::default(), 10)
     }
 
     /// `name` and its parameter count from `name(a: A, b: B) -> R` or a property's
@@ -275,8 +380,7 @@ mod tests {
             .iter()
             .map(|signature| arity(signature))
             .collect();
-        let served: BTreeSet<(String, usize)> = contract(None)
-            .unwrap()
+        let served: BTreeSet<(String, usize)> = contract()
             .host_functions
             .iter()
             .map(|function| {
@@ -321,7 +425,7 @@ mod tests {
                 read_schema::<Option<SiteRequest>>(),
             ),
         ];
-        let served = contract(None).unwrap();
+        let served = contract();
         assert_eq!(served.functions.len(), expected.len());
         for (function, (name, input, output)) in served.functions.iter().zip(expected) {
             assert_eq!(function.name, name);
@@ -332,42 +436,23 @@ mod tests {
     }
 
     #[test]
-    fn built_in_holds_each_adapter_as_shipped() {
-        let listed = contract(None).unwrap().built_in;
+    fn built_in_lists_each_adapter_as_shipped() {
+        let listed = contract().built_in;
         let ids: Vec<&str> = listed.iter().map(|adapter| adapter.id.as_str()).collect();
-        assert_eq!(ids, ["tracker_one", "tracker_two", "tracker_three"]);
-        assert!(listed.iter().all(|adapter| adapter.yaml.is_none()));
-        for id in ids {
-            let adapters = contract(Some(id)).unwrap().built_in;
-            for adapter in &adapters {
-                let Some(yaml) = adapter.yaml else {
-                    assert_ne!(adapter.id.as_str(), id, "the one asked for has its YAML");
-                    continue;
-                };
-                assert_eq!(adapter.id.as_str(), id, "only the one asked for");
-                assert_eq!(adapter.size, bytes(yaml.len()));
-            }
+        assert_eq!(ids, ["tracker_one", "tracker_two", "tracker_three"], "as shipped");
+        for (adapter, (_, yaml)) in listed.iter().zip(BUILT_IN) {
+            assert_eq!(adapter.size, bytes(yaml.len()), "{}", adapter.id);
+            assert_eq!(adapter.hash, yaml_hash(yaml), "{}", adapter.id);
         }
-        let unknown = contract(Some("nosuch")).err().unwrap();
-        assert_eq!(unknown.kind, ErrorKind::NotFound);
     }
 
     /// A time or a size is served in its written form, under a key that names no unit.
     #[test]
     fn served_limits_carry_their_unit_in_the_value() {
-        let served = serde_json::to_value(contract(None).unwrap()).unwrap();
+        let served = serde_json::to_value(contract()).unwrap();
         let per_call = &served["limits"]["per_call"];
         assert_eq!(per_call["max_wall_time"], "2s");
         assert_eq!(per_call["max_string_size"], "4MB");
         assert_eq!(served["limits"]["response_body"], "4MB");
-    }
-
-    /// An agent reads the whole answer in one call.
-    #[test]
-    fn the_contract_reads_in_one_call() {
-        let bytes = |asked| serde_json::to_vec(&contract(asked).unwrap()).unwrap().len();
-        let largest = BUILT_IN.iter().map(|(id, _)| bytes(Some(*id))).max();
-        println!("without an Adapter: {}, largest: {largest:?}", bytes(None));
-        assert!(largest.unwrap() <= 40 * 1024, "{largest:?}");
     }
 }

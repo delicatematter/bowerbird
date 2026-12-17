@@ -618,6 +618,33 @@
         },
         "type": "array"
       },
+      "based_on": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "hash": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "hash"
+            ],
+            "type": "object",
+            "x-order": [
+              "id",
+              "hash"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "categories": {
         "additionalProperties": {
           "enum": [
@@ -753,6 +780,7 @@
       "sign_in",
       "session_cookie",
       "categories",
+      "based_on",
       "source"
     ]
   },

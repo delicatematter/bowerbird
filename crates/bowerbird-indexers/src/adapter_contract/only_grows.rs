@@ -13,7 +13,7 @@ use super::tests::contract;
 /// What an Adapter is written against. Prose and `limits` are left out: rewording breaks no
 /// Adapter, and a limit is a number the host tunes and serves live.
 fn shape() -> Value {
-    let served = contract(None).unwrap();
+    let served = contract();
     let functions: Map<String, Value> = served
         .functions
         .iter()

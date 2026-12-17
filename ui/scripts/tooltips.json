@@ -1,5 +1,8 @@
 {
   "adapter: access": "Other keys or passwords the Adapter needs, by name.",
+  "adapter: based_on": "The built-in this is a copy of.",
+  "adapter: based_on.hash": "SHA-256 of its YAML, in hex.",
+  "adapter: based_on.id": "Its built-in, whose YAML it was copied from.",
   "adapter: categories": "The site's own categories, each for films or shows.",
   "adapter: hosts": "The only other hosts the Adapter may reach.",
   "adapter: link_access": "Secrets the site puts in its download links, like a passkey.",

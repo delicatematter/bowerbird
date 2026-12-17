@@ -13,7 +13,7 @@
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
 ### The Adapter contract is served from the tables the host runs on ([#920](https://github.com/delicatematter/bowerbird/issues/920))
-**Chose:** `adapter_contract` builds its answer from the tables and types the host runs on; a test fails when a registered host function is missing from it. A built-in Adapter's YAML comes only by name, so the answer stays under 40 KiB.
+**Chose:** `adapter_contract` builds its answer from the tables and types the host runs on; a test fails when a registered host function is missing from it. An Adapter's YAML comes only by name, so every answer stays under 48 KiB, which a test holds for each Adapter in both forms. Measured: 38.2 KB with none, 45.4 KB for `tracker_three`, 46.9 KB at most (`tracker_two`).
 **Over:** a hand-written contract in docs; every built-in's YAML in each answer.
 **Because:** agents add their own Adapters (#917), and a second copy of the contract drifts from what the host does.
 **Revisit if:** the built-in Adapters get small enough to ship whole.
@@ -179,6 +179,12 @@
 **Over:** checking every saved Tracker that is on.
 **Because:** a Tracker already on over a failing Adapter got there by no save (a fixture kept, a new built-in). Refusing its other edits would block a fix to its Access while the Adapter's own fix is pending.
 **Revisit if:** a Tracker on over a failing Adapter should refuse every edit until it is off.
+
+### `adapter_contract` answers its one document in place of the fields ([#1818](https://github.com/delicatematter/bowerbird/issues/1818))
+**Chose:** `text: true` answers only `text`: the guide, the contract as compact JSON, then the asked Adapter's YAML, fixture names, check and Trackers. Measured: 39.5 KB for an added Adapter with no fixtures, 44.4 KB for `tracker_three`, under the 48 KiB of #920. The check is run at the call; none is stored.
+**Over:** `text` beside the fields in every answer; a stored last check.
+**Because:** beside the fields the answer doubles to about 90 KB, past the 48 KiB an agent reads in one call. A check runs no network and the fixtures change only through operations, so a fresh one is the last one. The cost: `adapter_list` runs every Adapter's fixtures on each call.
+**Revisit if:** `adapter_list` grows slow enough for a page to notice; then keep each check with its Adapter and fixtures' hash.
 
 ### `indexer_test` calls a site live for an unsaved Tracker under its id's limits ([#918](https://github.com/delicatematter/bowerbird/issues/918))
 **Chose:** an unsaved `tracker` or `adapter` runs under `indexer_id`'s Rate limit, quota and Sign-in hold, and names only Secrets under `tracker.<indexer_id>.`. With no saved Tracker of that id, its `rate_limit`, else the Adapter's, stays set on the id.

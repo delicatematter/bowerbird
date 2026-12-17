@@ -50,7 +50,7 @@ impl SignIn {
 // #1919: its keys are bare under the item until the project rules on a prefix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["name", "url", "rate_limit", "hosts", "access", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "source"]))]
+#[schemars(extend("x-order" = ["name", "url", "rate_limit", "hosts", "access", "link_access", "plain_params", "search", "sign_in", "session_cookie", "categories", "based_on", "source"]))]
 pub struct Adapter {
     /// The site's name as pages show it, like `Tracker One`.
     ///
@@ -101,6 +101,9 @@ pub struct Adapter {
     /// The site's own categories, each for films or shows.
     #[serde(default)]
     pub categories: BTreeMap<String, Kind>,
+    /// The built-in this is a copy of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub based_on: Option<BasedOn>,
     /// The Script itself, in Rhai.
     ///
     /// `feed_request`, `search_request` and `login` build the requests to the site, and `parse`
@@ -108,7 +111,25 @@ pub struct Adapter {
     pub source: String,
 }
 
+/// A copy's built-in, and the hash of the built-in's YAML when it was copied.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(extend("x-order" = ["id", "hash"]))]
+pub struct BasedOn {
+    /// Its built-in, whose YAML it was copied from.
+    pub id: AdapterId,
+    /// SHA-256 of its YAML, in hex.
+    pub hash: String,
+}
+
 impl Adapter {
+    /// A copy whose built-in now ships other YAML than it was copied from, or none.
+    pub fn built_in_changed(&self) -> bool {
+        self.based_on.as_ref().is_some_and(|based_on| {
+            built_in_yaml(&based_on.id).map(yaml_hash) != Some(based_on.hash.clone())
+        })
+    }
+
     /// Whether a Tracker using it signs in with the site's form.
     pub fn signs_in(&self) -> bool {
         self.sign_in.contains(&SignIn::Form)
@@ -203,6 +224,15 @@ impl ConfigKind for Adapter {
                     "a query parameter's name, e.g. id",
                 ));
             }
+        }
+        if let Some(based_on) = &self.based_on
+            && built_in_yaml(&based_on.id).is_none()
+        {
+            let ids: Vec<&str> = BUILT_IN.iter().map(|(id, _)| *id).collect();
+            errors.push(ValidationError::new(
+                "based_on.id",
+                format!("a built-in Adapter: {}", ids.join(", ")),
+            ));
         }
         errors
     }
@@ -350,6 +380,21 @@ pub(crate) const BUILT_IN: [(&str, &str); 3] = [
     ("tracker_three", include_str!("../adapters/tracker_three/adapter.yaml")),
 ];
 
+/// A built-in Adapter's YAML as shipped.
+pub(crate) fn built_in_yaml(id: &AdapterId) -> Option<&'static str> {
+    (BUILT_IN.iter())
+        .find(|(built_in, _)| *built_in == id.as_str())
+        .map(|(_, yaml)| *yaml)
+}
+
+/// What a copy's `based_on.hash` holds.
+pub(crate) fn yaml_hash(yaml: &str) -> String {
+    use sha2::{Digest, Sha256};
+    (Sha256::digest(yaml.as_bytes()).iter())
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 /// The built-in Adapters and those in Config, which never share an id.
 #[derive(Clone)]
 pub struct Adapters {
@@ -471,6 +516,7 @@ mod tests {
             sign_in: vec![SignIn::Form],
             session_cookie: Some("a=b".to_owned()),
             categories: BTreeMap::new(),
+            based_on: None,
             source: "fn parse(response) { #{ listings: [] } }\nfn feed_request(a, b) { () }"
                 .to_owned(),
         };

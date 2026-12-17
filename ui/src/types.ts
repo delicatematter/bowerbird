@@ -13,6 +13,8 @@ export type Adapter = {
    * Those for `sign_in` are not listed here. Each Tracker that uses this Adapter fills them in.
    */
   access?: string[];
+  /** The built-in this is a copy of. */
+  based_on?: BasedOn | null;
   /** The site's own categories, each for films or shows. */
   categories?: Record<string, Kind>;
   /**
@@ -68,16 +70,28 @@ export type Adapter = {
   url?: string | null;
 };
 
+/** The Adapter asked for. */
+export type AdapterContractAdapter = {
+  /** `adapter_check` on its fixtures. */
+  check: ListedCheck;
+  fixtures: FixtureName[];
+  id: AdapterId;
+  origin: AdapterOrigin;
+  /** The first 20 of `check`'s problems. */
+  problems: AdapterProblem[];
+  /** The Trackers naming it, on or off. */
+  used_by: IndexerId[];
+  /** As an `adapter` Config item. */
+  yaml: string;
+};
+
 export type AdapterContractBuiltIn = {
+  /** SHA-256 of its YAML, in hex: a copy's `based_on.hash`. */
+  hash: string;
   id: AdapterId;
   name: string | null;
-  /** Of `yaml`. */
+  /** Of its YAML. */
   size: Size;
-  /**
-   * As shipped, an `adapter` Config item; only for the one asked for in
-   * `built_in`.
-   */
-  yaml?: string | null;
 };
 
 export type AdapterContractFailure = {
@@ -228,6 +242,14 @@ export type AttemptOutcome = "searching" | "choosing" | "taken" | "none_fit" | "
 
 /** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
 export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
+
+/** A copy's built-in, and the hash of the built-in's YAML when it was copied. */
+export type BasedOn = {
+  /** SHA-256 of its YAML, in hex. */
+  hash: string;
+  /** Its built-in, whose YAML it was copied from. */
+  id: AdapterId;
+};
 
 /**
  * The Release that came closest, never one of another title: meeting the best Level, else
@@ -1463,11 +1485,17 @@ export type LibraryPath = string;
 export type ListedAdapter = {
   /** The Access names a Tracker using it gives. */
   access: string[];
+  /** The built-in it is a copy of. */
+  based_on?: BasedOn | null;
+  /** A copy whose built-in now ships other YAML than `based_on.hash`. */
+  built_in_changed: boolean;
   /**
    * Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
    * Absent for a built-in Adapter, and once Retention pruned that Event.
    */
   by?: CallerName | null;
+  /** `adapter_check` on its fixtures. */
+  check: ListedCheck;
   id: AdapterId;
   name: string | null;
   origin: AdapterOrigin;
@@ -1477,8 +1505,17 @@ export type ListedAdapter = {
   saved_at?: string | null;
   sign_in: SignIn[];
   url: string | null;
+  /** The Trackers naming it, on or off. */
+  used_by: IndexerId[];
   /** What a Tracker using it is searched for while its `searching.used_for` is empty. */
   used_for: Kind[];
+};
+
+/** An Adapter's check, counted. */
+export type ListedCheck = {
+  passes: boolean;
+  /** Problems found. */
+  total: number;
 };
 
 export type ListedRelease = {
@@ -4231,28 +4268,33 @@ export type AdapterCheckOutput = {
 };
 
 export type AdapterContractOutput = {
+  adapter?: AdapterContractAdapter | null;
   /** The Adapters Bowerbird ships, as worked examples. */
-  built_in: AdapterContractBuiltIn[];
+  built_in?: AdapterContractBuiltIn[];
   /**
    * What an Adapter throws to say why a page or sign-in failed, e.g.
    * `throw changed("no torrent table")`.
    */
-  failures: AdapterContractFailure[];
+  failures?: AdapterContractFailure[];
   /** The functions an Adapter defines, each taking one input. */
-  functions: AdapterContractFunction[];
+  functions?: AdapterContractFunction[];
+  /** How to add an Adapter: `docs/adapters.md` as this build ships it. */
+  guide?: string;
   /**
    * The JSON Schema of an `adapter` Config item: the header, and the Rhai
    * `source` defining the functions.
    */
-  header: unknown;
+  header?: unknown;
   /**
    * Everything an Adapter can call besides Rhai's own functions. None reads a file, the
    * network, the clock or a Secret.
    */
-  host_functions: AdapterContractHostFunction[];
-  limits: AdapterContractLimits;
+  host_functions?: AdapterContractHostFunction[];
+  limits?: AdapterContractLimits;
   /** What any other error makes the Tracker read. */
-  other_errors: string;
+  other_errors?: string;
+  /** The guide, the contract as JSON, then `adapter`'s YAML, fixtures and problems. */
+  text?: string | null;
 };
 
 export type AdapterFixtureKeepOutput = {
@@ -5422,8 +5464,10 @@ export type AdapterCheckInput = {
 };
 
 export type AdapterContractInput = {
-  /** A built-in Adapter whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none. */
+  /** An Adapter, built in or added, to include in `adapter`, e.g. `tracker_three`. Unset: none. */
   adapter?: AdapterId | null;
+  /** Answer only `text`: all of it as one Markdown document. */
+  text?: boolean;
 };
 
 export type AdapterFixtureKeepInput = {
