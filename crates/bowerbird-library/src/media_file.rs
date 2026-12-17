@@ -1396,6 +1396,28 @@ fn of_removed(
     )?)
 }
 
+/// The removed Title whose kept file is at `path`, the last removed first; rows as
+/// [`of_removed`] takes them, so a file the Title had replaced names none.
+pub(crate) fn removed_title_at(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+) -> Result<Option<TitleId>, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT title.id FROM media_file JOIN part ON part.id = media_file.part_id
+                 JOIN title ON title.id = part.title_id
+             WHERE media_file.media_path_id = ?1 AND media_file.path = ?2
+                 AND (json_extract(media_file.body, '$.gone_at') IS NOT NULL
+                     OR json_extract(media_file.body, '$.replaced_by') IS NULL)
+                 AND json_extract(title.body, '$.removed_at') IS NOT NULL
+             ORDER BY json_extract(title.body, '$.removed_at') DESC LIMIT 1",
+            (media_path_id.as_str(), path.as_str()),
+            |row| row.get::<_, TitleId>(0),
+        )
+        .optional()?)
+}
+
 pub(crate) fn is_known(
     connection: &Connection,
     media_path_id: &MediaPathId,

@@ -2181,6 +2181,8 @@ export type MediaPathUnmatched = {
   media_path_id: MediaPathId;
   path: LibraryPath;
   reason: Unmatchable;
+  /** For a `removed` file, the Title it was kept from. Read when listed, never stored. */
+  title_id?: TitleId | null;
 };
 
 /** Which service a Metadata source asks. */

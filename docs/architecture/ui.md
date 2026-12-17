@@ -211,6 +211,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Over:** Settings > On disk beside the Library; a redirect from its old address.
 **Because:** the project's call (#967): two pages showed one Library. A scan changes what the Library holds, so it belongs on that page. The not-found page links to the Library.
 
+### A removed Title's kept file links to its page
+**Chose:** a `removed` row's reason links to the Title it was kept from, whose page offers Add (BEHAVIORS 1.7, #2444).
+**Over:** an Add dialog in the row, which needs the Title's name and ids served on every row.
+**Because:** `library_adopt` refuses a removed Title, so the row's own actions cannot take the file back; the Title page already offers the Add, with the kept files counted.
+**Revisit if:** people miss the link and ask for a button.
+
 ### Words a person reads, not the vocabulary
 **Chose:** labels in `ui/src/words.ts`: film, show, season, episode, "In Library"; code and JSON keep Title, Part and the state names.
 **Over:** showing the vocabulary's terms and state names as they are.

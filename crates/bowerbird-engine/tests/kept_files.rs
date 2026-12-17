@@ -366,14 +366,17 @@ impl Harness {
 #[tokio::test(start_paused = true)]
 async fn a_removed_films_kept_file_is_listed_under_removed() {
     let mut h = Harness::new();
-    h.removed_film().await;
+    let title_id = h.removed_film().await;
 
     let removed = json!({"reasons": ["removed"]});
     let listed = h.call("library_unmatched", removed.clone()).await;
     let paths: Vec<&Value> = listed["items"].as_array().unwrap().iter().collect();
     assert_eq!(
         paths,
-        [&json!({"media_path_id": "films", "path": FILM, "reason": "removed"})]
+        [
+            &json!({"media_path_id": "films", "path": FILM, "reason": "removed",
+                 "title_id": title_id})
+        ]
     );
     let looked = h
         .call("title_lookup", json!({"kind": "film", "tmdb_id": 8}))
@@ -386,6 +389,39 @@ async fn a_removed_films_kept_file_is_listed_under_removed() {
     let listed = h.call("library_unmatched", removed).await;
     assert_eq!(listed["items"], json!([]));
     assert_eq!(h.world.live().await, [format!("films:{FILM}")]);
+}
+
+/// #2444: a kept file names the removed Title it was kept from, whose page offers the Add
+/// that takes it back (BEHAVIORS.md 1.7); a file no Title held names none.
+#[tokio::test(start_paused = true)]
+async fn a_removed_films_kept_file_names_the_title_it_was_kept_from() {
+    let mut h = Harness::new();
+    let title_id = h.removed_film().await;
+    let stray = h.world.path("films").join("stray.mkv");
+    write(&stray, "found on disk", 2);
+    h.engine.scan_library().await.unwrap().unwrap();
+
+    let listed = h
+        .call(
+            "library_unmatched",
+            json!({"reasons": ["removed", "no_year"]}),
+        )
+        .await;
+    let named: Vec<(&Value, &Value)> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| (&item["path"], &item["title_id"]))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            (&json!(FILM), &json!(title_id)),
+            (&json!("stray.mkv"), &Value::Null)
+        ]
+    );
+    let title = h.call("title_get", json!({"title_id": title_id})).await;
+    assert_eq!(title["title"]["removed"], true);
 }
 
 /// Ignore is the one action Removed offers: no Title in the Library holds the kept file, so it
@@ -405,7 +441,7 @@ async fn a_removed_films_kept_file_can_be_ignored() {
 impl Harness {
     /// [`FILM`] adopted by a scan and matched, then removed with deleting off and scanned
     /// again, with the library operations registered.
-    async fn removed_film(&mut self) {
+    async fn removed_film(&mut self) -> TitleId {
         self.metadata(film_entry());
         bowerbird_library::register(
             &mut self.registry,
@@ -429,6 +465,7 @@ impl Harness {
         self.call("title_remove", json!({"title_id": title_id}))
             .await;
         self.engine.scan_library().await.unwrap().unwrap();
+        title_id
     }
 }
 

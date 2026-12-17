@@ -943,6 +943,9 @@ pub struct MediaPathUnmatched {
     pub media_path_id: MediaPathId,
     pub path: LibraryPath,
     pub reason: Unmatchable,
+    /// For a `removed` file, the Title it was kept from. Read when listed, never stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_id: Option<TitleId>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -1058,7 +1061,7 @@ fn unmatched_page(
         (media_path_id, reasons_filter.as_str(), under),
         |row| row.get(0),
     )?;
-    let items = read_unmatched(
+    let mut items = read_unmatched(
         connection,
         &format!(
             "SELECT path, body FROM library_unmatched WHERE {condition}
@@ -1072,6 +1075,12 @@ fn unmatched_page(
             input.offset.get(),
         ),
     )?;
+    for item in &mut items {
+        if item.reason == Unmatchable::Removed {
+            item.title_id =
+                media_file::removed_title_at(connection, &item.media_path_id, &item.path)?;
+        }
+    }
     let mut ignored: BTreeMap<MediaPathId, Vec<LibraryPath>> = BTreeMap::new();
     let mut statement = connection
         .prepare("SELECT media_path_id, path FROM library_ignored ORDER BY media_path_id, path")?;
@@ -1271,6 +1280,7 @@ fn record_scan(
                 media_path_id: media_path_id.clone(),
                 path: skipped.path.clone(),
                 reason: skipped.reason,
+                title_id: None,
             },
         )?;
     }

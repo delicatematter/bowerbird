@@ -199,10 +199,11 @@ function Unrecognized({ place, reason }: Filtered) {
   if (!list.items || !list.last) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
   const { media_paths, total } = list.last;
   if (Object.keys(media_paths).length === 0) return null;
+  const [only] = reasonsOf(reason);
   return (
     <div className="panel">
       <div className="panel-head">
-        <h2>Not recognized</h2>
+        <h2>{only ? UNMATCHABLE_SHORT[only] : "Not recognized"}</h2>
         <span className="muted">{total}</span>
       </div>
       {list.items.length === 0 ? (
@@ -401,7 +402,7 @@ function FileRow({ mediaPathId, file, showMediaPath }: { mediaPathId: string; fi
           <code>{file.path}</code>
           <span className="cell-note">
             {showMediaPath && `${mediaPathId} · `}
-            {UNMATCHABLE_SHORT[file.reason]}
+            {file.title_id ? <Link to={`/titles/${file.title_id}`}>{UNMATCHABLE_SHORT[file.reason]}</Link> : UNMATCHABLE_SHORT[file.reason]}
           </span>
         </span>
         <span className="disk-file-actions">

@@ -9,7 +9,7 @@ after(done);
 
 const { Library } = await load<{ Library: ComponentType }>("pages/Library.tsx");
 
-type File = { media_path_id: string; path: string; reason: string };
+type File = { media_path_id: string; path: string; reason: string; title_id?: string };
 
 const FILES: File[] = [
   { media_path_id: "movies", path: "home video 03.mkv", reason: "no_year" },
@@ -204,7 +204,25 @@ test("with a removed Title's file, the tab, the list's head and each filter read
   assert.ok(!page.text().includes("Lantern Bay"), "listed only under its reason");
 
   await page.choose(page.find<HTMLSelectElement>("Reason", "select"), "removed");
-  assert.equal(section(page, "Not recognized")?.count, "1");
+  assert.equal(section(page, "Title removed")?.count, "1");
+});
+
+test("#2444: a removed Title's kept file is under its reason's heading, linked to that Title's page", async () => {
+  const kept = { ...REMOVED, title_id: "title_gone" };
+  const page = await mount(Library, "/?unmatched&reason=removed", answers([...FILES, kept], [], []));
+  assert.equal(section(page, "Not recognized"), undefined);
+  const removed = section(page, "Title removed");
+  assert.equal(removed?.count, "1");
+  assert.deepEqual(removed?.rows.map(words), ["Lantern Bay (1958)/lantern.mkvTitle removedIgnore"]);
+  const link = all(removed!.rows[0]!, (e) => e.tagName === "A")[0]!;
+  assert.equal(words(link), "Title removed");
+  assert.equal(link.getAttribute("href"), "/titles/title_gone");
+});
+
+test("#2444: a chosen reason names the list's heading", async () => {
+  const page = await mount(Library, "/?unmatched&reason=no_year", answers());
+  assert.equal(section(page, "Not recognized"), undefined);
+  assert.deepEqual(section(page, "No year")?.rows.map(words), ["home video 03.mkvNo yearSay what it is…Ignore"]);
 });
 
 test("Ignore needs no confirm; the path is under Reason's Ignored, and Restore takes it back", async () => {
