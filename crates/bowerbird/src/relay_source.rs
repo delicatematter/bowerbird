@@ -1,27 +1,36 @@
-//! #2133: films from TMDB and shows from TheTVDB through a relay, chosen per kind. The
-//! stand-in relay passes calls on to stand-in upstreams with its own key, as the real one
-//! does, and keeps every request it saw.
+//! #2133: films from TMDB and shows from TheTVDB through a relay, chosen per kind. The relay is
+//! the real one (#2505), started in-process on a port the system picks, in front of the
+//! stand-in TMDB and TheTVDB. A door in front of it keeps every request Bowerbird sent.
+//!
+//! The door stands in for two things the real relay cannot be made to do: an edge's page in
+//! front of it ([`TestRelay::behind`] with `BLOCKED`, `DOWN` or [`unreadable_at`]), and a relay
+//! from before `/about` ([`TestRelay::without_document`]).
 
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::body::Bytes;
+use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use bowerbird_core::{CallContext, Caller};
 use bowerbird_http::testing::{Answer, replay};
+use bowerbird_relay::clock::ManualClock;
+use bowerbird_relay::config::{Attach, Config, Pace, UpstreamConfig};
+use bowerbird_relay::version::Version;
+use bowerbird_relay::{Deps, Relay, connections, server};
 use bowerbird_tvdb::testing::{KEY, TOKEN};
 use serde_json::{Value, json};
+use tokio::task::JoinHandle;
 
 /// The instance's own TMDB key.
 pub(crate) const OWN_TMDB_KEY: &str = "made-up-own-tmdb-key";
 /// An own TMDB key TMDB refuses.
 const REFUSED_TMDB_KEY: &str = "made-up-refused-tmdb-key";
-/// The key the stand-in relay holds for TMDB.
+/// The key the relay holds for TMDB.
 pub(crate) const RELAY_TMDB_KEY: &str = "made-up-relay-tmdb-key";
-const ABOUT: &[u8] = include_bytes!("../tests/fixtures/relay/about.json");
 
 pub(crate) async fn call(app: &crate::App, name: &str, input: Value) -> Result<Value, String> {
     let context = CallContext {
@@ -47,22 +56,47 @@ pub(crate) async fn save(app: &crate::App, input: Value) {
 const FILM: fn() -> Value = || json!({"kind": "film", "tmdb_id": 438631});
 const SHOW: fn() -> Value = || json!({"kind": "show", "tvdb_id": 900001});
 
-/// A TMDB answering any call with a key from the recorded film; every key it got, in order.
+/// A TMDB answering from the recorded films and searches; every key it got, in order, from
+/// `api_key` as Bowerbird sends it or as a bearer token as the relay does.
 pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
     let keys = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&keys);
     let dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../bowerbird-tmdb/tests/fixtures");
     let url = replay(dir, move |call| {
-        let Some(key) = call.query.get("api_key") else {
+        let bearer = (call.headers.get(header::AUTHORIZATION))
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "));
+        let Some(key) = call.query.get("api_key").map(String::as_str).or(bearer) else {
             return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
         };
-        seen.lock().expect("keys").push(key.clone());
+        seen.lock().expect("keys").push(key.to_owned());
         if key == REFUSED_TMDB_KEY {
             return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
         }
-        match call.path.as_str() {
-            "/movie/438631" => Answer::Recorded("movie_438631.json".to_owned(), StatusCode::OK),
+        let recorded = |name: String| {
+            if call.is_recorded(&name) {
+                Answer::Recorded(name, StatusCode::OK)
+            } else {
+                Answer::Made((StatusCode::NOT_FOUND, TMDB_NOT_FOUND).into_response())
+            }
+        };
+        let segments: Vec<&str> = call.path.split('/').collect();
+        match segments.as_slice() {
+            ["", "movie", id] => recorded(format!("movie_{id}.json")),
+            ["", "find", id] => recorded(format!("find_{id}.json")),
+            ["", "search", "movie"] => {
+                let query = call.query.get("query").map_or("", String::as_str);
+                let year = (call.query.get("year"))
+                    .map(|year| format!("_{year}"))
+                    .unwrap_or_default();
+                let name = format!("search_movie_{}{year}.json", query.replace(' ', "_"));
+                if call.is_recorded(&name) {
+                    Answer::Recorded(name, StatusCode::OK)
+                } else {
+                    Answer::Recorded("search_movie_none.json".to_owned(), StatusCode::OK)
+                }
+            }
             _ => Answer::Made((StatusCode::NOT_FOUND, TMDB_NOT_FOUND).into_response()),
         }
     })
@@ -71,100 +105,223 @@ pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
     (url, keys)
 }
 
-/// A refusal bowerbird-relay makes itself (its `Relay::refuse`): a status, the body
-/// `{"error": reason}`, and Retry-After when waiting helps.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct RelayRefusal(
-    pub(crate) StatusCode,
-    pub(crate) &'static str,
-    pub(crate) Option<&'static str>,
-);
-
-const UNKNOWN_PATH: RelayRefusal = RelayRefusal(StatusCode::NOT_FOUND, "unknown_path", None);
-pub(crate) const QUERY: RelayRefusal = RelayRefusal(StatusCode::NOT_FOUND, "query", None);
-const CLIENT_LIMIT: RelayRefusal =
-    RelayRefusal(StatusCode::TOO_MANY_REQUESTS, "client_limit", Some("120"));
-
-const SEARCH_BUDGET: RelayRefusal =
-    RelayRefusal(StatusCode::SERVICE_UNAVAILABLE, "search_budget", Some("30"));
-/// delicatematter/bowerbird-relay#14.
-const CLIENT_TOO_OLD: RelayRefusal =
-    RelayRefusal(StatusCode::UPGRADE_REQUIRED, "client_too_old", None);
-
-/// Every refusal bowerbird-relay makes, as its `relay.rs` answers them. It answers `method`
-/// only to a call Bowerbird never makes.
-const REFUSALS: [RelayRefusal; 14] = [
-    SEARCH_BUDGET,
-    CLIENT_TOO_OLD,
-    UNKNOWN_PATH,
-    QUERY,
-    RelayRefusal(StatusCode::METHOD_NOT_ALLOWED, "method", None),
-    CLIENT_LIMIT,
-    RelayRefusal(StatusCode::TOO_MANY_REQUESTS, "address_limit", Some("120")),
-    RelayRefusal(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "upstream_budget",
-        Some("1"),
-    ),
-    RelayRefusal(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "egress_soft_cap",
-        Some("86400"),
-    ),
-    RelayRefusal(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "egress_hard_cap",
-        Some("86400"),
-    ),
-    RelayRefusal(StatusCode::BAD_GATEWAY, "upstream_error", None),
-    RelayRefusal(StatusCode::BAD_GATEWAY, "key_in_answer", None),
-    RelayRefusal(StatusCode::BAD_GATEWAY, "too_large", None),
-    RelayRefusal(StatusCode::GATEWAY_TIMEOUT, "upstream_timeout", None),
-];
-
-impl IntoResponse for RelayRefusal {
-    fn into_response(self) -> Response {
-        let RelayRefusal(status, reason, retry_after) = self;
-        let mut response = (
-            status,
-            [(header::CONTENT_TYPE, "application/json")],
-            json!({"error": reason}).to_string(),
-        )
-            .into_response();
-        if let Some(wait) = retry_after {
-            let wait = header::HeaderValue::from_static(wait);
-            response.headers_mut().insert(header::RETRY_AFTER, wait);
-        }
-        response
-    }
-}
-
 /// TMDB's own 404, as it answers an id it does not have.
 const TMDB_NOT_FOUND: &str = r#"{"success":false,"status_code":34,"status_message":"The resource you requested could not be found."}"#;
 
-pub(crate) struct StandInRelay {
-    pub(crate) url: String,
-    seen: Arc<Mutex<Vec<(Instant, String)>>>,
-    refusal: Arc<Mutex<Option<RelayRefusal>>>,
-    /// What `/about` answers; `None` is a 404, as from a relay with no such path.
-    about: Arc<Mutex<Option<Value>>>,
-    /// Answers every call, `/about` too, as an edge in front of the relay would.
-    edge: Arc<Mutex<Option<EdgePage>>>,
+/// The relay's config: `relay.example.toml` in front of the stand-ins, with a pace that never
+/// holds a test up.
+fn config(dir: &Path, tmdb: &str, tvdb: &str) -> Config {
+    let mut config = Config::from_toml(include_str!("../../bowerbird-relay/relay.example.toml"))
+        .expect("the sample config");
+    let any_port = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+    config.listen = any_port;
+    config.metrics_listen = any_port;
+    config.cache_dir = dir.join("cache");
+    pace(&mut config, 100.0, 100, 50_000);
+    for upstream in &mut config.upstreams {
+        upstream.base = (if upstream.name == "tmdb" { tmdb } else { tvdb }).to_owned();
+        upstream.key_file = dir.join(format!("{}.key", upstream.name));
+        if let Attach::Login { pin_file, .. } = &mut upstream.attach {
+            *pin_file = Some(dir.join("tvdb.pin"));
+        }
+        upstream.calls_per_second = 100.0;
+        upstream.burst = 100;
+    }
+    config
 }
 
-/// A status and body from in front of the relay.
-type EdgePage = (StatusCode, &'static str);
+fn upstream<'a>(config: &'a mut Config, name: &str) -> &'a mut UpstreamConfig {
+    (config.upstreams.iter_mut())
+        .find(|upstream| upstream.name == name)
+        .expect("an upstream of that name")
+}
+
+/// TMDB switched off: the relay answers 404 `unknown_path` for it, and `/about` leaves it out.
+fn without_tmdb(config: &mut Config) {
+    upstream(config, "tmdb").enabled = false;
+}
+
+/// TMDB's budget at the relay; its clock stands still, so a spent one never refills.
+fn tmdb_budget(config: &mut Config, per_second: f64, burst: u32) {
+    let tmdb = upstream(config, "tmdb");
+    tmdb.calls_per_second = per_second;
+    tmdb.burst = burst;
+}
+
+fn pace(config: &mut Config, per_second: f64, burst: u32, per_day: u64) {
+    config.pace = Pace {
+        per_second,
+        burst,
+        per_day,
+    };
+}
+
+fn min_version(config: &mut Config, version: &str) {
+    config.min_version = Version::parse(version).expect("a version");
+}
+
+/// A status and body from in front of the relay, at every path or at those holding `at`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Edge {
+    status: StatusCode,
+    page: &'static str,
+    at: Option<&'static str>,
+}
 
 /// A firewall's block page, as an edge serves one.
-const BLOCKED: EdgePage = (
-    StatusCode::FORBIDDEN,
-    "<!DOCTYPE html><html><head><title>Access denied</title></head><body>Blocked.</body></html>",
-);
+const BLOCKED: Edge = Edge {
+    status: StatusCode::FORBIDDEN,
+    page: "<!DOCTYPE html><html><head><title>Access denied</title></head><body>Blocked.</body></html>",
+    at: None,
+};
 
 /// A bare 502, as a proxy in front of a relay that is down answers.
-const DOWN: EdgePage = (StatusCode::BAD_GATEWAY, "");
+const DOWN: Edge = Edge {
+    status: StatusCode::BAD_GATEWAY,
+    page: "",
+    at: None,
+};
 
-impl StandInRelay {
+/// A page that is not the relay's, served as a success for the calls naming `id`.
+pub(crate) fn unreadable_at(id: &'static str) -> Edge {
+    Edge {
+        status: StatusCode::OK,
+        page: "<html>not the relay's</html>",
+        at: Some(id),
+    }
+}
+
+/// The real relay behind a door that keeps what Bowerbird sent.
+pub(crate) struct TestRelay {
+    /// The door's address: Bowerbird's relay address.
+    pub(crate) url: String,
+    door: Arc<Door>,
+    door_task: JoinHandle<()>,
+    dir: tempfile::TempDir,
+    tmdb: String,
+    tvdb: String,
+    clock: Arc<ManualClock>,
+}
+
+struct Door {
+    seen: Mutex<Vec<(Instant, String)>>,
+    edge: Mutex<Option<Edge>>,
+    no_document: AtomicBool,
+    behind: Mutex<Option<Running>>,
+    client: reqwest::Client,
+}
+
+struct Running {
+    url: String,
+    relay: Arc<Relay>,
+    task: JoinHandle<()>,
+}
+
+impl Drop for TestRelay {
+    fn drop(&mut self) {
+        self.door_task.abort();
+        if let Some(running) = self.door.behind.lock().expect("behind").take() {
+            running.task.abort();
+        }
+    }
+}
+
+/// The real relay with its sample config in front of `tmdb` and `tvdb`.
+pub(crate) async fn relay(tmdb: &str, tvdb: &str) -> TestRelay {
+    relay_with(tmdb, tvdb, |_| {}).await
+}
+
+/// [`relay`] with its config changed by `set`.
+pub(crate) async fn relay_with(tmdb: &str, tvdb: &str, set: impl Fn(&mut Config)) -> TestRelay {
+    let dir = tempfile::tempdir().expect("temp dir");
+    for (file, value) in [
+        ("tmdb.key", RELAY_TMDB_KEY),
+        ("tvdb.key", KEY),
+        ("tvdb.pin", "made-up-pin"),
+    ] {
+        std::fs::write(dir.path().join(file), value).expect("key file");
+    }
+    let door = Arc::new(Door {
+        seen: Mutex::new(Vec::new()),
+        edge: Mutex::new(None),
+        no_document: AtomicBool::new(false),
+        behind: Mutex::new(None),
+        // Answers go back as the relay sent them, gzip included.
+        client: (reqwest::Client::builder().no_gzip())
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("client"),
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("address"));
+    let app = Router::new().fallback(pass).with_state(Arc::clone(&door));
+    let door_task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let relay = TestRelay {
+        url,
+        door,
+        door_task,
+        dir,
+        tmdb: tmdb.to_owned(),
+        tvdb: tvdb.to_owned(),
+        clock: Arc::new(ManualClock::at(Duration::from_secs(1_800_000_000))),
+    };
+    relay.start(set).await;
+    relay
+}
+
+impl TestRelay {
+    async fn start(&self, set: impl Fn(&mut Config)) {
+        let mut config = config(self.dir.path(), &self.tmdb, &self.tvdb);
+        set(&mut config);
+        let deps = Deps {
+            connections: Arc::new(tokio::sync::Semaphore::new(connections::TOTAL)),
+            clock: self.clock.clone(),
+            log: Arc::new(bowerbird_relay::log::Stderr),
+        };
+        let relay = Arc::new(Relay::start(&config, deps).await.expect("the relay starts"));
+        let listener = tokio::net::TcpListener::bind(config.listen)
+            .await
+            .expect("bind");
+        let url = format!("http://{}", listener.local_addr().expect("address"));
+        let served = Arc::clone(&relay);
+        let task = tokio::spawn(async move {
+            server::serve(listener, served, None, std::future::pending()).await;
+        });
+        let running = Running { url, relay, task };
+        *self.door.behind.lock().expect("behind") = Some(running);
+    }
+
+    /// Restarts the relay behind the door with its config changed by `set`, keeping its cache
+    /// and the month's traffic, as an operator does.
+    pub(crate) async fn restart(&self, set: impl Fn(&mut Config)) {
+        let running = self.door.behind.lock().expect("behind").take();
+        let running = running.expect("a relay runs");
+        running.relay.save_egress().await;
+        running.task.abort();
+        self.start(set).await;
+    }
+
+    /// A Bowerbird's GET straight to the relay, past the door: it spends the relay's budget and
+    /// traffic, and is not among [`Self::seen`].
+    pub(crate) async fn spend(&self, target: &str) {
+        let url = self.door.relay_url();
+        let agent = format!("bowerbird/{}", env!("CARGO_PKG_VERSION"));
+        let answer = (self.door.client.get(format!("{url}{target}")))
+            .header(header::USER_AGENT, agent)
+            .send()
+            .await
+            .expect("the relay answers");
+        let status = answer.status();
+        assert!(
+            status.is_success() || status == StatusCode::NOT_FOUND,
+            "{status}"
+        );
+    }
+
     /// Every call but those for the config document.
     pub(crate) fn seen(&self) -> Vec<String> {
         let relayed = self.relayed();
@@ -173,7 +330,7 @@ impl StandInRelay {
 
     /// [`Self::seen`] with when each came.
     fn relayed(&self) -> Vec<(Instant, String)> {
-        let seen = self.seen.lock().expect("seen");
+        let seen = self.door.seen.lock().expect("seen");
         (seen.iter())
             .filter(|(_, request)| !request.starts_with("GET /about"))
             .cloned()
@@ -182,115 +339,84 @@ impl StandInRelay {
 
     /// Calls for the config document.
     fn documents_asked(&self) -> usize {
-        let seen = self.seen.lock().expect("seen");
+        let seen = self.door.seen.lock().expect("seen");
         (seen.iter())
             .filter(|(_, request)| request.starts_with("GET /about"))
             .count()
     }
 
-    pub(crate) fn refuse(&self, refusal: RelayRefusal) {
-        *self.refusal.lock().expect("refusal") = Some(refusal);
+    /// An edge answers in front of the relay.
+    pub(crate) fn behind(&self, edge: Edge) {
+        *self.door.edge.lock().expect("edge") = Some(edge);
     }
 
-    /// Refuses nothing, and no edge answers in front of it.
-    pub(crate) fn answer(&self) {
-        *self.refusal.lock().expect("refusal") = None;
-        *self.edge.lock().expect("edge") = None;
+    /// No edge answers in front of it.
+    fn answer(&self) {
+        *self.door.edge.lock().expect("edge") = None;
     }
 
-    fn behind(&self, edge: EdgePage) {
-        *self.edge.lock().expect("edge") = Some(edge);
-    }
-
-    /// `/about` answers `document`, merged over the recorded one's credit.
-    pub(crate) fn serve(&self, document: Value) {
-        let mut about: Value = serde_json::from_slice(ABOUT).expect("about");
-        let (Value::Object(about_fields), Value::Object(fields)) = (&mut about, document) else {
-            panic!("documents are objects");
-        };
-        about_fields.extend(fields);
-        *self.about.lock().expect("about") = Some(about);
+    /// `/about` is a 404, as from a relay with no such path.
+    fn without_document(&self) {
+        self.door.no_document.store(true, Ordering::SeqCst);
     }
 }
 
-/// Passes `/tmdb/…` to `tmdb` with its own key and `/tvdb/…` to `tvdb` with its own token,
-/// and serves its own paths from the fixtures; while refusing, answers every call but
-/// `/about` with the refusal.
-pub(crate) async fn relay(tmdb: &str, tvdb: &str) -> StandInRelay {
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let refusal = Arc::new(Mutex::new(None::<RelayRefusal>));
-    let about = Arc::new(Mutex::new(Some(
-        serde_json::from_slice::<Value>(ABOUT).expect("about"),
-    )));
-    let edge = Arc::new(Mutex::new(None::<EdgePage>));
-    let (tmdb, tvdb) = (tmdb.to_owned(), tvdb.to_owned());
-    let state = (
-        Arc::clone(&seen),
-        Arc::clone(&refusal),
-        Arc::clone(&about),
-        Arc::clone(&edge),
-    );
-    let app = Router::new().fallback(
-        move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
-            let (seen, refusal, about, edge) = state.clone();
-            let (tmdb, tvdb) = (tmdb.clone(), tvdb.clone());
-            async move {
-                let body = String::from_utf8_lossy(&body);
-                seen.lock()
-                    .expect("seen")
-                    .push((Instant::now(), format!("{method} {uri} {headers:?} {body}")));
-                if let Some((status, page)) = *edge.lock().expect("edge") {
-                    return (status, [(header::CONTENT_TYPE, "text/html")], page).into_response();
-                }
-                let refusal = *refusal.lock().expect("refusal");
-                match refusal {
-                    _ if uri.path() == "/about" => match about.lock().expect("about").clone() {
-                        Some(about) => axum::Json(about).into_response(),
-                        None => StatusCode::NOT_FOUND.into_response(),
-                    },
-                    Some(refusal) => refusal.into_response(),
-                    None => match crate::relay_format::own_answer(&uri, &headers) {
-                        Some(own) => own,
-                        None => pass(&uri, &tmdb, &tvdb).await,
-                    },
-                }
-            }
-        },
-    );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let url = format!("http://{}", listener.local_addr().expect("address"));
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    StandInRelay {
-        url,
-        seen,
-        refusal,
-        about,
-        edge,
+impl Door {
+    fn relay_url(&self) -> String {
+        let behind = self.behind.lock().expect("behind");
+        behind.as_ref().expect("a relay runs").url.clone()
     }
 }
 
-async fn pass(uri: &Uri, tmdb: &str, tvdb: &str) -> Response {
-    let query = uri
-        .query()
-        .map(|query| format!("{query}&"))
-        .unwrap_or_default();
-    let path = uri.path();
-    let client = reqwest::Client::new();
-    let request = if let Some(rest) = path.strip_prefix("/tmdb") {
-        client.get(format!("{tmdb}{rest}?{query}api_key={RELAY_TMDB_KEY}"))
-    } else if let Some(rest) = path.strip_prefix("/tvdb") {
-        client
-            .get(format!("{tvdb}{rest}?{query}"))
-            .bearer_auth(TOKEN)
-    } else {
-        return UNKNOWN_PATH.into_response();
-    };
-    let answer = request.send().await.expect("the upstream answers");
-    let status = StatusCode::from_u16(answer.status().as_u16()).expect("status");
+/// Keeps the request, then answers as the edge, or passes it to the relay and its answer back.
+async fn pass(
+    State(door): State<Arc<Door>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let target = uri.path_and_query().map_or("/", |target| target.as_str());
+    let request = format!("{method} {target} {headers:?}");
+    door.seen
+        .lock()
+        .expect("seen")
+        .push((Instant::now(), request));
+    let edge = *door.edge.lock().expect("edge");
+    if let Some(edge) = edge.filter(|edge| edge.at.is_none_or(|at| target.contains(at))) {
+        return (
+            edge.status,
+            [(header::CONTENT_TYPE, "text/html")],
+            edge.page,
+        )
+            .into_response();
+    }
+    if uri.path() == "/about" && door.no_document.load(Ordering::SeqCst) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let mut request = door
+        .client
+        .request(method, format!("{}{target}", door.relay_url()));
+    for (name, value) in &headers {
+        if name != header::HOST {
+            request = request.header(name, value);
+        }
+    }
+    let answer = request.send().await.expect("the relay answers");
+    let status = answer.status();
+    let mut sent = HeaderMap::new();
+    for (name, value) in answer.headers() {
+        if ![
+            header::CONTENT_LENGTH,
+            header::TRANSFER_ENCODING,
+            header::CONNECTION,
+        ]
+        .contains(name)
+        {
+            sent.append(name, value.clone());
+        }
+    }
     let body = answer.bytes().await.expect("body");
-    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
+    (status, sent, body).into_response()
 }
 
 pub(crate) async fn app(dir: &std::path::Path, tmdb: &str, tvdb: &str) -> crate::App {
@@ -363,14 +489,9 @@ async fn a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_i
     assert_eq!(about["upstreams"][0]["name"], "tmdb", "{about}");
 
     let seen = relay.seen();
-    assert!(
-        seen.iter()
-            .any(|request| request.contains("/tmdb/movie/438631"))
-    );
-    assert!(
-        seen.iter()
-            .any(|request| request.contains("/tvdb/series/900001"))
-    );
+    for id in ["438631", "900001"] {
+        assert!(seen.iter().any(|request| request.contains(id)), "{seen:?}");
+    }
     for request in &seen {
         for secret in [OWN_TMDB_KEY, KEY, TOKEN, "/login"] {
             assert!(
@@ -387,12 +508,16 @@ async fn a_film_and_a_show_through_the_relay_read_as_direct_and_no_key_reaches_i
     );
 }
 
+/// A film no relay has kept: its lookup is a call to TMDB, which spends the relay's budget.
+const SPENT: &str = "/film/tmdb/900500";
+
 #[tokio::test]
 async fn a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let first = relay(&tmdb, &tvdb).await;
+    let first = relay_with(&tmdb, &tvdb, |config| tmdb_budget(config, 0.001, 1)).await;
+    first.spend(SPENT).await;
     let second = relay(&tmdb, &tvdb).await;
     let app = app(dir.path(), &tmdb, &tvdb).await;
     let films = dir.path().join("films");
@@ -408,7 +533,6 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key()
         .expect_err("no address");
     assert!(unset.contains("relay.addresses"), "{unset}");
 
-    first.refuse(CLIENT_LIMIT);
     let addresses = json!({"values": {"relay.addresses": [first.url, second.url]}});
     save(&app, addresses).await;
     let looked = ok(&app, "title_lookup", FILM()).await;
@@ -422,14 +546,19 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key()
     let matched = json!({"want_id": added["id"], "tmdb_id": 438631});
     let matched = ok(&app, "want_match", matched).await;
     assert_eq!(matched["want"]["matched"], true, "{matched}");
-    assert_eq!(
-        first.seen().len(),
-        1,
-        "asked once, then left for its Retry-After"
-    );
+    // A 503 pauses that kind of call alone: the Want's search is asked too.
+    let lookups = || {
+        (first.seen().iter())
+            .filter(|request| !request.contains("search"))
+            .count()
+    };
+    assert_eq!(lookups(), 1, "asked once, then left for its Retry-After");
     assert!(!second.seen().is_empty(), "the second address answered");
 
-    second.refuse(CLIENT_LIMIT);
+    // The month's traffic is spent.
+    second
+        .restart(|config| config.monthly_egress_hard_bytes = Some(1))
+        .await;
     let title_id = matched["want"]["title"]["id"].clone();
     let name = matched["want"]["title"]["name"].clone();
     for _ in 0..2 {
@@ -443,7 +572,7 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key()
     let warnings = metadata_unavailable(&ok(&app, "warning_list", json!({})).await);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert_eq!(warnings[0]["metadata_source"], "relay");
-    assert_eq!(first.seen().len(), 1, "still waiting out its Retry-After");
+    assert_eq!(lookups(), 1, "still waiting out its Retry-After");
     assert!(
         tmdb_keys
             .lock()
@@ -465,37 +594,93 @@ async fn a_refusing_relay_waits_its_retry_after_then_the_next_then_the_own_key()
     assert!(warnings.is_empty(), "an answer closes it: {warnings:?}");
 }
 
+/// Ways the real relay refuses a film lookup Bowerbird may send it, each a status of its own.
+#[derive(Clone, Copy, Debug)]
+enum Refusing {
+    /// 502 `too_large`.
+    TooLarge,
+    /// 502 `upstream_error`: TMDB refuses the relay's key.
+    UpstreamError,
+    /// 503 `upstream_budget` with Retry-After.
+    UpstreamBudget,
+    /// 503 `egress_soft_cap` with Retry-After: cache only.
+    SoftCap,
+    /// 503 `egress_hard_cap` with Retry-After.
+    HardCap,
+}
+
+async fn refusing(tmdb: &str, tvdb: &str, how: Refusing) -> TestRelay {
+    match how {
+        Refusing::TooLarge => relay_with(tmdb, tvdb, |config| config.max_body_bytes = 64).await,
+        Refusing::UpstreamError => {
+            let relay = relay(tmdb, tvdb).await;
+            std::fs::write(relay.dir.path().join("refused.token"), REFUSED_TMDB_KEY)
+                .expect("key file");
+            let refused = |config: &mut Config| {
+                upstream(config, "tmdb")
+                    .key_file
+                    .set_file_name("refused.token");
+            };
+            relay.restart(refused).await;
+            relay
+        }
+        Refusing::UpstreamBudget => {
+            let relay = relay_with(tmdb, tvdb, |config| tmdb_budget(config, 0.001, 1)).await;
+            relay.spend(SPENT).await;
+            relay
+        }
+        Refusing::SoftCap | Refusing::HardCap => {
+            let relay = relay(tmdb, tvdb).await;
+            relay.spend(SPENT).await;
+            let capped = |config: &mut Config| match how {
+                Refusing::SoftCap => config.monthly_egress_soft_bytes = Some(1),
+                _ => config.monthly_egress_hard_bytes = Some(1),
+            };
+            relay.restart(capped).await;
+            relay
+        }
+    }
+}
+
 #[tokio::test]
 async fn each_refusal_of_the_relays_own_goes_on_to_the_next_address() {
     let (tmdb, _) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    for refusal in REFUSALS {
+    for how in [
+        Refusing::TooLarge,
+        Refusing::UpstreamError,
+        Refusing::UpstreamBudget,
+        Refusing::SoftCap,
+        Refusing::HardCap,
+    ] {
         let dir = tempfile::tempdir().expect("temp dir");
-        let (first, second) = (relay(&tmdb, &tvdb).await, relay(&tmdb, &tvdb).await);
-        first.refuse(refusal);
+        let first = refusing(&tmdb, &tvdb, how).await;
+        let second = relay(&tmdb, &tvdb).await;
         let app = app(dir.path(), &tmdb, &tvdb).await;
         let relayed = json!({"values": {"metadata.films": "relay",
             "relay.addresses": [first.url, second.url]}});
         save(&app, relayed).await;
         let film = call(&app, "title_lookup", FILM())
             .await
-            .unwrap_or_else(|error| panic!("{refusal:?}: {error}"));
-        assert_eq!(film["title"]["ids"]["tmdb_id"], 438631, "{refusal:?}");
-        assert_eq!(first.seen().len(), 1, "{refusal:?}: asked once");
+            .unwrap_or_else(|error| panic!("{how:?}: {error}"));
+        assert_eq!(film["title"]["ids"]["tmdb_id"], 438631, "{how:?}");
+        assert_eq!(first.seen().len(), 1, "{how:?}: asked once");
+        assert!(!second.seen().is_empty(), "{how:?}: the second answered");
         let warnings = metadata_unavailable(&ok(&app, "warning_list", json!({})).await);
-        assert!(warnings.is_empty(), "{refusal:?}: {warnings:?}");
+        assert!(warnings.is_empty(), "{how:?}: {warnings:?}");
     }
 }
 
-/// #2152: a relay with TMDB switched off answers 404 `unknown_path`, which is not TMDB
-/// saying a film does not exist.
+/// #2152: a relay with TMDB switched off is not TMDB saying a film does not exist.
 #[tokio::test]
 async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let (refusing, serving) = (relay(&tmdb, &tvdb).await, relay(&tmdb, &tvdb).await);
-    refusing.refuse(UNKNOWN_PATH);
+    let refusing = relay_with(&tmdb, &tvdb, without_tmdb).await;
+    // With no document Bowerbird asks, and the relay's own 404 `unknown_path` answers.
+    refusing.without_document();
+    let serving = relay(&tmdb, &tvdb).await;
     let app = app(dir.path(), &tmdb, &tvdb).await;
     let relayed = json!({"values": {"metadata.films": "relay",
         "relay.addresses": [refusing.url]}});
@@ -509,12 +694,13 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
         .await
         .expect_err("no source answers");
     let host = refusing.url.trim_start_matches("http://");
-    for (failed, path) in [(&searched, "/search/movie"), (&looked, "/movie/438631")] {
+    for failed in [&searched, &looked] {
         assert!(!failed.contains("NotFound"), "{failed}");
         assert!(!failed.contains("name and year"), "{failed}");
-        let said = format!("{host} does not serve TMDB {path}");
+        let said = format!("{host} does not serve TMDB");
         assert!(failed.contains(&said), "{failed}");
     }
+    assert!(!refusing.seen().is_empty(), "the relay was asked");
     let warnings = metadata_unavailable(&ok(&app, "warning_list", json!({})).await);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert_eq!(warnings[0]["metadata_source"], "relay");
@@ -544,7 +730,7 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
     let missing = call(&app, "title_lookup", missing)
         .await
         .expect_err("TMDB has no such film");
-    assert!(missing.contains("NotFound"), "TMDB's own 404: {missing}");
+    assert!(missing.contains("NotFound"), "TMDB's 404: {missing}");
     assert_eq!(
         last_key().as_deref(),
         Some(RELAY_TMDB_KEY),
@@ -557,7 +743,7 @@ async fn films_through(
     dir: &std::path::Path,
     tmdb: &str,
     tvdb: &str,
-    relay: &StandInRelay,
+    relay: &TestRelay,
     clock: &Arc<AtomicI64>,
     own_key: bool,
 ) -> crate::App {
@@ -587,8 +773,7 @@ async fn a_served_pace_is_the_addresss_rate_limit() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let relay = relay(&tmdb, &tvdb).await;
-    relay.serve(json!({"pace": {"per_second": 1, "burst": 2}}));
+    let relay = relay_with(&tmdb, &tvdb, |config| pace(config, 1.0, 2, 50_000)).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), false).await;
 
     for n in 0..4 {
@@ -607,7 +792,7 @@ async fn a_served_pace_is_the_addresss_rate_limit() {
         );
     }
     let ua = format!("\"user-agent\": \"bowerbird/{}", env!("CARGO_PKG_VERSION"));
-    let every = relay.seen.lock().expect("seen").clone();
+    let every = relay.door.seen.lock().expect("seen").clone();
     for (_, request) in every {
         assert!(request.contains(&ua), "no name and version: {request}");
     }
@@ -618,8 +803,7 @@ async fn a_served_per_day_once_spent_sends_the_days_calls_to_the_own_key() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let relay = relay(&tmdb, &tvdb).await;
-    relay.serve(json!({"pace": {"per_second": 100, "burst": 10, "per_day": 2}}));
+    let relay = relay_with(&tmdb, &tvdb, |config| pace(config, 100.0, 10, 2)).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
 
     for n in 0..3 {
@@ -637,8 +821,13 @@ async fn the_document_is_fetched_again_after_keep_secs_and_its_new_pace_holds() 
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let relay = relay(&tmdb, &tvdb).await;
-    relay.serve(json!({"keep_secs": 600, "pace": {"per_second": 100, "burst": 10, "per_day": 1}}));
+    let per_day = |per_day| {
+        move |config: &mut Config| {
+            config.keep_secs = 600;
+            pace(config, 100.0, 10, per_day);
+        }
+    };
+    let relay = relay_with(&tmdb, &tvdb, per_day(1)).await;
     let clock = clock();
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, false).await;
 
@@ -648,7 +837,7 @@ async fn the_document_is_fetched_again_after_keep_secs_and_its_new_pace_holds() 
             .expect_err("none");
     }
     assert_eq!(relay.seen().len(), 1, "the day's one");
-    relay.serve(json!({"keep_secs": 600, "pace": {"per_second": 100, "burst": 10, "per_day": 50}}));
+    relay.restart(per_day(50)).await;
     clock.fetch_add(599, Ordering::SeqCst);
     call(&app, "title_lookup", unknown_film(2))
         .await
@@ -671,13 +860,8 @@ async fn a_document_kept_from_before_a_restart_holds_while_the_relay_is_down() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let relay = relay(&tmdb, &tvdb).await;
-    // It serves TMDB's searches and nothing else.
-    let searches = json!([{"prefix": "/search/movie", "query": ["query", "year"]}]);
-    relay.serve(
-        json!({"upstreams": [{"name": "tmdb", "attribution": "", "terms": "",
-        "link": "", "paths": searches}]}),
-    );
+    // It serves TheTVDB alone.
+    let relay = relay_with(&tmdb, &tvdb, without_tmdb).await;
     let clock = clock();
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, true).await;
     ok(&app, "title_lookup", FILM()).await;
@@ -712,7 +896,7 @@ async fn with_no_document_the_built_in_defaults_hold() {
     let (tmdb, tmdb_keys) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
-    *relay.about.lock().expect("about") = None;
+    relay.without_document();
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
 
     for _ in 0..2 {
@@ -734,13 +918,7 @@ async fn a_path_the_document_does_not_serve_is_never_called() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let relay = relay(&tmdb, &tvdb).await;
-    let movie = json!({"prefix": "/movie/", "query": ["append_to_response"],
-        "values": {"append_to_response": ["videos"]}});
-    relay.serve(
-        json!({"upstreams": [{"name": "tmdb", "attribution": "", "terms": "",
-        "link": "", "paths": [movie]}]}),
-    );
+    let relay = relay_with(&tmdb, &tvdb, without_tmdb).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
 
     let looked = ok(&app, "title_lookup", FILM()).await;
@@ -754,14 +932,21 @@ fn too_old(app_warnings: &Value) -> Vec<Value> {
     of_kind(app_warnings, "relay_too_old")
 }
 
+/// The relay's operator raises its `min_version` past this Bowerbird, which still holds the
+/// document from before.
+async fn raise_min_version(relay: &TestRelay) {
+    relay.restart(|config| min_version(config, "999.0.0")).await;
+}
+
 #[tokio::test]
 async fn a_relay_that_says_bowerbird_is_too_old_is_not_asked_again_and_one_warning_says_so() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, tmdb_keys) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
     let relay = relay(&tmdb, &tvdb).await;
-    relay.refuse(CLIENT_TOO_OLD);
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
+    ok(&app, "relay_about", json!({})).await;
+    raise_min_version(&relay).await;
 
     for _ in 0..3 {
         let looked = ok(&app, "title_lookup", FILM()).await;
@@ -790,8 +975,13 @@ async fn a_min_version_above_bowerbird_warns_with_no_call_and_a_lower_one_asks_a
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let relay = relay(&tmdb, &tvdb).await;
-    relay.serve(json!({"min_version": "999.0.0", "keep_secs": 600}));
+    let at = |version: &'static str| {
+        move |config: &mut Config| {
+            min_version(config, version);
+            config.keep_secs = 600;
+        }
+    };
+    let relay = relay_with(&tmdb, &tvdb, at("999.0.0")).await;
     let clock = clock();
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, false).await;
 
@@ -807,7 +997,7 @@ async fn a_min_version_above_bowerbird_warns_with_no_call_and_a_lower_one_asks_a
     assert_eq!(too_old(&warnings).len(), 1, "{warnings}");
     assert!(metadata_unavailable(&warnings).is_empty(), "{warnings}");
 
-    relay.serve(json!({"min_version": "0.0.1", "keep_secs": 600}));
+    relay.restart(at("0.0.1")).await;
     clock.fetch_add(600, Ordering::SeqCst);
     let looked = ok(&app, "title_lookup", FILM()).await;
     assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
@@ -827,7 +1017,7 @@ async fn an_answer_from_the_file_cache_leaves_too_old_open() {
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
     ok(&app, "title_lookup", FILM()).await;
 
-    relay.refuse(CLIENT_TOO_OLD);
+    raise_min_version(&relay).await;
     call(&app, "title_lookup", unknown_film(0))
         .await
         .expect_err("TMDB has no such film");
@@ -846,8 +1036,7 @@ async fn a_refused_own_key_raises_its_own_warning_beside_too_old() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let relay = relay(&tmdb, &tvdb).await;
-    relay.refuse(CLIENT_TOO_OLD);
+    let relay = relay_with(&tmdb, &tvdb, |config| min_version(config, "999.0.0")).await;
     let app = app_at(dir.path(), &tmdb, &tvdb, &clock()).await;
     let input = json!({
         "values": {"metadata.films": "relay", "relay.addresses": [relay.url],
@@ -874,9 +1063,11 @@ async fn a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let (busy, refusing) = (relay(&tmdb, &tvdb).await, relay(&tmdb, &tvdb).await);
-    busy.refuse(SEARCH_BUDGET);
-    refusing.refuse(UNKNOWN_PATH);
+    // One call each 30 seconds, and that one spent.
+    let busy = relay_with(&tmdb, &tvdb, |config| tmdb_budget(config, 1.0 / 30.0, 1)).await;
+    busy.spend(SPENT).await;
+    let refusing = relay_with(&tmdb, &tvdb, without_tmdb).await;
+    refusing.without_document();
     let app = app_at(dir.path(), &tmdb, &tvdb, &clock()).await;
     let relayed = json!({"values": {"metadata.films": "relay",
         "relay.addresses": [busy.url, refusing.url]}});
@@ -898,7 +1089,7 @@ async fn a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again() {
         );
     }
     assert_eq!(busy.seen().len(), 1, "left alone for its Retry-After");
-    assert_eq!(refusing.seen().len(), 2);
+    assert!(!refusing.seen().is_empty(), "it answered 404 unknown_path");
     let warnings = ok(&app, "warning_list", json!({})).await;
     assert!(too_old(&warnings).is_empty(), "{warnings}");
 }
@@ -990,27 +1181,31 @@ pub(crate) async fn retry_after_of(app: &crate::App, name: &str, input: Value) -
     refused.expect_err("refused").retry_after
 }
 
+/// TMDB's searches at the relay take one call an hour, and that one is spent by another
+/// Bowerbird; lookups have calls left.
+async fn searches_spent(tmdb: &str, tvdb: &str) -> TestRelay {
+    let relay = relay_with(tmdb, tvdb, |config| tmdb_budget(config, 4.0 / 3600.0, 4)).await;
+    relay
+        .spend("/search/film?q=another+bowerbirds+search")
+        .await;
+    relay
+}
+
 /// #2280: the relay refuses searches on their own budget while lookups go on.
 #[tokio::test]
 async fn a_search_503_pauses_searches_alone_and_at_most_five_minutes() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let relay = relay(&tmdb, &tvdb).await;
+    let relay = searches_spent(&tmdb, &tvdb).await;
     let clock = clock();
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, false).await;
     ok(&app, "title_lookup", FILM()).await;
 
     let search = || json!({"kind": "film", "name": "Made Up Film", "year": 2001});
-    relay.refuse(RelayRefusal(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "search_budget",
-        Some("3600"),
-    ));
     let five_minutes = Some(Duration::from_secs(300));
     let paused = retry_after_of(&app, "title_search", search()).await;
     assert_eq!(paused, five_minutes);
-    relay.answer();
     call(&app, "title_lookup", unknown_film(0))
         .await
         .expect_err("TMDB has no such film");
@@ -1034,13 +1229,8 @@ async fn a_first_search_at_a_busy_relay_is_refused_at_once() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
-    let relay = relay(&tmdb, &tvdb).await;
+    let relay = searches_spent(&tmdb, &tvdb).await;
     let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), false).await;
-    relay.refuse(RelayRefusal(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "search_budget",
-        Some("3600"),
-    ));
 
     let search = json!({"kind": "film", "name": "Made Up Film", "year": 2001});
     let first_wait = bowerbird_core::start::START_WAITS[0];

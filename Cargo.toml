@@ -28,6 +28,7 @@ bowerbird-placer = { path = "crates/bowerbird-placer" }
 bowerbird-process = { path = "crates/bowerbird-process" }
 bowerbird-qbittorrent = { path = "crates/bowerbird-qbittorrent" }
 bowerbird-radarr-metadata = { path = "crates/bowerbird-radarr-metadata" }
+bowerbird-relay = { path = "crates/bowerbird-relay" }
 bowerbird-rest = { path = "crates/bowerbird-rest" }
 bowerbird-rules = { path = "crates/bowerbird-rules" }
 bowerbird-schedules = { path = "crates/bowerbird-schedules" }

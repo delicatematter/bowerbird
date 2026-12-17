@@ -30,7 +30,7 @@ mod onboarding;
 #[cfg(test)]
 mod query_plans;
 #[cfg(test)]
-mod relay_format;
+mod relay_answers;
 #[cfg(test)]
 mod relay_source;
 #[cfg(test)]

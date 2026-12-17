@@ -5,7 +5,7 @@ use bowerbird_tvdb::testing::KEY;
 use serde_json::{Value, json};
 
 use crate::relay_source::{
-    OWN_TMDB_KEY, RELAY_TMDB_KEY, StandInRelay, app, call, ok, relay, save, tmdb,
+    OWN_TMDB_KEY, RELAY_TMDB_KEY, TestRelay, app, call, ok, relay, save, tmdb,
 };
 
 const LINK: &str = "https://www.themoviedb.org/movie/438631-a-name";
@@ -46,7 +46,7 @@ async fn a_tmdb_link_finds_its_film_with_one_lookup_direct_and_through_the_relay
     assert_eq!(only(&found)["title"]["ids"]["tmdb_id"], 438631);
     let asked = asked(&relay);
     assert_eq!(asked.len(), 1, "{asked:?}");
-    assert!(asked[0].contains("/tmdb/movie/438631"), "{asked:?}");
+    assert!(asked[0].contains("438631"), "{asked:?}");
     assert_eq!(
         *keys.lock().expect("keys"),
         [OWN_TMDB_KEY, RELAY_TMDB_KEY],
@@ -73,9 +73,7 @@ async fn a_tvdb_id_finds_its_show_with_no_search_by_name() {
     let asked = asked(&relay);
     assert!(!asked.is_empty());
     assert!(
-        asked
-            .iter()
-            .all(|request| request.contains("/tvdb/series/900001")),
+        (asked.iter()).all(|request| request.contains("900001") && !request.contains("search")),
         "the show's lookup alone: {asked:?}"
     );
 }
@@ -141,13 +139,13 @@ async fn an_id_the_source_does_not_know_finds_nothing() {
 const SLUG_LINK: &str = "https://thetvdb.com/series/harbor-lights";
 
 /// What the relay was asked for, but its `/about`.
-fn asked(relay: &StandInRelay) -> Vec<String> {
+fn asked(relay: &TestRelay) -> Vec<String> {
     (relay.seen().into_iter())
         .filter(|request| !request.contains("/about"))
         .collect()
 }
 
-fn through(relay: &StandInRelay) -> Value {
+fn through(relay: &TestRelay) -> Value {
     json!({"values": {"metadata.shows": "relay", "relay.addresses": [relay.url]}})
 }
 
@@ -179,9 +177,8 @@ async fn a_tvdb_link_by_slug_finds_its_show_by_its_id_never_by_name() {
         "{asked:?}"
     );
     assert!(
-        asked[1..]
-            .iter()
-            .all(|request| request.contains("/tvdb/series/900001")),
+        (asked[1..].iter())
+            .all(|request| request.contains("900001") && !request.contains("search")),
         "then the show's lookup alone: {asked:?}"
     );
 }

@@ -55,13 +55,13 @@ zeroize.workspace = true
 base64.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-radarr-metadata = { workspace = true, features = ["testing"] }
+# Never a dependency of the binary.
+bowerbird-relay.workspace = true
 bowerbird-schedules = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
 bowerbird-skyhook = { workspace = true, features = ["testing"] }
 bowerbird-tvdb = { workspace = true, features = ["testing"] }
-bowerbird-upstream.workspace = true
 bowerbird-wants = { workspace = true, features = ["testing"] }
-flate2.workspace = true
 futures.workspace = true
 reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
 rusqlite.workspace = true
