@@ -26,7 +26,7 @@ use bowerbird_engine::{
 use bowerbird_rules::Profiles;
 use bowerbird_store::StoreError;
 use bowerbird_wants::want::{self, NewWant};
-use common::{Uncached, World};
+use common::{Uncached, WEEK, World};
 use rusqlite::OptionalExtension;
 
 /// `hd`: anything but a cam, never replaced. `up`: 1080p aiming at 4 GB an hour, then 720p.
@@ -1312,11 +1312,9 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
 
     // E02 announced since: the Want's `future` takes it, and the worker searches it.
     let later = shows(show("Severance", 2));
-    later
-        .refresh_titles_since(bowerbird_core::date::now_seconds())
-        .await
-        .unwrap();
-    later.pace().await;
+    let at = bowerbird_core::date::now_seconds() + WEEK;
+    later.refresh_titles_since(at).await.unwrap();
+    later.pace_at(at).await;
     let title_id = want.title.id;
     let parts = h
         .store
@@ -1466,11 +1464,9 @@ async fn a_chosen_season_fetches_its_episode_announced_later() {
         ShowStatus::Continuing,
         &[(2, 1, AIRED), (3, 1, AIRED), (3, 2, AIRED), (4, 1, AIRED)],
     ));
-    later
-        .refresh_titles_since(bowerbird_core::date::now_seconds())
-        .await
-        .unwrap();
-    later.pace().await;
+    let at = bowerbird_core::date::now_seconds() + WEEK;
+    later.refresh_titles_since(at).await.unwrap();
+    later.pace_at(at).await;
     later.tick().await.unwrap();
     let title_id = want.title.id.clone();
     let parts = h
@@ -1640,13 +1636,12 @@ impl ShowLife {
             .unwrap();
     }
 
+    /// A `title_refresh` run a week after the last lookup.
     async fn refresh(&self, metadata: Arc<dyn MetadataSource>) -> Engine {
         let engine = self.engine(metadata);
-        engine
-            .refresh_titles_since(bowerbird_core::date::now_seconds())
-            .await
-            .unwrap();
-        engine.pace().await;
+        let at = bowerbird_core::date::now_seconds() + WEEK;
+        engine.refresh_titles_since(at).await.unwrap();
+        engine.pace_at(at).await;
         engine
     }
 }
@@ -1939,7 +1934,7 @@ async fn a_continuing_show_between_seasons_is_looked_up_weekly() {
             &[0, 1, 6, 7, 8, 14],
         )
         .await;
-    assert_eq!(lookups, [1, 1, 1, 2, 2, 3]);
+    assert_eq!(lookups, [0, 0, 0, 1, 1, 2], "a week from the match (#2260)");
 }
 
 /// #2245: a show in mid-season is looked up daily while an episode airs within 7 days, so
@@ -1957,12 +1952,12 @@ async fn a_show_with_an_episode_airing_within_a_week_is_looked_up_daily() {
     let lookups = life
         .lookups(
             show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-            &[0, 1, 2, 3, 4, 9, 10],
+            &[1, 2, 3, 4, 9, 10],
         )
         .await;
     assert_eq!(
         lookups,
-        [1, 2, 3, 4, 4, 4, 5],
+        [1, 2, 3, 3, 3, 4],
         "daily up to the day it airs, then a week from the last"
     );
 }
@@ -2117,8 +2112,9 @@ async fn a_renamed_show_matches_either_name_and_keeps_its_folder() {
     // The search for the new episodes finds nothing: the Feed brings them.
     indexer.find(Vec::new());
     let later = shows(show("The Night Ferry", 3));
-    later.refresh_titles_since(start).await.unwrap();
-    later.pace().await;
+    let refreshed_at = common::now() + WEEK;
+    later.refresh_titles_since(refreshed_at).await.unwrap();
+    later.pace_at(refreshed_at).await;
     later.tick().await.unwrap();
     let title_id = want.title.id;
     let title = h

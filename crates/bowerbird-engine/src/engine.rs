@@ -136,7 +136,8 @@ pub(crate) struct Inner {
     match_pacer: Mutex<Pacer>,
     /// Adopted Titles' matches, paced apart: a whole library waits behind no Want.
     adopted_budget: Mutex<CallBudget>,
-    /// When this process last refreshed each Title.
+    /// When this process last looked each Title up, failed lookups included. A Title missing
+    /// here rests from its stored fill time instead.
     refreshed: Mutex<HashMap<TitleId, i64>>,
     aged: Mutex<AgedRefresh>,
     /// The start of the last `missing_search` run: a missing Part last searched before it
@@ -247,20 +248,24 @@ struct ProbeFailure {
     error: String,
 }
 
-/// What `title_refresh` looks up, each with its rest ([`pacing::refresh_rest`]): shows a
-/// lookup may add to or redate, and films waiting on a date (#1788), until out. Every other
-/// filled Title is looked up by age ([`AgedRefresh`]).
+/// What `title_refresh` looks up, each with its rest ([`pacing::refresh_rest`]) and its fill
+/// time from `filled` ([`want::filled_titles`]): shows a lookup may add to or redate, and
+/// films waiting on a date (#1788), until out. Every other filled Title is looked up by age
+/// ([`AgedRefresh`]).
 fn refreshed_titles(
     connection: &rusqlite::Connection,
     now: i64,
-) -> Result<Vec<(Title, i64)>, StoreError> {
+    filled: &[(Title, i64)],
+) -> Result<Vec<(Title, i64, Option<i64>)>, StoreError> {
     let mut titles = want::refreshed_shows(connection)?;
     titles.extend(want::unreleased_films(connection)?);
+    let filled: HashMap<&TitleId, i64> = filled.iter().map(|(t, at)| (&t.id, *at)).collect();
     let mut rested = Vec::with_capacity(titles.len());
     for title in titles {
         let parts = want::parts(connection, &title.id)?;
         if let Some(rest) = pacing::refresh_rest(&title, &parts, now) {
-            rested.push((title, rest));
+            let filled_at = filled.get(&title.id).copied();
+            rested.push((title, rest, filled_at));
         }
     }
     Ok(rested)
@@ -888,21 +893,27 @@ impl Engine {
         let titles = self
             .inner
             .store
-            .call(move |c| refreshed_titles(c, since))
+            .call(move |c| refreshed_titles(c, since, &want::filled_titles(c)?))
             .await?;
         let due = self.refreshes_due(titles, since, since).await;
         self.inner.wake.notify_one();
         Ok(due.len())
     }
 
-    /// Of `titles` with their rests, those due a `title_refresh` lookup at `now`, most
-    /// overdue first.
-    async fn refreshes_due(&self, titles: Vec<(Title, i64)>, since: i64, now: i64) -> Vec<Title> {
+    /// Of `titles` with their rests and fill times, those due a `title_refresh` lookup at
+    /// `now`, most overdue first. A rest counts from this process's last lookup, else from the
+    /// stored fill, so neither a restart nor a match makes a Title due (#2260).
+    async fn refreshes_due(
+        &self,
+        titles: Vec<(Title, i64, Option<i64>)>,
+        since: i64,
+        now: i64,
+    ) -> Vec<Title> {
         let refreshed = self.inner.refreshed.lock().await;
         pacing::due(
             now,
-            titles.into_iter().map(|(title, rest)| {
-                let last_at = refreshed.get(&title.id).copied();
+            titles.into_iter().map(|(title, rest, filled_at)| {
+                let last_at = refreshed.get(&title.id).copied().or(filled_at);
                 let at = pacing::refresh_due_at(last_at, rest, since, now);
                 (title, at)
             }),
@@ -1802,18 +1813,21 @@ impl Engine {
         let (titles, filled) = self
             .inner
             .store
-            .call(move |c| Ok((refreshed_titles(c, now)?, want::filled_titles(c)?)))
+            .call(move |c| {
+                let filled = want::filled_titles(c)?;
+                Ok((refreshed_titles(c, now, &filled)?, filled))
+            })
             .await?;
         self.warn_expired(&filled, now).await?;
         let Some(since) = *self.inner.refresh_since.lock().await else {
             return Ok(());
         };
         (self.inner.refreshed.lock().await)
-            .retain(|id, _| titles.iter().any(|(title, _)| title.id == *id));
+            .retain(|id, _| titles.iter().any(|(title, _, _)| title.id == *id));
         // First, so the pacer always takes it.
         let aged = {
             let by_age: Vec<(Title, i64)> = (filled.into_iter())
-                .filter(|(title, _)| !titles.iter().any(|(t, _)| t.id == title.id))
+                .filter(|(title, _)| !titles.iter().any(|(t, _, _)| t.id == title.id))
                 .collect();
             self.inner.aged.lock().await.due(now, &by_age)
         };

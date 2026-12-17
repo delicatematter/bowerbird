@@ -20,7 +20,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_wants::want;
-use common::{ChangingSource, World, now, show};
+use common::{ChangingSource, WEEK, World, now, show};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 use serde_json::json;
@@ -76,12 +76,12 @@ async fn each_run_refreshes_a_show_with_more_to_come_weekly_and_an_ended_one_by_
     };
     let engine = world.engine(world.settings(), plugins);
 
-    let start = now();
+    let start = now() + WEEK;
     run(&engine, start).await;
     assert_eq!(
         (source.lookups(&running), source.lookups(&ended)),
         (1, 0),
-        "the first run looks up the running show"
+        "the first run a week after the match looks up the running show"
     );
     engine.pace_at(start + 3600).await;
     assert_eq!(source.lookups(&running), 1, "once per run");
@@ -121,6 +121,38 @@ async fn each_run_refreshes_a_show_with_more_to_come_weekly_and_an_ended_one_by_
             (1, 3, "2099-04-08".to_owned()),
         ]
     );
+}
+
+/// #2260: a match is a lookup, and its stored time outlives the process. Neither a run right
+/// after the match nor a restart looks the show up before its week's rest is over.
+#[tokio::test(start_paused = true)]
+async fn a_match_starts_the_rest_and_a_restart_keeps_it() {
+    let world = World::new();
+    let source = Arc::new(ChangingSource::default());
+    let running = show(
+        "Paper Lanterns",
+        900_103,
+        ShowStatus::Continuing,
+        &[(1, 1, "2025-03-01"), (1, 2, "2099-05-01")],
+    );
+    source.set(running.clone());
+    world.wanted_show(&running, "any").await;
+    let start = now();
+    let plugins = || Plugins {
+        metadata_source: source.clone(),
+        ..world.plugins()
+    };
+
+    let before = world.engine(world.settings(), plugins());
+    run(&before, start).await;
+    assert_eq!(source.lookups(&running), 0, "just matched");
+
+    let after = world.engine(world.settings(), plugins());
+    run(&after, start + DAY).await;
+    assert_eq!(source.lookups(&running), 0, "a restart owes no lookup");
+
+    run(&after, start + WEEK).await;
+    assert_eq!(source.lookups(&running), 1, "a week after the match");
 }
 
 /// [`ChangingSource`]'s shows, each lookup held until the test lets it go. A show the source no
@@ -286,7 +318,7 @@ async fn a_whole_show_matched_before_any_episode_takes_the_first_ones_listed() {
             (1, 2, "2099-05-01"),
         ],
     ));
-    run(&engine, now()).await;
+    run(&engine, now() + WEEK).await;
 
     let id = title_id.clone();
     let (want, parts) = (world.store)
@@ -320,7 +352,7 @@ async fn a_whole_show_matched_before_any_episode_takes_the_first_ones_listed() {
             (1, 3, "2099-05-08"),
         ],
     ));
-    run(&engine, now() + 7 * DAY).await;
+    run(&engine, now() + 2 * WEEK).await;
     let id = title_id.clone();
     let parts = world
         .store
@@ -400,7 +432,7 @@ async fn refreshing_one_title_asks_past_the_cache_once_and_every_show_does_not()
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins);
-    run(&engine, now()).await;
+    run(&engine, now() + WEEK).await;
     assert_eq!(
         (source.lookups(&lanterns) - before, past()),
         (3, 1),

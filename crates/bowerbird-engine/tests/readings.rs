@@ -32,7 +32,7 @@ use bowerbird_library::OwnFolders;
 use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_wants::want::{self, NewWant};
-use common::World;
+use common::{WEEK, World};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -1429,6 +1429,7 @@ async fn parcel_pack_ending_during_download(torrent: bool) -> Lib {
     *lib.source.0.lock().unwrap() = FakeMetadataSource {
         titles: vec![ended],
     };
+    lib.now += WEEK;
     lib.engine.refresh_titles_since(lib.now).await.unwrap();
     lib.settle().await;
     let input = json!({"title_id": lib.title});

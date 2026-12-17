@@ -26,7 +26,7 @@ use bowerbird_core::{
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_library::LibraryConfig;
 use bowerbird_wants::want::{self, Commit, NewWant};
-use common::{World, now};
+use common::{WEEK, World, now};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 
@@ -197,10 +197,10 @@ fn refreshing(world: &World, refreshed: TitleMetadata) -> Engine {
     world.engine(world.settings(), plugins)
 }
 
-/// The engine refreshes the Want's show and learns the TVDB id.
+/// The engine refreshes the Want's show a week after its match and learns the TVDB id.
 async fn refresh(world: &World, engine: &Engine) {
     assert_eq!(holders(world).await.len(), 1, "only the scan's Title");
-    let at = now();
+    let at = now() + WEEK;
     engine.refresh_titles_since(at).await.unwrap();
     engine.pace_at(at).await;
 }

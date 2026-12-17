@@ -228,11 +228,11 @@
 **Because:** the project's ruling (#325): a full season wins, but a season's download for one episode is not worth it. One Job per Part holds, so a pack is downloaded once. A Job that has not chosen has fetched nothing, so taking its episode costs nothing; a chosen one may be nearly done, and leaving it costs only the overlap. A file the pack does not better would be a near-identical download.
 **Revisit if:** packs often arrive while singles download; or a pack that betters the season's files with one episode missing should be taken.
 
-### Refresh times live in memory
-**Chose:** the worker remembers in memory when it last refreshed each matched show whose Want is open, or done with `future` on (`want::refreshed_shows`), and each film whose open Want reads Unreleased (`want::unreleased_films`). A `title_refresh` run (daily by default) looks each up once its rest since then is over (`pacing::refresh_rest`), paced with matches through the same spacing. After a restart nothing is due until the next run; that run looks up every such Title once.
-**Over:** a table of refresh times.
-**Because:** a refresh is idempotent and cheap behind the File cache, and the pacer spreads the post-restart round.
-**Revisit if:** restarts are frequent and libraries large enough that the round after one matters ([#2260](https://github.com/delicatematter/bowerbird/issues/2260)).
+### A refresh rests from the stored fill time ([#2260](https://github.com/delicatematter/bowerbird/issues/2260))
+**Chose:** a `title_refresh` rest counts from this process's last lookup, else from the stored `metadata_at`, which a match and every successful lookup set.
+**Over:** memory alone, where the first run after a restart, or after a match, looked up every such Title (about one in six); a table of refresh times.
+**Because:** `metadata_at` is already stored and set by every fill, so the store stays as it is. A failed lookup sets no `metadata_at`, so after a restart it is tried again at the next run: one call per failed Title.
+**Revisit if:** failed lookups are common enough that retrying them all after a restart costs real calls, or a lookup should rest without setting `metadata_at`.
 
 ### A Title's refresh follows its release date ([#2245](https://github.com/delicatematter/bowerbird/issues/2245))
 **Chose:** a Title is out once every Part is out (`part::is_out`) and, for a show, its status is ended; it is then refreshed only by age. A show with an episode airing within 7 days rests nothing between runs. Anything else to come rests a week. An open Want no longer makes a lookup daily.

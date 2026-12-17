@@ -24,7 +24,7 @@ use bowerbird_core::{
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_wants::want;
-use common::{World, now};
+use common::{WEEK, World, now};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -32,7 +32,6 @@ use tokio::sync::Notify;
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
-const WEEK: i64 = 7 * 24 * HOUR;
 const GB: u64 = 1_000_000_000;
 
 /// choosing.md's Level: a two-hour film meets it at 20 to 60 GB, on target at 36 to 44.

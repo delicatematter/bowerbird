@@ -22,7 +22,7 @@ use bowerbird_engine::{Engine, Plugins};
 use bowerbird_rules::Profiles;
 use bowerbird_store::event_log;
 use bowerbird_wants::want;
-use common::{ChangingSource, Uncached, World, now};
+use common::{ChangingSource, Uncached, WEEK, World, now};
 use serde_json::{Value, json};
 
 const TMDB: u64 = 9_202;
@@ -264,7 +264,7 @@ async fn a_title_stored_with_no_genre_gains_one_at_its_refresh() {
         .unwrap();
     assert_eq!(h.filled(&title_id).await["genre"], Value::Null);
 
-    let start = now();
+    let start = now() + WEEK;
     assert_eq!(h.engine.refresh_titles_since(start).await.unwrap(), 1);
     h.run(start).await;
 

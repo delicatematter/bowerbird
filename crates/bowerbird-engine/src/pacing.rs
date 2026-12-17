@@ -269,7 +269,7 @@ pub(crate) fn refresh_rest(title: &Title, parts: &[Part], now: i64) -> Option<i6
 }
 
 /// When a Title is due for a refresh, given the start of the last `title_refresh` run: if
-/// this process last refreshed it (`last_at`) before then and at least `rest` before
+/// it was last looked up or filled (`last_at`) before then and at least `rest` before
 /// `now`, or never.
 pub(crate) fn refresh_due_at(last_at: Option<i64>, rest: i64, since: i64, now: i64) -> Option<i64> {
     let Some(at) = last_at else {

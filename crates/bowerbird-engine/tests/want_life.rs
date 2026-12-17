@@ -668,23 +668,24 @@ async fn an_unreleased_film_is_looked_up_weekly_and_learns_its_date() {
     let matched = life.source.lookups();
     life.now += 86_400;
     life.refresh(undated.clone()).await;
-    assert_eq!(life.source.lookups(), matched + 1, "the first run");
-    life.now += 86_400;
-    life.refresh(undated.clone()).await;
-    assert_eq!(life.source.lookups(), matched + 1, "a day on, it rests");
+    assert_eq!(
+        life.source.lookups(),
+        matched,
+        "a day after the match, it rests (#2260)"
+    );
     assert_eq!(life.word().await, "unreleased");
     assert_eq!(life.feed.searches(), 0);
 
     life.now += 6 * 86_400;
     life.refresh(cinema_only("Saltmere", "2007-11-19")).await;
-    assert_eq!(life.source.lookups(), matched + 2, "a week on");
+    assert_eq!(life.source.lookups(), matched + 1, "a week on");
     assert_eq!(life.word().await, "missing");
     life.run().await;
     assert!(life.feed.searches() > 0, "searched once out");
 
     life.now += 7 * 86_400;
     life.refresh(cinema_only("Saltmere", "2007-11-19")).await;
-    assert_eq!(life.source.lookups(), matched + 2, "out: not looked up");
+    assert_eq!(life.source.lookups(), matched + 1, "out: not looked up");
 }
 
 fn down() -> OperationError {
