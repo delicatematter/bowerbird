@@ -785,6 +785,8 @@ export type Feed = {
    * once one answers.
    */
   unanswered_since: string | null;
+  /** RFC 3339, UTC: when a Feed poll, search or link last worked; null while none has. */
+  worked_at: string | null;
 };
 
 /**

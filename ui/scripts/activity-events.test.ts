@@ -260,6 +260,7 @@ test("a Feed's Gap word has a help mark", async () => {
     indexer_id: "harbor",
     has_feed: true,
     polled_at: AT,
+    worked_at: AT,
     error: null,
     failing: null,
     unanswered_since: null,

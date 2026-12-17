@@ -324,10 +324,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `run_now_does_the_work_each_schedule_names`; `ui/scripts/schedules-page.test.ts`
   - Code: `title_refresh` (`crates/bowerbird/src/schedule_work.rs`); `LastScan`, `LastSearch` (`ui/src/pages/Schedules.tsx`)
   - Mutated: the library scan's row keeping its own run (it read "no change"); a scan the run made itself taken as newer (the run's "1 new" was lost); no strike-through (it read "no Tracker"): each failed its page test
-- **3.30** A tracker reads Ready only once a call worked. Until it signs in, has its key answered or has its feed read, it reads Not read yet. An empty Used for reads the kinds the tracker is searched for, never None. Adding a tracker says Added and the site's name. Settings > Trackers with none reads No Trackers.
-  - Tests: `ui/scripts/tracker-page.test.ts`; `ui/scripts/onboarding-steps.test.ts`; `ui/scripts/words.test.ts`
-  - Code: `trackerState` (`ui/src/words.ts`); `kinds_used_for` (`bowerbird-indexers/src/tracker.rs`); `RuleRows` (`ui/src/pages/TrackerPage.tsx`); `namesOf` (`ui/src/tracker-names.tsx`)
-  - Mutated: no `not_read` step (the list, the page and onboarding read Ready); `RuleRows` without `empty` (Used for read None); `namesOf` naming an unlisted Tracker by its id (the notice read "Added lanternhall"); the add page's button back to Save (it said Saved); Trackers drawing nothing when empty: each failed its test
+- **3.30** A tracker reads Ready only once a call worked. Until it signs in, or a feed read, a search or a link works, it reads Not read yet. A restart keeps it Ready; removing it clears that. An empty Used for reads the kinds the tracker is searched for, never None. Adding a tracker says Added and the site's name. Settings > Trackers with none reads No Trackers.
+  - Tests: `ui/scripts/tracker-page.test.ts`; `ui/scripts/onboarding-steps.test.ts`; `ui/scripts/words.test.ts`; #2237: `a_tracker_with_no_feed_reads_worked_from_its_search_until_removed` (`crates/bowerbird-engine/tests/unanswered.rs`)
+  - Code: `trackerState` (`ui/src/words.ts`); `feed::worked` (`bowerbird-engine/src/feed.rs`); `kinds_used_for` (`bowerbird-indexers/src/tracker.rs`); `RuleRows` (`ui/src/pages/TrackerPage.tsx`); `namesOf` (`ui/src/tracker-names.tsx`)
+  - Mutated: no `not_read` step (the list, the page and onboarding read Ready); `RuleRows` without `empty` (Used for read None); `namesOf` naming an unlisted Tracker by its id (the notice read "Added lanternhall"); the add page's button back to Save (it said Saved); Trackers drawing nothing when empty; `trackerState` reading `polled_at` for `worked_at` (a search that worked with no feed read Not read yet); `feed::worked` not storing `worked_at`; `feed::removed` keeping `worked_at`: each failed its test
 
 ## 4. Choosing a release
 

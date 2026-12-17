@@ -3529,7 +3529,7 @@ impl Engine {
                     terms,
                 }));
                 steps.push(step);
-                self.indexer_worked(id, Worked::Read).await;
+                self.indexer_worked(id, Worked::Read, now).await;
                 Some(releases)
             }
             Err(error) => {
@@ -3613,20 +3613,18 @@ impl Engine {
         }
     }
 
-    /// Clears the Indexer's failing, and closes its Warning, if what `worked` disproves
-    /// the cause. The site answered, so its `tracker_unavailable` closes.
-    pub(crate) async fn indexer_worked(&self, indexer_id: &IndexerId, worked: Worked) {
+    /// Records the Indexer worked at `now`. Clears its failing, and closes its Warning, if
+    /// what `worked` disproves the cause. The site answered, so its `tracker_unavailable`
+    /// closes.
+    pub(crate) async fn indexer_worked(&self, indexer_id: &IndexerId, worked: Worked, now: i64) {
         let id = indexer_id.clone();
-        let cleared = self
+        let recorded = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let failing = feed::worked(&transaction, &id, worked)?;
+                let (failing, first) = feed::worked(&transaction, &id, worked, now)?;
                 let unanswered = feed::answered(&transaction, &id)?;
-                if !failing && !unanswered {
-                    return Ok(None);
-                }
                 let mut closed = Vec::new();
                 if failing {
                     closed.extend(warning::indexer_working(&transaction, &id)?);
@@ -3635,10 +3633,10 @@ impl Engine {
                     closed.extend(warning::tracker_answering(&transaction, &id)?);
                 }
                 transaction.commit()?;
-                Ok(Some(closed))
+                Ok((failing || unanswered || first).then_some(closed))
             })
             .await;
-        match cleared {
+        match recorded {
             Ok(Some(closed)) => {
                 for logged in closed {
                     self.inner.bus.publish(logged);
@@ -3649,7 +3647,7 @@ impl Engine {
             }
             Ok(None) => {}
             Err(error) => {
-                tracing::error!(%indexer_id, %error, "clearing the Indexer's failing");
+                tracing::error!(%indexer_id, %error, "recording the Indexer answered");
             }
         }
     }
@@ -3687,8 +3685,8 @@ impl Engine {
     }
 
     /// Closes the `indexer_failing` and `tracker_unavailable` of each Indexer no longer
-    /// configured or off, and clears its failing and `unanswered_since`: no poll or search
-    /// runs for it again to do so (#430).
+    /// configured or off, and clears its failing, `unanswered_since` and `worked_at`: no poll
+    /// or search runs for it again to do so (#430).
     async fn forget_removed_indexers(&self) {
         let failing = match self
             .inner
@@ -3700,7 +3698,9 @@ impl Engine {
                 warned.extend(
                     feed::all(c)?
                         .into_iter()
-                        .filter(|stored| stored.unanswered_since.is_some())
+                        .filter(|stored| {
+                            stored.unanswered_since.is_some() || stored.worked_at.is_some()
+                        })
                         .map(|stored| stored.indexer_id),
                 );
                 Ok(warned)
@@ -3994,7 +3994,7 @@ impl Engine {
         if let (Some(listed), Ok(FetchedLink::Torrent(file))) = (&release.info_hash, &fetched)
             && TorrentHashes::of(&file.0).is_some_and(|hashes| !hashes.matches(listed))
         {
-            self.indexer_worked(indexer_id, Worked::Link).await;
+            self.indexer_worked(indexer_id, Worked::Link, now).await;
             return self
                 .refuse_all(
                     job,
@@ -4014,7 +4014,7 @@ impl Engine {
             && !job.picked
             && under_another_order(title, release, held)
         {
-            self.indexer_worked(indexer_id, Worked::Link).await;
+            self.indexer_worked(indexer_id, Worked::Link, now).await;
             let reason = "unsure: a magnet, its files unlisted";
             let refusing = refusing(
                 Stage::Fetch,
@@ -4038,7 +4038,7 @@ impl Engine {
                 FileList::Holds => None,
                 FileList::HoldsOthers(parts, step) => Some((parts, step)),
                 FileList::Refused(refusing) => {
-                    self.indexer_worked(indexer_id, Worked::Link).await;
+                    self.indexer_worked(indexer_id, Worked::Link, now).await;
                     return self.refuse(job, title, held, release, *refusing).await;
                 }
             },
@@ -4079,7 +4079,7 @@ impl Engine {
         };
         match added {
             Ok(id) => {
-                self.indexer_worked(indexer_id, Worked::Link).await;
+                self.indexer_worked(indexer_id, Worked::Link, now).await;
                 match self.held_for_another(&id, &title.id).await {
                     Ok(None) => {}
                     Ok(Some((other, OtherTitleHolds::Placed, _))) => {

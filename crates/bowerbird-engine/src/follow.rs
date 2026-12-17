@@ -238,7 +238,7 @@ impl Engine {
                 published_at: newest.published_at.clone(),
             });
         }
-        self.indexer_worked(id, Worked::Read).await;
+        self.indexer_worked(id, Worked::Read, now).await;
         let releases = read.releases;
         let unseen = self
             .inner
@@ -788,6 +788,9 @@ impl Engine {
                 failing: stored.and_then(|stored| stored.failing.clone()),
                 unanswered_since: stored
                     .and_then(|stored| stored.unanswered_since)
+                    .map(date::timestamp),
+                worked_at: stored
+                    .and_then(|stored| stored.worked_at)
                     .map(date::timestamp),
                 seen: row.seen,
                 matched: row.matched,

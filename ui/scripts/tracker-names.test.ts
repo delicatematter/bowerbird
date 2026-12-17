@@ -25,7 +25,7 @@ const answers = {
     kinds: [{ kind: args.kind, folder: "trackers", items: [{ id: "juniperbay", errors: [], item: args.kind === "tracker" ? ITEM : { name: "Juniper Bay" } }] }],
   }),
   feed_list: {
-    feeds: [{ indexer_id: "juniperbay", has_feed: true, polled_at: AT, seen: 3, matched: 1, error: null, failing: null, unanswered_since: null, gap_open: false, gap_opened_at: null, dropped: {} }],
+    feeds: [{ indexer_id: "juniperbay", has_feed: true, polled_at: AT, worked_at: AT, seen: 3, matched: 1, error: null, failing: null, unanswered_since: null, gap_open: false, gap_opened_at: null, dropped: {} }],
   },
   job_list: { items: [], next_offset: null, total: 0 },
   event_list: {

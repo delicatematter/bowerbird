@@ -289,7 +289,7 @@ test("what a person sets up reads Tracker, never Indexer (#1225)", () => {
 test("a Tracker's state: not set up unlisted, then off, sign-in held, refused, paused, failing, down, signed in, working, not read yet, ready", () => {
   const listed = (more: Partial<ListedTracker> = {}) =>
     ({ id: "td", rate_limit: { calls: "10/m", burst: 5 }, standing: "none", ...more }) as ListedTracker;
-  const feed = (more: Partial<Feed>) => ({ polled_at: "2026-12-13T04:00:00Z", error: null, failing: null, ...more }) as Feed;
+  const feed = (more: Partial<Feed>) => ({ polled_at: "2026-12-13T04:00:00Z", worked_at: "2026-12-13T04:00:00Z", error: null, failing: null, ...more }) as Feed;
   const paused = { refused_until: "2026-12-13T05:00:00Z" };
   assert.equal(trackerState(undefined, undefined, false), "unset");
   const hold = { since: "2026-12-13T03:00:00Z", why: "unanswered", message: "x" } as const;
@@ -308,7 +308,10 @@ test("a Tracker's state: not set up unlisted, then off, sign-in held, refused, p
   assert.equal(trackerState(listed(), feed({}), true), "ready");
   // #2208, mutation: no `unread` step: both read ready.
   assert.equal(trackerState(listed(), undefined, true), "not_read", "never called");
-  assert.equal(trackerState(listed(), feed({ polled_at: null }), true), "not_read", "its Feed never polled");
+  assert.equal(trackerState(listed(), feed({ polled_at: null, worked_at: null }), true), "not_read", "its Feed never polled");
+  // #2237, mutation: `polled_at` for `worked_at`: the first reads ready, the second not_read.
+  assert.equal(trackerState(listed(), feed({ worked_at: null, error: "y" }), true), "not_read", "a poll that failed did not work");
+  assert.equal(trackerState(listed(), feed({ has_feed: false, polled_at: null }), true), "ready", "a search answered, no Feed, no Access");
   assert.equal(TRACKER_STATE_WORDS.off, "Off");
   assert.equal(trackerOn("off"), false);
 });

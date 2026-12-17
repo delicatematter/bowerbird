@@ -1214,8 +1214,8 @@ export const TRACKER_STATE_WORDS: Record<TrackerState, string> = {
 /**
  * Not set up when `tracker_list` lacks it (not saved, or Config ignores it); else the first that holds: switched
  * off (its item's `on`), a Sign-in hold, a key the site refused, the Rate limit refusing calls, the Feed's failing
- * cause, its polls and searches unanswered, a Site session, a key the site answered, no Feed poll yet. Ready says a
- * call worked, so a Tracker never called is not Ready (#2208).
+ * cause, its polls and searches unanswered, a Site session, a key the site answered, no answer yet. Ready says a
+ * call worked, so a Tracker never answered is not Ready (#2208, #2237).
  */
 export function trackerState(listed: ListedTracker | undefined, feed: Feed | undefined, on: boolean): TrackerState {
   if (!listed) return "unset";
@@ -1226,8 +1226,7 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
   if (feed?.failing) return "failing";
   if (feed?.unanswered_since) return "down";
   if (listed.standing === "signed_in" || listed.standing === "working") return listed.standing;
-  // #2237: a search that answered a Tracker with no Access and its Feed off goes here unseen.
-  if (!feed?.polled_at) return "not_read";
+  if (!feed?.worked_at) return "not_read";
   return "ready";
 }
 

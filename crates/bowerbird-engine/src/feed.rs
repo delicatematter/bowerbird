@@ -57,6 +57,9 @@ pub(crate) struct FeedRecord {
     /// [`unanswered`] and [`answered`].
     #[serde(default, with = "date::stored_option")]
     pub unanswered_since: Option<i64>,
+    /// When a Feed poll, search or link last worked: kept by [`worked`] (#2237).
+    #[serde(default, with = "date::stored_option")]
+    pub worked_at: Option<i64>,
 }
 
 impl FeedRecord {
@@ -104,6 +107,8 @@ pub struct Feed {
     /// RFC 3339, UTC: since when its Feed polls and searches have gone unanswered; null
     /// once one answers.
     pub unanswered_since: Option<String>,
+    /// RFC 3339, UTC: when a Feed poll, search or link last worked; null while none has.
+    pub worked_at: Option<String>,
     /// New Releases the last poll read, and how many of those started a Job.
     pub seen: u32,
     pub matched: u32,
@@ -184,6 +189,7 @@ pub(crate) fn get(
             failed_at: None,
             failing_cause: None,
             unanswered_since: None,
+            worked_at: None,
         }),
     }
 }
@@ -231,22 +237,26 @@ pub(crate) fn failed(
     write(connection, &stored)
 }
 
-/// Clears whatever [`failed`] recorded, if `worked` disproves its cause. Returns whether
-/// there was one to clear.
+/// Records a call that worked at `now`, and clears whatever [`failed`] recorded if `worked`
+/// disproves its cause. Returns whether there was one to clear, and whether it is the
+/// Indexer's first call that worked.
 pub(crate) fn worked(
     connection: &Connection,
     indexer_id: &IndexerId,
     worked: Worked,
-) -> Result<bool, StoreError> {
-    let stored = get(connection, indexer_id)?;
-    let Some(cause) = stored.failing_cause else {
-        return Ok(false);
-    };
-    if !worked.clears(cause) {
-        return Ok(false);
+    now: i64,
+) -> Result<(bool, bool), StoreError> {
+    let mut stored = get(connection, indexer_id)?;
+    let first = stored.worked_at.replace(now).is_none();
+    let clears = stored
+        .failing_cause
+        .is_some_and(|cause| worked.clears(cause));
+    if clears {
+        clear_failing(connection, stored)?;
+    } else {
+        write(connection, &stored)?;
     }
-    clear_failing(connection, stored)?;
-    Ok(true)
+    Ok((clears, first))
 }
 
 /// Clears whatever [`failed`] recorded: the Indexer left Config, so one added again under
@@ -254,6 +264,7 @@ pub(crate) fn worked(
 pub(crate) fn removed(connection: &Connection, indexer_id: &IndexerId) -> Result<(), StoreError> {
     let mut stored = get(connection, indexer_id)?;
     stored.unanswered_since = None;
+    stored.worked_at = None;
     clear_failing(connection, stored)
 }
 

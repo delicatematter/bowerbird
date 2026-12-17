@@ -51,10 +51,10 @@ const tracker = (standing: ListedTracker["standing"]): ListedTracker => ({
   standing,
 });
 
-const FEED = { dropped: {}, error: null, failing: null, gap_open: false, gap_opened_at: null, has_feed: true, matched: 0, polled_at: "2026-12-13T04:00:00Z", seen: 3, unanswered_since: null };
+const FEED = { worked_at: "2026-12-13T04:00:00Z", dropped: {}, error: null, failing: null, gap_open: false, gap_opened_at: null, has_feed: true, matched: 0, polled_at: "2026-12-13T04:00:00Z", seen: 3, unanswered_since: null };
 
 /** One saved Tracker; `standing` is read at each `tracker_list` call, so a test can move it. */
-function answers(state: { standing: ListedTracker["standing"]; on?: boolean; access?: Record<string, string>; polled?: boolean }): Answers {
+function answers(state: { standing: ListedTracker["standing"]; on?: boolean; access?: Record<string, string>; polled?: boolean; feed?: Record<string, unknown> }): Answers {
   return {
     tracker_list: (): TrackerListOutput => ({ scripts: [SCRIPT], trackers: [tracker(state.standing)] }),
     config_list: ({ kind }: Record<string, unknown>) => ({
@@ -70,7 +70,7 @@ function answers(state: { standing: ListedTracker["standing"]; on?: boolean; acc
       ],
     }),
     config_schema: SCHEMA,
-    feed_list: { feeds: state.polled ? [{ ...FEED, indexer_id: "quietarchive" }] : [] },
+    feed_list: { feeds: state.polled ? [{ ...FEED, ...state.feed, indexer_id: "quietarchive" }] : [] },
     media_path_list: { media_paths: [], tags: [] },
     secret_list: { secrets: [] },
     // Four Listings, one dropped by the Contract check: Test counts the three Releases.
@@ -152,6 +152,14 @@ test("a Tracker nothing has read from yet reads Not read yet, never Ready, on th
   const list = await mount(Trackers, "/settings/trackers", given);
   assert.equal(words(list.findAll((element) => element.dataset.label === "State")[0] as HTMLElement), "Not read yet");
   assert.match(head(await page(given)), /^Not read yet/);
+});
+
+// #2237, mutation: `trackerState` reading `polled_at` for `worked_at`: this reads Not read yet.
+test("a Tracker with no Feed and no Site session reads Ready once a search answered, on the list and its page", async () => {
+  const given = answers({ standing: "none", polled: true, feed: { has_feed: false, polled_at: null } });
+  const list = await mount(Trackers, "/settings/trackers", given);
+  assert.equal(words(list.findAll((element) => element.dataset.label === "State")[0] as HTMLElement), "Ready");
+  assert.match(head(await page(given)), /^Ready/);
 });
 
 const ruleField = (shown: Page, key: string) => words(shown.findAll((element) => element.dataset.key === key)[0] as HTMLElement);

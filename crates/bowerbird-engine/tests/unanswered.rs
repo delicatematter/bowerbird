@@ -158,3 +158,52 @@ async fn a_tracker_with_no_feed_whose_searches_fail_reads_unanswered() {
     assert_eq!(h.raised_and_closed(), (0, 1));
     assert_eq!(h.feed().await.unanswered_since, None);
 }
+
+/// A Tracker with no Feed has no poll to show it works: its search that worked is served as
+/// `worked_at`, a failed one is not, a restart keeps it and removing the Tracker clears it
+/// (#2237).
+#[tokio::test]
+async fn a_tracker_with_no_feed_reads_worked_from_its_search_until_removed() {
+    let h = Harness::down(false);
+    h.world
+        .matched_film("Quiet Harbor", 2021, "hd", PartState::Missing, None)
+        .await;
+    let start = now();
+    h.run(start).await;
+    assert_eq!(h.tracker.searches(), 1);
+    assert_eq!(
+        h.feed().await.worked_at,
+        None,
+        "a failed search did not work"
+    );
+
+    h.answer();
+    h.run(start + DAY + MINUTE).await;
+    assert_eq!(h.tracker.searches(), 2);
+    let worked = Some(bowerbird_core::date::timestamp(start + DAY + MINUTE));
+    assert_eq!(h.feed().await.worked_at, worked);
+
+    let with_tracker = || Plugins {
+        indexers: common::indexers(vec![("tracker", h.tracker.clone())]),
+        ..h.world.plugins()
+    };
+    let tracker_feed = |feeds: Vec<Feed>| {
+        feeds
+            .into_iter()
+            .find(|f| f.indexer_id.as_str() == "tracker")
+            .expect("tracker's feed")
+    };
+    let restarted = h.world.engine(h.world.settings(), with_tracker());
+    let feed = tracker_feed(restarted.feeds().await.unwrap());
+    assert_eq!(feed.worked_at, worked, "a restart keeps it");
+
+    let without = Plugins {
+        indexers: common::indexers(vec![]),
+        ..h.world.plugins()
+    };
+    let removed = h.world.engine(h.world.settings(), without);
+    removed.tick_at(start + 2 * DAY).await.unwrap();
+    let added_again = h.world.engine(h.world.settings(), with_tracker());
+    let feed = tracker_feed(added_again.feeds().await.unwrap());
+    assert_eq!(feed.worked_at, None, "removing it clears it");
+}

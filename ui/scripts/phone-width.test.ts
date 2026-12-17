@@ -195,7 +195,7 @@ test("a stacked Schedule's last run keeps one space around each separator and ne
 
 // Mutation: Activity's Feed line back to loose `Read <Ago> · …`: `loose` names the cell.
 test("Activity's stacked Feed line keeps one space around each separator and never starts a line with one", { skip: noChrome }, async () => {
-  const feed = { dropped: {}, error: null, failing: null, gap_open: false, gap_opened_at: null, has_feed: true, indexer_id: "harbor", matched: 0, polled_at: AT, seen: 151, unanswered_since: null };
+  const feed = { worked_at: AT, dropped: {}, error: null, failing: null, gap_open: false, gap_opened_at: null, has_feed: true, indexer_id: "harbor", matched: 0, polled_at: AT, seen: 151, unanswered_since: null };
   const page = await mount(Activity, "/activity", {
     feed_list: { feeds: [feed] },
     job_list: { items: [], next_offset: null, total: 0 },
