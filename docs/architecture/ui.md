@@ -160,6 +160,11 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Over:** each page placing its count, tabs and Add itself; a key breaking anywhere, or at `_` too.
 **Because:** #2007: the slot beside a heading held a count, a state or nothing; tabs sat on the heading's line on Warnings and under it on Wants; Add floated between headings. A break at `_` still cut a name in two (`delete_removed_` / `files`), and keys stay whole (#1805), so one breaks only between its sections.
 
+### A Settings subpage reads one way
+**Chose:** a subpage's one heading is its name in the side list. Every heading under it names what it holds, a list or a group of keys, never "Settings". Media paths' and Compare connections' headings carry a help mark, since neither name says what the list holds. A button that changes a value sits right after it, as Account's Edit and Change do. `ui/scripts/settings-layout.test.ts` holds the headings on every subpage, Compare connections' mark, and Account's buttons.
+**Over:** a "Settings" heading above a subpage's keys; Account's buttons in one column at a set x (#2007).
+**Because:** #2201: inside Settings, the heading said Settings twice. Edit sat 250 px from the name it changes, so it read as a control of its own.
+
 ### A list keeps fixed columns
 **Chose:** `ColumnTable` (`ui/src/columns.tsx`) for a list drawn as several tables (a show's seasons) and for one whose cells swing in width row to row (Activity's Feeds): every column a set width but one, which takes the rest, under `table-layout: fixed`. Below 900 px a show's episodes stack instead, since the set columns leave a name no room. `narrow.mjs --widths 1440` measures every `ColumnTable` in Chrome.
 **Over:** content-sized columns, each table sized to its own rows; set widths on every list.

@@ -1,0 +1,99 @@
+// pnpm test
+// #2201, ui.md "A Settings subpage reads one way". happy-dom draws the pages; headless Chrome lays out Account.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { createElement, type ComponentType } from "react";
+import type { Field, User } from "../src/types.ts";
+import { measure, noChrome } from "./chrome-frame.ts";
+import { done, load, mount, words, type Answers } from "./page.ts";
+
+after(done);
+
+const BOUNDED = { timeout: 20_000 };
+
+type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
+const { SETTINGS, SettingsSubpage } = await load<{ SETTINGS: { page: string; label: string }[]; SettingsSubpage: Subpage }>("pages/Settings.tsx");
+
+const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+
+/** One section per settings prefix a subpage homes, each with one key, so every subpage draws its settings. */
+const SECTIONS: Record<string, string[]> = {
+  engine: ["engine.delete_removed_files", "engine.languages"],
+  qbittorrent: ["qbittorrent.url"],
+  metadata: ["metadata.films"],
+  auth: ["auth.token_lifetime"],
+  wants: ["wants.ask_after"],
+  trackers: ["trackers.backlog_search"],
+  observability: ["observability.level"],
+};
+const SETTINGS_GET = {
+  fields: Object.entries(SECTIONS).map(([key, keys]) => field(key, "group", { fields: keys.map((k) => field(k, "text", { description: "A key." })) })),
+  values: {},
+  origins: {},
+};
+
+const USER = { id: "user_1", email: "wren@example.invalid", display_name: "Wren", password: true } as unknown as User;
+const subpage = (page: string) => () => createElement(SettingsSubpage, { page, user: USER, onChanged: () => {} });
+
+const NONE = { items: [], total: 0, next_offset: null };
+const answers: Answers = {
+  settings_get: SETTINGS_GET,
+  config_list: (args: Record<string, unknown>) => ({ kinds: [{ kind: args.kind, folder: "x", items: [] }] }),
+  config_schema: { fields: {}, kinds: {} },
+  media_path_list: { media_paths: [], held: { files: 0, bytes: 0 }, tags: [] },
+  profile_list: { new_want_profile_id: "hd", new_want_users: {}, profiles: [], titles: {} },
+  tracker_list: { scripts: [], trackers: [] },
+  feed_list: { feeds: [] },
+  download_list: { client: "ready", error: null, items: [], total: 0, next_offset: null },
+  system_info: { hard_errors: [], mode: "live", version: "0.1.0", commit: "unknown" },
+  secret_list: { secrets: [] },
+  compare_test: { radarr: null, sonarr: null },
+  schedule_list: { schedules: [] },
+  warning_list: NONE,
+  user_list: { users: [] },
+  token_list: { tokens: [], mcp_url: null },
+  "/auth/session": { oidc: null, setup: false, user: USER },
+};
+
+// Mutation: `Values` draws `<h2>Settings</h2>` above its sections again; or Account's head says "Account".
+for (const { page: name, label } of SETTINGS) {
+  test(`Settings > ${label}: one heading, its side-list name, and none under it says Settings`, BOUNDED, async () => {
+    const page = await mount(subpage(name), `/settings/${name}`, answers);
+    const heads = page.findAll((element) => element.matches("h1"));
+    assert.deepEqual(
+      heads.map((head) => words(head)),
+      [label],
+    );
+    const settings = page.findAll((element) => element.matches("h2, h3") && words(element) === "Settings");
+    assert.equal(settings.length, 0, "no heading reads Settings");
+  });
+}
+
+// Mutation: the Compare connections heading drops its `Help`, or its tip runs over 60 characters.
+test("the Compare connections heading has a help mark with a short tip", BOUNDED, async () => {
+  const page = await mount(subpage("connections"), "/settings/connections", answers);
+  const head = page.findAll((element) => element.matches(".list-head h2") && words(element).startsWith("Compare connections"))[0];
+  const mark = head?.querySelector<HTMLElement>("button.help-mark");
+  assert.equal(mark?.getAttribute("aria-label"), "About Compare connections");
+  const tip = document.getElementById(mark?.getAttribute("aria-describedby") ?? "")?.textContent ?? "";
+  assert.ok(tip.length > 0 && tip.length <= 60, `a tip of 1 to 60 characters: "${tip}"`);
+});
+
+/** For each Account row: px from its value's last letter to its button. */
+const GAPS = `[...document.querySelectorAll(".account-rows dd")].map((dd) => {
+  const range = document.createRange();
+  range.selectNodeContents(dd.firstElementChild);
+  return Math.round(dd.querySelector("button").getBoundingClientRect().left - range.getBoundingClientRect().right);
+})`;
+
+// Mutation: `.account-rows dd` sets one value column again (grid-template-columns: 16rem auto).
+for (const width of [1440, 390]) {
+  test(`at ${width} px Account's Edit and Change sit right after the name and the password state`, { ...BOUNDED, skip: noChrome }, async () => {
+    const page = await mount(subpage("account"), "/settings/account", answers);
+    const section = page.findAll((element) => element.tagName === "SECTION")[0];
+    const gaps = measure<number[]>(section?.outerHTML ?? "", width, GAPS);
+    assert.equal(gaps.length, 2, "two rows");
+    for (const gap of gaps) assert.ok(gap >= 0 && gap <= 16, `a button ${gap} px after its value`);
+  });
+}

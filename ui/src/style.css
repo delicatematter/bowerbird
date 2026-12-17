@@ -4087,17 +4087,20 @@ button.help-mark:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* One value width in every row, so each row's button starts at one x (#2007); 7rem leaves room for Change. */
+/* A value's button right after it (#2201); a long name is cut, never pushing it off. */
 .account-rows dd {
-  display: grid;
-  grid-template-columns: min(16rem, 100% - 7rem) auto;
-  justify-content: start;
+  display: flex;
   align-items: center;
   gap: 12px;
 }
 
 .account-rows .user-name {
+  min-width: 0;
   max-width: 100%;
+}
+
+.account-rows dd > button {
+  flex: none;
 }
 
 .user-name {

@@ -134,7 +134,6 @@ function Values({ page, only }: { page: SettingsPage; only?: string[] }) {
   const sections = fields.filter((section) => homedOn(section, page));
   return (
     <>
-      <h2 className="section-title">Settings</h2>
       {sections.map((section) => (
         <Fold
           key={section.key}

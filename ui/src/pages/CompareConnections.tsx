@@ -6,6 +6,7 @@ import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, SOURCES, connectionSave, type Sou
 import { Confirm, useConfirm } from "../confirm";
 import { FieldError, FieldKey, HelpMark, OriginWord, useSecretList } from "../fields";
 import { AddButton, Dialog } from "../form";
+import { Help } from "../help";
 import { ListHead } from "../page-head";
 import { TestButton } from "../test-button";
 import { at } from "../tree";
@@ -70,7 +71,11 @@ export function CompareConnections() {
   return (
     <>
       <ListHead
-        title="Compare connections"
+        title={
+          <>
+            Compare connections <Help text="The Sonarr and Radarr whose grabs Shadow compares" about="Compare connections" />
+          </>
+        }
         add={!loaded && missing.length > 0 && <AddButton thing="Compare connection" onClick={() => setOpen({})} />}
       />
       {loaded?.status === "failed" ? (
