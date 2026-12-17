@@ -333,7 +333,7 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Revisit if:** the relay's 401 needs handling (#2134), or a relay that hangs makes every lookup wait its timeout.
 
 ### A relay's own refusal is told by its body ([#2152](https://github.com/delicatematter/bowerbird/issues/2152))
-**Chose:** a relayed 4xx whose whole body is `{"error": "<reason>"}` is the relay refusing, `forbidden`: the next address is asked, never `not_found`. Any other 4xx body is the upstream's, passed through. A refused path is asked again at each call.
+**Chose:** a relayed 4xx whose whole body is `{"error": "<reason>"}` is the relay refusing, `forbidden`: the next address is asked. The relay's own 404 `not_found` (#2303) is the Title's absence, not a refusal. Any other 4xx body is the upstream's, passed through. A refused path is asked again at each call.
 **Over:** asking the relay for a marker header; remembering per address which upstream it does not serve.
 **Because:** the relay already answers every refusal in that shape, and neither TMDB's nor TheTVDB's error body is one field alone. A refusal costs the relay no upstream call, and a relay's config can change under us. `forbidden` keeps the first call after a start from its retries: waiting does not fix a refusal.
 **Revisit if:** an upstream answers a lone `error` field, or the refusals crowd a relay's client limit.
@@ -367,3 +367,9 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Over:** storing each Title's slug; a name search shown as the answer; slugs for TheTVDB with a key only.
 **Because:** the store is frozen and old Titles hold no slug. TheTVDB slugs are unique, so an exact match never takes a namesake. Most instances read shows from Skyhook, which has no slug lookup.
 **Revisit if:** Skyhook's search misses shows by their slug's words, the relay's own format (#2275) drops TheTVDB's paths, or Titles come to store the slug.
+
+### A relay's own paths are asked where its document lists them, per Kind ([#2303](https://github.com/delicatematter/bowerbird/issues/2303))
+**Chose:** `RelayFormat` asks the relay's own paths and decodes with `bowerbird_upstream::relay`. An address is asked them for films when its `/about` lists every own prefix for films, and for shows likewise; else the pass-through clients answer, as before. An id no own path takes (a film with only a TheTVDB id) and a TheTVDB slug go through. An answer that does not decode is `unavailable` and never enters the File cache.
+**Over:** a setting or a version check to pick the format; one switch for both Kinds; the relay's `serves` field.
+**Because:** the document is what the relay says it serves, and it changes under us; a relay with TheTVDB switched off still serves films its own way. One show refresh drops from 6 calls and 8,932 bytes of JSON to 1 call and 414 gzip bytes on the made-up fixture.
+**Revisit if:** the relay drops the pass-through paths, or serves a slug path of its own.

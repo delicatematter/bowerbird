@@ -74,7 +74,11 @@ pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
 /// A refusal bowerbird-relay makes itself (its `Relay::refuse`): a status, the body
 /// `{"error": reason}`, and Retry-After when waiting helps.
 #[derive(Clone, Copy, Debug)]
-struct RelayRefusal(StatusCode, &'static str, Option<&'static str>);
+pub(crate) struct RelayRefusal(
+    pub(crate) StatusCode,
+    pub(crate) &'static str,
+    pub(crate) Option<&'static str>,
+);
 
 const UNKNOWN_PATH: RelayRefusal = RelayRefusal(StatusCode::NOT_FOUND, "unknown_path", None);
 const CLIENT_LIMIT: RelayRefusal =
@@ -183,12 +187,12 @@ impl StandInRelay {
             .count()
     }
 
-    fn refuse(&self, refusal: RelayRefusal) {
+    pub(crate) fn refuse(&self, refusal: RelayRefusal) {
         *self.refusal.lock().expect("refusal") = Some(refusal);
     }
 
     /// Refuses nothing, and no edge answers in front of it.
-    fn answer(&self) {
+    pub(crate) fn answer(&self) {
         *self.refusal.lock().expect("refusal") = None;
         *self.edge.lock().expect("edge") = None;
     }
@@ -198,7 +202,7 @@ impl StandInRelay {
     }
 
     /// `/about` answers `document`, merged over the recorded one's credit.
-    fn serve(&self, document: Value) {
+    pub(crate) fn serve(&self, document: Value) {
         let mut about: Value = serde_json::from_slice(ABOUT).expect("about");
         let (Value::Object(about_fields), Value::Object(fields)) = (&mut about, document) else {
             panic!("documents are objects");
@@ -208,8 +212,9 @@ impl StandInRelay {
     }
 }
 
-/// Passes `/tmdb/…` to `tmdb` with its own key and `/tvdb/…` to `tvdb` with its own token;
-/// while refusing, answers every call but `/about` with the refusal.
+/// Passes `/tmdb/…` to `tmdb` with its own key and `/tvdb/…` to `tvdb` with its own token,
+/// and serves its own paths from the fixtures; while refusing, answers every call but
+/// `/about` with the refusal.
 pub(crate) async fn relay(tmdb: &str, tvdb: &str) -> StandInRelay {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let refusal = Arc::new(Mutex::new(None::<RelayRefusal>));
@@ -243,7 +248,10 @@ pub(crate) async fn relay(tmdb: &str, tvdb: &str) -> StandInRelay {
                         None => StatusCode::NOT_FOUND.into_response(),
                     },
                     Some(refusal) => refusal.into_response(),
-                    None => pass(&uri, &tmdb, &tvdb).await,
+                    None => match crate::relay_format::own_answer(&uri, &headers) {
+                        Some(own) => own,
+                        None => pass(&uri, &tmdb, &tvdb).await,
+                    },
                 }
             }
         },
@@ -295,7 +303,7 @@ pub(crate) async fn app(dir: &std::path::Path, tmdb: &str, tvdb: &str) -> crate:
 }
 
 /// [`app`] whose relay addresses read the time off `clock`, Unix seconds.
-async fn app_at(
+pub(crate) async fn app_at(
     dir: &std::path::Path,
     tmdb: &str,
     tvdb: &str,
@@ -569,7 +577,7 @@ fn unknown_film(n: u32) -> Value {
     json!({"kind": "film", "tmdb_id": 900_100 + n})
 }
 
-fn clock() -> Arc<AtomicI64> {
+pub(crate) fn clock() -> Arc<AtomicI64> {
     Arc::new(AtomicI64::new(1_800_000_000))
 }
 
@@ -973,7 +981,7 @@ async fn an_edge_page_with_no_own_key_is_the_one_metadata_warning_and_is_never_s
     assert!(too_old(&warnings).is_empty(), "{warnings}");
 }
 
-async fn retry_after_of(app: &crate::App, name: &str, input: Value) -> Option<Duration> {
+pub(crate) async fn retry_after_of(app: &crate::App, name: &str, input: Value) -> Option<Duration> {
     let context = CallContext {
         caller: Caller::User(bowerbird_core::id::UserId::generate()),
     };

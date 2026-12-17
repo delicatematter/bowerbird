@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use bowerbird_core::plugin::MetadataSourceName;
-use bowerbird_core::{Frequency, Span};
+use bowerbird_core::{Frequency, Kind, Span};
 use serde::Deserialize;
 
 use crate::http_client::Connections;
@@ -50,6 +50,11 @@ impl RelayCall {
         }
     }
 }
+
+/// The relay's own paths for films and for shows (bowerbird-relay#16), as `/about` lists
+/// them: their answers are the relay's format, not an upstream's.
+const OWN_FILM_PATHS: [&str; 3] = ["/search/film", "/film/tmdb/", "/film/imdb/"];
+const OWN_SHOW_PATHS: [&str; 4] = ["/search/show", "/show/tvdb/", "/show/tmdb/", "/show/imdb/"];
 
 /// The shortest `keep_secs` taken: the document is fetched outside the Rate limit.
 const MIN_KEEP: i64 = 60;
@@ -123,13 +128,27 @@ impl RelayConfig {
         served.is_some_and(|served| parsed(version).is_none_or(|own| own < served))
     }
 
-    /// `None` from a relay that serves no paths: Bowerbird's own are taken as served.
-    fn paths(&self, upstream: MetadataSourceName) -> Option<&[PathRule]> {
+    /// `None` from a relay that serves no paths: Bowerbird's own are taken as served. With no
+    /// `upstream`, the relay's own paths, which each upstream lists beside its own.
+    fn paths(&self, upstream: Option<MetadataSourceName>) -> Option<Vec<&PathRule>> {
         if self.upstreams.iter().all(|served| served.paths.is_none()) {
             return None;
         }
-        let served = self.upstreams.iter().find(|u| u.name == upstream.as_str());
-        Some(served.and_then(|u| u.paths.as_deref()).unwrap_or_default())
+        let served = (self.upstreams.iter())
+            .filter(|u| upstream.is_none_or(|upstream| u.name == upstream.as_str()));
+        Some(served.flat_map(|u| u.paths.iter().flatten()).collect())
+    }
+
+    /// Lists every one of the relay's own paths for `kind`.
+    fn lists_own(&self, kind: Kind) -> bool {
+        let own: &[&str] = if kind.is_show() {
+            &OWN_SHOW_PATHS
+        } else {
+            &OWN_FILM_PATHS
+        };
+        let rules = self.paths(None).unwrap_or_default();
+        own.iter()
+            .all(|prefix| rules.iter().any(|rule| rule.prefix == *prefix))
     }
 }
 
@@ -335,10 +354,17 @@ impl RelayAddress {
         });
     }
 
-    /// Whether the relay serves `path` with `params`' names and values for `upstream`.
+    /// Whether the document held lists the relay's own paths for `kind`: then they are asked,
+    /// and its answers read as the relay's format.
+    pub fn serves_format(&self, kind: Kind) -> bool {
+        self.state().config.lists_own(kind)
+    }
+
+    /// Whether the relay serves `path` with `params`' names and values for `upstream`, or
+    /// among its own paths with none.
     pub(crate) fn serves(
         &self,
-        upstream: MetadataSourceName,
+        upstream: Option<MetadataSourceName>,
         path: &str,
         params: &[(&str, String)],
     ) -> bool {
@@ -417,7 +443,7 @@ mod tests {
         let tmdb = MetadataSourceName::Tmdb;
         let take = |path: &str, params: &[(&str, &str)]| {
             let params: Vec<_> = params.iter().map(|(n, v)| (*n, (*v).to_owned())).collect();
-            served.serves(tmdb, path, &params)
+            served.serves(Some(tmdb), path, &params)
         };
         assert!(take("/movie/1", &[]), "under a slash prefix");
         assert!(
@@ -443,9 +469,41 @@ mod tests {
         assert!(!take("/search/movies", &[]), "not under a bare prefix");
         assert!(!take("/tv/1", &[]), "no rule");
         assert!(
-            !served.serves(MetadataSourceName::Tvdb, "/series/1", &[]),
+            !served.serves(Some(MetadataSourceName::Tvdb), "/series/1", &[]),
             "tvdb unlisted"
         );
+    }
+
+    /// #2303: as bowerbird-relay#25 lists them, after each upstream's pass-through paths.
+    #[test]
+    fn the_own_paths_are_asked_only_where_the_document_lists_all_of_a_kinds() {
+        let rule = |prefix: &str| json!({"prefix": prefix, "query": []});
+        let film_paths = [
+            rule("/movie/"),
+            rule("/search/film"),
+            rule("/film/tmdb/"),
+            rule("/film/imdb/"),
+        ];
+        let show_paths = [
+            rule("/series/"),
+            rule("/search/show"),
+            rule("/show/tvdb/"),
+            rule("/show/tmdb/"),
+        ];
+        let both = address(json!({"upstreams": [
+            {"name": "tmdb", "paths": film_paths},
+            {"name": "tvdb", "paths": show_paths},
+        ]}));
+        assert!(both.serves_format(Kind::Film), "every film path");
+        assert!(!both.serves_format(Kind::Show), "no /show/imdb/");
+        assert!(
+            both.serves(None, "/search/film", &[]),
+            "an own path under no upstream's name"
+        );
+        let passed = address(json!({"upstreams": [{"name": "tmdb", "paths": [rule("/movie/")]}]}));
+        assert!(!passed.serves_format(Kind::Film), "pass-through paths only");
+        let unlisted = address(json!({"upstreams": [{"name": "tmdb"}]}));
+        assert!(!unlisted.serves_format(Kind::Film), "no paths at all");
     }
 
     #[test]
@@ -454,7 +512,7 @@ mod tests {
             "terms": "", "link": ""}]}));
         assert!(
             old.serves(
-                MetadataSourceName::Tvdb,
+                Some(MetadataSourceName::Tvdb),
                 "/series/1",
                 &[("page", "0".to_owned())]
             ),

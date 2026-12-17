@@ -147,6 +147,8 @@ impl MetadataClient {
         serde_json::from_slice(&body).ok()
     }
 
+    /// Parses after caching, unlike [`Self::get_read`]: a kept body that no longer parses is
+    /// an error.
     pub async fn get<T: DeserializeOwned>(
         &self,
         path: &str,
@@ -157,7 +159,28 @@ impl MetadataClient {
         serde_json::from_slice(&body).map_err(|error| self.unreadable(error))
     }
 
-    pub fn unreadable(&self, error: serde_json::Error) -> OperationError {
+    /// A GET whose answer `read` turns into `T`. The answer is kept in the File cache only
+    /// once it reads: one that does not is an upstream error, asked again next time.
+    pub async fn get_read<T, E: std::fmt::Display>(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+        read: impl Fn(&[u8]) -> Result<T, E>,
+    ) -> Result<T, OperationError> {
+        let url = self.url(path, params)?;
+        let cache_key = url.to_string();
+        let cached = self.cached(&cache_key).await;
+        if let Some(answer) = cached.and_then(|body| read(&body).ok()) {
+            self.count_cached();
+            return Ok(answer);
+        }
+        let body = self.fetch(path, params, url, None).await?;
+        let answer = read(&body).map_err(|error| self.unreadable(error))?;
+        self.keep(&cache_key, body).await;
+        Ok(answer)
+    }
+
+    pub fn unreadable(&self, error: impl std::fmt::Display) -> OperationError {
         OperationError::new(
             ErrorKind::Unavailable,
             format!(
@@ -216,16 +239,16 @@ impl MetadataClient {
         if let Some(wait) = address.busy(call) {
             return Err(busy(address.host(), call, wait));
         }
-        match upstream {
-            Some(upstream) if !address.serves(*upstream, path, params) => Err(relay_refused(
-                Some(*upstream),
+        if !address.serves(*upstream, path, params) {
+            return Err(relay_refused(
+                *upstream,
                 address.host(),
                 None,
                 "unknown_path",
                 path,
-            )),
-            _ => Ok(()),
+            ));
         }
+        Ok(())
     }
 
     /// Only success bodies are cached; a cache write failure is logged and the body
@@ -236,18 +259,43 @@ impl MetadataClient {
         params: &[(&str, String)],
         source_key: Option<SourceKey<'_>>,
     ) -> Result<Vec<u8>, OperationError> {
-        let mut url = self.url(path, params)?;
+        let url = self.url(path, params)?;
         let cache_key = url.to_string();
-        let cached = if is_past_the_cache() {
-            None
-        } else {
-            self.cache.get(&cache_key).await
-        };
-        if let Some(body) = cached {
-            metrics::counter!("bowerbird_metadata_requests_total", "source" => self.name.as_str(), "answer" => "cache")
-                .increment(1);
+        if let Some(body) = self.cached(&cache_key).await {
+            self.count_cached();
             return Ok(body);
         }
+        let body = self.fetch(path, params, url, source_key).await?;
+        self.keep(&cache_key, body.clone()).await;
+        Ok(body)
+    }
+
+    async fn cached(&self, cache_key: &str) -> Option<Vec<u8>> {
+        if is_past_the_cache() {
+            return None;
+        }
+        self.cache.get(cache_key).await
+    }
+
+    fn count_cached(&self) {
+        metrics::counter!("bowerbird_metadata_requests_total", "source" => self.name.as_str(), "answer" => "cache")
+            .increment(1);
+    }
+
+    async fn keep(&self, cache_key: &str, body: Vec<u8>) {
+        if let Err(error) = self.cache.put(cache_key, body).await {
+            tracing::warn!(%error, "file cache write failed");
+        }
+    }
+
+    /// A success body from the network.
+    async fn fetch(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+        mut url: Url,
+        source_key: Option<SourceKey<'_>>,
+    ) -> Result<Vec<u8>, OperationError> {
         self.may_ask(path, params)?;
         // No key of Bowerbird's ever reaches a relay.
         // #2134: the relay token header is attached here.
@@ -270,11 +318,7 @@ impl MetadataClient {
                 None => request,
             }
         };
-        let body = self.send(path, request).await?;
-        if let Err(error) = self.cache.put(&cache_key, body.clone()).await {
-            tracing::warn!(%error, "file cache write failed");
-        }
-        Ok(body)
+        self.send(path, request).await
     }
 
     /// The body of a success answer. A relay answer that goes silent is asked once more on a new
@@ -371,6 +415,12 @@ impl MetadataClient {
             _ => {}
         }
         match answer {
+            // An id the relay's own paths do not know: the Title's absence.
+            RelayAnswer::Refusal(refusal)
+                if status == StatusCode::NOT_FOUND && refusal.error == "not_found" =>
+            {
+                self.failed(error, path)
+            }
             RelayAnswer::Refusal(refusal) => {
                 relay_refused(upstream, &host, Some(status), &refusal.error, path)
             }

@@ -27,6 +27,8 @@ mod onboarding;
 #[cfg(test)]
 mod query_plans;
 #[cfg(test)]
+mod relay_format;
+#[cfg(test)]
 mod relay_source;
 #[cfg(test)]
 mod repeats;
@@ -479,6 +481,9 @@ fn metadata_source(
         Ok(Through {
             films: Arc::new(bowerbird_tmdb::Tmdb::relayed(cache(), address.clone())),
             shows: Arc::new(bowerbird_tvdb::Tvdb::relayed(cache(), address.clone())),
+            format: Arc::new(bowerbird_metadata::RelayFormat::new(
+                bowerbird_http::MetadataClient::relayed(cache(), address.clone(), None),
+            )),
             about: bowerbird_http::MetadataClient::relayed(cache(), address.clone(), None),
             address,
         })

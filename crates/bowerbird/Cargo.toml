@@ -59,7 +59,9 @@ bowerbird-schedules = { workspace = true, features = ["testing"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
 bowerbird-skyhook = { workspace = true, features = ["testing"] }
 bowerbird-tvdb = { workspace = true, features = ["testing"] }
+bowerbird-upstream.workspace = true
 bowerbird-wants = { workspace = true, features = ["testing"] }
+flate2.workspace = true
 futures.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true
