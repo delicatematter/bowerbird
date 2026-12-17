@@ -52,7 +52,7 @@ pub(crate) struct Judged {
     pub spoken: Spoken,
     /// Every language it holds, `spoken.language` among them.
     pub audio: Vec<Language>,
-    /// Size per Part it holds; with none held, the whole Release.
+    /// Size per Part it is measured over; with none, the whole Release.
     pub quality: Quality,
     /// Its whole size against the running time of every Part it holds.
     pub measured: Measured,
@@ -564,7 +564,10 @@ fn judge(
         wanted.orders,
         &[],
     );
-    let mut held = match held(
+    let HeldParts {
+        mut held,
+        measured: measured_over,
+    } = match held(
         &parsed,
         &named,
         wanted.job_parts,
@@ -588,13 +591,13 @@ fn judge(
             return judged;
         }
     };
-    let parts = held.len().max(1) as u64;
+    let parts = measured_over.len().max(1) as u64;
     let quality = parsed
         .quality
         .with_size(release.bytes.map(|bytes| bytes / parts));
     let measured = Measured {
         bytes: release.bytes,
-        running: wanted.running_of(&held),
+        running: wanted.running_of(&measured_over),
         hdr_unread: false,
     };
     let refusal = held.iter().find_map(|part_id| {
@@ -931,11 +934,14 @@ pub(crate) fn held(
     holders: &HashMap<PartId, Holder>,
     uncounted: &HashSet<PartId>,
     left_out: &HashMap<PartId, LeftOut>,
-) -> Result<Vec<PartId>, (RuledOut, String)> {
+) -> Result<HeldParts, (RuledOut, String)> {
     let not_held = |reason: String| (RuledOut::Parts, reason);
     let own: Vec<&Part> = parts.iter().filter(|p| job_parts.contains(&p.id)).collect();
     if own.iter().all(|part| part.season.is_none()) {
-        return Ok(job_parts.to_vec());
+        return Ok(HeldParts {
+            held: job_parts.to_vec(),
+            measured: job_parts.to_vec(),
+        });
     }
     if parsed.season_part.is_some() {
         return Err(not_held(
@@ -953,10 +959,11 @@ pub(crate) fn held(
     if !names_some {
         return Err(not_held("names no episode".into()));
     }
-    let mut held = match named {
-        Named::Parts(held) => held.clone(),
+    let (mut held, mut measured) = match named {
+        Named::Parts(held) => (held.clone(), held.clone()),
         Named::Pack { aired, other } => {
-            pack_parts(aired, other, |part| pack_for.contains(&part.id))
+            let pack = pack_parts(aired, other, |part| pack_for.contains(&part.id));
+            (pack.read_for, pack.season)
         }
         Named::NoPart => return Err(not_held("names no Part: no aired season has it".into())),
         Named::Unsure(readings) => {
@@ -966,10 +973,11 @@ pub(crate) fn held(
                 let reason = format!("unsure: {}", unsure_words(readings));
                 return Err((RuledOut::Unsure, reason));
             }
-            Vec::new()
+            (Vec::new(), Vec::new())
         }
     };
     held.retain(|part| !uncounted.contains(&part.id));
+    measured.retain(|part| !uncounted.contains(&part.id));
     if !held.iter().any(|part| job_parts.contains(&part.id)) {
         return Err(not_held(match own.as_slice() {
             [part] => format!("does not hold {}", label(part)),
@@ -996,22 +1004,47 @@ pub(crate) fn held(
             return Err(not_held(format!("{also}holds {}, {state}", label(part))));
         }
     }
-    Ok(held.iter().map(|part| part.id.clone()).collect())
+    let ids = |parts: Vec<&Part>| parts.into_iter().map(|part| part.id.clone()).collect();
+    Ok(HeldParts {
+        held: ids(held),
+        measured: ids(measured),
+    })
 }
 
-/// A season pack's Parts (`Named::Pack`): its aired season's first, another order's season
-/// only when the aired one holds none of `own`, and then only those of `own`. Fetch then
-/// places it by its file list alone (`Engine::file_list`).
+/// What [`held`] finds a Release holds.
+pub(crate) struct HeldParts {
+    pub held: Vec<PartId>,
+    /// The Parts its size per hour is over: a season pack's every episode.
+    pub measured: Vec<PartId>,
+}
+
+/// A season pack's Parts (`Named::Pack`): its aired season's first, else the first other
+/// order's season that holds one of `own`. Fetch then places it by its file list alone
+/// (`Engine::file_list`).
 pub(crate) fn pack_parts<'a>(
     aired: &[&'a Part],
-    other: &[&'a Part],
+    other: &[Vec<&'a Part>],
     own: impl Fn(&Part) -> bool,
-) -> Vec<&'a Part> {
+) -> SeasonPack<'a> {
     if aired.iter().any(|part| own(part)) {
-        aired.to_vec()
-    } else {
-        other.iter().copied().filter(|part| own(part)).collect()
+        return SeasonPack {
+            season: aired.to_vec(),
+            read_for: aired.to_vec(),
+        };
     }
+    let found = other
+        .iter()
+        .find(|season| season.iter().any(|part| own(part)));
+    let season = found.cloned().unwrap_or_default();
+    let read_for = season.iter().copied().filter(|part| own(part)).collect();
+    SeasonPack { season, read_for }
+}
+
+pub(crate) struct SeasonPack<'a> {
+    /// Every episode of the season it is read as (#2376).
+    pub season: Vec<&'a Part>,
+    /// Under another order's season, only those of `own`.
+    pub read_for: Vec<&'a Part>,
 }
 
 /// The episodes among `parts` that `parsed` names, its season and numbers read in every one
@@ -1147,6 +1180,7 @@ mod tests {
         held(
             parsed, &named, job_parts, job_parts, parts, holders, uncounted, left_out,
         )
+        .map(|holding| holding.held)
         .map_err(|(_, reason)| reason)
     }
 
@@ -1662,6 +1696,103 @@ mod tests {
         let (judged, best) = run_show(&HashMap::new(), &HashMap::new(), &names);
         assert_eq!(best, Some(1), "the pack meets no Level: {judged:?}");
         assert_eq!(judged[1].held, [part_id(10)]);
+    }
+
+    /// Two Hollows: aired S1 of 2 (Parts 1 and 2), aired S2 of 10 (Parts 3 to 12), each an
+    /// hour. `alternate` swaps the seasons; `dvd`, when given, numbers aired S1 as its S1
+    /// too. The Job is aired S2E09 and S2E10. Judges a 40 GB `name` on [`four_k`].
+    fn two_hollows_pack(name: &str, dvd: bool) -> Judged {
+        use bowerbird_core::plugin::{EpisodeOrder, EpisodeOrderName, OrderedEpisode};
+        let parts: Vec<Part> = (1..=12)
+            .map(|id| {
+                let (season, number) = if id <= 2 { (1, id) } else { (2, id - 2) };
+                let state = if id >= 11 {
+                    PartState::Searching
+                } else {
+                    PartState::Missing
+                };
+                let number = u32::try_from(number).unwrap();
+                let tvdb_id = Some(u64::try_from(100 + id).unwrap());
+                Part {
+                    tvdb_id,
+                    ..part(id, Some(season), Some(number), state)
+                }
+            })
+            .collect();
+        let numbered = |order, season_of: fn(u32) -> u32| EpisodeOrder {
+            order,
+            episodes: (parts.iter())
+                .map(|part| OrderedEpisode {
+                    tvdb_id: part.tvdb_id.unwrap(),
+                    season: season_of(part.season.unwrap()),
+                    number: part.number.unwrap(),
+                })
+                .collect(),
+        };
+        let mut orders = Vec::new();
+        if dvd {
+            orders.push(numbered(EpisodeOrderName::Dvd, |season| season));
+        }
+        orders.push(numbered(EpisodeOrderName::Alternate, |season| 3 - season));
+        let orders = Orders::new(&orders, &parts);
+        let show = Title {
+            kind: Kind::Show,
+            name: "Two Hollows".into(),
+            year: None,
+            ..title()
+        };
+        let running: HashMap<PartId, u32> = parts.iter().map(|p| (p.id.clone(), 60)).collect();
+        let job = [part_id(11), part_id(12)];
+        let wanted = Wanted {
+            title: &show,
+            languages: &Languages::default(),
+            job_parts: &job,
+            pack_for: &job,
+            parts: &parts,
+            on_disk: &HashMap::new(),
+            sharing: &HashMap::new(),
+            refused: &HashMap::new(),
+            running: &running,
+            holders: &HashMap::new(),
+            uncounted: &HashSet::new(),
+            left_out: &HashMap::new(),
+            done: false,
+            when_done: WhenDone::LevelOrLanguage,
+            same_named: &[],
+            orders: &orders,
+        };
+        let pack = vec![sized(name, 40)];
+        let (order, used) = (TrackerOrder::default(), trackers_of(&pack));
+        let (mut judged, _) = decide(&ShowParser, &four_k(), &wanted, &order, &used, pack);
+        judged.remove(0)
+    }
+
+    /// #2376: a pack read under another order's season is measured over every episode it
+    /// holds, as one read in the aired order is: 40 GB over ten hours, 4 GB/h, meets 1080p.
+    /// It takes the Job's two. Before, it was measured over the Job's two: 20 GB/h, no Level.
+    ///
+    /// Mutation: `held` measuring a pack over `read_for` reads 20 GB/h and no fit.
+    #[test]
+    fn a_pack_under_another_orders_season_is_measured_over_every_episode_it_holds() {
+        let other = two_hollows_pack("Two.Hollows.S01.1080p.WEB-DL-G", false);
+        let aired = two_hollows_pack("Two.Hollows.S02.1080p.WEB-DL-G", false);
+        assert_eq!(other.measured.bytes_per_hour(), Some(4 * GB));
+        assert_eq!(other.measured, aired.measured);
+        assert_eq!(other.quality, aired.quality);
+        assert_eq!(other.fit.map(|fit| fit.level), Some(1));
+        assert_eq!(other.outcome, StepOutcome::Accepted);
+        assert_eq!(other.held, [part_id(11), part_id(12)]);
+    }
+
+    /// #2376: a pack is one order's season. `dvd`'s S1 is aired S1, none of the Job's, so the
+    /// pack is `alternate`'s S1 alone: ten episodes, not twelve.
+    ///
+    /// Mutation: `pack_parts` joining every order's season reads 40 GB over twelve hours.
+    #[test]
+    fn a_pack_under_another_order_is_measured_over_that_orders_season_alone() {
+        let judged = two_hollows_pack("Two.Hollows.S01.1080p.WEB-DL-G", true);
+        assert_eq!(judged.measured.bytes_per_hour(), Some(4 * GB));
+        assert_eq!(judged.held, [part_id(11), part_id(12)]);
     }
 
     /// #335: a pack is judged per episode, taken when it brings more than one, and brings

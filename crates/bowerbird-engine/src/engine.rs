@@ -5983,7 +5983,8 @@ impl Engine {
         let moving: Vec<PlacementMethod> = std::iter::once(PlacementMethod::Move)
             .chain(methods.iter().copied())
             .collect();
-        // Decide measured the Release over every Part it holds.
+        // #2395: shares a pack's bytes over the Parts it takes, not every episode Decide
+        // measured it over.
         let held_ids: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
         // A Part skipped since the grab is not placed.
         let wanted: Vec<Part> = held

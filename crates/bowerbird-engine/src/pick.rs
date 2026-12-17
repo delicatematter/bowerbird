@@ -365,7 +365,7 @@ fn named(
             Named::Pack { aired, .. } if aired.is_empty() => (Vec::new(), Vec::new()),
             Named::Pack { aired, other } => {
                 let covered = |part: &Part| part.state != PartState::Skipped;
-                let read = decide::pack_parts(&aired, &other, covered);
+                let read = decide::pack_parts(&aired, &other, covered).read_for;
                 let named = if read.is_empty() { aired.clone() } else { read };
                 (named, aired)
             }
@@ -521,6 +521,7 @@ fn pick_parts(
         &subject.inputs.left_out,
     )
     .map_err(|(_, reason)| reason)?
+    .held
     .into_iter()
     .filter(|part| job_parts.contains(part))
     .collect();
