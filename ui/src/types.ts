@@ -5001,7 +5001,7 @@ export type TitleRemoveOutput = {
   applied: boolean;
   /**
    * `removed`, with `n files deleted` when it deleted any; null for a plan and for a
-   * Title removed already: nothing is logged.
+   * Title removed already: nothing is logged. #2492: a plan answers what saving would log.
    */
   change: string | null;
   /**
@@ -5196,7 +5196,7 @@ export type WantRescopeOutput = {
   applied: boolean;
   /**
    * The Parts moved, e.g. `3 parts skipped · 1 back`, or `scope changed` when none did; null
-   * for a plan and for the Scope it had: nothing is logged.
+   * for the Scope it has. On a plan, what saving would log.
    */
   change: string | null;
   /** Nothing in the new Scope is missing and it cannot grow, so the Want is done. */

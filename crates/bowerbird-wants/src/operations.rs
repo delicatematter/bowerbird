@@ -921,7 +921,7 @@ pub struct WantRescopeOutput {
     /// False for a plan.
     pub applied: bool,
     /// The Parts moved, e.g. `3 parts skipped · 1 back`, or `scope changed` when none did; null
-    /// for a plan and for the Scope it had: nothing is logged.
+    /// for the Scope it has. On a plan, what saving would log.
     pub change: Option<String>,
 }
 
@@ -968,15 +968,13 @@ impl Operation for WantRescope {
                 )
             })
             .await?;
-        let applied = commit == want::Commit::Apply;
-        let change = rescoped.change().filter(|_| applied);
         Ok(WantRescopeOutput {
+            change: rescoped.change(),
             want: rescoped.want,
             unskipped: rescoped.unskipped,
             skipped: rescoped.skipped,
             fulfilled: rescoped.fulfilled,
-            applied,
-            change,
+            applied: commit == want::Commit::Apply,
         })
     }
 }

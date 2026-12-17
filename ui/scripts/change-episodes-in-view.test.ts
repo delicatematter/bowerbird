@@ -39,7 +39,7 @@ const answers: Answers = {
     seasons: [season], title, unchecked: null, upgrades: [], upgrading: false, want, want_state: "downloading",
   },
   want_get: { needs_help: [], want: detail, seasons: [season] },
-  want_rescope: { fulfilled: false, skipped: [], unskipped: [] },
+  want_rescope: { applied: false, change: null, fulfilled: false, skipped: [], unskipped: [], want },
   warning_list: { items: [], total: 0, next_offset: null },
   refusal_list: { refusals: [], seeding: [] },
   profile_list: { profiles: [], new_want_profile_id: "hd", new_want_users: {}, titles: {}, remove_refused: {} },

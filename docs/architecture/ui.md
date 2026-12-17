@@ -13,7 +13,7 @@
 **Revisit if:** someone scrolls past a few thousand cards and it drags; offset paging is fine while the list stays in the thousands.
 
 ### A new Want's Scope is previewed in the browser
-**Chose:** `title_lookup` fetches the show's episodes without storing anything; the browser counts which fall in the chosen Scope, with `Scope::includes`' rule that specials join `all` only when asked. An existing Want previews with `want_rescope`'s plan.
+**Chose:** `title_lookup` fetches the show's episodes without storing anything; the browser counts which fall in the chosen Scope, with `Scope::includes`' rule that specials join `all` only when asked. An existing Want previews with `want_rescope`'s plan, and reads No change only when the plan's `change` is null: New episodes moves no Part (#2428).
 **Over:** a `plan` on `want_add`, or adding the Want paused and re-scoping it.
 **Because:** the episodes exist only after match, so a plan on `want_add` would have to match too; a paused Want left behind by a closed tab is litter, and the worker could match it first. Counting a Selection over known episodes is a few lines; `future` cannot change the count before saving.
 **Revisit if:** the Scope rules grow beyond Selection membership (e.g. a Part's state decides), when the browser's count would drift from the store's.

@@ -126,6 +126,36 @@ async fn asking_again_keeps_a_shows_scope_unless_it_names_another() {
     assert_eq!(events(&world).await, logged, "no Event");
 }
 
+/// #2428: the Want page's preview reads a plan's `change`; New episodes moves no Part.
+#[tokio::test]
+async fn a_plan_answers_the_change_saving_would_log() {
+    let world = World::new();
+    let registry = world.registry(&profiles());
+    let scope = json!({"selection": {"seasons": [], "parts": [{"season": 1, "number": 1}]}, "future": true});
+    let show = json!({"kind": "show", "name": "Lantern Bay", "year": 2023, "profile_id": "hd", "scope": scope});
+    let added = call(&registry, "want_add", show).await;
+    let logged = events(&world).await;
+
+    let mut off = scope.clone();
+    off["future"] = json!(false);
+    let plan = json!({"want_id": added["id"], "scope": off, "plan": true});
+    let planned = call(&registry, "want_rescope", plan).await;
+    assert_eq!(planned["change"], "scope changed", "{planned}");
+    assert_eq!(planned["applied"], false);
+    assert_eq!(planned["want"]["scope"]["future"], false);
+
+    let same = json!({"want_id": added["id"], "scope": scope, "plan": true});
+    let planned = call(&registry, "want_rescope", same).await;
+    assert_eq!(
+        planned["change"],
+        Value::Null,
+        "the Scope it has: {planned}"
+    );
+    assert_eq!(events(&world).await, logged, "a plan logs nothing");
+    let got = call(&registry, "want_get", json!({"want_id": added["id"]})).await;
+    assert_eq!(got["want"]["scope"]["future"], true, "a plan saves nothing");
+}
+
 #[tokio::test]
 async fn a_removed_kind_is_refused() {
     let world = World::new();

@@ -367,7 +367,18 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
       {none ? (
         <ScopePreview wanted={[]} skipped={[]} />
       ) : (
-        plan && <ScopePreview wanted={plan.unskipped.map((change) => change.part)} skipped={plan.skipped.map((change) => change.part)} existing />
+        plan && (
+          <ScopePreview
+            wanted={plan.unskipped.map((change) => change.part)}
+            skipped={plan.skipped.map((change) => change.part)}
+            existing={{
+              changed: plan.change !== null,
+              future: plan.want.scope.future,
+              wasFuture: want.scope.future,
+              scope: scopeLabel(plan.want.scope, want.title.kind),
+            }}
+          />
+        )
       )}
       {error && <ErrorBox error={error} />}
       <SaveCancel className="actions" disabled={saving || none || !plan} onSave={save} onCancel={onClose} />

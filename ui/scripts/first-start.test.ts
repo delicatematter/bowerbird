@@ -95,7 +95,7 @@ test("the add dialog counts the specials it leaves out as specials", async () =>
 
 test("a Want's rescope counts specials apart too", async () => {
   const page = await mount(
-    () => createElement(ScopePreview, { wanted: [], skipped: [special(1), special(2)], existing: true }),
+    () => createElement(ScopePreview, { wanted: [], skipped: [special(1), special(2)], existing: { changed: true, future: false, wasFuture: false, scope: "Season 1" } }),
     "/",
     answers(),
   );

@@ -80,6 +80,16 @@
     "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
   },
   {
+    "file": "src/scope.tsx",
+    "text": "wants new episodes",
+    "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
+  },
+  {
+    "file": "src/scope.tsx",
+    "text": "wants x",
+    "reason": "A verb, not the product noun (docs/architecture/vocabulary.md, Case on pages)."
+  },
+  {
     "file": "src/words.ts",
     "text": "Waits for its digital or disc release",
     "reason": "A film coming out, not a Release."

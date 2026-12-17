@@ -206,20 +206,22 @@ function EpisodeName({ episode }: { episode: Episode }) {
 export function ScopePreview(props: {
   wanted: { season: number | null }[];
   skipped: { season: number | null }[];
-  existing?: boolean;
+  /** The plan's: whether saving changes the Want, New episodes as it would save them, and the Scope's label. */
+  existing?: { changed: boolean; future: boolean; wasFuture: boolean; scope: string };
   /** A new Want's `future`: with nothing wanted now, it still waits for new episodes. */
   future?: boolean;
 }) {
   const { wanted, skipped, existing, future } = props;
   if (existing) {
-    if (wanted.length === 0 && skipped.length === 0) return <p className="preview muted">No change</p>;
+    if (!existing.changed) return <p className="preview muted">No change</p>;
     const moves = [
       wanted.length > 0 && `wants ${episodeCount(wanted)} more`,
       skipped.length > 0 && `stops wanting ${episodeCount(skipped)}`,
-    ];
+      existing.future !== existing.wasFuture && (existing.future ? "wants new episodes" : "stops wanting new episodes"),
+    ].filter(Boolean);
     return (
       <p className="preview">
-        Saving {moves.filter(Boolean).join(" and ")}
+        Saving {moves.length > 0 ? moves.join(" and ") : `wants ${existing.scope}`}
         {skipped.length > 0 && <span className="muted"> Files already in the Library stay.</span>}
       </p>
     );
