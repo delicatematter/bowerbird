@@ -3,7 +3,7 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { call } from "./api";
 import { AskAgain, CancelWant } from "./cancel-want";
-import { ErrorBox, KindTag, Poster, ReleaseName, Tags, mediaPathPage, useAction, useLoad, useMediaPaths, Year } from "./common";
+import { ErrorBox, KindTag, Loading, Poster, ReleaseName, Tags, mediaPathPage, useAction, useLoad, useMediaPaths, Year } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { FieldError } from "./fields";
 import { named } from "./live";
@@ -50,7 +50,6 @@ import {
   isShow,
   durationLabel,
   partNumbers,
-  nameAndYear,
   removeTitleQuestion,
   sizeLabel,
   withoutYear,
@@ -111,11 +110,11 @@ export function TitleHead(props: {
   );
 }
 
-/** The panel a head button has open: Pick Release at a film, season or episode, or Change match. */
-export type HeadPanel = { pick: PickAt } | { rematch: true } | undefined;
+/** The panel a head button has open: Pick Release at a film, season or episode, Change match, or Move to. */
+export type HeadPanel = { pick: PickAt } | { rematch: true } | { move: true } | undefined;
 
 /**
- * Ask again, Search now, Pick Release, Change match…, Cancel Want… and Remove…, each where its rule offers it.
+ * Ask again, Search now, Pick Release, Change match…, Cancel Want…, Move to… and Remove…, each where its rule offers it.
  * A button that opens a panel stays, pressed, while its panel is open; a second click closes it.
  */
 export function HeadActions(props: {
@@ -138,6 +137,7 @@ export function HeadActions(props: {
   const pickable = wantable && (!want || offers(want.state, "pick")) && (show ? parts.some((part) => part.season != null && part.state !== "skipped" && part.out) : !!parts[0]?.out);
   const picking = panel !== undefined && "pick" in panel;
   const rematching = panel !== undefined && "rematch" in panel;
+  const moving = panel !== undefined && "move" in panel;
   return (
     <>
       {want && detail?.ask_again && offers(want.state, "ask_again") && <AskAgain want={want} scope={detail.ask_again} />}
@@ -149,7 +149,11 @@ export function HeadActions(props: {
       )}
       {wantable && <ChangeMatch title={title} open={rematching} onToggle={() => onPanel(rematching ? undefined : { rematch: true })} />}
       {want && offers(want.state, "cancel") && <CancelWant want={want} downloads={downloads} onChanged={onCanceled} />}
-      {parts.some((part) => part.state === "available") && <MoveTo title={title} />}
+      {parts.some((part) => part.state === "available") && (
+        <button type="button" aria-pressed={moving} onClick={() => onPanel(moving ? undefined : { move: true })}>
+          Move to…
+        </button>
+      )}
       <Remove title={title} wanted={!asks(want)} />
     </>
   );
@@ -263,56 +267,86 @@ export function Rematch({ title, onDone }: { title: Title; onDone: () => void })
   );
 }
 
-/** Move to: `title_move`'s plan, for the Media path picked in it, then the move it showed (#2128). */
-function MoveTo({ title }: { title: Title }) {
-  const confirm = useConfirm<TitleMoveOutput>();
-  const plan = confirm.asking;
-  const action = useAction();
-  const busy = action.pending;
+/**
+ * Move to (#2128): `title_move`'s plan for the Media path picked, then the move it showed. Nothing is picked until the person picks (#2194): until then only what holds for every pick shows.
+ */
+export function MoveTo({ title, onDone }: { title: Title; onDone: () => void }) {
+  const [plan, setPlan] = useState<TitleMoveOutput>();
+  const [chosen, setChosen] = useState<string>();
+  const planning = useAction();
+  const moving = useAction();
+  const busy = planning.pending || moving.pending;
+  const opener = useRef<Element | null>(null);
+  const select = useId();
   const preview = (to?: string) =>
-    action.run(() => call<TitleMoveOutput>("title_move", { title_id: title.id, plan: true, ...(to ? { media_path_id: to } : {}) }), confirm.ask);
-  // A refused apply closes the confirm, so "Move to…" plans again.
+    planning.run(() => call<TitleMoveOutput>("title_move", { title_id: title.id, plan: true, ...(to ? { media_path_id: to } : {}) }), setPlan);
+  useEffect(() => {
+    opener.current = document.activeElement;
+    void preview();
+  }, []);
+  const close = () => {
+    onDone();
+    if (opener.current instanceof HTMLElement) opener.current.focus();
+  };
+  // A refused apply plans the pick again, so Move applies only what is shown.
   const apply = (shown: TitleMoveOutput) =>
-    action.run(
-      () =>
-        call<TitleMoveOutput>("title_move", { title_id: title.id, media_path_id: shown.to, files: shown.files }).catch((e: unknown) => {
-          confirm.done();
-          throw e;
-        }),
-      () => {
-        confirm.done();
-        say({ word: MOVED_LABEL, ...titleNamed(title) });
-      },
-    );
+    moving
+      .run(
+        () => call<TitleMoveOutput>("title_move", { title_id: title.id, media_path_id: shown.to, files: shown.files }),
+        () => {
+          onDone();
+          say({ word: MOVED_LABEL, ...titleNamed(title) });
+        },
+      )
+      .then((moved) => {
+        if (!moved) void preview(shown.to);
+      });
+  // The plan for the pick only: the one before it, or a failed re-plan's, is for another Media path.
+  const shown = chosen !== undefined && plan?.to === chosen ? plan : undefined;
   return (
-    <>
-      {plan ? (
+    <section className="panel">
+      <h2>Move to</h2>
+      {!plan && planning.pending && <Loading />}
+      {plan && (
         <Confirm
           as="div"
-          action={busy ? "Moving…" : "Move"}
+          action={moving.pending ? "Moving…" : "Move"}
           busy={busy}
-          refused={plan.refused.length > 0}
-          onConfirm={() => apply(plan)}
-          onBack={confirm.back}
+          refused={!shown || shown.refused.length > 0}
+          onConfirm={() => shown && apply(shown)}
+          onBack={close}
         >
           <div className="move-to">
-            <label>
-              Move {nameAndYear(title.name, title.year)} to{" "}
-              <select value={plan.to} disabled={busy} onChange={(e) => preview(e.target.value)}>
+            <span>
+              <label htmlFor={select}>Media path</label>{" "}
+              <select
+                id={select}
+                value={chosen ?? ""}
+                disabled={busy}
+                onChange={(e) => {
+                  setChosen(e.target.value);
+                  void preview(e.target.value);
+                }}
+              >
+                {chosen === undefined && (
+                  <option value="" disabled>
+                    None
+                  </option>
+                )}
                 {plan.offered.map((id) => (
                   <option key={id} value={id}>
                     {id === plan.by_rules ? `${id} · ${BY_RULES_LABEL}` : id}
                   </option>
                 ))}
               </select>
-            </label>
+            </span>
             <div className="table-scroll">
               <table className="data stack">
                 <thead>
                   <tr>
                     <th>File</th>
                     <th>Size</th>
-                    <th>How</th>
+                    {shown && <th>How</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -330,31 +364,31 @@ function MoveTo({ title }: { title: Title }) {
                       <td data-label="Size" className="figure">
                         {sizeLabel(file.bytes)}
                       </td>
-                      <td data-label="How">{MOVE_METHOD_LABEL[file.method]}</td>
+                      {shown && <td data-label="How">{MOVE_METHOD_LABEL[file.method]}</td>}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            {plan.copies && (
+            {shown?.copies && (
               <dl className="facts">
                 <dt>Needs</dt>
-                <dd className="figure">{sizeLabel(plan.needs_bytes)}</dd>
+                <dd className="figure">{sizeLabel(shown.needs_bytes)}</dd>
                 <dt>Free</dt>
-                <dd className="figure">{plan.free_bytes == null ? "Unknown" : sizeLabel(plan.free_bytes)}</dd>
-                {plan.deletes_folder && (
+                <dd className="figure">{shown.free_bytes == null ? "Unknown" : sizeLabel(shown.free_bytes)}</dd>
+                {shown.deletes_folder && (
                   <>
                     <dt>Deletes</dt>
                     <dd>
-                      <code>{plan.deletes_folder}</code>
+                      <code>{shown.deletes_folder}</code>
                     </dd>
                   </>
                 )}
               </dl>
             )}
-            {plan.refused.length > 0 && (
+            {shown && shown.refused.length > 0 && (
               <ul>
-                {plan.refused.map((refusal) => (
+                {shown.refused.map((refusal) => (
                   <li key={`${refusal.cause}:${refusal.reason}`}>
                     <span className="pill pill-trouble">{MOVE_REFUSED_LABEL[refusal.cause]}</span> {refusal.reason}
                   </li>
@@ -363,13 +397,10 @@ function MoveTo({ title }: { title: Title }) {
             )}
           </div>
         </Confirm>
-      ) : (
-        <button ref={confirm.opener} type="button" disabled={busy} onClick={() => preview()}>
-          Move to…
-        </button>
       )}
-      {action.error && <ErrorBox error={action.error} />}
-    </>
+      {planning.error && <ErrorBox error={planning.error} />}
+      {moving.error && <ErrorBox error={moving.error} />}
+    </section>
   );
 }
 

@@ -107,7 +107,7 @@ import { Help } from "../help";
 import { Switch } from "../switch";
 import { ColumnTable, type Columns } from "../columns";
 import { useConfirm } from "../confirm";
-import { HeadActions, MissedFacts, MediaPathValue, Rematch, TitleHead, useAttempt, useWantDetail, type HeadPanel } from "../title-head";
+import { HeadActions, MissedFacts, MediaPathValue, MoveTo, Rematch, TitleHead, useAttempt, useWantDetail, type HeadPanel } from "../title-head";
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, or a Nudge `rereadsTitle` takes. */
 export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
@@ -290,6 +290,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
 
       {!want && <Identify title={title} />}
       {panel && "rematch" in panel && <Rematch title={title} onDone={() => setPanel(undefined)} />}
+      {panel && "move" in panel && <MoveTo title={title} onDone={() => setPanel(undefined)} />}
       {picking && (!show || picking.season == null) && pickPanel}
 
       {addDialog}

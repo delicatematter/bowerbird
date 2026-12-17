@@ -350,6 +350,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #2005: the same actions sat in a column on one page and in a row on the other, a wanted film's Title page lacked Search now and Cancel want, and buttons vanished on a click while the row reflowed. One component puts a new action on both pages.
 **Revisit if:** the two pages need actions the other must not offer.
 
+### Move to opens with no Media path chosen
+**Chose:** Move to… opens a panel under the head, at the page's width. Its Media path select starts on None, and Move stays off until a pick. Until then the panel shows only what holds for every pick: each file and its size. `title_move` itself still plans for the rules' pick when asked without one.
+**Over:** opening on the plan's own `to`, the rules' pick or the first other Media path.
+**Because:** #2194: the page chose a destination the person never picked, and the plan in the head's middle column wrapped each file path over several lines. An agent calling `title_move` asks for a plan it then reads, so a default there costs nothing.
+**Revisit if:** people pick the rules' Media path almost every time.
+
 ### A season's switch widens or narrows the Want in one click
 **Chose:** a Switch per season on a show's page, on while the Scope takes the season whole. On calls `want_add` naming only that season; off calls `want_rescope` with every other season. The page reads `want_get` for the Want's word and second line.
 **Over:** the Add dialog per season, as before; serving `WantDetail` from `title_get`.

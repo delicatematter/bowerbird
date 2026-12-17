@@ -63,7 +63,7 @@ import {
 } from "../words";
 import { offers } from "../want-actions";
 import { touchesTitle } from "./TitlePage";
-import { HeadActions, MediaPathValue, MissedFacts, Rematch, TitleHead, searchedNotice, type HeadPanel } from "../title-head";
+import { HeadActions, MediaPathValue, MissedFacts, MoveTo, Rematch, TitleHead, searchedNotice, type HeadPanel } from "../title-head";
 import { WarningItem } from "./Warnings";
 
 /**
@@ -174,6 +174,7 @@ export function WantPage({ wantId }: { wantId: string }) {
       {!want.matched && <MatchPicker want={want} onMatched={() => refresh()} />}
 
       {panel && "rematch" in panel && <Rematch title={title} onDone={() => setPanel(undefined)} />}
+      {panel && "move" in panel && <MoveTo title={title} onDone={() => setPanel(undefined)} />}
       {panel && "pick" in panel && (
         <TitlePick key={JSON.stringify(panel.pick)} title={title} parts={parts} at={panel.pick} onClose={() => setPanel(undefined)} />
       )}

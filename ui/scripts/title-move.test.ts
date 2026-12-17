@@ -1,10 +1,11 @@
 // pnpm test
 // #2128: the Title head's Move to… opens title_move's plan, with each file's size and how it
 // moves, and Move applies the move it showed. A refused plan shows each refusal's word and reason.
+// #2194: it opens as a panel of the page with no Media path chosen.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
-import { calls, done, load, mount, words, type Answers } from "./page.ts";
+import { calls, done, load, mount, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -59,31 +60,69 @@ function answers(): Answers {
 const open = () => mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, answers());
 const moves = () => calls.filter((call) => call.name === "title_move").map((call) => call.args);
 
+const select = (page: Page) => page.findAll((element) => element.matches(".panel select"))[0] as HTMLSelectElement;
+
+// Mutation: `chosen` starting at `plan.to`: the select reads archive and Move is on.
+test("Move to… opens with no Media path chosen, and Move stays off until one is", async () => {
+  const page = await open();
+  await page.click(page.find("Move to…", "button"));
+  assert.deepEqual(moves(), [{ title_id: TITLE_ID, plan: true }]);
+  assert.equal(select(page).value, "");
+  assert.equal(page.find<HTMLButtonElement>("Move", "button").disabled, true);
+  const heads = page.findAll((element) => element.matches(".confirm th")).map(words);
+  assert.deepEqual(heads, ["File", "Size"], "how a file moves depends on where");
+  assert.doesNotMatch(page.text(), /Deletes/);
+
+  await page.choose(select(page), "archive");
+  assert.equal(page.find<HTMLButtonElement>("Move", "button").disabled, false);
+});
+
+// Mutation: the `htmlFor` dropped from the select's label: no label names it.
+test("the Media path select has a name", async () => {
+  const page = await open();
+  await page.click(page.find("Move to…", "button"));
+  const named = page.findAll((element) => element instanceof HTMLLabelElement && element.htmlFor === select(page).id);
+  assert.deepEqual(named.map(words), ["Media path"]);
+});
+
+// Mutation: `HeadActions` drawing the Move panel in the head row: it is no longer the page's own panel.
+test("Move to opens a panel of the page, under the head, and Keep closes it", async () => {
+  const page = await open();
+  const opener = page.find<HTMLButtonElement>("Move to…", "button");
+  await page.click(opener);
+  assert.equal(opener.getAttribute("aria-pressed"), "true");
+  const panel = select(page).closest("section.panel");
+  assert.ok(panel && panel.parentElement?.tagName === "ARTICLE", "the panel sits in the page, not in the head");
+  await page.click(page.find("Keep", "button"));
+  assert.equal(page.findAll((element) => element.matches(".panel select")).length, 0);
+  assert.equal(opener.getAttribute("aria-pressed"), "false");
+});
+
 // Mutation: `apply` sending no `files`: the apply's args lack the plan's files.
 test("Move to… shows each file's size and method, and Move applies the move it showed", async () => {
   const page = await open();
   await page.click(page.find("Move to…", "button"));
-  assert.deepEqual(moves(), [{ title_id: TITLE_ID, plan: true }]);
+  await page.choose(select(page), "archive");
+  assert.deepEqual(moves(), [{ title_id: TITLE_ID, plan: true }, { title_id: TITLE_ID, plan: true, media_path_id: "archive" }]);
   const rows = page.findAll((element) => element.matches(".confirm tbody tr")).map((row) => [...row.children].map(words));
   assert.deepEqual(rows, [
     ["Quillmere (2019)/Quillmere (2019).en.srt", "41KB", "Copy"],
     ["Quillmere (2019)/Quillmere (2019).mkv Seeding", "4GB", "Copy"],
   ]);
   const options = page.findAll((element) => element.matches(".confirm option")).map(words);
-  assert.deepEqual(options, ["archive · By rules", "cold"]);
+  assert.deepEqual(options, ["archive · By rules", "cold"], "None leaves once a Media path is chosen");
   assert.match(page.text(), /Deletes\s*\/media\/films\/Quillmere \(2019\)/);
 
   await page.click(page.find("Move", "button"));
   assert.deepEqual(moves().at(-1), { title_id: TITLE_ID, media_path_id: "archive", files: FILES });
-  assert.equal(page.findAll((element) => element.matches(".confirm")).length, 0, "the confirm closes once moved");
+  assert.equal(page.findAll((element) => element.matches(".confirm")).length, 0, "the panel closes once moved");
 });
 
 // Mutation: the refusals list left out: no "No room" in the confirm.
 test("a refused Media path shows its word and reason, and Move stays off", async () => {
   const page = await open();
   await page.click(page.find("Move to…", "button"));
-  const select = page.findAll((element) => element.matches(".confirm select"))[0] as HTMLSelectElement;
-  await page.choose(select, "cold");
+  await page.choose(select(page), "cold");
   assert.deepEqual(moves().at(-1), { title_id: TITLE_ID, plan: true, media_path_id: "cold" });
   const refused = page.findAll((element) => element.matches(".confirm li")).map(words);
   assert.deepEqual(refused, ["No room the copy needs 4.00GB, Media path cold has 2.00GB free"]);
