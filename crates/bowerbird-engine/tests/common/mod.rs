@@ -561,8 +561,11 @@ pub fn now() -> i64 {
     bowerbird_core::date::now_seconds()
 }
 
+/// A day in seconds.
+pub const DAY: i64 = 86_400;
+
 /// Seven days in seconds.
-pub const WEEK: i64 = 7 * 86_400;
+pub const WEEK: i64 = 7 * DAY;
 
 /// A Managed Tracker rule with `days` of seed time.
 pub fn managed(

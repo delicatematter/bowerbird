@@ -666,44 +666,91 @@ async fn a_film_with_no_dates_and_a_past_year_reads_out_and_is_searched() {
     assert!(life.feed.searches() > 0, "searched");
 }
 
-/// BEHAVIORS.md 6.11, #2245: a film reading Unreleased is looked up about weekly, so a
-/// date its source announces later is learned and the film searched once out. Once out, it
-/// is not looked up again.
-#[tokio::test(start_paused = true)]
-async fn an_unreleased_film_is_looked_up_weekly_and_learns_its_date() {
-    let asked = json!({"profile_id": "hd", "kind": "film", "name": "Saltmere"});
-    let mut life = Life::new(asked).await;
-    let undated = TitleMetadata {
-        name: "Saltmere".into(),
+/// A film of `name` with no date and no year: not out yet (6.1).
+fn undated(name: &str) -> TitleMetadata {
+    TitleMetadata {
+        name: name.into(),
         year: None,
         parts: vec![PartMetadata::default()],
         ..heron()
-    };
-    life.source.lists(undated.clone());
+    }
+}
+
+/// BEHAVIORS.md 6.11 (#2500): a film not out yet is looked up a day after its last lookup,
+/// the match included, and not before.
+#[tokio::test(start_paused = true)]
+async fn a_film_not_out_yet_is_looked_up_after_a_day_and_not_before() {
+    let asked = json!({"profile_id": "hd", "kind": "film", "name": "Saltmere"});
+    let mut life = Life::new(asked).await;
+    life.source.lists(undated("Saltmere"));
+    life.run().await;
+    assert_eq!(life.word().await, "unreleased");
+    let matched = life.source.lookups();
+
+    life.now += common::DAY / 2;
+    life.refresh(undated("Saltmere")).await;
+    assert_eq!(life.source.lookups(), matched, "half a day after the match");
+
+    life.now += common::DAY / 2;
+    life.refresh(undated("Saltmere")).await;
+    assert_eq!(life.source.lookups(), matched + 1, "a day after the match");
+
+    life.now += common::DAY / 2;
+    life.refresh(undated("Saltmere")).await;
+    assert_eq!(life.source.lookups(), matched + 1, "half a day after that");
+
+    life.now += common::DAY / 2;
+    life.refresh(undated("Saltmere")).await;
+    assert_eq!(life.source.lookups(), matched + 2, "a day after that");
+    assert_eq!(life.word().await, "unreleased");
+    assert_eq!(life.feed.searches(), 0);
+}
+
+/// BEHAVIORS.md 6.11 (#2500): a digital date in the past, learned at a daily lookup, makes
+/// a film not out yet Missing, and it is searched.
+#[tokio::test(start_paused = true)]
+async fn a_past_digital_date_learned_daily_makes_a_film_not_out_yet_searched() {
+    let asked = json!({"profile_id": "hd", "kind": "film", "name": "Saltmere"});
+    let mut life = Life::new(asked).await;
+    life.source.lists(undated("Saltmere"));
     life.run().await;
     assert_eq!(life.word().await, "unreleased");
 
-    let matched = life.source.lookups();
-    life.now += 86_400;
-    life.refresh(undated.clone()).await;
-    assert_eq!(
-        life.source.lookups(),
-        matched,
-        "a day after the match, it rests (#2260)"
-    );
-    assert_eq!(life.word().await, "unreleased");
-    assert_eq!(life.feed.searches(), 0);
-
-    life.now += 6 * 86_400;
-    life.refresh(cinema_only("Saltmere", "2007-11-19")).await;
-    assert_eq!(life.source.lookups(), matched + 1, "a week on");
+    life.now += common::DAY;
+    let yesterday = date::date(life.now.div_euclid(common::DAY) - 1);
+    let dated = TitleMetadata {
+        parts: vec![PartMetadata {
+            release_dates: ReleaseDates {
+                digital: Some(yesterday),
+                ..ReleaseDates::default()
+            },
+            ..PartMetadata::default()
+        }],
+        ..undated("Saltmere")
+    };
+    life.refresh(dated).await;
     assert_eq!(life.word().await, "missing");
     life.run().await;
     assert!(life.feed.searches() > 0, "searched once out");
+}
 
-    life.now += 7 * 86_400;
-    life.refresh(cinema_only("Saltmere", "2007-11-19")).await;
-    assert_eq!(life.source.lookups(), matched + 1, "out: not looked up");
+/// BEHAVIORS.md 6.11 (#2500): a film that is out is not looked up daily or weekly.
+#[tokio::test(start_paused = true)]
+async fn a_film_that_is_out_is_not_looked_up_daily_or_weekly() {
+    let asked = json!({"profile_id": "hd", "kind": "film", "name": "Saltmere"});
+    let mut life = Life::new(asked).await;
+    let out = cinema_only("Saltmere", "2007-11-19");
+    life.source.lists(out.clone());
+    life.run().await;
+    assert_eq!(life.word().await, "missing");
+    let matched = life.source.lookups();
+
+    life.now += common::DAY;
+    life.refresh(out.clone()).await;
+    assert_eq!(life.source.lookups(), matched, "a day on");
+    life.now += common::WEEK;
+    life.refresh(out).await;
+    assert_eq!(life.source.lookups(), matched, "a week on");
 }
 
 fn down() -> OperationError {

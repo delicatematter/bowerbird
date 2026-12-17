@@ -211,6 +211,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `ui/scripts/profile-select-levels.test.ts`; `ui/scripts/profiles-page.test.ts`
   - Code: `LevelLine`, `ProfileLevels` (`ui/src/level-bar.tsx`); `ProfileSelect` (`ui/src/profile-select.tsx`)
   - Mutated (#1851): `ProfileSelect` without `ProfileLevels`: both Profile select tests fail
+- **2.16** A cinema recording is always refused, under every profile. That is a camera copy, a telesync, a telecine or a workprint. A held file of one meets no level (2.6).
+  - Tests: `a_cinema_recording_is_always_refused`; `a_release_meets_the_first_level_of_its_resolution_and_size`; `a_level_without_a_target_has_no_on_target_zone`; `the_builtin_any_stops_wanting_better_once_it_holds_a_file` (`crates/bowerbird-rules/src/compiled_profile.rs`)
+  - Code: `pre_release`, `CompiledProfile::fit` (`bowerbird-rules/src/compiled_profile.rs`)
+  - Mutated (#2500): `Source::Workprint` dropped from `pre_release`: `a_cinema_recording_is_always_refused` fails
 
 ## 3. Finding releases
 
@@ -720,10 +724,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `an_undated_episode_is_out_with_the_first_later_one_of_its_season`; `an_undated_episode_goes_missing_once_a_later_one_is_out`; `an_undated_episode_before_an_aired_one_is_added_missing`; `an_undated_episode_before_an_aired_one_is_out_and_the_pack_is_taken` (`crates/bowerbird-engine/tests/season_packs.rs`)
   - Code: `part::out_day` (`bowerbird-core/src/part.rs`); `want::add_part`, `want::mark_out` (`bowerbird-wants/src/want.rs`)
   - Mutated: `out_day` ignoring later episodes fails all four; `add_part` given no listed episodes fails the added test
-- **6.11** A requested film that is not out yet is looked up again weekly (6.3). A date its source announces or moves is learned. The film is searched once out. A film that is out is looked up again only by age (6.15).
-  - Tests: `an_unreleased_film_is_looked_up_weekly_and_learns_its_date` (`crates/bowerbird-engine/tests/want_life.rs`)
+- **6.11** A requested film that is not out yet is looked up again daily, a day after its last lookup (#2500). The match counts as a lookup (6.3). A date its source announces or moves is learned. The film is searched once out. A film that is out is looked up again only by age (6.15). Shows keep their own pace (6.3).
+  - Tests: `a_film_not_out_yet_is_looked_up_after_a_day_and_not_before`; `a_past_digital_date_learned_daily_makes_a_film_not_out_yet_searched`; `a_film_that_is_out_is_not_looked_up_daily_or_weekly` (`crates/bowerbird-engine/tests/want_life.rs`); `a_continuing_show_between_seasons_is_looked_up_weekly` (`crates/bowerbird-engine/tests/flow.rs`)
   - Code: `want::unreleased_films`, `refreshed_titles` (`bowerbird-engine/src/engine.rs`), `pacing::refresh_rest`
-  - Mutated: films left out of `refreshed_titles` (the bug): the test fails at the first refresh; the Unreleased check dropped from `want::unreleased_films`: it fails once the film is out; #2245: a week's rest set to none: it fails a day on
+  - Mutated (#2500): a film's rest back at a week (the bug): the daily test and the digital-date test fail; a film's rest set to none: the daily test fails at half a day; the Unreleased check dropped from `want::unreleased_films` and an out film given a rest in `refresh_rest`: the out test fails
 - **6.12** A request for a whole show made while its source lists no episode takes the first episodes the source lists. It takes them even with Get new episodes off.
   - Tests: `a_whole_show_matched_before_any_episode_takes_the_first_ones_listed` (`crates/bowerbird-engine/tests/refresh.rs`); `a_title_listing_nothing_takes_its_first_parts_as_before_or_later`; `a_name_is_not_listed_when_the_scope_would_take_what_the_title_lacks`
   - Code: `Announced::given`, `Scope::includes_at` (`bowerbird-core/src/want.rs`)

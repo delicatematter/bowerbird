@@ -241,8 +241,14 @@ pub(crate) fn match_due_at(attempted_at: i64, attempts: u32, backoff: Backoff) -
     attempted_at.saturating_add(backoff.wait(attempts))
 }
 
-/// The least time between two `title_refresh` lookups of a Title with something to come.
+/// The least time between two `title_refresh` lookups of a show with something to come.
 pub(crate) const TO_COME_REST: i64 = 7 * DAY;
+
+/// The least time between two `title_refresh` lookups of a film not out yet: a digital
+/// date can appear any day (#2500). A whole day, not nothing, so a run started by hand the
+/// day of a lookup does not look it up again. A daily run started just before the day is
+/// up still catches it: the run's rounds pick it up minutes later, so not 23 hours.
+pub(crate) const FILM_TO_COME_REST: i64 = DAY;
 
 /// How many days ahead an episode's air date makes its show's lookup daily.
 const AIRING_SOON_DAYS: i64 = 7;
@@ -250,6 +256,7 @@ const AIRING_SOON_DAYS: i64 = 7;
 /// The least time between two `title_refresh` lookups of `title` and its stored `parts`,
 /// by release date (#2245). `None` once the Title is out: only its age refreshes it
 /// ([`AgedRefresh`]). A show with an episode airing within [`AIRING_SOON_DAYS`] rests nothing.
+/// A film not out rests [`FILM_TO_COME_REST`].
 pub(crate) fn refresh_rest(title: &Title, parts: &[Part], now: i64) -> Option<i64> {
     let today = now.div_euclid(DAY);
     let today_iso = date::date(today);
@@ -261,7 +268,7 @@ pub(crate) fn refresh_rest(title: &Title, parts: &[Part], now: i64) -> Option<i6
         return None;
     }
     if film {
-        return Some(TO_COME_REST);
+        return Some(FILM_TO_COME_REST);
     }
     let airing_soon = (parts.iter())
         .filter_map(|p| p.release_dates.air.as_deref().and_then(date::days))

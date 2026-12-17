@@ -485,7 +485,7 @@ What the Parser reads from a Release name.
 | 3D | `Quality::three_d` | `three_d` | A stereoscopic picture: full 3D, side-by-side or over-under. Written `3D` in one word. No Profile takes it. |
 | Interlaced | `Quality::interlaced` | `interlaced` | Named with an `i` height, as `1080i`. No Level reads it. |
 | Quality words | `bowerbird_core::words`, `qualityLabel` (UI) | | The one way a Quality is written for people: `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB`. |
-| Source | `Source` | `source` | Where the video came from: `cam` … `blu_ray`. |
+| Source | `Source` | `source` | Where the video came from: `cam` … `blu_ray`. A cam, or cinema recording, is any of `cam`, `telesync`, `telecine`, `workprint` (`pre_release`); no Profile takes one. |
 | Resolution | `Resolution` | `resolution` | `480p` (all SD below 576), `576p`, `720p`, `1080p`, `2160p`. |
 | Modifier | `Modifier` | `modifier` | What was done to the source: `remux`, `disc`, `raw`, `screener`, `regional`. |
 | Revision | `Revision` | `revision` | How often a release was redone (PROPER, REPACK, `v2`); ranks equals, never makes an upgrade. |

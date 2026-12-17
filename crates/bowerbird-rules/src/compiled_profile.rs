@@ -953,6 +953,22 @@ mod tests {
         }
     }
 
+    /// BEHAVIORS.md 2.16: even a profile that takes any resolution at any size.
+    #[test]
+    fn a_cinema_recording_is_always_refused() {
+        let any = compiled(json!({ "levels": [{ "resolution": "any" }] }));
+        for (name, source) in [
+            ("Saltmere.2021.HDCAM-A", Source::Cam),
+            ("Saltmere.2021.1080p.HDTS-A", Source::Telesync),
+            ("Saltmere.2021.TELECINE-A", Source::Telecine),
+            ("Saltmere.2021.WORKPRINT-A", Source::Workprint),
+        ] {
+            let quality = FilmParser.parse(name).quality;
+            let fit = any.fit(&quality, film(4)).map(|fit| fit.level);
+            assert_eq!(fit, Err(Unmet::PreRelease(source)), "{name}");
+        }
+    }
+
     #[test]
     fn sizes_are_per_hour_of_running_time() {
         let profile = four_k();
