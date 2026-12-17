@@ -138,9 +138,9 @@ pub fn namesakes(picked: &TitleMetadata, found: &[TitleMetadata]) -> Option<Name
     })
 }
 
-/// Most results [`find`] looks up to see which holds the episodes on disk. A source lists
-/// one show per country under one name ("Late Hour Live (FR)"), so a show with no year
-/// can have half a dozen; past this many it is a question.
+/// Most results [`find`] looks up to see which holds the episodes on disk, or for their
+/// aliases. A source lists one show per country under one name ("Late Hour Live (FR)"), so
+/// a show with no year can have half a dozen; past this many it is a question.
 const MOST_LOOKED_UP: usize = 8;
 
 /// The episodes of `on_disk` that `show` does not list.
@@ -258,7 +258,9 @@ fn failed(error: OperationError, candidates: Vec<TitleMetadata>) -> NoMatch {
 /// The Title's metadata as the worker finds it unasked: its own ids looked up as they are,
 /// else the one search result [`pick`] takes. Of several that agree, the only one holding
 /// every `(season, episode)` in `on_disk` is the match; each is looked up, up to
-/// [`MOST_LOOKED_UP`]. Failing that, an exact tie takes the source's first.
+/// [`MOST_LOOKED_UP`]. Failing that, an exact tie takes the source's first. When nothing
+/// agrees and the source's search lists no aliases, the results of the year are looked up
+/// for them first.
 pub async fn find(
     source: &dyn MetadataSource,
     title: &Title,
@@ -292,9 +294,12 @@ async fn find_ranked(
         name: title.name.clone(),
         year: title.year,
     };
-    let found = by_name::search(source, &query)
+    let mut found = by_name::search(source, &query)
         .await
         .map_err(|e| failed(e, Vec::new()))?;
+    if matches!(pick(title, &found), Pick::Nothing(_)) && !source.search_lists_aliases(title.kind) {
+        with_aliases(source, title, &mut found).await?;
+    }
     let (agree, mut reason, tie) = match pick(title, &found) {
         Pick::One(picked) => return Ok((take(source, title, picked, &found).await?, false)),
         Pick::Near(picked) => return Ok((take(source, title, picked, &found).await?, true)),
@@ -331,6 +336,31 @@ async fn find_ranked(
         (found.iter()).partition(|t| agree.iter().any(|a| std::ptr::eq(*a, *t)));
     let candidates = first.into_iter().chain(rest).cloned().collect();
     Err(needs_pick(reason, candidates))
+}
+
+/// Gives the results of the Title's year, at most [`MOST_LOOKED_UP`], their aliases from a
+/// lookup: TMDB's search finds a film by an alternative title but answers without it (#2362).
+async fn with_aliases(
+    source: &dyn MetadataSource,
+    title: &Title,
+    found: &mut [TitleMetadata],
+) -> Result<(), NoMatch> {
+    let Some(year) = title.year else {
+        return Ok(());
+    };
+    let dated: Vec<usize> = (0..found.len())
+        .filter(|&i| found[i].year == Some(year))
+        .take(MOST_LOOKED_UP)
+        .collect();
+    for i in dated {
+        let result = &found[i];
+        match source.lookup(result.kind, &result.ids).await {
+            Ok(whole) => found[i].aliases = whole.aliases,
+            Err(error) if error.kind == ErrorKind::NotFound => {}
+            Err(error) => return Err(failed(error, found.to_vec())),
+        }
+    }
+    Ok(())
 }
 
 /// `picked`, looked up unless the source's search already answers whole.
@@ -1040,7 +1070,8 @@ mod tests {
         );
     }
 
-    /// Finds a title whose name contains the query, and counts every call.
+    /// Finds a title whose name contains the query, listing its aliases as Skyhook does, and
+    /// counts every call.
     struct Counting {
         titles: Vec<TitleMetadata>,
         calls: AtomicU64,
@@ -1077,6 +1108,10 @@ mod tests {
 
         fn requests_sent(&self) -> u64 {
             self.calls.load(Ordering::Relaxed)
+        }
+
+        fn search_lists_aliases(&self, _: Kind) -> bool {
+            true
         }
     }
 

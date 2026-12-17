@@ -15,6 +15,7 @@ use bowerbird_core::id::{ProfileId, TitleId};
 use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, Rating, ReleaseDates, TitleFacts, TitleMetadata, TitleQuery,
 };
+use bowerbird_core::title::comparable;
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, FileNumbering, Kind, Namesakes,
     OperationError, PartNumber, Registry, Scope, Tag, Title, WarningKind,
@@ -1097,4 +1098,145 @@ async fn title_refresh_tries_an_adopted_titles_files() {
     let title = h.title(&id).await;
     assert_eq!(title.name, "Night Raid Second Strike");
     assert_eq!(title.ids.tmdb_id, Some(900_002), "{title:?}");
+}
+
+/// Searches as TMDB does: a film is found by its name or an alias, and the answer lists no
+/// aliases; only a lookup does (#2362).
+struct AliasesOnLookup(Vec<TitleMetadata>);
+
+impl MetadataSource for AliasesOnLookup {
+    fn search<'a>(
+        &'a self,
+        query: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        let asked = comparable(&query.name);
+        let found = (self.0.iter())
+            .filter(|t| t.kind == query.kind && query.year.is_none_or(|y| t.year == Some(y)))
+            .filter(|t| {
+                (std::iter::once(&t.name).chain(&t.aliases)).any(|n| comparable(n) == asked)
+            })
+            .map(|t| TitleMetadata {
+                aliases: Vec::new(),
+                ..t.clone()
+            })
+            .collect();
+        Box::pin(std::future::ready(Ok(found)))
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        kind: Kind,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        let found = (self.0.iter())
+            .find(|t| t.kind == kind && t.ids.tmdb_id == ids.tmdb_id)
+            .cloned()
+            .ok_or_else(|| OperationError::new(ErrorKind::NotFound, "no such id"));
+        Box::pin(std::future::ready(found))
+    }
+
+    fn requests_sent(&self) -> u64 {
+        0
+    }
+}
+
+fn aliased(name: &str, year: u16, tmdb_id: u64, aliases: &[&str]) -> TitleMetadata {
+    TitleMetadata {
+        aliases: aliases.iter().map(|&a| a.into()).collect(),
+        ..film(name, year, tmdb_id, &format!("tt{tmdb_id:07}"))
+    }
+}
+
+/// A Harness over `titles` whose scan took in one film file, `file`, and the one Title it
+/// made.
+async fn scanned(titles: Vec<TitleMetadata>, file: &str) -> (Harness, TitleId) {
+    let h = Harness {
+        catalog: Arc::new(AliasesOnLookup(titles)),
+        ..Harness::new(1)
+    };
+    let path = h.path(format!("films/{file}"));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"video").unwrap();
+    h.engine().scan_library().await.unwrap().unwrap();
+    let ids: Vec<TitleId> = h
+        .store
+        .call(|c| {
+            let mut statement = c.prepare("SELECT id FROM title")?;
+            let ids = statement.query_map([], |row| row.get(0))?;
+            Ok(ids.collect::<Result<_, _>>()?)
+        })
+        .await
+        .unwrap();
+    let [id] = <[TitleId; 1]>::try_from(ids).unwrap();
+    (h, id)
+}
+
+/// #2362: a file named exactly as an alternative title of the one result of its year
+/// matches that result, though the search answer lists no alternative titles.
+#[tokio::test]
+async fn a_lone_alternative_title_of_the_year_matches() {
+    let titles = vec![
+        aliased(
+            "Ada Vale: Live Special",
+            2020,
+            3_001,
+            &["Live Special Ada Vale"],
+        ),
+        aliased("Live Special Ada Vale", 2016, 3_002, &[]),
+    ];
+    let (h, id) = scanned(titles, "Live Special Ada Vale (2020).mp4").await;
+    let engine = h.engine();
+
+    engine.match_adopted_at(now()).await.unwrap();
+
+    let title = h.title(&id).await;
+    assert_eq!(
+        (title.ids.tmdb_id, title.needs_pick),
+        (Some(3_001), false),
+        "{title:?}"
+    );
+    let listed = call(&h.registry(&engine), "match_attempt_list", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(listed["total"], 0, "{listed:#}");
+}
+
+/// #2362: two results of the year with the file's name as an alternative title stay a
+/// question listing both; the search found them, so it is not `not_found`.
+#[tokio::test]
+async fn two_alternative_titles_of_the_year_stay_unmatched_and_list_both() {
+    let titles = vec![
+        aliased("Harbor Lights", 2020, 3_011, &["Lights Over the Harbor"]),
+        aliased(
+            "The Harbor Lights",
+            2020,
+            3_012,
+            &["Lights Over the Harbor"],
+        ),
+    ];
+    let (h, id) = scanned(titles, "Lights Over the Harbor (2020).mkv").await;
+    let engine = h.engine();
+    let registry = h.registry(&engine);
+
+    engine.match_adopted_at(now()).await.unwrap();
+
+    let title = h.title(&id).await;
+    assert_eq!(
+        (title.ids.tmdb_id, title.needs_pick),
+        (None, true),
+        "{title:?}"
+    );
+    let picks = call(&registry, "match_attempt_list", json!({"needs_pick": true}))
+        .await
+        .unwrap();
+    let attempt = &picks["items"][0];
+    assert_eq!(attempt["not_found"], false, "{picks:#}");
+    let listed: Vec<&Value> = (attempt["candidates"].as_array().unwrap().iter())
+        .map(|c| &c["ids"]["tmdb_id"])
+        .collect();
+    assert_eq!(listed, [&json!(3_011), &json!(3_012)], "{picks:#}");
+    let not_found = call(&registry, "match_attempt_list", json!({"not_found": true}))
+        .await
+        .unwrap();
+    assert_eq!(not_found["total"], 0, "{not_found:#}");
 }

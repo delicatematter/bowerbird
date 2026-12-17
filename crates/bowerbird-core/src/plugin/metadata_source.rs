@@ -47,6 +47,11 @@ pub trait MetadataSource: Send + Sync {
         false
     }
 
+    /// Whether a search result for `kind` lists its aliases, so `find` needs no lookup for them.
+    fn search_lists_aliases(&self, _kind: Kind) -> bool {
+        false
+    }
+
     /// The refusal every call would get before asking anyone, such as a missing key.
     fn unusable(&self) -> Option<OperationError> {
         None

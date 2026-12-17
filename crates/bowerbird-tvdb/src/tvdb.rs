@@ -297,4 +297,8 @@ impl MetadataSource for Tvdb {
     fn calls_allowed(&self) -> Option<Frequency> {
         Some(self.client.calls_allowed())
     }
+
+    fn search_lists_aliases(&self, _: Kind) -> bool {
+        true
+    }
 }

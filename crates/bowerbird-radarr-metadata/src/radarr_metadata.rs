@@ -106,4 +106,8 @@ impl MetadataSource for RadarrMetadata {
     fn searches_whole(&self, _: Kind) -> bool {
         true
     }
+
+    fn search_lists_aliases(&self, _: Kind) -> bool {
+        true
+    }
 }

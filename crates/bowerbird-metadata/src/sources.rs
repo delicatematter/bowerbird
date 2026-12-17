@@ -168,6 +168,10 @@ impl MetadataSource for Sources {
         self.of(kind).searches_whole(kind)
     }
 
+    fn search_lists_aliases(&self, kind: Kind) -> bool {
+        self.of(kind).search_lists_aliases(kind)
+    }
+
     fn unusable(&self) -> Option<OperationError> {
         self.films().unusable().or_else(|| self.shows().unusable())
     }
@@ -321,6 +325,10 @@ impl MetadataSource for Watched {
 
     fn searches_whole(&self, kind: Kind) -> bool {
         self.source.searches_whole(kind)
+    }
+
+    fn search_lists_aliases(&self, kind: Kind) -> bool {
+        self.source.search_lists_aliases(kind)
     }
 
     fn unusable(&self) -> Option<OperationError> {
