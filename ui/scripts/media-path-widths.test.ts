@@ -123,7 +123,7 @@ test("each Media path reads whole or broken after a /, the table fits, and Remov
   const closed = document.body.innerHTML;
   await page.click(page.find("Remove Media path shows", "button"));
   assert.ok(document.querySelector(".confirm"), "the confirm is open");
-  const seen = measureAll<Seen[]>([closed, document.body.innerHTML].flatMap((body) => WIDTHS.map((width) => ({ body, width, expression: SEEN }))));
+  const seen = await measureAll<Seen[]>([closed, document.body.innerHTML].flatMap((body) => WIDTHS.map((width) => ({ body, width, expression: SEEN }))));
   const before = seen.slice(0, WIDTHS.length);
   const asking = seen.slice(WIDTHS.length);
   assert.deepEqual(

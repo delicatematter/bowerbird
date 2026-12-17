@@ -60,7 +60,7 @@ for (const name of [SHORT, "Wilhelmina Ashcombe-Ravenscroft"]) {
   for (const width of [1024, 1199, 1201, 1280, 1440]) {
     test(`at ${width} px beside ${name} the search placeholder is whole and Sign out on the page`, { skip: noChrome }, async () => {
       await mount(App, "/wants", answers(name));
-      const seen = measure<Seen>(document.body.innerHTML, width, HEADER, { whole: true });
+      const seen = await measure<Seen>(document.body.innerHTML, width, HEADER, { whole: true });
       assert.ok(seen.placeholder <= seen.room, `placeholder ${seen.placeholder} px in ${seen.room} px`);
       assert.ok(seen.width <= width, `${seen.width} px wide`);
       assert.ok(seen.signOut <= width, `Sign out ends at ${seen.signOut} px`);

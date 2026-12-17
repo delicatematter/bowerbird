@@ -1,10 +1,11 @@
 // A page test's drawn markup laid out in headless Chrome with style.css. Tests skip where Chrome
 // is missing: the self-hosted runner has none.
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { LIMITS } from "./limits.ts";
 import { CHROME as MAC_CHROME } from "./overflow.mjs";
 
 export const CHROME = process.env.CHROME ?? MAC_CHROME;
@@ -20,14 +21,14 @@ export const noChrome = !existsSync(CHROME) && `no Chrome at ${CHROME}`;
 type Frame = { body: string; width: number; expression: string; height?: number; whole?: boolean };
 
 /** One frame's answer; see `measureAll`, which also takes `colorOff`. */
-export function measure<T>(
+export async function measure<T>(
   body: string,
   width: number,
   expression: string,
   options: { height?: number; whole?: boolean; colorOff?: boolean } = {},
-): T {
+): Promise<T> {
   const { colorOff, ...frame } = options;
-  return measureAll<[T]>([{ body, width, expression, ...frame }], { colorOff })[0];
+  return (await measureAll<[T]>([{ body, width, expression, ...frame }], { colorOff }))[0];
 }
 
 /**
@@ -35,7 +36,7 @@ export function measure<T>(
  * One Chrome start for them all (#2299): a start takes from one to over ten seconds
  * on a busy machine, so a test that started one per measure ran past its time limit.
  */
-export function measureAll<T extends unknown[]>(frames: Frame[], { colorOff = false }: { colorOff?: boolean } = {}): T {
+export async function measureAll<T extends unknown[]>(frames: Frame[], { colorOff = false }: { colorOff?: boolean } = {}): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), "bowerbird-frame-"));
   try {
     const style = new URL("../src/style.css", import.meta.url).href;
@@ -76,23 +77,19 @@ async function loaded(at, frame) {
 }
 </script></head><body>${iframes}</body></html>`,
     );
-    const chrome = spawnSync(
-      CHROME,
-      [
-        "--headless=new",
-        "--hide-scrollbars",
-        "--no-first-run",
-        "--allow-file-access-from-files",
-        ...(colorOff ? ["--force-high-contrast"] : []),
-        `--user-data-dir=${join(dir, "profile")}`,
-        "--virtual-time-budget=60000",
-        "--dump-dom",
-        pathToFileURL(join(dir, "page.html")).href,
-      ],
-      { encoding: "utf8", timeout: 45_000 },
-    );
+    const chrome = await dump([
+      "--headless=new",
+      "--hide-scrollbars",
+      "--no-first-run",
+      "--allow-file-access-from-files",
+      ...(colorOff ? ["--force-high-contrast"] : []),
+      `--user-data-dir=${join(dir, "profile")}`,
+      "--virtual-time-budget=60000",
+      "--dump-dom",
+      pathToFileURL(join(dir, "page.html")).href,
+    ]);
     const said = /<title>([^<]*)<\/title>/.exec(chrome.stdout)?.[1];
-    if (!said) throw new Error(`Chrome measured nothing${chrome.error ? ` (${chrome.error.message})` : ""}: ${chrome.stderr}`);
+    if (!said) throw new Error(`Chrome measured nothing: ${chrome.stderr}`);
     const seen = JSON.parse(decodeURIComponent(said)) as ({ value: unknown } | { unloaded: string[] } | { failed: string })[];
     return seen.map((one) => {
       if ("unloaded" in one) throw new Error(`Chrome measured without these fonts: ${one.unloaded.join(", ")}`);
@@ -102,4 +99,29 @@ async function loaded(at, frame) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Chrome's `--dump-dom` output. Chrome is killed once the page is whole (#2334): on a busy machine
+ * its teardown took 3 to 10 s more, enough to put a one-measure test past its limit. Resolves once
+ * every Chrome process has let go of the output, so the profile can be removed.
+ */
+function dump(args: string[]): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const chrome = spawn(CHROME, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const out = { stdout: "", stderr: "" };
+    // The test's own timeout fires first; this only reaps a Chrome still running after it.
+    const late = setTimeout(() => chrome.kill("SIGKILL"), LIMITS.testMs);
+    chrome.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      out.stdout += chunk;
+      // The first `</html>` is the page's end: frames load from files and the script escapes `<`.
+      if (out.stdout.includes("</html>")) chrome.kill("SIGKILL");
+    });
+    chrome.stderr.setEncoding("utf8").on("data", (chunk: string) => (out.stderr += chunk));
+    chrome.on("error", reject);
+    chrome.on("close", () => {
+      clearTimeout(late);
+      resolve(out);
+    });
+  });
 }

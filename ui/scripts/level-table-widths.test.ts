@@ -74,7 +74,7 @@ test("a Profile's Levels table fits its box and shows each bar whole at every wi
       config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: ITEM }] }] },
     },
   );
-  const seen = measure<Seen[]>(document.body.innerHTML, 2560, SEEN);
+  const seen = await measure<Seen[]>(document.body.innerHTML, 2560, SEEN);
   assert.deepEqual(
     seen,
     WIDTHS.map((width) => ({ width, scrolls: false, wide: false, cut: [], apart: [] })),

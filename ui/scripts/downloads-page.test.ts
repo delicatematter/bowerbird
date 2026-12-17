@@ -169,7 +169,7 @@ test("a Downloads row with its speed and seeders stays on its line", { skip: noC
   await mount(App, "/downloads", { ...shell, download_list: listed("ready", [moving, { ...running, client_download_id: "b" }]) });
   const body = document.body.innerHTML;
   const widths = [390, 1024, 1440, 2560];
-  const seen = measureAll<{ wrapped: string[]; wide: boolean; heads: boolean }[]>(widths.map((width) => ({ body, width, expression: ROWS, whole: true })));
+  const seen = await measureAll<{ wrapped: string[]; wide: boolean; heads: boolean }[]>(widths.map((width) => ({ body, width, expression: ROWS, whole: true })));
   assert.deepEqual(
     seen,
     widths.map((width) => ({ wrapped: [], wide: false, heads: width > 390 })),

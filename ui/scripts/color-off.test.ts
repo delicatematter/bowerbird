@@ -276,14 +276,14 @@ const PAINTS = PAGES.flatMap(([, , paints], at) => paints.map((selector) => with
 const CALM = PAGES.flatMap(([, , , , calm = []], at) => calm.map((selector) => within(at, selector)));
 
 test("with color off every state differs from its opposite by more than color", { skip: noChrome }, async () => {
-  const seen = measure<Seen>(await drawAll(), 1440, LOOK(PAIRS, PAINTS), { whole: true, colorOff: true });
+  const seen = await measure<Seen>(await drawAll(), 1440, LOOK(PAIRS, PAINTS), { whole: true, colorOff: true });
   for (const [name, [state, other]] of Object.entries(seen.pairs)) assert.notEqual(state, other, `${name}: ${state}`);
   assert.deepEqual(seen.blank, [], "drawn with color off");
   assert.deepEqual(seen.unseen, [], `in system colors, text shown: ${JSON.stringify(seen.unseen.map((name) => seen.pairs[name]))}`);
 });
 
 test("on, current, pressed, focused, fetching, wanted, a target and a notice never wear the error color", { skip: noChrome }, async () => {
-  const seen = measure<Seen>(await drawAll(), 1440, LOOK(PAIRS, PAINTS, CALM), { whole: true });
+  const seen = await measure<Seen>(await drawAll(), 1440, LOOK(PAIRS, PAINTS, CALM), { whole: true });
   assert.deepEqual(seen.reds, []);
 });
 
@@ -332,7 +332,7 @@ test("with color off the season markers, the logo and the strip's numbers show",
   await mount(App, `/titles/${SHOW_ID}`, showPage);
   const body = document.body.innerHTML;
   const widths = [1440, 390];
-  const all = measureAll<{ open: string; closed: string; logo: boolean; numbers: number; unreadable: string[] }[]>(
+  const all = await measureAll<{ open: string; closed: string; logo: boolean; numbers: number; unreadable: string[] }[]>(
     widths.map((width) => ({ body, width, expression: MARKS, whole: true })),
     { colorOff: true },
   );

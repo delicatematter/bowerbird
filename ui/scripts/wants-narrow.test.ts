@@ -98,7 +98,7 @@ test("a downloading Want's card fits 390 px", { skip: noChrome }, async () => {
   const page = await mount(Wants, "/wants", answers);
   assert.match(page.text(), /Downloading 3%/);
   const section = page.findAll((element) => element.tagName === "SECTION")[0];
-  const seen = measure<{ width: number; culprits: string[] }>(section.outerHTML, NARROW, OVERFLOW(NARROW));
+  const seen = await measure<{ width: number; culprits: string[] }>(section.outerHTML, NARROW, OVERFLOW(NARROW));
   assert.ok(seen.width <= NARROW, `${seen.width} px wide: ${seen.culprits.join("; ")}`);
   assert.deepEqual(seen.culprits, []);
 });

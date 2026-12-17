@@ -85,7 +85,7 @@ const WIDTHS = [390, 768, 900, 901, 1024, 1280, 1366, 1440, 1499, 1500, 1920, 25
 test("a Want page's five head actions sit in one row from 901 px up, and its facts hold their bars", { skip: noChrome }, async () => {
   await mount(() => createElement(WantPage, { wantId: WANT_ID }), `/wants/${WANT_ID}`, answers);
   const body = document.body.innerHTML;
-  const seen = measureAll<Seen[]>(WIDTHS.map((width) => ({ body, width, expression: SEEN })));
+  const seen = await measureAll<Seen[]>(WIDTHS.map((width) => ({ body, width, expression: SEEN })));
   WIDTHS.forEach((width, at) => {
     const one = seen[at];
     assert.equal(one.actions, 5, `${width} px: Search now, Pick Release, Change match…, Cancel Want…, Remove…`);
@@ -165,7 +165,7 @@ test("a Want page's five head actions sit in one row from 901 px up, and its fac
     test(`${colorOff ? "with color off, " : ""}from 1024 px up the name takes two lines at most and the actions one row`, { skip: noChrome }, async () => {
       await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, answers);
       const body = document.body.innerHTML;
-      const seen = measureAll<Seen[]>(WIDTHS.map((width) => ({ body, width, expression: HEAD })), { colorOff });
+      const seen = await measureAll<Seen[]>(WIDTHS.map((width) => ({ body, width, expression: HEAD })), { colorOff });
       WIDTHS.forEach((width, at) => {
         const { scroll, nameLines, actionRows, actions } = seen[at];
         assert.ok(scroll <= width, `${width} px: the page is ${scroll} px wide`);

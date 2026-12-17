@@ -48,7 +48,7 @@ test("the search results stay under their field as the page scrolls", { skip: no
   await page.type(page.find<HTMLInputElement>("Search films and shows", "input"), "harbor");
   const search = document.querySelector(".search")?.outerHTML;
   const body = `<header class="site-header">${search}</header><main style="height: 3000px"></main>`;
-  const seen = measure<Hung>(body, 1440, HUNG, { whole: true });
+  const seen = await measure<Hung>(body, 1440, HUNG, { whole: true });
   assert.equal(seen.scrolled.y, 400, "the page scrolled");
   assert.equal(seen.scrolled.gap, seen.gap, JSON.stringify(seen));
   assert.ok(seen.shown, "the header clips the panel");

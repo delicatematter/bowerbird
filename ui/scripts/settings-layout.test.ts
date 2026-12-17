@@ -92,7 +92,7 @@ for (const width of [1440, 390]) {
   test(`at ${width} px Account's Edit and Change sit right after the name and the password state`, { ...BOUNDED, skip: noChrome }, async () => {
     const page = await mount(subpage("account"), "/settings/account", answers);
     const section = page.findAll((element) => element.tagName === "SECTION")[0];
-    const gaps = measure<number[]>(section?.outerHTML ?? "", width, GAPS);
+    const gaps = await measure<number[]>(section?.outerHTML ?? "", width, GAPS);
     assert.equal(gaps.length, 2, "two rows");
     for (const gap of gaps) assert.ok(gap >= 0 && gap <= 16, `a button ${gap} px after its value`);
   });

@@ -128,7 +128,7 @@ test("no field's control covers its key, help mark or Origin mark at 1440, 1920 
   assert.equal(originAt(page, LONG), undefined);
   assert.equal(originAt(page, "downloads.upgrade_language_when_done"), undefined);
   const WIDTHS = [1440, 1920, 390];
-  const [before, after, ...seen] = measureAll<[number[], number[], ...Overlaps[]]>([
+  const [before, after, ...seen] = await measureAll<[number[], number[], ...Overlaps[]]>([
     { body: marked, width: 1440, expression: HEIGHTS },
     { body: document.body.innerHTML, width: 1440, expression: HEIGHTS },
     ...WIDTHS.map((width) => ({ body: marked, width, expression: OVERLAPS })),

@@ -103,7 +103,7 @@ const HEADER = `(() => {
 test("at 390 px the account is a link in reach, the placeholder whole and the first card on the first screen", { skip: noChrome }, async () => {
   const page = await mount(App, "/", library);
   assert.equal(page.find("Wren", "a").getAttribute("href"), "/settings/account");
-  const seen = measure<Header>(document.body.innerHTML, PHONE.width, HEADER, { height: PHONE.height, whole: true });
+  const seen = await measure<Header>(document.body.innerHTML, PHONE.width, HEADER, { height: PHONE.height, whole: true });
   assert.ok(seen.width <= PHONE.width, `${seen.width} px wide`);
   assert.ok(seen.account.width > 0 && seen.account.right <= PHONE.width, JSON.stringify(seen.account));
   assert.equal(seen.account.underline, "underline");
@@ -132,7 +132,7 @@ for (const width of [390, 600, 900, 901, 1024, 1440, 2560]) {
   test(`at ${width} px with Warnings open every header entry is in sight`, { skip: noChrome }, async () => {
     const open = { items: [], total: 12, next_offset: null };
     await mount(App, "/", { ...library, warning_list: open });
-    const seen = measure<{ cut: string[]; scrolls: number }>(document.body.innerHTML, width, NAV, { height: PHONE.height, whole: true });
+    const seen = await measure<{ cut: string[]; scrolls: number }>(document.body.innerHTML, width, NAV, { height: PHONE.height, whole: true });
     assert.deepEqual(seen, { cut: [], scrolls: 0 });
   });
 }
@@ -140,7 +140,7 @@ for (const width of [390, 600, 900, 901, 1024, 1440, 2560]) {
 // Mutation: `.filters-fold { display: none }` dropped: the Filters button shows on a desktop.
 test("at 1440 px the filters show unfolded and the shortcut is a key cap", { skip: noChrome }, async () => {
   await mount(App, "/", library);
-  const seen = measure<Header>(document.body.innerHTML, 1440, HEADER, { whole: true });
+  const seen = await measure<Header>(document.body.innerHTML, 1440, HEADER, { whole: true });
   assert.equal(seen.fields, true);
   assert.equal(seen.fold, "none", "no Filters button");
   assert.equal(seen.key, "grid");
@@ -154,7 +154,7 @@ test("Filters opens the folded filters", { skip: noChrome }, async () => {
   assert.equal(button.getAttribute("aria-expanded"), "false");
   await page.click(button);
   assert.equal(button.getAttribute("aria-expanded"), "true");
-  const seen = measure<Header>(document.body.innerHTML, PHONE.width, HEADER, { height: PHONE.height, whole: true });
+  const seen = await measure<Header>(document.body.innerHTML, PHONE.width, HEADER, { height: PHONE.height, whole: true });
   assert.equal(seen.fields, true);
 });
 
@@ -213,7 +213,7 @@ test("a stacked Schedule's last run keeps one space around each separator and ne
     },
   });
   assert.match(page.text(), /· failed: media path standup/);
-  const seen = measure<{ loose: string[]; leading: string[] }>(page.findAll((element) => element.tagName === "SECTION")[0]!.outerHTML, PHONE.width, JOINS);
+  const seen = await measure<{ loose: string[]; leading: string[] }>(page.findAll((element) => element.tagName === "SECTION")[0]!.outerHTML, PHONE.width, JOINS);
   assert.deepEqual(seen, { loose: [], leading: [] });
 });
 
@@ -226,6 +226,6 @@ test("Activity's stacked Feed line keeps one space around each separator and nev
     event_list: { callers: {}, items: [], next_offset: null, oldest_at: AT, total: 0 },
   });
   assert.match(page.text(), /Read .* · 151 new Releases · 0 wanted/);
-  const seen = measure<{ loose: string[]; leading: string[] }>(page.findAll((element) => element.tagName === "SECTION")[0]!.outerHTML, PHONE.width, JOINS);
+  const seen = await measure<{ loose: string[]; leading: string[] }>(page.findAll((element) => element.tagName === "SECTION")[0]!.outerHTML, PHONE.width, JOINS);
   assert.deepEqual(seen, { loose: [], leading: [] });
 });

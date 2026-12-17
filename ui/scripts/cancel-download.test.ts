@@ -135,7 +135,7 @@ for (const width of [390, 1024, 1440]) {
     const closed = table();
     await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Cancel…")[0]!);
     page.find("Cancel and remove", "button");
-    const [before, asking] = measure<Layout[]>(closed + table(), width, LAYOUT);
+    const [before, asking] = await measure<Layout[]>(closed + table(), width, LAYOUT);
     assert.equal(before!.scrolls, 0);
     assert.deepEqual(asking, before);
   });
