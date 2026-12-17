@@ -796,9 +796,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
         let (_, steps) = lib
             .upgrade(&dune, "Dune.2021", &["downloads/dune.mkv"])
             .await;
-        let declined = steps
-            .iter()
-            .any(|s| s.reason.contains("its file also holds"));
+        let declined = steps.iter().any(|s| s.reason.starts_with("file_shared"));
         assert!(
             declined != nested
                 && (declined

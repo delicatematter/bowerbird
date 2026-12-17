@@ -31,6 +31,7 @@ import {
   type CompareFilter,
   type LinePair,
 } from "../compare";
+import { Comparisons, HeldFacts } from "../comparison";
 import { Help } from "../help";
 import { JobStory } from "../job-story";
 import { Link, navigate, redirect, useLocation } from "../router";
@@ -42,6 +43,7 @@ import type {
   CompareRow,
   Hdr,
   JobGetOutput,
+  Facts,
   TheirLine,
   TheirNothing,
 } from "../types";
@@ -311,7 +313,11 @@ function Row({ row, theirs, now }: { row: CompareRow; theirs: string; now: numbe
             ) : (
               index === 0 &&
               row.bowerbird.nothing && (
-                <BowerbirdsNothing nothing={row.bowerbird.nothing} on={differs.has("bowerbird_nothing")} />
+                <BowerbirdsNothing
+                  nothing={row.bowerbird.nothing}
+                  held={row.bowerbird.held}
+                  on={differs.has("bowerbird_nothing")}
+                />
               )
             )}
           </div>
@@ -390,13 +396,15 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
           ]}
         />
       </span>
-      {line.reason && <span className="muted compare-reason">{line.reason}</span>}
+      <Comparisons compared={line.compared} />
     </>
   );
 }
 
-function BowerbirdsNothing({ nothing, on }: { nothing: BowerbirdNothing; on: boolean }) {
-  const verdict = nothing.cause === "not_seen" && nothing.verdict ? compareVerdictWords(nothing.verdict) : undefined;
+function BowerbirdsNothing({ nothing, held, on }: { nothing: BowerbirdNothing; held: Facts | null; on: boolean }) {
+  const judged = nothing.cause === "not_seen" ? nothing.verdict : undefined;
+  const compared = judged && "compared" in judged ? judged.compared : undefined;
+  const verdict = judged ? compareVerdictWords(judged) : undefined;
   const word = BOWERBIRD_NOTHING_WORDS[nothing.cause];
   return (
     <>
@@ -405,7 +413,14 @@ function BowerbirdsNothing({ nothing, on }: { nothing: BowerbirdNothing; on: boo
         <Help text={BOWERBIRD_NOTHING_HELP[nothing.cause]} about={word} />
         {verdict && <span className="compare-verdict">{verdict.word}</span>}
       </span>
-      {verdict?.help && <span className="muted compare-reason">{verdict.help}</span>}
+      {compared ? (
+        <Comparisons compared={[compared]} />
+      ) : (
+        <>
+          {verdict?.help && <span className="muted compare-reason">{verdict.help}</span>}
+          {held && <HeldFacts held={held} />}
+        </>
+      )}
       {nothing.cause === "ruled_out" && (
         <>
           <span className="muted compare-detail">

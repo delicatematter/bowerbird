@@ -416,8 +416,8 @@ fn two_hours_at(tenths: u64) -> u64 {
 
 const GB: u64 = 1_000_000_000;
 
-/// BEHAVIORS.md 2.3 (#2106): the search, the pick list and `release_explain` give one verdict
-/// and one reason for a Release nearer the target, and the Check places it at the same Level
+/// BEHAVIORS.md 2.3 (#2106, #2488): the search, the pick list and `release_explain` give one
+/// verdict and one reason constant for a Release nearer the target, and the Check places it at the same Level
 /// and on or off target.
 ///
 /// Mutations: `nearer_by_a_band` always false fails on `-B`; always true fails on `-A`.
@@ -500,15 +500,20 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
         .await;
         let explained = &explained["releases"][0];
         let upgrade = &explained["upgrade"];
-        assert_eq!(upgrade["is_upgrade"], replaces, "{name}: explain {upgrade}");
-        let reason = upgrade["reason"].as_str().unwrap();
-        if replaces {
-            assert!(
-                search.ends_with(&format!("better: {reason}")),
-                "{name}: {search}"
-            );
-        } else {
-            assert_eq!(search, format!("not better: {reason}"), "{name}: explain");
+        assert_eq!(upgrade["better"], replaces, "{name}: explain {upgrade}");
+        let compared = &judged["detail"]["compared"][0];
+        for field in ["reason", "better", "decided"] {
+            assert_eq!(compared[field], upgrade[field], "{name}: {field}");
+        }
+        for side in ["held", "candidate"] {
+            let rate = |c: &Value| c[side]["bytes_per_hour"].clone();
+            assert_eq!(rate(compared), rate(upgrade), "{name}: {side}");
+        }
+        let line = bowerbird_core::words::comparison_line(
+            &serde_json::from_value(compared.clone()).unwrap(),
+        );
+        if !replaces {
+            assert_eq!(search, line, "{name}: the step's reason is the line");
         }
 
         let row = (list["releases"].as_array().unwrap().iter())
@@ -520,6 +525,10 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
             assert_eq!(row["ruled_out"], RuledOut::NotUpgrade.short(None), "{name}");
             assert_eq!(row["reason"], search, "{name}: the pick list's reason");
         }
+        assert_eq!(
+            &row["compared"][0], compared,
+            "{name}: the pick list's comparison"
+        );
 
         let check = call(
             "profile_check",
@@ -545,14 +554,9 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
     )
     .await;
     let upgrade = &size_unknown["releases"][0]["upgrade"];
-    assert_eq!(upgrade["is_upgrade"], true, "{upgrade}");
-    assert!(
-        upgrade["reason"]
-            .as_str()
-            .unwrap()
-            .contains("of unknown size"),
-        "{upgrade}"
-    );
+    assert_eq!(upgrade["better"], true, "{upgrade}");
+    assert_eq!(upgrade["reason"], "held_no_level", "{upgrade}");
+    assert_eq!(upgrade["held"]["bytes_per_hour"], Value::Null, "{upgrade}");
 }
 
 /// #2183, #2142: a fulfilled Want's files that want better are judged by the done rule, a

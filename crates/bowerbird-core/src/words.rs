@@ -1,6 +1,7 @@
 //! How a Quality and a measured Rate are written for people, in every reason the engine stores
 //! and answers. `ui/src/words.ts` writes the typed data the same way.
 
+use crate::comparison::{Comparison, Fact, Facts, HdrSeen};
 use crate::parsed_release::{Audio, Codec, Hdr, Modifier, Quality, Source};
 use crate::size::{Rate, Size, third_digit};
 
@@ -139,6 +140,75 @@ fn hdr(hdr: Hdr) -> &'static str {
     }
 }
 
+/// A comparison's one line: `hdr_gain · SDR → DV HDR10 · S03E07–E09`. The reason, the
+/// deciding row held then candidate, and the Parts.
+pub fn comparison_line(comparison: &Comparison) -> String {
+    let mut line = comparison.reason.as_str().to_owned();
+    if let Some(fact) = comparison.decided {
+        let held = fact_cell(fact, &comparison.held);
+        let candidate = fact_cell(fact, &comparison.candidate);
+        line.push_str(&format!(" · {held} → {candidate}"));
+    }
+    if let Some(parts) = &comparison.parts {
+        line.push_str(&format!(" · {parts}"));
+    }
+    line
+}
+
+/// One side's cell in a comparison's row: `L1 2160p`, `WEB-DL`, `DV HDR10`, `6.1GB/h`.
+pub fn fact_cell(fact: Fact, side: &Facts) -> String {
+    const UNKNOWN: &str = "unknown";
+    match fact {
+        Fact::Level => {
+            let level = side
+                .level
+                .map_or_else(|| "no Level".to_owned(), |level| format!("L{level}"));
+            match side.resolution {
+                Some(resolution) => format!("{level} {resolution}"),
+                None => level,
+            }
+        }
+        Fact::Source => side.source.map_or(UNKNOWN, source).to_owned(),
+        Fact::Hdr => match side.hdr {
+            HdrSeen::Sdr => "SDR",
+            HdrSeen::Unknown => UNKNOWN,
+            HdrSeen::Hdr(hdr) => hdr_short(hdr),
+        }
+        .to_owned(),
+        Fact::Size => {
+            let rate = |bytes| per_hour(bytes, (None, None)).to_string();
+            match (side.bytes_per_hour, side.bytes_per_hour_up_to) {
+                (Some(low), Some(high)) => format!("{}–{}", rate(low), rate(high)),
+                (Some(bytes), None) => rate(bytes),
+                (None, _) => UNKNOWN.to_owned(),
+            }
+        }
+        Fact::Language => {
+            let more = if side.beside_another { "+" } else { "" };
+            format!("{}{more}", side.language)
+        }
+        Fact::Tracker => match (&side.tracker, side.preferred) {
+            (Some(tracker), _) => tracker.to_string(),
+            (None, Some(true)) => "preferred".to_owned(),
+            (None, Some(false)) => "not preferred".to_owned(),
+            (None, None) => UNKNOWN.to_owned(),
+        },
+    }
+}
+
+/// HDR as a comparison's cell writes it: Dolby Vision is `DV`.
+fn hdr_short(hdr: Hdr) -> &'static str {
+    match hdr {
+        Hdr::Hdr10 => "HDR10",
+        Hdr::Hdr10Plus => "HDR10+",
+        Hdr::DolbyVision => "DV",
+        Hdr::Hlg => "HLG",
+        Hdr::DolbyVisionHdr10 => "DV HDR10",
+        Hdr::DolbyVisionHdr10Plus => "DV HDR10+",
+        Hdr::DolbyVisionHlg => "DV HLG",
+    }
+}
+
 fn audio(audio: Audio) -> &'static str {
     match audio {
         Audio::Aac => "AAC",
@@ -232,6 +302,28 @@ mod tests {
         for case in cases {
             assert_eq!(quality_lead(&case.quality), case.lead);
             assert_eq!(quality(&case.quality), case.words);
+        }
+    }
+
+    /// #2488: the page writes a comparison's line and cells from the same cases.
+    #[test]
+    fn a_comparison_reads_the_same_on_a_page() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            comparison: Comparison,
+            line: String,
+            cells: std::collections::BTreeMap<String, [String; 2]>,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("comparison-line.cases.json")).unwrap();
+        for case in cases {
+            assert_eq!(comparison_line(&case.comparison), case.line);
+            assert_eq!(case.cells.len(), Fact::ALL.len());
+            for (fact, [held, candidate]) in case.cells {
+                let fact: Fact = fact.parse().unwrap();
+                assert_eq!(fact_cell(fact, &case.comparison.held), held);
+                assert_eq!(fact_cell(fact, &case.comparison.candidate), candidate);
+            }
         }
     }
 

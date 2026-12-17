@@ -3911,17 +3911,20 @@ impl Engine {
             .find_map(|candidate| {
                 let fit = candidate.fit?;
                 let covers = (chosen.held.iter()).all(|part| candidate.held.contains(part));
-                let upgrade = profile.upgrade(
+                let mut upgrade = profile.upgrade(
                     (&chosen.quality, chosen.measured, chosen.spoken),
-                    (&fit, candidate.spoken),
+                    (&candidate.quality, &fit, candidate.spoken),
                     Preferred {
                         held: Some(order.preferred(&chosen.release.indexer_id)),
                         offered: order.preferred(&candidate.release.indexer_id),
                     },
                 );
-                (covers && upgrade.is_upgrade).then(|| {
+                upgrade.held.tracker = Some(chosen.release.indexer_id.clone());
+                upgrade.candidate.tracker = Some(candidate.release.indexer_id.clone());
+                (covers && upgrade.better).then(|| {
                     let step = judged_step(&candidate, &profile);
-                    (candidate.release, step, upgrade.reason)
+                    let line = bowerbird_core::words::comparison_line(&upgrade);
+                    (candidate.release, step, line)
                 })
             }))
     }
@@ -7793,19 +7796,22 @@ fn falls_short(
     parts.iter().find_map(|part_id| {
         let held = inputs.on_disk.get(part_id)?;
         let offered = decide::Offered {
+            quality,
             fit: &fit,
             spoken: release_in,
             indexer_id,
             order,
         };
-        let refusal = decide::betters(
+        let comparison = decide::betters(
             profile,
             inputs.done.then_some(when_done),
             (held, languages),
             offered,
-        )
-        .refusal()?;
-        Some(format!("measured {quality}: {refusal}"))
+        );
+        (!comparison.better).then(|| {
+            let line = bowerbird_core::words::comparison_line(&comparison);
+            format!("measured {quality}: {line}")
+        })
     })
 }
 
@@ -8238,6 +8244,32 @@ pub fn looks_for_better(
     Ok(HeldJudgment::of(&profile, &held, held_in).wants_better(looking))
 }
 
+/// `file`, a file the Part held, as a comparison's held side under its Title's Profile now,
+/// measured as Decide measures it; none when the Part is gone or its Title has no Profile.
+pub fn held_facts(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    order: &[Language],
+    part_id: &PartId,
+    file: &media_file::MediaFile,
+) -> Result<Option<bowerbird_core::Facts>, StoreError> {
+    let part = match want::part(connection, part_id) {
+        Err(StoreError::NotFound(_)) => return Ok(None),
+        part => part?,
+    };
+    let title = want::title(connection, &part.title_id)?;
+    let Some(profile) = (title.profile_id.as_ref()).and_then(|id| profiles.compiled(id).ok())
+    else {
+        return Ok(None);
+    };
+    let running = want::running_minutes(connection, &title.id)?;
+    let held = held_on_disk(connection, &part, file, title.kind, &running)?;
+    let spoken = held.spoken(&Languages::new(order, &title));
+    let mut side = profile.facts((&held.quality, held.measured, spoken));
+    side.tracker = held.indexer_id;
+    Ok(Some(side))
+}
+
 /// The Level `file`, a file the Part held, meets under its Title's Profile now: its number,
 /// 1 being best, and name. None when it meets none; `NotFound` when the Part is gone or its
 /// Title has no Profile to judge by. The store's thread only.
@@ -8394,6 +8426,7 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
             .as_ref()
             .map(|decision| decision.rules.clone())
             .unwrap_or_default(),
+        compared: judged.compared.clone(),
         ruled_out_words: None,
     }));
     step

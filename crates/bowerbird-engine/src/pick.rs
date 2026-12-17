@@ -11,8 +11,8 @@ use bowerbird_core::part;
 use bowerbird_core::plugin::{EpisodeOrder, PartMetadata, ReleaseDates};
 use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::{
-    Caller, ErrorKind, ExternalIds, Kind, OperationError, Part, PartNumber, PartState, Quality,
-    Release, SearchTerms, Size, Tag, Title, date, languages_words,
+    Caller, Comparison, ErrorKind, ExternalIds, Kind, OperationError, Part, PartNumber, PartState,
+    Quality, Release, SearchTerms, Size, Tag, Title, date, languages_words,
 };
 use bowerbird_library::media_file;
 use bowerbird_rules::{CompiledProfile, TITLE_MATCH, Unmet};
@@ -205,6 +205,11 @@ pub struct ListedRelease {
     /// A held file of a Part asked for came from it. False when unknown, as for an adopted
     /// file.
     pub held: bool,
+    /// Against each held file it would replace, Parts that share a verdict as one. Absent
+    /// when it replaces none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub compared: Vec<Comparison>,
 }
 
 /// What a list or a pick judges against.
@@ -793,6 +798,7 @@ impl Engine {
                 reason,
                 pickable,
                 held: (held_from.iter()).any(|name| name.eq_ignore_ascii_case(&one.release.name)),
+                compared: verdict.compared.clone(),
             });
         }
         Ok(ReleaseListOutput {

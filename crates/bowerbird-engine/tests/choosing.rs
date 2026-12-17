@@ -2270,7 +2270,7 @@ async fn a_replacement_that_measures_no_better_than_the_file_held_is_refused() {
         })
         .await
         .unwrap();
-    assert!(reason.contains("not better"), "{reason}");
+    assert!(reason.contains("not_nearer_target · "), "{reason}");
 }
 
 /// #1210: the 45 GB file held runs three hours, 15 GB/h, off target. A 40 GB Release is
@@ -2905,7 +2905,7 @@ async fn a_release_claiming_hdr_whose_file_has_none_leaves_a_held_file_on_target
         })
         .await
         .unwrap();
-    assert!(reason.contains("not better"), "{reason}");
+    assert!(reason.contains("on_target · "), "{reason}");
     let _ = h.engine.search_title(h.title_id.clone()).await;
     h.tick(start + 2 * HOUR).await;
     assert_eq!(h.taken(), [web_name("A", true)], "not taken again");

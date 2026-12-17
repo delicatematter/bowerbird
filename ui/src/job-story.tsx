@@ -2,6 +2,7 @@
 // Ids and Step names stay in `job_get` for agents.
 import { Empty, ReleaseName, sameRelease, When } from "./common";
 import { ChoosingTable } from "./choosing";
+import { Comparisons } from "./comparison";
 import { MissedWords } from "./missed-words";
 import { TrackerNames, useNames } from "./tracker-names";
 import type { Choosing, StepDetail, StepResult } from "./types";
@@ -100,7 +101,9 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
                     <td data-label="Release">
                       <ReleaseName name={o.name} />
                     </td>
-                    <td data-label="Why">{o.judged.ruled_out_words}</td>
+                    <td data-label="Why">
+                      {o.judged.compared?.length ? <Comparisons compared={o.judged.compared} /> : o.judged.ruled_out_words}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -176,6 +179,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
               </tbody>
             </table>
           </div>
+          <Comparisons compared={picked?.judged.compared ?? []} />
         </>
       )}
       {rest.length > 0 && <Steps steps={rest} />}

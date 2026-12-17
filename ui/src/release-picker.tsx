@@ -3,6 +3,7 @@ import { Fragment, type ReactNode, type Ref, useEffect, useState } from "react";
 import { call } from "./api";
 import { ErrorBox, Loading, StatePill, useAction, useLoad, type Loaded, ReleaseName, sameRelease } from "./common";
 import { Confirm, useConfirm } from "./confirm";
+import { Comparisons } from "./comparison";
 import { Help } from "./help";
 import { useFocusBack } from "./panel";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
@@ -212,9 +213,10 @@ function Row(props: {
         {release.ruled_out && (
           <span className="ruled-out">
             {release.ruled_out}
-            <Help text={release.reason ?? undefined} about={release.ruled_out} />
+            {!release.compared?.length && <Help text={release.reason ?? undefined} about={release.ruled_out} />}
           </span>
         )}
+        <Comparisons compared={release.compared ?? []} />
       </td>
       <td data-label="Tracker">
         <TrackerName id={release.indexer_id} />

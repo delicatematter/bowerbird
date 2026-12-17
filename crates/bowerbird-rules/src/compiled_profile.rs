@@ -1,8 +1,8 @@
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::words;
 use bowerbird_core::{
-    Level, LevelResolution, Profile, Quality, Rate, Resolution, RuledOut, Size, Source, Span,
-    Spoken, ValidationError, language_words,
+    Comparison, Facts, HdrSeen, Level, LevelResolution, Percent, Profile, Quality, Rate, Reason,
+    Resolution, RuledOut, Size, Source, Span, Spoken, Target, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -81,34 +81,6 @@ impl Unmet {
     }
 }
 
-/// Whether a Release replaces the file on disk, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct Upgrade {
-    pub is_upgrade: bool,
-    pub reason: String,
-}
-
-impl Upgrade {
-    /// Decide and `release_explain` word a refusal the same way.
-    pub fn refusal(&self) -> Option<String> {
-        (!self.is_upgrade).then(|| format!("not better: {}", self.reason))
-    }
-
-    fn yes(reason: String) -> Self {
-        Self {
-            is_upgrade: true,
-            reason,
-        }
-    }
-
-    fn no(reason: String) -> Self {
-        Self {
-            is_upgrade: false,
-            reason,
-        }
-    }
-}
-
 /// Whether the file held and the Release offered are from a Tracker preferred for the
 /// Title: `Rank`'s rung between language and size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +89,12 @@ pub struct Preferred {
     pub held: Option<bool>,
     pub offered: bool,
 }
+
+/// The file held: its Quality with size per Part, its measure, its language standing.
+pub type HeldFile<'a> = (&'a Quality, Measured, Spoken);
+
+/// A Release against a held file: its Quality, the Level it meets, its language standing.
+pub type OfferedFit<'a> = (&'a Quality, &'a Fit, Spoken);
 
 /// What a done Want takes over its file, by `engine.upgrade_language_when_done`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -319,43 +297,34 @@ impl CompiledProfile {
     /// copy alone.
     pub fn upgrade_when_done(
         &self,
-        (on_disk, measured, held_in): (&Quality, Measured, Spoken),
-        (candidate, candidate_in): (&Fit, Spoken),
+        held: HeldFile<'_>,
+        candidate: OfferedFit<'_>,
         preferred: Preferred,
         when_done: WhenDone,
-    ) -> Upgrade {
-        let upgrade = self.upgrade(
-            (on_disk, measured, held_in),
-            (candidate, candidate_in),
-            preferred,
-        );
+    ) -> Comparison {
+        let upgrade = self.upgrade(held, candidate, preferred);
+        let (on_disk, measured, held_in) = held;
+        let (_, fit, candidate_in) = candidate;
         let better_language = when_done == WhenDone::LevelOrLanguage
             && can_stand_better(held_in)
             && standing(candidate_in) > standing(held_in);
-        let better_hdr = candidate.hdr_preferred && self.lacks_hdr(on_disk, measured);
+        let better_hdr = fit.hdr_preferred && self.lacks_hdr(on_disk, measured);
         match self.fit(on_disk, measured) {
-            Ok(held)
-                if upgrade.is_upgrade
-                    && candidate.level >= held.level
+            Ok(held_fit)
+                if upgrade.better
+                    && fit.level >= held_fit.level
                     && !better_language
                     && !better_hdr =>
             {
-                if let Some(target) = self.levels.get(held.level).and_then(|l| l.target)
-                    && !held.on_target
-                    && self.can_be_on_target(held.level)
+                if let Some(target) = self.levels.get(held_fit.level).and_then(|l| l.target)
+                    && !held_fit.on_target
+                    && self.can_be_on_target(held_fit.level)
                     && standing(candidate_in) == standing(held_in)
-                    && self.nearer_by_a_band(&held, candidate, target).0
+                    && self.nearer_by_a_band(&held_fit, fit, target)
                 {
                     return upgrade;
                 }
-                let only = match when_done {
-                    WhenDone::LevelOrLanguage => "only a higher Level, a better language, HDR",
-                    WhenDone::LevelOnly => "only a higher Level, HDR",
-                };
-                Upgrade::no(format!(
-                    "{}, as on disk, and the Want is done: {only} or nearer the target",
-                    self.level_name(candidate.level)
-                ))
+                upgrade.with_reason(Reason::Done)
             }
             _ => upgrade,
         }
@@ -367,6 +336,22 @@ impl CompiledProfile {
             .is_some_and(|l| l.can_be_on_target(self.tolerance_percent))
     }
 
+    /// A held file's facts as a comparison shows them; its Tracker is the caller's to add.
+    pub fn facts(&self, (quality, measured, spoken): HeldFile<'_>) -> Facts {
+        Facts {
+            level: self.fit(quality, measured).ok().map(|fit| fit.level + 1),
+            resolution: quality.resolution,
+            source: quality.source,
+            hdr: HdrSeen::of(quality.hdr, measured.hdr_unread),
+            bytes_per_hour: measured.bytes_per_hour(),
+            bytes_per_hour_up_to: None,
+            language: spoken.language,
+            beside_another: !spoken.alone,
+            tracker: None,
+            preferred: None,
+        }
+    }
+
     /// Better ranks above the file as a Release ranks (`Rank`): a higher Level, then at the
     /// same Level a better language standing ([`standing`]), then a preferred Tracker's over
     /// another's, then HDR at a Level that prefers it ([`CompiledProfile::by_hdr`]), then,
@@ -374,109 +359,85 @@ impl CompiledProfile {
     /// does not take betters nothing, not even a CAM.
     pub fn upgrade(
         &self,
-        (on_disk, measured, held_in): (&Quality, Measured, Spoken),
-        (candidate, candidate_in): (&Fit, Spoken),
+        (on_disk, measured, held_in): HeldFile<'_>,
+        (quality, candidate, candidate_in): OfferedFit<'_>,
         preferred: Preferred,
-    ) -> Upgrade {
-        let new_name = self.level_name(candidate.level);
-        if candidate_in.place.is_none() {
-            return Upgrade::no(format!(
-                "{} is not on engine.languages",
-                language_words(candidate_in.language)
-            ));
-        }
-        if let Some(source) = pre_release(on_disk) {
-            return Upgrade::yes(format!("{new_name} replaces a {source}"));
-        }
-        let held = match self.fit(on_disk, measured) {
-            Ok(held) => held,
-            Err(unmet) => {
-                return Upgrade::yes(format!(
-                    "{new_name} replaces a file that meets no Level ({on_disk}, {})",
-                    self.unmet_words(unmet, measured)
-                ));
-            }
+    ) -> Comparison {
+        let fitted = self.fit(on_disk, measured);
+        let held_facts = Facts {
+            preferred: preferred.held,
+            ..self.facts((on_disk, measured, held_in))
         };
-        let old_name = self.level_name(held.level);
-        let per_hour = |fit: &Fit| {
-            fit.bytes_per_hour
-                .map(|bytes| self.per_hour(Some(fit.level), bytes))
-                .unwrap_or_default()
+        let candidate_facts = Facts {
+            level: Some(candidate.level + 1),
+            resolution: quality.resolution,
+            source: quality.source,
+            hdr: HdrSeen::of(quality.hdr, false),
+            bytes_per_hour: candidate.bytes_per_hour,
+            bytes_per_hour_up_to: None,
+            language: candidate_in.language,
+            beside_another: !candidate_in.alone,
+            tracker: None,
+            preferred: Some(preferred.offered),
+        };
+        let target = (fitted.ok())
+            .and_then(|held| self.levels.get(held.level)?.target)
+            .zip(Percent::new(self.tolerance_percent))
+            .map(|(rate, tolerance)| Target { rate, tolerance });
+        let compared =
+            |reason| Comparison::new(reason, held_facts.clone(), candidate_facts.clone(), target);
+        if candidate_in.place.is_none() {
+            return compared(Reason::LanguageUnlisted);
+        }
+        if pre_release(on_disk).is_some() {
+            return compared(Reason::HeldPreRelease);
+        }
+        let Ok(held) = fitted else {
+            return compared(Reason::HeldNoLevel);
         };
         // Rank's own language order, so choosing and replacing cannot disagree.
         let language = standing(candidate_in).cmp(&standing(held_in));
-        if candidate.level < held.level {
-            Upgrade::yes(format!("{new_name} is above {old_name} on disk"))
+        let reason = if candidate.level < held.level {
+            Reason::LevelUp
         } else if candidate.level > held.level {
-            Upgrade::no(format!("{new_name} is below {old_name} on disk"))
+            Reason::LevelDown
         } else if language == Ordering::Greater {
-            Upgrade::yes(format!(
-                "{new_name}, as on disk, in {}, before {} on disk",
-                standing_words(candidate_in),
-                standing_words(held_in)
-            ))
+            Reason::LanguageUp
         } else if language == Ordering::Less {
-            Upgrade::no(format!(
-                "{new_name}, as on disk, in {}, after {} on disk",
-                standing_words(candidate_in),
-                standing_words(held_in)
-            ))
+            Reason::LanguageDown
         } else if preferred.held == Some(true) && !preferred.offered {
-            Upgrade::no(format!(
-                "{new_name}, as on disk, and the file is from a preferred Tracker"
-            ))
+            Reason::TrackerHeld
         } else if preferred.held == Some(false) && preferred.offered {
-            Upgrade::yes(format!(
-                "{new_name}, as on disk, from a preferred Tracker where the file is not"
-            ))
-        } else if let Some(upgrade) = self.by_hdr(&held, measured.hdr_unread, candidate) {
-            upgrade
-        } else {
-            let Some(target) = self.levels.get(held.level).and_then(|l| l.target) else {
-                return Upgrade::no(format!("{new_name}, as on disk, and in range"));
-            };
+            Reason::TrackerPreferred
+        } else if let Some(reason) = self.by_hdr(&held, measured.hdr_unread, candidate) {
+            reason
+        } else if let Some(target) = self.levels.get(held.level).and_then(|l| l.target) {
             if !self.can_be_on_target(held.level) {
-                Upgrade::no(format!(
-                    "{new_name}, as on disk, and nothing in it can be on target"
-                ))
+                Reason::TargetUnreachable
             } else if held.on_target {
-                Upgrade::no(format!(
-                    "{new_name}, as on disk, and the file is on target ({})",
-                    per_hour(&held)
-                ))
+                Reason::OnTarget
+            } else if self.nearer_by_a_band(&held, candidate, target) {
+                Reason::NearerTarget
             } else {
-                let (nearer, band) = self.nearer_by_a_band(&held, candidate, target);
-                Upgrade {
-                    is_upgrade: nearer,
-                    reason: format!(
-                        "{new_name}, as on disk, and {}nearer the {target} target by more than {band} ({} against {} on disk)",
-                        if nearer { "" } else { "not " },
-                        per_hour(candidate),
-                        per_hour(&held)
-                    ),
-                }
+                Reason::NotNearerTarget
             }
-        }
+        } else {
+            Reason::InRange
+        };
+        compared(reason)
     }
 
     /// At a Level that prefers HDR, HDR betters a file without. A Release without never
     /// betters a file with HDR, nor one whose HDR is not read yet: it may have it. `None`
     /// leaves it to the size.
-    fn by_hdr(&self, held: &Fit, held_unread: bool, candidate: &Fit) -> Option<Upgrade> {
+    fn by_hdr(&self, held: &Fit, held_unread: bool, candidate: &Fit) -> Option<Reason> {
         if !self.prefers_hdr(held.level) {
             return None;
         }
-        let new_name = self.level_name(candidate.level);
         match (candidate.hdr_preferred, held.hdr_preferred, held_unread) {
-            (true, false, false) => Some(Upgrade::yes(format!(
-                "{new_name}, as on disk, with HDR where the file has none"
-            ))),
-            (false, true, _) => Some(Upgrade::no(format!(
-                "{new_name}, as on disk, without the HDR the file has"
-            ))),
-            (false, false, true) => Some(Upgrade::no(format!(
-                "{new_name}, as on disk, without HDR, and the file's HDR is not read yet"
-            ))),
+            (true, false, false) => Some(Reason::HdrGain),
+            (false, true, _) => Some(Reason::HdrLoss),
+            (false, false, true) => Some(Reason::HdrUnread),
             _ => None,
         }
     }
@@ -487,8 +448,8 @@ impl CompiledProfile {
     }
 
     /// Whether candidate is nearer the held Level's target than held by more than the band
-    /// (#2106), with the band to word it.
-    fn nearer_by_a_band(&self, held: &Fit, candidate: &Fit, target: Rate) -> (bool, Rate) {
+    /// (#2106).
+    fn nearer_by_a_band(&self, held: &Fit, candidate: &Fit, target: Rate) -> bool {
         let band = self.band(target.gb_per_hour());
         // A Level with a target has both ends, so an unsized file fails `fit`.
         let gain = held
@@ -497,7 +458,7 @@ impl CompiledProfile {
             .map_or(0, |(h, c)| h.saturating_sub(c));
         #[allow(clippy::cast_precision_loss, reason = "bytes per hour fit an f64")]
         let nearer = gain as f64 / BYTES_PER_GB > band + EPSILON;
-        (nearer, words::per_hour(bytes(band), (None, None)))
+        nearer
     }
 
     /// Read after the Quality, short as a page shows it: `32.9GB/h, max 30GB/h`. The
@@ -647,16 +608,6 @@ fn can_stand_better(held_in: Spoken) -> bool {
     in_a_later_language(held_in) || held_in.place.is_some() && !held_in.alone
 }
 
-/// `English`, or `English beside another` for a name stating more than one language.
-fn standing_words(spoken: Spoken) -> String {
-    let words = language_words(spoken.language);
-    if spoken.alone {
-        words
-    } else {
-        format!("{words} beside another")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use bowerbird_core::ConfigKind;
@@ -711,6 +662,235 @@ mod tests {
 
     fn hd() -> Quality {
         FilmParser.parse("Dune.2021.1080p.WEB-DL-A").quality
+    }
+
+    /// #2488: each rung of replacing serves its reason, the row that decided, and that row's
+    /// held and candidate cells. `file_shared`, `picked` and `never_upgrade` are Decide's.
+    /// Mutation: `by_hdr` answering `hdr_loss` for a gain: `hdr_gain` fails.
+    #[test]
+    fn each_reason_serves_its_constant_and_the_deciding_fact() {
+        use bowerbird_core::Language::{French, Hungarian, Original};
+        use bowerbird_core::words::{comparison_line, fact_cell};
+        let hdr_level =
+            compiled(json!({ "levels": [{ "resolution": "2160p", "prefer_hdr": true }] }));
+        let largest = compiled(json!({ "levels": [
+            { "resolution": "2160p", "min": "5GB/h", "max": "10GB/h", "target": "30GB/h" },
+        ] }));
+        let four_k = four_k();
+        let q = |name: &str| FilmParser.parse(name).quality;
+        let (cam, sd) = (q("Dune.2021.2160p.HDCAM-A"), q("Dune.2021.720p.WEB-DL-A"));
+        let hdr10 = q("Dune.2021.2160p.WEB-DL.HDR10-A");
+        let (uhd, hd) = (uhd(), hd());
+        let unread = Measured {
+            hdr_unread: true,
+            ..film(40)
+        };
+        let any = Preferred {
+            held: None,
+            offered: false,
+        };
+        let pref = |held, offered| Preferred { held, offered };
+        // Profile, held, candidate, preferred, done, reason, the deciding row's cells.
+        type Case<'a> = (
+            &'a CompiledProfile,
+            HeldFile<'a>,
+            HeldFile<'a>,
+            Preferred,
+            bool,
+            Reason,
+            [&'a str; 2],
+        );
+        let cases: Vec<Case> = vec![
+            (
+                &four_k,
+                (&cam, film(40), ORIGINAL),
+                (&uhd, film(40), ORIGINAL),
+                any,
+                false,
+                Reason::HeldPreRelease,
+                ["CAM", "WEB-DL"],
+            ),
+            (
+                &four_k,
+                (&sd, film(3), ORIGINAL),
+                (&uhd, film(40), ORIGINAL),
+                any,
+                false,
+                Reason::HeldNoLevel,
+                ["no Level 720p", "L1 2160p"],
+            ),
+            (
+                &four_k,
+                (&hd, film(10), ORIGINAL),
+                (&uhd, film(40), ORIGINAL),
+                any,
+                false,
+                Reason::LevelUp,
+                ["L2 1080p", "L1 2160p"],
+            ),
+            (
+                &four_k,
+                (&uhd, film(40), ORIGINAL),
+                (&hd, film(10), ORIGINAL),
+                any,
+                false,
+                Reason::LevelDown,
+                ["L1 2160p", "L2 1080p"],
+            ),
+            (
+                &four_k,
+                (&uhd, film(40), ORIGINAL),
+                (&uhd, film(40), spoken(French)),
+                any,
+                false,
+                Reason::LanguageUnlisted,
+                ["original", "french"],
+            ),
+            (
+                &four_k,
+                (&uhd, film(40), spoken(Hungarian)),
+                (&uhd, film(40), spoken(Original)),
+                any,
+                false,
+                Reason::LanguageUp,
+                ["hungarian", "original"],
+            ),
+            (
+                &four_k,
+                (&uhd, film(40), spoken(Original)),
+                (&uhd, film(40), spoken(Hungarian)),
+                any,
+                false,
+                Reason::LanguageDown,
+                ["original", "hungarian"],
+            ),
+            (
+                &four_k,
+                (&uhd, film(40), ORIGINAL),
+                (&uhd, film(40), ORIGINAL),
+                pref(Some(false), true),
+                false,
+                Reason::TrackerPreferred,
+                ["not preferred", "preferred"],
+            ),
+            (
+                &four_k,
+                (&uhd, film(40), ORIGINAL),
+                (&uhd, film(40), ORIGINAL),
+                pref(Some(true), false),
+                false,
+                Reason::TrackerHeld,
+                ["preferred", "not preferred"],
+            ),
+            (
+                &hdr_level,
+                (&uhd, film(40), ORIGINAL),
+                (&hdr10, film(40), ORIGINAL),
+                any,
+                false,
+                Reason::HdrGain,
+                ["SDR", "HDR10"],
+            ),
+            (
+                &hdr_level,
+                (&hdr10, film(40), ORIGINAL),
+                (&uhd, film(40), ORIGINAL),
+                any,
+                false,
+                Reason::HdrLoss,
+                ["HDR10", "SDR"],
+            ),
+            (
+                &hdr_level,
+                (&uhd, unread, ORIGINAL),
+                (&uhd, film(40), ORIGINAL),
+                any,
+                false,
+                Reason::HdrUnread,
+                ["unknown", "SDR"],
+            ),
+            (
+                &hdr_level,
+                (&uhd, film(40), ORIGINAL),
+                (&uhd, film(40), ORIGINAL),
+                any,
+                false,
+                Reason::InRange,
+                ["L1 2160p", "L1 2160p"],
+            ),
+            (
+                &four_k,
+                (&uhd, film(26), ORIGINAL),
+                (&uhd, film(40), ORIGINAL),
+                any,
+                false,
+                Reason::NearerTarget,
+                ["13GB/h", "20GB/h"],
+            ),
+            (
+                &four_k,
+                (&uhd, film(26), ORIGINAL),
+                (&uhd, film(30), ORIGINAL),
+                any,
+                false,
+                Reason::NotNearerTarget,
+                ["13GB/h", "15GB/h"],
+            ),
+            (
+                &four_k,
+                (&uhd, film(40), ORIGINAL),
+                (&uhd, film(41), ORIGINAL),
+                any,
+                false,
+                Reason::OnTarget,
+                ["20GB/h", "20.5GB/h"],
+            ),
+            (
+                &largest,
+                (&uhd, film(16), ORIGINAL),
+                (&uhd, film(18), ORIGINAL),
+                any,
+                false,
+                Reason::TargetUnreachable,
+                ["8GB/h", "9GB/h"],
+            ),
+            (
+                &four_k,
+                (&uhd, film(40), ORIGINAL),
+                (&uhd, film(40), ORIGINAL),
+                pref(Some(false), true),
+                true,
+                Reason::Done,
+                ["L1 2160p", "L1 2160p"],
+            ),
+        ];
+        let mut seen = Vec::new();
+        for (profile, held, (quality, measured, spoken), preferred, done, reason, cells) in cases {
+            let fit = (profile.fit(quality, measured))
+                .unwrap_or_else(|unmet| panic!("{reason}: {unmet:?}"));
+            let candidate = (quality, &fit, spoken);
+            let compared = if done {
+                profile.upgrade_when_done(held, candidate, preferred, LevelOnly)
+            } else {
+                profile.upgrade(held, candidate, preferred)
+            };
+            assert_eq!(compared.reason, reason, "{compared:?}");
+            assert_eq!(compared.better, reason.better(), "{reason}");
+            let fact = compared
+                .decided
+                .unwrap_or_else(|| panic!("{reason} decides"));
+            let shown = [&compared.held, &compared.candidate].map(|side| fact_cell(fact, side));
+            assert_eq!(shown, cells, "{reason}");
+            assert_eq!(
+                comparison_line(&compared),
+                format!("{reason} · {} → {}", cells[0], cells[1])
+            );
+            seen.push(reason);
+        }
+        let decide = [Reason::FileShared, Reason::Picked, Reason::NeverUpgrade];
+        for reason in Reason::ALL.iter().filter(|reason| !decide.contains(reason)) {
+            assert!(seen.contains(reason), "{reason} has no case");
+        }
     }
 
     #[test]
@@ -811,12 +991,12 @@ mod tests {
         ];
         for ((held, held_gb), (offered, gb), expected) in cases {
             let fit = profile.fit(&offered, film(gb)).unwrap();
-            let upgrade =
-                profile.upgrade((&held, film(held_gb), ORIGINAL), (&fit, ORIGINAL), UNKNOWN);
-            assert_eq!(
-                upgrade.is_upgrade, expected,
-                "{held_gb} -> {gb}: {upgrade:?}"
+            let upgrade = profile.upgrade(
+                (&held, film(held_gb), ORIGINAL),
+                (&Quality::default(), &fit, ORIGINAL),
+                UNKNOWN,
             );
+            assert_eq!(upgrade.better, expected, "{held_gb} -> {gb}: {upgrade:?}");
         }
     }
 
@@ -850,11 +1030,11 @@ mod tests {
             let fit = profile.fit(&uhd(), film(gb)).unwrap();
             let upgrade = profile.upgrade(
                 (&uhd(), film(held_gb), spoken(held_in)),
-                (&fit, spoken(offered_in)),
+                (&Quality::default(), &fit, spoken(offered_in)),
                 UNKNOWN,
             );
             assert_eq!(
-                upgrade.is_upgrade, expected,
+                upgrade.better, expected,
                 "{held_in} {held_gb} -> {offered_in} {gb}: {upgrade:?}"
             );
         }
@@ -866,11 +1046,19 @@ mod tests {
         let profile = four_k();
         let fit = profile.fit(&uhd(), film(40)).unwrap();
         let held = (&hd(), film(10), spoken(Original));
-        let upgrade = profile.upgrade(held, (&fit, spoken(Hungarian)), UNKNOWN);
-        assert!(upgrade.is_upgrade, "{upgrade:?}");
-        let done =
-            profile.upgrade_when_done(held, (&fit, spoken(Hungarian)), UNKNOWN, LevelOrLanguage);
-        assert!(done.is_upgrade, "{done:?}");
+        let upgrade = profile.upgrade(
+            held,
+            (&Quality::default(), &fit, spoken(Hungarian)),
+            UNKNOWN,
+        );
+        assert!(upgrade.better, "{upgrade:?}");
+        let done = profile.upgrade_when_done(
+            held,
+            (&Quality::default(), &fit, spoken(Hungarian)),
+            UNKNOWN,
+            LevelOrLanguage,
+        );
+        assert!(done.better, "{done:?}");
     }
 
     /// #1585: a file in a later language is not good enough, as one below the top Level is
@@ -901,21 +1089,29 @@ mod tests {
         ));
         let fit = profile.fit(&uhd(), on_target).unwrap();
         let dub = (&uhd(), on_target, spoken(Hungarian));
-        let done =
-            profile.upgrade_when_done(dub, (&fit, spoken(Original)), UNKNOWN, LevelOrLanguage);
-        assert!(done.is_upgrade, "{done:?}");
-        let off_target = (&uhd(), film(26), spoken(Original));
         let done = profile.upgrade_when_done(
-            off_target,
-            (&fit, spoken(Original)),
+            dub,
+            (&Quality::default(), &fit, spoken(Original)),
             UNKNOWN,
             LevelOrLanguage,
         );
-        assert!(done.is_upgrade, "{done:?}");
+        assert!(done.better, "{done:?}");
+        let off_target = (&uhd(), film(26), spoken(Original));
+        let done = profile.upgrade_when_done(
+            off_target,
+            (&Quality::default(), &fit, spoken(Original)),
+            UNKNOWN,
+            LevelOrLanguage,
+        );
+        assert!(done.better, "{done:?}");
         let lower = profile.fit(&hd(), film(10)).unwrap();
-        let done =
-            profile.upgrade_when_done(dub, (&lower, spoken(Original)), UNKNOWN, LevelOrLanguage);
-        assert!(!done.is_upgrade, "{done:?}");
+        let done = profile.upgrade_when_done(
+            dub,
+            (&Quality::default(), &lower, spoken(Original)),
+            UNKNOWN,
+            LevelOrLanguage,
+        );
+        assert!(!done.better, "{done:?}");
     }
 
     /// #2103: with `engine.upgrade_language_when_done` off, a done Want takes no language swap,
@@ -935,12 +1131,13 @@ mod tests {
         for held_in in [spoken(Hungarian), beside] {
             let held = (&uhd(), on_target, held_in);
             for (when_done, takes) in [(LevelOrLanguage, true), (LevelOnly, false)] {
-                let done =
-                    profile.upgrade_when_done(held, (&fit, spoken(Original)), UNKNOWN, when_done);
-                assert_eq!(
-                    done.is_upgrade, takes,
-                    "{held_in:?} {when_done:?}: {done:?}"
+                let done = profile.upgrade_when_done(
+                    held,
+                    (&Quality::default(), &fit, spoken(Original)),
+                    UNKNOWN,
+                    when_done,
                 );
+                assert_eq!(done.better, takes, "{held_in:?} {when_done:?}: {done:?}");
                 assert_eq!(
                     profile.wants_better_when_done(&uhd(), on_target, held_in, when_done),
                     takes
@@ -948,8 +1145,13 @@ mod tests {
             }
         }
         let below = (&hd(), film(10), beside);
-        let done = profile.upgrade_when_done(below, (&fit, beside), UNKNOWN, LevelOnly);
-        assert!(done.is_upgrade, "{done:?}");
+        let done = profile.upgrade_when_done(
+            below,
+            (&Quality::default(), &fit, beside),
+            UNKNOWN,
+            LevelOnly,
+        );
+        assert!(done.better, "{done:?}");
     }
 
     /// #2142: a done Want's file off target still wants a Release a band nearer at its Level;
@@ -966,7 +1168,13 @@ mod tests {
         let takes = |held: u64, offered: u64| {
             let fit = profile.fit(&uhd(), film(offered)).unwrap();
             let held = (&uhd(), film(held), ORIGINAL);
-            (profile.upgrade_when_done(held, (&fit, ORIGINAL), UNKNOWN, LevelOnly)).is_upgrade
+            (profile.upgrade_when_done(
+                held,
+                (&Quality::default(), &fit, ORIGINAL),
+                UNKNOWN,
+                LevelOnly,
+            ))
+            .better
         };
         assert!(takes(22, 40), "on target replaces off target");
         assert!(takes(22, 31), "a band nearer");
@@ -990,8 +1198,12 @@ mod tests {
                 if let Ok(fit) = profile.fit(&uhd(), film(gb)) {
                     assert!(
                         !profile
-                            .upgrade((&uhd(), film(held_gb), ORIGINAL), (&fit, ORIGINAL), UNKNOWN)
-                            .is_upgrade
+                            .upgrade(
+                                (&uhd(), film(held_gb), ORIGINAL),
+                                (&Quality::default(), &fit, ORIGINAL),
+                                UNKNOWN
+                            )
+                            .better
                     );
                 }
             }
@@ -1020,8 +1232,12 @@ mod tests {
         assert!(!any.wants_better(&held, film(10), ORIGINAL));
         let fit = any.fit(&uhd(), film(40)).unwrap();
         assert!(
-            !any.upgrade((&held, film(10), ORIGINAL), (&fit, ORIGINAL), UNKNOWN)
-                .is_upgrade
+            !any.upgrade(
+                (&held, film(10), ORIGINAL),
+                (&Quality::default(), &fit, ORIGINAL),
+                UNKNOWN
+            )
+            .better
         );
         let unsized_ = Measured {
             bytes: None,
@@ -1035,8 +1251,12 @@ mod tests {
             "a cam is replaced"
         );
         assert!(
-            any.upgrade((&cam, film(1), ORIGINAL), (&fit, ORIGINAL), UNKNOWN)
-                .is_upgrade
+            any.upgrade(
+                (&cam, film(1), ORIGINAL),
+                (&Quality::default(), &fit, ORIGINAL),
+                UNKNOWN
+            )
+            .better
         );
     }
 
@@ -1052,8 +1272,12 @@ mod tests {
         let remux = FilmParser.parse("Dune.2021.2160p.BluRay.REMUX-A").quality;
         let largest = any.fit(&remux, film(100)).unwrap();
         assert!(
-            !any.upgrade((&hd(), film(10), ORIGINAL), (&largest, ORIGINAL), UNKNOWN)
-                .is_upgrade
+            !any.upgrade(
+                (&hd(), film(10), ORIGINAL),
+                (&Quality::default(), &largest, ORIGINAL),
+                UNKNOWN
+            )
+            .better
         );
         let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
         assert!(any.wants_better(&cam, film(2), ORIGINAL));
@@ -1123,9 +1347,13 @@ mod tests {
         let profile = plain();
         assert!(!profile.wants_better(&hd(), at(2.7), ORIGINAL));
         let larger = profile.fit(&hd(), at(6.0)).unwrap();
-        let upgrade = profile.upgrade((&hd(), at(2.7), ORIGINAL), (&larger, ORIGINAL), UNKNOWN);
-        assert!(!upgrade.is_upgrade);
-        assert_eq!(upgrade.reason, "Level 1, 1080p, as on disk, and in range");
+        let upgrade = profile.upgrade(
+            (&hd(), at(2.7), ORIGINAL),
+            (&Quality::default(), &larger, ORIGINAL),
+            UNKNOWN,
+        );
+        assert!(!upgrade.better);
+        assert_eq!(upgrade.reason, Reason::InRange);
     }
 
     /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: the band is 4
@@ -1151,19 +1379,28 @@ mod tests {
         for (held, offered, target, expected) in cases {
             let profile = level(target);
             let fit = profile.fit(&hd(), at(offered)).unwrap();
-            let upgrade = profile.upgrade((&hd(), at(held), ORIGINAL), (&fit, ORIGINAL), UNKNOWN);
-            assert_eq!(
-                upgrade.is_upgrade, expected,
-                "{held} -> {offered}: {upgrade:?}"
+            let upgrade = profile.upgrade(
+                (&hd(), at(held), ORIGINAL),
+                (&Quality::default(), &fit, ORIGINAL),
+                UNKNOWN,
             );
+            assert_eq!(upgrade.better, expected, "{held} -> {offered}: {upgrade:?}");
         }
         let profile = level(Some("5GB/h"));
         let fit = profile.fit(&hd(), at(3.5)).unwrap();
-        let upgrade = profile.upgrade((&hd(), at(2.0), ORIGINAL), (&fit, ORIGINAL), UNKNOWN);
+        let upgrade = profile.upgrade(
+            (&hd(), at(2.0), ORIGINAL),
+            (&Quality::default(), &fit, ORIGINAL),
+            UNKNOWN,
+        );
+        assert_eq!(upgrade.reason, Reason::NearerTarget);
         assert_eq!(
-            upgrade.reason,
-            "Level 1, 1080p, as on disk, and nearer the 5GB/h target by more than 1GB/h \
-             (3.5GB/h against 2GB/h on disk)"
+            bowerbird_core::words::comparison_line(&upgrade),
+            "nearer_target · 2GB/h → 3.5GB/h"
+        );
+        assert_eq!(
+            upgrade.target.map(|t| t.rate.to_string()),
+            Some("5GB/h".into())
         );
     }
 
@@ -1186,34 +1423,31 @@ mod tests {
         for ((held, held_preferred), (offered, offered_preferred), expected) in cases {
             let upgrade = profile.upgrade(
                 (&hd(), held, ORIGINAL),
-                (&offered, ORIGINAL),
+                (&Quality::default(), &offered, ORIGINAL),
                 preferred(held_preferred, offered_preferred),
             );
-            assert_eq!(upgrade.is_upgrade, expected, "{upgrade:?}");
+            assert_eq!(upgrade.better, expected, "{upgrade:?}");
         }
         let higher = profile.fit(&uhd(), film(40)).unwrap();
         let upgrade = profile.upgrade(
             (&hd(), at(3.0), ORIGINAL),
-            (&higher, ORIGINAL),
+            (&Quality::default(), &higher, ORIGINAL),
             preferred(Some(true), false),
         );
-        assert!(upgrade.is_upgrade, "a higher Level from any Tracker");
+        assert!(upgrade.better, "a higher Level from any Tracker");
         let upgrade = profile.upgrade(
             (&hd(), at(3.0), spoken(Hungarian)),
-            (&on_target, spoken(Original)),
+            (&Quality::default(), &on_target, spoken(Original)),
             preferred(Some(true), false),
         );
-        assert!(upgrade.is_upgrade, "an earlier language from any Tracker");
+        assert!(upgrade.better, "an earlier language from any Tracker");
         let done = profile.upgrade_when_done(
             (&hd(), at(5.0), ORIGINAL),
-            (&off_target, ORIGINAL),
+            (&Quality::default(), &off_target, ORIGINAL),
             preferred(Some(false), true),
             LevelOrLanguage,
         );
-        assert!(
-            !done.is_upgrade,
-            "a done Want takes a Level or language only"
-        );
+        assert!(!done.better, "a done Want takes a Level or language only");
     }
 
     #[test]
@@ -1224,8 +1458,12 @@ mod tests {
         let offered = profile.fit(&hd(), at(2.0)).unwrap();
         assert!(
             profile
-                .upgrade((&held, at(3.0), ORIGINAL), (&offered, ORIGINAL), UNKNOWN)
-                .is_upgrade
+                .upgrade(
+                    (&held, at(3.0), ORIGINAL),
+                    (&Quality::default(), &offered, ORIGINAL),
+                    UNKNOWN
+                )
+                .better
         );
     }
 
@@ -1245,19 +1483,22 @@ mod tests {
                 profile.wants_better_when_done(&hd(), at(size), ORIGINAL, LevelOrLanguage),
                 "{size}"
             );
-            let upgrade =
-                profile.upgrade((&hd(), at(size), ORIGINAL), (&offered, ORIGINAL), UNKNOWN);
-            assert!(upgrade.is_upgrade, "{size}");
-            assert!(upgrade.reason.contains("meets no Level"), "{upgrade:?}");
+            let upgrade = profile.upgrade(
+                (&hd(), at(size), ORIGINAL),
+                (&Quality::default(), &offered, ORIGINAL),
+                UNKNOWN,
+            );
+            assert!(upgrade.better, "{size}");
+            assert_eq!(upgrade.reason, Reason::HeldNoLevel, "{upgrade:?}");
             assert!(
                 profile
                     .upgrade_when_done(
                         (&hd(), at(size), ORIGINAL),
-                        (&offered, ORIGINAL),
+                        (&Quality::default(), &offered, ORIGINAL),
                         UNKNOWN,
                         LevelOrLanguage
                     )
-                    .is_upgrade
+                    .better
             );
         }
         let held = profile.fit(&hd(), at(2.7)).unwrap();
@@ -1269,11 +1510,11 @@ mod tests {
             !profile
                 .upgrade_when_done(
                     (&hd(), at(2.7), ORIGINAL),
-                    (&held, ORIGINAL),
+                    (&Quality::default(), &held, ORIGINAL),
                     UNKNOWN,
                     LevelOrLanguage
                 )
-                .is_upgrade
+                .better
         );
     }
 

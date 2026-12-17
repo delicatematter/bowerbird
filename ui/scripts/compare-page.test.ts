@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
-import type { CompareListOutput, CompareReads, CompareRow } from "../src/types.ts";
+import type { CompareListOutput, CompareReads, CompareRow, Comparison, Side } from "../src/types.ts";
 import { done, load, mount, words } from "./page.ts";
 
 after(done);
@@ -80,7 +80,7 @@ test("#1774: a searched line reads would take, and their grab its Trackers lack 
               indexer_id: null,
               kind: null,
               held_level: null,
-              reason: null,
+              compared: [],
               bytes: null,
               release: "Paper.Lanterns.2025.2160p.REMUX-OURS",
             },
@@ -125,6 +125,29 @@ test("the link to Settings > Warnings names them Warnings, with the open count",
 
 const hour = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 
+const side = (level: number, resolution: "1080p" | "2160p", hdr: Side["hdr"], bytes: number, tracker: string): Side => ({
+  level,
+  resolution,
+  source: "web_dl",
+  hdr,
+  bytes_per_hour: bytes,
+  language: "original",
+  beside_another: false,
+  tracker,
+  preferred: false,
+});
+
+/** #2488: a pack bettering three held episodes for HDR. */
+const hdrGain: Comparison = {
+  reason: "hdr_gain",
+  better: true,
+  decided: "hdr",
+  held: { ...side(1, "2160p", "sdr", 6_100_000_000, "tracker-a"), bytes_per_hour_up_to: 6_400_000_000 },
+  candidate: side(1, "2160p", "dolby_vision_hdr10", 10_100_000_000, "tracker-b"),
+  target: { rate: "9GB/h", tolerance: "20%" },
+  parts: "S03E07–E09",
+};
+
 /** Only Bowerbird chose, a 2160p season over 1080p files. */
 const alone: CompareRow = {
   first: null,
@@ -146,7 +169,17 @@ const alone: CompareRow = {
         release: "Paper.Lanterns.S03.2160p.WEB-DL.HDR-GRP",
         kind: "higher_level",
         held_level: "level 2, 1080p",
-        reason: "level 1, 2160p, better: level 1, 2160p is above level 2, 1080p on disk",
+        compared: [
+          {
+            reason: "level_up",
+            better: true,
+            decided: "level",
+            held: side(2, "1080p", "sdr", 3_000_000_000, "tracker"),
+            candidate: side(1, "2160p", "hdr10", 10_700_000_000, "tracker"),
+            target: null,
+            parts: "S03E01–E08",
+          },
+        ],
         bytes: 21_400_000_000,
       },
     ],
@@ -220,7 +253,7 @@ test("#1778: each side says what it chose and why, and only what differs is mark
   // Their cell: nothing, and why; Bowerbird's: the Levels and Decide's own words, no click.
   assert.match(words(first), /Nothing · Cutoff not met/);
   assert.match(words(first), /Higher Level · level 2, 1080p → level 1, 2160p · WEB-DL 2160p · HDR10 · tracker · 21.4GB/);
-  assert.match(words(first), /level 1, 2160p is above level 2, 1080p on disk/);
+  assert.match(words(first), /level_up · L2 1080p → L1 2160p · S03E01–E08/);
   assert.deepEqual([...first.querySelectorAll(".differs")].map(words), ["Nothing"]);
   assert.match(words(second), /WEBDL-1080p · Tracker \(Prowlarr\) · Feed · score 35 · 2GB/);
   assert.deepEqual(
@@ -265,4 +298,42 @@ test("#1949: an HDR choice beside their SDR grab marks the HDR on both sides, no
     ["Quiet.Harbor.S01E02.2160p.WEB-DL-OTHER", "SDR", "Quiet.Harbor.S01E02.2160p.WEB-DL.DV-GRP", "Dolby Vision"],
   );
   assert.equal(page.find(/^HDR/, "button").textContent, "HDR1");
+});
+
+test("#2488: a comparison reads one line; opened, the held and Release columns with the deciding row marked", async () => {
+  const pack: CompareRow = {
+    ...alone,
+    parts: "S03E07–E09",
+    bowerbird: { ...alone.bowerbird, lines: [{ ...alone.bowerbird.lines[0], compared: [hdrGain] }] },
+  };
+  const page = await mount(Compare, "/compare", { compare_list: { ...list(0), items: [pack], total: 1 } });
+  const [comparison] = page.findAll((e) => e.classList.contains("comparison"));
+  assert.equal(words(comparison.querySelector("summary")!), "hdr_gain · SDR → DV HDR10 · S03E07–E09");
+  assert.equal(comparison.querySelectorAll("summary").length, 1, "three episodes, one line");
+  const rows = [...comparison.querySelectorAll("tbody tr")].map((row) => [...row.children].map(words));
+  assert.deepEqual(rows, [
+    ["Level", "L1 2160p", "L1 2160p", ""],
+    ["Source", "WEB-DL", "WEB-DL", ""],
+    ["HDR", "SDR", "DV HDR10", "decided"],
+    ["GB/h", "6.1GB/h–6.4GB/h", "10.1GB/h", "9GB/h ±20%"],
+    ["Language", "original", "original", ""],
+    ["Tracker", "tracker-a", "tracker-b", ""],
+  ]);
+  assert.deepEqual([...comparison.querySelectorAll("thead th")].map(words), ["", "Held", "Release", ""]);
+  assert.equal(words(comparison.querySelector("tr.decided th")!), "HDR");
+  assert.doesNotMatch(words(comparison), /\b(better|than|where|on disk)\b/, "no sentence");
+});
+
+test("#2488: a row Bowerbird chose nothing on shows what is held", async () => {
+  const nothing: CompareRow = {
+    ...alone,
+    differs: ["bowerbird_nothing"],
+    theirs: differed.theirs,
+    bowerbird: { lines: [], held: side(1, "2160p", "unknown", 6_100_000_000, "tracker-a"), nothing: { cause: "not_wanted" } },
+  };
+  const page = await mount(Compare, "/compare", { compare_list: { ...list(0), items: [nothing], total: 1 } });
+  const [held] = page.findAll((e) => e.classList.contains("comparison"));
+  assert.equal(words(held.querySelector("summary")!), "Held: L1 2160p");
+  const rows = [...held.querySelectorAll("tbody tr")].map((row) => [...row.children].map(words));
+  assert.deepEqual(rows[2], ["HDR", "unknown"]);
 });

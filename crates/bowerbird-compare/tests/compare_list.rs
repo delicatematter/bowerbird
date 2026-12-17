@@ -332,11 +332,12 @@ impl World {
     }
 
     /// Decide's accepted `rule chain` step of `job_id` for `release`, at `level`.
-    async fn decided(&self, job: (&JobId, &Title), release: &str, level: usize, reason: &str) {
+    /// `compared` as Decide stores it: a step from before #2488 has none.
+    async fn decided(&self, job: (&JobId, &Title), release: &str, level: usize, compared: Value) {
         let step = json!({
             "stage": "decide", "step": "rule chain", "outcome": "accepted",
-            "reason": reason, "release_name": release,
-            "detail": {"name": "judged", "level": level},
+            "reason": format!("Level {level}"), "release_name": release,
+            "detail": {"name": "judged", "level": level, "compared": compared},
             "happened_at": "2026-12-10T08:00:00Z",
         });
         let (job_id, title_id) = (job.0.clone(), job.1.id.clone());
@@ -1750,12 +1751,19 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
     // 2 GB/h: the 1080p Profile's level 2.
     let (upgraded, part) = world.film("Low Tide", 21).await;
     world.file(&part, Resolution::P720, 4, 10.0).await;
-    let better = "Level 1, 1080p, better: Level 1, 1080p is above Level 2, 720p on disk";
+    let side = |level: usize, resolution: &str| {
+        json!({"level": level, "resolution": resolution, "source": "web_dl", "hdr": "sdr",
+            "bytes_per_hour": 2 * GB, "language": "original"})
+    };
+    let better = json!([{"reason": "level_up", "better": true, "decided": "level",
+        "held": side(2, "720p"), "candidate": side(1, "1080p"), "target": null}]);
     let release = "Low.Tide.2024.1080p.WEB-DL-GRP";
     let job = world
         .choose_sized(1.0, &upgraded, &[part], release, Some(9 * GB))
         .await;
-    world.decided((&job, &upgraded), release, 1, better).await;
+    world
+        .decided((&job, &upgraded), release, 1, better.clone())
+        .await;
     // 4 GB/h: level 1, as the choice.
     let (same, part) = world.film("Even Keel", 22).await;
     world.file(&part, Resolution::P1080, 8, 10.0).await;
@@ -1763,14 +1771,7 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
     let job = world
         .choose_sized(2.0, &same, &[part], release, Some(10 * GB))
         .await;
-    world
-        .decided(
-            (&job, &same),
-            release,
-            1,
-            "Level 1, 1080p, better: on target",
-        )
-        .await;
+    world.decided((&job, &same), release, 1, json!([])).await;
     let (missing, part) = world.film("Open Field", 23).await;
     let release = "Open.Field.2024.1080p.WEB-DL-GRP";
     world
@@ -1783,9 +1784,7 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
     let job = world
         .choose_sized(4.0, &show, &parts, release, Some(12 * GB))
         .await;
-    world
-        .decided((&job, &show), release, 1, "Level 1, 1080p")
-        .await;
+    world.decided((&job, &show), release, 1, json!([])).await;
     // Only the choice inside the window adds its bytes.
     let (twice, part) = world.film("Old Mill", 24).await;
     world
@@ -1878,10 +1877,13 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
         ],
         "{list}"
     );
-    assert_eq!(list["items"][0]["bowerbird"]["lines"][0]["reason"], better);
+    let compared = &list["items"][0]["bowerbird"]["lines"][0]["compared"];
+    assert_eq!(compared[0]["reason"], "level_up", "{compared}");
+    assert_eq!(compared[0]["decided"], "level", "{compared}");
+    assert_eq!(compared[0]["held"]["level"], 2, "{compared}");
     assert_eq!(
-        list["items"][2]["bowerbird"]["lines"][0]["reason"],
-        Value::Null,
+        list["items"][2]["bowerbird"]["lines"][0]["compared"],
+        json!([]),
         "no step"
     );
     let by = &list["counts"]["choice_by"];
@@ -1906,7 +1908,12 @@ fn verdicts(list: &Value) -> Vec<(String, Value)> {
     items
         .map(|row| {
             let name = row["name"].as_str().unwrap_or("-").to_owned();
-            (name, row["bowerbird"]["nothing"]["verdict"].clone())
+            let mut verdict = row["bowerbird"]["nothing"]["verdict"].clone();
+            // Read on its own: `comparison`.
+            if let Some(verdict) = verdict.as_object_mut() {
+                verdict.remove("compared");
+            }
+            (name, verdict)
         })
         .collect()
 }
@@ -2015,8 +2022,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
                 turned_down(
                     "upgrade",
                     level_1.clone(),
-                    "not better: Level 1, 1080p, as on disk, and not nearer the 3GB/h target by more \
-                     than 600MB/h (8GB/h against 7GB/h on disk)"
+                    "not_nearer_target · 7GB/h → 8GB/h"
                 )
             ),
             (
@@ -2046,6 +2052,15 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
                 {"by": "reject_hardcoded_subs", "words": "Hardcoded subs", "count": 1},
                 {"by": "upgrade", "words": "Not better", "count": 1}]})
     );
+    // #2488: the held file against their Release, the size deciding.
+    let long_shore = (list["items"].as_array().unwrap().iter())
+        .find(|row| row["name"] == "Long Shore")
+        .unwrap();
+    let compared = &long_shore["bowerbird"]["nothing"]["verdict"]["compared"];
+    assert_eq!(compared["reason"], "not_nearer_target", "{compared}");
+    assert_eq!(compared["decided"], "size", "{compared}");
+    assert_eq!(compared["target"]["rate"], "3GB/h", "{compared}");
+    assert_eq!(long_shore["bowerbird"]["held"]["level"], 1, "{long_shore}");
 }
 
 /// The id of a `prefix` made at `seconds`, as `generate` would have made it.
@@ -2215,11 +2230,9 @@ async fn a_held_two_episode_file_is_measured_as_decide_measures_it() {
     let verdict = &list["items"][0]["bowerbird"]["nothing"]["verdict"];
     assert_eq!(verdict["verdict"], "turned_down", "{list}");
     assert_eq!(verdict["by"], "upgrade", "{list}");
-    assert!(
-        verdict["reason"]
-            .as_str()
-            .unwrap()
-            .contains("2GB/h on disk"),
+    assert_eq!(
+        verdict["compared"]["held"]["bytes_per_hour"],
+        2 * GB,
         "{list}"
     );
 }

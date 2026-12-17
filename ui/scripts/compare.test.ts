@@ -36,7 +36,7 @@ const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): Bow
   release,
   kind: "missing",
   held_level: null,
-  reason: null,
+  compared: [],
   bytes: null,
 });
 const theirs = (at: string, event: TheirLine["event"] = "grabbed", source: TheirLine["source"] = "radarr"): TheirLine => ({

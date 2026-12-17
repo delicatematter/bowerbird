@@ -9,8 +9,8 @@ use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, Hdr, Kind, Language, Limit, Offset, Operation, OperationError,
-    Page, PartState, Quality, RuledOut, Span, Title, date,
+    CallContext, Comparison, ErrorKind, Event, Facts, Hdr, Kind, Language, Limit, Offset,
+    Operation, OperationError, Page, PartState, Quality, RuledOut, Span, Title, date,
 };
 use bowerbird_engine::EngineSettings;
 use bowerbird_import::ImportSource;
@@ -99,7 +99,7 @@ bowerbird_core::text_enum! {
 
 /// Why Bowerbird chose nothing where they grabbed: the first that holds, read now, but
 /// for the file held at their grab.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "cause", rename_all = "snake_case")]
 pub enum BowerbirdNothing {
     /// No Title has the id, its Want is canceled, the Part is outside the Want's Scope, or
@@ -137,13 +137,16 @@ pub enum BowerbirdNothing {
 
 /// Bowerbird's verdict on their Release, judged now as `release_explain` judges a name, with
 /// the Title's aliases and Tags and the file held at their grab.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "verdict", rename_all = "snake_case")]
 pub enum CompareVerdict {
     /// Taken, over the file held at their grab when there was one.
     Takes {
         /// `Level 1, 1080p, on target`.
         level: String,
+        /// Against the file held at their grab; absent when none was held.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        compared: Option<Comparison>,
     },
     /// Turned down by a Rule, the Profile's Levels or the file held at their grab.
     TurnedDown {
@@ -153,6 +156,9 @@ pub enum CompareVerdict {
         /// The Level it meets; absent when it meets none.
         level: Option<String>,
         reason: String,
+        /// Against the file held at their grab; absent when none was held.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        compared: Option<Comparison>,
     },
     /// Its name reads to another Title (the Rule `title_match`).
     OtherTitle { reason: String },
@@ -328,7 +334,7 @@ pub struct CompareFirst {
 
 /// One Shadow choice of Bowerbird's, from its `release_shadowed`, or what Compare's own
 /// search for their grab would have taken.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct BowerbirdLine {
     pub release: String,
     /// `Level 1, 2160p`; absent when no step of the Job judged it.
@@ -349,8 +355,9 @@ pub struct BowerbirdLine {
     /// The Level the file held at the choice meets under the Title's Profile today; absent
     /// when it held none or the file meets none.
     pub held_level: Option<String>,
-    /// Decide's words for it, from the Job's `rule chain` step; absent when none judged it.
-    pub reason: Option<String>,
+    /// Against each file held, from the Job's `rule chain` step; empty when none judged it or
+    /// it replaces nothing.
+    pub compared: Vec<Comparison>,
     /// The Release's size; absent when the Tracker did not say.
     pub bytes: Option<u64>,
     #[serde(skip)]
@@ -476,6 +483,9 @@ pub struct TheirCell {
 pub struct BowerbirdCell {
     /// Its Shadow choices, oldest first.
     pub lines: Vec<BowerbirdLine>,
+    /// The first Part's file held at their latest grab, under the Title's Profile now; only
+    /// when Bowerbird chose nothing and a file was held.
+    pub held: Option<Facts>,
     /// Why it chose nothing; only when they grabbed and it chose nothing.
     pub nothing: Option<BowerbirdNothing>,
 }
@@ -1014,7 +1024,7 @@ fn compare(
                     job_id: Some(job_id.clone()),
                     kind,
                     held_level,
-                    reason: step.map(|step| step.reason.clone()),
+                    compared: step.map(|step| step.compared.clone()).unwrap_or_default(),
                     bytes: size,
                     read,
                 },
@@ -1045,7 +1055,7 @@ fn compare(
                         job_id: None,
                         kind: None,
                         held_level: None,
-                        reason: None,
+                        compared: Vec::new(),
                         bytes: None,
                         read: took_read,
                     },
@@ -1096,7 +1106,7 @@ fn compare(
     let missed: Vec<(&Key, &Joined)> = (joined.iter())
         .filter(|(_, entry)| entry.choices().next().is_none() && entry.grabs().next().is_some())
         .collect();
-    let mut why = why_nothing(connection, profiles, (languages, when_done), &missed)?;
+    let (mut why, mut held) = why_nothing(connection, profiles, (languages, when_done), &missed)?;
     // A search that would have taken nothing says why itself. A row already Not seen keeps
     // its verdict.
     for (key, entry) in &missed {
@@ -1110,7 +1120,10 @@ fn compare(
             continue;
         }
         let running = known.and_then(|(_, running)| *running);
-        why.insert((*key).clone(), (WhyNothing::Known(cause), running));
+        why.insert(
+            (*key).clone(),
+            (WhyNothing::Known(Box::new(cause)), running),
+        );
     }
     // Consecutive episodes whose sides name the same Releases fold into one row.
     let mut groups: Vec<Group> = Vec::new();
@@ -1119,6 +1132,7 @@ fn compare(
             continue;
         };
         let (missed, running_minutes) = why.remove(&key).unzip();
+        let held = held.remove(&key);
         let their_nothing = match key.ids() {
             _ if !differs.contains(&CompareDiff::TheirNothing) => None,
             Some(part) if sources.contains(&their_nothing::source_of(&part)) => {
@@ -1156,6 +1170,7 @@ fn compare(
             missed,
             their_nothing,
             running_minutes: running_minutes.flatten(),
+            held,
             joined: entry,
         });
     }
@@ -1197,6 +1212,8 @@ struct Group {
     their_nothing: Option<TheirNothing>,
     /// The first Part's.
     running_minutes: Option<u32>,
+    /// The first Part's file held at their grab, when Bowerbird chose nothing.
+    held: Option<Facts>,
     joined: Joined,
 }
 
@@ -1233,7 +1250,7 @@ impl Group {
             })
             .collect();
         let (missed, pending) = match self.missed {
-            Some(WhyNothing::Known(cause)) => (Some(cause), Pending::Nothing),
+            Some(WhyNothing::Known(cause)) => (Some(*cause), Pending::Nothing),
             Some(WhyNothing::Unseen(unseen)) => {
                 let latest = (theirs.iter().rev()).find(|line| line.event == RecordKind::Grabbed);
                 let pending = title.map_or(Pending::Nothing, |title| {
@@ -1329,6 +1346,7 @@ impl Group {
                 lines: (self.joined.bowerbird.into_iter())
                     .map(|(_, line)| line)
                     .collect(),
+                held: self.held,
                 nothing: missed,
             },
         };
@@ -1407,7 +1425,7 @@ fn replacing(
 struct ChosenStep {
     /// 1 being best.
     level: Option<usize>,
-    reason: String,
+    compared: Vec<Comparison>,
 }
 
 /// Each (Job, Release name)'s latest accepted `rule chain` step, for the Jobs in `job_ids`.
@@ -1417,7 +1435,7 @@ fn chosen_steps(
 ) -> Result<HashMap<(JobId, String), ChosenStep>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT job_id, json_extract(body, '$.release_name'), json_extract(body, '$.detail.level'),
-             json_extract(body, '$.reason')
+             json_extract(body, '$.detail.compared')
          FROM step_result
          WHERE job_id IN (SELECT value FROM json_each(?1))
              AND json_extract(body, '$.step') = 'rule chain'
@@ -1436,7 +1454,11 @@ fn chosen_steps(
             ChosenStep {
                 level: (row.get::<_, Option<u32>>(2)?)
                     .and_then(|level| usize::try_from(level).ok()),
-                reason: row.get(3)?,
+                // A step from before #2488 has none.
+                compared: (row.get::<_, Option<String>>(3)?)
+                    .map(|json| serde_json::from_str(&json))
+                    .transpose()?
+                    .unwrap_or_default(),
             },
         );
     }
@@ -1560,7 +1582,7 @@ struct Wanted {
 /// seen one. A season pack's episodes share one reject or grab, so they fold on it.
 #[derive(Debug, Clone, PartialEq)]
 enum WhyNothing {
-    Known(BowerbirdNothing),
+    Known(Box<BowerbirdNothing>),
     Feed(Box<FeedReject>),
     Unseen(Box<Unseen>),
 }
@@ -1609,16 +1631,19 @@ struct LookedUp<'a> {
     held: Option<OnDisk>,
 }
 
+type WhyNothings = HashMap<Key, (WhyNothing, Option<u32>)>;
+
 /// Each cause of a key only they grabbed: one read of Wants, Parts, Refusals and the Jobs' judgments
 /// each, for all keys together, then one of Feed rejects for each Title still unexplained.
 /// The file held at each grab is read per key.
-/// A Feed's cause comes with its Part's running time, which folding does not compare.
+/// A Feed's cause comes with its Part's running time, which folding does not compare. Each key
+/// with a file held at their grab also gets that file's side.
 fn why_nothing(
     connection: &Connection,
     profiles: &Profiles,
     (languages, when_done): (&[Language], WhenDone),
     missed: &[(&Key, &Joined)],
-) -> Result<HashMap<Key, (WhyNothing, Option<u32>)>, StoreError> {
+) -> Result<(WhyNothings, HashMap<Key, Facts>), StoreError> {
     let title_ids: Vec<&TitleId> = (missed.iter())
         .filter_map(|(_, entry)| entry.title.as_ref().map(|title| &title.id))
         .collect();
@@ -1627,7 +1652,9 @@ fn why_nothing(
     let parts = parts(connection, &title_ids)?;
     let listing: HashSet<&TitleId> = parts.keys().map(|(id, _)| id).collect();
     let mut why = HashMap::new();
-    let mut known = |key: &Key, cause| why.insert(key.clone(), (WhyNothing::Known(cause), None));
+    let mut sides = HashMap::new();
+    let mut known =
+        |key: &Key, cause| why.insert(key.clone(), (WhyNothing::Known(Box::new(cause)), None));
     let mut looked_up: Vec<LookedUp> = Vec::new();
     for (key, entry) in missed {
         let Some(title) = &entry.title else {
@@ -1665,31 +1692,40 @@ fn why_nothing(
         };
         let grab = entry.grabs().max_by_key(|(at, _)| *at);
         let mut held = None;
-        let cause = match (cause, part, grab) {
-            (None, Some(part), Some((at, _))) => {
-                let file = media_file::on_disk_at(connection, &part.part_id, &date::timestamp(at))?;
-                match file {
-                    Some(file)
-                        if !bowerbird_engine::looks_for_better(
-                            connection,
-                            profiles,
-                            (languages, when_done),
-                            &part.part_id,
-                            &file,
-                        )? =>
-                    {
-                        Some(BowerbirdNothing::NotWanted)
-                    }
-                    file => {
-                        held = (file.as_ref())
-                            .map(|file| {
-                                bowerbird_engine::held_measured(connection, &part.part_id, file)
-                            })
-                            .transpose()?;
-                        None
-                    }
-                }
+        let file = match (part, grab) {
+            (Some(part), Some((at, _))) => {
+                media_file::on_disk_at(connection, &part.part_id, &date::timestamp(at))?
             }
+            _ => None,
+        };
+        if let (Some(part), Some(file)) = (part, &file)
+            && let Some(side) =
+                bowerbird_engine::held_facts(connection, profiles, languages, &part.part_id, file)?
+        {
+            sides.insert((*key).clone(), side);
+        }
+        let cause = match (cause, part, grab) {
+            (None, Some(part), Some(_)) => match file {
+                Some(file)
+                    if !bowerbird_engine::looks_for_better(
+                        connection,
+                        profiles,
+                        (languages, when_done),
+                        &part.part_id,
+                        &file,
+                    )? =>
+                {
+                    Some(BowerbirdNothing::NotWanted)
+                }
+                file => {
+                    held = (file.as_ref())
+                        .map(|file| {
+                            bowerbird_engine::held_measured(connection, &part.part_id, file)
+                        })
+                        .transpose()?;
+                    None
+                }
+            },
             (cause, _, _) => cause,
         };
         match (cause, part, grab) {
@@ -1722,9 +1758,9 @@ fn why_nothing(
     for it in looked_up {
         let found = (it.part.part_id.clone(), it.name.clone());
         let cause = if refused.contains(&found) {
-            (WhyNothing::Known(BowerbirdNothing::Refused), None)
+            (WhyNothing::Known(Box::new(BowerbirdNothing::Refused)), None)
         } else if let Some(judged) = judged.get(&found) {
-            (WhyNothing::Known(judged.why(&it.name)), None)
+            (WhyNothing::Known(Box::new(judged.why(&it.name))), None)
         } else {
             let rejects = match rejects.entry(&it.title.id) {
                 Entry::Occupied(kept) => kept.into_mut(),
@@ -1737,9 +1773,10 @@ fn why_nothing(
                     WhyNothing::Feed(Box::new(reject.clone())),
                     it.part.running_minutes,
                 ),
-                None if listed_after(it.title, &it.part.part_id, it.at) => {
-                    (WhyNothing::Known(BowerbirdNothing::NotListed), None)
-                }
+                None if listed_after(it.title, &it.part.part_id, it.at) => (
+                    WhyNothing::Known(Box::new(BowerbirdNothing::NotListed)),
+                    None,
+                ),
                 None => (
                     WhyNothing::Unseen(Box::new(Unseen {
                         name: it.grab.release.clone(),
@@ -1753,7 +1790,7 @@ fn why_nothing(
         };
         why.insert(it.key, cause);
     }
-    Ok(why)
+    Ok((why, sides))
 }
 
 /// Bowerbird had the Title at their grab `at` but listed the Part only after: ids sort by
@@ -1824,11 +1861,12 @@ fn verdict(
         &rejected.rule
     } else if unmet.is_some() {
         return Some(CompareVerdict::SizeUnknown);
-    } else if (release.upgrade.as_ref()).is_some_and(|upgrade| !upgrade.is_upgrade) {
+    } else if (release.upgrade.as_ref()).is_some_and(|upgrade| !upgrade.better) {
         UPGRADE
     } else {
         return Some(CompareVerdict::Takes {
             level: release.level_name().to_owned(),
+            compared: release.upgrade.clone(),
         });
     };
     let level = Some(release.level_name().to_owned()).filter(|words| !words.is_empty());
@@ -1836,6 +1874,7 @@ fn verdict(
         by: by.to_owned(),
         level,
         reason: release.why.clone(),
+        compared: release.upgrade.clone(),
     })
 }
 

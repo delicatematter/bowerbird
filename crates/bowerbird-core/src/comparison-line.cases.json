@@ -1,0 +1,46 @@
+[
+  {
+    "comparison": {
+      "reason": "hdr_gain", "better": true, "decided": "hdr",
+      "held": { "level": 1, "resolution": "2160p", "source": "web_dl", "hdr": "sdr", "bytes_per_hour": 6100000000, "bytes_per_hour_up_to": 6420000000, "language": "english", "beside_another": false, "tracker": "tracker-a", "preferred": false },
+      "candidate": { "level": 1, "resolution": "2160p", "source": "web_dl", "hdr": "dolby_vision_hdr10", "bytes_per_hour": 10100000000, "language": "english", "beside_another": false, "tracker": "tracker-b", "preferred": false },
+      "target": { "rate": "9GB/h", "tolerance": "20%" },
+      "parts": "S03E07–E09"
+    },
+    "line": "hdr_gain · SDR → DV HDR10 · S03E07–E09",
+    "cells": { "level": ["L1 2160p", "L1 2160p"], "source": ["WEB-DL", "WEB-DL"], "hdr": ["SDR", "DV HDR10"], "size": ["6.1GB/h–6.42GB/h", "10.1GB/h"], "language": ["english", "english"], "tracker": ["tracker-a", "tracker-b"] }
+  },
+  {
+    "comparison": {
+      "reason": "nearer_target", "better": true, "decided": "size",
+      "held": { "level": 2, "resolution": "1080p", "source": "blu_ray", "hdr": "unknown", "bytes_per_hour": 2345000000, "language": "french", "beside_another": true, "tracker": null, "preferred": null },
+      "candidate": { "level": 2, "resolution": "1080p", "source": "web_rip", "hdr": "hdr10_plus", "bytes_per_hour": 4980000000, "language": "original", "beside_another": false, "tracker": null, "preferred": true },
+      "target": { "rate": "5GB/h", "tolerance": "10%" },
+      "parts": null
+    },
+    "line": "nearer_target · 2.35GB/h → 4.98GB/h",
+    "cells": { "level": ["L2 1080p", "L2 1080p"], "source": ["Blu-ray", "WEBRip"], "hdr": ["unknown", "HDR10+"], "size": ["2.35GB/h", "4.98GB/h"], "language": ["french+", "original"], "tracker": ["unknown", "preferred"] }
+  },
+  {
+    "comparison": {
+      "reason": "held_no_level", "better": true, "decided": "level",
+      "held": { "level": null, "resolution": null, "source": null, "hdr": "sdr", "bytes_per_hour": null, "language": "original", "beside_another": false, "tracker": null, "preferred": null },
+      "candidate": { "level": 1, "resolution": "720p", "source": "tv", "hdr": "dolby_vision", "bytes_per_hour": 700000000, "language": "original", "beside_another": false, "tracker": null, "preferred": false },
+      "target": null,
+      "parts": "S01E01"
+    },
+    "line": "held_no_level · no Level → L1 720p · S01E01",
+    "cells": { "level": ["no Level", "L1 720p"], "source": ["unknown", "TV"], "hdr": ["SDR", "DV"], "size": ["unknown", "700MB/h"], "language": ["original", "original"], "tracker": ["unknown", "not preferred"] }
+  },
+  {
+    "comparison": {
+      "reason": "picked", "better": false, "decided": null,
+      "held": { "level": 1, "resolution": "2160p", "source": "blu_ray", "hdr": "hlg", "bytes_per_hour": 20000000000, "language": "original", "beside_another": false, "tracker": null, "preferred": null },
+      "candidate": { "level": 1, "resolution": "2160p", "source": "blu_ray", "hdr": "dolby_vision_hlg", "bytes_per_hour": 21000000000, "language": "original", "beside_another": false, "tracker": null, "preferred": null },
+      "target": null,
+      "parts": "S02E04, S02E06"
+    },
+    "line": "picked · S02E04, S02E06",
+    "cells": { "level": ["L1 2160p", "L1 2160p"], "source": ["Blu-ray", "Blu-ray"], "hdr": ["HLG", "DV HLG"], "size": ["20GB/h", "21GB/h"], "language": ["original", "original"], "tracker": ["unknown", "unknown"] }
+  }
+]

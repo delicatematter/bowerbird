@@ -10,8 +10,8 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress, Verdict};
 use bowerbird_core::{
-    ErrorKind, Event, Kind, Languages, LoggedEvent, Missed, OperationError, PartState, Quality,
-    Release, ReplacedFile, date, text_enum,
+    Comparison, ErrorKind, Event, Kind, Languages, LoggedEvent, Missed, OperationError, PartState,
+    Quality, Release, ReplacedFile, date, text_enum,
 };
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
@@ -459,6 +459,9 @@ pub enum StepDetail {
         ruled_out: Option<RuledOut>,
         /// Every Rule's Decision, rejects included.
         rules: Vec<RuleDecision>,
+        /// Against each held file it would replace, Parts that share a verdict as one.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        compared: Vec<Comparison>,
         /// Why it was ruled out, in words: `too few seeders and in other languages`; absent when
         /// accepted.
         // Rewritten on every read, so older steps get it.
@@ -3215,6 +3218,7 @@ mod tests {
                             running: bowerbird_rules::Running::known(120),
                             hdr_unread: false,
                         },
+                        compared: Vec::new(),
                     };
                     crate::engine::judged_step(&judged, &profile)
                 };

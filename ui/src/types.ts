@@ -274,6 +274,11 @@ export type BestSeen = {
 };
 
 export type BowerbirdCell = {
+  /**
+   * The first Part's file held at their latest grab, under the Title's Profile now; only
+   * when Bowerbird chose nothing and a file was held.
+   */
+  held: Facts | null;
   /** Its Shadow choices, oldest first. */
   lines: BowerbirdLine[];
   /** Why it chose nothing; only when they grabbed and it chose nothing. */
@@ -289,6 +294,11 @@ export type BowerbirdLine = {
   at: string;
   /** The Release's size; absent when the Tracker did not say. */
   bytes: number | null;
+  /**
+   * Against each file held, from the Job's `rule chain` step; empty when none judged it or
+   * it replaces nothing.
+   */
+  compared: Comparison[];
   /** The HDR its name reads to; absent when it reads none. */
   hdr: Hdr | null;
   /**
@@ -309,8 +319,6 @@ export type BowerbirdLine = {
   level: string | null;
   /** What its name reads to: `WEB-DL 2160p`. */
   quality: string;
-  /** Decide's words for it, from the Job's `rule chain` step; absent when none judged it. */
-  reason: string | null;
   release: string;
 };
 
@@ -560,6 +568,8 @@ export type CompareSide = "bowerbird" | "sonarr" | "radarr";
  * the Title's aliases and Tags and the file held at their grab.
  */
 export type CompareVerdict = {
+  /** Against the file held at their grab; absent when none was held. */
+  compared?: Comparison | null;
   /** `Level 1, 1080p, on target`. */
   level: string;
   verdict: "takes";
@@ -569,6 +579,8 @@ export type CompareVerdict = {
    * better than the file held at their grab.
    */
   by: string;
+  /** Against the file held at their grab; absent when none was held. */
+  compared?: Comparison | null;
   /** The Level it meets; absent when it meets none. */
   level: string | null;
   reason: string;
@@ -602,6 +614,21 @@ export type ComparedPart = {
   number: number;
   season: number;
   tvdb_id: number;
+};
+
+/** A Release held against a file it would replace. */
+export type Comparison = {
+  better: boolean;
+  candidate: Facts;
+  /** The row that decided; absent for `file_shared`, `picked` and `never_upgrade`. */
+  decided: Fact | null;
+  held: Facts;
+  /** The Parts with this verdict and these held facts, `S03E07–E09`; absent for a film. */
+  parts: string | null;
+  /** Set through `new` or `with_reason` only, which keep `better` and `decided` in step. */
+  reason: Reason;
+  /** The held Level's; absent when it has none. */
+  target: Target | null;
 };
 
 export type ConfigAction = "create" | "delete" | "update" | "reset";
@@ -840,10 +867,10 @@ export type ExplainedRelease = {
   /** One per Rule, in chain order. */
   rules: RuleDecision[];
   /**
-   * Only with `on_disk_name`. A Release that is not better ranks with the refused, as
-   * Decide would refuse it.
+   * The Release against `on_disk_name`; absent without one. A Release that is not better
+   * ranks with the refused, as Decide would refuse it.
    */
-  upgrade?: Upgrade | null;
+  upgrade?: Comparison | null;
   verdict: Verdict;
   /** Why it won, or why it lost. */
   why: string;
@@ -871,6 +898,29 @@ export type ExternalIdsInput = {
   tmdb_id?: number | null;
   /** TheTVDB's, for shows: the id television Indexers search by. */
   tvdb_id?: number | null;
+};
+
+/** One row of a comparison. */
+export type Fact = "level" | "source" | "hdr" | "size" | "language" | "tracker";
+
+/** The facts of the held file or the Release, as the comparison read them. */
+export type Facts = {
+  /** Its name states another language too. */
+  beside_another: boolean;
+  /** As the Profile measured it, a pack over every episode it holds; absent without a size. */
+  bytes_per_hour: number | null;
+  /** Held Parts read as one: the largest of theirs, `bytes_per_hour` the smallest. */
+  bytes_per_hour_up_to?: number | null;
+  hdr: HdrSeen;
+  language: Language;
+  /** 1 is best; absent when it meets no Level. */
+  level: number | null;
+  /** From a Tracker preferred for the Title; absent when its Tracker is not known. */
+  preferred: boolean | null;
+  resolution: Resolution | null;
+  source: Source | null;
+  /** Absent when not known: an adopted file's, and `release_explain`'s. */
+  tracker: IndexerId | null;
 };
 
 /** A method skipped because the filesystem could not do it. */
@@ -1047,6 +1097,9 @@ export type HardcodedSubs = "generic" | {
  * `DolbyVision` holds no base.
  */
 export type Hdr = "hdr10" | "hdr10_plus" | "dolby_vision" | "hlg" | "dolby_vision_hdr10" | "dolby_vision_hdr10_plus" | "dolby_vision_hlg";
+
+/** A side's HDR: none read is `sdr`; a held file not read for it yet is `unknown`. */
+export type HdrSeen = "sdr" | "unknown" | Hdr;
 
 /** Why a Part reads Needs help now, never from an older Job than the one that left it so. */
 export type HelpCause = {
@@ -1426,6 +1479,11 @@ export type ListedAdapter = {
 export type ListedRelease = {
   /** The one Best Release would take. */
   best: boolean;
+  /**
+   * Against each held file it would replace, Parts that share a verdict as one. Absent
+   * when it replaces none.
+   */
+  compared?: Comparison[];
   /**
    * A held file of a Part asked for came from it. False when unknown, as for an adopted
    * file.
@@ -2631,6 +2689,12 @@ export type RateLimit = {
 export type Reached = "ready" | "down" | "refused" | "wrong_app";
 
 /**
+ * Why a Release betters, or does not better, the file it would replace: one per rung of
+ * replacing (BEHAVIORS 2.3).
+ */
+export type Reason = "level_up" | "level_down" | "language_up" | "language_down" | "hdr_gain" | "hdr_loss" | "not_nearer_target" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "tracker_preferred" | "tracker_held" | "hdr_unread" | "nearer_target" | "target_unreachable" | "in_range" | "done" | "file_shared" | "picked" | "never_upgrade";
+
+/**
  * One Site request and what came back, as the Adapter wrote and saw them: markers, never
  * values.
  */
@@ -3287,6 +3351,8 @@ export type StepDetail = {
   /** The Search terms a search that found nothing sent. */
   terms?: string | null;
 } | {
+  /** Against each held file it would replace, Parts that share a verdict as one. */
+  compared?: Comparison[];
   indexer_id: IndexerId;
   /** The Level it meets, 1 being best; absent when it meets none. */
   level: number | null;
@@ -3433,6 +3499,12 @@ export type Tag = string;
 
 /** Where a Title's Tag comes from. A refresh replaces only the Classifier's. */
 export type TagOrigin = "classifier" | "added" | "removed";
+
+/** The held Level's target and the band around it that counts as on target. */
+export type Target = {
+  rate: Rate;
+  tolerance: Percent;
+};
 
 export type TestedResponse = {
   function: RequestFunction;
@@ -3814,12 +3886,6 @@ export type TwoHours = {
 export type Unchecked = "disc" | "container" | "cannot_open" | "unreadable" | "empty" | "cut_short";
 
 export type Unmatchable = "no_title" | "no_year" | "no_video" | "titles_below" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "auto_adopt_off" | "unscanned" | "removed";
-
-/** Whether a Release replaces the file on disk, and why. */
-export type Upgrade = {
-  is_upgrade: boolean;
-  reason: string;
-};
 
 export type User = {
   /** RFC 3339, UTC. */

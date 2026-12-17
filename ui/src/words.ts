@@ -1,6 +1,9 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
   BestMissed,
+  Comparison,
+  Fact,
+  Facts,
   Hdr,
   Missed,
   Span,
@@ -516,6 +519,73 @@ export const HDR_WORDS: Record<Hdr, string> = {
 export const SDR_WORD = "SDR";
 
 export const hdrLabel = (hdr: Hdr | null | undefined) => (hdr ? HDR_WORDS[hdr] : undefined);
+
+/** A comparison's rows, in the order its table shows them. */
+export const FACTS: Fact[] = ["level", "source", "hdr", "size", "language", "tracker"];
+
+export const FACT_LABEL: Record<Fact, string> = {
+  level: "Level",
+  source: "Source",
+  hdr: "HDR",
+  size: "GB/h",
+  language: "Language",
+  tracker: "Tracker",
+};
+
+/** A comparison's two columns. */
+export const COMPARISON_COLUMN_LABEL = { held: "Held", candidate: "Release" } as const;
+
+export const DECIDED_LABEL = "decided";
+
+// As `words::hdr_short` writes them.
+const HDR_SHORT: Record<Hdr, string> = {
+  hdr10: "HDR10",
+  hdr10_plus: "HDR10+",
+  dolby_vision: "DV",
+  hlg: "HLG",
+  dolby_vision_hdr10: "DV HDR10",
+  dolby_vision_hdr10_plus: "DV HDR10+",
+  dolby_vision_hlg: "DV HLG",
+};
+
+const UNKNOWN_FACT = "unknown";
+
+/** One side's cell in a comparison's row, as `words::fact_cell` writes it: "L1 2160p", "DV HDR10", "6.1GB/h". */
+export function factCell(fact: Fact, side: Facts, tracker: (id: string) => string = (id) => id): string {
+  switch (fact) {
+    case "level": {
+      const level = side.level == null ? "no Level" : `L${side.level}`;
+      return side.resolution ? `${level} ${side.resolution}` : level;
+    }
+    case "source":
+      return side.source ? (SOURCE_WORDS[side.source] ?? side.source) : UNKNOWN_FACT;
+    case "hdr":
+      return side.hdr === "sdr" ? SDR_WORD : side.hdr === "unknown" ? UNKNOWN_FACT : HDR_SHORT[side.hdr];
+    case "size": {
+      const rate = (bytes: number) => `${sizeLabel(bytes)}/h`;
+      if (side.bytes_per_hour == null) return UNKNOWN_FACT;
+      return side.bytes_per_hour_up_to != null ? `${rate(side.bytes_per_hour)}–${rate(side.bytes_per_hour_up_to)}` : rate(side.bytes_per_hour);
+    }
+    case "language":
+      return `${side.language}${side.beside_another ? "+" : ""}`;
+    case "tracker":
+      if (side.tracker) return tracker(side.tracker);
+      return side.preferred == null ? UNKNOWN_FACT : side.preferred ? "preferred" : "not preferred";
+  }
+}
+
+/** A comparison's one line, as `words::comparison_line` writes it: "hdr_gain · SDR → DV HDR10 · S03E07–E09". */
+export function comparisonLine(comparison: Comparison, tracker?: (id: string) => string): string {
+  const decided = comparison.decided;
+  return dotJoined([
+    comparison.reason,
+    decided && `${factCell(decided, comparison.held, tracker)} → ${factCell(decided, comparison.candidate, tracker)}`,
+    comparison.parts,
+  ]);
+}
+
+/** "9GB/h ±20%": the held Level's target beside the size row. */
+export const targetLabel = (target: NonNullable<Comparison["target"]>) => `${target.rate} ±${target.tolerance}`;
 
 const AUDIO_WORDS: Record<string, string> = {
   aac: "AAC",

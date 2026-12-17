@@ -2,8 +2,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Feed, LevelSummary, ListedTracker, Missed, Quality, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
+import type { Comparison, Fact, Feed, LevelSummary, ListedTracker, Missed, Quality, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
+  comparisonLine,
+  factCell,
   sizeTextLabel,
   episodeName,
   spanMinutes,
@@ -726,5 +728,18 @@ test("#2374: a Quality reads as the server writes it, an interlaced height with 
   for (const c of cases) {
     assert.equal(qualityLead(c.quality), c.lead);
     assert.equal(qualityLabel(c.quality), c.words);
+  }
+});
+
+test("#2488: a comparison's line and cells read as the server writes them", () => {
+  const cases: { comparison: Comparison; line: string; cells: Record<Fact, [string, string]> }[] = JSON.parse(
+    readFileSync(new URL("../../crates/bowerbird-core/src/comparison-line.cases.json", import.meta.url), "utf8"),
+  );
+  for (const c of cases) {
+    assert.equal(comparisonLine(c.comparison), c.line);
+    for (const [fact, [held, candidate]] of Object.entries(c.cells) as [Fact, [string, string]][]) {
+      assert.equal(factCell(fact, c.comparison.held), held, `${c.line} ${fact}`);
+      assert.equal(factCell(fact, c.comparison.candidate), candidate, `${c.line} ${fact}`);
+    }
   }
 });

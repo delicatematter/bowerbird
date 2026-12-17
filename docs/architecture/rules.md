@@ -129,3 +129,15 @@
 **Over:** the issue's reading of `Ger Ita Multi Subs` as subtitle languages; reading `ESP.Subbed` as a soft subtitle.
 **Because:** `FRENCH.Multi-Subs` is a French dub with many subtitles, and the two names differ only in how many languages lead. Scene rules and Radarr read `SUBBED` as burned in (#1663).
 **Revisit if:** recorded names show a list of languages before `Multi Subs` is common.
+
+### A why is a Comparison, its line the refused step's reason
+**Chose:** `Upgrade` returns a `Comparison` (a `Reason` constant and both sides' facts); a refused Release's step reason is its line, an accepted one's reason drops the `better: …` part. Compare reads `detail.compared`; a step stored before #2488 serves none.
+**Over:** keeping the sentence beside the data, or rewriting stored steps.
+**Because:** one wording only (#2488), and the store stays frozen: Compare reads a week back, so an old step's sentence ages out. Its stored text still reads in `job_get`.
+**Revisit if:** a reader needs an old step's comparison.
+
+### Episodes read as one comparison over a held size range
+**Chose:** a pack's Parts group on every fact but the held size per hour unless the size decided; the group serves the smallest and largest.
+**Over:** a line per episode, or one episode's size for all.
+**Because:** files of one season differ by a few hundred MB; exact keys leave a line per episode.
+**Revisit if:** another fact varies file to file the same way.

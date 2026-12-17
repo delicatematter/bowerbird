@@ -4,6 +4,7 @@
 
 mod access;
 pub mod build;
+pub mod comparison;
 pub mod config;
 pub mod confined;
 pub mod event;
@@ -44,6 +45,7 @@ pub mod words;
 
 pub use access::{Access, FilledLink, SecretMarker, mark_unlisted, percent_encode_marked};
 pub use bowerbird_metadata_types::{UnknownVariant, date, text_enum};
+pub use comparison::{Comparison, Fact, Facts, HdrSeen, Reason, Target};
 pub use config::{
     ChangedValue, ConfigAction, ConfigChange, ConfigKind, InSave, KindReceiver, RemoveRefusedOf,
     SaveItems, ValidationError,

@@ -293,5 +293,6 @@ async fn a_held_capture_is_not_replaced_for_its_source_alone() {
         )
         .await;
     let upgrade = &explained["releases"][0]["upgrade"];
-    assert_eq!(upgrade["is_upgrade"], false, "{explained:#}");
+    assert_eq!(upgrade["better"], false, "{explained:#}");
+    assert_eq!(upgrade["reason"], "on_target", "{explained:#}");
 }

@@ -16,7 +16,7 @@ mod running;
 pub use builtin::EXTRAS_REFUSED;
 pub use builtin_profiles::{builtin_profiles, default_profile};
 pub use compiled_profile::{
-    CompiledProfile, Fit, LevelCheck, Preferred, Unmet, Upgrade, WhenDone, pre_release,
+    CompiledProfile, Fit, HeldFile, LevelCheck, OfferedFit, Preferred, Unmet, WhenDone, pre_release,
 };
 pub use operations::register;
 pub use profile_check::{ProfileCheck, ProfileCheckInput, ProfileCheckOutput};

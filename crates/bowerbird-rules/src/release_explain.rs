@@ -4,13 +4,14 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use bowerbird_core::{
-    CallContext, DownloadLink, ErrorKind, ExternalIds, Kind, Language, Languages, Operation,
-    OperationError, ParsedRelease, Quality, Release, Size, Span, Tag, Title, language_words,
+    CallContext, Comparison, DownloadLink, ErrorKind, ExternalIds, Kind, Language, Languages,
+    Operation, OperationError, ParsedRelease, Quality, Release, Size, Span, Tag, Title,
+    language_words, words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::compiled_profile::{CompiledProfile, Fit, Preferred, Unmet, Upgrade};
+use crate::compiled_profile::{CompiledProfile, Fit, Preferred, Unmet};
 use crate::profile_check::invalid;
 use crate::profiles::Profiles;
 use crate::rank::{DecidedBy, Rank};
@@ -103,10 +104,10 @@ pub struct ExplainedRelease {
     pub quality: Quality,
     #[serde(flatten)]
     pub decision: ChainDecision,
-    /// Only with `on_disk_name`. A Release that is not better ranks with the refused, as
-    /// Decide would refuse it.
+    /// The Release against `on_disk_name`; absent without one. A Release that is not better
+    /// ranks with the refused, as Decide would refuse it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub upgrade: Option<Upgrade>,
+    pub upgrade: Option<Comparison>,
     pub parsed: ParsedRelease,
     /// Why it meets no Level.
     #[serde(skip)]
@@ -364,7 +365,7 @@ pub fn judge(
             .as_ref()
             .zip(fit.ok())
             .map(|((on_disk, held, held_in), fit)| {
-                let offered = (&fit, spoken);
+                let offered = (&quality, &fit, spoken);
                 // The file's Tracker is not known here: the rung is skipped.
                 let preferred = Preferred {
                     held: None,
@@ -422,7 +423,7 @@ impl ExplainedRelease {
     fn takeable(&self) -> bool {
         self.ranked.fit.is_some()
             && self.decision.verdict == Verdict::Accept
-            && self.upgrade.as_ref().is_none_or(|u| u.is_upgrade)
+            && self.upgrade.as_ref().is_none_or(|u| u.better)
     }
 }
 
@@ -471,7 +472,9 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
             version => format!(", revision {version}"),
         };
         let level = &release.level_name;
-        let refusal = release.upgrade.as_ref().and_then(Upgrade::refusal);
+        let refusal = (release.upgrade.as_ref())
+            .filter(|upgrade| !upgrade.better)
+            .map(words::comparison_line);
         release.why = if let Some(lacked) = &release.lacked {
             format!("meets no Level: {}, {lacked}", release.quality)
         } else if release.decision.verdict == Verdict::Reject {
@@ -666,7 +669,7 @@ mod tests {
         );
         let upgrades: Vec<(&str, bool)> = ranked
             .iter()
-            .map(|r| (r.name.as_str(), r.upgrade.as_ref().unwrap().is_upgrade))
+            .map(|r| (r.name.as_str(), r.upgrade.as_ref().unwrap().better))
             .collect();
         assert_eq!(
             upgrades,
@@ -677,11 +680,7 @@ mod tests {
             ],
             "{ranked:#?}"
         );
-        assert_eq!(
-            ranked[1].why,
-            "not better: Level 1, 1080p, as on disk, and not nearer the 3GB/h target by more \
-             than 600MB/h (6.8GB/h against 7GB/h on disk)"
-        );
+        assert_eq!(ranked[1].why, "not_nearer_target · 7GB/h → 6.8GB/h");
     }
 
     #[test]
@@ -716,13 +715,13 @@ mod tests {
         let to_original = explained(hungarian, korean);
         assert!(to_original.decision.verdict == Verdict::Accept, "not a dub");
         let upgrade = to_original.upgrade.unwrap();
-        assert!(upgrade.is_upgrade, "{upgrade:?}");
+        assert!(upgrade.better, "{upgrade:?}");
         assert_eq!(
-            upgrade.reason,
-            "Level 1, 1080p, as on disk, in Original, before Hungarian on disk"
+            words::comparison_line(&upgrade),
+            "language_up · hungarian → original"
         );
         let to_dub = explained(korean, hungarian);
-        assert!(!to_dub.upgrade.unwrap().is_upgrade, "{}", to_dub.why);
+        assert!(!to_dub.upgrade.unwrap().better, "{}", to_dub.why);
     }
 
     /// #2358: under a Profile with no size range, only the Rule refuses a pack of extras.
@@ -782,10 +781,7 @@ mod tests {
         assert_eq!(ranked[0].why, "best: Level 1, 2160p, HDR");
         let on_disk = Some(("Alien (1979) [WEBDL-2160p][HDR10].mkv", 30 * GB));
         let ranked = run_over("4k-preferred", &[(sdr, 18 * GB, 50)], on_disk);
-        assert_eq!(
-            ranked[0].why,
-            "not better: Level 1, 2160p, as on disk, without the HDR the file has"
-        );
+        assert_eq!(ranked[0].why, "hdr_loss · HDR10 → SDR");
     }
 
     #[test]

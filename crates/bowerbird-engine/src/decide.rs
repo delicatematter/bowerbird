@@ -12,9 +12,10 @@ use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
     PartState, Quality, Release, SearchTerms, Spoken, Title, language_words,
 };
+use bowerbird_core::{Comparison, Fact, Reason, words};
 use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Preferred, Rank, Running, SAME_NAMED,
-    TITLE_MATCH, TrackerOrder, Unmet, Upgrade, WhenDone,
+    TITLE_MATCH, TrackerOrder, Unmet, WhenDone,
 };
 use bowerbird_wants::want::TrackerOrderOf;
 
@@ -56,6 +57,8 @@ pub(crate) struct Judged {
     pub quality: Quality,
     /// Its whole size against the running time of every Part it holds.
     pub measured: Measured,
+    /// Against each held file it would replace, Parts that share a verdict as one.
+    pub compared: Vec<Comparison>,
 }
 
 impl Judged {
@@ -121,6 +124,8 @@ impl Held {
 /// A Release as it is held against a file it would replace.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Offered<'a> {
+    /// Size per Part.
+    pub quality: &'a Quality,
     pub fit: &'a Fit,
     pub spoken: Spoken,
     pub indexer_id: &'a IndexerId,
@@ -533,6 +538,7 @@ fn judge(
         audio: audio.clone(),
         quality,
         measured,
+        compared: Vec::new(),
     };
     let decision = ChainDecision::of(&Candidate {
         release: &release,
@@ -633,6 +639,7 @@ fn judge(
         audio: audio.clone(),
         quality,
         measured,
+        compared: Vec::new(),
     };
     // Only a fitting Release is accepted: `decide` and `collect` skip a Judged without a fit.
     // A name more than one Title fits reads so at every size.
@@ -667,6 +674,7 @@ fn judge(
         reason.push_str(&format!(", revision {revision}"));
     }
     let offered = Offered {
+        quality: &quality,
         fit: &fit,
         spoken,
         indexer_id: &release.indexer_id,
@@ -674,35 +682,40 @@ fn judge(
     };
     if parsed.is_season_pack() {
         let pack = PackParts::of(wanted, &held);
-        let (outcome, why, ruled_out, taking) = pack.judge(profile, wanted, &held, offered);
-        let reason = match outcome {
-            StepOutcome::Accepted => format!("{reason}, {why}"),
-            _ => why,
+        let (outcome, why, ruled_out, taking, compared) =
+            pack.judge(profile, wanted, &held, offered);
+        let reason = match (outcome, why) {
+            (StepOutcome::Accepted, Some(why)) => format!("{reason}, {why}"),
+            (StepOutcome::Accepted, None) => reason,
+            (_, why) => why.unwrap_or_default(),
         };
-        return judged(outcome, reason, ruled_out, Some(decision), taking);
+        let mut judged = judged(outcome, reason, ruled_out, Some(decision), taking);
+        judged.compared = compared;
+        return judged;
     }
     match upgrades(profile, wanted, &held, offered) {
-        Err(refusal) => judged(
-            StepOutcome::Rejected,
-            refusal,
-            Some(RuledOut::NotUpgrade),
-            Some(decision),
-            std::mem::take(&mut held),
-        ),
-        Ok(None) => judged(
-            StepOutcome::Accepted,
-            reason,
-            None,
-            Some(decision),
-            std::mem::take(&mut held),
-        ),
-        Ok(Some(upgrade)) => judged(
-            StepOutcome::Accepted,
-            format!("{reason}, better: {upgrade}"),
-            None,
-            Some(decision),
-            std::mem::take(&mut held),
-        ),
+        Err(refusal) => {
+            let mut judged = judged(
+                StepOutcome::Rejected,
+                words::comparison_line(&refusal),
+                Some(RuledOut::NotUpgrade),
+                Some(decision),
+                std::mem::take(&mut held),
+            );
+            judged.compared = vec![*refusal];
+            judged
+        }
+        Ok(compared) => {
+            let mut judged = judged(
+                StepOutcome::Accepted,
+                reason,
+                None,
+                Some(decision),
+                std::mem::take(&mut held),
+            );
+            judged.compared = compared;
+            judged
+        }
     }
 }
 
@@ -748,57 +761,71 @@ impl PackParts {
 
     /// Judged per episode, for every episode it would serve, not the Job's alone: a pack
     /// is taken when the episodes it would fill or better number more than one, and it
-    /// brings only those; the rest keep their files.
+    /// brings only those; the rest keep their files. `why` is the refusal, or what it fills.
     fn judge(
         &self,
         profile: &CompiledProfile,
         wanted: &Wanted<'_>,
         held: &[PartId],
         offered: Offered<'_>,
-    ) -> (StepOutcome, String, Option<RuledOut>, Vec<PartId>) {
+    ) -> (
+        StepOutcome,
+        Option<String>,
+        Option<RuledOut>,
+        Vec<PartId>,
+        Vec<Comparison>,
+    ) {
         let mut better = Vec::new();
-        let mut why_better = Vec::new();
+        let mut compared = Vec::new();
         let mut first_refusal = None;
         for part_id in &self.with_file {
             match upgrade(profile, wanted, held, part_id, offered) {
-                Ok(Some(reason)) => {
+                Ok(Some(comparison)) => {
                     better.push(part_id.clone());
-                    why_better.push(reason);
+                    compared.push((part_id.clone(), comparison));
                 }
                 Ok(None) => {}
                 Err(refusal) => {
-                    first_refusal.get_or_insert(refusal);
+                    first_refusal.get_or_insert_with(|| words::comparison_line(&refusal));
+                    compared.push((part_id.clone(), *refusal));
                 }
             }
         }
+        let compared = grouped(wanted, compared);
         let mut taking: Vec<PartId> = self.missing.iter().chain(&better).cloned().collect();
         taking.sort_unstable();
         let count = taking.len();
-        if taking.is_empty() {
-            let reason = first_refusal.unwrap_or_else(|| "nothing it holds is wanted".into());
-            return (
+        // Only a refusal by comparison shows comparisons: a pack refused for its Parts may
+        // still better some, and that line would read as its why.
+        let rejected = |why: String, ruled_out| {
+            let shown = if ruled_out == RuledOut::NotUpgrade {
+                compared.clone()
+            } else {
+                Vec::new()
+            };
+            (
                 StepOutcome::Rejected,
-                reason,
-                Some(RuledOut::NotUpgrade),
+                Some(why),
+                Some(ruled_out),
                 Vec::new(),
-            );
+                shown,
+            )
+        };
+        if taking.is_empty() {
+            let why = first_refusal.unwrap_or_else(|| "nothing it holds is wanted".into());
+            return rejected(why, RuledOut::NotUpgrade);
         }
         // Held episodes upgrade from a pack beside one left out by nobody; missing ones wait
         // for a pack that holds nothing outside the Want (4.4).
         if better.is_empty() && !self.outside.is_empty() {
-            let reason = format!(
+            let why = format!(
                 "also holds {}, which is skipped",
                 labels(wanted, &self.outside)
             );
-            return (
-                StepOutcome::Rejected,
-                reason,
-                Some(RuledOut::Parts),
-                Vec::new(),
-            );
+            return rejected(why, RuledOut::Parts);
         }
         if count < 2 {
-            let reason = if better.is_empty() {
+            let why = if better.is_empty() {
                 format!(
                     "a full season, and only {} is missing: its own Release is waited for",
                     labels(wanted, &taking)
@@ -809,23 +836,11 @@ impl PackParts {
                     labels(wanted, &taking)
                 )
             };
-            return (
-                StepOutcome::Rejected,
-                reason,
-                Some(RuledOut::OneMissing),
-                Vec::new(),
-            );
+            return rejected(why, RuledOut::OneMissing);
         }
-        let mut why = Vec::new();
-        if !self.missing.is_empty() {
-            why.push(format!("fills {}", labels(wanted, &self.missing)));
-        }
-        why.extend(
-            why_better
-                .into_iter()
-                .map(|reason| format!("better: {reason}")),
-        );
-        (StepOutcome::Accepted, why.join("; "), None, taking)
+        let fills =
+            (!self.missing.is_empty()).then(|| format!("fills {}", labels(wanted, &self.missing)));
+        (StepOutcome::Accepted, fills, None, taking, compared)
     }
 }
 
@@ -841,58 +856,133 @@ fn labels(wanted: &Wanted<'_>, part_ids: &[PartId]) -> String {
     }
 }
 
-/// Why each held Part with a file is bettered, `None` when none has one, or the refusal
-/// for the first that would not be: a Release must better every file it replaces, and
-/// must hold every Part a multi-episode file it replaces holds, or the others lose their
-/// file.
+/// Parts whose comparisons share the reason and every held and candidate fact read as one,
+/// labeled `S03E07–E09`. Held sizes differ file to file: unless size decided, they are read as
+/// one range.
+fn grouped(wanted: &Wanted<'_>, compared: Vec<(PartId, Comparison)>) -> Vec<Comparison> {
+    let key = |comparison: &Comparison| {
+        let mut key = comparison.clone();
+        // A shared file's line names its own episodes: two such files stay two lines.
+        if key.reason != Reason::FileShared {
+            key.parts = None;
+        }
+        if key.decided != Some(Fact::Size) {
+            key.held.bytes_per_hour = None;
+            key.held.bytes_per_hour_up_to = None;
+        }
+        key
+    };
+    let mut groups: Vec<(Comparison, Vec<PartId>, Vec<Comparison>)> = Vec::new();
+    for (part_id, comparison) in compared {
+        let keyed = key(&comparison);
+        match groups.iter_mut().find(|(group, ..)| *group == keyed) {
+            Some((_, parts, members)) => {
+                parts.push(part_id);
+                members.push(comparison);
+            }
+            None => groups.push((keyed, vec![part_id], vec![comparison])),
+        }
+    }
+    (groups.into_iter())
+        .filter_map(|(_, parts, members)| {
+            let mut merged = members.first()?.clone();
+            let sizes: Vec<u64> = (members.iter())
+                .filter_map(|member| member.held.bytes_per_hour)
+                .collect();
+            if sizes.len() == members.len() {
+                let (low, high) = (sizes.iter().min().copied(), sizes.iter().max().copied());
+                merged.held.bytes_per_hour = low;
+                merged.held.bytes_per_hour_up_to = high.filter(|high| Some(*high) != low);
+            } else {
+                merged.held.bytes_per_hour = None;
+            }
+            if merged.reason != Reason::FileShared {
+                merged.parts = runs(wanted, &parts);
+            }
+            Some(merged)
+        })
+        .collect()
+}
+
+/// `S03E07–E09, S03E11`; none for a film.
+fn runs(wanted: &Wanted<'_>, part_ids: &[PartId]) -> Option<String> {
+    let mut numbers: Vec<(u32, u32)> = (wanted.parts.iter())
+        .filter(|part| part_ids.contains(&part.id))
+        .filter_map(|part| Some((part.season?, part.number?)))
+        .collect();
+    numbers.sort_unstable();
+    let mut runs: Vec<(u32, u32, u32)> = Vec::new();
+    for (season, number) in numbers {
+        match runs.last_mut() {
+            Some((s, _, last)) if *s == season && *last + 1 == number => *last = number,
+            _ => runs.push((season, number, number)),
+        }
+    }
+    let words: Vec<String> = (runs.into_iter())
+        .map(|(season, first, last)| {
+            if first == last {
+                format!("S{season:02}E{first:02}")
+            } else {
+                format!("S{season:02}E{first:02}–E{last:02}")
+            }
+        })
+        .collect();
+    (!words.is_empty()).then(|| words.join(", "))
+}
+
+/// Against each held Part's file, Parts that share a verdict as one; or the refusal for the
+/// first that would not be bettered: a Release must better every file it replaces, and must
+/// hold every Part a multi-episode file it replaces holds, or the others lose their file.
 fn upgrades(
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
     held: &[PartId],
     offered: Offered<'_>,
-) -> Result<Option<String>, String> {
-    let mut reasons = Vec::new();
+) -> Result<Vec<Comparison>, Box<Comparison>> {
+    let mut compared = Vec::new();
     for part_id in held {
-        if let Some(reason) = upgrade(profile, wanted, held, part_id, offered)? {
-            reasons.push(reason);
+        if let Some(comparison) = upgrade(profile, wanted, held, part_id, offered)? {
+            compared.push((part_id.clone(), comparison));
         }
     }
-    Ok((!reasons.is_empty()).then(|| reasons.join("; ")))
+    Ok(grouped(wanted, compared))
 }
 
-/// Why the Part's file is bettered, `None` when it has none, or why it is not.
+/// The Part's file against `offered`: `None` when it has none, `Err` when not bettered.
 fn upgrade(
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
     held: &[PartId],
     part_id: &PartId,
     offered: Offered<'_>,
-) -> Result<Option<String>, String> {
-    let find = |part_id: &PartId| wanted.parts.iter().find(|p| p.id == *part_id);
+) -> Result<Option<Comparison>, Box<Comparison>> {
     let Some(on_disk) = wanted.on_disk.get(part_id) else {
         return Ok(None);
     };
-    let named = |reason: String| match find(part_id) {
-        Some(part) if held.len() > 1 => format!("{}: {reason}", label(part)),
-        _ => reason,
-    };
-    let sharing = wanted.sharing.get(part_id).map_or(&[][..], Vec::as_slice);
-    if let Some(other) = sharing.iter().find(|other| !held.contains(other)) {
-        let other = find(other).map_or_else(|| format!("part {other}"), label);
-        return Err(named(format!("its file also holds {other}")));
-    }
-    if on_disk.picked {
-        return Err(named("its file was picked by hand".into()));
-    }
-    if wanted.title.never_upgrade {
-        return Err(named("its Title is never upgraded".into()));
-    }
     let done = wanted.done.then_some(wanted.when_done);
-    let upgrade = betters(profile, done, (on_disk, wanted.languages), offered);
-    if let Some(refusal) = upgrade.refusal() {
-        return Err(named(refusal));
+    let mut comparison = betters(profile, done, (on_disk, wanted.languages), offered);
+    comparison.parts = runs(wanted, std::slice::from_ref(part_id));
+    let sharing = wanted.sharing.get(part_id).map_or(&[][..], Vec::as_slice);
+    let refused = if sharing.iter().any(|other| !held.contains(other)) {
+        let mut file: Vec<PartId> = sharing.to_vec();
+        file.push(part_id.clone());
+        comparison.parts = runs(wanted, &file);
+        Some(Reason::FileShared)
+    } else if on_disk.picked {
+        Some(Reason::Picked)
+    } else if wanted.title.never_upgrade {
+        Some(Reason::NeverUpgrade)
+    } else {
+        None
+    };
+    if let Some(reason) = refused {
+        comparison = comparison.with_reason(reason);
     }
-    Ok(Some(named(upgrade.reason)))
+    if comparison.better {
+        Ok(Some(comparison))
+    } else {
+        Err(Box::new(comparison))
+    }
 }
 
 /// Whether `fit` betters the file held. Placement asks this too, so a file is let in only
@@ -902,14 +992,17 @@ pub(crate) fn betters(
     done: Option<WhenDone>,
     (held, languages): (&Held, &Languages),
     offered: Offered<'_>,
-) -> Upgrade {
+) -> Comparison {
     let preferred = offered.preferred(held);
-    let held = (&held.quality, held.measured, held.spoken(languages));
-    let offered = (offered.fit, offered.spoken);
-    match done {
-        Some(when_done) => profile.upgrade_when_done(held, offered, preferred, when_done),
-        None => profile.upgrade(held, offered, preferred),
-    }
+    let on_disk = (&held.quality, held.measured, held.spoken(languages));
+    let candidate = (offered.quality, offered.fit, offered.spoken);
+    let mut comparison = match done {
+        Some(when_done) => profile.upgrade_when_done(on_disk, candidate, preferred, when_done),
+        None => profile.upgrade(on_disk, candidate, preferred),
+    };
+    comparison.held.tracker.clone_from(&held.indexer_id);
+    comparison.candidate.tracker = Some(offered.indexer_id.clone());
+    comparison
 }
 
 /// The Parts a Release holds, at least one of the Job's among them, or why it is
@@ -1384,6 +1477,17 @@ mod tests {
         sharing: &HashMap<PartId, Vec<PartId>>,
         names: &[&str],
     ) -> (Vec<Judged>, Option<usize>) {
+        run_season(&by_resolution(), 2, on_disk, sharing, names)
+    }
+
+    /// S04E01 to S04E0`episodes`, parts 9 on.
+    fn run_season(
+        profile: &CompiledProfile,
+        episodes: i64,
+        on_disk: &HashMap<PartId, Held>,
+        sharing: &HashMap<PartId, Vec<PartId>>,
+        names: &[&str],
+    ) -> (Vec<Judged>, Option<usize>) {
         let releases: Vec<Release> = names.iter().map(|name| release(name)).collect();
         let state = |id| {
             if on_disk.contains_key(&part_id(id)) {
@@ -1392,10 +1496,10 @@ mod tests {
                 PartState::Searching
             }
         };
-        let parts = [
-            part(9, Some(4), Some(1), state(9)),
-            part(10, Some(4), Some(2), state(10)),
-        ];
+        let parts: Vec<Part> = (9..9 + episodes)
+            .map(|id| part(id, Some(4), u32::try_from(id - 8).ok(), state(id)))
+            .collect();
+        let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
         let show = Title {
             kind: Kind::Show,
             name: "Show".into(),
@@ -1405,8 +1509,8 @@ mod tests {
         let wanted = Wanted {
             title: &show,
             languages: &Languages::default(),
-            job_parts: &[part_id(9), part_id(10)],
-            pack_for: &[part_id(9), part_id(10)],
+            job_parts: &part_ids,
+            pack_for: &part_ids,
             parts: &parts,
             on_disk,
             sharing,
@@ -1421,14 +1525,7 @@ mod tests {
             orders: &Orders::default(),
         };
         let (order, used) = (TrackerOrder::default(), trackers_of(&releases));
-        let (judged, best) = decide(
-            &ShowParser,
-            &by_resolution(),
-            &wanted,
-            &order,
-            &used,
-            releases,
-        );
+        let (judged, best) = decide(&ShowParser, profile, &wanted, &order, &used, releases);
         (judged, best.map(|(index, _)| index))
     }
 
@@ -1855,11 +1952,12 @@ mod tests {
         };
         let (judged, best) = run_show(&both("720p"), &HashMap::new(), &["Show.S04.1080p.WEB-DL-B"]);
         assert_eq!(best, Some(0), "{judged:?}");
-        assert!(
-            judged[0].reason.contains("better: S04E01: "),
-            "{}",
-            judged[0].reason
-        );
+        let lines: Vec<String> = judged[0]
+            .compared
+            .iter()
+            .map(words::comparison_line)
+            .collect();
+        assert_eq!(lines, ["level_up · L2 720p → L1 1080p · S04E01–E02"]);
 
         // It betters one file only: one episode is no reason for a pack.
         let mixed = HashMap::from([
@@ -1869,6 +1967,8 @@ mod tests {
         let (judged, best) = run_show(&mixed, &HashMap::new(), &["Show.S04.1080p.WEB-DL-B"]);
         assert_eq!(best, None, "{judged:?}");
         assert_eq!(judged[0].ruled_out, Some(RuledOut::OneMissing));
+        // The one episode it betters must not read as its why (#2488).
+        assert!(judged[0].compared.is_empty(), "{judged:?}");
 
         // One missing and one bettered: two, so it is taken for both.
         let one_720p = HashMap::from([(part_id(9), file("Show.S04E01.720p.WEB-DL-A"))]);
@@ -1891,7 +1991,66 @@ mod tests {
         ];
         let (judged, best) = run_show(&both_720p, &sharing, &names);
         assert_eq!(best, Some(1), "{judged:?}");
-        assert_eq!(judged[0].reason, "its file also holds S04E02");
+        assert_eq!(judged[0].reason, "file_shared · S04E01–E02");
+    }
+
+    /// #2488: three held episodes a pack betters for one reason, from like files, read as one
+    /// line, their sizes as one range.
+    /// Mutation: `grouped` keying on every held size: three lines.
+    #[test]
+    fn three_parts_of_a_pack_with_one_verdict_read_as_one_line() {
+        let hdr = profile(json!([{ "resolution": "2160p", "prefer_hdr": true }]));
+        let file = |number: u32, gb: u64| Held {
+            quality: ShowParser
+                .parse(&format!("Show.S04E0{number}.2160p.WEB-DL-A"))
+                .quality,
+            measured: Measured {
+                bytes: Some(gb * GB / 10),
+                running: Running::known(60),
+                hdr_unread: false,
+            },
+            picked: false,
+            stated: Vec::new(),
+            several_tracks: false,
+            indexer_id: None,
+        };
+        let held = HashMap::from([
+            (part_id(9), file(1, 61)),
+            (part_id(10), file(2, 64)),
+            (part_id(11), file(3, 62)),
+        ]);
+        let pack = "Show.S04.2160p.WEB-DL.DV.HDR10.H.265-B";
+        let (judged, best) = run_season(&hdr, 3, &held, &HashMap::new(), &[pack]);
+        assert_eq!(best, Some(0), "{judged:?}");
+        let [one] = judged[0].compared.as_slice() else {
+            panic!("{:?}", judged[0].compared);
+        };
+        assert_eq!(
+            words::comparison_line(one),
+            "hdr_gain · SDR → DV HDR10 · S04E01–E03"
+        );
+        assert_eq!(one.decided, Some(Fact::Hdr));
+        assert_eq!(
+            (one.held.bytes_per_hour, one.held.bytes_per_hour_up_to),
+            (Some(61 * GB / 10), Some(64 * GB / 10))
+        );
+    }
+
+    /// #2488: a file picked by hand is not replaced, whatever betters it: `picked`, no fact.
+    #[test]
+    fn a_picked_file_reads_picked() {
+        let mut held = on_disk("Dune.2021.1080p.WEB-DL-A", 10);
+        held.values_mut().for_each(|file| file.picked = true);
+        let offered = sized("Dune.2021.2160p.WEB-DL-B", 40);
+        let (judged, best) = run_film(&four_k(), &held, &HashMap::new(), vec![offered]);
+        assert_eq!(best, None, "{judged:?}");
+        assert_eq!(judged[0].reason, "picked");
+        assert_eq!(judged[0].compared[0].decided, None);
+        assert_eq!(
+            judged[0].compared[0].held.level,
+            Some(2),
+            "the held facts stay"
+        );
     }
 
     #[test]
@@ -2215,11 +2374,7 @@ mod tests {
             vec![sized("Dune.2021.2160p.WEB-DL-B", 40)],
         );
         assert!(best.is_some(), "{judged:?}");
-        assert!(
-            judged[0].reason.contains("meets no Level"),
-            "{}",
-            judged[0].reason
-        );
+        assert_eq!(judged[0].compared[0].reason, Reason::HeldNoLevel);
     }
 
     #[test]
