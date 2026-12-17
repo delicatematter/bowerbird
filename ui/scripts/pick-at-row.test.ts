@@ -89,7 +89,7 @@ Element.prototype.scrollIntoView = function (this: Element) {
   scrolled.push(this);
 };
 
-async function page(answer: Record<string, unknown> = title_get) {
+async function page(answer: unknown = title_get) {
   scrolled.length = 0;
   return mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get: answer,
@@ -190,6 +190,21 @@ test("Pick Release on a Not wanted episode lists every episode of its season, wa
   const mixed = season(1, 6);
   mixed.parts = mixed.parts.map((one) => ([2, 3, 5].includes(one.number) ? { ...one, state: "skipped" } : one));
   const shown = await page({ ...title_get, seasons: [mixed] });
+  await shown.click(shown.find("Pick Release S01E02", "button"));
+  const episode = shown.findAll((element) => element.id === "pick-episode")[0] as HTMLSelectElement;
+  assert.deepEqual([...episode.options].map((option) => words(option)), ["Whole season", "S01E01", "S01E02", "S01E03", "S01E04", "S01E05", "S01E06"]);
+  assert.equal(episode.value, "2");
+});
+
+// #2522. Mutation: the Episode select reads only the Parts it is given: S01E02 alone.
+test("Pick Release on a season served without its Parts lists every episode of that season", async () => {
+  const notWanted = season(1, 6);
+  notWanted.parts = notWanted.parts.map((one) => ({ ...one, state: "skipped" }));
+  const { parts: _, ...quiet } = notWanted;
+  const shown = await page((input: { seasons?: number[] }) =>
+    input.seasons ? { ...title_get, seasons: [notWanted] } : { ...title_get, seasons: [quiet, season(2, 6)] },
+  );
+  await shown.click(seasonOf(shown, "Season 1").querySelector("summary") as HTMLElement);
   await shown.click(shown.find("Pick Release S01E02", "button"));
   const episode = shown.findAll((element) => element.id === "pick-episode")[0] as HTMLSelectElement;
   assert.deepEqual([...episode.options].map((option) => words(option)), ["Whole season", "S01E01", "S01E02", "S01E03", "S01E04", "S01E05", "S01E06"]);

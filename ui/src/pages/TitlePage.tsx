@@ -19,7 +19,7 @@ import {
 } from "../common";
 import { RunningDownload } from "../cancel-download";
 import { CancelWantConfirm } from "../cancel-want";
-import { type LiveMessage, liveDownload, named, rereadsTitle, useNow } from "../live";
+import { liveDownload, touchesTitle, useNow } from "../live";
 import { Link } from "../router";
 import { sayChanged, wantNamed, type Saved } from "../notice";
 import { AddDialog, SearchButton, addWant, type Pick } from "../search";
@@ -96,7 +96,7 @@ import {
   linesOutDate,
 } from "../words";
 import type { PickAt } from "../release-pick";
-import { TitlePick } from "../title-pick";
+import { TitlePick, partsOf, useSeasonRead } from "../title-pick";
 import { ProfileSetting } from "../profile-select";
 import { SavedSwitch } from "../saved-switch";
 import { type Frame, framesOf, LABELED_FRAMES } from "../frames";
@@ -109,12 +109,6 @@ import { Switch } from "../switch";
 import { ColumnTable, type Columns } from "../columns";
 import { useConfirm } from "../confirm";
 import { HeadActions, SearchFacts, MediaPathValue, MoveTo, Rematch, TitleHead, useAttempt, useWantDetail, type HeadPanel } from "../title-head";
-
-/** Whether a change from the Live stream touches this Title: an Event naming it, or a Nudge `rereadsTitle` takes. */
-export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
-  if (change.kind === "event") return named(change.event).titles.includes(got.title.id);
-  return change.kind === "nudge" && rereadsTitle(change.nudge, got);
-}
 
 /** The header tab a Title's page lights. */
 type TitleTab = "library" | "wants";
@@ -900,15 +894,10 @@ type WantPart = (number?: number) => Asked;
 /** A season `title_get` served without its Parts: read once it opens. */
 function SeasonParts(props: EpisodeProps & { titleId: string; season: number; want?: WantPart }) {
   const { titleId, season, ...rest } = props;
-  const loaded = useLoad(
-    `title_get:${titleId}:season:${season}`,
-    () => call<TitleGetOutput>("title_get", { title_id: titleId, seasons: [season] }),
-    touchesTitle,
-  );
+  const loaded = useSeasonRead(titleId, season);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const parts = loaded.value.seasons.find((group) => group.season === season)?.parts ?? [];
-  return <Episodes {...rest} parts={parts} filesByPart={byPart(loaded.value.media_files)} />;
+  return <Episodes {...rest} parts={partsOf(loaded.value, season)} filesByPart={byPart(loaded.value?.media_files ?? [])} />;
 }
 
 function byPart(files: TitleFile[]): Map<string, TitleFile[]> {

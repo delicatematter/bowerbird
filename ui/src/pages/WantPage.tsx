@@ -16,7 +16,7 @@ import {
   useLoad,
   ReleaseName,
 } from "../common";
-import { named } from "../live";
+import { named, touchesTitle } from "../live";
 import { Candidates } from "../pick";
 import { useFocusBack } from "../panel";
 import { ProfileSetting } from "../profile-select";
@@ -62,7 +62,6 @@ import {
   WARNING_KIND_LABEL,
 } from "../words";
 import { offers } from "../want-actions";
-import { touchesTitle } from "./TitlePage";
 import { HeadActions, MediaPathValue, MoveTo, Rematch, SearchFacts, TitleHead, searchedNotice, type HeadPanel } from "../title-head";
 import { WarningItem } from "./Warnings";
 

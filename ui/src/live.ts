@@ -4,9 +4,9 @@
 import { useEffect, useState } from "react";
 import { SESSION_KEY, call, sessionEnded, sessionValue } from "./api";
 import { Hub, type HubMessage, type LiveMessage, type TabMessage } from "./live-hub";
-import { keepDownloads } from "./live-downloads";
+import { keepDownloads, rereadsTitle } from "./live-downloads";
 import { RestartWatch } from "./restart-line";
-import type { LoggedEvent, SystemInfoOutput } from "./types";
+import type { LoggedEvent, SystemInfoOutput, TitleGetOutput } from "./types";
 
 export type { LiveMessage } from "./live-hub";
 export { liveDownload, liveSummary, wordChanged, rereadsDownloadList, rereadsLibrary, rereadsTitle } from "./live-downloads";
@@ -161,6 +161,12 @@ export function named(event: LoggedEvent): { titles: string[]; wants: string[]; 
   if (warningWant) wants.push(warningWant);
   if (typeof e.job_id === "string") jobs.push(e.job_id);
   return { titles, wants, jobs };
+}
+
+/** Whether a change from the Live stream touches this Title: an Event naming it, or a Nudge `rereadsTitle` takes. */
+export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
+  if (change.kind === "event") return named(change.event).titles.includes(got.title.id);
+  return change.kind === "nudge" && rereadsTitle(change.nudge, got);
 }
 
 const clockListeners = new Set<() => void>();

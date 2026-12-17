@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { call } from "./api";
+import { type Loaded, useLoad } from "./common";
+import { touchesTitle } from "./live";
 import { sayTaken } from "./notice";
 import { openingSeason, type PickAt } from "./release-pick";
 import { PickPanel, useReleaseList } from "./release-picker";
-import type { DatedPart, Part, Title, WantSearchOutput } from "./types";
+import type { DatedPart, Part, Title, TitleGetOutput, WantSearchOutput } from "./types";
 import { RELEASE_CHOICE_LABEL, episodeCode, isShow, seasonLabel } from "./words";
 
 /**
@@ -25,12 +27,14 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
   const opening = at.season ?? openingSeason(seasons, wanted);
   const [season, setSeason] = useState<number | undefined>(opening);
   const [episode, setEpisode] = useState<number | undefined>(at.season != null ? at.episode : ownEpisode(opening));
-  // Every episode of the season in `parts` (a Warning passes only its own), Not wanted too: a pick may take a
-  // Release of one the Want leaves out (BEHAVIORS 1.13).
-  // #2522: a season the Title page reads only on opening is not in `parts`.
+  // Every episode of the season, Not wanted too: a pick may take a Release of one the Want leaves out (BEHAVIORS
+  // 1.13). A Warning passes only its own. A season served without Parts is read as the Title page reads it on opening.
+  const served = parts.some((part) => part.season === season);
+  const read = useSeasonRead(title.id, show && !served ? season : undefined);
+  const ofSeason = served ? parts : read.status === "ready" ? partsOf(read.value, season) : [];
   const numbers = [
     ...new Set([
-      ...parts.flatMap((part) => (part.season === season && part.number != null ? [part.number] : [])),
+      ...ofSeason.flatMap((part) => (part.season === season && part.number != null ? [part.number] : [])),
       ...(at.season === season && at.episode != null ? [at.episode] : []),
     ]),
   ].sort((a, b) => a - b);
@@ -77,4 +81,19 @@ export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at
       )}
     </PickPanel>
   );
+}
+
+/** A season `title_get` served without its Parts, read alone; nothing while `season` is undefined.
+ *  Lives here, not in TitlePage, so TitlePick needs no page import. */
+export function useSeasonRead(titleId: string, season: number | undefined): Loaded<TitleGetOutput | undefined> {
+  return useLoad(
+    season === undefined ? "title_get:season:off" : `title_get:${titleId}:season:${season}`,
+    async () => (season === undefined ? undefined : call<TitleGetOutput>("title_get", { title_id: titleId, seasons: [season] })),
+    (change, got) => !!got && touchesTitle(change, got),
+  );
+}
+
+/** The Parts of `season` in a season read; none before it is in. */
+export function partsOf(read: TitleGetOutput | undefined, season: number | undefined): DatedPart[] {
+  return read?.seasons.find((group) => group.season === season)?.parts ?? [];
 }

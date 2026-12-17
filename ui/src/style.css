@@ -5358,7 +5358,7 @@ tr.row-link:hover {
 
 /* Pick Release: the list needs room for its six columns, taken once it is chosen so its answer resizes nothing. */
 .dialog.picking {
-  width: min(64rem, 100%);
+  width: min(80rem, 100%);
 }
 
 .pick-list td:first-child,
@@ -5370,12 +5370,13 @@ tr.row-link:hover {
   background: var(--raised);
 }
 
-.pick-list .pill,
-.pick-list .ruled-out {
+.pick-list .pill {
   margin-left: 8px;
 }
 
-.pick-list .ruled-out {
+/* Not the ruled-out group's tbody: there nowrap kept Quality on one line, squeezing the names (#2447). */
+.pick-list span.ruled-out {
+  margin-left: 8px;
   font-size: var(--type-m);
   white-space: nowrap;
 }
