@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{ConfigKind, Kind, Library, PlacementRule, SaveItems, Title, ValidationError};
+use bowerbird_core::{Kind, Library, PlacementRule, SaveItems, Title, ValidationError};
 use bowerbird_rules::Profiles;
 pub use bowerbird_wants::want::TitleMediaPaths;
 use schemars::JsonSchema;
@@ -76,21 +76,6 @@ pub fn library_on_save(library: &Library, before: Option<&Library>) -> Vec<Valid
         errors.extend(missing_defaults(library, before));
     }
     errors
-}
-
-/// What a save dropping `id` would refuse, in the save's words, so Remove says it before it
-/// asks (#2222). No folder is read: a removal moves no path, and overlaps only shrink.
-pub fn remove_refused(library: &Library, id: &MediaPathId) -> Vec<String> {
-    let mut without = library.clone();
-    without
-        .media_paths
-        .retain(|media_path| &media_path.id != id);
-    without
-        .validate()
-        .into_iter()
-        .chain(library_on_save(&without, Some(library)))
-        .map(|error| error.message)
-        .collect()
 }
 
 fn unreadable_folders(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {

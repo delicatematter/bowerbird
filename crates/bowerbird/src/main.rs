@@ -323,7 +323,7 @@ fn app(
         &engine.search_at_of(),
         &bowerbird_library::media_file::adopt_kept_of(library_config.clone()),
         &engine.pick_of(),
-        &remove_refused_of(config.clone()),
+        &profile_remove_refused_of(config.clone()),
     )?;
     bowerbird_library::register(
         &mut registry,
@@ -332,6 +332,7 @@ fn app(
         &library_config,
         Arc::new(bowerbird_process::HeaderReader),
         &statting,
+        &media_path_remove_refused_of(config.clone(), library_config.clone()),
     )?;
     let jellyfin_sinks = config.kind::<bowerbird_events::JellyfinSink>()?;
     bowerbird_onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
@@ -405,12 +406,41 @@ fn app(
 }
 
 /// [`bowerbird_config::Config::delete_refused`] for Profiles, as `profile_list` asks it.
-fn remove_refused_of(config: bowerbird_config::Config) -> bowerbird_wants::want::RemoveRefusedOf {
+fn profile_remove_refused_of(
+    config: bowerbird_config::Config,
+) -> bowerbird_core::RemoveRefusedOf<bowerbird_core::id::ProfileId> {
     Arc::new(move |ids| {
         let config = config.clone();
         Box::pin(async move {
             let refused = config.delete_refused::<bowerbird_core::Profile>(ids).await;
             refused.map_err(bowerbird_core::OperationError::from)
+        })
+    })
+}
+
+/// [`bowerbird_config::Config::replace_refused`] on the Library without each Media path, as
+/// `media_path_list` asks it.
+fn media_path_remove_refused_of(
+    config: bowerbird_config::Config,
+    library_config: bowerbird_library::LibraryConfig,
+) -> bowerbird_core::RemoveRefusedOf<bowerbird_core::id::MediaPathId> {
+    Arc::new(move |ids| {
+        let (config, library) = (config.clone(), library_config.library());
+        Box::pin(async move {
+            let mut refused = std::collections::BTreeMap::new();
+            let Some(library) = library else {
+                return Ok(refused);
+            };
+            let library_id = bowerbird_core::id::LibraryId::new(bowerbird_core::Library::ID);
+            for id in ids {
+                let mut without = library.clone();
+                without.media_paths.retain(|media_path| media_path.id != id);
+                let messages = config.replace_refused(library_id.clone(), &without).await?;
+                if !messages.is_empty() {
+                    refused.insert(id, messages);
+                }
+            }
+            Ok(refused)
         })
     })
 }

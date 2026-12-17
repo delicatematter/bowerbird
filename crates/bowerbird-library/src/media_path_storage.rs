@@ -388,6 +388,7 @@ pub struct MediaPathList {
     pub(crate) store: Store,
     pub(crate) library_config: LibraryConfig,
     pub(crate) statting: crate::gauges::Statting,
+    pub(crate) remove_refused_of: bowerbird_core::RemoveRefusedOf<MediaPathId>,
 }
 
 impl Operation for MediaPathList {
@@ -443,6 +444,8 @@ impl Operation for MediaPathList {
                 Ok((probes, scans, refusals, held, tags))
             })
             .await?;
+        let mut remove_refused =
+            (self.remove_refused_of)(library.media_path_ids().cloned().collect()).await?;
         let mut spaces = crate::gauges::spaces(&library, &self.statting).await;
         let mut overlaps = {
             let (own, library) = (self.library_config.own_folders().clone(), library.clone());
@@ -474,7 +477,7 @@ impl Operation for MediaPathList {
                 covered_by,
                 default_for: library.defaults_of(&media_path.id),
                 takes_untagged: library.takes_untagged(&media_path.id),
-                remove_refused: media_path_choice::remove_refused(&library, &media_path.id),
+                remove_refused: remove_refused.remove(&media_path.id).unwrap_or_default(),
                 storage: media_path.storage.clone(),
                 effective_methods: if read_only {
                     Vec::new()

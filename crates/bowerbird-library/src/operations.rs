@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bowerbird_core::id::TitleId;
+use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::{
     CallContext, Event, EventBus, Operation, OperationError, Registry, RegistryError, Tag,
@@ -28,6 +28,7 @@ pub fn register(
     library_config: &LibraryConfig,
     reader: Arc<dyn ContainerReader>,
     statting: &Statting,
+    remove_refused_of: &bowerbird_core::RemoveRefusedOf<MediaPathId>,
 ) -> Result<(), RegistryError> {
     registry
         .register(LibraryScan::new(
@@ -40,6 +41,7 @@ pub fn register(
             store: store.clone(),
             library_config: library_config.clone(),
             statting: statting.clone(),
+            remove_refused_of: remove_refused_of.clone(),
         })?
         .register(LibraryUnmatched {
             store: store.clone(),

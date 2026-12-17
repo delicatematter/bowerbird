@@ -492,6 +492,48 @@ async fn a_media_path_says_what_a_save_removing_it_refuses() {
     assert_eq!(json!(messages), said, "{answer}");
 }
 
+/// #2335: an overlap the disk made after the save refuses removing a third Media path, once,
+/// as the save does.
+#[tokio::test]
+async fn a_media_path_remove_says_every_refusal_of_the_librarys_save() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let folder = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(&path).expect("folder");
+        path
+    };
+    let entry = |id: &str| json!({"id": id, "path": folder(id), "placement": [{"kind": "film"}]});
+    let library = |ids: &[&str]| {
+        let media_paths: Vec<Value> = ids.iter().map(|id| entry(id)).collect();
+        json!({"config": [{"kind": "library", "id": "library", "item": {
+            "media_paths": media_paths, "default_for_films": "films", "default_for_shows": "films",
+        }}]})
+    };
+    let answer = call(&app, "settings_save", library(&["films", "shows", "extra"])).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+
+    let shows = dir.path().join("shows");
+    bowerbird_core::confined::remove_dir_all(dir.path(), &shows).expect("shows folder");
+    std::os::unix::fs::symlink(folder("films/inside"), &shows).expect("link");
+    let listed = call(&app, "media_path_list", json!({})).await;
+    let extra = (listed["media_paths"]
+        .as_array()
+        .expect("media paths")
+        .iter())
+    .find(|m| m["media_path_id"] == "extra")
+    .map_or(Value::Null, |m| m["remove_refused"].clone());
+    let overlap = "Media path shows is inside Media path films";
+    assert_eq!(extra, json!([overlap]), "{listed}");
+
+    let answer = call(&app, "settings_save", library(&["films", "shows"])).await;
+    let mut seen = std::collections::BTreeSet::new();
+    let messages: Vec<String> = (refusals(&answer).into_iter().map(|(_, m)| m))
+        .filter(|m| seen.insert(m.clone()))
+        .collect();
+    assert_eq!(json!(messages), extra, "{answer}");
+}
+
 /// #2127: a `library.yaml` written before the defaults loads, and the Hard error names both.
 /// `no_media_path.rs` shows it places as before.
 #[tokio::test]

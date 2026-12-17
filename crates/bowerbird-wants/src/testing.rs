@@ -34,8 +34,8 @@ pub fn no_ask_again() -> crate::want::AskAgainOf {
     })
 }
 
-/// Refuses removing no Profile: for a test with no Config area, whose save it is.
-pub fn no_remove_refused() -> crate::want::RemoveRefusedOf {
+/// Refuses removing nothing: for a test with no Config area, whose save it is.
+pub fn no_remove_refused<Id: Send + 'static>() -> bowerbird_core::RemoveRefusedOf<Id> {
     Arc::new(|_| Box::pin(async { Ok(std::collections::BTreeMap::new()) }))
 }
 

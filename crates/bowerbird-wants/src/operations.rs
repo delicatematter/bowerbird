@@ -35,7 +35,7 @@ pub fn register(
     search_at_of: &want::SearchAtOf,
     adopt_kept_of: &want::AdoptKeptOf,
     pick_of: &want::PickOf,
-    remove_refused_of: &want::RemoveRefusedOf,
+    remove_refused_of: &bowerbird_core::RemoveRefusedOf<ProfileId>,
 ) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
@@ -495,7 +495,7 @@ pub struct ProfileListOutput {
 pub struct ProfileList {
     store: Store,
     profiles: Profiles,
-    remove_refused_of: want::RemoveRefusedOf,
+    remove_refused_of: bowerbird_core::RemoveRefusedOf<ProfileId>,
 }
 
 impl Operation for ProfileList {

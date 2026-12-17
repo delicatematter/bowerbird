@@ -157,6 +157,7 @@ fn registry(world: &World, engine: &Engine) -> Registry {
         &world.library_config,
         Arc::new(FakeContainerReader),
         &Statting::default(),
+        &bowerbird_wants::testing::no_remove_refused(),
     )
     .unwrap();
     registry

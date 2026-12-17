@@ -625,12 +625,38 @@ impl Config {
                 id: id.clone().into(),
                 item: None,
             };
-            let errors = self.refusals(vec![delete], BTreeSet::new()).await?;
-            if !errors.is_empty() {
-                refused.insert(id, errors.into_iter().map(|error| error.message).collect());
+            let messages = self.refused(delete).await?;
+            if !messages.is_empty() {
+                refused.insert(id, messages);
             }
         }
         Ok(refused)
+    }
+
+    /// What a save replacing `K` item `id` with `item` alone would refuse, by the save's own
+    /// check: for a Remove inside one item, such as a Media path in the Library.
+    pub async fn replace_refused<K: ConfigKind>(
+        &self,
+        id: K::Id,
+        item: &K,
+    ) -> Result<Vec<String>, ConfigError> {
+        let replace = Change {
+            kind: K::KEY.to_owned(),
+            id: id.into(),
+            item: Some(
+                serde_json::to_value(item).map_err(|e| ConfigError::Serialize(e.to_string()))?,
+            ),
+        };
+        self.refused(replace).await
+    }
+
+    /// Each message once: an overlap refuses both of its fields with the same words.
+    async fn refused(&self, change: Change) -> Result<Vec<String>, ConfigError> {
+        let errors = self.refusals(vec![change], BTreeSet::new()).await?;
+        let mut seen = BTreeSet::new();
+        Ok((errors.into_iter().map(|error| error.message))
+            .filter(|message| seen.insert(message.clone()))
+            .collect())
     }
 
     /// [`Self::check_stored`] on the store's connection: what a save of `changes` refuses.

@@ -3813,18 +3813,6 @@ pub fn titles_by_profile(connection: &Connection) -> Result<BTreeMap<ProfileId, 
 /// How many Titles [`profile_in_use`] names; the count covers the rest.
 const NAMED: usize = 5;
 
-/// What `settings_save` would refuse removing each of these Profiles for; one it takes is
-/// absent. The Config area gives it: the save's checks are its own.
-pub type RemoveRefusedOf = Arc<
-    dyn Fn(
-            Vec<ProfileId>,
-        ) -> futures::future::BoxFuture<
-            'static,
-            Result<BTreeMap<ProfileId, Vec<String>>, bowerbird_core::OperationError>,
-        > + Send
-        + Sync,
->;
-
 /// Why removing Profile `profile_id` is refused: the Titles [`titles_by_profile`] counts for
 /// it, by name. A Want's Profile is its Title's, so this covers Wants too (#2219).
 pub fn profile_in_use(

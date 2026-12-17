@@ -16,6 +16,18 @@ use crate::text_enum;
 /// A kind's valid items by id, replaced on every save that touches the kind.
 pub type KindReceiver<K> = watch::Receiver<Arc<BTreeMap<<K as ConfigKind>::Id, K>>>;
 
+/// What `settings_save` would refuse removing each of these Settings items for; one it takes
+/// is absent. The Config area answers by the save's own check.
+pub type RemoveRefusedOf<Id> = Arc<
+    dyn Fn(
+            Vec<Id>,
+        ) -> futures::future::BoxFuture<
+            'static,
+            Result<BTreeMap<Id, Vec<String>>, crate::OperationError>,
+        > + Send
+        + Sync,
+>;
+
 /// One kind of Config item, stored one item per file in its own folder.
 ///
 /// Derive `Deserialize` with `#[serde(deny_unknown_fields)]`: its schema then names every

@@ -292,6 +292,7 @@ fn library_registry(world: &World) -> Registry {
         &world.library_config,
         Arc::new(FakeContainerReader),
         &Default::default(),
+        &bowerbird_wants::testing::no_remove_refused(),
     )
     .unwrap();
     registry

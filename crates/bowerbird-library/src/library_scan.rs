@@ -4176,6 +4176,7 @@ mod tests {
                 store: store.clone(),
                 library_config: scan.library_config.clone(),
                 statting: Default::default(),
+                remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
             }
             .call(
                 CallContext {
@@ -4380,6 +4381,7 @@ mod tests {
             store: store.clone(),
             library_config: scan.library_config.clone(),
             statting: Default::default(),
+            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
         }
         .call(
             CallContext {
@@ -4422,6 +4424,7 @@ mod tests {
                     store: store.clone(),
                     library_config: scan.library_config.clone(),
                     statting: Default::default(),
+                    remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
                 };
                 let caller = CallContext {
                     caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -4498,6 +4501,7 @@ mod tests {
             store: store.clone(),
             library_config: scan.library_config.clone(),
             statting: Default::default(),
+            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
         };
         let last = || async {
             let listed = list
@@ -4628,6 +4632,7 @@ mod tests {
                     store,
                     library_config,
                     statting: Default::default(),
+                    remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
                 }
                 .call(
                     CallContext {
@@ -4699,6 +4704,7 @@ mod tests {
             store: store.clone(),
             library_config: without,
             statting: Default::default(),
+            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
         }
         .call(
             CallContext {
@@ -4733,6 +4739,7 @@ mod tests {
             store: store_in(dir.path()),
             library_config: LibraryConfig::new(receiver),
             statting: Default::default(),
+            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
         }
         .call(
             CallContext {
@@ -4780,6 +4787,7 @@ mod tests {
             store,
             library_config: scan.library_config.clone(),
             statting: Default::default(),
+            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
         }
         .call(
             CallContext {
@@ -4846,6 +4854,7 @@ mod tests {
             store: store.clone(),
             library_config: library_config.clone(),
             statting: Default::default(),
+            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
         }
         .call(context(), NoInput {})
         .await
@@ -4948,6 +4957,7 @@ mod tests {
             store: store.clone(),
             library_config: library_config.clone(),
             statting: Default::default(),
+            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
         }
         .call(context(), NoInput {})
         .await
@@ -6471,6 +6481,7 @@ mod tests {
             store: store.clone(),
             library_config: scanning.library_config.clone(),
             statting: Default::default(),
+            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
         };
         let listed = list.call(context(), NoInput {}).await.unwrap();
         assert!(listed.status("media").last_scan.is_none(), "still scanning");

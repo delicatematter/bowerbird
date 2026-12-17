@@ -414,6 +414,7 @@ impl Harness {
             &self.world.library_config,
             Arc::new(FakeContainerReader),
             &Default::default(),
+            &bowerbird_wants::testing::no_remove_refused(),
         )
         .unwrap();
         let path = self.world.path("films").join(FILM);
