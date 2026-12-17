@@ -22,7 +22,7 @@ pub use operations::register;
 pub use profile_check::{ProfileCheck, ProfileCheckInput, ProfileCheckOutput};
 pub use profile_summary::{LevelSummary, ProfileSummary, TwoHours};
 pub use profiles::Profiles;
-pub use rank::{DecidedBy, Rank, TrackerOrder, capture};
+pub use rank::{DecidedBy, Rank, TrackerOrder, capture, hdr_base};
 pub use release_explain::{
     ExplainedRelease, LanguagesOf, OnDisk, ReleaseExplain, ReleaseExplainInput,
     ReleaseExplainOutput, ReleaseInput, TitleOf, judge,

@@ -2810,6 +2810,7 @@ mod tests {
                         },
                         preferred: false,
                         capture: false,
+                        hdr_base: false,
                         revision: 1,
                         seeders: Some(12),
                         indexer_priority: Some(priority),

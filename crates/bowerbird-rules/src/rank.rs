@@ -6,7 +6,7 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{HashMap, HashSet};
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::{Kind, Language, Languages, Source, Spoken, text_enum};
+use bowerbird_core::{Hdr, Kind, Language, Languages, Source, Spoken, text_enum};
 
 use crate::compiled_profile::Fit;
 
@@ -27,6 +27,9 @@ text_enum! {
         Capture = "capture",
         /// HDR where the other has none, in a Level that prefers HDR.
         Hdr = "hdr",
+        /// HDR with a base layer where the other is Dolby Vision alone, in a Level that
+        /// prefers HDR.
+        HdrBase = "hdr_base",
         /// On target where the other is not.
         OnTarget = "on_target",
         /// Closer to the Level's target.
@@ -76,6 +79,8 @@ pub struct Rank {
     pub preferred: bool,
     /// See [`capture`].
     pub capture: bool,
+    /// See [`hdr_base`]. Counts only where `Fit::hdr_preferred`.
+    pub hdr_base: bool,
     /// Higher for a PROPER or REPACK.
     pub revision: u8,
     /// `None` when the Indexer did not say.
@@ -113,6 +118,7 @@ impl Rank {
             language: languages.spoken_of(&parsed.languages, parsed.several_tracks),
             preferred: order.preferred(indexer_id),
             capture: capture(parsed.quality.source),
+            hdr_base: hdr_base(parsed.quality.hdr),
             revision: parsed.revision.version,
             seeders,
             indexer_priority: order.priority(indexer_id),
@@ -138,6 +144,10 @@ impl Rank {
             (self.preferred.cmp(&other.preferred), DecidedBy::Preferred),
             (other.capture.cmp(&self.capture), DecidedBy::Capture),
             (hdr(mine).cmp(&hdr(theirs)), DecidedBy::Hdr),
+            (
+                (hdr(mine) && self.hdr_base).cmp(&(hdr(theirs) && other.hdr_base)),
+                DecidedBy::HdrBase,
+            ),
             (on_target(mine).cmp(&on_target(theirs)), DecidedBy::OnTarget),
             (
                 lower_first(mine.and_then(|f| f.distance))
@@ -180,6 +190,16 @@ impl PartialOrd for Rank {
 /// is not one.
 pub fn capture(source: Option<Source>) -> bool {
     source == Some(Source::Tv)
+}
+
+/// HDR with a base layer (HDR10, HDR10+ or HLG, alone or under Dolby Vision): it plays
+/// right on a screen without Dolby Vision, where Dolby Vision alone shows wrong colors
+/// (#2253).
+pub fn hdr_base(hdr: Option<Hdr>) -> bool {
+    hdr.is_some_and(|hdr| {
+        let (_, base) = hdr.facts();
+        base.is_some()
+    })
 }
 
 fn level(fit: Option<&Fit>) -> Reverse<usize> {
@@ -249,6 +269,7 @@ mod tests {
             },
             preferred: false,
             capture: true,
+            hdr_base: false,
             revision: 1,
             seeders: Some(50),
             indexer_priority: None,
@@ -294,6 +315,36 @@ mod tests {
                 assert_eq!(outweighs.decided_by(&winner), *above_by);
             }
         }
+    }
+
+    /// #2253: inside the HDR line a base ranks before Dolby Vision alone, Dolby Vision alone
+    /// still before no HDR, and the base counts only where HDR does.
+    #[test]
+    fn a_base_ranks_before_dolby_vision_alone_only_inside_the_hdr_line() {
+        let hdr = |hdr_preferred, hdr_base| {
+            let mut rank = rank("x");
+            fit(&mut rank).hdr_preferred = hdr_preferred;
+            rank.hdr_base = hdr_base;
+            rank
+        };
+        let (base, alone, none) = (hdr(true, true), hdr(true, false), hdr(false, false));
+        assert!(base > alone);
+        assert_eq!(base.decided_by(&alone), DecidedBy::HdrBase);
+        assert!(alone > none);
+        assert_eq!(alone.decided_by(&none), DecidedBy::Hdr);
+        assert_eq!(hdr(false, true).decided_by(&none), DecidedBy::Tie);
+        let on_target = {
+            let mut rank = alone.clone();
+            fit(&mut rank).on_target = true;
+            rank
+        };
+        assert_eq!(base.decided_by(&on_target), DecidedBy::HdrBase);
+        let preferred = Rank {
+            preferred: true,
+            ..alone
+        };
+        assert!(preferred > base);
+        assert_eq!(preferred.decided_by(&base), DecidedBy::Preferred);
     }
 
     #[test]

@@ -1782,6 +1782,7 @@ export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   preferred: "preferred Tracker",
   capture: "no capture",
   hdr: "HDR",
+  hdr_base: "HDR base",
   on_target: "on target",
   distance: "closer to target",
   size: "larger",

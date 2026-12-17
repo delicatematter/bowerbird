@@ -703,7 +703,7 @@ export type DatedPart = {
 };
 
 /** The first rung of the ranking on which the chosen Release beat the next best. */
-export type DecidedBy = "only" | "parts" | "level" | "language" | "preferred" | "capture" | "hdr" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
+export type DecidedBy = "only" | "parts" | "level" | "language" | "preferred" | "capture" | "hdr" | "hdr_base" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
 /** Who set a Warning aside, and when. Not an answer. */
 export type Dismissal = {
