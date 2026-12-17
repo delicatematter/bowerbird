@@ -365,6 +365,13 @@ function JellyfinRows(props: { items: Item[]; onEdit: (id: string) => void }) {
   return (
     <>
       <table className="list stack config-rows">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>State</th>
+            <th />
+          </tr>
+        </thead>
         <tbody>
           {props.items.map((file) => (
             <ConfigRow

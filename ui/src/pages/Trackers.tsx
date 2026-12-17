@@ -179,6 +179,14 @@ function Adapters({ adapters, names }: { adapters: ListedAdapter[]; names: Names
     <>
       <h2 className="section-title">Adapters</h2>
       <table className="list stack config-rows">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Origin</th>
+            <th>Saved</th>
+            <th />
+          </tr>
+        </thead>
         <tbody>
           {items.map((file) => (
             <AdapterRow

@@ -246,7 +246,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** the operator starts using Bowerbird mostly from a phone.
 
 ### A list's columns read the same labels at every width
-**Chose:** the Media path table heads each column with its cells' `data-label`, the word a phone shows beside each value. #2371: the other `.stack` tables that label cells for a phone get the same header row. The name column reads Name; on a phone the name heads the card. `ui/scripts/column-labels.test.ts` holds it on Media paths.
+**Chose:** every `.stack` table heads each column with its cells' `data-label`, the word a phone shows beside each value. The name column reads Name; on a phone the name heads the card. `settle()` in `ui/scripts/page.ts` fails any page test that draws a labeled cell under another header or none (#2371). `ui/scripts/column-labels.test.ts` reads the labels in Chrome at 390, 1024 and 1440.
 **Over:** labels on a phone only.
 **Because:** #1946: Media path rows read Order, Placement and Method at 390 px and had no labels on a desktop.
 

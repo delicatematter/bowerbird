@@ -59,6 +59,15 @@ export function CompareConnections() {
         <Empty title="No Compare connections" />
       ) : (
         <table className="list stack config-rows compare-connections">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Address</th>
+              <th />
+              <th>State</th>
+              <th />
+            </tr>
+          </thead>
           <tbody>
             {stored.map((connection) => (
               <ConnectionRow

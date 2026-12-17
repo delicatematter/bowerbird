@@ -100,6 +100,26 @@ export async function settle() {
     for (let round = 0; round < 5; round++) await new Promise((done) => setTimeout(done, 0));
   });
   if (looping) throw new Error(`"${currentTest}": the page made ${MOST_CALLS} calls in one mount, so it calls in a loop`);
+  const unheaded = unheadedLabels();
+  if (unheaded.length > 0) throw new Error(`"${currentTest}": a .stack table's header differs from its cells' labels (ui.md): ${unheaded.join("; ")}`);
+}
+
+/** #2371: each `.stack` cell whose `data-label` differs from its column's header, as `label ≠ header`. */
+function unheadedLabels(): string[] {
+  return [...document.querySelectorAll("table.stack")].flatMap((table) => {
+    const head = [...table.querySelectorAll(":scope > thead > tr:first-child > th")].flatMap((th) =>
+      Array<string>((th as HTMLTableCellElement).colSpan || 1).fill(words(th)),
+    );
+    return [...table.querySelectorAll(":scope > tbody > tr")].flatMap((row) => {
+      let column = 0;
+      return [...row.querySelectorAll(":scope > td")].flatMap((cell) => {
+        const at = column;
+        column += (cell as HTMLTableCellElement).colSpan || 1;
+        const label = cell.getAttribute("data-label");
+        return label === null || head[at] === label ? [] : [`${label} ≠ ${head[at] ?? "no header"}`];
+      });
+    });
+  });
 }
 
 /** Runs `round` until `ready`, failing the test after `MOST_ROUNDS` rounds. */
