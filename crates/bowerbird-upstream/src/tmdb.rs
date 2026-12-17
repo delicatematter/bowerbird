@@ -692,7 +692,7 @@ mod tests {
         let pilot = &new.parts[0];
         assert_eq!(pilot.number, Some(1));
         assert_eq!(
-            pilot.release_dates.out_date().as_deref(),
+            pilot.release_dates.out_date(None).as_deref(),
             Some("2099-01-02")
         );
         let second = &new.parts[1];

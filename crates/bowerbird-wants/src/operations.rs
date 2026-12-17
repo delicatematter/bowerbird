@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::part;
+use bowerbird_core::plugin::ReleaseDates;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Nudge, Offset, Operation, OperationError, Page, Part, PartActivity, PartChange,
@@ -763,12 +764,13 @@ pub fn by_season(
     running: &HashMap<PartId, u32>,
     activity: &HashMap<PartId, PartActivity>,
     unsure: &HashSet<PartId>,
+    film_year: Option<u16>,
     today: &str,
 ) -> Vec<PartGroup> {
     let outs: Vec<(bool, Option<String>)> = (parts.iter())
         .map(|part| {
-            let out = part::is_out(part, &parts, Some(part.state), today);
-            (out, part::out_day(part, &parts).map(date::date))
+            let out = part::is_out(part, &parts, film_year, Some(part.state), today);
+            (out, part::out_day(part, &parts, film_year).map(date::date))
         })
         .collect();
     let mut groups: Vec<PartGroup> = Vec::new();
@@ -798,7 +800,11 @@ pub fn by_season(
         }
     }
     for group in &mut groups {
-        group.counts = PartCounts::of(group.parts.iter().map(|dated| &dated.part), today);
+        group.counts = PartCounts::of(
+            group.parts.iter().map(|dated| &dated.part),
+            film_year,
+            today,
+        );
     }
     groups
 }
@@ -854,6 +860,8 @@ impl Operation for WantGet {
                     std::slice::from_mut(&mut want),
                 )?;
                 want::with_out_date(connection, std::slice::from_mut(&mut want))?;
+                let title = &want.want.title;
+                let film_year = ReleaseDates::film_year(title.kind, title.year);
                 let title_id = &want.want.title.id;
                 let parts = want::parts(connection, title_id)?;
                 let running = want::running_minutes(connection, title_id)?;
@@ -869,6 +877,7 @@ impl Operation for WantGet {
                         &running,
                         &activity,
                         &unsure,
+                        film_year,
                         &date::today(),
                     ),
                 })

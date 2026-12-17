@@ -7,7 +7,9 @@ use bowerbird_core::SeedingRule;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId, WarningId,
 };
-use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState, EpisodeOrder, Stuck};
+use bowerbird_core::plugin::{
+    ClientDownload, ClientDownloadId, ClientState, EpisodeOrder, ReleaseDates, Stuck,
+};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, JobOutcome, Kind, Language, LibraryPath, Limit, NoInput,
     NotSearched, Offset, Operation, OperationError, Page, Part, PartNumber, PartState, Quality,
@@ -1299,6 +1301,7 @@ impl Operation for TitleGet {
                     &running_minutes,
                     &activity,
                     &unsure,
+                    ReleaseDates::film_year(summary.title.kind, summary.title.year),
                     &date::today(),
                 )
                 .into_iter()
@@ -2223,6 +2226,7 @@ mod tests {
             &HashMap::new(),
             &HashMap::new(),
             &HashSet::new(),
+            None,
             &date::today(),
         );
         // Served, so the season carries its Parts to read `out` from.

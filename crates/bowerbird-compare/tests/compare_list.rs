@@ -142,6 +142,7 @@ impl World {
                     &Scope::default(),
                     &metadata,
                     &[],
+                    None,
                     Announced::Before,
                     &today,
                 )

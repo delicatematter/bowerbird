@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use bowerbird_core::date;
 use bowerbird_core::id::{PartId, TitleId};
-use bowerbird_core::plugin::ShowStatus;
+use bowerbird_core::plugin::{ReleaseDates, ShowStatus};
 use bowerbird_core::title::{METADATA_LIMIT, METADATA_REFRESH_AGE};
 use bowerbird_core::{Frequency, Kind, Numbering, Part, Title, part};
 use serde::{Deserialize, Serialize};
@@ -253,8 +253,9 @@ const AIRING_SOON_DAYS: i64 = 7;
 pub(crate) fn refresh_rest(title: &Title, parts: &[Part], now: i64) -> Option<i64> {
     let today = now.div_euclid(DAY);
     let today_iso = date::date(today);
+    let film_year = ReleaseDates::film_year(title.kind, title.year);
     let every_part_out = !parts.is_empty()
-        && (parts.iter()).all(|p| part::is_out(p, parts, Some(p.state), &today_iso));
+        && (parts.iter()).all(|p| part::is_out(p, parts, film_year, Some(p.state), &today_iso));
     let film = title.kind == Kind::Film;
     if every_part_out && (film || title.status == Some(ShowStatus::Ended)) {
         return None;

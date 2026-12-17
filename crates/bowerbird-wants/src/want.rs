@@ -1255,7 +1255,7 @@ pub fn with_released(connection: &Connection, wants: &mut [WantDetail]) -> Resul
             .query_row((&want.want.title.id, PartState::Skipped.as_str()), |row| {
                 row.get(0)
             })?;
-        want.released = soonest_out(&dates)?.and_then(|(_, dates)| dates.out_date());
+        want.released = soonest_out(&dates, &want.want.title)?.map(date::date);
     }
     Ok(())
 }
@@ -1416,7 +1416,11 @@ pub fn activity(
     connection: &Connection,
     title_id: &TitleId,
 ) -> Result<HashMap<PartId, PartActivity>, StoreError> {
-    let status = read_title(connection, title_id)?.status;
+    let title = read_title(connection, title_id)?;
+    let (status, film_year) = (
+        title.status,
+        ReleaseDates::film_year(title.kind, title.year),
+    );
     // A Job's `Job::choosing`, and one in Fetch that has not reached the client.
     let mut statement = connection.prepare(&format!(
         "SELECT part.id, part.body,
@@ -1468,7 +1472,7 @@ pub fn activity(
     let listed: Vec<&Part> = records.iter().map(|(_, record, _)| &record.part).collect();
     let mut activity = HashMap::new();
     for (id, record, job) in &records {
-        let out_day = part::out_day(&record.part, listed.iter().copied());
+        let out_day = part::out_day(&record.part, listed.iter().copied(), film_year);
         let gone = record.part.state == PartState::Skipped
             && named_gone.contains(id)
             && scope
@@ -2343,6 +2347,7 @@ fn merge_parts(
                 scope,
                 part,
                 &metadata.parts,
+                ReleaseDates::film_year(metadata.kind, metadata.year),
                 announced,
                 today,
             )?);
@@ -2594,13 +2599,18 @@ pub fn filled_titles(connection: &Connection) -> Result<Vec<(Title, i64)>, Store
 
 /// Adds one Part to the Title, `skipped` outside `scope`. Under [`Announced::Later`] the
 /// Scope's `future` decides; under [`Announced::First`] its Selection or `future`.
-/// `listed` is every Part the source lists, for [`part::out_day`].
+/// `listed` is every Part the source lists; it and `film_year` are what [`part::out_day`] reads.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the Part, and what its out day reads"
+)]
 pub fn add_part(
     connection: &Connection,
     title_id: &TitleId,
     scope: &Scope,
     metadata: &PartMetadata,
     listed: &[PartMetadata],
+    film_year: Option<u16>,
     announced: Announced,
     today: &str,
 ) -> Result<PartId, StoreError> {
@@ -2615,7 +2625,7 @@ pub fn add_part(
         absolute: metadata.absolute,
         tvdb_id: metadata.tvdb_id,
     };
-    let out = part::is_out(metadata, listed, None, today);
+    let out = part::is_out(metadata, listed, film_year, None, today);
     let state = scope.resolve(&part, announced, false, out);
     let record = PartRecord::new(Part { state, ..part });
     write_part(connection, &record)?;
@@ -3045,12 +3055,14 @@ pub(crate) fn apply_scope(
 ) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
     let (mut unskipped, mut skipped) = (Vec::new(), Vec::new());
     let listed = parts(connection, title_id)?;
+    let title = read_title(connection, title_id)?;
+    let film_year = ReleaseDates::film_year(title.kind, title.year);
     for part in &listed {
         if except.contains(&part.id) {
             continue;
         }
         let has_file = part.state == PartState::Skipped && has_file(connection, &part.id)?;
-        let out = part::is_out(part, &listed, None, today);
+        let out = part::is_out(part, &listed, film_year, None, today);
         let to = scope.resolve(part, Announced::Before, has_file, out);
         if to == part.state || (to == PartState::Skipped && moves == Moves::Unskip) {
             continue;
@@ -3091,7 +3103,13 @@ fn settle_moved(
         if stays_skipped {
             continue;
         }
-        let out = part::is_out(&part, &metadata.parts, None, today);
+        let out = part::is_out(
+            &part,
+            &metadata.parts,
+            ReleaseDates::film_year(metadata.kind, metadata.year),
+            None,
+            today,
+        );
         let to = scope.resolve(&part, Announced::Before, live, out);
         if to != part.state {
             set_part_state(connection, id, to)?;
@@ -3633,13 +3651,13 @@ const UNRELEASED_DATES: &str =
      FROM part WHERE part.title_id = want.title_id
          AND json_extract(part.body, '$.state') = 'unreleased')";
 
-/// The soonest [`ReleaseDates::out_day`] of [`UNRELEASED_DATES`]: Rust's, so not SQL.
-fn soonest_out(dates: &str) -> Result<Option<(i64, ReleaseDates)>, StoreError> {
+/// The soonest [`ReleaseDates::out_day`] of `title`'s [`UNRELEASED_DATES`]: Rust's, so not SQL.
+fn soonest_out(dates: &str, title: &Title) -> Result<Option<i64>, StoreError> {
     let dates: Vec<ReleaseDates> = serde_json::from_str(dates)?;
-    Ok(dates
-        .into_iter()
-        .filter_map(|dates| Some((dates.out_day()?, dates)))
-        .min_by_key(|(day, _)| *day))
+    let film_year = ReleaseDates::film_year(title.kind, title.year);
+    Ok((dates.iter())
+        .filter_map(|dates| dates.out_day(film_year))
+        .min())
 }
 
 /// Each Want's `out_date`: the soonest of its Parts not out yet.
@@ -3649,7 +3667,7 @@ pub fn with_out_date(connection: &Connection, wants: &mut [WantDetail]) -> Resul
     ))?;
     for want in wants {
         let dates: String = statement.query_row([&want.want.id], |row| row.get(0))?;
-        want.out_date = soonest_out(&dates)?.and_then(|(_, dates)| dates.out_date());
+        want.out_date = soonest_out(&dates, &want.want.title)?.map(date::date);
     }
     Ok(())
 }
@@ -3975,11 +3993,15 @@ pub struct PartCounts {
 
 impl PartCounts {
     /// `parts` are whole seasons of one Title, for [`part::out_day`].
-    pub fn of<'a>(parts: impl IntoIterator<Item = &'a Part>, today: &str) -> Self {
+    pub fn of<'a>(
+        parts: impl IntoIterator<Item = &'a Part>,
+        film_year: Option<u16>,
+        today: &str,
+    ) -> Self {
         let parts: Vec<&Part> = parts.into_iter().collect();
         let mut counts = Self::default();
         for part in &parts {
-            counts.add(part, &parts, today);
+            counts.add(part, &parts, film_year, today);
         }
         counts
     }
@@ -3991,7 +4013,7 @@ impl PartCounts {
         self.parts_available >= self.parts_out_all
     }
 
-    fn add(&mut self, part: &Part, listed: &[&Part], today: &str) {
+    fn add(&mut self, part: &Part, listed: &[&Part], film_year: Option<u16>, today: &str) {
         let one = |yes: bool| u32::from(yes);
         self.parts_out += one(!matches!(
             part.state,
@@ -4000,7 +4022,7 @@ impl PartCounts {
         self.parts_available += one(part.state == PartState::Available);
         self.parts_unreleased += one(part.state == PartState::Unreleased);
         self.parts_needs_help += one(part.state == PartState::NeedsHelp);
-        self.parts_out_all += one(counted_out(part, listed, today));
+        self.parts_out_all += one(counted_out(part, listed, film_year, today));
         self.parts_processing += one(part.state == PartState::Processing);
         self.parts_missing += one(part.state == PartState::Missing);
     }
@@ -4574,9 +4596,14 @@ fn on_disk(
 /// Counted against a show's held episodes: out ([`part::is_out`] among `listed`), `skipped`
 /// ones too. A special counts only out and not `skipped`: a show is wanted without its
 /// specials unless asked, so one nobody wanted is no gap.
-fn counted_out(part: &Part, listed: &[&Part], today: &str) -> bool {
-    part::is_out(part, listed.iter().copied(), Some(part.state), today)
-        && (part.season != Some(0) || part.state != PartState::Skipped)
+fn counted_out(part: &Part, listed: &[&Part], film_year: Option<u16>, today: &str) -> bool {
+    part::is_out(
+        part,
+        listed.iter().copied(),
+        film_year,
+        Some(part.state),
+        today,
+    ) && (part.season != Some(0) || part.state != PartState::Skipped)
 }
 
 /// Each Title's [`PartCounts`], its Parts read by [`held_state`].
@@ -4594,6 +4621,14 @@ fn part_counts(
     for part in &mut parts {
         part.state = held_state(part, holding.contains(&part.id));
     }
+    let film_years: HashMap<TitleId, Option<u16>> = titles_where(
+        connection,
+        "title.id IN (SELECT value FROM json_each(?1))",
+        [serde_json::to_string(&ids)?],
+    )?
+    .into_iter()
+    .map(|title| (title.id, ReleaseDates::film_year(title.kind, title.year)))
+    .collect();
     let today = date::today();
     let mut of_title: HashMap<&TitleId, Vec<&Part>> = HashMap::new();
     for part in &parts {
@@ -4601,7 +4636,10 @@ fn part_counts(
     }
     Ok(of_title
         .into_iter()
-        .map(|(id, parts)| (id.clone(), PartCounts::of(parts, &today)))
+        .map(|(id, parts)| {
+            let film_year = film_years.get(id).copied().flatten();
+            (id.clone(), PartCounts::of(parts, film_year, &today))
+        })
         .collect())
 }
 
@@ -5765,14 +5803,17 @@ pub fn mark_out(connection: &mut Connection, today: &str) -> Result<Vec<PartId>,
         "json_extract(body, '$.state') = ?1",
         [PartState::Unreleased.as_str()],
     )?;
-    let mut listed: HashMap<TitleId, Vec<Part>> = HashMap::new();
+    let mut listed: HashMap<TitleId, (Option<u16>, Vec<Part>)> = HashMap::new();
     let mut out = Vec::new();
     for part in unreleased {
         if !listed.contains_key(&part.title_id) {
+            let title = read_title(&transaction, &part.title_id)?;
+            let film_year = ReleaseDates::film_year(title.kind, title.year);
             let of_title = parts(&transaction, &part.title_id)?;
-            listed.insert(part.title_id.clone(), of_title);
+            listed.insert(part.title_id.clone(), (film_year, of_title));
         }
-        if part::is_out(&part, &listed[&part.title_id], None, today) {
+        let (film_year, of_title) = &listed[&part.title_id];
+        if part::is_out(&part, of_title, *film_year, None, today) {
             set_part_state(&transaction, &part.id, PartState::Missing)?;
             out.push(part.id);
         }
@@ -9101,6 +9142,63 @@ mod tests {
         .await;
     }
 
+    /// A film the source gives no date at all, matched on [`TODAY`] with `year`: the Want's
+    /// state then, and after `mark_out` on `later`.
+    async fn undated_film(year: Option<u16>, later: &'static str) -> (WantState, WantState) {
+        with_store(move |connection| {
+            let bus = EventBus::default();
+            let asked = NewWant {
+                name: "Saltmere".into(),
+                year,
+                ..input()
+            };
+            let want = add(connection, &bus, asked, "local")?;
+            let metadata = TitleMetadata {
+                name: "Saltmere".into(),
+                year,
+                parts: vec![PartMetadata::default()],
+                ..film_metadata("2021-11-23")
+            };
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                TODAY,
+                date::now_seconds(),
+                &adopts_nothing(),
+                None,
+            )?;
+            mark_out(connection, later)?;
+            Ok((want.state, get(connection, &want.id)?.state))
+        })
+        .await
+    }
+
+    /// 6.1 (#2360). Mutation: the year read as its own 1 January: Missing at the match.
+    #[tokio::test]
+    async fn a_film_with_no_dates_and_this_years_year_reads_not_out_yet() {
+        assert_eq!(
+            undated_film(Some(2026), TODAY).await,
+            (WantState::Unreleased, WantState::Unreleased)
+        );
+        assert_eq!(
+            undated_film(Some(2026), "2027-01-01").await,
+            (WantState::Unreleased, WantState::Missing),
+            "out once its year ends"
+        );
+    }
+
+    /// 6.1 (#2360). Mutation: no year read as a past one: Missing.
+    #[tokio::test]
+    async fn a_film_with_no_dates_and_no_year_reads_not_out_yet() {
+        assert_eq!(
+            undated_film(None, "2099-01-01").await,
+            (WantState::Unreleased, WantState::Unreleased)
+        );
+    }
+
     #[tokio::test]
     async fn unreleased_parts_go_missing_once_out() {
         let (out, states) = with_store(|connection| {
@@ -9142,7 +9240,12 @@ mod tests {
     #[tokio::test]
     async fn an_undated_episode_goes_missing_once_a_later_one_is_out() {
         let states = with_store(|connection| {
-            let want = add(connection, &EventBus::default(), input(), "local")?;
+            let want = add(
+                connection,
+                &EventBus::default(),
+                show(Scope::default()),
+                "local",
+            )?;
             for (number, state, air) in [
                 (1, PartState::Available, Some("2026-12-01")),
                 (2, PartState::Unreleased, None),
@@ -9217,6 +9320,7 @@ mod tests {
                     &scope,
                     metadata,
                     &listed,
+                    None,
                     Announced::Before,
                     TODAY,
                 )?;

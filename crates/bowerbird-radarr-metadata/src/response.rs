@@ -228,14 +228,14 @@ mod tests {
         let old = dates(751223);
         assert_eq!(old.cinema.as_deref(), Some("2007-11-19"), "{old:?}");
         assert_eq!(
-            old.out_date().as_deref(),
+            old.out_date(None).as_deref(),
             Some("2008-02-17"),
             "90 days after"
         );
         let new = dates(1719533);
         assert_eq!(new.cinema.as_deref(), Some("2026-06-22"), "{new:?}");
         assert_eq!(
-            new.out_date().as_deref(),
+            new.out_date(None).as_deref(),
             Some("2026-09-20"),
             "90 days after"
         );

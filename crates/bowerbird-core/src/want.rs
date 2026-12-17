@@ -1272,7 +1272,7 @@ mod tests {
                 judged: l.judged,
                 counts: counts_toward_done(
                     &part,
-                    crate::part::out_day(&l.part, listed.iter().map(|l| &l.part)),
+                    crate::part::out_day(&l.part, listed.iter().map(|l| &l.part), None),
                     l.dropped,
                     status,
                 ),

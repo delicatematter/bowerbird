@@ -649,6 +649,23 @@ async fn a_film_with_only_a_premiere_is_searched_once_out() {
     }
 }
 
+/// BEHAVIORS.md 6.1 (#2360): a film with no date at all and a past year is out and searched.
+/// Mutation: the year ignored (the bug): it reads unreleased.
+#[tokio::test(start_paused = true)]
+async fn a_film_with_no_dates_and_a_past_year_reads_out_and_is_searched() {
+    let asked = json!({"profile_id": "hd", "kind": "film", "name": "Saltmere"});
+    let mut life = Life::new(asked).await;
+    life.source.lists(TitleMetadata {
+        name: "Saltmere".into(),
+        year: Some(2004),
+        parts: vec![PartMetadata::default()],
+        ..heron()
+    });
+    life.run().await;
+    assert_eq!(life.word().await, "missing");
+    assert!(life.feed.searches() > 0, "searched");
+}
+
 /// BEHAVIORS.md 6.11, #2245: a film reading Unreleased is looked up about weekly, so a
 /// date its source announces later is learned and the film searched once out. Once out, it
 /// is not looked up again.
@@ -658,6 +675,7 @@ async fn an_unreleased_film_is_looked_up_weekly_and_learns_its_date() {
     let mut life = Life::new(asked).await;
     let undated = TitleMetadata {
         name: "Saltmere".into(),
+        year: None,
         parts: vec![PartMetadata::default()],
         ..heron()
     };

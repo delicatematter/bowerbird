@@ -82,13 +82,14 @@ impl<'a> From<&'a PartMetadata> for Dated<'a> {
 /// The first day `part` is out: by its own dates ([`ReleaseDates::out_day`]), or, an
 /// episode with none, with the first later episode of its season in `listed` (#1789). It
 /// aired before that one; the source only lacks its date. Not a special: season 0 is not
-/// numbered in airing order.
+/// numbered in airing order. `film_year` is [`ReleaseDates::film_year`] of its Title.
 pub fn out_day<'a, D: Into<Dated<'a>>>(
     part: impl Into<Dated<'a>>,
     listed: impl IntoIterator<Item = D>,
+    film_year: Option<u16>,
 ) -> Option<i64> {
     let part = part.into();
-    if let Some(day) = part.dates.out_day() {
+    if let Some(day) = part.dates.out_day(film_year) {
         return Some(day);
     }
     let (Some(season @ 1..), Some(number)) = (part.season, part.number) else {
@@ -96,7 +97,8 @@ pub fn out_day<'a, D: Into<Dated<'a>>>(
     };
     (listed.into_iter().map(Into::into))
         .filter(|later| later.season == Some(season) && later.number > Some(number))
-        .filter_map(|later| later.dates.out_day())
+        // Only episodes reach here, so no film year.
+        .filter_map(|later| later.dates.out_day(None))
         .min()
 }
 
@@ -106,11 +108,12 @@ pub fn out_day<'a, D: Into<Dated<'a>>>(
 pub fn is_out<'a, D: Into<Dated<'a>>>(
     part: impl Into<Dated<'a>>,
     listed: impl IntoIterator<Item = D>,
+    film_year: Option<u16>,
     state: Option<PartState>,
     today: &str,
 ) -> bool {
     let out_by_then = || {
-        out_day(part, listed)
+        out_day(part, listed, film_year)
             .zip(date::days(today))
             .is_some_and(|(out, today)| out <= today)
     };
@@ -264,12 +267,15 @@ mod tests {
                 NeedsHelp,
             ] {
                 assert!(
-                    is_out(film(&dates), none(), Some(state), TODAY),
+                    is_out(film(&dates), none(), None, Some(state), TODAY),
                     "{state:?}"
                 );
             }
             for state in [None, Some(Unreleased), Some(Skipped)] {
-                assert!(!is_out(film(&dates), none(), state, TODAY), "{state:?}");
+                assert!(
+                    !is_out(film(&dates), none(), None, state, TODAY),
+                    "{state:?}"
+                );
             }
         }
     }
@@ -277,11 +283,14 @@ mod tests {
     #[test]
     fn otherwise_its_dates_decide() {
         let yesterday = aired(Some("2026-05-09"));
-        assert!(is_out(film(&yesterday), none(), None, TODAY));
+        assert!(is_out(film(&yesterday), none(), None, None, TODAY));
         let skipped = Some(PartState::Skipped);
-        assert!(is_out(film(&yesterday), none(), skipped, TODAY));
+        assert!(is_out(film(&yesterday), none(), None, skipped, TODAY));
         let tonight = aired(Some(TODAY));
-        assert!(!is_out(film(&tonight), none(), None, TODAY), "out tomorrow");
+        assert!(
+            !is_out(film(&tonight), none(), None, None, TODAY),
+            "out tomorrow"
+        );
     }
 
     #[test]
@@ -289,7 +298,7 @@ mod tests {
         let mut special = part(Some(0), Some(1), None);
         special.state = PartState::Skipped;
         special.release_dates = aired(Some("2026-05-09"));
-        let out = |special: &Part| is_out(special, none(), Some(special.state), TODAY);
+        let out = |special: &Part| is_out(special, none(), None, Some(special.state), TODAY);
         assert!(out(&special));
         special.release_dates = aired(None);
         assert!(!out(&special));
@@ -319,10 +328,13 @@ mod tests {
             episode(1, 6, &undated),
             episode(0, 1, &yesterday),
         ];
-        let out = |at: Dated| is_out(at, season, None, TODAY);
+        let out = |at: Dated| is_out(at, season, None, None, TODAY);
         assert!(out(season[1]), "before an aired one");
         assert!(!out(season[3]), "before one airing tonight");
-        assert_eq!(out_day(season[3], season), out_day(season[4], season));
+        assert_eq!(
+            out_day(season[3], season, None),
+            out_day(season[4], season, None)
+        );
         assert!(!out(season[5]), "after the last");
         assert!(!out(episode(0, 0, &undated)), "a special");
         assert!(!out(episode(2, 1, &undated)), "another season");

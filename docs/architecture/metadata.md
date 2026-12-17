@@ -12,6 +12,12 @@
 **Because:** TMDB often has only a cinema date for older films, which would otherwise stay `unreleased` forever. An announced digital or physical date always wins over the 90 days.
 **Revisit if:** the Search stage wastes much time on films that are not out yet.
 
+### A film with no date is out once its year ends ([#2360](https://github.com/delicatematter/bowerbird/issues/2360))
+**Chose:** a film with no cinema, digital or physical date is out from 1 January after its year. The year is read from the Title each time, not stored in the Part's dates. With no year, it stays `unreleased`.
+**Over:** leaving it `unreleased` until a source dates it.
+**Because:** some sources give an old film only its year, and such a film was never searched.
+**Revisit if:** films with a past year and no date turn out to be unreleased often.
+
 ### An undated episode is out with the next one of its season ([#1789](https://github.com/delicatematter/bowerbird/issues/1789))
 **Chose:** an episode with no date is out on the first day a later episode of its season is out. Its stored dates stay the source's; `part::out_day` reads the neighbors each time. Specials are left out.
 **Over:** writing the neighbor's date onto the Part; leaving it Unreleased until the source dates it.

@@ -3,7 +3,9 @@ use std::sync::Arc;
 use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::part::{is_out, out_day};
-use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery, past_the_cache};
+use bowerbird_core::plugin::{
+    MetadataSource, ReleaseDates, TitleMetadata, TitleQuery, past_the_cache,
+};
 use bowerbird_core::tag::{classify, suggested};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, ExternalIds, Kind, Mode, Nudge, Operation,
@@ -523,11 +525,15 @@ impl Operation for TitleLookup {
                 .find(|part| part.season == season && part.number == number)
                 .map(|part| part.state)
         };
+        let film_year = ReleaseDates::film_year(title.kind, title.year);
         let out = (title.parts.iter())
-            .map(|part| is_out(part, &title.parts, state(part.season, part.number), &today))
+            .map(|part| {
+                let state = state(part.season, part.number);
+                is_out(part, &title.parts, film_year, state, &today)
+            })
             .collect();
         let out_dates = (title.parts.iter())
-            .map(|part| out_day(part, &title.parts).map(bowerbird_core::date::date))
+            .map(|part| out_day(part, &title.parts, film_year).map(bowerbird_core::date::date))
             .collect();
         Ok(TitleLookupOutput {
             title,

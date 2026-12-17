@@ -272,7 +272,10 @@ impl ReleaseDates {
     /// is the broadcaster's local day with no time, and most broadcasts are in the
     /// evening, so its start would search hours before anything exists. A metadata
     /// source that gives an air time would replace that day here.
-    pub fn out_day(&self) -> Option<i64> {
+    ///
+    /// `film_year` is [`Self::film_year`]. A film with no date at all is out from 1 January
+    /// after its year (#2360): some sources give an old film only its year.
+    pub fn out_day(&self, film_year: Option<u16>) -> Option<i64> {
         let day = |date: &Option<String>| date.as_deref().and_then(date::days);
         let announced = [
             day(&self.digital),
@@ -282,12 +285,20 @@ impl ReleaseDates {
         if let Some(first) = announced.into_iter().flatten().min() {
             return Some(first);
         }
-        day(&self.cinema).map(|day| day + CINEMA_ONLY_OUT_AFTER_DAYS)
+        if let Some(cinema) = day(&self.cinema) {
+            return Some(cinema + CINEMA_ONLY_OUT_AFTER_DAYS);
+        }
+        film_year.and_then(|year| date::days(&format!("{:04}-01-01", u32::from(year) + 1)))
     }
 
     /// [`Self::out_day`] as `YYYY-MM-DD`.
-    pub fn out_date(&self) -> Option<String> {
-        self.out_day().map(date::date)
+    pub fn out_date(&self, film_year: Option<u16>) -> Option<String> {
+        self.out_day(film_year).map(date::date)
+    }
+
+    /// The year [`Self::out_day`] reads for a Title's Part: a film's, never a show's.
+    pub fn film_year(kind: Kind, year: Option<u16>) -> Option<u16> {
+        year.filter(|_| kind == Kind::Film)
     }
 }
 
@@ -307,21 +318,21 @@ mod tests {
     #[test]
     fn out_at_the_digital_or_physical_date() {
         let film = dates(Some("2021-09-15"), Some("2021-11-23"), Some("2022-01-11"));
-        assert_eq!(film.out_day(), date::days("2021-11-23"), "digital day");
+        assert_eq!(film.out_day(None), date::days("2021-11-23"), "digital day");
         let physical_only = dates(Some("2021-09-15"), None, Some("2022-01-11"));
-        assert_eq!(physical_only.out_day(), date::days("2022-01-11"));
+        assert_eq!(physical_only.out_day(None), date::days("2022-01-11"));
     }
 
     #[test]
     fn an_announced_date_beats_the_cinema_rule() {
         let film = dates(Some("2020-01-01"), Some("2030-01-01"), None);
-        assert_eq!(film.out_day(), date::days("2030-01-01"));
+        assert_eq!(film.out_day(None), date::days("2030-01-01"));
     }
 
     #[test]
     fn cinema_only_is_out_after_ninety_days() {
         let film = dates(Some("2021-01-01"), None, None);
-        assert_eq!(film.out_day(), date::days("2021-04-01"), "day 90");
+        assert_eq!(film.out_day(None), date::days("2021-04-01"), "day 90");
     }
 
     #[test]
@@ -331,17 +342,36 @@ mod tests {
             ..ReleaseDates::default()
         };
         assert_eq!(
-            episode.out_day(),
+            episode.out_day(None),
             date::days("2025-01-18"),
             "airs the evening before"
         );
-        assert_eq!(episode.out_date().as_deref(), Some("2025-01-18"));
+        assert_eq!(episode.out_date(None).as_deref(), Some("2025-01-18"));
     }
 
     #[test]
     fn no_dates_is_not_out() {
-        assert_eq!(ReleaseDates::default().out_day(), None, "nothing known");
-        assert_eq!(dates(None, Some("2021"), None).out_day(), None, "bad date");
+        assert_eq!(ReleaseDates::default().out_day(None), None, "nothing known");
+        assert_eq!(
+            dates(None, Some("2021"), None).out_day(None),
+            None,
+            "bad date"
+        );
+    }
+
+    /// 6.1 (#2360). Mutation: the year read as its own 1 January: 2004 is out a year early.
+    #[test]
+    fn a_film_with_no_dates_is_out_once_its_year_ends() {
+        let none = ReleaseDates::default();
+        assert_eq!(none.out_day(Some(2004)), date::days("2005-01-01"));
+        let cinema = dates(Some("2004-03-01"), None, None);
+        assert_eq!(
+            cinema.out_day(Some(2004)),
+            cinema.out_day(None),
+            "a date wins"
+        );
+        assert_eq!(ReleaseDates::film_year(Kind::Show, Some(2004)), None);
+        assert_eq!(ReleaseDates::film_year(Kind::Film, Some(2004)), Some(2004));
     }
 
     #[test]

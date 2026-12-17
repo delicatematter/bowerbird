@@ -527,7 +527,9 @@ fn part_of_finished(
     let partial = (seasons.iter()).any(|&s| of(s).count() > files_in(s));
     let finished = |season: u32| {
         season_closed(season, status, parts)
-            && of(season).all(|part| part::out_day(part, parts).is_some_and(|out| out <= today))
+            // Seasons are a show's, so no film year.
+            && of(season)
+                .all(|part| part::out_day(part, parts, None).is_some_and(|out| out <= today))
     };
     partial && seasons.iter().all(|&s| finished(s))
 }

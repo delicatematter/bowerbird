@@ -668,8 +668,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
 ## 6. When things come out
 
-- **6.1** A film counts as out once it is released digitally or on disc anywhere. With no such date known, it counts as out some months after its cinema release.
-  - Tests: `out_at_the_digital_or_physical_date`; `cinema_only_is_out_after_ninety_days`
+- **6.1** A film counts as out once it is released digitally or on disc anywhere. With no such date known, it counts as out some months after its cinema release. A film with no date at all counts as out once its year has ended (#2360). With no date and no year, it stays Not out yet.
+  - Tests: `out_at_the_digital_or_physical_date`; `cinema_only_is_out_after_ninety_days`; `a_film_with_no_dates_is_out_once_its_year_ends` (`crates/bowerbird-metadata-types/src/metadata.rs`); `a_film_with_no_dates_and_a_past_year_reads_out_and_is_searched` (`crates/bowerbird-engine/tests/want_life.rs`); `a_film_with_no_dates_and_this_years_year_reads_not_out_yet`, `a_film_with_no_dates_and_no_year_reads_not_out_yet` (`crates/bowerbird-wants/src/want.rs`)
+  - Code: `ReleaseDates::out_day`, `ReleaseDates::film_year`
+  - Mutated: the year ignored (the bug): the past-year test reads unreleased; the year read as its own 1 January: the this-year and `out_once_its_year_ends` tests fail; no year read as a past one: the no-year test fails
 - **6.2** An episode counts as out the day after it airs.
   - Tests: `an_episode_is_out_the_day_after_it_airs`
   - Mutated: the day added dropped

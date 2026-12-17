@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::part;
-use bowerbird_core::plugin::{EpisodeOrder, PartMetadata};
+use bowerbird_core::plugin::{EpisodeOrder, PartMetadata, ReleaseDates};
 use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::{
     Caller, ErrorKind, ExternalIds, Kind, OperationError, Part, PartNumber, PartState, Quality,
@@ -322,11 +322,12 @@ fn asked(
 /// Subject's states are made up for the pick, so only its dates count.
 fn any_out(subject: &Subject, asked: &[PartId]) -> bool {
     let today = date::today();
+    let film_year = ReleaseDates::film_year(subject.title.kind, subject.title.year);
     (subject.parts.iter())
         .filter(|part| asked.contains(&part.id))
         .any(|part| {
             let state = subject.saved.then_some(part.state);
-            part::is_out(part, &subject.parts, state, &today)
+            part::is_out(part, &subject.parts, film_year, state, &today)
         })
 }
 
