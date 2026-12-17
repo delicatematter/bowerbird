@@ -103,6 +103,11 @@ test("a relay that refuses this Bowerbird reads Too old, and its close reads clo
   assert.equal(WARNING_CLOSED_LABEL.relay_too_old, "closed");
 });
 
+test("a Media path overlapping the save path reads Overlap, and its close reads apart", () => {
+  assert.equal(WARNING_KIND_LABEL.save_path_overlap, "Overlap");
+  assert.equal(WARNING_CLOSED_LABEL.save_path_overlap, "apart");
+});
+
 test("the download client's Warning says its state: one not set up was never asked", () => {
   const kind = "client_unavailable";
   assert.equal(warningWord({ kind, client: "off" }), "Not set up");

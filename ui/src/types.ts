@@ -3916,7 +3916,7 @@ export type Warning = {
   /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
-  /** The Media path a `scan_refused` or `read_only` is about. */
+  /** The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about. */
   media_path_id?: MediaPathId | null;
   /**
    * The whole Warning in one phrase of values, for agents and logs; pages show the
@@ -3972,7 +3972,7 @@ export type WarningDetail = {
   /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
-  /** The Media path a `scan_refused` or `read_only` is about. */
+  /** The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about. */
   media_path_id?: MediaPathId | null;
   /**
    * The whole Warning in one phrase of values, for agents and logs; pages show the
@@ -4022,7 +4022,7 @@ export type WarningDetail = {
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap";
 
 /** An item a save wrote. */
 export type Written = {
@@ -5141,7 +5141,7 @@ export type WarningGetOutput = {
   /** The Tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
-  /** The Media path a `scan_refused` or `read_only` is about. */
+  /** The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about. */
   media_path_id?: MediaPathId | null;
   /**
    * The whole Warning in one phrase of values, for agents and logs; pages show the

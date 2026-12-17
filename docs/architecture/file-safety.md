@@ -91,10 +91,10 @@ In Shadow (invariant 7) nothing Shadow starts writes into a Media path; Move to 
 | A Media path that holds the state folder | refused | it holds most of the above |
 | A Media path inside the state folder, beside those folders | allowed | nothing removes anything in the state folder itself, only in the folders checked above |
 | A Media path inside or equal to another Media path | refused | the outer Media path's scan adopts the inner's files a second time, under another path |
-| A Download's save path inside a Media path | not checked at load; each Download is refused at Process | `qbittorrent.save_path` is in qBittorrent's paths and a category can override it; the files the client names, mapped, are what can be checked |
+| `qbittorrent.save_path`, through `path_mappings`, and a Media path, either inside the other | refused at `settings_save`; one already in the files raises a `save_path_overlap` Warning; each Download is still refused at Process | a person learns at the save, not when a download needs help (#2206). An unset save path, or a category's own folder, is only qBittorrent's to say, so the files the client names stay the last check |
 
 Paths are compared after resolving symlinks, by device and inode where the outer folder exists, so another spelling on a case-insensitive filesystem or a bind mount counts; a folder not created yet is compared by name, ignoring ASCII case.
-**Over:** checking only at load; comparing paths as text.
+**Over:** checking only at load; comparing paths as text; refusing the save path at load, which would stop a start over a folder the disk moved.
 **Because:** Config is checked when it changes, but a symlink can be repointed any time; and text misses a case-insensitive spelling of the same folder.
 **Revisit if:** a person needs nested Media paths, e.g. one Media path per Kind under a whole-disk Media path.
 

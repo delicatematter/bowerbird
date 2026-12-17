@@ -30,6 +30,7 @@ mod query_plans;
 mod relay_source;
 #[cfg(test)]
 mod repeats;
+mod save_path_overlap;
 mod schedule_work;
 #[cfg(test)]
 mod search_by_id;
@@ -105,6 +106,7 @@ struct App {
     /// What MCP's tool list says in place of an embedded Config item.
     config_pointers: bowerbird_mcp::ConfigPointers,
     unknown_keys: unknown_keys::UnknownKeys,
+    save_path_overlap: save_path_overlap::SavePathOverlap,
 }
 
 /// Every crate with operations exposes `register`; add one line here per crate.
@@ -134,9 +136,10 @@ fn app(
     // Built once: clones share the connection pool and the Rate limits. Plugin
     // crates take a clone at registration.
     let http = HttpClient::new()?;
+    let qbittorrent: Live<bowerbird_qbittorrent::QbittorrentSettings> = settings.section()?;
     let download_client: Arc<DownloadClientNow> =
         Arc::new(bowerbird_qbittorrent::Qbittorrent::following(
-            settings.section()?,
+            qbittorrent.clone(),
             http.clone(),
             secrets.clone(),
         )?);
@@ -361,8 +364,20 @@ fn app(
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     bowerbird_settings::register(&mut registry, &saved)?;
     let own_secrets = vec![(bowerbird_auth::session_key(), "session")];
-    bowerbird_config::register_save(&mut registry, &config, &saved, own_secrets)?;
+    bowerbird_config::register_save(
+        &mut registry,
+        &config,
+        &saved,
+        own_secrets,
+        save_path_overlap::joint_check(library_config.clone()),
+    )?;
     let config_pointers = config.config_schema_pointers();
+    let save_path_overlap = save_path_overlap::SavePathOverlap {
+        qbittorrent,
+        library: library_config,
+        store: store.clone(),
+        bus: bus.clone(),
+    };
     let unknown_keys = unknown_keys::UnknownKeys {
         saved: Arc::clone(&saved),
         config,
@@ -381,6 +396,7 @@ fn app(
         compare,
         config_pointers,
         unknown_keys,
+        save_path_overlap,
     })
 }
 
@@ -642,6 +658,7 @@ async fn run() -> anyhow::Result<Exit> {
         compare,
         config_pointers,
         unknown_keys,
+        save_path_overlap,
     } = tokio::task::spawn_blocking({
         let mode = serve.mode;
         move || {
@@ -658,6 +675,7 @@ async fn run() -> anyhow::Result<Exit> {
     .await??;
     warn_left_out(saved.running());
     unknown_keys.start().await;
+    save_path_overlap.start().await;
     if let Some(poller) = compare {
         poller.start();
     }

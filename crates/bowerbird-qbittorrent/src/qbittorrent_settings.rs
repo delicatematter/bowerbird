@@ -48,6 +48,18 @@ impl Default for QbittorrentSettings {
     }
 }
 
+impl QbittorrentSettings {
+    /// `save_path` as Bowerbird sees it; `None` when unset, since the category's folder is
+    /// only qBittorrent's to say, and when relative, which would resolve against Bowerbird's
+    /// working folder.
+    pub fn local_save_path(&self) -> Option<PathBuf> {
+        (self.save_path.as_deref())
+            .filter(|path| !path.as_os_str().is_empty())
+            .map(|path| map_path(&self.path_mappings, path))
+            .filter(|path| path.is_absolute())
+    }
+}
+
 // No `resolve_paths`: these are qBittorrent's paths, not under Bowerbird's state folder.
 impl SettingsSection for QbittorrentSettings {
     const KEY: &'static str = "qbittorrent";
@@ -117,5 +129,20 @@ mod tests {
             Path::new("/data/torrents/b/b.mkv")
         );
         assert_eq!(map("/downloadsX/c.mkv"), Path::new("/downloadsX/c.mkv"));
+    }
+
+    /// #2206: an empty or relative save path is not one Bowerbird can compare (8.34).
+    #[test]
+    fn local_save_path_skips_empty_and_relative() {
+        let local = |save_path: &str| {
+            QbittorrentSettings {
+                save_path: Some(save_path.into()),
+                ..QbittorrentSettings::default()
+            }
+            .local_save_path()
+        };
+        assert_eq!(local(""), None);
+        assert_eq!(local("downloads"), None);
+        assert_eq!(local("/downloads"), Some(PathBuf::from("/downloads")));
     }
 }

@@ -830,6 +830,37 @@ pub fn unknown_keys(
     Ok(logged)
 }
 
+/// Makes the open `save_path_overlap` Warnings match `found` (Media path to why): raised or
+/// reworded for each, closed for every other. Logs in the caller's transaction.
+pub fn save_path_overlaps(
+    connection: &Connection,
+    found: &BTreeMap<MediaPathId, String>,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let kind = WarningKind::SavePathOverlap;
+    let mut logged = Vec::new();
+    let open: Vec<WarningId> = connection
+        .prepare("SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1 ORDER BY id")?
+        .query_map([kind.as_str()], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for id in open {
+        let about = read(connection, &id)?.media_path_id;
+        if about.is_none_or(|media_path_id| !found.contains_key(&media_path_id)) {
+            logged.push(close(connection, &id)?);
+        }
+    }
+    for (media_path_id, why) in found {
+        let subject = (Subject::MediaPath(media_path_id.clone()), &[][..]);
+        logged.extend(raise_or_reword(
+            connection,
+            subject,
+            kind,
+            (why, None),
+            why.clone(),
+        )?);
+    }
+    Ok(logged)
+}
+
 /// Raises the download client's `client_unavailable`, or rewords the open one when its
 /// `state` or `reason` changed. A reworded one keeps its `raised_at`: it has been
 /// unavailable since then. Logs `warning_raised` in the caller's transaction; `None` when

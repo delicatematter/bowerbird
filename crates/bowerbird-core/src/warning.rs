@@ -18,7 +18,7 @@ pub struct Warning {
     /// Indexer or the download client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Title>,
-    /// The Media path a `scan_refused` or `read_only` is about.
+    /// The Media path a `scan_refused`, `read_only` or `save_path_overlap` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_path_id: Option<MediaPathId>,
     /// The Metadata source a `metadata_unavailable` is about.
@@ -159,6 +159,10 @@ text_enum! {
         /// address no longer refuses closes it, and so do settings that send no call to the
         /// relay.
         RelayTooOld = "relay_too_old",
+        /// A Media path holds the download client's save path or lies inside it (`reason`):
+        /// one per Media path, checked at start, after a save and after a scan. It takes no
+        /// answer: a check that no longer finds it closes it.
+        SavePathOverlap = "save_path_overlap",
     }
 }
 
@@ -201,7 +205,8 @@ impl WarningKind {
             | Self::HistoryUnreadable
             | Self::UnknownKey
             | Self::MetadataExpired
-            | Self::RelayTooOld => &[],
+            | Self::RelayTooOld
+            | Self::SavePathOverlap => &[],
         }
     }
 }

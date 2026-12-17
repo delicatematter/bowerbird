@@ -80,6 +80,27 @@ test("a refusal on a Settings page and one in a dialog have one markup and one c
   assert.deepEqual(page, { tag: "SPAN", className: "field-error", parent: "field-value", row: "field invalid", last: true });
 });
 
+test("#2206: Add Media path shows a save path overlap under the path", async () => {
+  const overlap = "Media path all holds the save path (/library/downloads)";
+  const library = await mount(() => createElement(SettingsSubpage, { page: "library", user: {} as User, onChanged: () => {} }), "/settings/library", {
+    media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
+    config_list: { kinds: [{ kind: "library", folder: "library", items: [] }] },
+    config_schema: { fields: { library: [MEDIA_PATHS] }, kinds: {} },
+    settings_get: { fields: [], values: {}, origins: {} },
+    settings_save: { ...SAVED, errors: [{ kind: "library", id: "library", field: "media_paths.all.path", message: overlap }] },
+  });
+  await library.click(library.find("Add Media path", "button"));
+  const dialog = document.querySelector("[role=dialog]");
+  assert.ok(dialog);
+  const input = (name: string) => [...dialog.querySelectorAll("input")].find((element) => element.getAttribute("aria-label") === name) as HTMLInputElement;
+  await library.type(input("id"), "all");
+  await library.type(input("path"), "/library");
+  await library.click([...dialog.querySelectorAll("button")].find((button) => words(button) === "Add") as HTMLElement);
+  const shown = refusals(dialog);
+  assert.deepEqual(shown.map(words), [overlap], "one refusal, as served");
+  assert.equal(shown[0]?.closest(".field")?.getAttribute("data-key"), "path");
+});
+
 test("sign-in sent empty says Required at each field, with no browser bubble", async () => {
   const page = await mount(() => createElement(SignIn, { state: { oidc: null, setup: false, user: null }, onDone: () => {} }), "/", {});
   const form = page.findAll((element) => element.tagName === "FORM")[0] as HTMLFormElement;

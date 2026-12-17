@@ -1,6 +1,7 @@
 //! Bowerbird's own folders, which no Media path may overlap, and Media paths that overlap each other.
 //! A scan of a Media path holding one would adopt its files, and clearing a folder holding a
-//! Media path would delete Library files. See docs/architecture/file-safety.md.
+//! Media path would delete Library files. The download client's save path is held to the
+//! same rule. See docs/architecture/file-safety.md.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -55,24 +56,21 @@ impl OwnFolders {
             .iter()
             .map(|folder| (folder, Resolved::new(&folder.path)))
             .collect();
-        let media_paths: Vec<(&MediaPathId, Resolved)> = library
-            .media_paths
-            .iter()
-            .map(|media_path| (&media_path.id, Resolved::new(&media_path.path)))
-            .collect();
+        let media_paths = resolved(library);
         let mut found = BTreeMap::new();
         for (id, media_path) in &media_paths {
             for (folder, own) in &folders {
-                let own_names = format!("{} ({})", folder.name, own.path.display());
-                let holds = own.within(media_path);
-                let inside = !folder.may_hold_media_paths && media_path.within(own);
-                // Never a Media path's path: what was typed may be a secret (invariant 6).
-                let why = match (holds, inside) {
-                    (true, true) => format!("Media path {id} is the same folder as {own_names}"),
-                    (true, false) => format!("Media path {id} holds {own_names}"),
-                    (false, true) => format!("Media path {id} is inside {own_names}"),
-                    (false, false) => continue,
+                let Some(overlap) = Overlap::of(media_path, own, folder.may_hold_media_paths)
+                else {
+                    continue;
                 };
+                // Never a Media path's path: what was typed may be a secret (invariant 6).
+                let why = format!(
+                    "Media path {id} {} {} ({})",
+                    overlap.words(),
+                    folder.name,
+                    own.path.display()
+                );
                 found.entry((*id).clone()).or_insert(why);
             }
         }
@@ -100,6 +98,56 @@ impl OwnFolders {
             .map(|(id, why)| ValidationError::new(format!("media_paths.{id}.path"), why))
             .collect()
     }
+}
+
+/// How a Media path stands to a folder it overlaps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overlap {
+    Same,
+    Holds,
+    Inside,
+}
+
+impl Overlap {
+    fn of(media_path: &Resolved, folder: &Resolved, may_hold_media_paths: bool) -> Option<Self> {
+        let holds = folder.within(media_path);
+        let inside = !may_hold_media_paths && media_path.within(folder);
+        match (holds, inside) {
+            (true, true) => Some(Self::Same),
+            (true, false) => Some(Self::Holds),
+            (false, true) => Some(Self::Inside),
+            (false, false) => None,
+        }
+    }
+
+    /// The Media path to the folder, as a refusal says it.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Same => "is the same folder as",
+            Self::Holds => "holds",
+            Self::Inside => "is inside",
+        }
+    }
+}
+
+/// Each Media path that holds the download client's save path (`folder`, as Bowerbird sees
+/// it) or lies inside it: the own folders' rule. Blocks on file I/O.
+pub fn save_path_overlaps(library: &Library, folder: &Path) -> BTreeMap<MediaPathId, Overlap> {
+    let folder = Resolved::new(folder);
+    resolved(library)
+        .into_iter()
+        .filter_map(|(id, media_path)| {
+            Overlap::of(&media_path, &folder, false).map(|overlap| (id.clone(), overlap))
+        })
+        .collect()
+}
+
+fn resolved(library: &Library) -> Vec<(&MediaPathId, Resolved)> {
+    library
+        .media_paths
+        .iter()
+        .map(|media_path| (&media_path.id, Resolved::new(&media_path.path)))
+        .collect()
 }
 
 /// A path with symlinks resolved as far as it exists; the rest kept as given.
@@ -292,6 +340,32 @@ mod tests {
             message.contains(&data.join("secrets").display().to_string()),
             "{message}"
         );
+    }
+
+    /// #2206: the save path is compared as the disk resolves it: through a symlink into a
+    /// Media path, or not made yet below one, it is held; beside it, it is not.
+    #[test]
+    fn a_save_folder_reached_through_a_symlink_or_not_made_yet_is_held() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = fs::canonicalize(temp.path()).unwrap();
+        fs::create_dir_all(base.join("pool/films/incoming")).unwrap();
+        fs::create_dir_all(base.join("pool/downloads")).unwrap();
+        let link = base.join("incoming");
+        symlink(base.join("pool/films/incoming"), &link).unwrap();
+        let films = library(&[("films", base.join("pool/films"))]);
+        let held = |folder: &Path| {
+            let found = save_path_overlaps(&films, folder);
+            found.get(&MediaPathId::new("films")).copied()
+        };
+
+        assert_eq!(held(&link), Some(Overlap::Holds));
+        assert_eq!(
+            held(&base.join("pool/films/later/torrents")),
+            Some(Overlap::Holds)
+        );
+        assert_eq!(held(&base.join("pool/films")), Some(Overlap::Same));
+        assert_eq!(held(&base.join("pool")), Some(Overlap::Inside));
+        assert_eq!(held(&base.join("pool/downloads")), None);
     }
 
     /// Where the filesystem ignores case, another spelling of an own folder is that folder.

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, Registry, RegistryError};
 use bowerbird_secrets::{Plaintext, SecretName};
-use bowerbird_settings::{Field, NO_SUCH_SETTING, SavedSettings};
+use bowerbird_settings::{Field, NO_SUCH_SETTING, Prepared, SavedSettings};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -23,6 +23,15 @@ pub fn register(registry: &mut Registry, config: &Config) -> Result<(), Registry
     Ok(())
 }
 
+/// A rule across settings and Config items, which neither side's own check sees whole. Given
+/// every section before and after a save, and its Config changes; run by every save that
+/// changes either. Blocks on file I/O.
+pub type JointCheck = Arc<
+    dyn Fn(&Map<String, Value>, &Map<String, Value>, &[Change]) -> Vec<SaveFieldError>
+        + Send
+        + Sync,
+>;
+
 /// After [`register`] and once the settings are finished: one save covers both, and a
 /// Secret's uses span both. `own` are the Secrets Bowerbird keeps for itself, each with
 /// what uses it.
@@ -31,11 +40,13 @@ pub fn register_save(
     config: &Config,
     settings: &Arc<SavedSettings>,
     own: Vec<(SecretName, &'static str)>,
+    joint: JointCheck,
 ) -> Result<(), RegistryError> {
     let uses = Uses {
         config: config.clone(),
         settings: Arc::clone(settings),
         own,
+        joint,
     };
     registry
         .register(SettingsSave(uses.clone()))?
@@ -271,6 +282,7 @@ impl Operation for SettingsSave {
             config,
             settings,
             own,
+            joint,
         } = &self.0;
         let mut errors = Vec::new();
         let schema = Value::Object(settings.running().schema.clone());
@@ -333,6 +345,17 @@ impl Operation for SettingsSave {
                 field: error.field,
                 message: error.message,
             }));
+        }
+        if prepared.is_some() || !input.config.is_empty() {
+            let after = prepared.as_ref().map_or(&view.values, Prepared::values);
+            let (joint, before, after) = (Arc::clone(joint), view.values.clone(), after.clone());
+            let changes = input.config.clone();
+            let refused =
+                tokio::task::spawn_blocking(move || joint(&before, &after, &changes)).await;
+            errors
+                .extend(refused.map_err(|error| {
+                    OperationError::new(ErrorKind::Internal, error.to_string())
+                })?);
         }
         // What no save may change, the Secret it names included: the OIDC client secret while
         // `auth.oidc` is locked.
@@ -516,6 +539,7 @@ mod tests {
             config: config.clone(),
             settings,
             own,
+            joint: Arc::new(|_, _, _| Vec::new()),
         });
         Fixture { dir, save, config }
     }

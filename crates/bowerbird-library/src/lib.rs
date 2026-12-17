@@ -45,7 +45,7 @@ pub use media_path_choice::{
 pub use operations::{
     PlacementExplainInput, PlacementExplainOutput, TagInput, TagListInput, TagListOutput, register,
 };
-pub use own_folders::OwnFolders;
+pub use own_folders::{Overlap, OwnFolders, save_path_overlaps};
 pub use scan_refusal::{GoneCounts, ScanRefusal, ScanRefusalCause, absent_by_refusal};
 pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,
