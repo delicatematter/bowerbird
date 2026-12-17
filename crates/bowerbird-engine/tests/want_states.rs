@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, LibraryId, MediaPathId, WantId};
 use bowerbird_core::plugin::{IndexerProtocol, StorageProbe};
-use bowerbird_core::{CallContext, Caller, Library, PartState, Registry, WarningKind};
+use bowerbird_core::{CallContext, Caller, Library, PartState, Registry, WantState, WarningKind};
 use bowerbird_engine::{Indexers, Plugins};
 use bowerbird_library::{LibraryConfig, media_path_storage};
 use bowerbird_rules::Profiles;
@@ -141,7 +141,12 @@ async fn want_list_hides_done_and_canceled_unless_named() {
             .collect()
     };
     assert_eq!(listed(&registry, json!({})).await, owned(&open));
-    let every = json!({"states": ["canceled", "available", "may_return", "unreleased", "missing"]});
+    let every = json!({"states": every_state()});
+    let answer = call(&registry, "want_list", every.clone()).await;
+    let counted: u64 = (answer["by_state"].as_array().unwrap().iter())
+        .map(|row| row["wants"].as_u64().unwrap())
+        .sum();
+    assert_eq!(answer["total"], counted, "{answer}");
     let mut all = open.to_vec();
     all.extend([("Tollmere", "available"), ("Ostrava Nine", "canceled")]);
     assert_eq!(
@@ -493,4 +498,18 @@ async fn every_operation_serving_a_want_gives_it_the_same_word() {
 
     removed.store(true, Ordering::SeqCst);
     words(["no_tracker", "available", "no_tracker", "no_tracker"]).await;
+}
+
+/// #2363: want_list takes every WantState word.
+#[tokio::test]
+async fn want_list_takes_every_want_state() {
+    let world = World::new();
+    let registry = world.registry(&profiles());
+    let spec = registry.get("want_list").unwrap();
+    let served = &spec.input_schema["$defs"]["WantState"]["enum"];
+    assert_eq!(*served, json!(every_state()));
+}
+
+fn every_state() -> Vec<&'static str> {
+    WantState::ALL.iter().map(|state| state.as_str()).collect()
 }
