@@ -23,13 +23,23 @@ const adapter = (id: string, origin: ListedAdapter["origin"], by?: string): List
   rate_limit: { calls: "10/m", burst: 5 },
   ...(by && { by: { name: by, removed: false }, saved_at: SAVED_AT }),
 });
-// One Tracker on each origin of Adapter; the two Config ones saved by different Callers.
-const ADAPTERS = [adapter("lanternhall", "builtin"), adapter("quietarchive", "added", "agent-one"), adapter("paperdocks", "replaces_builtin", "Ada")];
+// One Tracker on each origin of Adapter.
+const ADAPTERS = [adapter("lanternhall", "builtin"), adapter("quietarchive", "added", "agent-one")];
 const trackerList: TrackerListOutput = {
   trackers: ADAPTERS.map((s) => ({ id: s.id, name: s.name ?? s.id, rate_limit: s.rate_limit, seeding: { managed: false }, standing: "none" })),
 };
+// #1815: an older build's file under a built-in's id, which Config refuses.
+const REFUSED = { field: "", message: "lanternhall is built in: save the copy under another id" };
 const configList = (kind: string, ids: string[]): ConfigListOutput => ({
-  kinds: [{ kind, folder: `${kind}s`, items: ids.map((id) => ({ id, errors: [], item: kind === "tracker" ? { adapter: id } : { source: "" } })) }],
+  kinds: [
+    {
+      kind,
+      folder: `${kind}s`,
+      items: ids.map((id) =>
+        kind === "tracker" ? { id, errors: [], item: { adapter: id } } : { id, errors: id === "lanternhall" ? [REFUSED] : [], item: { source: "" } },
+      ),
+    },
+  ],
 });
 const ADAPTER_FIELD: Field = {
   key: "adapter", shape: "text", nullable: false, required: true, default: null, choices: [], fields: [], item: null, locked: null, restarts: null,
@@ -39,7 +49,7 @@ const answers = {
   tracker_list: trackerList,
   adapter_list: { adapters: ADAPTERS } satisfies AdapterListOutput,
   config_list: ({ kind }: Record<string, unknown>) =>
-    configList(String(kind), { tracker: ["lanternhall", "quietarchive", "paperdocks"], adapter: ["quietarchive", "paperdocks"] }[String(kind)] ?? []),
+    configList(String(kind), { tracker: ["lanternhall", "quietarchive"], adapter: ["quietarchive", "lanternhall"] }[String(kind)] ?? []),
   feed_list: { feeds: [] } satisfies FeedListOutput,
   config_schema: { fields: { tracker: [ADAPTER_FIELD] }, kinds: {} } satisfies ConfigSchemaOutput,
 };
@@ -55,18 +65,23 @@ const parts = (element: Element) => [...element.children].map(words);
 /** Who saved it and when, as #1217's page draws it: `agent-1 · 12 Dec`. */
 const saver = (name: string) => `${name} · ${momentLabel(SAVED_AT, Date.now())}`;
 
-test("the Tracker list marks an added Adapter and a replacing one, and a built-in one not at all", async () => {
+test("the Tracker list marks an added Adapter, and a built-in one not at all", async () => {
   const page = await mount(Trackers, "/settings/trackers", answers);
-  assert.doesNotMatch(words(item(page, "tracker/lanternhall")), /Added|Replaces built-in|Built in/);
+  assert.doesNotMatch(words(item(page, "tracker/lanternhall")), /Added|Built in/);
   assert.match(words(item(page, "tracker/quietarchive")), /quietarchive Added/);
-  assert.match(words(item(page, "tracker/paperdocks")), /paperdocks Replaces built-in/);
 });
 
 test("the list's Adapters say each Config Adapter's word, who saved it and when", async () => {
   const page = await mount(Trackers, "/settings/trackers", answers);
   assert.deepEqual(parts(item(page, "adapter/quietarchive")), ["Site quietarchive", "Added", saver("agent-one"), "Remove"]);
-  assert.deepEqual(parts(item(page, "adapter/paperdocks")), ["Site paperdocks", "Replaces built-in", saver("Ada"), "Reset"]);
-  assert.equal(page.findAll((e) => e.dataset.item === "adapter/lanternhall").length, 0, "a built-in Adapter is no Config item");
+});
+
+// #1815. Mutation: the row's Remove given `reset` for a built-in's id: it reads Reset.
+test("a refused file under a built-in's id reads Remove, as deleting it brings nothing back", async () => {
+  const page = await mount(Trackers, "/settings/trackers", answers);
+  const row = parts(item(page, "adapter/lanternhall"));
+  assert.equal(row.at(-1), "Remove", String(row));
+  assert.ok(!row.includes("Built in"), String(row));
 });
 
 test("a Tracker's page says its Adapter's word, and for a Config Adapter who saved it and when", async () => {
@@ -80,7 +95,6 @@ test("a Tracker's page says its Adapter's word, and for a Config Adapter who sav
   };
   assert.deepEqual(await origin("lanternhall"), ["Site lanternhall · Built in"]);
   assert.deepEqual(await origin("quietarchive"), ["Site quietarchive · Added", saver("agent-one")]);
-  assert.deepEqual(await origin("paperdocks"), ["Site paperdocks · Replaces built-in", saver("Ada")]);
 });
 
 // #1810. Mutation: the origin dropped from the adapter row: this fails.

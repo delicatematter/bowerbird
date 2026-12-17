@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bowerbird_core::config::{ItemOrigin, with_origins};
-use bowerbird_core::id::AdapterId;
+use bowerbird_core::id::{AdapterId, ConfigItemId};
 use bowerbird_core::{ConfigKind, Kind, KindReceiver, SaveItems, ValidationError, url_field};
 use bowerbird_http::RateLimit;
 use bowerbird_script::ScriptHost;
@@ -13,6 +12,17 @@ use serde::{Deserialize, Serialize};
 use crate::listing::ListingPage;
 use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
 use crate::site_request::{SiteRequest, SiteResponse};
+
+bowerbird_core::text_enum! {
+    /// Where an Adapter comes from. An added one runs with the operator's tracker
+    /// credentials, so Settings says which ones are not shipped.
+    pub enum AdapterOrigin ("adapter origin") {
+        /// Shipped in the binary.
+        Builtin = "builtin",
+        /// A Config item. Its id is never a built-in's (#1815).
+        Added = "added",
+    }
+}
 
 bowerbird_core::text_enum! {
     /// How an Adapter's site knows who is asking, besides a key its requests carry as a
@@ -124,6 +134,13 @@ impl ConfigKind for Adapter {
     const KEY: &'static str = "adapter";
     const FOLDER: &'static str = "adapters";
     type Id = AdapterId;
+
+    /// #1815
+    fn refuse_id(id: &ConfigItemId) -> Option<String> {
+        (BUILT_IN.iter())
+            .any(|(built_in, _)| *built_in == id.as_str())
+            .then(|| format!("{id} is built in: save the copy under another id"))
+    }
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
@@ -332,8 +349,7 @@ pub(crate) const BUILT_IN: [(&str, &str); 3] = [
     ("tracker_three", include_str!("../adapters/tracker_three/adapter.yaml")),
 ];
 
-/// The built-in Adapters and those in Config; a Config item replaces the built-in one of
-/// its id.
+/// The built-in Adapters and those in Config, which never share an id.
 #[derive(Clone)]
 pub struct Adapters {
     config: KindReceiver<Adapter>,
@@ -362,9 +378,14 @@ impl Adapters {
         &self.config
     }
 
-    /// Every Adapter by id, a Config item over the built-in one of its id.
-    pub fn all(&self) -> BTreeMap<AdapterId, (Adapter, ItemOrigin)> {
-        with_origins(&self.built_in, &self.config.borrow())
+    /// Every Adapter by id.
+    pub fn all(&self) -> BTreeMap<AdapterId, (Adapter, AdapterOrigin)> {
+        let built_in = (self.built_in.iter())
+            .map(|(id, adapter)| (id.clone(), (adapter.clone(), AdapterOrigin::Builtin)));
+        let config = self.config.borrow();
+        let added = (config.iter())
+            .map(|(id, adapter)| (id.clone(), (adapter.clone(), AdapterOrigin::Added)));
+        built_in.chain(added).collect()
     }
 }
 

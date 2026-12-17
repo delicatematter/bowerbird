@@ -22,7 +22,9 @@ mod site_request;
 mod stored_rate_limits;
 mod tracker;
 
-pub use adapter::{Adapter, Adapters, SignIn, built_in, check_source, validate_adapter};
+pub use adapter::{
+    Adapter, AdapterOrigin, Adapters, SignIn, built_in, check_source, validate_adapter,
+};
 pub use adapter_contract::{
     AdapterContract, AdapterContractBuiltIn, AdapterContractFailure, AdapterContractFunction,
     AdapterContractHostFunction, AdapterContractInput, AdapterContractLimits,
@@ -65,6 +67,7 @@ pub fn validate_indexer(
         let adapter_id = &indexer.adapter;
         let adapter = match save_items.get::<Adapter>(adapter_id) {
             Some(InSave::Saved(adapter)) => Some(adapter),
+            // #1815: only a refused file holds a built-in's id, and deleting it changes nothing.
             Some(InSave::Deleted) => adapters.built_in(adapter_id),
             Some(InSave::Refused) => return Vec::new(),
             None => adapters.get(adapter_id),

@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
-use bowerbird_core::config::ItemOrigin;
 use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
@@ -14,7 +13,7 @@ use bowerbird_store::event_log;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::adapter::{Adapter, SignIn, check_source};
+use crate::adapter::{Adapter, AdapterOrigin, SignIn, check_source};
 use crate::adapter_contract::AdapterContract;
 use crate::adapter_fixture::{AdapterFixtureKeep, AdapterFixtureList, AdapterFixtureRemove};
 use crate::indexers::Indexers;
@@ -88,7 +87,7 @@ pub struct ListedAdapter {
     pub access: Vec<String>,
     /// What a Tracker using it is searched for while its `searching.used_for` is empty.
     pub used_for: Vec<Kind>,
-    pub origin: ItemOrigin,
+    pub origin: AdapterOrigin,
     /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
     /// Absent for a built-in Adapter, and once Retention pruned that Event.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -192,8 +191,8 @@ pub struct AdapterList {
 impl Operation for AdapterList {
     const NAME: &'static str = "adapter_list";
     const DESCRIPTION: &'static str = "Every Adapter with its site, Sign-ins, Rate limit, \
-        the Access names a new Tracker using it gives, its `origin` (built in, added, or a \
-        Config item that replaces the built-in of its id) and who saved it.";
+        the Access names a new Tracker using it gives, its `origin` (built in or added) \
+        and who saved it.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = AdapterListOutput;
@@ -209,7 +208,7 @@ impl Operation for AdapterList {
             .await?;
         let adapters = (self.indexers.adapters().all().into_iter())
             .map(|(id, (adapter, origin))| {
-                let saved = (origin != ItemOrigin::Builtin)
+                let saved = (origin != AdapterOrigin::Builtin)
                     .then(|| saved.get(id.as_str()))
                     .flatten();
                 ListedAdapter {

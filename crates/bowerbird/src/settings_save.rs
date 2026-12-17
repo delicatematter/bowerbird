@@ -1082,8 +1082,7 @@ async fn an_adapter_and_its_tracker_save_in_one_call() {
 }
 
 /// #1177: a save that deletes or changes an Adapter is refused while a saved Indexer no longer
-/// fits it, naming that Indexer, unless the save changes the Indexer too. A deleted Adapter that
-/// replaced a built-in leaves its Indexers checked against the built-in.
+/// fits it, naming that Indexer, unless the save changes the Indexer too.
 #[tokio::test]
 async fn an_adapter_change_is_checked_against_its_saved_trackers() {
     let plain = adapter("Example");
@@ -1138,22 +1137,12 @@ async fn an_adapter_change_is_checked_against_its_saved_trackers() {
         "secrets": {"tracker.mine.access.api_key": "x"},
     });
     assert_eq!(errors_after("example", save).await, none);
-
-    // The built-in tracker_three signs in with a form, for which `mine` gives no Access.
-    let save = json!({"config": [adapter("tracker_three", &Value::Null)]});
-    assert_eq!(
-        errors_after("tracker_three", save).await,
-        [
-            "tracker mine site.access.username",
-            "tracker mine site.access.password"
-        ]
-    );
 }
 
-/// #923: `adapter_list` says which Adapters a Caller added, which replace a built-in, and who
-/// saved them; deleting a replacement brings the built-in back.
+/// #923, #1815: `adapter_list` says which Adapters a Caller added and who saved them; a copy of
+/// a built-in is listed beside it.
 #[tokio::test]
-async fn an_added_adapter_names_its_saver_and_a_removed_replacement_restores_the_built_in() {
+async fn an_added_adapter_names_its_saver_beside_the_built_in_it_copies() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let email = "ada@example.com".parse().expect("email");
@@ -1189,13 +1178,13 @@ async fn an_added_adapter_names_its_saver_and_a_removed_replacement_restores_the
 
     save(json!([
         {"kind": "adapter", "id": "example-tracker", "item": adapter("Example Tracker")},
-        {"kind": "adapter", "id": "tracker_three", "item": adapter("Not Tracker Three")},
+        {"kind": "adapter", "id": "tracker_three-own", "item": adapter("My Tracker Three")},
     ]))
     .await;
     let listed = adapters().await;
-    for (id, origin) in [("example-tracker", "added"), ("tracker_three", "replaces_builtin")] {
+    for id in ["example-tracker", "tracker_three-own"] {
         let adapter = &listed[id];
-        assert_eq!(adapter["origin"], origin, "{adapter}");
+        assert_eq!(adapter["origin"], "added", "{adapter}");
         assert_eq!(
             adapter["by"],
             json!({"name": "Ada", "removed": false}),
@@ -1203,19 +1192,16 @@ async fn an_added_adapter_names_its_saver_and_a_removed_replacement_restores_the
         );
         assert!(adapter["saved_at"].is_string(), "{adapter}");
     }
-    assert_eq!(listed["tracker_three"]["name"], "Not Tracker Three");
-    let built_in = &listed["tracker_two"];
-    assert_eq!(built_in["origin"], "builtin", "{built_in}");
-    assert!(
-        built_in.get("by").is_none() && built_in.get("saved_at").is_none(),
-        "{built_in}"
-    );
-
-    save(json!([{"kind": "adapter", "id": "tracker_three", "item": null}])).await;
-    let tracker_three = &adapters().await["tracker_three"];
-    assert_eq!(tracker_three["origin"], "builtin", "{tracker_three}");
-    assert_eq!(tracker_three["name"], "Tracker Three", "{tracker_three}");
-    assert!(tracker_three.get("by").is_none(), "{tracker_three}");
+    assert_eq!(listed["tracker_three-own"]["name"], "My Tracker Three");
+    for id in ["tracker_three", "tracker_two"] {
+        let built_in = &listed[id];
+        assert_eq!(built_in["origin"], "builtin", "{built_in}");
+        assert!(
+            built_in.get("by").is_none() && built_in.get("saved_at").is_none(),
+            "{built_in}"
+        );
+    }
+    assert_eq!(listed["tracker_three"]["name"], "Tracker Three");
     // #1813: the Adapters moved to `adapter_list`.
     let trackers = call(&app, "tracker_list", json!({})).await;
     assert_eq!(
@@ -1257,31 +1243,84 @@ async fn a_save_over_a_built_in_logs_a_change_and_its_delete_a_reset() {
     let saved = logged(json!([
         {"kind": "profile", "id": "1080p", "item": profile},
         {"kind": "profile", "id": "made-up", "item": profile},
-        {"kind": "adapter", "id": "tracker_three", "item": adapter("Not Tracker Three")},
     ]))
     .await;
-    assert_eq!(
-        saved,
-        [
-            r#"update "1080p""#,
-            r#"create "made-up""#,
-            r#"update "tracker_three""#
-        ]
-    );
+    assert_eq!(saved, [r#"update "1080p""#, r#"create "made-up""#]);
     let removed = logged(json!([
         {"kind": "profile", "id": "1080p", "item": null},
         {"kind": "profile", "id": "made-up", "item": null},
-        {"kind": "adapter", "id": "tracker_three", "item": null},
     ]))
     .await;
+    assert_eq!(removed, [r#"reset "1080p""#, r#"delete "made-up""#]);
+}
+
+/// #1815: a built-in Adapter is never replaced in place; the edit is saved as a copy.
+#[tokio::test]
+async fn saving_an_adapter_under_a_built_in_id_is_refused() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let change = json!({"kind": "adapter", "id": "tracker_three", "item": adapter("My Tracker Three")});
+    let answer = call(&app, "settings_save", json!({"config": [change]})).await;
     assert_eq!(
-        removed,
-        [
-            r#"reset "1080p""#,
-            r#"delete "made-up""#,
-            r#"reset "tracker_three""#
-        ]
+        answer["errors"],
+        json!([{
+            "kind": "adapter",
+            "id": "tracker_three",
+            "field": "",
+            "message": "tracker_three is built in: save the copy under another id",
+        }]),
+        "{answer}"
     );
+    let listed = call(&app, "adapter_list", json!({})).await;
+    let tracker_three = (listed["adapters"].as_array().expect("adapters").iter())
+        .find(|adapter| adapter["id"] == "tracker_three");
+    assert_eq!(
+        tracker_three.map(|tracker_three| (&tracker_three["origin"], &tracker_three["name"])),
+        Some((&json!("builtin"), &json!("Tracker Three"))),
+        "{listed}"
+    );
+}
+
+/// #1815: a file an older build saved over a built-in is refused at start, so its Trackers run
+/// the built-in; deleting the file leaves them fitting it.
+#[tokio::test]
+async fn a_stored_adapter_under_a_built_in_id_is_refused_and_its_trackers_run_the_built_in() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    hand_written(
+        dir.path(),
+        "adapters",
+        "tracker_three",
+        &adapter("My Tracker Three").to_string(),
+    );
+    let app = start(dir.path());
+    let listed = call(&app, "config_list", json!({"kind": "adapter"})).await;
+    let item = &listed["kinds"][0]["items"][0];
+    assert_eq!(item["id"], "tracker_three", "{listed}");
+    assert_eq!(
+        item["errors"][0]["message"], "tracker_three is built in: save the copy under another id",
+        "{listed}"
+    );
+    let adapters = call(&app, "adapter_list", json!({})).await;
+    let built_in = (adapters["adapters"].as_array().expect("adapters").iter())
+        .find(|adapter| adapter["id"] == "tracker_three");
+    assert_eq!(
+        built_in.map(|tracker_three| (&tracker_three["origin"], &tracker_three["name"])),
+        Some((&json!("builtin"), &json!("Tracker Three"))),
+        "{adapters}"
+    );
+
+    let (indexer, secrets) = tracker_three();
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"config": [indexer], "secrets": secrets}),
+    )
+    .await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let gone = json!({"kind": "adapter", "id": "tracker_three", "item": null});
+    let answer = call(&app, "settings_save", json!({"config": [gone]})).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    assert_eq!(answer["config"][0]["action"], "delete", "{answer}");
 }
 
 /// #2219: no Title, and so no Want, is left on a Profile that is gone; once none has it, the

@@ -47,7 +47,7 @@ import type {
   Quality,
   Revision,
   RunCause,
-  ItemOrigin,
+  AdapterOrigin,
   SeedingRule,
   Title,
   TitleFile,
@@ -1250,10 +1250,9 @@ export const TEST_FAILED = "Failed";
 /** Bowerbird calls it: unset, off, sign_in_held and paused it does not. */
 export const trackerOn = (state: TrackerState) => !["unset", "off", "sign_in_held", "paused"].includes(state);
 
-export const ITEM_ORIGIN_WORDS: Record<ItemOrigin, string> = {
+export const ADAPTER_ORIGIN_WORDS: Record<AdapterOrigin, string> = {
   builtin: "Built in",
   added: "Added",
-  replaces_builtin: "Replaces built-in",
 };
 
 /** A Config item the running process leaves out: its file is not valid YAML, or a field is refused. */

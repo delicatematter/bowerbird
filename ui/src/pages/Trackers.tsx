@@ -12,7 +12,7 @@ import { at, withAt } from "../tree";
 import { Named, namesOf, useAdapterList, useTrackerList, type Names } from "../tracker-names";
 import type { ConfigListOutput, Feed, FeedListOutput, Item, ListedAdapter, ListedTracker } from "../types";
 import {
-  ITEM_ORIGIN_WORDS,
+  ADAPTER_ORIGIN_WORDS,
   TRACKER_STATE_WORDS,
   pillClass,
   adapterSavedWords,
@@ -22,7 +22,7 @@ import {
   type Tone,
 } from "../words";
 import { SavedSwitch } from "../saved-switch";
-import { hasBuiltin, RemoveItem, saveItems } from "./SettingsBlocks";
+import { RemoveItem, saveItems } from "./SettingsBlocks";
 
 export const TRACKERS = "/settings/trackers";
 /** The add page's address. */
@@ -127,7 +127,7 @@ function TrackerRow(props: { file: Item; listed?: ListedTracker; feed?: Feed; ad
       </td>
       <td data-label="Adapter">
         {typeof adapterId === "string" && <Named id={adapterId} name={names.adapter(adapterId)} />}{" "}
-        {adapter && adapter.origin !== "builtin" && <span className="pill">{ITEM_ORIGIN_WORDS[adapter.origin]}</span>}
+        {adapter && adapter.origin !== "builtin" && <span className="pill">{ADAPTER_ORIGIN_WORDS[adapter.origin]}</span>}
       </td>
       <td data-label="Seeding">{listed && <SeedingWords rule={listed.seeding} />}</td>
       {/* Its last poll, not on or off: beside the On Switch, a plain "on" read as a second one. */}
@@ -168,7 +168,7 @@ export function StateWord({ listed, feed, on }: { listed: ListedTracker | undefi
   );
 }
 
-/** Each `adapter` item, added or replacing a built-in one. No editor: agents write them (#917). */
+/** Each `adapter` item. No editor: agents write them (#917). */
 function Adapters({ adapters, names }: { adapters: ListedAdapter[]; names: Names }) {
   const configured = useConfigList("adapter");
   if (configured.status === "failed") return <ErrorBox error={configured.error} />;
@@ -194,7 +194,6 @@ function Adapters({ adapters, names }: { adapters: ListedAdapter[]; names: Names
               file={file}
               name={names.adapter(file.id)}
               adapter={adapters.find((a) => a.id === file.id && a.origin !== "builtin")}
-              reset={hasBuiltin(adapters, file.id)}
             />
           ))}
         </tbody>
@@ -203,7 +202,7 @@ function Adapters({ adapters, names }: { adapters: ListedAdapter[]; names: Names
   );
 }
 
-function AdapterRow({ file, name, adapter, reset }: { file: Item; name: string; adapter?: ListedAdapter; reset: boolean }) {
+function AdapterRow({ file, name, adapter }: { file: Item; name: string; adapter?: ListedAdapter }) {
   const saved = adapter && adapterSavedWords(adapter, Date.now());
   return (
     <tr data-item={`adapter/${file.id}`}>
@@ -213,7 +212,7 @@ function AdapterRow({ file, name, adapter, reset }: { file: Item; name: string; 
       <td data-label="Origin">
         {/* Undefined for a file Config refused. */}
         {adapter ? (
-          <span className="pill">{ITEM_ORIGIN_WORDS[adapter.origin]}</span>
+          <span className="pill">{ADAPTER_ORIGIN_WORDS[adapter.origin]}</span>
         ) : (
           <ItemTrouble file={file} />
         )}
@@ -222,7 +221,7 @@ function AdapterRow({ file, name, adapter, reset }: { file: Item; name: string; 
         {saved}
       </td>
       <td className="row-actions">
-        <RemoveItem kind="adapter" id={file.id} name={name} reset={reset} />
+        <RemoveItem kind="adapter" id={file.id} name={name} />
       </td>
     </tr>
   );

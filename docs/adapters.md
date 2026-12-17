@@ -194,7 +194,7 @@ Save the Adapter and the Tracker that uses it in one `settings_save`. Both apply
 ]}
 ```
 
-`adapter_list` now shows the Adapter with `origin` `added` and who saved it. An Adapter saved under a built-in's id runs in its place (`replaces_builtin`). To change an Adapter, send it whole again. To remove it, send `"item": null`. A save that removes or changes an Adapter is refused while a saved Tracker no longer fits it, and names that Tracker, checked against the built-in when the removed Adapter replaced one; remove or change the Tracker in the same save.
+`adapter_list` now shows the Adapter with `origin` `added` and who saved it. A built-in's id is refused: to change a built-in Adapter, save a copy under another id, such as `tracker_three-own`, and point the Tracker's `adapter` at it. To change an Adapter, send it whole again. To remove it, send `"item": null`. A save that removes or changes an Adapter is refused while a saved Tracker no longer fits it, and names that Tracker; remove or change the Tracker in the same save.
 
 An Adapter states no seeding rule. A Listing that fills `seed_rule` fails the page, and the Tracker is failing (`changed`). The Tracker's `seeding` says when Bowerbird removes its downloads. Without it, the Tracker is Unmanaged: Bowerbird never removes them.
 

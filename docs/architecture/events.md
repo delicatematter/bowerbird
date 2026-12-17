@@ -65,7 +65,7 @@
 **Because:** Activity reads one line per Event, and a line the person caused without their name reads as Bowerbird acting alone.
 
 ### A save over a built-in item is a change, its delete a reset
-**Chose:** `config_applied` logs a first save over a built-in Profile or Adapter as `update`, and the delete of that item as `reset`; `Config::builtins` names those ids.
+**Chose:** `config_applied` logs a first save over a built-in Profile as `update`, and the delete of that item as `reset`; `Config::builtins` names those ids.
 **Over:** `create` and `delete`, as the file alone says.
 **Because:** the item existed before and exists after, so Activity read "added Profile 1080p" for an edit and "removed" for a Profile still there (#2018).
 

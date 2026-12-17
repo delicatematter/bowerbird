@@ -82,7 +82,7 @@ const adapter = (id: string, origin: ListedAdapter["origin"]): ListedAdapter => 
   rate_limit: { calls: "10/m", burst: 5 },
   ...(origin !== "builtin" && { by: { name: "agent-one", removed: false }, saved_at: "2026-12-12T09:30:00Z" }),
 });
-const ADAPTERS = [adapter("lanternhall", "builtin"), adapter("quietarchive", "added"), adapter("paperdocks", "replaces_builtin")];
+const ADAPTERS = [adapter("lanternhall", "builtin"), adapter("quietarchive", "added"), adapter("paperdocks", "added")];
 const TRACKERS: Answers = {
   tracker_list: { trackers: ADAPTERS.map((s) => ({ id: s.id, name: s.name, rate_limit: s.rate_limit, seeding: { managed: false }, standing: "none" })) },
   adapter_list: { adapters: ADAPTERS },

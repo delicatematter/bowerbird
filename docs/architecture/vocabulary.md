@@ -668,7 +668,8 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Config change | `Change`, `Written`, `ConfigChange`, `changed_fields`, `ChangedValue`, `changed_values` | `config`, `changes`, `config_applied`, `changed`, `values` | An item to create, replace or delete; what was written; the record in `config_applied`. `changed`: the dotted fields an update changed, not a `change`. `values`: each with its value before and after, a Secret field's left null; `settings_saved` carries them too. |
 | Save items | `SaveItems`, `InSave` | | A save's items as a kind's check sees them, before they are written. |
 | Config action | `ConfigAction` | `action` | `create`, `update`, `delete` or `reset`. A first save over a built-in item is `update`, and deleting that item is `reset`: the built-in is back. |
-| Item origin | `ItemOrigin`, `with_origins` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether a Profile or Adapter is shipped, a Config item with a new id, or a Config item in place of the built-in of its id. Not a setting's Origin. |
+| Item origin | `ItemOrigin`, `with_origins` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether a Profile is shipped, a Config item with a new id, or a Config item in place of the built-in of its id. Not a setting's Origin. |
+| Adapter origin | `AdapterOrigin`; UI `ADAPTER_ORIGIN_WORDS` | `origin`: `builtin`, `added` | Whether an Adapter is shipped or a Config item. A built-in is never replaced in place (#1815). |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field. |
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs and metrics. |
 | Log level | `LogLevel` | `log_level`, `--log-level` | The lowest level of Bowerbird's own lines written: `debug`, `info`, `warn`, `error` or `fatal`. Not a Profile's Level. |

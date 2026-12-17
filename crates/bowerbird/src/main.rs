@@ -235,7 +235,6 @@ fn app(
     let adapters = bowerbird_indexers::Adapters::new(
         config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
     );
-    config.builtins::<bowerbird_indexers::Adapter>(bowerbird_indexers::built_in().into_keys());
     let indexers = config.kind_validated::<bowerbird_indexers::Tracker>(
         bowerbird_indexers::validate_indexer(adapters.clone()),
     )?;

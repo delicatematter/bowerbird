@@ -46,7 +46,7 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
         Vec::new()
     }
 
-    /// Why no item of this kind may have this id: for a kind of which there is exactly one.
+    /// Why no item of this kind may have this id, such as a second Library or a built-in Adapter's.
     fn refuse_id(_id: &ConfigItemId) -> Option<String> {
         None
     }
@@ -162,14 +162,13 @@ text_enum! {
         /// Also a first save over a built-in item of the same id.
         Update = "update",
         Delete = "delete",
-        /// A delete of an item that replaced a built-in one: the built-in is back.
+        /// A delete of a Profile that replaced a built-in one: the built-in is back.
         Reset = "reset",
     }
 }
 
 text_enum! {
-    /// Where a Profile or Adapter comes from. A Config one runs with the operator's
-    /// tracker credentials, so Settings says which ones are not shipped.
+    /// Where a Profile comes from.
     pub enum ItemOrigin ("item origin") {
         /// Shipped in the binary.
         Builtin = "builtin",
@@ -180,7 +179,7 @@ text_enum! {
     }
 }
 
-/// Every item by id with its origin: a Config item replaces the built-in of its id.
+/// Every Profile by id with its origin: a Config item replaces the built-in of its id.
 pub fn with_origins<Id: Ord + Clone, T: Clone>(
     builtin: &BTreeMap<Id, T>,
     config: &BTreeMap<Id, T>,

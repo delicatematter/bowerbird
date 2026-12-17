@@ -156,6 +156,12 @@ export type AdapterFixture = {
 /** An Adapter's id: its Config item's name, or a built-in Adapter's. */
 export type AdapterId = string;
 
+/**
+ * Where an Adapter comes from. An added one runs with the operator's tracker
+ * credentials, so Settings says which ones are not shipped.
+ */
+export type AdapterOrigin = "builtin" | "added";
+
 /** A file the scan recorded as a media file. */
 export type Adopted = {
   media_file_id: MediaFileId;
@@ -1075,10 +1081,7 @@ export type Item = {
   item: unknown;
 };
 
-/**
- * Where a Profile or Adapter comes from. A Config one runs with the operator's
- * tracker credentials, so Settings says which ones are not shipped.
- */
+/** Where a Profile comes from. */
 export type ItemOrigin = "builtin" | "added" | "replaces_builtin";
 
 export type Job = {
@@ -1378,7 +1381,7 @@ export type ListedAdapter = {
   by?: CallerName | null;
   id: AdapterId;
   name: string | null;
-  origin: ItemOrigin;
+  origin: AdapterOrigin;
   /** What a new Tracker using it is held to: the Adapter's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
   /** RFC 3339, UTC: when `by` saved it. */

@@ -284,10 +284,16 @@
 **Revisit if:** a site answers 403 for one Release it withholds, not for a bad key.
 
 ### Who saved a Config Adapter is read from the event log ([#923](https://github.com/delicatematter/bowerbird/issues/923))
-**Chose:** `adapter_list` serves each Adapter's `origin` and, for a Config item, `by` and `saved_at` from the newest `config_applied` that wrote it. A Config item may replace a built-in Adapter; the page says `Replaces built-in`.
+**Chose:** `adapter_list` serves each Adapter's `origin` and, for a Config item, `by` and `saved_at` from the newest `config_applied` that wrote it.
 **Over:** storing the saver in the item or in a table of its own; rewriting stored Events to the new kind.
 **Because:** `config_applied` already records every save with its Caller, and the item file stays what an agent wrote. The store is frozen, so an Event keeps the kind its build wrote. The cost: once [Retention](wants.md) prunes that Event, `by` is absent; a file edited by hand after a save still names the earlier saver.
 **Revisit if:** the operator needs the saver of Adapters older than the event log.
+
+### A built-in Adapter is never replaced in place ([#1815](https://github.com/delicatematter/bowerbird/issues/1815))
+**Chose:** `Adapter::refuse_id` refuses a built-in's id at save and at load. A file an older build saved under one is refused, and its Trackers run the built-in until the operator renames the file and repoints them by hand.
+**Over:** a first start that moves each such file to `<id>-own` and rewrites its Trackers (the issue's plan).
+**Because:** a start should not rewrite a person's files. One check at both doors keeps a copy and its built-in side by side, with no Reset that brings a shadowed built-in back.
+**Revisit if:** an instance with users holds a file under a built-in's id.
 
 ### Links at rest hold Secret markers, found by value
 **Chose:** as a Release is parsed, each of the Tracker's secret values in its link or info URL, plain or percent-encoded once or twice, becomes a marker (`⟦access:api_key⟧`). `Access::fill` puts it back only inside the Indexer's fetch. Errors and logs about a Tracker go through `bowerbird_http::redact`: its values first, then parameter names as a second net.

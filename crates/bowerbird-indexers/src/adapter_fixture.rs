@@ -7,7 +7,6 @@ use std::str::FromStr;
 use std::sync::{Arc, LazyLock};
 
 use bowerbird_auth::{CallerName, caller_names};
-use bowerbird_core::config::ItemOrigin;
 use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, date};
 use bowerbird_http::key_runs;
@@ -17,6 +16,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::AdapterOrigin;
 use crate::host_functions::FAILURES;
 use crate::indexers::Indexers;
 use crate::recent_responses::BLANKED_COOKIE;
@@ -364,7 +364,7 @@ async fn fixtures_of(
         .all()
         .remove(adapter)
         .map(|(_, origin)| origin);
-    if origin == Some(ItemOrigin::Builtin) {
+    if origin == Some(AdapterOrigin::Builtin) {
         return Ok(built_in(adapter));
     }
     let id = adapter.clone();
@@ -457,7 +457,7 @@ impl Operation for AdapterFixtureKeep {
         } = input;
         let (adapter, origin) = (self.indexers.adapters().all().remove(&adapter_id))
             .ok_or_else(|| no_adapter(&adapter_id))?;
-        if origin == ItemOrigin::Builtin {
+        if origin == AdapterOrigin::Builtin {
             return Err(read_only(&adapter_id));
         }
         let (function, mut response, expect) = match from {
@@ -576,7 +576,7 @@ impl Operation for AdapterFixtureRemove {
     ) -> Result<AdapterFixtureRemoved, OperationError> {
         let AdapterFixtureInput { adapter, name } = input;
         let origin = self.indexers.adapters().all().remove(&adapter);
-        if origin.is_some_and(|(_, origin)| origin == ItemOrigin::Builtin) {
+        if origin.is_some_and(|(_, origin)| origin == AdapterOrigin::Builtin) {
             return Err(read_only(&adapter));
         }
         let (id, removed) = (adapter.clone(), name.clone());
