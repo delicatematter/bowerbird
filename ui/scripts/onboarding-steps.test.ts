@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, createElement, Fragment, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
-import { calls, done, load, mount, settle, until, words, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, refusal, settle, until, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -94,7 +94,10 @@ const dialogKeys = () => [...document.body.querySelectorAll<HTMLElement>("[role=
 test("the step line names every step and marks the one open", async () => {
   const page = await mount(Onboarding, "/start?step=tracker", answers());
   const steps = page.findAll((element) => element.tagName === "LI" && element.closest(".onboarding-steps") !== null);
-  assert.deepEqual(steps.map(words), ["Media paths", "Tracker", "Import", "Download client", "First scan"]);
+  assert.deepEqual(
+    steps.map((step) => words(step.querySelector("a") as HTMLElement)),
+    ["Media paths", "Tracker", "Import", "Download client", "First scan"],
+  );
   assert.deepEqual(
     steps.map((step) => step.getAttribute("aria-current")),
     [null, "step", null, null, null],
@@ -113,8 +116,11 @@ test("onboarding and Settings > Library add a Media path with the same form", as
 
 test("the Tracker step picks a site, takes its Secret and saves the Tracker", async () => {
   const page = await mount(Onboarding, "/start?step=tracker", answers());
-  assert.equal(page.find("Add", "button").hasAttribute("disabled"), true);
+  // #2024: nothing to add or cancel before a site is picked. Mutation: SaveCancel drawn unpicked.
+  const formButtons = () => page.findAll((element) => element.tagName === "BUTTON" && element.closest(".tracker-step") !== null).map(words);
+  assert.ok(!formButtons().includes("Cancel"), formButtons().join(", "));
   await page.choose(page.find<HTMLSelectElement>("Site", "select"), "lanternhall");
+  assert.ok(formButtons().includes("Cancel"), formButtons().join(", "));
   const secret = page.findAll((element) => element.tagName === "INPUT" && (element as HTMLInputElement).type === "password")[0] as HTMLInputElement;
   await page.type(secret, "made-up-key");
   await page.click(page.find("Add", "button"));
@@ -128,7 +134,24 @@ test("the Tracker step picks a site, takes its Secret and saves the Tracker", as
 test("a saved Tracker is listed by name with its state", async () => {
   const page = await mount(Onboarding, "/start?step=tracker", answers("down", [{ id: "lanternhall", item: { script: "lanternhall", site: { url: SCRIPT.url } } }]));
   const row = page.findAll((element) => element.tagName === "TR")[0];
-  assert.deepEqual([...(row?.querySelectorAll("td") ?? [])].map(words), ["Lantern Hall", "Not read yet"]);
+  assert.deepEqual([...(row?.querySelectorAll("td") ?? [])].slice(0, 2).map(words), ["Lantern Hall", "Not read yet"]);
+});
+
+// #2024. Mutations: the row without its Test or Remove; Remove saving without the confirm.
+test("a saved Tracker's row offers Test, which reads its Feed, and Remove, which asks first", async () => {
+  const saved = [{ id: "lanternhall", item: { script: "lanternhall", site: { url: SCRIPT.url } } }];
+  const given = { ...answers("down", saved), indexer_test: { releases: [{}, {}] } };
+  const page = await mount(Onboarding, "/start?step=tracker", given);
+  await page.click(page.find("Test Lantern Hall", "button"));
+  assert.deepEqual(
+    calls.filter((call) => call.name === "indexer_test").map((call) => call.args),
+    [{ indexer_id: "lanternhall", feed: true }],
+  );
+  await page.click(page.find("Remove Lantern Hall", "button"));
+  assert.equal(calls.filter((call) => call.name === "settings_save").length, 0, "asks before it removes");
+  await page.click(page.find("Remove", "button"));
+  const removed = calls.filter((call) => call.name === "settings_save").map((call) => call.args.config);
+  assert.deepEqual(removed, [[{ kind: "tracker", id: "lanternhall", item: null }]]);
 });
 
 // #2208, mutation: `namesOf`'s `tracker` falling back to the id: the notice reads "Added lanternhall".
@@ -198,14 +221,66 @@ test("Skip on the client step sets no client and goes on to the first scan", asy
 const withNotice = () => createElement(Fragment, null, createElement(Onboarding), createElement(Notice));
 const notice = (page: Page) => words(page.findAll((element) => element.classList.contains("action-notice"))[0] as HTMLElement);
 
-// #2205, mutation: Skip calling `onboarding_skip` and going home on every step: the address reads "/" and the call is made.
-test("Skip on Media paths goes on to the Tracker step and says what stays unset", async () => {
+// #2024: onboarding needs a Media path. Mutation: `Paths` drawing a Skip again.
+test("the Media paths step has no Skip, and Next waits for a Media path", async () => {
   const page = await mount(withNotice, "/start", answers());
+  const buttons = page.findAll((element) => element.tagName === "BUTTON" && element.closest(".actions") !== null).map(words);
+  assert.deepEqual(buttons, ["Next"]);
+  assert.equal(page.find("Next", "button").hasAttribute("disabled"), true);
+});
+
+// #2024: `onboarding_skip` is refused with no Media path; the last step shows why and stays.
+test("Skip on the last step with no Media path shows the refusal and stays", async () => {
+  const given = {
+    ...answers(),
+    onboarding_get: { media_paths: 0, trackers: 0, skipped: false, unfinished: true, metadata: null },
+    onboarding_skip: () => refusal("conflict", "the Library has no Media path", 409),
+  };
+  const page = await mount(withNotice, "/start?step=scan", given);
   await page.click(page.find("Skip", "button"));
-  assert.equal(page.address(), "/start?step=tracker");
-  assert.equal(calls.filter((call) => call.name === "onboarding_skip").length, 0);
-  assert.equal(notice(page), "Skipped Media paths · 0 Media paths");
-  assert.equal(page.find("Media paths", "A").getAttribute("href"), "/settings/library");
+  assert.match(page.text(), /the Library has no Media path/i);
+  assert.equal(page.address(), "/start?step=scan");
+});
+
+const ONBOARDING = { media_paths: 1, trackers: 0, skipped: false, unfinished: false, metadata: null };
+const marks = (page: Page) =>
+  page.findAll((element) => element.tagName === "LI" && element.closest(".onboarding-steps") !== null).map((step) => [words(step), step.dataset.mark ?? null]);
+
+// #2024. Mutations: `stepMark` ignoring `done` (Media paths reads Skipped); marking every unset step Skipped (the client, after the open step, reads Skipped).
+test("the step line marks a step with its setting Done and one passed without it Skipped", async () => {
+  const settings = { fields: [qbittorrent], values: { qbittorrent: { category: "bowerbird", login: null, url: null } }, origins: {} };
+  const page = await mount(Onboarding, "/start?step=import", { ...answers(), onboarding_get: ONBOARDING, settings_get: settings });
+  assert.deepEqual(marks(page), [
+    ["Media paths Done", "done"],
+    ["Tracker Skipped", "skipped"],
+    ["Import", null],
+    ["Download client", null],
+    ["First scan", null],
+  ]);
+  const set = { ...settings, values: { qbittorrent: { ...settings.values.qbittorrent, url: "http://client.example:8080/" } } };
+  const later = await mount(Onboarding, "/start?step=tracker", { ...answers(), onboarding_get: ONBOARDING, settings_get: set });
+  assert.deepEqual(marks(later), [
+    ["Media paths Done", "done"],
+    ["Tracker", null],
+    ["Import", null],
+    ["Download client Done", "done"],
+    ["First scan", null],
+  ]);
+  // The first start's on-time scan is not the first scan; one a person started is.
+  // Mutation: any run counting (the first mount's scan reads Done).
+  const run = (by: string | null) => ({ by, cause: null, failed: false, finished_at: "2026-01-01T00:00:00Z", id: `run_${by}`, outcome: "0 new", schedule_id: "schedule_1", started_at: "2026-01-01T00:00:00Z" });
+  const scan = (runs: unknown[]) => ({ schedules: [{ description: "", id: "schedule_1", name: "library_scan", next_run_at: null, on: true, running_since: null, runs, when: "6h" }] });
+  const onTime = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, schedule_list: scan([run(null)]) });
+  assert.deepEqual(marks(onTime).at(-1), ["First scan", null]);
+  const started = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, schedule_list: scan([run("u1")]) });
+  assert.deepEqual(marks(started).at(-1), ["First scan Done", "done"]);
+  // Mutation: a failed import run counting (the refused import reads Done).
+  const finished = { counts: {}, error: null, finished_at: "2026-01-01T00:00:00Z", outside: [], running: false, skipped: [], started_at: "2026-01-01T00:00:00Z" };
+  const imported = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, import_get: finished });
+  assert.deepEqual(marks(imported)[2], ["Import Done", "done"]);
+  const refused = { ...finished, error: { kind: "unavailable", message: "Radarr refused the API key" } };
+  const failed = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, import_get: refused });
+  assert.deepEqual(marks(failed)[2], ["Import Skipped", "skipped"]);
 });
 
 // #2205: home sends an unfinished onboarding back, so the page goes home only once `onboarding_get` reads it ended.
@@ -282,9 +357,9 @@ test("the Media paths step's help mark sits in its heading, and no mark stands a
   assert.equal(marks[0]?.closest("h1")?.textContent, "Media paths?");
 });
 
+// The Media paths step has no Skip (#2024).
 test("Skip is a button beside each step's own Next or Done", async () => {
   for (const [step, next] of [
-    ["paths", "Next"],
     ["tracker", "Next"],
     ["client", "Next"],
     ["scan", "Done"],

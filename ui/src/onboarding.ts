@@ -1,7 +1,7 @@
 // Kept apart from pages/Onboarding.tsx so node --test can import it without JSX.
 import type { OnboardingGetOutput } from "./types";
 
-/** Media paths, a Tracker, an import from Radarr and Sonarr, the download client, then the first scan; `onboarding_get` sends a person here until a Media path exists or they skip. */
+/** Media paths, a Tracker, an import from Radarr and Sonarr, the download client, then the first scan; `onboarding_get` sends a person here until a Media path exists. */
 export const ONBOARDING_PATH = "/start";
 
 /** The import step, reopened from Settings > Library. */
@@ -22,6 +22,15 @@ export function stepAt(query: URLSearchParams): number {
     0,
     STEPS.findIndex((s) => s.step === query.get("step")),
   );
+}
+
+export type StepMark = "done" | "skipped";
+
+/** Done once its setting holds, whichever step is open; skipped when passed over without it. */
+export function stepMark(index: number, at: number, done: boolean): StepMark | undefined {
+  if (index === at) return undefined;
+  if (done) return "done";
+  return index < at ? "skipped" : undefined;
 }
 
 /** Only the home page sends a person to onboarding, so every other page stays reachable. */

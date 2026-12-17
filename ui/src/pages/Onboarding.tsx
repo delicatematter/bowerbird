@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
-import { ErrorBox, ErrorWords, fieldOf, Loading, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths, withCode } from "../common";
+import { ErrorBox, ErrorWords, fieldOf, Loading, type Loaded, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths, withCode } from "../common";
 import { restarted, type LiveMessage } from "../live";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
 import { DraftProvider, FieldError, HelpMark, SecretNamesUnder, useDraft } from "../fields";
 import { Refusals } from "../form";
-import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
+import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, stepMark, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { Link, navigate, useLocation } from "../router";
 import { say, sayDone } from "../notice";
@@ -25,12 +25,13 @@ import type {
   SourceFound,
 } from "../types";
 import { Help } from "../help";
-import { DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, TEST_FAILED, countOf, everyError } from "../words";
+import { at } from "../tree";
+import { DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, TEST_FAILED, countOf, everyError, trackerOn, trackerState } from "../words";
 import { ConnectionField } from "./CompareConnections";
 import { ClientHead } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
-import { MediaPathOrderHelp, MediaPaths, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
-import { NewSite } from "./TrackerPage";
+import { MediaPathOrderHelp, MediaPaths, RemoveItem, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
+import { NewSite, TrackerTest } from "./TrackerPage";
 import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
 export const onboardingChanged = (change: LiveMessage) =>
@@ -41,8 +42,7 @@ export const loadOnboarding = () => call<OnboardingGetOutput>("onboarding_get");
 const stepPath = (step: Step) => `${ONBOARDING_PATH}?step=${step}`;
 
 /** Where a step's setting is set later: its Skip's Notice links there. */
-const SET_LATER: Record<Step, string> = {
-  paths: "/settings/library",
+const SET_LATER: Partial<Record<Step, string>> = {
   tracker: "/settings/trackers",
   import: IMPORT_STEP_PATH,
   client: "/settings/downloads",
@@ -58,6 +58,7 @@ export function Onboarding() {
   const step: Step = STEPS[at]?.step ?? "paths";
   const go = (next: Step) => navigate(stepPath(next));
   const state = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
+  const done = useStepsDone(state);
   const skipping = useAction();
   const following = STEPS[at + 1]?.step;
   const unfinished = state.status !== "ready" || state.value.unfinished;
@@ -103,13 +104,17 @@ export function Onboarding() {
         />
       )}
       <ol className="onboarding-steps" aria-label="Steps">
-        {STEPS.map((each, index) => (
-          <li key={each.step} aria-current={index === at ? "step" : undefined}>
-            <Link to={stepPath(each.step)}>{each.title}</Link>
-          </li>
-        ))}
+        {STEPS.map((each, index) => {
+          const mark = stepMark(index, at, done[each.step]);
+          return (
+            <li key={each.step} aria-current={index === at ? "step" : undefined} data-mark={mark}>
+              <Link to={stepPath(each.step)}>{each.title}</Link>
+              {mark && <span className="step-mark"> {STEP_MARK_WORDS[mark]}</span>}
+            </li>
+          );
+        })}
       </ol>
-      {step === "paths" && <Paths onNext={() => go("tracker")} skip={skip} />}
+      {step === "paths" && <Paths onNext={() => go("tracker")} />}
       {step === "tracker" && <TrackerStep onNext={() => go("import")} skip={skip} />}
       {step === "import" && <ImportStep onNext={() => go("client")} skip={skip} />}
       {step === "client" && <ClientStep onNext={() => go("scan")} skip={skip} />}
@@ -119,8 +124,25 @@ export function Onboarding() {
   );
 }
 
-/** Settings > Library's Media paths, the same list and form. */
-function Paths({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
+/** Each step's setting, read from the operation that serves it. */
+function useStepsDone(state: Loaded<OnboardingGetOutput>): Record<Step, boolean> {
+  const imported = useLoad("import_get", loadImport, importChanged);
+  const settings = useSettings();
+  const schedules = useLoad("schedule_list", loadSchedules, false);
+  const onboarding = state.status === "ready" ? state.value : undefined;
+  const scan = schedules.status === "ready" ? schedules.value.schedules.find((s) => s.name === "library_scan") : undefined;
+  return {
+    paths: (onboarding?.media_paths ?? 0) > 0,
+    tracker: (onboarding?.trackers ?? 0) > 0,
+    import: imported.status === "ready" && imported.value.finished_at !== null && imported.value.error === null,
+    client: settings.status === "ready" && Boolean(at(settings.value.values, "qbittorrent.url")),
+    // A run on time does not count: a new instance runs one at its first start, before any Media path exists.
+    scan: scan !== undefined && scan.runs.some((run) => run.by !== null),
+  };
+}
+
+/** Settings > Library's Media paths, the same list and form. No Skip: onboarding needs one. */
+function Paths({ onNext }: { onNext: () => void }) {
   const media_paths = useMediaPaths();
   const count = media_paths.status === "ready" ? media_paths.value.media_paths.length : 0;
   return (
@@ -132,7 +154,6 @@ function Paths({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
         <button type="button" className="primary" disabled={count === 0} onClick={onNext}>
           Next
         </button>
-        {skip(countOf(count, "Media path"))}
       </p>
     </>
   );
@@ -153,20 +174,26 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton })
       {saved.length > 0 && (
         <table className="list tracker-rows">
           <tbody>
-            {saved.map((file) => (
-              <tr key={file.id}>
-                <td className="row-name">
-                  <Named id={file.id} name={names.tracker(file.id)} />
-                </td>
-                <td>
-                  <StateWord
-                    listed={listed.status === "ready" ? listed.value.trackers.find((t) => t.id === file.id) : undefined}
-                    feed={feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === file.id) : undefined}
-                    on={switchedOn(file.item)}
-                  />
-                </td>
-              </tr>
-            ))}
+            {saved.map((file) => {
+              const tracker = listed.status === "ready" ? listed.value.trackers.find((t) => t.id === file.id) : undefined;
+              const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === file.id) : undefined;
+              const on = switchedOn(file.item);
+              const name = names.tracker(file.id);
+              return (
+                <tr key={file.id}>
+                  <td className="row-name">
+                    <Named id={file.id} name={name} />
+                  </td>
+                  <td>
+                    <StateWord listed={tracker} feed={feed} on={on} />
+                  </td>
+                  <td className="row-actions">
+                    <TrackerTest id={file.id} name={name} disabled={!trackerOn(trackerState(tracker, feed, on))} />{" "}
+                    <RemoveItem kind="tracker" id={file.id} name={name} />
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       )}
@@ -205,9 +232,11 @@ function TrackerAdd(props: { nameOf: (id: string) => string; onCancel: () => voi
         <SecretNamesUnder value={`tracker.${picked ?? ""}.`}>
           <NewSite picked={picked} onPick={setPicked} />
         </SecretNamesUnder>
-        <SaveCancel submit="Add" disabled={!ready} onCancel={onCancel}>
-          <Refusals />
-        </SaveCancel>
+        {picked !== undefined && (
+          <SaveCancel submit="Add" disabled={!ready} onCancel={onCancel}>
+            <Refusals />
+          </SaveCancel>
+        )}
       </form>
       <p className="actions">
         <button type="button" className="primary" disabled={draft.saving} onClick={next}>
@@ -310,6 +339,8 @@ const SOURCES: { source: Source; name: string; titles: string; placeholder: stri
   { source: "sonarr", name: "Sonarr", titles: "Shows", placeholder: ADDRESS_PLACEHOLDER.sonarr },
 ];
 
+const loadImport = () => call<ImportGetOutput>("import_get");
+
 const importChanged = (change: LiveMessage) =>
   (change.kind === "nudge" && change.nudge.name === "import") ||
   (change.kind === "event" && change.event.name === "import_finished");
@@ -367,7 +398,7 @@ function resultRows(counts: ImportCounts): [string, number][] {
 /** Radarr and Sonarr, either or both: Check counts what they hold, Import brings it in. The key is sent with each call and kept only by Start in Shadow. */
 function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
   const choices = useChoices();
-  const run = useLoad("import_get", () => call<ImportGetOutput>("import_get"), importChanged);
+  const run = useLoad("import_get", loadImport, importChanged);
   const media_paths = useMediaPaths();
   const [mapped, setMapped] = useState<Record<Source, Record<string, string>>>({ radarr: {}, sonarr: {} });
   const [given, setGiven] = useState<Given>({

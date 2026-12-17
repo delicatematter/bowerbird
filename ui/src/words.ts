@@ -128,6 +128,9 @@ export const DONE_LABEL = { Save: "Saved", Add: "Added" } as const;
 /** An onboarding step passed over with Skip. */
 export const SKIPPED_LABEL = "Skipped";
 
+/** An onboarding step's mark in the step line. */
+export const STEP_MARK_WORDS = { done: "Done", skipped: SKIPPED_LABEL } as const;
+
 /** A Media path no new Title goes to: other Media paths' rules take them first (`MediaPathStatus.covered_by`). */
 export const COVERED_LABEL = "Covered";
 

@@ -109,7 +109,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
       )}
     </>
   );
-  const side = !adding && <Test id={id} name={title} disabled={draft.changes > 0 || !trackerOn(trackerState(tracker, feed, switchedOn(file?.item)))} />;
+  const side = !adding && <TrackerTest id={id} name={title} disabled={draft.changes > 0 || !trackerOn(trackerState(tracker, feed, switchedOn(file?.item)))} />;
   return (
     <DraftPage
       title={title}
@@ -357,7 +357,7 @@ function rateLimitWords(limit: RateLimit): string {
  * Reads the saved Tracker's first Feed page under its Rate limit and quota; it calls the site, so only a click runs
  * it. The state word beside it gives the answer's word once the re-read after it lands.
  */
-function Test({ id, name, disabled }: { id: string; name: string; disabled: boolean }) {
+export function TrackerTest({ id, name, disabled }: { id: string; name: string; disabled: boolean }) {
   const [result, setResult] = useState<{ read: number } | { error: OperationError }>();
   const test = () =>
     call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true })

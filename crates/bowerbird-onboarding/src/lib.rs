@@ -64,12 +64,7 @@ pub struct OnboardingState {
 
 impl Onboarding {
     async fn state(&self) -> Result<OnboardingState, OperationError> {
-        let library = self.library().await?;
-        let media_paths = library
-            .as_ref()
-            .and_then(|item| item.get("media_paths"))
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len);
+        let media_paths = self.media_paths().await?;
         let (skipped, unfinished) = self
             .store
             .call(move |c| {
@@ -102,6 +97,15 @@ impl Onboarding {
             .filter(|item| item.errors.is_empty())
             .count();
         Ok(u32::try_from(loaded).unwrap_or(u32::MAX))
+    }
+
+    async fn media_paths(&self) -> Result<usize, OperationError> {
+        let library = self.library().await?;
+        Ok(library
+            .as_ref()
+            .and_then(|item| item.get("media_paths"))
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len))
     }
 
     /// The Library's Config item as on disk, if there is one.
@@ -155,8 +159,8 @@ pub struct OnboardingSkip(Onboarding);
 impl Operation for OnboardingSkip {
     const NAME: &'static str = "onboarding_skip";
     const DESCRIPTION: &'static str = "Skip Onboarding: onboarding_get \
-        stops calling it unfinished. Settings still reaches them. Skipped already, `change` \
-        is null.";
+        stops calling it unfinished. Settings still reaches them. Refused while the Library \
+        has no Media path. Skipped already, `change` is null.";
     type Input = NoInput;
     type Output = OnboardingSkipOutput;
 
@@ -165,6 +169,13 @@ impl Operation for OnboardingSkip {
         context: CallContext,
         _: NoInput,
     ) -> Result<OnboardingSkipOutput, OperationError> {
+        // onboarding never ends with nowhere to put a Title.
+        if self.0.media_paths().await? == 0 {
+            return Err(
+                OperationError::new(ErrorKind::Conflict, "the Library has no Media path")
+                    .with_hint("add one first"),
+            );
+        }
         let by = context.caller.to_string();
         let bus = self.0.bus.clone();
         let skipped = self

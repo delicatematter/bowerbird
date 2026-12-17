@@ -3675,6 +3675,11 @@ button.help-mark:focus-visible {
   font-weight: 600;
 }
 
+.onboarding-steps .step-mark {
+  margin-left: 6px;
+  color: var(--mute);
+}
+
 /* Radarr and Sonarr side by side. */
 .onboarding .import-step {
   display: grid;

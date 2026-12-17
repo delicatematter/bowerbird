@@ -45,7 +45,7 @@ fn touch(media_path: &Path, path: &str) {
 }
 
 /// `settings_save` of the Library with these Media paths, asserting it gives no errors.
-async fn save_media_paths(registry: &Registry, media_paths: &[(&str, &Path)]) {
+pub(crate) async fn save_media_paths(registry: &Registry, media_paths: &[(&str, &Path)]) {
     let media_paths: Vec<Value> = media_paths
         .iter()
         .map(|(id, path)| json!({"id": id, "path": path}))
@@ -109,14 +109,35 @@ async fn the_library_fills_when_onboarding_timed_the_first_scan() {
     assert_eq!(library(registry).await, ["Paper Lanterns"]);
 }
 
-/// Skipped, onboarding asks no more; its Media path step still adds one.
+/// #2024: with no Media path a skip is refused and onboarding stays unfinished; with
+/// one it is skipped once.
 #[tokio::test]
-async fn a_skipped_onboarding_asks_no_more_and_its_step_still_adds_a_media_path() {
+async fn onboarding_is_skipped_only_once_a_media_path_exists() {
     let dir = tempfile::tempdir().unwrap();
     let registry = &offline(dir.path()).registry;
     let media = dir.path().join("media");
     std::fs::create_dir_all(&media).unwrap();
 
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let refused = registry
+        .call(context, "onboarding_skip", json!({}))
+        .await
+        .expect_err("no Media path yet");
+    assert_eq!(
+        refused.kind,
+        bowerbird_core::ErrorKind::Conflict,
+        "{refused}"
+    );
+    let state = call(registry, "onboarding_get", json!({})).await;
+    assert_eq!(
+        (&state["skipped"], &state["unfinished"]),
+        (&json!(false), &json!(true)),
+        "{state}"
+    );
+
+    save_media_paths(registry, &[("media", &media)]).await;
     let skipped = call(registry, "onboarding_skip", json!({})).await;
     assert_eq!(
         (
@@ -129,14 +150,6 @@ async fn a_skipped_onboarding_asks_no_more_and_its_step_still_adds_a_media_path(
     );
     let again = call(registry, "onboarding_skip", json!({})).await;
     assert_eq!(again["change"], Value::Null, "{again}");
-
-    save_media_paths(registry, &[("media", &media)]).await;
-    let state = call(registry, "onboarding_get", json!({})).await;
-    assert_eq!(
-        (&state["media_paths"], &state["unfinished"]),
-        (&json!(1), &json!(false)),
-        "{state}"
-    );
 }
 
 /// `onboarding_get` counts the Trackers that load: a saved one counts, a file Config ignores
@@ -258,12 +271,14 @@ async fn the_download_client_step_saves_a_secret_and_its_test_answers() {
     );
 }
 
-/// Skipped, onboarding sets no download client.
+/// Ended without the client step, onboarding sets no download client.
 #[tokio::test]
-async fn a_skipped_onboarding_leaves_no_download_client() {
+async fn an_onboarding_ended_without_a_download_client_leaves_it_off() {
     let dir = tempfile::tempdir().unwrap();
     let registry = &offline(dir.path()).registry;
-    call(registry, "onboarding_skip", json!({})).await;
+    let media = dir.path().join("media");
+    std::fs::create_dir_all(&media).unwrap();
+    save_media_paths(registry, &[("media", &media)]).await;
     let listed = call(registry, "download_list", json!({"limit": 1})).await;
     assert_eq!(listed["client"], "off", "{listed}");
 }
@@ -304,14 +319,13 @@ async fn what_onboarding_has_not_set_up_waits_for_it_to_end() {
     assert_eq!(hard_errors(registry).await, Vec::<String>::new());
 
     let ended = date::now_seconds();
-    call(registry, "onboarding_skip", json!({})).await;
+    let media = dir.path().join("media");
+    std::fs::create_dir_all(&media).unwrap();
+    save_media_paths(registry, &[("media", &media)]).await;
     app.engine.round_at(ended).await.unwrap();
     let open = warnings(registry).await;
     assert_eq!(open.len(), 1, "{open:?}");
     assert_eq!(open[0].0, "client_unavailable");
-    assert!(open[0].1 >= ended, "its Since is not before the skip");
-    assert_eq!(
-        hard_errors(registry).await,
-        ["download_client", "media_paths", "trackers"]
-    );
+    assert!(open[0].1 >= ended, "its Since is not before the end");
+    assert_eq!(hard_errors(registry).await, ["download_client", "trackers"]);
 }

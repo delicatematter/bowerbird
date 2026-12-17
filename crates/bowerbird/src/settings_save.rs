@@ -2283,7 +2283,9 @@ async fn the_download_client_follows_its_saved_settings() {
 
     // Emptied: no client, as at a start without one, and the round says so once Onboarding
     // has ended (BEHAVIORS.md 8.12).
-    call(&app, "onboarding_skip", json!({})).await;
+    let media = dir.path().join("media");
+    std::fs::create_dir_all(&media).expect("media");
+    crate::onboarding::save_media_paths(&app.registry, &[("media", &media)]).await;
     save(json!({"reset": ["qbittorrent.url"]})).await;
     assert_eq!(list().await["client"], "off");
     app.engine.tick().await.expect("round");
