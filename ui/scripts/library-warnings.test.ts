@@ -80,6 +80,15 @@ test("with no Warning open, there is no Warnings entry", async () => {
   assert.deepEqual(entry(page), []);
 });
 
+/** The header entries marked current. */
+const current = (page: Page) => page.findAll((element) => element.tagName === "A" && element.closest("header nav") !== null && element.classList.contains("on")).map(words);
+
+// #2209. Mutation: `onWarnings` without `warnings > 0`: with none open, no entry is current.
+test("on the Warnings page, Settings is current with none open, and Warnings with some", async () => {
+  assert.deepEqual(current(await mount(App, "/settings/warnings", answers([]).given)), ["Settings"]);
+  assert.deepEqual(current(await mount(App, "/settings/warnings", answers(["warning_a"]).given)), ["Warnings1"]);
+});
+
 test("a dismiss lowers the count, and the entry goes with the last one", async () => {
   const { given, dismiss } = answers(["warning_a", "warning_b"]);
   const page = await mount(App, "/wants", given);

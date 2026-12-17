@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
+import { measure, noChrome } from "./chrome-frame.ts";
 import { calls, done, load, mount, type Answers } from "./page.ts";
 
 after(done);
@@ -88,10 +89,54 @@ test("Select different Release cancels, then opens Pick Release on the Want", as
   assert.equal(page.address(), "/wants/want_larkspur00000000?pick=1");
 });
 
-test("Keep backs out without canceling", async () => {
+// Mutation: the opener not given back its ref: focus stays on the body.
+test("Keep backs out without canceling, focus back on Cancel…", async () => {
   const page = await mount(Downloads, "/downloads", answers);
   await page.click(page.find("Cancel…", "button"));
   await page.click(page.find("Keep", "button"));
   assert.deepEqual(sent("download_cancel"), []);
-  page.find("Cancel…", "button");
+  assert.equal(document.activeElement, page.find("Cancel…", "button"));
 });
+
+/**
+ * For each table, closed then asking: each row's height, the Title column's width, and how far it scrolls sideways.
+ * Both in one frame, so both are laid out in the same fonts: the web fonts may still be loading.
+ */
+const LAYOUT = `[...document.querySelectorAll(".table-scroll")].map((scroll) => ({
+  rows: [...scroll.querySelectorAll("tbody tr:not(.confirm-row)")].map((row) => Math.round(row.getBoundingClientRect().height)),
+  title: Math.round(scroll.querySelector("thead th").getBoundingClientRect().width),
+  scrolls: scroll.scrollWidth - scroll.clientWidth,
+}))`;
+type Layout = { rows: number[]; title: number; scrolls: number };
+
+const running = (id: string, name: string) => download(id, { job_id: `job_${id}`, title, name });
+const three: Answers = {
+  ...answers,
+  download_list: {
+    client: "ready",
+    error: null,
+    items: [
+      running("a", "Release.Short.1080p-GRP"),
+      running("b", "Release.A.Much.Longer.Name.2020.2160p.UHD.BluRay.REMUX.HDR.HEVC.Atmos-GROUP"),
+      running("c", "Release.Mid.720p.WEB-DL-GRP"),
+    ],
+    total: 3,
+    next_offset: null,
+  },
+  job_list: { items: [{ id: "job_a", indexer_id: "nightjar", want_id: "want_larkspur00000000" }], total: 1, next_offset: null },
+};
+
+// #2209. Mutations: the confirm back inside the State cell (`asking ?? opener` there, no confirm row): the Title
+// column narrows and the long name wraps. `.confirm-choices` not wrapping at 40rem: at 390 the table scrolls.
+for (const width of [390, 1024, 1440]) {
+  test(`at ${width} px Cancel's confirm moves no column and no row`, { skip: noChrome }, async () => {
+    const page = await mount(Downloads, "/downloads", three);
+    const table = () => page.findAll((element) => element.classList.contains("table-scroll"))[0]!.outerHTML;
+    const closed = table();
+    await page.click(page.findAll((element) => element.tagName === "BUTTON" && element.textContent === "Cancel…")[0]!);
+    page.find("Cancel and remove", "button");
+    const [before, asking] = measure<Layout[]>(closed + table(), width, LAYOUT);
+    assert.equal(before!.scrolls, 0);
+    assert.deepEqual(asking, before);
+  });
+}

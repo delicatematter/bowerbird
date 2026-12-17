@@ -113,6 +113,30 @@ test("at 390 px the account is a link in reach, the placeholder whole and the fi
   assert.ok(seen.card < PHONE.height, `first card at ${seen.card} px`);
 });
 
+/** Each header entry cut by the window or by the nav's own edge, and how far the nav scrolls sideways. */
+const NAV = `(() => {
+  const nav = document.querySelector(".site-header nav");
+  const box = nav.getBoundingClientRect();
+  const cut = [...nav.querySelectorAll("a")]
+    .filter((a) => {
+      const at = a.getBoundingClientRect();
+      return at.left < Math.max(0, box.left) - 0.5 || at.right > Math.min(innerWidth, box.right) + 0.5;
+    })
+    .map((a) => a.textContent);
+  return { cut, scrolls: nav.scrollWidth - nav.clientWidth };
+})()`;
+
+// #2209. Mutation: the narrow nav back to one row that scrolls (`overflow-x: auto`, no wrap):
+// Warnings and Settings are cut.
+for (const width of [390, 600, 900, 901, 1024, 1440, 2560]) {
+  test(`at ${width} px with Warnings open every header entry is in sight`, { skip: noChrome }, async () => {
+    const open = { items: [], total: 12, next_offset: null };
+    await mount(App, "/", { ...library, warning_list: open });
+    const seen = measure<{ cut: string[]; scrolls: number }>(document.body.innerHTML, width, NAV, { height: PHONE.height, whole: true });
+    assert.deepEqual(seen, { cut: [], scrolls: 0 });
+  });
+}
+
 // Mutation: `.filters-fold { display: none }` dropped: the Filters button shows on a desktop.
 test("at 1440 px the filters show unfolded and the shortcut is a key cap", { skip: noChrome }, async () => {
   await mount(App, "/", library);

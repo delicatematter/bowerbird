@@ -42,8 +42,24 @@ function Question({ tracker, download }: { tracker: string; download: Figures })
   );
 }
 
-/** Cancel…, then the confirm. The Tracker and the Want are read when asked: only `job_list` serves them. */
-export function CancelDownload(props: { jobId: string; titleId: string; download: Figures }) {
+type CancelProps = { jobId: string; titleId: string; download: Figures };
+
+/** Cancel…, then the confirm in its place. */
+export function CancelDownload(props: CancelProps) {
+  const { opener, asking, error } = useCancelDownload(props);
+  return (
+    <div className="cancel-download">
+      {asking ?? opener}
+      {error}
+    </div>
+  );
+}
+
+/**
+ * Cancel…, and while asked its confirm, apart: in a table the confirm takes a row of its own, so no column narrows (#2209).
+ * The Tracker and the Want are read when asked: only `job_list` serves them.
+ */
+export function useCancelDownload(props: CancelProps) {
   const { jobId, titleId, download } = props;
   const confirm = useConfirm<{ tracker: string; wantId: string | null }>();
   const action = useAction();
@@ -65,31 +81,30 @@ export function CancelDownload(props: { jobId: string; titleId: string; download
       },
     );
   const wantId = confirm.asking?.wantId;
-  return (
-    <div className="cancel-download">
-      {confirm.asking ? (
-        <Confirm
-          as="span"
-          action={action.pending ? "Canceling…" : CANCEL_AND_REMOVE_LABEL}
-          busy={action.pending}
-          onConfirm={() => cancel(() => {})}
-          onBack={confirm.back}
-          other={
-            wantId && (
-              <button type="button" disabled={action.pending} onClick={() => cancel(() => navigate(`/wants/${wantId}?pick=1`))}>
-                {SELECT_DIFFERENT_LABEL}
-              </button>
-            )
-          }
-        >
-          <Question tracker={confirm.asking.tracker} download={download} />
-        </Confirm>
-      ) : (
-        <button ref={confirm.opener} type="button" disabled={action.pending} onClick={ask}>
-          Cancel…
-        </button>
-      )}
-      {action.error && <ErrorBox error={action.error} />}
-    </div>
-  );
+  return {
+    opener: (
+      <button ref={confirm.opener} type="button" disabled={action.pending} onClick={ask}>
+        Cancel…
+      </button>
+    ),
+    asking: confirm.asking && (
+      <Confirm
+        as="span"
+        action={action.pending ? "Canceling…" : CANCEL_AND_REMOVE_LABEL}
+        busy={action.pending}
+        onConfirm={() => cancel(() => {})}
+        onBack={confirm.back}
+        other={
+          wantId && (
+            <button type="button" disabled={action.pending} onClick={() => cancel(() => navigate(`/wants/${wantId}?pick=1`))}>
+              {SELECT_DIFFERENT_LABEL}
+            </button>
+          )
+        }
+      >
+        <Question tracker={confirm.asking.tracker} download={download} />
+      </Confirm>
+    ),
+    error: action.error && <ErrorBox error={action.error} />,
+  };
 }

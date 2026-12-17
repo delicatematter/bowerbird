@@ -246,9 +246,9 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #1873: at 1920 px a form's own cap left an empty band beside it while the header ran the full width.
 
 ### At a phone's width the account and placeholder are whole; long controls collapse
-**Chose:** below 40rem the header holds the brand, the account link and Sign out on one row, and the search on a row of its own. The Library's filters collapse behind one Filters button (`FilterBar`, `ui/src/pages/Library.tsx`); the page head's tabs and the active filters' chips stay. Figures joined by " · " in a cell go through `Joined` (`ui/src/common.tsx`): one span, with a no-break space before each dot. `ui/scripts/phone-width.test.ts` checks it in Chrome.
-**Over:** hiding the account name; a shorter placeholder; a drawer for the filters.
-**Because:** #1931: a phone had no way to the account page, and the placeholder read "Search filr". #2011: eight rows of filters put the first poster at the bottom of the first screen. Loose text in a stacked cell is a flex item, so the cell's gap doubled the space around each dot and a wrapped line could start with one.
+**Chose:** below 40rem the header holds the brand, the account link and Sign out on one row, and the search on a row of its own. At 900 px and below, the navigation takes a row whose entries wrap; it never scrolls sideways (#2209). The Library's filters collapse behind one Filters button (`FilterBar`, `ui/src/pages/Library.tsx`); the page head's tabs and the active filters' chips stay. Figures joined by " · " in a cell go through `Joined` (`ui/src/common.tsx`): one span, with a no-break space before each dot. `ui/scripts/phone-width.test.ts` checks it in Chrome.
+**Over:** hiding the account name; a shorter placeholder; a drawer for the filters; a navigation row that scrolls.
+**Because:** #1931: a phone had no way to the account page, and the placeholder read "Search filr". #2209: at 390 px the scrolling row cut Warnings and hid its count and Settings, with no cue. #2011: eight rows of filters put the first poster at the bottom of the first screen. Loose text in a stacked cell is a flex item, so the cell's gap doubled the space around each dot and a wrapped line could start with one.
 
 ### Settings subpages home each key by prefix, in a JSON file both sides read
 **Chose:** `ui/src/settings-homes.json` lists each subpage's setting-key prefixes and Config kinds; a key lives on the page with its longest matching prefix. A Rust test (`settings_homes`) walks every key `settings_get` gives with default settings and every Config kind, and fails on one with no home or a prefix used twice.
@@ -430,13 +430,13 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** another Event kind comes in runs.
 
 ### A destructive action asks in place, focused on the safe choice
-**Chose:** one inline `Confirm` (`ui/src/confirm.tsx`): the question, the destructive action, then Keep, focus on Keep. Only `Confirm` draws `button.danger`, filled red; the button that opens it is plain. Closing a dialog or leaving a page with unsaved edits asks through it too. `ui/scripts/keyboard.test.ts` fails on `button.danger` outside `confirm.tsx` and on any `confirm(` in `ui/src`.
+**Chose:** one inline `Confirm` (`ui/src/confirm.tsx`): the question, the destructive action, then Keep, focus on Keep. Only `Confirm` draws `button.danger`, filled red; the button that opens it is plain. Closing a dialog or leaving a page with unsaved edits asks through it too. In a table, the confirm opens in a row of its own under its row, and the opener keeps its room hidden, so no column or row moves (#2209). `ui/scripts/keyboard.test.ts` fails on `button.danger` outside `confirm.tsx` and on any `confirm(` in `ui/src`; `cancel-download.test.ts` and `media-path-widths.test.ts` fail on a row that moves.
 **Over:** a modal dialog (except the leave question, a `Confirm` in a `Modal`: it has no row to sit beside); the browser's `confirm()`; focus on the destructive button; a safe word per page (Keep it, Keep want, Back).
 **Because:** #494: the question stays beside what it is about, and a keyboard user who opened it by mistake loses nothing with a second Enter. #1870: the destructive choice was gray text, weaker than the safe one, and the safe word changed page to page.
 **Revisit if:** a confirm needs more than a sentence and two buttons, such as a choice of what to keep.
 
 ### A dialog holds the keyboard until it closes
-**Chose:** one `Modal` (`ui/src/modal.tsx`) under every dialog: the page behind is inert, Tab cycles inside, Escape from anywhere and Back close it, and focus returns to what opened it. Focus shows as one `--beam` ring on every control. A skip link is the first stop on every page. A control repeated per row names its row ("Want S03E01").
+**Chose:** one `Modal` (`ui/src/modal.tsx`) under every dialog: the page behind is inert, Tab cycles inside, Escape from anywhere and Back close it, and focus returns to what opened it. Focus shows as one `--beam` ring on every control. A skip link is the first stop on every page, shown only under keyboard focus (#2209). A control repeated per row names its row ("Want S03E01").
 **Over:** the native `<dialog>`; a ring per control; red, which reads as a refusal.
 **Because:** #1890: Tab reached the page behind once a cycle, Back left the page, and 1,400 buttons on one show were all named Want.
 **Revisit if:** two dialogs ever stack.

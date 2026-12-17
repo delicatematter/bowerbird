@@ -155,7 +155,7 @@ a.skip-link {
   transform: translateY(-200%);
 }
 
-a.skip-link:focus {
+a.skip-link:focus-visible {
   transform: none;
 }
 
@@ -2802,7 +2802,8 @@ code.path > span {
 }
 
 /* The buttons keep their room under the confirm row, so no column moves. */
-.row-actions.asking > * {
+.row-actions.asking > *,
+.cancel-download.asking > * {
   visibility: hidden;
 }
 
@@ -3686,30 +3687,24 @@ button.help-mark:focus-visible {
     padding-top: 12px;
   }
 
+  /* Entries that do not fit wrap: a row that scrolled sideways hid Warnings and Settings at 390 px (#2209). Pulled
+   * out by the links' padding, so every row's first word lines up with the page. */
   .site-header nav {
     order: 3;
-    width: 100%;
-    height: 44px;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    width: calc(100% + 12px);
+    margin-inline: -6px;
     gap: 0;
   }
 
-  /* Five entries fit 390 px; a sixth, Warnings, scrolls. */
   .site-header nav a {
-    padding: 0 8px;
+    height: 44px;
+    padding: 0 6px;
   }
 
   .site-header nav a.on::after {
-    left: 8px;
-    right: 8px;
-  }
-
-  .site-header nav a:first-child {
-    padding-left: 0;
-  }
-
-  .site-header nav a:first-child::after {
-    left: 0;
+    left: 6px;
+    right: 6px;
   }
 
   .search {
@@ -3837,6 +3832,11 @@ button.help-mark:focus-visible {
 @media (max-width: 40rem) {
   button.switch {
     height: 44px;
+  }
+
+  /* Three choices pass 390 px: on one line they scrolled the table under them sideways. */
+  .confirm-choices {
+    flex-wrap: wrap;
   }
 
   .scope .check.held {

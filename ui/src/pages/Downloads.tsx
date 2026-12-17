@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
-import { CancelDownload } from "../cancel-download";
+import { useCancelDownload } from "../cancel-download";
 import { ClientWord, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, When, toOperationError } from "../common";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
@@ -124,11 +124,50 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
   );
 }
 
-function Row({ download, seeding }: { download: DownloadSummary; seeding: boolean }) {
+type RowProps = { download: DownloadSummary; seeding: boolean };
+
+function Row(props: RowProps) {
+  const { title, job_id: jobId, seeding_since: since, stopping } = props.download;
+  return title && jobId && !since && !stopping ? (
+    <CancelableRow {...props} jobId={jobId} titleId={title.id} />
+  ) : (
+    <tr>
+      <Cells {...props} />
+    </tr>
+  );
+}
+
+function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
+  const { opener, asking, error } = useCancelDownload(props);
+  // Hidden, not gone, while asked: its row keeps its height, and Keep gives it focus back.
+  const cancel = (
+    <div className={asking ? "cancel-download asking" : "cancel-download"}>
+      {opener}
+      {!asking && error}
+    </div>
+  );
+  return (
+    <>
+      <tr>
+        <Cells {...props} cancel={cancel} />
+      </tr>
+      {asking && (
+        <tr className="confirm-row">
+          <td colSpan={props.seeding ? 5 : 4}>
+            {asking}
+            {error}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode }) {
   const { title } = download;
   const seeds = !download.stopping && download.seeding_since && download.state === "completed";
   return (
-    <tr>
+    <>
       <td data-label="Title">
         {title ? (
           <>
@@ -144,9 +183,7 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
       <td data-label="State">
         <span className={pillClass(downloadTone(download))}>{seeds ? DOWNLOAD_WORDS.seeding : downloadWord(download)}</span>
         <ClientWord download={download} />
-        {title && download.job_id && !download.seeding_since && !download.stopping && (
-          <CancelDownload jobId={download.job_id} titleId={title.id} download={download} />
-        )}
+        {cancel}
       </td>
       <td data-label="Progress" className="num">
         {percent(download.progress)}
@@ -164,7 +201,7 @@ function Row({ download, seeding }: { download: DownloadSummary; seeding: boolea
           )}
         </td>
       )}
-    </tr>
+    </>
   );
 }
 
