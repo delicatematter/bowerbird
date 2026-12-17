@@ -21,6 +21,7 @@ use regex::Regex;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tokio::time::{Interval, MissedTickBehavior};
 
 use crate::absent::{self, Absent};
 use crate::files_name::{self, FilesName};
@@ -116,6 +117,9 @@ pub struct LibraryScanStarted {
     /// The Media paths it scans, one at a time, in this order.
     pub media_paths: Vec<MediaPathId>,
 }
+
+/// One scan reads held files' headers at most 100 a second (#2381).
+const HELD_READ_SPACING: Duration = Duration::from_millis(10);
 
 /// Scans the Library's Media paths: the operation, and the worker's timer.
 #[derive(Clone)]
@@ -320,6 +324,8 @@ impl LibraryScan {
         );
         let mut scanned = BTreeMap::new();
         let mut first_refusal = None;
+        let mut pace = tokio::time::interval(HELD_READ_SPACING);
+        pace.set_missed_tick_behavior(MissedTickBehavior::Delay);
         for media_path in media_paths {
             let (media_path_id, path) = (media_path.id.clone(), media_path.path.clone());
             let options = ScanOptions {
@@ -343,7 +349,7 @@ impl LibraryScan {
                 Some(why) => Err(Stopped::Refused(ScanRefusal::overlap(why.clone()))),
                 None => {
                     let awaiting = awaiting_confirm.remove(&media_path_id).unwrap_or_default();
-                    self.scan_media_path(&media_path_id, path.clone(), options, awaiting)
+                    self.scan_media_path(&media_path_id, path.clone(), options, awaiting, &mut pace)
                         .await
                 }
             };
@@ -515,6 +521,7 @@ impl LibraryScan {
         media_path: PathBuf,
         options: ScanOptions,
         awaiting: HashSet<LibraryPath>,
+        pace: &mut Interval,
     ) -> Result<MediaPathScan, Stopped> {
         let started = Instant::now();
         let id = media_path_id.clone();
@@ -564,16 +571,22 @@ impl LibraryScan {
             to_read_again.unknown_resolution.insert(path.clone());
             to_read_again.no_header.insert(path.clone());
         }
+        let mut held = HeldReads {
+            media_path_id,
+            to_read_again: &to_read_again,
+            pace,
+            read: 0,
+        };
         self.recognize(
             &media_path,
             &known,
-            &to_read_again,
+            &mut held,
             options.shows_only,
             &awaiting,
             &mut walked,
         )
-        .await;
-        walked.color_unread = to_read_again.no_color;
+        .await?;
+        let held_read = held.read;
         let resolutions_found = walked.resolutions_found.len();
         let headers_read = walked.reads.iter().filter(|(_, read)| read.is_ok()).count();
         let walk_ms = started.elapsed().as_millis();
@@ -613,6 +626,7 @@ impl LibraryScan {
             gone = gone.len(),
             resolutions_found,
             headers_read,
+            held_read,
             walk_ms,
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
@@ -623,19 +637,19 @@ impl LibraryScan {
     /// Looks inside each new film: its ids join it to a Title the name alone would not,
     /// and a film whose name places nothing may be placed by what it carries. Every new file
     /// is opened for its [`Header`], and a new file whose name gives no resolution takes its
-    /// picture's. Files already recorded are read again only when `to_read_again` holds
-    /// them, or they are in a numbered set: its lengths decide, at every scan, whether it is
-    /// one film. In a Media path that takes only shows, new films and unplaced files are not
-    /// read: they are `no_show_folder`.
+    /// picture's. Files already recorded are read again only when `held` lists them, or they
+    /// are in a numbered set: its lengths decide, at every scan, whether it is one film. In a
+    /// Media path that takes only shows, new films and unplaced files are not read: they are
+    /// `no_show_folder`.
     async fn recognize(
         &self,
         media_path: &Path,
         known: &HashSet<LibraryPath>,
-        to_read_again: &ToReadAgain,
+        held: &mut HeldReads<'_>,
         shows_only: bool,
         awaiting: &HashSet<LibraryPath>,
         walked: &mut Walked,
-    ) {
+    ) -> Result<(), StoreError> {
         let reader = self.reader.as_ref();
         let mut lengths = HashMap::new();
         for path in walked.sets.iter().flat_map(NumberedSet::paths) {
@@ -666,9 +680,10 @@ impl LibraryScan {
             let named = film.film.parsed.quality.resolution;
             if known.contains(&film.path) {
                 for path in film_paths(&film.path, film.pieces.as_deref()) {
-                    if to_read_again.contains(&path) {
-                        self.look_again(media_path, to_read_again, path, named, &mut looked)
-                            .await;
+                    if held.to_read_again.contains(&path) {
+                        let resized = walked.resized.contains_key(&path);
+                        self.look_again(media_path, held, path, named, resized, &mut looked)
+                            .await?;
                     }
                 }
                 continue;
@@ -693,9 +708,10 @@ impl LibraryScan {
                     walked.known_unplaced.push(unplaced.path.clone());
                 }
                 for path in film_paths(&unplaced.path, unplaced.pieces.as_deref()) {
-                    if to_read_again.contains(&path) {
-                        self.look_again(media_path, to_read_again, path, None, &mut looked)
-                            .await;
+                    if held.to_read_again.contains(&path) {
+                        let resized = walked.resized.contains_key(&path);
+                        self.look_again(media_path, held, path, None, resized, &mut looked)
+                            .await?;
                     }
                 }
                 continue;
@@ -743,15 +759,17 @@ impl LibraryScan {
                     episode.quality.resolution = self
                         .look(media_path, &episode.path, named, &mut looked)
                         .await;
-                } else if to_read_again.contains(&episode.path) {
+                } else if held.to_read_again.contains(&episode.path) {
                     let path = episode.path.clone();
-                    self.look_again(media_path, to_read_again, path, named, &mut looked)
-                        .await;
+                    let resized = walked.resized.contains_key(&path);
+                    self.look_again(media_path, held, path, named, resized, &mut looked)
+                        .await?;
                 }
             }
         }
         walked.resolutions_found = looked.resolutions;
         walked.reads = looked.reads;
+        Ok(())
     }
 
     /// Opens a new file once: `named`, else its picture's resolution; its Header goes in
@@ -768,27 +786,66 @@ impl LibraryScan {
         recognize::resolution(named, container.as_ref())
     }
 
-    /// [`Self::look`] for a recorded file.
+    /// [`Self::look`] for a recorded file. A `resized` one is read as a new file is; any other
+    /// waits its turn in `held.pace`, and what the read found is recorded at once. Those
+    /// writes stand even if the scan's commit later refuses: each is a true read of a file
+    /// on disk.
     async fn look_again(
         &self,
         media_path: &Path,
-        to_read_again: &ToReadAgain,
+        held: &mut HeldReads<'_>,
         path: LibraryPath,
         named: Option<Resolution>,
+        resized: bool,
         looked: &mut Looked,
-    ) {
-        let resolution = self.look(media_path, &path, named, looked).await;
-        if let Some(resolution) = resolution
-            && to_read_again.unknown_resolution.contains(&path)
-        {
-            looked
-                .resolutions
-                .push(FoundResolution { path, resolution });
+    ) -> Result<(), StoreError> {
+        let unknown_resolution = held.to_read_again.unknown_resolution.contains(&path);
+        if resized {
+            let resolution = self.look(media_path, &path, named, looked).await;
+            if let Some(resolution) = resolution
+                && unknown_resolution
+            {
+                looked
+                    .resolutions
+                    .push(FoundResolution { path, resolution });
+            }
+            return Ok(());
         }
+        held.pace.tick().await;
+        let read = recognize::read(self.reader.as_ref(), media_path, &path).await;
+        let resolution = recognize::resolution(named, read.as_ref().ok().and_then(Option::as_ref))
+            .filter(|_| unknown_resolution);
+        let id = held.media_path_id.clone();
+        self.store
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                if let Some(resolution) = resolution {
+                    media_file::fill_resolution(&transaction, &id, &path, resolution)?;
+                }
+                match read.transpose() {
+                    Some(found) => media_file::fill_read(&transaction, &id, &path, &found)?,
+                    None => media_file::mark_color_read(&transaction, &id, &path)?,
+                }
+                transaction.commit()?;
+                Ok(())
+            })
+            .await?;
+        held.read += 1;
+        Ok(())
     }
 }
 
-/// What `LibraryScan::recognize` read from files' headers, for the commit to record.
+/// Recorded files a scan reads again. Each read of a held file is paced and recorded as it
+/// is made, so a scan stopped part way loses none (#2381).
+struct HeldReads<'a> {
+    media_path_id: &'a MediaPathId,
+    to_read_again: &'a ToReadAgain,
+    pace: &'a mut Interval,
+    read: usize,
+}
+
+/// What `LibraryScan::recognize` read from new and resized files' headers, for the commit
+/// to record.
 #[derive(Default)]
 struct Looked {
     resolutions: Vec<FoundResolution>,
@@ -1162,7 +1219,6 @@ fn record_scan(
     for (path, read) in reads {
         media_file::fill_read(&transaction, media_path_id, &path, &read)?;
     }
-    media_file::mark_color_read(&transaction, media_path_id, &walked.color_unread)?;
     // Every Media path's Titles, not just this one's: Titles adopted before the setting was.
     let profiled = match &options.adopted_profile {
         Some(profile_id) => {
@@ -1611,12 +1667,9 @@ struct Walked {
     unjoined: Vec<Vec<LibraryPath>>,
     /// Known files recorded with no resolution, and the one found for them now.
     resolutions_found: Vec<FoundResolution>,
-    /// What reading the files found, new ones and those `to_read_again` holds: their
-    /// Header, or why they could not be read.
+    /// What reading new files and resized ones found: their Header, or why they could not
+    /// be read.
     reads: Vec<(LibraryPath, Result<Container, ReadFailure>)>,
-    /// [`ToReadAgain::no_color`]: marked `color_read` whether or not the walk opened them,
-    /// so a file never opened holds no slot for good.
-    color_unread: HashSet<LibraryPath>,
     /// Recorded paths whose file is now another size, and that size: each is a new file.
     resized: HashMap<LibraryPath, u64>,
 }
@@ -3950,10 +4003,21 @@ mod tests {
         );
     }
 
-    /// Reads every file as a 1080p picture, or as nothing once `.1` is set, and counts the
-    /// opens.
+    /// What every read by [`Counted`] comes back with.
+    #[derive(Clone, Copy, Default)]
+    enum Finds {
+        #[default]
+        Picture,
+        Nothing,
+        Failure,
+    }
+
+    /// Reads every file as `finds` says, counting the opens.
     #[derive(Clone, Default)]
-    struct Counted(Arc<Mutex<usize>>, Arc<Mutex<bool>>);
+    struct Counted {
+        opens: Arc<Mutex<usize>>,
+        finds: Arc<Mutex<Finds>>,
+    }
 
     impl ContainerReader for Counted {
         fn read<'a>(
@@ -3962,37 +4026,49 @@ mod tests {
         ) -> std::pin::Pin<
             Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
         > {
-            *self.0.lock().unwrap() += 1;
-            let finds_nothing = *self.1.lock().unwrap();
-            let picture = Picture {
-                width: 1920,
-                height: 1080,
-            };
+            *self.opens.lock().unwrap() += 1;
+            let finds = *self.finds.lock().unwrap();
             Box::pin(async move {
-                Ok((!finds_nothing).then(|| Container {
-                    picture: Some(picture),
-                    ..Default::default()
-                }))
+                match finds {
+                    Finds::Picture => Ok(Some(Container {
+                        picture: Some(Picture {
+                            width: 1920,
+                            height: 1080,
+                        }),
+                        ..Default::default()
+                    })),
+                    Finds::Nothing => Ok(None),
+                    Finds::Failure => Err(ReadFailure::unreadable("made up")),
+                }
             })
         }
     }
 
-    /// #2267: files held before scans read HDR are opened for it at most `COLOR_READS` a
-    /// scan, once each. A file a Job placed is not: it keeps its Release's HDR.
-    #[tokio::test]
-    async fn held_files_are_read_for_their_hdr_a_few_hundred_a_scan_once_each() {
+    /// Leaves every recorded file as stored before scans read HDR.
+    async fn forget_color_read(store: &Store) {
+        store
+            .call(|connection| {
+                connection.execute(
+                    "UPDATE media_file SET body = json_remove(body, '$.color_read')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// #2267: files held before scans read HDR are opened for it once each. A file a Job
+    /// placed is not: it keeps its Release's HDR.
+    #[tokio::test(start_paused = true)]
+    async fn held_files_are_read_for_their_hdr_once_each() {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("media");
-        let held = media_file::COLOR_READS + 2;
-        for (season, episode) in (1..=99)
-            .flat_map(|s| (1..=24).map(move |e| (s, e)))
-            .take(held)
-        {
+        let held = 3;
+        for episode in 1..=held {
             touch(
                 &media_path,
-                &format!(
-                    "Made Up Show/Season {season:02}/Made Up Show S{season:02}E{episode:02}.mkv"
-                ),
+                &format!("Made Up Show/Season 01/Made Up Show S01E{episode:02}.mkv"),
                 900,
             );
         }
@@ -4001,17 +4077,14 @@ mod tests {
         let opens = || async {
             let scanner = scanner(&store, &[("media", media_path.clone())], reader.clone());
             scanner.scan(LibraryScanInput::default()).await.unwrap();
-            std::mem::take(&mut *reader.0.lock().unwrap())
+            std::mem::take(&mut *reader.opens.lock().unwrap())
         };
         assert_eq!(opens().await, held, "a new file is opened once");
         assert_eq!(opens().await, 0, "a file read since is not opened again");
-        // As stored before scans read HDR; the first file as a Job placed it.
+        forget_color_read(&store).await;
+        // The first file as a Job placed it.
         store
             .call(|connection| {
-                connection.execute(
-                    "UPDATE media_file SET body = json_remove(body, '$.color_read')",
-                    [],
-                )?;
                 connection.execute(
                     "UPDATE media_file SET body = json_set(body, '$.release_name', 'R')
                      WHERE path = (SELECT MIN(path) FROM media_file)",
@@ -4021,13 +4094,125 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(opens().await, media_file::COLOR_READS);
-        assert_eq!(opens().await, 1);
+        assert_eq!(opens().await, held - 1);
         assert_eq!(opens().await, 0);
     }
 
-    /// #2267: a held file whose read finds nothing is not opened for its HDR again.
-    #[tokio::test]
+    /// Notes when each file is opened, on the injected clock; the open numbered `hangs_at`,
+    /// if any, never ends, as when Bowerbird stops part way through a scan.
+    #[derive(Clone, Default)]
+    struct Timed {
+        opens: Arc<Mutex<Vec<tokio::time::Instant>>>,
+        hangs_at: Option<usize>,
+        hung: Arc<tokio::sync::Notify>,
+    }
+
+    impl ContainerReader for Timed {
+        fn read<'a>(
+            &'a self,
+            _: &'a Path,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = Result<Option<Container>, ReadFailure>> + Send + 'a>,
+        > {
+            let mut opens = self.opens.lock().unwrap();
+            opens.push(tokio::time::Instant::now());
+            if Some(opens.len()) == self.hangs_at {
+                self.hung.notify_one();
+                return Box::pin(std::future::pending());
+            }
+            let picture = Picture {
+                width: 1920,
+                height: 1080,
+            };
+            Box::pin(async move {
+                Ok(Some(Container {
+                    picture: Some(picture),
+                    ..Default::default()
+                }))
+            })
+        }
+    }
+
+    /// #2381: `HELD` episodes recorded by a first scan, then left needing their headers read
+    /// for HDR, as files held before scans read it are.
+    const HELD: usize = 1200;
+
+    async fn held_needing_headers(dir: &Path) -> (Store, PathBuf) {
+        let media_path = dir.join("media");
+        for (season, episode) in (1..=50).flat_map(|s| (1..=24).map(move |e| (s, e))) {
+            touch(
+                &media_path,
+                &format!(
+                    "Made Up Show/Season {season:02}/Made Up Show S{season:02}E{episode:02}.mkv"
+                ),
+                900,
+            );
+        }
+        let store = store_in(dir);
+        let first = scanner(&store, &[("media", media_path.clone())], Timed::default());
+        first.scan(LibraryScanInput::default()).await.unwrap();
+        forget_color_read(&store).await;
+        (store, media_path)
+    }
+
+    /// Opens of one scan, by when each began.
+    async fn opens(store: &Store, media_path: &Path) -> Vec<tokio::time::Instant> {
+        let reader = Timed::default();
+        let scanner = scanner(
+            store,
+            &[("media", media_path.to_path_buf())],
+            reader.clone(),
+        );
+        scanner.scan(LibraryScanInput::default()).await.unwrap();
+        std::mem::take(&mut *reader.opens.lock().unwrap())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_scan_reads_every_held_file_that_needs_its_headers() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, media_path) = held_needing_headers(dir.path()).await;
+        assert_eq!(opens(&store, &media_path).await.len(), HELD);
+        assert!(opens(&store, &media_path).await.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_scan_reads_held_files_at_most_100_a_second() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, media_path) = held_needing_headers(dir.path()).await;
+        let opens = opens(&store, &media_path).await;
+        assert_eq!(opens.len(), HELD);
+        let took = opens[HELD - 1] - opens[0];
+        assert!(took >= Duration::from_secs(11), "{took:?}");
+        for (first, hundred_first) in opens.iter().zip(&opens[100..]) {
+            let apart = *hundred_first - *first;
+            assert!(
+                apart >= Duration::from_secs(1),
+                "101 opens within {apart:?}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_scan_stopped_half_way_keeps_what_it_read_and_the_next_reads_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, media_path) = held_needing_headers(dir.path()).await;
+        let half = HELD / 2;
+        let stops = Timed {
+            hangs_at: Some(half + 1),
+            ..Timed::default()
+        };
+        let scanner = scanner(&store, &[("media", media_path.clone())], stops.clone());
+        let scan = tokio::spawn(async move { scanner.scan(LibraryScanInput::default()).await });
+        stops.hung.notified().await;
+        scan.abort();
+        assert!(scan.await.unwrap_err().is_cancelled());
+        assert_eq!(opens(&store, &media_path).await.len(), HELD - half);
+        assert!(opens(&store, &media_path).await.is_empty());
+    }
+
+    /// #2267: a held file whose read finds nothing is not opened for its HDR again; #2381:
+    /// nor one whose read fails.
+    #[tokio::test(start_paused = true)]
     async fn a_held_file_read_for_hdr_is_not_opened_again_whatever_the_read_found() {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("media");
@@ -4041,22 +4226,15 @@ mod tests {
         let opens = || async {
             let scanner = scanner(&store, &[("media", media_path.clone())], reader.clone());
             scanner.scan(LibraryScanInput::default()).await.unwrap();
-            std::mem::take(&mut *reader.0.lock().unwrap())
+            std::mem::take(&mut *reader.opens.lock().unwrap())
         };
         assert_eq!(opens().await, 1);
-        store
-            .call(|connection| {
-                connection.execute(
-                    "UPDATE media_file SET body = json_remove(body, '$.color_read')",
-                    [],
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        *reader.1.lock().unwrap() = true;
-        assert_eq!(opens().await, 1);
-        assert_eq!(opens().await, 0);
+        for finds in [Finds::Nothing, Finds::Failure] {
+            forget_color_read(&store).await;
+            *reader.finds.lock().unwrap() = finds;
+            assert_eq!(opens().await, 1);
+            assert_eq!(opens().await, 0);
+        }
     }
 
     /// #1037: a Blu-ray remux in M2TS takes its picture's resolution.

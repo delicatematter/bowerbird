@@ -317,11 +317,11 @@
 **Because:** the moved-files scan runs inside a Job's round, which would then wait minutes behind a full scan. Two scans already ran side by side before.
 **Revisit if:** two scans at once are seen to adopt or mark gone the same file twice.
 
-### A held file's HDR: headers over name, held files read 500 a scan
-**Chose:** when a scan reads a file's headers, the HDR they state replaces the name's; HDR10+ on a PQ picture stays, since only frames carry it. A placed file keeps its Release's HDR and its name carries it (`[WEBDL-2160p][DV]`) (#2250). A held file never read for HDR (`color_read`) is read by the scheduled scan, at most `COLOR_READS` (500) per Media path per scan, once each; a file a Job placed is left out (#2267).
-**Over:** the name alone; one pass at start over every held file; reading them on a refresh or an upgrade decision, which open no file.
-**Because:** a name written by another tool often drops the HDR word, while the headers are what a player reads. Each read is one open and tens of KB, no frame. 5,000 held files take 10 scans, about 2.5 days at the 6-hour default, and a scan that runs late at start opens at most 500 more files.
-**Revisit if:** a scan's 500 extra opens are seen to slow it on a spinning disk, or HDR is wanted sooner than days after an upgrade.
+### A held file's HDR: headers over name, held files read 100 a second
+**Chose:** when a scan reads a file's headers, the HDR they state replaces the name's; HDR10+ on a PQ picture stays, since only frames carry it. A placed file keeps its Release's HDR and its name carries it (`[WEBDL-2160p][DV]`) (#2250). A held file never read for HDR (`color_read`) is read by the next scan, once each; a file a Job placed is left out (#2267). A scan reads every held file it needs headers from, 10 ms apart, so at most 100 a second for each scan, and records each read as it is made (#2381).
+**Over:** the name alone; reading them on a refresh or an upgrade decision, which open no file; a cap of 500 a scan per Media path (#2267), which left a large library's HDR unknown for days; reading at disk speed; a setting for the pace.
+**Because:** a name written by another tool often drops the HDR word, while the headers are what a player reads. A Matroska or MP4 read is one open and 0.5 to 13 KB, no frame; MPEG-TS reads 9 MiB, AVI 1 MiB. At 100 a second, 10,000 held files take 100 seconds, and the disk stays free for playback between reads. Recording each read at once costs one small write per file, so a stop or restart loses nothing.
+**Revisit if:** the reads are seen to stall playback on a spinning disk, or a library is large enough that a scan's minutes of reads delay what waits on it.
 
 ### An `adopted_profile` naming no Profile refuses the Library
 **Chose:** refusing the whole Library at start when a hand-edited `adopted_profile` names no Profile (#2286).

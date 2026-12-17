@@ -1080,14 +1080,10 @@ pub fn replaced_paths(
 pub struct ToReadAgain {
     pub unknown_resolution: HashSet<LibraryPath>,
     pub no_header: HashSet<LibraryPath>,
-    /// At most [`COLOR_READS`] files with a Header but no `color_read`. A file a Job placed
-    /// keeps its Release's HDR (BEHAVIORS 8.1), so it is not read for it.
+    /// Files with a Header but no `color_read`. A file a Job placed keeps its Release's HDR
+    /// (BEHAVIORS 8.1), so it is not read for it.
     pub no_color: HashSet<LibraryPath>,
 }
-
-/// Files a scan opens per Media path for an HDR never read: 5,000 held files take 10 scans,
-/// and a scan that runs late at start opens at most this many more.
-pub const COLOR_READS: usize = 500;
 
 impl ToReadAgain {
     pub fn contains(&self, path: &LibraryPath) -> bool {
@@ -1135,7 +1131,7 @@ pub fn to_read_again(
         }
         if no_header {
             to_read.no_header.insert(path);
-        } else if no_color && to_read.no_color.len() < COLOR_READS {
+        } else if no_color {
             to_read.no_color.insert(path);
         }
     }
@@ -1222,24 +1218,22 @@ pub fn fill_read(
     Ok(())
 }
 
-/// Marks the live files at `paths` `color_read`.
+/// Marks the live file at `path` `color_read`.
 pub fn mark_color_read(
     connection: &Connection,
     media_path_id: &MediaPathId,
-    paths: &HashSet<LibraryPath>,
+    path: &LibraryPath,
 ) -> Result<(), StoreError> {
-    for path in paths {
-        for mut file in read(
-            connection,
-            "SELECT id, body FROM media_file
-             WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
-                 AND json_extract(body, '$.gone_at') IS NULL
-                 AND json_extract(body, '$.color_read') IS NULL",
-            (media_path_id.as_str(), path.as_str()),
-        )? {
-            file.color_read = true;
-            write(connection, &file)?;
-        }
+    for mut file in read(
+        connection,
+        "SELECT id, body FROM media_file
+         WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
+             AND json_extract(body, '$.color_read') IS NULL",
+        (media_path_id.as_str(), path.as_str()),
+    )? {
+        file.color_read = true;
+        write(connection, &file)?;
     }
     Ok(())
 }
