@@ -850,6 +850,8 @@ export type EventId = string;
 
 /** What the whole chain says about one Release. */
 export type ExplainedRelease = {
+  /** Every audio language it holds, and where each comes from; empty when none is stated. */
+  languages: ReleaseLanguage[];
   /** The Level it meets, 1 being best; absent when the Profile refuses it. */
   level: number | null;
   name: string;
@@ -1357,6 +1359,9 @@ export type Known = {
 /** An audio language a release names. */
 export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgarian" | "catalan" | "chinese" | "croatian" | "czech" | "danish" | "dutch" | "english" | "estonian" | "finnish" | "flemish" | "french" | "georgian" | "german" | "greek" | "hebrew" | "hindi" | "hungarian" | "icelandic" | "indonesian" | "irish" | "italian" | "japanese" | "kannada" | "korean" | "latvian" | "lithuanian" | "malayalam" | "marathi" | "mongolian" | "norwegian" | "persian" | "polish" | "portuguese" | "portuguese_br" | "romanian" | "romansh" | "russian" | "serbian" | "slovak" | "spanish" | "spanish_latino" | "swedish" | "tagalog" | "tamil" | "telugu" | "thai" | "turkish" | "ukrainian" | "urdu" | "vietnamese" | "original" | "not_english";
 
+/** Where a Release's audio language comes from. */
+export type LanguageFrom = "name" | "category";
+
 /** A Media path's last scan, whether or not it changed anything. */
 export type LastScan = {
   adopted: number;
@@ -1630,8 +1635,8 @@ export type Listing = {
   info_url: string | null;
   /**
    * The audio language the site's category states, such as a dubbed-audio category's.
-   * Leave it out when the category says nothing of the audio. A name that states a
-   * language wins over it. `not_english` for a category that says only that.
+   * Leave it out when the category says nothing of the audio. A Release holds it beside
+   * the languages its name states. `not_english` for a category that says only that.
    */
   language: Language | null;
   leechers: number | null;
@@ -2778,8 +2783,8 @@ export type RefusalId = string;
 export type Release = {
   bytes: number | null;
   /**
-   * The audio language its Category states, as Tracker Three's `_hun` ones do.
-   * Counts only when the name states none.
+   * The audio language its Category states, as Tracker Three's `_hun` ones do. Held beside those
+   * the name states.
    */
   category_language: Language | null;
   /** The same for every sighting: a hash of the Indexer and the name. */
@@ -2818,7 +2823,7 @@ export type ReleaseId = string;
 /** What an Indexer would report; size and seeders are optional so a bare name can be tried. */
 export type ReleaseInput = {
   bytes?: number | null;
-  /** The audio language its Tracker's Category states; counts when the name states none. */
+  /** The audio language its Tracker's Category states, held beside those the name states. */
   category_language?: Language | null;
   /** The Release's name. */
   name: string;
@@ -2830,6 +2835,12 @@ export type ReleaseInput = {
   /** From a Tracker preferred for this film or show (a Tracker's `searching.preferred_for`). */
   preferred?: boolean;
   seeders?: number | null;
+};
+
+/** An audio language a Release holds, and where it comes from. */
+export type ReleaseLanguage = {
+  from: LanguageFrom;
+  language: Language;
 };
 
 export type RemoveWhen = "any" | "all";
@@ -5688,7 +5699,7 @@ export type PlacementExplainInput = {
 export type ProfileCheckInput = {
   /** The release's whole size. */
   bytes?: number | null;
-  /** The audio language its Tracker's Category states; counts when the name states none. */
+  /** The audio language its Tracker's Category states, held beside those the name states. */
   category_language?: Language | null;
   /** A Profile written out, to try before saving it. */
   draft?: ProfileInput | null;

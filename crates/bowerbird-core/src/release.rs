@@ -32,8 +32,8 @@ pub struct Release {
     /// Lowercase, when the Indexer gives it.
     #[serde(default)]
     pub info_hash: Option<InfoHash>,
-    /// The audio language its Category states, as Tracker Three's `_hun` ones do.
-    /// Counts only when the name states none.
+    /// The audio language its Category states, as Tracker Three's `_hun` ones do. Held beside those
+    /// the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
 }

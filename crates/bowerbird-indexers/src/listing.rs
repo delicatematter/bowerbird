@@ -43,8 +43,8 @@ pub struct Listing {
     #[serde(default)]
     pub info_hash: Option<String>,
     /// The audio language the site's category states, such as a dubbed-audio category's.
-    /// Leave it out when the category says nothing of the audio. A name that states a
-    /// language wins over it. `not_english` for a category that says only that.
+    /// Leave it out when the category says nothing of the audio. A Release holds it beside
+    /// the languages its name states. `not_english` for a category that says only that.
     #[serde(default)]
     pub language: Option<Language>,
 }

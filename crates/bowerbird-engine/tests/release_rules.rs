@@ -258,9 +258,10 @@ async fn the_level_outranks_the_language() {
 }
 
 /// BEHAVIORS.md 4.50 (#1781): a bare name from a category that states Hungarian audio is
-/// Hungarian; a language its name states wins; no category language leaves the name alone.
+/// Hungarian; an English name there holds English too; no category language leaves the
+/// name alone.
 #[tokio::test]
-async fn a_category_language_counts_when_the_name_states_none() {
+async fn a_category_language_counts_beside_the_name() {
     use Language::{English, Hungarian, Original};
     let bare = "Dune.2021.1080p.WEB-DL-DUB";
     let english = "Dune.2021.1080p.WEB-DL.ENG-DUB";

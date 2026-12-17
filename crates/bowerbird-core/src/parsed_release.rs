@@ -50,12 +50,14 @@ impl ParsedRelease {
         self.titles.first().map(String::as_str)
     }
 
-    /// The language a Tracker's Category states counts when the name states none.
+    /// A Release holds every language its name states and the one its Tracker's Category
+    /// states (`ReleaseLanguage::of`).
     #[must_use]
     pub fn in_category(mut self, category_language: Option<Language>) -> Self {
-        if self.languages.is_empty() {
-            self.languages.extend(category_language);
-        }
+        self.languages = ReleaseLanguage::of(&self.languages, category_language)
+            .into_iter()
+            .map(|held| held.language)
+            .collect();
         self
     }
 
@@ -234,11 +236,48 @@ text_enum! {
     }
 }
 
+text_enum! {
+    /// Where a Release's audio language comes from.
+    pub enum LanguageFrom ("language_from") {
+        Name = "name",
+        Category = "category",
+    }
+}
+
+/// An audio language a Release holds, and where it comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct ReleaseLanguage {
+    pub language: Language,
+    pub from: LanguageFrom,
+}
+
+impl ReleaseLanguage {
+    /// The languages a Release named with `named` holds in a Category stating `category`.
+    /// Empty when neither states one.
+    pub fn of(named: &[Language], category: Option<Language>) -> Vec<ReleaseLanguage> {
+        let mut held: Vec<ReleaseLanguage> = (named.iter())
+            .map(|&language| ReleaseLanguage {
+                language,
+                from: LanguageFrom::Name,
+            })
+            .collect();
+        if let Some(language) = category
+            && !named.contains(&language)
+        {
+            held.push(ReleaseLanguage {
+                language,
+                from: LanguageFrom::Category,
+            });
+        }
+        held
+    }
+}
+
 /// Subtitles burned into the picture.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HardcodedSubs {
-    /// `HC` or `SUBBED`: no language given.
+    /// `HC`, `SUBBED` or `HARDSUB`: no language given.
     Generic,
     /// A language tag as written, e.g. `KORSUB`.
     Tagged(String),

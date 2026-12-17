@@ -49,7 +49,7 @@ pub struct ProfileCheckInput {
     /// `title_id`, a name that names a language is not judged by it.
     #[serde(default)]
     pub own_languages: Option<Vec<Language>>,
-    /// The audio language its Tracker's Category states; counts when the name states none.
+    /// The audio language its Tracker's Category states, held beside those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
 }

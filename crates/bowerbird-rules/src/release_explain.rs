@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use bowerbird_core::{
     CallContext, Comparison, DownloadLink, ErrorKind, ExternalIds, Kind, Language, Languages,
-    Operation, OperationError, ParsedRelease, Quality, Release, Size, Span, Tag, Title,
-    language_words, words,
+    Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage, Size, Span, Tag,
+    Title, language_words, words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -74,7 +74,7 @@ pub struct ReleaseInput {
     /// From a Tracker preferred for this film or show (a Tracker's `searching.preferred_for`).
     #[serde(default)]
     pub preferred: bool,
-    /// The audio language its Tracker's Category states; counts when the name states none.
+    /// The audio language its Tracker's Category states, held beside those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
 }
@@ -108,6 +108,8 @@ pub struct ExplainedRelease {
     /// ranks with the refused, as Decide would refuse it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upgrade: Option<Comparison>,
+    /// Every audio language it holds, and where each comes from; empty when none is stated.
+    pub languages: Vec<ReleaseLanguage>,
     pub parsed: ParsedRelease,
     /// Why it meets no Level.
     #[serde(skip)]
@@ -195,7 +197,7 @@ impl Operation for ReleaseExplain {
 /// The file a Release would replace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OnDisk {
-    /// The languages its Release's name, else its Category, states.
+    /// The languages its Release's name and its Category state.
     pub stated: Vec<Language>,
     /// Its name says `MULTi` or the like.
     pub several_tracks: bool,
@@ -327,6 +329,10 @@ pub fn judge(
             category_language: given.category_language,
         };
         let parsed = parser.parse_release(&release);
+        let held_languages = ReleaseLanguage::of(
+            &parser.parse(&release.name).languages,
+            release.category_language,
+        );
         // Decide counts the Parts it holds; explain has no stored Parts, so it trusts the name.
         let named = parsed.numbers.len().max(parsed.absolute_numbers.len());
         let part_count = given
@@ -386,6 +392,7 @@ pub fn judge(
             quality,
             decision,
             upgrade,
+            languages: held_languages,
             parsed,
             lacked: fit.err().map(|unmet| profile.unmet_words(unmet, measured)),
             unmet: fit.err(),

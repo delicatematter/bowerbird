@@ -332,7 +332,7 @@
 **Revisit if:** a site redirects a link to a magnet of another torrent.
 
 ### A category's audio language rides on the Listing ([#1781](https://github.com/delicatematter/bowerbird/issues/1781))
-**Chose:** a Listing's optional `language` names the audio language its Category states. The Release keeps it as `category_language`, and so do a Feed reject and a file placed from it. A Release read through `Parser::parse_release` uses it when the name states no language. Tracker Three's `_hun` categories set `hungarian`.
+**Chose:** a Listing's optional `language` names the audio language its Category states. The Release keeps it as `category_language`, and so do a Feed reject and a file placed from it. A Release read through `Parser::parse_release` holds it beside the languages its name states (#2499). Tracker Three's `_hun` categories set `hungarian`.
 **Over:** the Adapter writing the language word into the name; passing the category itself for Bowerbird to map.
 **Because:** the name is the Release's id and what a person and the Download client see, so it stays the site's. A category means nothing outside its site; only the Adapter knows which ones state a language.
 **Revisit if:** a site's category states more than one audio track.

@@ -64,8 +64,8 @@ pub use operation::{
 };
 pub use page::{Limit, Offset, Page};
 pub use parsed_release::{
-    Audio, Codec, HardcodedSubs, Hdr, Modifier, ParsedRelease, Quality, Resolution, Revision,
-    Source,
+    Audio, Codec, HardcodedSubs, Hdr, LanguageFrom, Modifier, ParsedRelease, Quality,
+    ReleaseLanguage, Resolution, Revision, Source,
 };
 pub use part::{AbsoluteNumbers, Part, PartState};
 pub use profile::{Level, LevelResolution, Profile};
