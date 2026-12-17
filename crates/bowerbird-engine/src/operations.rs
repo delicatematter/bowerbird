@@ -1985,6 +1985,7 @@ mod tests {
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    tracks: None,
                     piece: None,
                 };
                 media_file::record(connection, &file("old.mkv"))?;

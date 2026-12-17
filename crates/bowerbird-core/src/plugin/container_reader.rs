@@ -2,11 +2,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
-use crate::ExternalIds;
 use crate::parsed_release::{Hdr, Resolution};
 use crate::size::Size;
 use crate::text_enum;
+use crate::{ExternalIds, Language};
 
 text_enum! {
     /// Why Bowerbird did not read a media file's container: one it does not read, or a file
@@ -124,6 +126,155 @@ pub struct Container {
     pub ids: ExternalIds,
     /// The first video track's dynamic range; `None` when its headers do not say.
     pub color: Option<Color>,
+    pub tracks: Tracks,
+}
+
+/// Most tracks of one kind kept: a hostile header may list thousands.
+pub const TRACKS_KEPT: usize = 64;
+/// Most characters of a track's name kept.
+pub const NAME_KEPT: usize = 120;
+
+/// What a file's headers state of its tracks. Every fact is `None` when they do not state
+/// it; nothing comes from the file's name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Tracks {
+    /// The first video track, the one `picture` and `color` describe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<VideoTrack>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<AudioTrack>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtitles: Vec<SubtitleTrack>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct VideoTrack {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codec: Option<VideoCodec>,
+    /// Bits per luma sample.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bit_depth: Option<u8>,
+    /// Frames in 1000 seconds: 23976 is 23.976 a second. Only a constant rate is stated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_rate: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AudioTrack {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codec: Option<AudioCodec>,
+    /// Channels with the LFE: 6 is 5.1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channels: Option<u8>,
+    /// A BCP 47 tag, ISO 639-1 where the language has one: `en`, `pt-BR`, `yue`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// Dolby Atmos: only MP4's E-AC-3 configuration states it; TrueHD and Matroska state it
+    /// in the frames, which are not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atmos: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SubtitleTrack {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<SubtitleFormat>,
+    /// As [`AudioTrack::language`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forced: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+text_enum! {
+    pub enum VideoCodec ("video codec") {
+        H264 = "h264",
+        Hevc = "hevc",
+        Av1 = "av1",
+        Vp9 = "vp9",
+        Mpeg1 = "mpeg1",
+        Mpeg2 = "mpeg2",
+        Mpeg4Part2 = "mpeg4_part2",
+        Vc1 = "vc1",
+    }
+}
+
+text_enum! {
+    pub enum AudioCodec ("audio codec") {
+        Aac = "aac",
+        Ac3 = "ac3",
+        Eac3 = "eac3",
+        /// DTS whose kind the headers do not name: core, or HD in Matroska's `A_DTS`.
+        Dts = "dts",
+        DtsHdMa = "dts_hd_ma",
+        DtsHdHra = "dts_hd_hra",
+        DtsExpress = "dts_express",
+        DtsX = "dts_x",
+        TrueHd = "truehd",
+        Flac = "flac",
+        Opus = "opus",
+        Vorbis = "vorbis",
+        Mp2 = "mp2",
+        Mp3 = "mp3",
+        Pcm = "pcm",
+    }
+}
+
+text_enum! {
+    pub enum SubtitleFormat ("subtitle format") {
+        Srt = "srt",
+        /// ASS or SSA.
+        Ass = "ass",
+        WebVtt = "webvtt",
+        /// MP4's `tx3g`.
+        TimedText = "timed_text",
+        Pgs = "pgs",
+        VobSub = "vobsub",
+        Dvb = "dvb",
+        Teletext = "teletext",
+    }
+}
+
+/// A language as a header states it, as [`AudioTrack::language`] holds it; `None` for
+/// undetermined (`und`, `mis`, `zxx`, `mul`) or nothing.
+pub fn language_tag(stated: &str) -> Option<String> {
+    let tag = stated.trim().trim_end_matches('\0').trim();
+    let (primary, rest) = tag.split_once('-').unwrap_or((tag, ""));
+    let primary = primary.to_ascii_lowercase();
+    if primary.is_empty()
+        || !primary.chars().all(|c| c.is_ascii_alphabetic())
+        || !(2..=8).contains(&primary.len())
+        || matches!(primary.as_str(), "und" | "mis" | "zxx" | "mul")
+    {
+        return None;
+    }
+    let primary = Language::two_letter(&primary)
+        .unwrap_or(&primary)
+        .to_owned();
+    Some(if rest.is_empty() {
+        primary
+    } else {
+        format!("{primary}-{rest}")
+    })
+}
+
+/// A track name as a header states it, cut to [`NAME_KEPT`] characters.
+pub fn track_name(stated: &str) -> Option<String> {
+    let name: String = stated
+        .trim_end_matches('\0')
+        .trim()
+        .chars()
+        .take(NAME_KEPT)
+        .collect();
+    (!name.is_empty()).then_some(name)
 }
 
 /// What a video track's headers say of its dynamic range: Matroska's `Colour` and MP4's

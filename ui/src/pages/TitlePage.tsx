@@ -56,6 +56,7 @@ import {
   dateLabel,
   partDateLabel,
   headerLabels,
+  trackLines,
   heldHdrLabel,
   momentLabel,
   revisionWord,
@@ -1133,6 +1134,13 @@ function Files({ files }: { files: TitleFile[] }) {
               <td data-label="Container">{containerLabel(file.path)}</td>
               <td data-label="Added"><When at={file.added_at} /></td>
             </tr>
+            {trackLines(file.tracks).map(({ kind, line }, index) => (
+              <tr key={index} className="file-track">
+                <td colSpan={8}>
+                  <span className="muted">{kind}</span> {line}
+                </td>
+              </tr>
+            ))}
             {/* Its own row: in a column, a long path squeezes to one letter a line at 390 px. */}
             <tr className="file-path">
               <td colSpan={8}>
@@ -1151,7 +1159,8 @@ function Files({ files }: { files: TitleFile[] }) {
 function fileHover(file: TitleFile): string {
   const { runtime, picture } = headerLabels(file);
   const upgrade = file.wants_better ? "Upgrade" : undefined;
-  return [file.path, runtime, picture, heldHdrLabel(file), momentLabel(file.added_at, Date.now()), upgrade].filter(Boolean).join(" · ");
+  const facts = [file.path, runtime, picture, heldHdrLabel(file), momentLabel(file.added_at, Date.now()), upgrade].filter(Boolean).join(" · ");
+  return [facts, ...trackLines(file.tracks).map(({ kind, line }) => `${kind} ${line}`)].join("\n");
 }
 
 /** How the Title's Profile judges a held film; its Level, or why it meets none, behind a question mark. */

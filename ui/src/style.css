@@ -2417,7 +2417,8 @@ td.num {
   width: auto;
 }
 
-.file-facts .file-path td {
+.file-facts .file-path td,
+.file-facts .file-track td {
   height: auto;
   padding-top: 0;
   border-top: 0;
@@ -4495,7 +4496,8 @@ select {
   }
 
   /* `.stack tr` gives the row its own padding and rule; the path still joins the row above. */
-  .file-facts .file-path {
+  .file-facts .file-path,
+  .file-facts .file-track {
     padding-top: 0;
     border-top: 0;
   }

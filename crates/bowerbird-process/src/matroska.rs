@@ -1,19 +1,24 @@
 //! Matroska and WebM: Info's duration and title, the first video track's picture size and
 //! color (its Colour, Dolby Vision mapping, codec, CodecPrivate's sequence header and its
-//! first frame), and the Segment's tags. Only Info, Tracks, Tags and SeekHead are
-//! read, each by a fixed number of levels, and the first Cluster's first video block;
-//! everything else (Chapters, Attachments, later Clusters) is skipped by seeking.
+//! first frame), every track entry's codec, language and flags, and the Segment's tags.
+//! Only Info, Tracks, Tags and SeekHead are read, each by a fixed number of levels, and the
+//! first Cluster's first video block; everything else (Chapters, Attachments, later
+//! Clusters) is skipped by seeking.
 
 use std::io::{Read, Seek};
 use std::time::Duration;
 
-use bowerbird_core::plugin::{Container, Picture};
+use bowerbird_core::plugin::{
+    AudioCodec, AudioTrack, Container, Picture, SubtitleFormat, SubtitleTrack, VideoCodec,
+    VideoTrack, language_tag, track_name,
+};
 
 use crate::bounded_file::BoundedFile;
 use crate::color::{DOLBY_VISION, StreamColor, color, eight_bit_fourcc};
 use crate::first_frame::{self, FirstFrame, Units};
 use crate::header_reader::{non_empty, year};
 use crate::sequence_header::{self, Codec, Record};
+use crate::tracks::{fourcc_codec, frame_rate, keep, wave_codec};
 
 const EBML: u32 = 0x1A45_DFA3;
 const SEGMENT: u32 = 0x1853_8067;
@@ -34,6 +39,16 @@ const PIXEL_WIDTH: u32 = 0xB0;
 const PIXEL_HEIGHT: u32 = 0xBA;
 const COLOUR: u32 = 0x55B0;
 const TRANSFER_CHARACTERISTICS: u32 = 0x55BA;
+const BITS_PER_CHANNEL: u32 = 0x55B2;
+const TRACK_TYPE: u32 = 0x83;
+const FLAG_DEFAULT: u32 = 0x88;
+const FLAG_FORCED: u32 = 0x55AA;
+const NAME: u32 = 0x536E;
+const LANGUAGE: u32 = 0x22_B59C;
+const LANGUAGE_BCP47: u32 = 0x22_B59D;
+const AUDIO: u32 = 0xE1;
+const CHANNELS: u32 = 0x9F;
+const DEFAULT_DURATION: u32 = 0x23_E383;
 const BLOCK_ADDITION_MAPPING: u32 = 0x41E4;
 const BLOCK_ADD_ID_TYPE: u32 = 0x41E7;
 const BLOCK_ADD_ID_EXTRA_DATA: u32 = 0x41ED;
@@ -130,6 +145,9 @@ pub(crate) fn read<R: Read + Seek>(file: &mut BoundedFile<R>) -> Result<Containe
     let info = bodies.info.ok_or("no Info")?;
     let mut container = Container::default();
     read_info(&info, &mut container)?;
+    if let Some(tracks) = &bodies.tracks {
+        (container.tracks.audio, container.tracks.subtitles) = audio_and_subtitles(tracks)?;
+    }
     if let Some(tracks) = bodies.tracks
         && let Some(track) = video(&tracks)?
     {
@@ -141,13 +159,14 @@ pub(crate) fn read<R: Read + Seek>(file: &mut BoundedFile<R>) -> Result<Containe
             })
             .and_then(Result::ok)
             .unwrap_or_default();
+        let stream = track.stream.or(frame.stream);
         container.picture = Some(track.picture);
-        container.color = color(
-            track.transfer,
-            track.dolby_vision,
-            track.stream.or(frame.stream),
-            frame.color,
-        );
+        container.color = color(track.transfer, track.dolby_vision, stream, frame.color);
+        container.tracks.video = Some(VideoTrack {
+            codec: track.codec,
+            bit_depth: stream.bits.or(track.bits_per_channel),
+            frame_rate: (track.default_duration).and_then(|nanos| frame_rate(nanos, 1_000_000_000)),
+        });
     }
     if let Some(tags) = bodies.tags {
         read_tags(&tags, &mut container)?;
@@ -335,8 +354,13 @@ fn read_info(info: &[u8], container: &mut Container) -> Result<(), String> {
 }
 
 /// What the first track with video settings states of its picture and color.
-struct VideoTrack<'a> {
+struct VideoEntry<'a> {
     picture: Picture,
+    codec: Option<VideoCodec>,
+    /// Colour's `BitsPerChannel`.
+    bits_per_channel: Option<u8>,
+    /// Nanoseconds a frame.
+    default_duration: Option<u64>,
     number: Option<u64>,
     transfer: Option<u64>,
     dolby_vision: Option<&'a [u8]>,
@@ -345,7 +369,7 @@ struct VideoTrack<'a> {
     units: Option<Units>,
 }
 
-fn video(tracks: &[u8]) -> Result<Option<VideoTrack<'_>>, String> {
+fn video(tracks: &[u8]) -> Result<Option<VideoEntry<'_>>, String> {
     for (id, entry) in children(tracks)? {
         if id != TRACK_ENTRY {
             continue;
@@ -359,6 +383,7 @@ fn video(tracks: &[u8]) -> Result<Option<VideoTrack<'_>>, String> {
             height: 0,
         };
         let mut transfer = None;
+        let mut bits_per_channel = None;
         for (id, value) in children(video)? {
             let pixels = || uint(value).map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX));
             match id {
@@ -366,11 +391,13 @@ fn video(tracks: &[u8]) -> Result<Option<VideoTrack<'_>>, String> {
                 PIXEL_HEIGHT => picture.height = pixels(),
                 COLOUR => {
                     // A malformed Colour is no color, as in MP4: the file still reads.
-                    transfer = children(value)
-                        .unwrap_or_default()
-                        .into_iter()
-                        .find(|(id, _)| *id == TRANSFER_CHARACTERISTICS)
-                        .and_then(|(_, value)| uint(value));
+                    let colour = children(value).unwrap_or_default();
+                    let find = |wanted| colour.iter().find(|(id, _)| *id == wanted);
+                    transfer = find(TRANSFER_CHARACTERISTICS).and_then(|(_, value)| uint(value));
+                    bits_per_channel = find(BITS_PER_CHANNEL)
+                        .and_then(|(_, value)| uint(value))
+                        .and_then(|bits| u8::try_from(bits).ok())
+                        .filter(|bits| *bits > 0);
                 }
                 _ => {}
             }
@@ -398,7 +425,21 @@ fn video(tracks: &[u8]) -> Result<Option<VideoTrack<'_>>, String> {
         let nal = |codec, length_size: fn(&[u8]) -> Option<u64>| {
             length_size(private).map(|size| Units::Nal(codec, size))
         };
-        let (stream, units) = match field(CODEC_ID).map(text).as_deref() {
+        let codec_id = field(CODEC_ID).map(text);
+        let codec = match codec_id.as_deref() {
+            Some("V_MPEG4/ISO/AVC") => Some(VideoCodec::H264),
+            Some("V_MPEGH/ISO/HEVC") => Some(VideoCodec::Hevc),
+            Some("V_AV1") => Some(VideoCodec::Av1),
+            Some("V_VP9") => Some(VideoCodec::Vp9),
+            Some("V_MPEG1") => Some(VideoCodec::Mpeg1),
+            Some("V_MPEG2") => Some(VideoCodec::Mpeg2),
+            Some("V_MPEG4/ISO/SP" | "V_MPEG4/ISO/ASP" | "V_MPEG4/ISO/AP") => {
+                Some(VideoCodec::Mpeg4Part2)
+            }
+            Some("V_MS/VFW/FOURCC") => private.get(16..20).and_then(fourcc_codec),
+            _ => None,
+        };
+        let (stream, units) = match codec_id.as_deref() {
             Some("V_MPEGH/ISO/HEVC") => (
                 record(Record::Hevc),
                 nal(Codec::Hevc, sequence_header::hvcc_length_size),
@@ -418,8 +459,11 @@ fn video(tracks: &[u8]) -> Result<Option<VideoTrack<'_>>, String> {
             }
             _ => (StreamColor::default(), None),
         };
-        return Ok(Some(VideoTrack {
+        return Ok(Some(VideoEntry {
             picture,
+            codec,
+            bits_per_channel,
+            default_duration: field(DEFAULT_DURATION).and_then(uint),
             number: field(TRACK_NUMBER).and_then(uint),
             transfer,
             dolby_vision,
@@ -428,6 +472,109 @@ fn video(tracks: &[u8]) -> Result<Option<VideoTrack<'_>>, String> {
         }));
     }
     Ok(None)
+}
+
+/// Every audio and subtitle track entry. Matroska's schema states what an absent element
+/// means: `Language` is `eng`, `FlagDefault` 1, `FlagForced` 0, `Channels` 1. mkvmerge
+/// leaves out an element equal to its default, so those absences are statements.
+fn audio_and_subtitles(tracks: &[u8]) -> Result<(Vec<AudioTrack>, Vec<SubtitleTrack>), String> {
+    const AUDIO_TYPE: u64 = 2;
+    const SUBTITLE_TYPE: u64 = 17;
+    let mut audio = Vec::new();
+    let mut subtitles = Vec::new();
+    for (id, entry) in children(tracks)? {
+        if id != TRACK_ENTRY {
+            continue;
+        }
+        // A malformed entry loses only itself, never the video track's facts.
+        let Ok(entry) = children(entry) else {
+            continue;
+        };
+        let field = |wanted| entry.iter().find(|(id, _)| *id == wanted).map(|f| f.1);
+        let flag = |wanted, absent| Some(field(wanted).and_then(uint).map_or(absent, |n| n != 0));
+        let language = match field(LANGUAGE_BCP47) {
+            Some(tag) => language_tag(&text(tag)),
+            None => language_tag(&field(LANGUAGE).map_or_else(|| "eng".to_owned(), text)),
+        };
+        let name = field(NAME).and_then(|name| track_name(&text(name)));
+        let codec_id = field(CODEC_ID).map(text).unwrap_or_default();
+        match field(TRACK_TYPE).and_then(uint) {
+            Some(AUDIO_TYPE) => {
+                let settings = field(AUDIO)
+                    .map(|audio| children(audio).unwrap_or_default())
+                    .unwrap_or_default();
+                let channels = settings
+                    .iter()
+                    .find(|(id, _)| *id == CHANNELS)
+                    .map_or(Some(1), |(_, value)| uint(value))
+                    .and_then(|n| u8::try_from(n).ok())
+                    .filter(|n| *n > 0);
+                // A WAVEFORMATEX: its format tag first.
+                let wave = || {
+                    let private = field(CODEC_PRIVATE)?;
+                    wave_codec(u16::from_le_bytes([*private.first()?, *private.get(1)?]))
+                };
+                keep(
+                    &mut audio,
+                    AudioTrack {
+                        codec: audio_codec(&codec_id)
+                            .or_else(|| (codec_id == "A_MS/ACM").then(wave).flatten()),
+                        channels,
+                        language,
+                        atmos: None,
+                        default: flag(FLAG_DEFAULT, true),
+                        name,
+                    },
+                );
+            }
+            Some(SUBTITLE_TYPE) => keep(
+                &mut subtitles,
+                SubtitleTrack {
+                    format: subtitle_format(&codec_id),
+                    language,
+                    forced: flag(FLAG_FORCED, false),
+                    default: flag(FLAG_DEFAULT, true),
+                    name,
+                },
+            ),
+            _ => {}
+        }
+    }
+    Ok((audio, subtitles))
+}
+
+fn audio_codec(codec_id: &str) -> Option<AudioCodec> {
+    use AudioCodec as A;
+    Some(match codec_id {
+        "A_AC3" | "A_AC3/BSID9" | "A_AC3/BSID10" => A::Ac3,
+        "A_EAC3" => A::Eac3,
+        // mkvmerge writes `A_DTS` for DTS-HD MA too.
+        "A_DTS" => A::Dts,
+        "A_DTS/EXPRESS" => A::DtsExpress,
+        "A_DTS/LOSSLESS" => A::DtsHdMa,
+        "A_TRUEHD" | "A_MLP" => A::TrueHd,
+        "A_FLAC" => A::Flac,
+        "A_OPUS" => A::Opus,
+        "A_VORBIS" => A::Vorbis,
+        "A_MPEG/L3" => A::Mp3,
+        "A_MPEG/L2" => A::Mp2,
+        "A_PCM/INT/LIT" | "A_PCM/INT/BIG" | "A_PCM/FLOAT/IEEE" => A::Pcm,
+        aac if aac.starts_with("A_AAC") => A::Aac,
+        _ => return None,
+    })
+}
+
+fn subtitle_format(codec_id: &str) -> Option<SubtitleFormat> {
+    use SubtitleFormat as S;
+    Some(match codec_id {
+        "S_TEXT/UTF8" | "S_TEXT/ASCII" => S::Srt,
+        "S_TEXT/ASS" | "S_TEXT/SSA" | "S_ASS" | "S_SSA" => S::Ass,
+        "S_TEXT/WEBVTT" => S::WebVtt,
+        "S_HDMV/PGS" => S::Pgs,
+        "S_VOBSUB" => S::VobSub,
+        "S_DVBSUB" => S::Dvb,
+        _ => return None,
+    })
 }
 
 /// The facts of track `number`'s first frame: its first block in `cluster`.

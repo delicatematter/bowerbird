@@ -19,6 +19,7 @@ import {
   DECIDED_BY_WORDS,
   groupWords,
   headerLabels,
+  trackLines,
   heldHdrLabel,
   inClientWords,
   isFrequency,
@@ -742,4 +743,26 @@ test("#2488: a comparison's line and cells read as the server writes them", () =
       assert.equal(factCell(fact, c.comparison.release), release, `${c.line} ${fact}`);
     }
   }
+});
+
+test("#2565: one dense line per track, languages by name, unknown facts left out", () => {
+  const lines = trackLines({
+    video: { codec: "hevc", bit_depth: 10, frame_rate: 23976 },
+    audio: [
+      { codec: "truehd", channels: 8, language: "en", atmos: true, default: true, name: "Main" },
+      { codec: "ac3", channels: 6, language: "pt-BR" },
+      { language: "yue" },
+    ],
+    subtitles: [{ format: "pgs", language: "hu", forced: true, default: false }, {}],
+  });
+  assert.deepEqual(lines, [
+    { kind: "Video", line: "HEVC · 10-bit · 23.976 fps" },
+    { kind: "Audio", line: "TrueHD 7.1 · Atmos · English · Default · Main" },
+    { kind: "Audio", line: "AC-3 5.1 · Brazilian Portuguese" },
+    { kind: "Audio", line: "Cantonese" },
+    { kind: "Subtitles", line: "PGS · Hungarian · Forced" },
+    { kind: "Subtitles", line: "" },
+  ]);
+  assert.deepEqual(trackLines(undefined), []);
+  assert.deepEqual(trackLines({ video: { frame_rate: 25000 } }), [{ kind: "Video", line: "25 fps" }]);
 });

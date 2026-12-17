@@ -1,11 +1,14 @@
-//! AVI's RIFF headers: `avih`, each stream's `strh` and `strf`, and OpenDML's `dmlh`.
+//! AVI's RIFF headers: `avih`, each stream's `strh`, `strf` and `strn`, and OpenDML's `dmlh`.
 
 use std::time::Duration;
 
-use bowerbird_core::plugin::{Container, Picture};
+use bowerbird_core::plugin::{
+    AudioTrack, Container, Picture, SubtitleTrack, Tracks, VideoCodec, VideoTrack, track_name,
+};
 
 use crate::color::{StreamColor, color, eight_bit_fourcc};
 use crate::first_frame::FrameColor;
+use crate::tracks::{fourcc_codec, frame_rate, keep, wave_codec};
 
 /// How much of the file's start is read: `hdrl` sits there, before the frames.
 pub(crate) const HEAD: u64 = 1 << 20;
@@ -31,14 +34,17 @@ pub(crate) fn read(head: &[u8]) -> Result<Container, String> {
     let mut main = None;
     let mut video = None;
     let mut grand_frames = 0;
+    let mut tracks = Tracks::default();
     for (id, data) in chunks(hdrl) {
         match &id {
             b"avih" => main = MainHeader::parse(data),
             b"LIST" => {
-                if let Some(strl) = list(id, data, b"strl")
-                    && video.is_none()
-                {
-                    video = VideoStream::parse(strl);
+                if let Some(strl) = list(id, data, b"strl") {
+                    match VideoStream::parse(strl) {
+                        Some(stream) if video.is_none() => video = Some(stream),
+                        Some(_) => {}
+                        None => other_stream(strl, &mut tracks),
+                    }
                 } else if let Some(odml) = list(id, data, b"odml") {
                     for (id, data) in chunks(odml) {
                         if &id == b"dmlh" {
@@ -78,10 +84,16 @@ pub(crate) fn read(head: &[u8]) -> Result<Container, String> {
         Some(v) if v.eight_bits => StreamColor::EIGHT_BITS,
         _ => StreamColor::default(),
     };
+    tracks.video = video.map(|v| VideoTrack {
+        codec: v.codec,
+        bit_depth: stream.bits,
+        frame_rate: frame_rate(u64::from(v.scale), u64::from(v.rate)),
+    });
     Ok(Container {
         duration,
         picture,
         color: color(None, None, stream, FrameColor::default()),
+        tracks,
         ..Container::default()
     })
 }
@@ -113,6 +125,7 @@ struct VideoStream {
     picture: Option<Picture>,
     /// Its codec, which `strf` names, carries no more than 8 bits.
     eight_bits: bool,
+    codec: Option<VideoCodec>,
 }
 
 impl VideoStream {
@@ -131,6 +144,7 @@ impl VideoStream {
                         length: le32(data, 32)?,
                         picture: None,
                         eight_bits: false,
+                        codec: None,
                     });
                 }
                 b"strf" => {
@@ -139,6 +153,7 @@ impl VideoStream {
                     let height = le32(data, 8).map(|h| (h as i32).unsigned_abs());
                     if let Some(stream) = &mut found {
                         stream.eight_bits = data.get(16..20).is_some_and(eight_bit_fourcc);
+                        stream.codec = data.get(16..20).and_then(fourcc_codec);
                     }
                     if let (Some(stream), Some(width), Some(height)) = (&mut found, width, height)
                         && width > 0
@@ -151,6 +166,50 @@ impl VideoStream {
             }
         }
         found
+    }
+}
+
+/// An audio or subtitle stream: `strh` names its kind, a WAVEFORMATEX in `strf` its codec
+/// and channels, `strn` its name. AVI states no language or default.
+fn other_stream(strl: &[u8], tracks: &mut Tracks) {
+    let mut kind = None;
+    let mut format = None;
+    let mut name = None;
+    for (id, data) in chunks(strl) {
+        match &id {
+            b"strh" => kind = data.get(..4),
+            b"strf" => format = Some(data),
+            b"strn" => name = track_name(&String::from_utf8_lossy(data)),
+            _ => {}
+        }
+    }
+    match kind {
+        Some(b"auds") => {
+            let le16 = |at: usize| {
+                let bytes = format?.get(at..at + 2)?;
+                Some(u16::from_le_bytes([bytes[0], bytes[1]]))
+            };
+            keep(
+                &mut tracks.audio,
+                AudioTrack {
+                    codec: le16(0).and_then(wave_codec),
+                    channels: le16(2)
+                        .and_then(|n| u8::try_from(n).ok())
+                        .filter(|n| *n > 0),
+                    name,
+                    ..AudioTrack::default()
+                },
+            );
+        }
+        // DivX's XSUB, whose format is not named here.
+        Some(b"txts") => keep(
+            &mut tracks.subtitles,
+            SubtitleTrack {
+                name,
+                ..SubtitleTrack::default()
+            },
+        ),
+        _ => {}
     }
 }
 

@@ -230,3 +230,72 @@ async fn a_held_episode_proven_sdr_by_its_headers_loses_to_hdr_in_every_reader()
     .await;
     served.agree("hdr_gain");
 }
+
+/// #2565: a film held under a name that states no language, whose audio tracks state
+/// Hungarian: every reader holds it as Hungarian, and the original betters it.
+///
+/// Mutation: `held_file` taking the name's languages over the tracks': the step and the pick list read
+/// `in_range`.
+#[tokio::test]
+async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_reader() {
+    let world = World::new();
+    let offered = Release {
+        bytes: Some(8 * GB),
+        ..common::release_from("fake", "Glass.Orchard.2019.1080p.WEB-DL-GRP")
+    };
+    let tracker = FakeFeed::finding(vec![offered.clone()]);
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", tracker)]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, part_id) = world
+        .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
+        .await;
+    let held = HeldFile {
+        path: "Glass Orchard (2019)/Glass Orchard (2019) WEBDL-1080p.mkv",
+        quality: json!({"source": "web_dl", "resolution": "1080p"}),
+        bytes: 8 * GB,
+    };
+    hold(&world, part_id, held).await;
+    world
+        .store
+        .call(|c| {
+            c.execute(
+                r#"UPDATE media_file SET body = json_set(body, '$.tracks',
+                     json('{"audio": [{"codec": "ac3", "language": "hu"}]}'))"#,
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let title_id = want.title.id.clone();
+    let served = served(
+        &world,
+        &engine,
+        &profiles,
+        (title_id.clone(), json!({ "title_id": title_id })),
+        &offered,
+        json!({
+            "profile_id": "hd", "title_id": title_id,
+            "releases": [{ "name": offered.name, "bytes": offered.bytes }],
+        }),
+    )
+    .await;
+    // release_explain judges this Want as done, so by Level alone: #2544.
+    for (reader, compared) in [
+        ("the Job's step", &served.step),
+        ("the pick list", &served.listed),
+    ] {
+        assert_eq!(compared["reason"], "language_up", "{reader}: {compared:#}");
+    }
+    for compared in [&served.step, &served.listed, &served.explained] {
+        assert_eq!(compared["held"]["language"], "hungarian", "{compared:#}");
+    }
+}

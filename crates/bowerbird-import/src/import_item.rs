@@ -1482,6 +1482,7 @@ mod tests {
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    tracks: None,
                     piece: None,
                 },
             )?;
@@ -1525,6 +1526,7 @@ mod tests {
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    tracks: None,
                     piece: None,
                 };
                 media_file::record_by_hand(connection, &new).unwrap();

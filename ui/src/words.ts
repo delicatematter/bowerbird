@@ -1,5 +1,9 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  AudioCodec,
+  SubtitleFormat,
+  Tracks,
+  VideoCodec,
   BestMissed,
   Comparison,
   Fact,
@@ -695,6 +699,98 @@ export function headerLabels(file: TitleFile): { runtime?: string; picture?: str
     // Overall: the whole file's bytes over its length, audio and subtitles included.
     bitrate: seconds ? bitrateLabel((file.bytes * 8) / seconds) : undefined,
   };
+}
+
+const VIDEO_CODEC_WORDS: Record<VideoCodec, string> = {
+  h264: "H.264",
+  hevc: "HEVC",
+  av1: "AV1",
+  vp9: "VP9",
+  mpeg1: "MPEG-1",
+  mpeg2: "MPEG-2",
+  mpeg4_part2: "MPEG-4",
+  vc1: "VC-1",
+};
+
+const AUDIO_CODEC_WORDS: Record<AudioCodec, string> = {
+  aac: "AAC",
+  ac3: "AC-3",
+  eac3: "E-AC-3",
+  dts: "DTS",
+  dts_hd_ma: "DTS-HD MA",
+  dts_hd_hra: "DTS-HD HRA",
+  dts_express: "DTS Express",
+  dts_x: "DTS:X",
+  truehd: "TrueHD",
+  flac: "FLAC",
+  opus: "Opus",
+  vorbis: "Vorbis",
+  mp2: "MP2",
+  mp3: "MP3",
+  pcm: "PCM",
+};
+
+const SUBTITLE_FORMAT_WORDS: Record<SubtitleFormat, string> = {
+  srt: "SRT",
+  ass: "ASS",
+  webvtt: "WebVTT",
+  timed_text: "Timed text",
+  pgs: "PGS",
+  vobsub: "VobSub",
+  dvb: "DVB",
+  teletext: "Teletext",
+};
+
+/** "5.1" for 6 channels, "7.1" for 8, "2.0" for 2; any other count as "3 ch". */
+function channelsLabel(channels: number): string {
+  const layouts: Record<number, string> = { 1: "1.0", 2: "2.0", 6: "5.1", 8: "7.1" };
+  return layouts[channels] ?? `${channels} ch`;
+}
+
+const LANGUAGE_NAMES = new Intl.DisplayNames(["en"], { type: "language" });
+
+/** "English" for `en`, "Brazilian Portuguese" for `pt-BR`; the tag itself when it names no language. */
+function languageName(tag: string): string {
+  try {
+    return LANGUAGE_NAMES.of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
+
+/** One dense line per track a file's headers state, video first: "TrueHD 7.1 · English · Default · Main". */
+export function trackLines(tracks: Tracks | null | undefined): { kind: string; line: string }[] {
+  if (!tracks) return [];
+  const join = (parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" \u00b7 ");
+  const lines: { kind: string; line: string }[] = [];
+  const video = tracks.video;
+  if (video) {
+    const rate = video.frame_rate == null ? undefined : `${Number((video.frame_rate / 1000).toFixed(3))} fps`;
+    const line = join([video.codec && VIDEO_CODEC_WORDS[video.codec], video.bit_depth != null && `${video.bit_depth}-bit`, rate]);
+    if (line) lines.push({ kind: "Video", line });
+  }
+  for (const audio of tracks.audio ?? []) {
+    const codec = [audio.codec && AUDIO_CODEC_WORDS[audio.codec], audio.channels != null && channelsLabel(audio.channels)];
+    const line = join([
+      codec.filter(Boolean).join(" "),
+      audio.atmos && "Atmos",
+      audio.language && languageName(audio.language),
+      audio.default && "Default",
+      audio.name,
+    ]);
+    lines.push({ kind: "Audio", line });
+  }
+  for (const subtitle of tracks.subtitles ?? []) {
+    const line = join([
+      subtitle.format && SUBTITLE_FORMAT_WORDS[subtitle.format],
+      subtitle.language && languageName(subtitle.language),
+      subtitle.forced && "Forced",
+      subtitle.default && "Default",
+      subtitle.name,
+    ]);
+    lines.push({ kind: "Subtitles", line });
+  }
+  return lines;
 }
 
 /** A held file's HDR: its HDR, SDR once its headers show none, absent while not known (#2391). */

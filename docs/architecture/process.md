@@ -89,3 +89,9 @@
 **Over:** `needs_help` on the first one.
 **Because:** the fix is another Release; the Refusal keeps the next search off this one. Retries have no limit (#1055).
 **Revisit if:** a Processor fails for a reason another Release would share (a missing tool), which should go `needs_help` instead.
+
+### A track fact is what the headers state, Matroska's schema defaults included
+**Chose:** An absent Matroska `Language`, `FlagDefault`, `FlagForced` or `Channels` reads as the schema's default (English, default, not forced, 1). `und` reads not known. MP4's frame rate only from a single `stts` run. A held file's languages come from its audio tracks only when every track states one Bowerbird names.
+**Over:** Treating an absent element as not known; averaging `stts`; mixing stated and named languages.
+**Because:** mkvmerge leaves out an element equal to its default, so an English track often has no `Language`; ffprobe reads it the same way. An `stts` of alternating 672 and 656 at a 16000 timescale averages to 24.096, not 23.976. One unnamed track could be the language that counts.
+**Revisit if:** A muxer is found that leaves out `Language` on a track that is not English.

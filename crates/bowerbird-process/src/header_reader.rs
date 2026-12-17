@@ -117,7 +117,9 @@ mod tests {
     use std::time::Duration;
 
     use bowerbird_core::Resolution;
-    use bowerbird_core::plugin::Unchecked;
+    use bowerbird_core::plugin::{
+        AudioCodec, AudioTrack, Tracks, Unchecked, VideoCodec, VideoTrack,
+    };
 
     use super::*;
 
@@ -140,6 +142,21 @@ mod tests {
                     dolby_vision: false,
                     hdr: None,
                 }),
+                // #2565: its one audio track states `und`.
+                tracks: Tracks {
+                    video: Some(VideoTrack {
+                        codec: Some(VideoCodec::H264),
+                        bit_depth: Some(8),
+                        frame_rate: Some(23_976),
+                    }),
+                    audio: vec![AudioTrack {
+                        codec: Some(AudioCodec::Ac3),
+                        channels: Some(6),
+                        default: Some(true),
+                        ..AudioTrack::default()
+                    }],
+                    subtitles: Vec::new(),
+                },
                 ..Container::default()
             }
         );

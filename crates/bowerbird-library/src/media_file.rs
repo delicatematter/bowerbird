@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{IndexerId, MediaFileId, MediaPathId, PartId, TitleId};
-use bowerbird_core::plugin::{Container, ReadFailure, Unchecked, unchecked};
+use bowerbird_core::plugin::{Container, ReadFailure, Tracks, Unchecked, unchecked};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     ExternalIds, Incomplete, Kind, Language, LibraryPath, Numbering, Part, PartState, Quality,
@@ -192,6 +192,7 @@ pub fn adopt(
                     unchecked: unchecked_on_disk(&piece.path),
                     judged_bytes: None,
                     header: Header::default(),
+                    tracks: None,
                     piece: number,
                 },
             )?;
@@ -290,6 +291,7 @@ pub fn adopt(
                         unchecked: unchecked_on_disk(&episode.path),
                         judged_bytes: None,
                         header: Header::default(),
+                        tracks: None,
                         piece: None,
                     },
                 )?;
@@ -702,6 +704,7 @@ pub fn replace_in_place(
             replaced_by: None,
             gone_at: None,
             header: Header::default(),
+            tracks: None,
             headers_read: None,
             read_failed: false,
             judged_bytes: None,
@@ -1222,6 +1225,7 @@ pub fn fill_read(
                 }
                 match found {
                     Ok(Some(container)) => {
+                        file.tracks = Some(container.tracks.clone());
                         let read = Header::from(container);
                         let header = &mut file.header;
                         header.running_seconds = read.running_seconds.or(header.running_seconds);
@@ -1482,6 +1486,8 @@ pub struct NewMediaFile {
     /// See [`MediaFile::judged_bytes`]; none for an adopted file.
     pub judged_bytes: Option<u64>,
     pub header: Header,
+    /// See [`MediaFile::tracks`].
+    pub tracks: Option<Tracks>,
     /// See [`MediaFile::piece`].
     pub piece: Option<u32>,
 }
@@ -1540,6 +1546,10 @@ pub struct MediaFile {
     pub piece: Option<u32>,
     #[serde(flatten)]
     pub header: Header,
+    /// What its headers state of each track, as the last read of them that worked found;
+    /// none until a build that reads tracks read them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracks: Option<Tracks>,
     /// Its headers' last read, unless that read failed. A scan reads them again only when
     /// this build has not or the file changed since (#2394).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1653,6 +1663,7 @@ fn record_with(
         gone_at: None,
         piece: file.piece,
         header: file.header,
+        tracks: file.tracks.clone(),
         headers_read: None,
         read_failed: false,
         judged_bytes: file.judged_bytes,
@@ -2177,6 +2188,7 @@ mod tests {
                     revision: Revision::default(),
                     unchecked: None,
                     header: Header::default(),
+                    tracks: None,
                     judged_bytes: None,
                     piece: None,
                 };
@@ -2265,6 +2277,7 @@ mod tests {
                     revision: Revision::default(),
                     unchecked: None,
                     header: Header::default(),
+                    tracks: None,
                     judged_bytes: None,
                     piece: None,
                 };
@@ -2331,6 +2344,7 @@ mod tests {
                         unchecked: None,
                         judged_bytes: None,
                         header: Default::default(),
+                        tracks: None,
                         piece: None,
                     },
                 )?;

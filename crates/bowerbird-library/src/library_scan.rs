@@ -2703,6 +2703,7 @@ mod tests {
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    tracks: None,
                     piece: None,
                 };
                 let id = media_file::record(connection, &file)?;
@@ -2794,6 +2795,7 @@ mod tests {
                             unchecked: None,
                             judged_bytes: None,
                             header: Default::default(),
+                            tracks: None,
                             piece: None,
                         };
                         let id = media_file::record(connection, &file)?;
@@ -2990,6 +2992,7 @@ mod tests {
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    tracks: None,
                     piece: None,
                 };
                 let id = media_file::record(connection, &file)?;
@@ -6928,6 +6931,7 @@ mod tests {
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    tracks: None,
                     piece,
                 };
                 media_file::record(c, &new("other", "Heat (1995)/Heat (1995).avi", None))?;

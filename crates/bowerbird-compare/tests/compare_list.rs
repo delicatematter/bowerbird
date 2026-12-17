@@ -407,6 +407,7 @@ impl World {
             revision: Revision::default(),
             unchecked: None,
             judged_bytes: None,
+            tracks: None,
             header: Header {
                 running_seconds: Some(7200),
                 ..Header::default()
@@ -2249,6 +2250,7 @@ impl World {
                     revision: Revision::default(),
                     unchecked: None,
                     judged_bytes: None,
+                    tracks: None,
                     header: Header {
                         running_seconds: Some(7200),
                         ..Header::default()

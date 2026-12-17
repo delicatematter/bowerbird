@@ -129,6 +129,7 @@ async fn lib(wanted: bool) -> Lib {
                 unchecked: None,
                 judged_bytes: None,
                 header: Default::default(),
+                tracks: None,
                 piece: None,
             };
             media_file::record_placed(c, &file, &release_from("tracker", HELD))

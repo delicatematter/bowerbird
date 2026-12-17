@@ -495,6 +495,7 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    tracks: None,
                     piece: None,
                 },
             )?;

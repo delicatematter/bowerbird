@@ -293,6 +293,7 @@ async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
                     unchecked: None,
                     judged_bytes: None,
                     header: Default::default(),
+                    tracks: None,
                     piece: None,
                 };
                 media_file::record(c, &file)?;
@@ -550,6 +551,7 @@ async fn complete_is_every_part_out_held_wanted_or_not() {
                         unchecked: None,
                         judged_bytes: None,
                         header: Default::default(),
+                        tracks: None,
                         piece: None,
                     };
                     media_file::record(c, &file)?;

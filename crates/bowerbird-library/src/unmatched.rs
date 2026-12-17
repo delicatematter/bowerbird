@@ -244,6 +244,7 @@ impl Operation for LibraryAdopt {
                             unchecked: media_file::unchecked_on_disk(&input.path),
                             judged_bytes: None,
                             header: Default::default(),
+                            tracks: None,
                             piece: None,
                         },
                     )?;
@@ -307,6 +308,7 @@ pub fn adopt_known(
                 unchecked: media_file::unchecked_on_disk(path),
                 judged_bytes: None,
                 header: Default::default(),
+                tracks: None,
                 piece: None,
             },
         )?);

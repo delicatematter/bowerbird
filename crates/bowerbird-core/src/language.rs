@@ -1,6 +1,7 @@
 pub use bowerbird_metadata_types::language::Language;
 use serde::Serialize;
 
+use crate::plugin::AudioTrack;
 use crate::tag::Tag;
 use crate::title::Title;
 
@@ -121,6 +122,35 @@ pub struct Spoken {
 /// is French (#1137).
 fn named(stated: &[Language]) -> impl Iterator<Item = Language> + '_ {
     (stated.iter().copied()).filter(|language| *language != Language::Original)
+}
+
+/// The languages a file's audio tracks state, each once in track order: what a held file is
+/// judged by over its name. `None` unless every track states one Bowerbird names: a track
+/// of a language not known could be the one that counts.
+pub fn heard(audio: &[AudioTrack]) -> Option<Vec<Language>> {
+    let mut heard = Vec::new();
+    for track in audio {
+        let language = of_tag(track.language.as_deref()?)?;
+        if !heard.contains(&language) {
+            heard.push(language);
+        }
+    }
+    (!heard.is_empty()).then_some(heard)
+}
+
+/// The Language a BCP 47 tag names: its region only where a Language has one.
+fn of_tag(tag: &str) -> Option<Language> {
+    let (primary, region) = tag.split_once('-').unwrap_or((tag, ""));
+    let language = Language::from_code(primary)?;
+    let region = region.to_ascii_uppercase();
+    Some(match (language, region.as_str()) {
+        (Language::Portuguese, "BR") => Language::PortugueseBr,
+        (Language::Spanish, region) if region != "ES" && !region.is_empty() => {
+            Language::SpanishLatino
+        }
+        (Language::Dutch, "BE") => Language::Flemish,
+        (language, _) => language,
+    })
 }
 
 /// `Italian, English`.

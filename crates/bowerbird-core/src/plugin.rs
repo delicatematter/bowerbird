@@ -14,7 +14,9 @@ mod rule;
 
 pub use blame::{Blame, cannot_read};
 pub use container_reader::{
-    Color, Container, ContainerReader, Picture, ReadFailure, Unchecked, unchecked,
+    AudioCodec, AudioTrack, Color, Container, ContainerReader, NAME_KEPT, Picture, ReadFailure,
+    SubtitleFormat, SubtitleTrack, TRACKS_KEPT, Tracks, Unchecked, VideoCodec, VideoTrack,
+    language_tag, track_name, unchecked,
 };
 pub use download_client::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFigures, DownloadFile,

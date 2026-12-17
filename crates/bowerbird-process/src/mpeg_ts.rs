@@ -1,14 +1,18 @@
-//! MPEG-TS and Blu-ray's M2TS: the program tables for a video stream and Dolby Vision, the
-//! stream's sequence header and frames for the picture and color, and the first and last clock
-//! reference for the duration.
+//! MPEG-TS and Blu-ray's M2TS: the program tables for every stream's codec and language and
+//! for Dolby Vision, the video stream's sequence header and frames for the picture and color,
+//! and the first and last clock reference for the duration.
 
 use std::time::Duration;
 
-use bowerbird_core::plugin::Container;
+use bowerbird_core::plugin::{
+    AudioCodec, AudioTrack, Container, SubtitleFormat, SubtitleTrack, Tracks, VideoCodec,
+    VideoTrack, language_tag,
+};
 
 use crate::color::color;
 use crate::first_frame::FrameColor;
 use crate::sequence_header::{self, Codec};
+use crate::tracks::keep;
 
 /// Read from the start: the tables repeat every 100 ms, a sequence header at least every
 /// few seconds, which at Blu-ray rates is a few MiB.
@@ -38,7 +42,7 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
     let program = head_packets
         .iter()
         .filter(|p| p.pid == pmt_pid)
-        .find_map(|p| pmt(p.section()?))
+        .find_map(|p| pmt(p.section()?, stride != PACKET))
         .ok_or("no program map table")?;
     let first_clock = head_packets
         .iter()
@@ -69,9 +73,15 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
         }
         _ => None,
     };
+    let mut tracks = Tracks {
+        video: None,
+        audio: program.audio,
+        subtitles: program.subtitles,
+    };
     let Some(video) = program.video else {
         return Ok(Container {
             duration,
+            tracks,
             ..Container::default()
         });
     };
@@ -86,9 +96,15 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
         .ok_or("no sequence header for the video stream")?;
     // Every unit of the head: a capture may start mid-picture, before its first whole frame.
     let frame = FrameColor::of(codec, sequence_header::annex_b(&stream));
+    tracks.video = Some(VideoTrack {
+        codec: video.named,
+        bit_depth: header.color.bits,
+        frame_rate: header.frame_rate,
+    });
     Ok(Container {
         duration,
         picture: Some(header.picture),
+        tracks,
         // A transport stream states no transfer of its own.
         color: color(
             None,
@@ -221,13 +237,15 @@ fn pat(section: &[u8]) -> Option<u16> {
     })
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Program {
     pcr_pid: u16,
     video: Option<Video>,
     /// A Dolby Vision descriptor's fields laid out as a configuration record's first five
     /// bytes.
     dolby_vision: Option<[u8; 5]>,
+    audio: Vec<AudioTrack>,
+    subtitles: Vec<SubtitleTrack>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -235,9 +253,11 @@ struct Video {
     pid: u16,
     stream_type: u8,
     codec: Option<Codec>,
+    named: Option<VideoCodec>,
 }
 
-fn pmt(section: &[u8]) -> Option<Program> {
+/// `blu_ray`: an M2TS file, whose stream types 0x80 to 0xA2 name Blu-ray's codecs.
+fn pmt(section: &[u8], blu_ray: bool) -> Option<Program> {
     if *section.first()? != 2 {
         return None;
     }
@@ -249,31 +269,142 @@ fn pmt(section: &[u8]) -> Option<Program> {
         .and_then(dolby_vision_descriptor);
     let mut streams = body.get(4 + info_length..)?;
     let mut video = None;
+    let mut audio = Vec::new();
+    let mut subtitles = Vec::new();
     // Every stream's descriptors: a dual-layer disc may describe Dolby Vision on its second.
     while let [stream_type, p1, p2, l1, l2, rest @ ..] = streams {
         let length = es_info_length(*l1, *l2);
+        let descriptors = rest.get(..length).unwrap_or_default();
         dolby_vision = dolby_vision.or_else(|| dolby_vision_descriptor(rest.get(..length)?));
         streams = rest.get(length..).unwrap_or_default();
-        let codec = match stream_type {
-            0x01 | 0x02 => Some(Codec::Mpeg2),
-            0x1B => Some(Codec::H264),
-            0x24 => Some(Codec::Hevc),
-            0xEA => Some(Codec::Vc1),
+        let (codec, named) = match stream_type {
+            0x01 => (Some(Codec::Mpeg2), Some(VideoCodec::Mpeg1)),
+            0x02 => (Some(Codec::Mpeg2), Some(VideoCodec::Mpeg2)),
+            0x1B => (Some(Codec::H264), Some(VideoCodec::H264)),
+            0x24 => (Some(Codec::Hevc), Some(VideoCodec::Hevc)),
+            0xEA => (Some(Codec::Vc1), Some(VideoCodec::Vc1)),
             // MPEG-4 Visual, MVC, AVS, Dirac: video, but not sized here.
-            0x10 | 0x20 | 0x42 | 0xD1 => None,
-            _ => continue,
+            0x10 => (None, Some(VideoCodec::Mpeg4Part2)),
+            0x20 => (None, Some(VideoCodec::H264)),
+            0x42 | 0xD1 => (None, None),
+            _ => {
+                other_stream(
+                    *stream_type,
+                    descriptors,
+                    blu_ray,
+                    &mut audio,
+                    &mut subtitles,
+                );
+                continue;
+            }
         };
         video = video.or(Some(Video {
             pid: (u16::from(p1 & 0x1F) << 8) | u16::from(*p2),
             stream_type: *stream_type,
             codec,
+            named,
         }));
     }
     Some(Program {
         pcr_pid,
         video,
         dolby_vision,
+        audio,
+        subtitles,
     })
+}
+
+/// An audio or subtitle stream, by its type and descriptors. A transport stream states no
+/// channels, default or name; MPEG audio (0x03, 0x04) names no layer.
+fn other_stream(
+    stream_type: u8,
+    descriptors: &[u8],
+    blu_ray: bool,
+    audio: &mut Vec<AudioTrack>,
+    subtitles: &mut Vec<SubtitleTrack>,
+) {
+    use AudioCodec as A;
+    let mut language = None;
+    let mut described = None;
+    let mut subtitle = None;
+    let mut rest = descriptors;
+    while let [tag, length, after @ ..] = rest {
+        let Some(body) = after.get(..usize::from(*length)) else {
+            break;
+        };
+        rest = after.get(body.len()..).unwrap_or_default();
+        let code = |at: usize| language_tag(&String::from_utf8_lossy(body.get(at..at + 3)?));
+        match tag {
+            0x0A => language = language.or_else(|| code(0)),
+            0x6A => described = Some(A::Ac3),
+            0x7A => described = Some(A::Eac3),
+            0x7B => described = Some(A::Dts),
+            0x7C => described = Some(A::Aac),
+            0x05 => {
+                described = described.or(match body.get(..4) {
+                    Some(b"AC-3") => Some(A::Ac3),
+                    Some(b"EAC3") => Some(A::Eac3),
+                    Some(b"DTS1" | b"DTS2" | b"DTS3") => Some(A::Dts),
+                    Some(b"Opus") => Some(A::Opus),
+                    _ => None,
+                });
+            }
+            // Language, type and two page ids for each.
+            0x59 => subtitle = Some((SubtitleFormat::Dvb, code(0))),
+            // Language, then a type of 2 or 5 for a subtitle page, for each.
+            0x56 => {
+                let page = body
+                    .chunks(5)
+                    .find(|entry| entry.get(3).is_some_and(|b| matches!(b >> 3, 2 | 5)));
+                if let Some(page) = page {
+                    let stated =
+                        language_tag(&String::from_utf8_lossy(page.get(..3).unwrap_or_default()));
+                    subtitle = Some((SubtitleFormat::Teletext, stated));
+                }
+            }
+            _ => {}
+        }
+    }
+    let codec = match (stream_type, blu_ray) {
+        (0x0F | 0x11, _) => Some(Some(A::Aac)),
+        (0x03 | 0x04, _) => Some(None),
+        (0x81, _) => Some(Some(A::Ac3)),
+        (0x87, _) => Some(Some(A::Eac3)),
+        (0x80, true) => Some(Some(A::Pcm)),
+        (0x82, true) => Some(Some(A::Dts)),
+        (0x83, true) => Some(Some(A::TrueHd)),
+        (0x84 | 0xA1, true) => Some(Some(A::Eac3)),
+        (0x85, true) => Some(Some(A::DtsHdHra)),
+        (0x86, true) => Some(Some(A::DtsHdMa)),
+        (0xA2, true) => Some(Some(A::DtsExpress)),
+        (0x90, true) => {
+            subtitle = Some((SubtitleFormat::Pgs, None));
+            None
+        }
+        (0x06, _) if subtitle.is_none() => described.map(Some),
+        _ => None,
+    };
+    if let Some(codec) = codec {
+        keep(
+            audio,
+            AudioTrack {
+                codec,
+                language,
+                ..AudioTrack::default()
+            },
+        );
+    } else if let Some((format, stated)) = subtitle
+        && matches!(stream_type, 0x06 | 0x90)
+    {
+        keep(
+            subtitles,
+            SubtitleTrack {
+                format: Some(format),
+                language: stated.or(language),
+                ..SubtitleTrack::default()
+            },
+        );
+    }
 }
 
 /// The `DOVI_video_stream_descriptor` (tag `0xB0`) among `descriptors`.
@@ -390,7 +521,8 @@ pub(crate) mod build {
         described(seconds, stream_type, sequence_header, m2ts, &[])
     }
 
-    /// As [`ts`], the video stream's entry in the program map carrying `descriptors`.
+    /// As [`ts`], the video stream's entry in the program map carrying `descriptors`, after
+    /// an AC-3 stream.
     pub(crate) fn described(
         seconds: u64,
         stream_type: u8,
@@ -398,29 +530,37 @@ pub(crate) mod build {
         m2ts: bool,
         descriptors: &[u8],
     ) -> Vec<u8> {
+        with_streams(
+            seconds,
+            (stream_type, sequence_header, descriptors),
+            m2ts,
+            &[(0x81, &[])],
+        )
+    }
+
+    /// As [`described`], with `others`, each a stream type and its descriptors, before the
+    /// video stream in the program map.
+    pub(crate) fn with_streams(
+        seconds: u64,
+        (stream_type, sequence_header, descriptors): (u8, &[u8], &[u8]),
+        m2ts: bool,
+        others: &[(u8, &[u8])],
+    ) -> Vec<u8> {
         let pat = section(0, &[0, 1, 0xE0 | (PMT_PID >> 8) as u8, PMT_PID as u8]);
-        let pmt = section(
-            2,
-            &[
-                0xE0 | (VIDEO_PID >> 8) as u8,
-                VIDEO_PID as u8,
-                0xF0,
-                0,
-                0x81,
-                0xE0 | 0x11,
-                0x00,
-                0xF0,
-                0,
-                stream_type,
-                0xE0 | (VIDEO_PID >> 8) as u8,
-                VIDEO_PID as u8,
-                0xF0,
-                descriptors.len() as u8,
-            ]
-            .into_iter()
-            .chain(descriptors.iter().copied())
-            .collect::<Vec<u8>>(),
-        );
+        let mut map = vec![0xE0 | (VIDEO_PID >> 8) as u8, VIDEO_PID as u8, 0xF0, 0];
+        for (pid, (other, described)) in (0x11u8..).zip(others) {
+            map.extend([*other, 0xE0, pid, 0xF0, described.len() as u8]);
+            map.extend_from_slice(described);
+        }
+        map.extend([
+            stream_type,
+            0xE0 | (VIDEO_PID >> 8) as u8,
+            VIDEO_PID as u8,
+            0xF0,
+            descriptors.len() as u8,
+        ]);
+        map.extend_from_slice(descriptors);
+        let pmt = section(2, &map);
         let mut pes = vec![0, 0, 1, 0xE0, 0, 0, 0x80, 0x80, 5, 0x21, 0, 1, 0, 1];
         pes.extend_from_slice(sequence_header);
         let start = 900_000 * 300;

@@ -12,6 +12,9 @@ mod mpeg_ts;
 mod sequence_header;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod tracks;
+#[cfg(test)]
+mod tracks_tests;
 mod unpack;
 
 pub use header_reader::HeaderReader;

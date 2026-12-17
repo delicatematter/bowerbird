@@ -314,6 +314,23 @@ export type AttemptOutcome = "searching" | "choosing" | "taken" | "none_fit" | "
 /** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
 export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
 
+export type AudioCodec = "aac" | "ac3" | "eac3" | "dts_hd_ma" | "dts_hd_hra" | "dts_express" | "dts_x" | "truehd" | "flac" | "opus" | "vorbis" | "mp2" | "mp3" | "pcm" | "dts";
+
+export type AudioTrack = {
+  /**
+   * Dolby Atmos: only MP4's E-AC-3 configuration states it; TrueHD and Matroska state it
+   * in the frames, which are not read.
+   */
+  atmos?: boolean | null;
+  /** Channels with the LFE: 6 is 5.1. */
+  channels?: number | null;
+  codec?: AudioCodec | null;
+  default?: boolean | null;
+  /** A BCP 47 tag, ISO 639-1 where the language has one: `en`, `pt-BR`, `yue`. */
+  language?: string | null;
+  name?: string | null;
+};
+
 /** A copy's built-in, and the hash of the built-in's YAML when it was copied. */
 export type BasedOn = {
   /** SHA-256 of its YAML, in hex. */
@@ -3611,6 +3628,17 @@ export type Stuck = {
 
 export type StuckKind = "not_started" | "stalled";
 
+export type SubtitleFormat = "srt" | "webvtt" | "pgs" | "vobsub" | "dvb" | "teletext" | "ass" | "timed_text";
+
+export type SubtitleTrack = {
+  default?: boolean | null;
+  forced?: boolean | null;
+  format?: SubtitleFormat | null;
+  /** As [`AudioTrack::language`]. */
+  language?: string | null;
+  name?: string | null;
+};
+
 /**
  * A plain lowercase word about a Title: `standup`, `comedy`, `japanese`, `1990s`. Letters
  * and digits, with `-` between words (`science-fiction`, `talk-show`).
@@ -3795,6 +3823,11 @@ export type TitleFile = {
   revision: Revision;
   running_seconds?: number | null;
   /**
+   * What its headers state of each track, as the last read of them that worked found;
+   * none until a build that reads tracks read them.
+   */
+  tracks?: Tracks | null;
+  /**
    * Why Bowerbird did not read its container: one it does not read, or a scan could not
    * read this file. A placed one had only its size held to the Profile's Levels; an
    * adopted one, like every adopted file, was not checked.
@@ -3977,6 +4010,17 @@ export type Tracker = {
   site: Site;
 };
 
+/**
+ * What a file's headers state of its tracks. Every fact is `None` when they do not state
+ * it; nothing comes from the file's name.
+ */
+export type Tracks = {
+  audio?: AudioTrack[];
+  subtitles?: SubtitleTrack[];
+  /** The first video track, the one `picture` and `color` describe. */
+  video?: VideoTrack | null;
+};
+
 export type TurnedDownCount = {
   /** As the verdict's `by` names it. */
   by: string;
@@ -4034,6 +4078,16 @@ export type ValidationError = {
 
 /** One `reject` drops the Release. */
 export type Verdict = "accept" | "reject";
+
+export type VideoCodec = "h264" | "hevc" | "av1" | "vp9" | "mpeg1" | "mpeg2" | "mpeg4_part2" | "vc1";
+
+export type VideoTrack = {
+  /** Bits per luma sample. */
+  bit_depth?: number | null;
+  codec?: VideoCodec | null;
+  /** Frames in 1000 seconds: 23976 is 23.976 a second. Only a constant rate is stated. */
+  frame_rate?: number | null;
+};
 
 /** Its Profile is its Title's `profile_id`, which stays with the Title if the Want is canceled. */
 export type Want = {

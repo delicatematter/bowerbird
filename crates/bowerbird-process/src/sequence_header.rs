@@ -30,6 +30,8 @@ pub(crate) enum Record {
 pub(crate) struct SequenceHeader {
     pub picture: Picture,
     pub color: StreamColor,
+    /// Frames in 1000 seconds; only MPEG-1/2 state it here.
+    pub frame_rate: Option<u32>,
 }
 
 /// Larger is a corrupt header, not a picture.
@@ -168,15 +170,33 @@ fn picture_only(picture: Picture) -> SequenceHeader {
     SequenceHeader {
         picture,
         color: StreamColor::EIGHT_BITS,
+        frame_rate: None,
     }
 }
 
+/// Its sequence extension's rate factor, almost always 1, is not read.
 fn mpeg2(header: &[u8]) -> Option<SequenceHeader> {
     let mut bits = Bits::new(header);
-    Some(picture_only(Picture {
+    let picture = Picture {
         width: bits.read(12)?,
         height: bits.read(12)?,
-    }))
+    };
+    let code = bits.skip(4).and_then(|()| bits.read(4));
+    let frame_rate = match code.unwrap_or(0) {
+        1 => Some(23_976),
+        2 => Some(24_000),
+        3 => Some(25_000),
+        4 => Some(29_970),
+        5 => Some(30_000),
+        6 => Some(50_000),
+        7 => Some(59_940),
+        8 => Some(60_000),
+        _ => None,
+    };
+    Some(SequenceHeader {
+        frame_rate,
+        ..picture_only(picture)
+    })
 }
 
 /// Advanced profile only: Simple and Main carry no sequence header in a stream.
@@ -271,6 +291,7 @@ fn h264(sps: &[u8]) -> Option<SequenceHeader> {
     }
     Some(SequenceHeader {
         picture: Picture { width, height },
+        frame_rate: None,
         color: StreamColor {
             transfer: vui_transfer(&mut bits),
             bits: depth,
@@ -330,6 +351,7 @@ fn hevc(sps: &[u8]) -> Option<SequenceHeader> {
     let transfer = depth.and_then(|_| hevc_transfer(&mut bits, sub_layers));
     Some(SequenceHeader {
         picture: Picture { width, height },
+        frame_rate: None,
         color: StreamColor {
             transfer,
             bits: depth,

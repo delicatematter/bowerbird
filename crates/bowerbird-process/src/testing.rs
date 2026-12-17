@@ -89,6 +89,28 @@ fn element(id: &[u8], body: &[u8]) -> Vec<u8> {
 
 /// EBML header, then a Segment of Info and Tracks.
 pub fn matroska(video: Video) -> Vec<u8> {
+    matroska_tracks(video, None, &[])
+}
+
+/// An audio or subtitle track as a muxer writes it; each `None` writes no element or box.
+#[derive(Debug, Clone, Default)]
+pub struct Track {
+    pub subtitles: bool,
+    /// Matroska's CodecID, or MP4's sample entry kind.
+    pub codec: &'static str,
+    /// Boxes in an MP4 sample entry after its own fields: `dac3`, `esds`.
+    pub config: Vec<u8>,
+    /// Matroska's `Language`, MP4's `mdhd` code.
+    pub language: Option<&'static str>,
+    pub channels: Option<u8>,
+    /// Matroska's `FlagDefault`, MP4's `tkhd` enabled flag.
+    pub default: Option<bool>,
+    pub forced: Option<bool>,
+    pub name: Option<&'static str>,
+}
+
+/// As [`matroska`], its video track lasting `frame_nanos` a frame, then `tracks`.
+pub fn matroska_tracks(video: Video, frame_nanos: Option<u64>, tracks: &[Track]) -> Vec<u8> {
     let millis = f64::from(video.seconds) * 1000.0;
     let info = element(
         &[0x15, 0x49, 0xA9, 0x66],
@@ -117,7 +139,14 @@ pub fn matroska(video: Video) -> Vec<u8> {
         .concat();
         entry.extend(element(&[0x41, 0xE4], &mapping));
     }
-    let tracks = element(&[0x16, 0x54, 0xAE, 0x6B], &element(&[0xAE], &entry));
+    if let Some(nanos) = frame_nanos {
+        entry.extend(element(&[0x23, 0xE3, 0x83], &nanos.to_be_bytes()));
+    }
+    let mut entries = element(&[0xAE], &entry);
+    for (number, track) in (2u16..).zip(tracks) {
+        entries.extend(element(&[0xAE], &matroska_entry(number, track)));
+    }
+    let tracks = element(&[0x16, 0x54, 0xAE, 0x6B], &entries);
     let mut segment = [info, tracks].concat();
     if video.hevc.is_some() {
         // Track 2's block first, then track 1's in a BlockGroup: track, timestamp, flags.
@@ -205,7 +234,7 @@ pub fn cut_short_matroska(mut matroska: Vec<u8>) -> Vec<u8> {
 pub fn mp4(video: Video) -> Vec<u8> {
     let Some(sps) = video.hevc else {
         let ftyp = mp4_box(b"ftyp", b"isom\0\0\x02\0isom");
-        return [ftyp, moov(video, b"hvc1", &[], None)].concat();
+        return [ftyp, moov(video, b"hvc1", &[], None, None)].concat();
     };
     mp4_with(
         video,
@@ -230,12 +259,12 @@ pub fn mp4_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
 fn mp4_with(video: Video, entry: &[u8; 4], boxes: &[u8], frame: &[u8]) -> Vec<u8> {
     let ftyp = mp4_box(b"ftyp", b"isom\0\0\x02\0isom");
     // The tables' sizes do not change with the offset they hold.
-    let offset = ftyp.len() + moov(video, entry, boxes, Some((0, 0))).len() + 8;
+    let offset = ftyp.len() + moov(video, entry, boxes, Some((0, 0)), None).len() + 8;
     let size = u32::try_from(frame.len()).unwrap_or(u32::MAX);
     let first = (u32::try_from(offset).unwrap_or(u32::MAX), size);
     [
         ftyp,
-        moov(video, entry, boxes, Some(first)),
+        moov(video, entry, boxes, Some(first), None),
         mp4_box(b"mdat", frame),
     ]
     .concat()
@@ -243,7 +272,14 @@ fn mp4_with(video: Video, entry: &[u8; 4], boxes: &[u8], frame: &[u8]) -> Vec<u8
 
 /// `boxes`: the codec's, after `colr`. `first`: the first sample's offset and size, written as
 /// `stco` and `stsz`.
-fn moov(video: Video, kind: &[u8; 4], boxes: &[u8], first: Option<(u32, u32)>) -> Vec<u8> {
+/// `frame_units`: each frame's length at 24000 a second, as `mdhd` and `stts` state it.
+fn moov(
+    video: Video,
+    kind: &[u8; 4],
+    boxes: &[u8],
+    first: Option<(u32, u32)>,
+    frame_units: Option<u32>,
+) -> Vec<u8> {
     let mut mvhd = vec![0; 100];
     mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
     mvhd[16..20].copy_from_slice(&(video.seconds * 1000).to_be_bytes());
@@ -278,11 +314,98 @@ fn moov(video: Video, kind: &[u8; 4], boxes: &[u8], first: Option<(u32, u32)>) -
         tables.extend(mp4_box(b"stsz", &stsz));
         tables.extend(mp4_box(b"stco", &stco));
     }
+    let mut mdhd = Vec::new();
+    if let Some(units) = frame_units {
+        let mut body = vec![0; 24];
+        body[12..16].copy_from_slice(&24_000u32.to_be_bytes());
+        mdhd = mp4_box(b"mdhd", &body);
+        let stts = [
+            [0; 4],
+            1u32.to_be_bytes(),
+            100u32.to_be_bytes(),
+            units.to_be_bytes(),
+        ];
+        tables.extend(mp4_box(b"stts", &stts.concat()));
+    }
     let stbl = mp4_box(b"stbl", &tables);
-    let mdia = [mp4_box(b"hdlr", &hdlr), mp4_box(b"minf", &stbl)].concat();
+    let mdia = [mdhd, mp4_box(b"hdlr", &hdlr), mp4_box(b"minf", &stbl)].concat();
     let trak = [mp4_box(b"tkhd", &tkhd), mp4_box(b"mdia", &mdia)].concat();
     mp4_box(
         b"moov",
         &[mp4_box(b"mvhd", &mvhd), mp4_box(b"trak", &trak)].concat(),
     )
+}
+
+fn matroska_entry(number: u16, track: &Track) -> Vec<u8> {
+    let kind = if track.subtitles { 17 } else { 2 };
+    let mut entry = [
+        element(&[0xD7], &number.to_be_bytes()),
+        element(&[0x83], &[kind]),
+        element(&[0x86], track.codec.as_bytes()),
+    ]
+    .concat();
+    if let Some(language) = track.language {
+        entry.extend(element(&[0x22, 0xB5, 0x9C], language.as_bytes()));
+    }
+    if let Some(default) = track.default {
+        entry.extend(element(&[0x88], &[u8::from(default)]));
+    }
+    if let Some(forced) = track.forced {
+        entry.extend(element(&[0x55, 0xAA], &[u8::from(forced)]));
+    }
+    if let Some(name) = track.name {
+        entry.extend(element(&[0x53, 0x6E], name.as_bytes()));
+    }
+    if let Some(channels) = track.channels {
+        entry.extend(element(&[0xE1], &element(&[0x9F], &[channels])));
+    }
+    entry
+}
+
+/// As [`mp4`] with no first frame, its video track lasting `frame_units` of 24000 a frame,
+/// then `tracks`.
+pub fn mp4_tracks(video: Video, frame_units: Option<u32>, tracks: &[Track]) -> Vec<u8> {
+    let ftyp = mp4_box(b"ftyp", b"isom\0\0\x02\0isom");
+    let mut moov = moov(video, b"hvc1", &[], None, frame_units);
+    for track in tracks {
+        moov.extend(mp4_trak(track));
+    }
+    let size = u32::try_from(moov.len()).unwrap_or(u32::MAX);
+    moov[..4].copy_from_slice(&size.to_be_bytes());
+    [ftyp, moov].concat()
+}
+
+fn mp4_trak(track: &Track) -> Vec<u8> {
+    let mut tkhd = vec![0; 84];
+    tkhd[3] = track.default.map_or(0, u8::from);
+    let mut mdhd = vec![0; 24];
+    mdhd[12..16].copy_from_slice(&48_000u32.to_be_bytes());
+    if let Some(language) = track.language {
+        let packed = language.bytes().take(3).fold(0u16, |packed, letter| {
+            (packed << 5) | u16::from(letter - 0x60)
+        });
+        mdhd[20..22].copy_from_slice(&packed.to_be_bytes());
+    }
+    let mut hdlr = vec![0; 25];
+    hdlr[8..12].copy_from_slice(if track.subtitles { b"sbtl" } else { b"soun" });
+    let mut entry = vec![0; 28];
+    entry[16..18].copy_from_slice(&u16::from(track.channels.unwrap_or(0)).to_be_bytes());
+    if track.subtitles && track.forced == Some(true) {
+        entry[8..12].copy_from_slice(&0x8000_0000u32.to_be_bytes());
+    }
+    entry.extend_from_slice(&track.config);
+    let kind: [u8; 4] = track.codec.as_bytes().try_into().unwrap_or(*b"????");
+    let stsd = [&[0, 0, 0, 0, 0, 0, 0, 1][..], &mp4_box(&kind, &entry)].concat();
+    let minf = mp4_box(b"stbl", &mp4_box(b"stsd", &stsd));
+    let mdia = [
+        mp4_box(b"mdhd", &mdhd),
+        mp4_box(b"hdlr", &hdlr),
+        mp4_box(b"minf", &minf),
+    ]
+    .concat();
+    let mut trak = [mp4_box(b"tkhd", &tkhd), mp4_box(b"mdia", &mdia)].concat();
+    if let Some(name) = track.name {
+        trak.extend(mp4_box(b"udta", &mp4_box(b"name", name.as_bytes())));
+    }
+    mp4_box(b"trak", &trak)
 }

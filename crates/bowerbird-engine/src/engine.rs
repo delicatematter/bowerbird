@@ -13,7 +13,7 @@ use bowerbird_core::plugin::{
     Blame, ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath,
     DownloadClient, DownloadFile, DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName,
     FailingCause, FetchedLink, IndexerProtocol, Placed, PlacementMethod, Processed, RemoveFiles,
-    Retire, SearchQuery, SourcePath, Stuck, StuckKind, Unchecked, Unread, cannot_read,
+    Retire, SearchQuery, SourcePath, Stuck, StuckKind, Tracks, Unchecked, Unread, cannot_read,
     past_the_cache, unchecked,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
@@ -6341,7 +6341,9 @@ impl Engine {
                     break;
                 }
             }
-            let headers: Vec<Header> = read.iter().map(Header::from).collect();
+            let headers: Vec<(Header, Option<Tracks>)> = (read.iter())
+                .map(|container| (Header::from(container), Some(container.tracks.clone())))
+                .collect();
             let mut shown_name = file_name.clone();
             let checked = match unread {
                 None => {
@@ -6477,7 +6479,8 @@ impl Engine {
         let mut media_files = Vec::new();
         let mut events = Vec::new();
         let mut waiting_pieces: Vec<WaitingPiece> = Vec::new();
-        for (path, parts, parsed, unchecked_why, header, judged_bytes, piece) in verified {
+        for (path, parts, parsed, unchecked_why, (header, tracks), judged_bytes, piece) in verified
+        {
             let existing = {
                 let (part, id) = (parts[0].clone(), media_path_id.clone());
                 self.inner
@@ -6555,6 +6558,7 @@ impl Engine {
                         unchecked: unchecked_why,
                         judged_bytes,
                         header,
+                        tracks: tracks.clone(),
                         piece: piece.map(|(_, number)| number),
                     }));
                     for part in &parts {
@@ -6645,6 +6649,7 @@ impl Engine {
                     unchecked: unchecked_why,
                     judged_bytes,
                     header,
+                    tracks: tracks.clone(),
                     piece: piece.map(|(_, number)| number),
                 });
                 available(&mut events, title, part);
@@ -8002,10 +8007,17 @@ fn held_file(
     let parsed = bowerbird_parser::for_kind(kind)
         .parse(name)
         .in_category(file.category_language);
+    // Its audio tracks over its name, where they state every language (#2565).
+    let heard =
+        (file.tracks.as_ref()).and_then(|tracks| bowerbird_core::language::heard(&tracks.audio));
+    let (stated, several_tracks) = match heard {
+        Some(heard) => (heard, false),
+        None => (parsed.languages, parsed.several_tracks),
+    };
     Held {
         picked: false,
-        stated: parsed.languages,
-        several_tracks: parsed.several_tracks,
+        stated,
+        several_tracks,
         indexer_id: file.indexer_id.clone(),
         quality: file.quality.with_size(Some(bytes / count)),
         measured: Measured {

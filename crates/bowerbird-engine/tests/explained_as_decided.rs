@@ -295,6 +295,7 @@ async fn a_placed_files_tracker_is_on_the_held_side_in_every_reader() {
             unchecked: None,
             judged_bytes: None,
             header: Default::default(),
+            tracks: None,
             piece: None,
         };
         let release = common::release_from("fake", "Glass.Orchard.2019.1080p.WEB-DL-OLD");
