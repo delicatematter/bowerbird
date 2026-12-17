@@ -345,7 +345,7 @@ mod tests {
     /// #2206: the save path is compared as the disk resolves it: through a symlink into a
     /// Media path, or not made yet below one, it is held; beside it, it is not.
     #[test]
-    fn a_save_folder_reached_through_a_symlink_or_not_made_yet_is_held() {
+    fn a_save_path_reached_through_a_symlink_or_not_made_yet_is_held() {
         let temp = tempfile::tempdir().unwrap();
         let base = fs::canonicalize(temp.path()).unwrap();
         fs::create_dir_all(base.join("pool/films/incoming")).unwrap();

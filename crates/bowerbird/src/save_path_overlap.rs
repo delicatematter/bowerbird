@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 
 /// The save path as Bowerbird sees it, from every section as `values` holds them.
-fn save_folder(values: &Map<String, Value>) -> Option<PathBuf> {
+fn save_path_in(values: &Map<String, Value>) -> Option<PathBuf> {
     let section = values.get(QbittorrentSettings::KEY)?.clone();
     serde_json::from_value::<QbittorrentSettings>(section)
         .ok()?
@@ -28,7 +28,7 @@ fn save_folder(values: &Map<String, Value>) -> Option<PathBuf> {
 /// overlap; each under the key the save changed. One already there is the Warning's.
 pub(crate) fn joint_check(library: LibraryConfig) -> JointCheck {
     Arc::new(move |before, after, changes: &[Change]| {
-        let Some(folder) = save_folder(after) else {
+        let Some(folder) = save_path_in(after) else {
             return Vec::new();
         };
         let current = library.library();
@@ -44,7 +44,7 @@ pub(crate) fn joint_check(library: LibraryConfig) -> JointCheck {
         let Some(next) = next else {
             return Vec::new();
         };
-        let folder_moved = save_folder(before).as_ref() != Some(&folder);
+        let folder_moved = save_path_in(before).as_ref() != Some(&folder);
         let mut errors = Vec::new();
         for (id, overlap) in bowerbird_library::save_path_overlaps(&next, &folder) {
             let path = next
@@ -234,7 +234,7 @@ mod tests {
     /// path, naming the save path but never the path typed; one apart saves. The save path
     /// need not exist yet.
     #[tokio::test]
-    async fn a_media_path_overlapping_the_save_folder_is_refused_under_its_path() {
+    async fn a_media_path_overlapping_the_save_path_is_refused_under_its_path() {
         let dir = tempfile::tempdir().expect("temp dir");
         let base = std::fs::canonicalize(dir.path()).expect("resolved");
         let downloads = base.join("library/downloads");
@@ -276,7 +276,7 @@ mod tests {
     /// #2206: a save path inside a Media path, once `path_mappings` makes it Bowerbird's, is
     /// refused under `qbittorrent.save_path`; one apart saves.
     #[tokio::test]
-    async fn a_save_folder_inside_a_media_path_is_refused_under_its_key() {
+    async fn a_save_path_inside_a_media_path_is_refused_under_its_key() {
         let dir = tempfile::tempdir().expect("temp dir");
         let base = std::fs::canonicalize(dir.path()).expect("resolved");
         let app = crate::app_in(&base);
