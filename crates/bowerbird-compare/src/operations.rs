@@ -31,6 +31,7 @@ pub fn register(
         explain: ReleaseExplain::new(
             profiles.clone(),
             bowerbird_engine::languages_of(engine_settings.clone()),
+            bowerbird_wants::want::title_of(store.clone()),
         ),
         engine_settings,
     })?;

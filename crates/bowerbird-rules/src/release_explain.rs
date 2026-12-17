@@ -1,5 +1,6 @@
 use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Candidate, Verdict};
+use std::pin::Pin;
 use std::sync::Arc;
 
 use bowerbird_core::{
@@ -10,6 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::compiled_profile::{CompiledProfile, Fit, Preferred, Unmet, Upgrade};
+use crate::profile_check::invalid;
 use crate::profiles::Profiles;
 use crate::rank::{DecidedBy, Rank};
 use crate::rule_chain::ChainDecision;
@@ -20,12 +22,17 @@ use crate::running::{Measured, Running};
 pub struct ReleaseExplainInput {
     /// A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`.
     pub profile_id: ProfileId,
-    /// The name of the film or show the releases are wanted for.
-    pub name: String,
-    /// The film's year, which a Release name must match.
+    /// A Title, read as a search reads it, aliases and ids too. Instead of `name`,
+    /// `year`, `kind` and `own_languages`.
+    #[serde(default)]
+    pub title_id: Option<TitleId>,
+    /// The name of the film or show the releases are wanted for, when no `title_id`.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The film's year, which a Release name must match, when no `title_id`.
     #[serde(default)]
     pub year: Option<u16>,
-    /// How to read the names; `film` when absent.
+    /// How to read the names, when no `title_id`; `film` when absent.
     #[serde(default)]
     pub kind: Option<Kind>,
     /// The running time of the film, or of one episode, like `2h10m`. Absent: `2h` a film,
@@ -41,9 +48,10 @@ pub struct ReleaseExplainInput {
     /// The size of the file on disk, which places it in a Level.
     #[serde(default)]
     pub on_disk: Option<Size>,
-    /// The film's or show's own languages, e.g. `[korean]`: a Release in one is `original`,
-    /// not a dub, as for a Title tagged with them. Absent is none, so a stated language is
-    /// judged against no own language; `profile_check` reads absent as not judged.
+    /// The film's or show's own languages when no `title_id`, e.g. `[korean]`: a Release in
+    /// one is `original`, not a dub, as for a Title tagged with them. Absent is none, so a
+    /// stated language is judged against no own language; `profile_check` reads absent as not
+    /// judged.
     #[serde(default)]
     pub own_languages: Vec<Language>,
 }
@@ -112,16 +120,23 @@ pub struct ExplainedRelease {
 /// `engine.languages` as saved now; a closure because the engine depends on this crate.
 pub type LanguagesOf = Arc<dyn Fn() -> Vec<Language> + Send + Sync>;
 
+/// A stored Title and the other Titles a Release under its name may be, as Decide reads
+/// them; a closure because the store's crates depend on this one.
+pub type TitleOf = Arc<dyn Fn(TitleId) -> TitleRead + Send + Sync>;
+type TitleRead = Pin<Box<dyn Future<Output = Result<(Title, Vec<Title>), OperationError>> + Send>>;
+
 pub struct ReleaseExplain {
     profiles: Profiles,
     languages: LanguagesOf,
+    title_of: TitleOf,
 }
 
 impl ReleaseExplain {
-    pub fn new(profiles: Profiles, languages: LanguagesOf) -> Self {
+    pub fn new(profiles: Profiles, languages: LanguagesOf, title_of: TitleOf) -> Self {
         Self {
             profiles,
             languages,
+            title_of,
         }
     }
 
@@ -152,9 +167,18 @@ impl Operation for ReleaseExplain {
     ) -> Result<ReleaseExplainOutput, OperationError> {
         let compiled = self.profiles.compiled(&input.profile_id)?;
         let languages = (self.languages)();
+        let (title, same_named) = match &input.title_id {
+            Some(_) if named(&input) => {
+                return Err(invalid(
+                    "give `title_id` without `name`, `year`, `kind` or `own_languages`",
+                ));
+            }
+            Some(id) => (self.title_of)(id.clone()).await?,
+            None => (named_title(&input)?, Vec::new()),
+        };
         // Parses and judges every Release: CPU work.
         tokio::task::spawn_blocking(move || {
-            let releases = explain(&compiled, &languages, &input)?;
+            let releases = explain(&compiled, &languages, (&title, &same_named), &input);
             Ok(ReleaseExplainOutput {
                 profile_id: input.profile_id,
                 releases,
@@ -177,13 +201,33 @@ pub struct OnDisk {
     pub measured: Measured,
 }
 
+/// Whether `input` describes the film or show itself.
+fn named(input: &ReleaseExplainInput) -> bool {
+    input.name.is_some()
+        || input.year.is_some()
+        || input.kind.is_some()
+        || !input.own_languages.is_empty()
+}
+
+/// The Title `input` describes without `title_id`.
+fn named_title(input: &ReleaseExplainInput) -> Result<Title, OperationError> {
+    let name = (input.name.as_deref()).ok_or_else(|| invalid("give `title_id` or `name`"))?;
+    let kind = input.kind.unwrap_or(Kind::Film);
+    Ok(explained_title(
+        kind,
+        name,
+        input.year,
+        &input.own_languages,
+    ))
+}
+
 fn explain(
     profile: &CompiledProfile,
     languages: &[Language],
+    title: (&Title, &[Title]),
     input: &ReleaseExplainInput,
-) -> Result<Vec<ExplainedRelease>, OperationError> {
-    let kind = input.kind.unwrap_or(Kind::Film);
-    let title = explained_title(kind, &input.name, input.year, &input.own_languages);
+) -> Vec<ExplainedRelease> {
+    let kind = title.0.kind;
     let bytes = input.on_disk.map(Size::bytes);
     let on_disk = input.on_disk_name.as_ref().map(|name| {
         let parsed = bowerbird_parser::for_kind(kind).parse(name);
@@ -197,14 +241,14 @@ fn explain(
             },
         }
     });
-    Ok(judge(
+    judge(
         profile,
         languages,
-        &title,
+        title,
         input.running,
         &input.releases,
         on_disk.as_ref(),
-    ))
+    )
 }
 
 /// A Title that exists only for an explanation, never stored.
@@ -237,13 +281,13 @@ pub(crate) fn explained_title(
     }
 }
 
-/// Judges and ranks `releases` for `title`: its names, aliases and Tags count. Given
-/// `on_disk`, each says whether it is better. `release_explain`'s one path, which Compare
-/// also judges a Release of theirs by.
+/// Judges and ranks `releases` for `title`: its names, aliases, ids and Tags count, and
+/// the Titles of the same name. Given `on_disk`, each says whether it is better.
+/// `release_explain`'s one path, which Compare also judges a Release of theirs by.
 pub fn judge(
     profile: &CompiledProfile,
     languages: &[Language],
-    title: &Title,
+    (title, same_named): (&Title, &[Title]),
     running: Option<Span>,
     releases: &[ReleaseInput],
     on_disk: Option<&OnDisk>,
@@ -308,7 +352,7 @@ pub fn judge(
             release: &release,
             parsed: &parsed,
             title,
-            same_named: &[],
+            same_named,
             languages: &languages,
         });
         let upgrade = on_disk
@@ -449,6 +493,15 @@ mod tests {
         (id, compiled)
     }
 
+    fn explained(
+        profile: &CompiledProfile,
+        languages: &[Language],
+        input: &ReleaseExplainInput,
+    ) -> Vec<ExplainedRelease> {
+        let title = named_title(input).unwrap();
+        explain(profile, languages, (&title, &[]), input)
+    }
+
     fn run_over(
         profile: &str,
         names: &[(&str, u64, u32)],
@@ -457,7 +510,8 @@ mod tests {
         let (id, compiled) = compiled(profile);
         let input = ReleaseExplainInput {
             profile_id: id,
-            name: "Alien".to_owned(),
+            title_id: None,
+            name: Some("Alien".to_owned()),
             year: Some(1979),
             kind: None,
             running: Some(Span::hours(2)),
@@ -476,7 +530,7 @@ mod tests {
             on_disk: on_disk.map(|(_, bytes)| Size::from_bytes(bytes)),
             own_languages: Vec::new(),
         };
-        explain(&compiled, &[Language::Original], &input).unwrap()
+        explained(&compiled, &[Language::Original], &input)
     }
 
     fn names(ranked: &[ExplainedRelease]) -> Vec<&str> {
@@ -557,7 +611,8 @@ mod tests {
         let explained = |releases: Vec<ReleaseInput>| {
             let input = ReleaseExplainInput {
                 profile_id: id.clone(),
-                name: "Glass Orchard".to_owned(),
+                title_id: None,
+                name: Some("Glass Orchard".to_owned()),
                 year: Some(2019),
                 kind: None,
                 running: Some(Span::hours(2)),
@@ -566,7 +621,7 @@ mod tests {
                 on_disk: None,
                 own_languages: Vec::new(),
             };
-            explain(&compiled, &[Language::Original], &input).unwrap()
+            explained(&compiled, &[Language::Original], &input)
         };
         let (on_target, off_target) = (
             "Glass.Orchard.2019.2160p.WEB-DL.x265-A",
@@ -623,7 +678,8 @@ mod tests {
         let explained = |on_disk: &str, release: &str| {
             let input = ReleaseExplainInput {
                 profile_id: id.clone(),
-                name: "Glass Orchard".to_owned(),
+                title_id: None,
+                name: Some("Glass Orchard".to_owned()),
                 year: Some(2019),
                 kind: None,
                 running: Some(Span::hours(2)),
@@ -640,7 +696,7 @@ mod tests {
                 own_languages: vec![Language::Korean],
             };
             let languages = [Language::Original, Language::Hungarian];
-            let ranked = explain(&compiled, &languages, &input).unwrap();
+            let ranked = explained(&compiled, &languages, &input);
             ranked.into_iter().next().unwrap()
         };
         let korean = "Glass.Orchard.2019.KOREAN.1080p.WEB-DL.x264-A";

@@ -8,8 +8,8 @@ use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, Hdr, Kind, Language, Languages, Limit, Offset, Operation,
-    OperationError, Page, PartState, Quality, RuledOut, Span, Title, date,
+    CallContext, ErrorKind, Event, Hdr, Kind, Language, Limit, Offset, Operation, OperationError,
+    Page, PartState, Quality, RuledOut, Span, Title, date,
 };
 use bowerbird_engine::EngineSettings;
 use bowerbird_import::ImportSource;
@@ -687,8 +687,8 @@ fn choice_counts<'a>(rows: impl Iterator<Item = &'a CompareRow>, since: i64) -> 
 
 impl CompareList {
     /// Why today's Rules turn the Feed reject down. None when they would take it: Decide may
-    /// have turned it down for what this call cannot see, such as the file on disk or an
-    /// alias, and a winner's words must not read as a loss.
+    /// have turned it down for what this call cannot see, such as the file on disk, and a
+    /// winner's words must not read as a loss.
     async fn feed_reason(
         &self,
         context: &CallContext,
@@ -698,7 +698,8 @@ impl CompareList {
             Ok(answer) => (answer.releases.into_iter().next())
                 .filter(|r| r.level.is_none() || r.decision.verdict == Verdict::Reject)
                 .map(|r| r.why),
-            // A Profile removed or broken since the Want chose it, or a failed judging task.
+            // A Profile removed or broken since the Want chose it, a failed Title read, or a failed
+            // judging task.
             Err(error) => {
                 tracing::debug!(error = %error, "feed reject not judged");
                 None
@@ -1233,12 +1234,10 @@ impl Group {
                 let explain = title.and_then(|title| {
                     Some(ReleaseExplainInput {
                         profile_id: title.profile_id.clone()?,
-                        name: title.name.clone(),
-                        year: title.year,
-                        kind: Some(match self.first {
-                            Key::Film(_) => Kind::Film,
-                            _ => Kind::Show,
-                        }),
+                        title_id: Some(title.id.clone()),
+                        name: None,
+                        year: None,
+                        kind: None,
                         running: self.running_minutes.map(Span::minutes),
                         releases: vec![ReleaseInput {
                             name: reject.name.clone(),
@@ -1251,7 +1250,7 @@ impl Group {
                         }],
                         on_disk_name: None,
                         on_disk: None,
-                        own_languages: Languages::own(&title.tags),
+                        own_languages: Vec::new(),
                     })
                 });
                 let cause = BowerbirdNothing::RuledOut {
@@ -1741,7 +1740,8 @@ fn verdict(
     let judged = bowerbird_rules::judge(
         profile,
         languages,
-        &judging.title,
+        // #2372: the Title's same-named Titles go here.
+        (&judging.title, &[]),
         judging.running,
         std::slice::from_ref(&judging.release),
         judging.held.as_ref(),

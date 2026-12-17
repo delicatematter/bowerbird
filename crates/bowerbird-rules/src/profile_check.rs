@@ -113,7 +113,7 @@ impl ProfileCheck {
         let explained = judge(
             profile,
             &order,
-            &title,
+            (&title, &[]),
             None,
             std::slice::from_ref(&given),
             None,
@@ -203,7 +203,7 @@ impl Operation for ProfileCheck {
     }
 }
 
-fn invalid(message: &str) -> OperationError {
+pub(crate) fn invalid(message: &str) -> OperationError {
     OperationError::new(ErrorKind::InvalidInput, message)
 }
 

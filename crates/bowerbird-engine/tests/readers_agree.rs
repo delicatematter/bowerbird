@@ -145,6 +145,7 @@ async fn every_reader_gives_one_verdict_and_reason() {
         &mut registry,
         &profiles,
         bowerbird_wants::testing::default_languages(),
+        want::title_of(world.store.clone()),
     )
     .unwrap();
     let call = async |operation: &str, input: Value| {
@@ -464,6 +465,7 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
         &mut registry,
         &profiles,
         bowerbird_wants::testing::default_languages(),
+        want::title_of(world.store.clone()),
     )
     .unwrap();
     let call = async |operation: &str, input: Value| {
@@ -623,4 +625,89 @@ async fn every_reader_counts_a_done_wants_files_that_want_better_alike() {
     assert_eq!(flagged, [&json!(lower[0]), &json!(lower[1])], "title_get");
     let searched = call("want_search", json!({ "want_id": want_id })).await;
     assert_eq!(searched["part_ids"], json!(lower), "want_search");
+}
+
+/// #2365: Decide takes a film's Release through the Title's alternative title, and
+/// `release_explain` given the Title takes it too, with the same `title_match` reason.
+///
+/// Mutation: `want::title_of` clearing the aliases fails on the reason.
+#[tokio::test]
+async fn release_explain_takes_a_release_by_an_alternative_title_as_decide_does() {
+    const NAME: &str = "Rock.and.Roll.Harbor.2019.1080p.WEB-DL-GRP";
+    let world = World::new();
+    let tracker = FakeFeed::finding(vec![Release {
+        bytes: Some(BYTES),
+        ..common::release_from("fake", NAME)
+    }]);
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", tracker)]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, _) = world
+        .matched_film(
+            "Rock n' Roll Harbor",
+            2019,
+            "hd",
+            PartState::Missing,
+            Some(120),
+        )
+        .await;
+    let title_id = want.title.id.clone();
+    let id = title_id.clone();
+    world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE title SET body = json_set(body, '$.aliases',
+                     json('[\"Rock and Roll Harbor\"]')) WHERE id = ?1",
+                [&id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let mut registry = world.registry_with(&profiles, &engine);
+    bowerbird_rules::register(
+        &mut registry,
+        &profiles,
+        bowerbird_wants::testing::default_languages(),
+        want::title_of(world.store.clone()),
+    )
+    .unwrap();
+
+    let jobs = engine.search_title(title_id.clone()).await.unwrap();
+    engine.tick_at(common::now()).await.unwrap();
+    let steps = world.job_output(&engine, &jobs[0]).await["steps"].clone();
+    let judged = (steps.as_array().unwrap().iter())
+        .find(|step| step["release_name"] == NAME && step["detail"]["name"] == "judged")
+        .unwrap_or_else(|| panic!("not judged: {steps:#}"));
+    let title_match = |rules: &Value| {
+        (rules.as_array().unwrap().iter())
+            .find(|rule| rule["rule"] == "title_match")
+            .unwrap()
+            .clone()
+    };
+    let decided = title_match(&judged["detail"]["rules"]);
+    assert_eq!(decided["verdict"], "accept", "Decide: {judged:#}");
+
+    let explained = registry
+        .call(
+            context(),
+            "release_explain",
+            json!({
+                "profile_id": "hd", "title_id": title_id,
+                "releases": [{ "name": NAME, "bytes": BYTES }],
+            }),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("release_explain: {}", error.message));
+    let explained = &explained["releases"][0];
+    assert_eq!(title_match(&explained["rules"]), decided, "{explained:#}");
+    assert_eq!(explained["verdict"], "accept", "{explained:#}");
 }

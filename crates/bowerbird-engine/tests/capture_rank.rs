@@ -112,6 +112,7 @@ impl Harness {
             &mut registry,
             &profiles(),
             bowerbird_wants::testing::default_languages(),
+            bowerbird_wants::want::title_of(self.world.store.clone()),
         )
         .unwrap();
         (registry.call(context(), operation, input).await)

@@ -5522,10 +5522,10 @@ export type RefusalListInput = {
 export type RelayAboutInput = Record<string, never>;
 
 export type ReleaseExplainInput = {
-  /** How to read the names; `film` when absent. */
+  /** How to read the names, when no `title_id`; `film` when absent. */
   kind?: Kind | null;
-  /** The name of the film or show the releases are wanted for. */
-  name: string;
+  /** The name of the film or show the releases are wanted for, when no `title_id`. */
+  name?: string | null;
   /** The size of the file on disk, which places it in a Level. */
   on_disk?: Size | null;
   /**
@@ -5534,9 +5534,10 @@ export type ReleaseExplainInput = {
    */
   on_disk_name?: string | null;
   /**
-   * The film's or show's own languages, e.g. `[korean]`: a Release in one is `original`,
-   * not a dub, as for a Title tagged with them. Absent is none, so a stated language is
-   * judged against no own language; `profile_check` reads absent as not judged.
+   * The film's or show's own languages when no `title_id`, e.g. `[korean]`: a Release in
+   * one is `original`, not a dub, as for a Title tagged with them. Absent is none, so a
+   * stated language is judged against no own language; `profile_check` reads absent as not
+   * judged.
    */
   own_languages?: Language[];
   /** A Profile in Config, or a built-in one: `4k-preferred`, `4k`, `4k-bluray`, `1080p`, `1080p-bluray`, `any`. */
@@ -5548,7 +5549,12 @@ export type ReleaseExplainInput = {
    * `45m` an episode.
    */
   running?: Span | null;
-  /** The film's year, which a Release name must match. */
+  /**
+   * A Title, read as a search reads it, aliases and ids too. Instead of `name`,
+   * `year`, `kind` and `own_languages`.
+   */
+  title_id?: TitleId | null;
+  /** The film's year, which a Release name must match, when no `title_id`. */
   year?: number | null;
 };
 

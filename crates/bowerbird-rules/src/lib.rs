@@ -24,7 +24,7 @@ pub use profiles::Profiles;
 pub use rank::{DecidedBy, Rank, TrackerOrder, capture};
 pub use release_explain::{
     ExplainedRelease, LanguagesOf, OnDisk, ReleaseExplain, ReleaseExplainInput,
-    ReleaseExplainOutput, ReleaseInput, judge,
+    ReleaseExplainOutput, ReleaseInput, TitleOf, judge,
 };
 pub use rule_chain::{
     ChainDecision, LANGUAGES, MIN_SEEDERS, NAME_RULES, REJECT_3D, REJECT_HARDCODED_SUBS,

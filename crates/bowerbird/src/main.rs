@@ -213,7 +213,12 @@ fn app(
     });
     let wants = settings.section::<bowerbird_wants::WantSettings>()?;
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
-    bowerbird_rules::register(&mut registry, &profiles, languages_of.clone())?;
+    bowerbird_rules::register(
+        &mut registry,
+        &profiles,
+        languages_of.clone(),
+        bowerbird_wants::want::title_of(store.clone()),
+    )?;
     let indexer_settings = settings.section::<bowerbird_engine::TrackerSettings>()?;
     let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_import::register(&mut registry, &importer)?;

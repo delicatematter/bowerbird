@@ -3813,6 +3813,21 @@ pub fn same_named(connection: &Connection, title: &Title) -> Result<Vec<Title>, 
     same.iter().map(|id| self::title(connection, id)).collect()
 }
 
+/// The Title and its [`same_named`] Titles, as Decide reads them, for `release_explain`.
+pub fn title_of(store: bowerbird_store::Store) -> bowerbird_rules::TitleOf {
+    Arc::new(move |id| {
+        let store = store.clone();
+        Box::pin(async move {
+            let read = store.call(move |connection| {
+                let title = self::title(connection, &id)?;
+                let same = same_named(connection, &title)?;
+                Ok((title, same))
+            });
+            Ok(read.await?)
+        })
+    })
+}
+
 /// Titles (not removed) per Profile; a Profile no Title has is absent. [`profile_in_use`]
 /// repeats this WHERE: change both together.
 pub fn titles_by_profile(connection: &Connection) -> Result<BTreeMap<ProfileId, u32>, StoreError> {

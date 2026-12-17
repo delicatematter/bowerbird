@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::id::{ProfileId, UserId};
-use bowerbird_core::{CallContext, Caller, Language, Profile, Registry};
+use bowerbird_core::{CallContext, Caller, ErrorKind, Language, OperationError, Profile, Registry};
 use bowerbird_rules::Profiles;
 use serde_json::{Value, json};
 
@@ -24,6 +24,8 @@ fn registry(stored: Value) -> Registry {
         &mut registry,
         &profiles,
         Arc::new(|| vec![Language::Original]),
+        // These tests give no `title_id`, so the Title read is never called.
+        Arc::new(|_| Box::pin(async { Err(OperationError::new(ErrorKind::NotFound, "no store")) })),
     )
     .unwrap();
     registry
