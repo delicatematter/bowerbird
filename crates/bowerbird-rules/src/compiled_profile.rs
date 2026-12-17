@@ -1,8 +1,8 @@
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::words;
 use bowerbird_core::{
-    Comparison, Facts, HdrSeen, Level, LevelResolution, Percent, Profile, Quality, Rate, Reason,
-    Resolution, RuledOut, Size, Source, Span, Spoken, Target, ValidationError,
+    Comparison, ComparisonReason, Facts, HdrSeen, Level, LevelResolution, Percent, Profile,
+    Quality, Rate, Resolution, RuledOut, Size, Source, Span, Spoken, Target, ValidationError,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -324,7 +324,7 @@ impl CompiledProfile {
                 {
                     return upgrade;
                 }
-                upgrade.with_reason(Reason::Done)
+                upgrade.with_reason(ComparisonReason::Done)
             }
             _ => upgrade,
         }
@@ -387,42 +387,42 @@ impl CompiledProfile {
         let compared =
             |reason| Comparison::new(reason, held_facts.clone(), candidate_facts.clone(), target);
         if candidate_in.place.is_none() {
-            return compared(Reason::LanguageUnlisted);
+            return compared(ComparisonReason::LanguageUnlisted);
         }
         if pre_release(on_disk).is_some() {
-            return compared(Reason::HeldPreRelease);
+            return compared(ComparisonReason::HeldPreRelease);
         }
         let Ok(held) = fitted else {
-            return compared(Reason::HeldNoLevel);
+            return compared(ComparisonReason::HeldNoLevel);
         };
         // Rank's own language order, so choosing and replacing cannot disagree.
         let language = standing(candidate_in).cmp(&standing(held_in));
         let reason = if candidate.level < held.level {
-            Reason::LevelUp
+            ComparisonReason::LevelUp
         } else if candidate.level > held.level {
-            Reason::LevelDown
+            ComparisonReason::LevelDown
         } else if language == Ordering::Greater {
-            Reason::LanguageUp
+            ComparisonReason::LanguageUp
         } else if language == Ordering::Less {
-            Reason::LanguageDown
+            ComparisonReason::LanguageDown
         } else if preferred.held == Some(true) && !preferred.offered {
-            Reason::TrackerHeld
+            ComparisonReason::TrackerHeld
         } else if preferred.held == Some(false) && preferred.offered {
-            Reason::TrackerPreferred
+            ComparisonReason::TrackerPreferred
         } else if let Some(reason) = self.by_hdr(&held, measured.hdr_unread, candidate) {
             reason
         } else if let Some(target) = self.levels.get(held.level).and_then(|l| l.target) {
             if !self.can_be_on_target(held.level) {
-                Reason::TargetUnreachable
+                ComparisonReason::TargetUnreachable
             } else if held.on_target {
-                Reason::OnTarget
+                ComparisonReason::OnTarget
             } else if self.nearer_by_a_band(&held, candidate, target) {
-                Reason::NearerTarget
+                ComparisonReason::NearerTarget
             } else {
-                Reason::NotNearerTarget
+                ComparisonReason::NotNearerTarget
             }
         } else {
-            Reason::InRange
+            ComparisonReason::InRange
         };
         compared(reason)
     }
@@ -430,14 +430,14 @@ impl CompiledProfile {
     /// At a Level that prefers HDR, HDR betters a file without. A Release without never
     /// betters a file with HDR, nor one whose HDR is not read yet: it may have it. `None`
     /// leaves it to the size.
-    fn by_hdr(&self, held: &Fit, held_unread: bool, candidate: &Fit) -> Option<Reason> {
+    fn by_hdr(&self, held: &Fit, held_unread: bool, candidate: &Fit) -> Option<ComparisonReason> {
         if !self.prefers_hdr(held.level) {
             return None;
         }
         match (candidate.hdr_preferred, held.hdr_preferred, held_unread) {
-            (true, false, false) => Some(Reason::HdrGain),
-            (false, true, _) => Some(Reason::HdrLoss),
-            (false, false, true) => Some(Reason::HdrUnread),
+            (true, false, false) => Some(ComparisonReason::HdrGain),
+            (false, true, _) => Some(ComparisonReason::HdrLoss),
+            (false, false, true) => Some(ComparisonReason::HdrUnread),
             _ => None,
         }
     }
@@ -697,7 +697,7 @@ mod tests {
             HeldFile<'a>,
             Preferred,
             bool,
-            Reason,
+            ComparisonReason,
             [&'a str; 2],
         );
         let cases: Vec<Case> = vec![
@@ -707,7 +707,7 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 any,
                 false,
-                Reason::HeldPreRelease,
+                ComparisonReason::HeldPreRelease,
                 ["CAM", "WEB-DL"],
             ),
             (
@@ -716,8 +716,8 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 any,
                 false,
-                Reason::HeldNoLevel,
-                ["no Level 720p", "L1 2160p"],
+                ComparisonReason::HeldNoLevel,
+                ["no Level, 720p", "Level 1, 2160p"],
             ),
             (
                 &four_k,
@@ -725,8 +725,8 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 any,
                 false,
-                Reason::LevelUp,
-                ["L2 1080p", "L1 2160p"],
+                ComparisonReason::LevelUp,
+                ["Level 2, 1080p", "Level 1, 2160p"],
             ),
             (
                 &four_k,
@@ -734,8 +734,8 @@ mod tests {
                 (&hd, film(10), ORIGINAL),
                 any,
                 false,
-                Reason::LevelDown,
-                ["L1 2160p", "L2 1080p"],
+                ComparisonReason::LevelDown,
+                ["Level 1, 2160p", "Level 2, 1080p"],
             ),
             (
                 &four_k,
@@ -743,7 +743,7 @@ mod tests {
                 (&uhd, film(40), spoken(French)),
                 any,
                 false,
-                Reason::LanguageUnlisted,
+                ComparisonReason::LanguageUnlisted,
                 ["original", "french"],
             ),
             (
@@ -752,7 +752,7 @@ mod tests {
                 (&uhd, film(40), spoken(Original)),
                 any,
                 false,
-                Reason::LanguageUp,
+                ComparisonReason::LanguageUp,
                 ["hungarian", "original"],
             ),
             (
@@ -761,7 +761,7 @@ mod tests {
                 (&uhd, film(40), spoken(Hungarian)),
                 any,
                 false,
-                Reason::LanguageDown,
+                ComparisonReason::LanguageDown,
                 ["original", "hungarian"],
             ),
             (
@@ -770,7 +770,7 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 pref(Some(false), true),
                 false,
-                Reason::TrackerPreferred,
+                ComparisonReason::TrackerPreferred,
                 ["not preferred", "preferred"],
             ),
             (
@@ -779,7 +779,7 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 pref(Some(true), false),
                 false,
-                Reason::TrackerHeld,
+                ComparisonReason::TrackerHeld,
                 ["preferred", "not preferred"],
             ),
             (
@@ -788,7 +788,7 @@ mod tests {
                 (&hdr10, film(40), ORIGINAL),
                 any,
                 false,
-                Reason::HdrGain,
+                ComparisonReason::HdrGain,
                 ["SDR", "HDR10"],
             ),
             (
@@ -797,7 +797,7 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 any,
                 false,
-                Reason::HdrLoss,
+                ComparisonReason::HdrLoss,
                 ["HDR10", "SDR"],
             ),
             (
@@ -806,8 +806,8 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 any,
                 false,
-                Reason::HdrUnread,
-                ["unknown", "SDR"],
+                ComparisonReason::HdrUnread,
+                ["unread", "SDR"],
             ),
             (
                 &hdr_level,
@@ -815,8 +815,8 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 any,
                 false,
-                Reason::InRange,
-                ["L1 2160p", "L1 2160p"],
+                ComparisonReason::InRange,
+                ["Level 1, 2160p", "Level 1, 2160p"],
             ),
             (
                 &four_k,
@@ -824,7 +824,7 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 any,
                 false,
-                Reason::NearerTarget,
+                ComparisonReason::NearerTarget,
                 ["13GB/h", "20GB/h"],
             ),
             (
@@ -833,7 +833,7 @@ mod tests {
                 (&uhd, film(30), ORIGINAL),
                 any,
                 false,
-                Reason::NotNearerTarget,
+                ComparisonReason::NotNearerTarget,
                 ["13GB/h", "15GB/h"],
             ),
             (
@@ -842,7 +842,7 @@ mod tests {
                 (&uhd, film(41), ORIGINAL),
                 any,
                 false,
-                Reason::OnTarget,
+                ComparisonReason::OnTarget,
                 ["20GB/h", "20.5GB/h"],
             ),
             (
@@ -851,7 +851,7 @@ mod tests {
                 (&uhd, film(18), ORIGINAL),
                 any,
                 false,
-                Reason::TargetUnreachable,
+                ComparisonReason::TargetUnreachable,
                 ["8GB/h", "9GB/h"],
             ),
             (
@@ -860,8 +860,8 @@ mod tests {
                 (&uhd, film(40), ORIGINAL),
                 pref(Some(false), true),
                 true,
-                Reason::Done,
-                ["L1 2160p", "L1 2160p"],
+                ComparisonReason::Done,
+                ["Level 1, 2160p", "Level 1, 2160p"],
             ),
         ];
         let mut seen = Vec::new();
@@ -879,7 +879,7 @@ mod tests {
             let fact = compared
                 .decided
                 .unwrap_or_else(|| panic!("{reason} decides"));
-            let shown = [&compared.held, &compared.candidate].map(|side| fact_cell(fact, side));
+            let shown = [&compared.held, &compared.release].map(|side| fact_cell(fact, side));
             assert_eq!(shown, cells, "{reason}");
             assert_eq!(
                 comparison_line(&compared),
@@ -887,8 +887,15 @@ mod tests {
             );
             seen.push(reason);
         }
-        let decide = [Reason::FileShared, Reason::Picked, Reason::NeverUpgrade];
-        for reason in Reason::ALL.iter().filter(|reason| !decide.contains(reason)) {
+        let decide = [
+            ComparisonReason::FileShared,
+            ComparisonReason::Picked,
+            ComparisonReason::NeverUpgrade,
+        ];
+        for reason in ComparisonReason::ALL
+            .iter()
+            .filter(|reason| !decide.contains(reason))
+        {
             assert!(seen.contains(reason), "{reason} has no case");
         }
     }
@@ -1370,7 +1377,7 @@ mod tests {
             UNKNOWN,
         );
         assert!(!upgrade.better);
-        assert_eq!(upgrade.reason, Reason::InRange);
+        assert_eq!(upgrade.reason, ComparisonReason::InRange);
     }
 
     /// #2106's table: 1080p of 1.8 to 10 GB/h, target 5, the default tolerance: the band is 4
@@ -1410,7 +1417,7 @@ mod tests {
             (&Quality::default(), &fit, ORIGINAL),
             UNKNOWN,
         );
-        assert_eq!(upgrade.reason, Reason::NearerTarget);
+        assert_eq!(upgrade.reason, ComparisonReason::NearerTarget);
         assert_eq!(
             bowerbird_core::words::comparison_line(&upgrade),
             "nearer_target · 2GB/h → 3.5GB/h"
@@ -1506,7 +1513,7 @@ mod tests {
                 UNKNOWN,
             );
             assert!(upgrade.better, "{size}");
-            assert_eq!(upgrade.reason, Reason::HeldNoLevel, "{upgrade:?}");
+            assert_eq!(upgrade.reason, ComparisonReason::HeldNoLevel, "{upgrade:?}");
             assert!(
                 profile
                     .upgrade_when_done(

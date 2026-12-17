@@ -533,34 +533,23 @@ export const FACT_LABEL: Record<Fact, string> = {
 };
 
 /** A comparison's two columns. */
-export const COMPARISON_COLUMN_LABEL = { held: "Held", candidate: "Release" } as const;
+export const COMPARISON_COLUMN_LABEL = { held: "Held", release: "Release" } as const;
 
 export const DECIDED_LABEL = "decided";
 
-// As `words::hdr_short` writes them.
-const HDR_SHORT: Record<Hdr, string> = {
-  hdr10: "HDR10",
-  hdr10_plus: "HDR10+",
-  dolby_vision: "DV",
-  hlg: "HLG",
-  dolby_vision_hdr10: "DV HDR10",
-  dolby_vision_hdr10_plus: "DV HDR10+",
-  dolby_vision_hlg: "DV HLG",
-};
-
 const UNKNOWN_FACT = "unknown";
 
-/** One side's cell in a comparison's row, as `words::fact_cell` writes it: "L1 2160p", "DV HDR10", "6.1GB/h". */
+/** One side's cell in a comparison's row, as `words::fact_cell` writes it: "Level 1, 2160p", "HDR10", "6.1GB/h". */
 export function factCell(fact: Fact, side: Facts, tracker: (id: string) => string = (id) => id): string {
   switch (fact) {
     case "level": {
-      const level = side.level == null ? "no Level" : `L${side.level}`;
-      return side.resolution ? `${level} ${side.resolution}` : level;
+      const level = side.level == null ? "no Level" : `Level ${side.level}`;
+      return side.resolution ? `${level}, ${side.resolution}` : level;
     }
     case "source":
       return side.source ? (SOURCE_WORDS[side.source] ?? side.source) : UNKNOWN_FACT;
     case "hdr":
-      return side.hdr === "sdr" ? SDR_WORD : side.hdr === "unknown" ? UNKNOWN_FACT : HDR_SHORT[side.hdr];
+      return side.hdr === "sdr" ? SDR_WORD : side.hdr === "unread" ? "unread" : HDR_WORDS[side.hdr];
     case "size": {
       const rate = (bytes: number) => `${sizeLabel(bytes)}/h`;
       if (side.bytes_per_hour == null) return UNKNOWN_FACT;
@@ -574,12 +563,12 @@ export function factCell(fact: Fact, side: Facts, tracker: (id: string) => strin
   }
 }
 
-/** A comparison's one line, as `words::comparison_line` writes it: "hdr_gain · SDR → DV HDR10 · S03E07–E09". */
+/** A comparison's one line, as `words::comparison_line` writes it: "hdr_gain · SDR → HDR10 · S03E07–E09". */
 export function comparisonLine(comparison: Comparison, tracker?: (id: string) => string): string {
   const decided = comparison.decided;
   return dotJoined([
     comparison.reason,
-    decided && `${factCell(decided, comparison.held, tracker)} → ${factCell(decided, comparison.candidate, tracker)}`,
+    decided && `${factCell(decided, comparison.held, tracker)} → ${factCell(decided, comparison.release, tracker)}`,
     comparison.parts,
   ]);
 }

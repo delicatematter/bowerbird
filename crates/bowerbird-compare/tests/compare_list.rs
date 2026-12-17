@@ -1756,7 +1756,7 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
             "bytes_per_hour": 2 * GB, "language": "original"})
     };
     let better = json!([{"reason": "level_up", "better": true, "decided": "level",
-        "held": side(2, "720p"), "candidate": side(1, "1080p"), "target": null}]);
+        "held": side(2, "720p"), "release": side(1, "1080p"), "target": null}]);
     let release = "Low.Tide.2024.1080p.WEB-DL-GRP";
     let job = world
         .choose_sized(1.0, &upgraded, &[part], release, Some(9 * GB))

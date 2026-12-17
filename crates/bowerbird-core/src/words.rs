@@ -140,14 +140,14 @@ fn hdr(hdr: Hdr) -> &'static str {
     }
 }
 
-/// A comparison's one line: `hdr_gain · SDR → DV HDR10 · S03E07–E09`. The reason, the
-/// deciding row held then candidate, and the Parts.
+/// A comparison's one line: `hdr_gain · SDR → HDR10 · S03E07–E09`. The reason, the
+/// deciding row held then Release, and the Parts.
 pub fn comparison_line(comparison: &Comparison) -> String {
     let mut line = comparison.reason.as_str().to_owned();
     if let Some(fact) = comparison.decided {
         let held = fact_cell(fact, &comparison.held);
-        let candidate = fact_cell(fact, &comparison.candidate);
-        line.push_str(&format!(" · {held} → {candidate}"));
+        let release = fact_cell(fact, &comparison.release);
+        line.push_str(&format!(" · {held} → {release}"));
     }
     if let Some(parts) = &comparison.parts {
         line.push_str(&format!(" · {parts}"));
@@ -155,24 +155,24 @@ pub fn comparison_line(comparison: &Comparison) -> String {
     line
 }
 
-/// One side's cell in a comparison's row: `L1 2160p`, `WEB-DL`, `DV HDR10`, `6.1GB/h`.
+/// One side's cell in a comparison's row: `Level 1, 2160p`, `WEB-DL`, `HDR10`, `6.1GB/h`.
 pub fn fact_cell(fact: Fact, side: &Facts) -> String {
     const UNKNOWN: &str = "unknown";
     match fact {
         Fact::Level => {
             let level = side
                 .level
-                .map_or_else(|| "no Level".to_owned(), |level| format!("L{level}"));
+                .map_or_else(|| "no Level".to_owned(), |level| format!("Level {level}"));
             match side.resolution {
-                Some(resolution) => format!("{level} {resolution}"),
+                Some(resolution) => format!("{level}, {resolution}"),
                 None => level,
             }
         }
         Fact::Source => side.source.map_or(UNKNOWN, source).to_owned(),
         Fact::Hdr => match side.hdr {
             HdrSeen::Sdr => "SDR",
-            HdrSeen::Unknown => UNKNOWN,
-            HdrSeen::Hdr(hdr) => hdr_short(hdr),
+            HdrSeen::Unread => "unread",
+            HdrSeen::Hdr(stated) => hdr(stated),
         }
         .to_owned(),
         Fact::Size => {
@@ -193,19 +193,6 @@ pub fn fact_cell(fact: Fact, side: &Facts) -> String {
             (None, Some(false)) => "not preferred".to_owned(),
             (None, None) => UNKNOWN.to_owned(),
         },
-    }
-}
-
-/// HDR as a comparison's cell writes it: Dolby Vision is `DV`.
-fn hdr_short(hdr: Hdr) -> &'static str {
-    match hdr {
-        Hdr::Hdr10 => "HDR10",
-        Hdr::Hdr10Plus => "HDR10+",
-        Hdr::DolbyVision => "DV",
-        Hdr::Hlg => "HLG",
-        Hdr::DolbyVisionHdr10 => "DV HDR10",
-        Hdr::DolbyVisionHdr10Plus => "DV HDR10+",
-        Hdr::DolbyVisionHlg => "DV HLG",
     }
 }
 
@@ -319,10 +306,10 @@ mod tests {
         for case in cases {
             assert_eq!(comparison_line(&case.comparison), case.line);
             assert_eq!(case.cells.len(), Fact::ALL.len());
-            for (fact, [held, candidate]) in case.cells {
+            for (fact, [held, release]) in case.cells {
                 let fact: Fact = fact.parse().unwrap();
                 assert_eq!(fact_cell(fact, &case.comparison.held), held);
-                assert_eq!(fact_cell(fact, &case.comparison.candidate), candidate);
+                assert_eq!(fact_cell(fact, &case.comparison.release), release);
             }
         }
     }

@@ -99,8 +99,8 @@ pub struct TitleRemoval {
     pub files_not_found: Vec<LibraryPath>,
     /// False for a plan.
     pub applied: bool,
-    /// `removed`, with `n files deleted` when it deleted any; null for a plan and for a
-    /// Title removed already.
+    /// `removed`, with `n files deleted` when it deleted any; for a plan, what saving would
+    /// log. Null for a Title removed already.
     pub change: Option<String>,
 }
 
@@ -3926,7 +3926,7 @@ impl Engine {
                     },
                 );
                 upgrade.held.tracker = Some(chosen.release.indexer_id.clone());
-                upgrade.candidate.tracker = Some(candidate.release.indexer_id.clone());
+                upgrade.release.tracker = Some(candidate.release.indexer_id.clone());
                 (covers && upgrade.better).then(|| {
                     let step = judged_step(&candidate, &profile);
                     let line = bowerbird_core::words::comparison_line(&upgrade);
@@ -6772,7 +6772,8 @@ impl Engine {
                 let title = want::title(&transaction, &title_id)?;
                 // Removed already: a repeat changes nothing and logs nothing.
                 if plan || title.removed {
-                    return Ok(Ok((title, files, Vec::new(), kept, Vec::new(), false)));
+                    let removes = !title.removed;
+                    return Ok(Ok((title, files, cleared, kept, Vec::new(), removes)));
                 }
                 let (_, mut logged) = want::remove_title(&transaction, &title_id, &by)?;
                 if delete {

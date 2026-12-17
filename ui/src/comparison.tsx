@@ -31,7 +31,7 @@ function Table({ comparison, tracker }: { comparison: Comparison; tracker: (id: 
           <tr>
             <th />
             <th>{COMPARISON_COLUMN_LABEL.held}</th>
-            <th>{COMPARISON_COLUMN_LABEL.candidate}</th>
+            <th>{COMPARISON_COLUMN_LABEL.release}</th>
             <th />
           </tr>
         </thead>
@@ -42,7 +42,7 @@ function Table({ comparison, tracker }: { comparison: Comparison; tracker: (id: 
               <tr key={fact} className={decided ? "decided" : undefined}>
                 <th scope="row">{FACT_LABEL[fact]}</th>
                 <td>{factCell(fact, comparison.held, tracker)}</td>
-                <td>{factCell(fact, comparison.candidate, tracker)}</td>
+                <td>{factCell(fact, comparison.release, tracker)}</td>
                 <td className="muted">
                   {decided ? DECIDED_LABEL : fact === "size" && comparison.target ? targetLabel(comparison.target) : null}
                 </td>

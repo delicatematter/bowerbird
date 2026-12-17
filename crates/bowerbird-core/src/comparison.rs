@@ -13,7 +13,7 @@ use crate::text_enum;
 text_enum! {
     /// Why a Release betters, or does not better, the file it would replace: one per rung of
     /// replacing (BEHAVIORS 2.3).
-    pub enum Reason ("reason") {
+    pub enum ComparisonReason ("reason") {
         /// The file is a cam, telesync, telecine or workprint.
         HeldPreRelease = "held_pre_release",
         /// The file meets no Level.
@@ -64,7 +64,7 @@ text_enum! {
     }
 }
 
-impl Reason {
+impl ComparisonReason {
     pub fn better(self) -> bool {
         matches!(
             self,
@@ -97,12 +97,12 @@ impl Reason {
     }
 }
 
-/// A side's HDR: none read is `sdr`; a held file not read for it yet is `unknown`.
+/// A side's HDR: none read is `sdr`; a held file not read for it yet is `unread`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HdrSeen {
     Sdr,
-    Unknown,
+    Unread,
     #[serde(untagged)]
     Hdr(Hdr),
 }
@@ -111,7 +111,7 @@ impl HdrSeen {
     pub fn of(hdr: Option<Hdr>, unread: bool) -> Self {
         match (hdr, unread) {
             (Some(hdr), _) => Self::Hdr(hdr),
-            (None, true) => Self::Unknown,
+            (None, true) => Self::Unread,
             (None, false) => Self::Sdr,
         }
     }
@@ -153,12 +153,12 @@ pub struct Target {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Comparison {
     /// Set through `new` or `with_reason` only, which keep `better` and `decided` in step.
-    pub reason: Reason,
+    pub reason: ComparisonReason,
     pub better: bool,
     /// The row that decided; absent for `file_shared`, `picked` and `never_upgrade`.
     pub decided: Option<Fact>,
     pub held: Facts,
-    pub candidate: Facts,
+    pub release: Facts,
     /// The held Level's; absent when it has none.
     pub target: Option<Target>,
     /// The Parts with this verdict and these held facts, `S03E07–E09`; absent for a film.
@@ -167,13 +167,18 @@ pub struct Comparison {
 }
 
 impl Comparison {
-    pub fn new(reason: Reason, held: Facts, candidate: Facts, target: Option<Target>) -> Self {
+    pub fn new(
+        reason: ComparisonReason,
+        held: Facts,
+        release: Facts,
+        target: Option<Target>,
+    ) -> Self {
         Self {
             reason,
             better: false,
             decided: None,
             held,
-            candidate,
+            release,
             target,
             parts: None,
         }
@@ -181,7 +186,7 @@ impl Comparison {
     }
 
     /// The one way to set `reason`: `better` and `decided` follow from it.
-    pub fn with_reason(self, reason: Reason) -> Self {
+    pub fn with_reason(self, reason: ComparisonReason) -> Self {
         Self {
             reason,
             better: reason.better(),

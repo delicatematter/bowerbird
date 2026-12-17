@@ -737,9 +737,9 @@ test("#2488: a comparison's line and cells read as the server writes them", () =
   );
   for (const c of cases) {
     assert.equal(comparisonLine(c.comparison), c.line);
-    for (const [fact, [held, candidate]] of Object.entries(c.cells) as [Fact, [string, string]][]) {
+    for (const [fact, [held, release]] of Object.entries(c.cells) as [Fact, [string, string]][]) {
       assert.equal(factCell(fact, c.comparison.held), held, `${c.line} ${fact}`);
-      assert.equal(factCell(fact, c.comparison.candidate), candidate, `${c.line} ${fact}`);
+      assert.equal(factCell(fact, c.comparison.release), release, `${c.line} ${fact}`);
     }
   }
 });

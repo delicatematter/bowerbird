@@ -1041,6 +1041,38 @@ async fn removing_a_title_again_changes_nothing() {
     assert_eq!(events().await.unwrap(), logged, "no Event");
 }
 
+/// #2492: a plan answers the `change` its apply logs, deleting or not; on a Title removed
+/// already, null.
+#[tokio::test]
+async fn a_remove_plan_answers_the_change_saving_would_log() {
+    for delete in [false, true] {
+        let lib = lib(|_| Vec::new(), delete);
+        let (title, part) = lib.film("Dune", 2021).await;
+        lib.write(&format!("films/{OLD_PATH}"), OLD);
+        lib.row("films", OLD_PATH, &part).await;
+        let remove = |commit| {
+            lib.engine
+                .remove_title(title.clone(), commit, "local".into(), None)
+        };
+
+        let plan = remove(Commit::Plan).await.unwrap();
+        assert!(!plan.title.removed, "a plan removed it");
+        assert!(
+            lib.path(format!("films/{OLD_PATH}")).exists(),
+            "a plan deleted"
+        );
+        let applied = remove(Commit::Apply).await.unwrap();
+        let logged = if delete {
+            "removed · 1 file deleted"
+        } else {
+            "removed"
+        };
+        assert_eq!(applied.change.as_deref(), Some(logged));
+        assert_eq!(plan.change, applied.change, "{delete}");
+        assert!(remove(Commit::Plan).await.unwrap().change.is_none());
+    }
+}
+
 /// #1084: removing that deletes nothing goes ahead whatever the Media path looks like.
 #[tokio::test]
 async fn removing_a_title_without_deleting_goes_ahead_on_an_empty_media_path() {

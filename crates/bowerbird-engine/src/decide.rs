@@ -12,7 +12,7 @@ use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, Language, Languages, MissCause, Missed, ParsedRelease, Part,
     PartState, Quality, Release, SearchTerms, Spoken, Title, language_words,
 };
-use bowerbird_core::{Comparison, Fact, Reason, words};
+use bowerbird_core::{Comparison, ComparisonReason, Fact, words};
 use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Preferred, Rank, Running, SAME_NAMED,
     TITLE_MATCH, TrackerOrder, Unmet, WhenDone,
@@ -864,7 +864,7 @@ fn grouped(wanted: &Wanted<'_>, compared: Vec<(PartId, Comparison)>) -> Vec<Comp
     let key = |comparison: &Comparison| {
         let mut key = comparison.clone();
         // A shared file's line names its own episodes: two such files stay two lines.
-        if key.reason != Reason::FileShared {
+        if key.reason != ComparisonReason::FileShared {
             key.parts = None;
         }
         if key.decided != Some(Fact::Size) {
@@ -897,7 +897,7 @@ fn grouped(wanted: &Wanted<'_>, compared: Vec<(PartId, Comparison)>) -> Vec<Comp
             } else {
                 merged.held.bytes_per_hour = None;
             }
-            if merged.reason != Reason::FileShared {
+            if merged.reason != ComparisonReason::FileShared {
                 merged.parts = runs(wanted, &parts);
             }
             Some(merged)
@@ -968,11 +968,11 @@ fn upgrade(
         let mut file: Vec<PartId> = sharing.to_vec();
         file.push(part_id.clone());
         comparison.parts = runs(wanted, &file);
-        Some(Reason::FileShared)
+        Some(ComparisonReason::FileShared)
     } else if on_disk.picked {
-        Some(Reason::Picked)
+        Some(ComparisonReason::Picked)
     } else if wanted.title.never_upgrade {
-        Some(Reason::NeverUpgrade)
+        Some(ComparisonReason::NeverUpgrade)
     } else {
         None
     };
@@ -1002,7 +1002,7 @@ pub(crate) fn betters(
         None => profile.upgrade(on_disk, candidate, preferred),
     };
     comparison.held.tracker.clone_from(&held.indexer_id);
-    comparison.candidate.tracker = Some(offered.indexer_id.clone());
+    comparison.release.tracker = Some(offered.indexer_id.clone());
     comparison
 }
 
@@ -1958,7 +1958,10 @@ mod tests {
             .iter()
             .map(words::comparison_line)
             .collect();
-        assert_eq!(lines, ["level_up · L2 720p → L1 1080p · S04E01–E02"]);
+        assert_eq!(
+            lines,
+            ["level_up · Level 2, 720p → Level 1, 1080p · S04E01–E02"]
+        );
 
         // It betters one file only: one episode is no reason for a pack.
         let mixed = HashMap::from([
@@ -2028,7 +2031,7 @@ mod tests {
         };
         assert_eq!(
             words::comparison_line(one),
-            "hdr_gain · SDR → DV HDR10 · S04E01–E03"
+            "hdr_gain · SDR → Dolby Vision + HDR10 · S04E01–E03"
         );
         assert_eq!(one.decided, Some(Fact::Hdr));
         assert_eq!(
@@ -2375,7 +2378,7 @@ mod tests {
             vec![sized("Dune.2021.2160p.WEB-DL-B", 40)],
         );
         assert!(best.is_some(), "{judged:?}");
-        assert_eq!(judged[0].compared[0].reason, Reason::HeldNoLevel);
+        assert_eq!(judged[0].compared[0].reason, ComparisonReason::HeldNoLevel);
     }
 
     #[test]

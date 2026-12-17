@@ -641,17 +641,23 @@ export type ComparedPart = {
 /** A Release held against a file it would replace. */
 export type Comparison = {
   better: boolean;
-  candidate: Facts;
   /** The row that decided; absent for `file_shared`, `picked` and `never_upgrade`. */
   decided: Fact | null;
   held: Facts;
   /** The Parts with this verdict and these held facts, `S03E07–E09`; absent for a film. */
   parts: string | null;
   /** Set through `new` or `with_reason` only, which keep `better` and `decided` in step. */
-  reason: Reason;
+  reason: ComparisonReason;
+  release: Facts;
   /** The held Level's; absent when it has none. */
   target: Target | null;
 };
+
+/**
+ * Why a Release betters, or does not better, the file it would replace: one per rung of
+ * replacing (BEHAVIORS 2.3).
+ */
+export type ComparisonReason = "level_up" | "level_down" | "language_up" | "language_down" | "hdr_gain" | "hdr_loss" | "not_nearer_target" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "tracker_preferred" | "tracker_held" | "hdr_unread" | "nearer_target" | "target_unreachable" | "in_range" | "done" | "file_shared" | "picked" | "never_upgrade";
 
 export type ConfigAction = "create" | "delete" | "update" | "reset";
 
@@ -1122,8 +1128,8 @@ export type HardcodedSubs = "generic" | {
  */
 export type Hdr = "hdr10" | "hdr10_plus" | "dolby_vision" | "hlg" | "dolby_vision_hdr10" | "dolby_vision_hdr10_plus" | "dolby_vision_hlg";
 
-/** A side's HDR: none read is `sdr`; a held file not read for it yet is `unknown`. */
-export type HdrSeen = "sdr" | "unknown" | Hdr;
+/** A side's HDR: none read is `sdr`; a held file not read for it yet is `unread`. */
+export type HdrSeen = "sdr" | "unread" | Hdr;
 
 /** Why a Part reads Needs help now, never from an older Job than the one that left it so. */
 export type HelpCause = {
@@ -2731,12 +2737,6 @@ export type RateLimit = {
  * `ClientState`'s words.
  */
 export type Reached = "ready" | "down" | "refused" | "wrong_app";
-
-/**
- * Why a Release betters, or does not better, the file it would replace: one per rung of
- * replacing (BEHAVIORS 2.3).
- */
-export type Reason = "level_up" | "level_down" | "language_up" | "language_down" | "hdr_gain" | "hdr_loss" | "not_nearer_target" | "on_target" | "held_pre_release" | "held_no_level" | "language_unlisted" | "tracker_preferred" | "tracker_held" | "hdr_unread" | "nearer_target" | "target_unreachable" | "in_range" | "done" | "file_shared" | "picked" | "never_upgrade";
 
 /**
  * One Site request and what came back, as the Adapter wrote and saw them: markers, never
@@ -5118,8 +5118,8 @@ export type TitleRemoveOutput = {
   /** False for a plan. */
   applied: boolean;
   /**
-   * `removed`, with `n files deleted` when it deleted any; null for a plan and for a
-   * Title removed already: nothing is logged. #2492: a plan answers what saving would log.
+   * `removed`, with `n files deleted` when it deleted any; for a plan, what saving would
+   * log. Null for a Title removed already: nothing is logged.
    */
   change: string | null;
   /**

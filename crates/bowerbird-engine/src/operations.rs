@@ -1793,8 +1793,8 @@ pub struct TitleRemoveOutput {
     pub files_not_found: Vec<LibraryPath>,
     /// False for a plan.
     pub applied: bool,
-    /// `removed`, with `n files deleted` when it deleted any; null for a plan and for a
-    /// Title removed already: nothing is logged. #2492: a plan answers what saving would log.
+    /// `removed`, with `n files deleted` when it deleted any; for a plan, what saving would
+    /// log. Null for a Title removed already: nothing is logged.
     pub change: Option<String>,
 }
 

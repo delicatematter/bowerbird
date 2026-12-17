@@ -131,7 +131,7 @@
 **Revisit if:** recorded names show a list of languages before `Multi Subs` is common.
 
 ### A why is a Comparison, its line the refused step's reason
-**Chose:** `Upgrade` returns a `Comparison` (a `Reason` constant and both sides' facts); a refused Release's step reason is its line, an accepted one's reason drops the `better: …` part. Compare reads `detail.compared`; a step stored before #2488 serves none.
+**Chose:** `Upgrade` returns a `Comparison` (a `ComparisonReason` constant and both sides' facts); a refused Release's step reason is its line, an accepted one's reason drops the `better: …` part. Compare reads `detail.compared`; a step stored before #2488 serves none.
 **Over:** keeping the sentence beside the data, or rewriting stored steps.
 **Because:** one wording only (#2488), and the store stays frozen: Compare reads a week back, so an old step's sentence ages out. Its stored text still reads in `job_get`.
 **Revisit if:** a reader needs an old step's comparison.
