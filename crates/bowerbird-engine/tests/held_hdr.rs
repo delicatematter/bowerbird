@@ -256,6 +256,104 @@ async fn a_placed_dolby_vision_release_keeps_dolby_vision_in_its_name_and_record
     assert_eq!(served(&world, &engine, &want.title.id).await, placed);
 }
 
+/// #2408: one held episode named `S01E01 {named}.mkv` whose Matroska headers state
+/// `transfer`, after a scan: its HDR and `hdr_unread` as `title_get` serves them. With
+/// `stored_before`, that scan's record is then left as stored before #2408 and scanned
+/// again.
+async fn scanned_reading(
+    named: &str,
+    transfer: Option<u16>,
+    stored_before: bool,
+) -> (Value, Value) {
+    let world = World::new();
+    let plugins = Plugins {
+        profiles: common::profiles(uhd()),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let want = world
+        .matched_show("Copper Kettle", 2024, "uhd", &[(1, 1)], Some(50))
+        .await;
+    let video = Video {
+        seconds: 50 * 60,
+        transfer,
+        ..Video::uhd()
+    };
+    let path = world.path("films").join(format!(
+        "Copper Kettle (2024)/Season 01/Copper Kettle - S01E01 {named}.mkv"
+    ));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, testing::matroska(video)).unwrap();
+    scan(&engine).await;
+    if stored_before {
+        world
+            .store
+            .call(|c| {
+                c.execute(
+                    "UPDATE media_file SET body = json_remove(body, '$.headers_read.color_stated')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        scan(&engine).await;
+    }
+    let registry = world.registry_with(&common::profiles(uhd()), &engine);
+    let context = CallContext {
+        caller: Caller::User(UserId::generate()),
+    };
+    let got = registry
+        .call(
+            context,
+            "title_get",
+            json!({ "title_id": want.title.id, "held_or_wanted": true }),
+        )
+        .await
+        .unwrap();
+    let file = &got["media_files"][0];
+    (file["quality"]["hdr"].clone(), file["hdr_unread"].clone())
+}
+
+/// #2408: headers read that state no color fact prove nothing; with no HDR word in the name
+/// the file's HDR is not known, never SDR.
+///
+/// Mutation: `fill_read` setting `color_stated` on every read that works: reads SDR.
+#[tokio::test(start_paused = true)]
+async fn headers_stating_no_color_and_a_name_with_no_hdr_word_read_not_known() {
+    let reading = scanned_reading("WEBDL-2160p", None, false).await;
+    assert_eq!(reading, (Value::Null, json!(true)));
+}
+
+/// #2408: the same headers leave the name's HDR word standing.
+///
+/// Mutation: `fill_read` reading no stated color as not HDR: reads null, not hdr10.
+#[tokio::test(start_paused = true)]
+async fn headers_stating_no_color_leave_the_names_hdr_word() {
+    let reading = scanned_reading("WEBDL-2160p HDR10", None, false).await;
+    assert_eq!(reading, (json!("hdr10"), json!(false)));
+}
+
+/// #2408: a stated transfer that is not an HDR one (BT.709) proves the file is not HDR.
+///
+/// Mutation: `fill_read` never setting `color_stated`: reads not known.
+#[tokio::test(start_paused = true)]
+async fn a_stated_transfer_that_is_not_hdr_reads_not_hdr() {
+    let reading = scanned_reading("WEBDL-2160p", Some(1), false).await;
+    assert_eq!(reading, (Value::Null, json!(false)));
+}
+
+/// #2408: a file this version read before `color_stated` was stored is read again at the
+/// next scan, so its stated BT.709 proves it is not HDR.
+///
+/// Mutation: `to_read` taking a read with no `color_stated` as read: reads not known.
+#[tokio::test(start_paused = true)]
+async fn a_file_read_before_color_was_stated_is_read_again_and_reads_not_hdr() {
+    let reading = scanned_reading("WEBDL-2160p", Some(1), true).await;
+    assert_eq!(reading, (Value::Null, json!(false)));
+}
+
 async fn tick(engine: &Engine) {
     for _ in 0..3 {
         engine.tick().await.unwrap();

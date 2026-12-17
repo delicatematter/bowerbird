@@ -1085,6 +1085,12 @@ pub struct HeadersRead {
     /// The file's modified time then, in nanoseconds since the Unix epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified: Option<u64>,
+    /// They stated a color fact, so a recorded absence of HDR is proven. Without one, the
+    /// name's HDR word stands, and with no word its HDR is not known (#2408). None: a read
+    /// stored before it, which [`to_read`] reads again; not a bool, which any rewrite of
+    /// such a record would store as false.
+    #[serde(default)]
+    pub color_stated: Option<bool>,
 }
 
 /// A file's modified time, in nanoseconds since the Unix epoch.
@@ -1094,9 +1100,10 @@ pub fn modified(metadata: &std::fs::Metadata) -> Option<u64> {
     u64::try_from(since.as_nanos()).ok()
 }
 
-/// Live paths of the Media path whose headers a scan reads: never read by this version, or
-/// changed since their read by their time in `modified` (a new size is a new file). A
-/// failed read leaves a file unread. A container Bowerbird does not read is left out.
+/// Live paths of the Media path whose headers a scan reads: never read by this version, read
+/// before `color_stated` was stored, or changed since their read by their time in
+/// `modified` (a new size is a new file). A failed read leaves a file unread. A container
+/// Bowerbird does not read is left out.
 pub fn to_read(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -1104,7 +1111,8 @@ pub fn to_read(
 ) -> Result<HashSet<LibraryPath>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT path, json_extract(body, '$.headers_read.version'),
-             json_extract(body, '$.headers_read.modified')
+             json_extract(body, '$.headers_read.modified'),
+             json_extract(body, '$.headers_read.color_stated') IS NOT NULL
          FROM media_file
          WHERE media_path_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
              AND json_extract(body, '$.gone_at') IS NULL",
@@ -1114,12 +1122,14 @@ pub fn to_read(
             LibraryPath::new(row.get::<_, String>(0)?),
             row.get::<_, Option<String>>(1)?,
             row.get::<_, Option<i64>>(2)?,
+            row.get::<_, bool>(3)?,
         ))
     })?;
     let mut to_read = HashSet::new();
     for row in rows {
-        let (path, version, was) = row?;
+        let (path, version, was, color) = row?;
         let read = version.as_deref() == Some(VERSION)
+            && color
             && was.and_then(|was| u64::try_from(was).ok()) == modified.get(&path).copied();
         if !read && unchecked_on_disk(&path).is_none() {
             to_read.insert(path);
@@ -1187,6 +1197,7 @@ pub fn fill_read(
                 file.headers_read = Some(HeadersRead {
                     version: VERSION.to_owned(),
                     modified,
+                    color_stated: Some(matches!(found, Ok(Some(c)) if c.color.is_some())),
                 });
                 match found {
                     Ok(Some(container)) => {
@@ -1530,12 +1541,11 @@ pub struct MediaFile {
 }
 
 impl MediaFile {
-    /// No HDR recorded, and no read of its headers has worked yet: that it has none is
-    /// not known. A read that failed leaves no Header. A placed file holds its Release's
-    /// HDR as Verify measured it.
+    /// No HDR recorded, and no read of its headers that worked stated a color fact: that it
+    /// has none is not known. A placed file holds its Release's HDR as Verify measured it.
     pub fn hdr_unread(&self) -> bool {
         self.quality.hdr.is_none()
-            && (self.headers_read.is_none() || self.header == Header::default())
+            && !(self.headers_read.as_ref()).is_some_and(|read| read.color_stated == Some(true))
             && self.release_name.is_none()
     }
 }

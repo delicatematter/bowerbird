@@ -323,6 +323,12 @@
 **Because:** a file read by this version and unchanged has nothing new to say, and a new version is how a fix to the reader reaches files already held. A Matroska or MP4 read is one open and 0.5 to 13 KB, no frame. A retry costs one open a scan, and a Warning only on the second failure keeps a passing fault quiet. `version` is the workspace version `system_info` reports, not the build commit, so a deploy of the same version reads nothing again. A file that will not open is most often a permission or mount change over the whole Library, not a broken file; replacing every such file would download the Library again.
 **Revisit if:** the reads after an update are seen to stall playback on a spinning disk.
 
+### Files read before `color_stated`: read once more
+**Chose:** `headers_read.color_stated` is an optional bool, and a scan reads again a file whose read has none, so a held file read before #2408 gains it at the next scan.
+**Over:** a plain bool, missing read as false; a version bump.
+**Because:** a missing key read as false leaves an SDR file read before #2408 not known for good, so Prefer HDR replaces it. The workspace version does not move with each deploy.
+**Revisit if:** another fact of a read is stored; the same shape reads old files once for it.
+
 ### An `adopted_profile` naming no Profile refuses the Library
 **Chose:** refusing the whole Library at start when a hand-edited `adopted_profile` names no Profile (#2286).
 **Over:** dropping the key at start and keeping the rest.

@@ -143,20 +143,26 @@ impl Harness {
     }
 
     /// The episode's file on disk, `gb` GB of 2160p web: `hdr` as its record holds it, and
-    /// `read` when a scan has read its headers for it, which gave its picture.
+    /// `read` when a scan has read its headers, which gave its picture and stated its color.
     async fn hold_2160p(&self, gb: u64, hdr: Option<&str>, read: bool) {
         let quality = json!({"source": "web_dl", "resolution": "2160p", "hdr": hdr});
         self.hold_quality(quality, gb * GB).await;
+        if read {
+            self.headers_read(true).await;
+        }
+    }
+
+    /// A scan read the held file's headers: they gave its picture, and stated its color
+    /// when `stated`.
+    async fn headers_read(&self, stated: bool) {
         self.store
             .call(move |c| {
-                if read {
-                    c.execute(
-                        "UPDATE media_file SET body = json_set(body,
-                             '$.headers_read', json_object('version', '0.1.0'),
-                             '$.width', 3840, '$.height', 1600)",
-                        [],
-                    )?;
-                }
+                c.execute(
+                    "UPDATE media_file SET body = json_set(body,
+                         '$.headers_read', json_object('version', '0.1.0', 'color_stated', json(?1)),
+                         '$.width', 3840, '$.height', 1600)",
+                    [stated.to_string()],
+                )?;
                 Ok(())
             })
             .await
@@ -2778,10 +2784,11 @@ async fn held_hdr_unread_is_not_replaced_by_a_release_stating_none() {
 }
 
 /// #2252: a held file whose name states no HDR has three readings in `title_get`: not
-/// known while its headers are unread or their read failed, SDR once a read works.
+/// known while its headers are unread or their read failed, SDR once a read states its
+/// color.
 ///
 /// Mutation: `hdr_unread` served as false: the unread file reads as SDR. `hdr_unread`
-/// without its Header check: the failed read reads as SDR.
+/// taking any read as stated: the failed read reads as SDR.
 #[tokio::test]
 async fn a_held_file_with_unread_headers_and_no_hdr_in_its_name_reads_not_known() {
     let h = Harness::new(Way::Feed, profile(hdr_level(true), "1h")).await;
@@ -2803,7 +2810,7 @@ async fn a_held_file_with_unread_headers_and_no_hdr_in_its_name_reads_not_known(
 /// #2252: a held file whose headers could not be read is not known to lack HDR: an SDR
 /// copy on target does not replace it off target.
 ///
-/// Mutation: `hdr_unread` without its Header check: B replaces the file.
+/// Mutation: `hdr_unread` taking any read as stated: B replaces the file.
 #[tokio::test]
 async fn a_held_file_whose_header_read_failed_is_not_replaced_by_a_release_stating_none() {
     for way in [Way::Feed, Way::Search] {
@@ -2812,6 +2819,24 @@ async fn a_held_file_whose_header_read_failed_is_not_replaced_by_a_release_stati
         h.read_failed().await;
         let start = now();
         h.at(start, vec![web("B", false, 18, start)]).await;
+        h.at(start + HOUR + MINUTE, vec![]).await;
+        assert!(h.taken().is_empty(), "{way:?}: {:?}", h.taken());
+    }
+}
+
+/// #2408: a held file whose headers were read and state no color, named with no HDR word,
+/// has HDR not known: an HDR copy on target does not replace it for HDR alone.
+///
+/// Mutation: `hdr_unread` taking any read as stated: A replaces it.
+#[tokio::test]
+async fn under_prefer_hdr_an_hdr_release_does_not_replace_a_file_whose_headers_state_no_color() {
+    for way in [Way::Feed, Way::Search] {
+        let h = Harness::new(way, profile(hdr_level(true), "1h")).await;
+        h.hold_2160p(18, None, false).await;
+        h.headers_read(false).await;
+        assert_eq!(h.served_hdr().await, (Value::Null, json!(true)), "{way:?}");
+        let start = now();
+        h.at(start, vec![web("A", true, 19, start)]).await;
         h.at(start + HOUR + MINUTE, vec![]).await;
         assert!(h.taken().is_empty(), "{way:?}: {:?}", h.taken());
     }
