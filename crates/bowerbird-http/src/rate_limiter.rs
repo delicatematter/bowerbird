@@ -140,7 +140,7 @@ impl RateLimitKey {
     /// A 5xx pauses a Metadata source as a 429 would, so a struggling one is not asked
     /// again at once.
     pub(crate) fn backs_off_on_server_error(&self) -> bool {
-        matches!(self, Self::Metadata(_) | Self::Relay(_))
+        matches!(self, Self::Metadata(_))
     }
 }
 

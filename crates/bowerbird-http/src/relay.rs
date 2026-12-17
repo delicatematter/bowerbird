@@ -21,8 +21,35 @@ pub const TOO_OLD_HINT: &str = "update Bowerbird, or set tmdb.api_key and tvdb.a
 pub const RELAY_RATE_LIMIT: RateLimit = RateLimit::per_minute(120, 20);
 
 /// The daily check: how long a document without `keep_secs` is kept, a refusal as too old
-/// holds, and one silent answer keeps every answer on a connection of its own.
+/// or an edge page holds, and one silent answer keeps every answer on a connection of its own.
 const DAY: i64 = 24 * 60 * 60;
+
+/// The longest a relay's 503 Retry-After pauses a kind of call.
+const MAX_BUSY: i64 = 5 * 60;
+
+/// What a relay budgets apart: it refuses searches (`search_budget`) while lookups go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RelayCall {
+    Search,
+    Lookup,
+}
+
+impl RelayCall {
+    pub(crate) fn of(path: &str) -> Self {
+        if under(path, "/search") {
+            Self::Search
+        } else {
+            Self::Lookup
+        }
+    }
+
+    pub(crate) fn plural(self) -> &'static str {
+        match self {
+            Self::Search => "searches",
+            Self::Lookup => "lookups",
+        }
+    }
+}
 
 /// The shortest `keep_secs` taken: the document is fetched outside the Rate limit.
 const MIN_KEEP: i64 = 60;
@@ -134,6 +161,20 @@ struct State {
     refused: Option<Refused>,
     /// After a silent answer: until then each answer comes on a new connection.
     one_use_until: Option<i64>,
+    /// After an edge page: until then the address is not asked.
+    edge_until: Option<i64>,
+    /// After a 503 with Retry-After: until then that kind of call is not asked.
+    searches_busy_until: Option<i64>,
+    lookups_busy_until: Option<i64>,
+}
+
+impl State {
+    fn busy_until(&mut self, call: RelayCall) -> &mut Option<i64> {
+        match call {
+            RelayCall::Search => &mut self.searches_busy_until,
+            RelayCall::Lookup => &mut self.lookups_busy_until,
+        }
+    }
 }
 
 /// A 426.
@@ -189,10 +230,40 @@ impl RelayAddress {
     }
 
     /// Whether the document is to be fetched: at the first call since start, and when its
-    /// `keep_secs` ends.
+    /// `keep_secs` ends. Never while [`Self::behind_an_edge`].
     pub fn due(&self) -> bool {
         let now = (self.clock)();
-        self.state().next_fetch.is_none_or(|next| now >= next)
+        !self.behind_an_edge() && self.state().next_fetch.is_none_or(|next| now >= next)
+    }
+
+    /// An edge page came from the address within the day: it is not asked.
+    pub(crate) fn behind_an_edge(&self) -> bool {
+        let now = (self.clock)();
+        self.state().edge_until.is_some_and(|until| now < until)
+    }
+
+    pub(crate) fn answered_as_an_edge(&self) {
+        let now = (self.clock)();
+        self.state().edge_until = Some(now.saturating_add(DAY));
+    }
+
+    /// How long `call`s wait still after the relay's 503.
+    pub(crate) fn busy(&self, call: RelayCall) -> Option<Duration> {
+        let now = (self.clock)();
+        let until = (*self.state().busy_until(call))?;
+        (until > now).then(|| Duration::from_secs((until - now).unsigned_abs()))
+    }
+
+    /// Pauses `call`s for the relay's `wait`, at most [`MAX_BUSY`]; the pause they wait.
+    pub(crate) fn busy_for(&self, call: RelayCall, wait: Duration) -> Duration {
+        let now = (self.clock)();
+        let wait = i64::try_from(wait.as_secs()).map_or(MAX_BUSY, |wait| wait.min(MAX_BUSY));
+        let until = now.saturating_add(wait.max(1));
+        let mut state = self.state();
+        let busy = state.busy_until(call);
+        *busy = Some(busy.map_or(until, |earlier| earlier.max(until)));
+        drop(state);
+        self.busy(call).unwrap_or_default()
     }
 
     /// Takes `document`, fetched now: asked again after its `keep_secs`, or a day. The Rate

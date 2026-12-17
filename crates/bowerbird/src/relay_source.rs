@@ -2,7 +2,7 @@
 //! stand-in relay passes calls on to stand-in upstreams with its own key, as the real one
 //! does, and keeps every request it saw.
 
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -143,9 +143,21 @@ pub(crate) struct StandInRelay {
     refusal: Arc<Mutex<Option<RelayRefusal>>>,
     /// What `/about` answers; `None` is a 404, as from a relay with no such path.
     about: Arc<Mutex<Option<Value>>>,
-    /// Answers every call, `/about` too, with a bare 502.
-    down: Arc<AtomicBool>,
+    /// Answers every call, `/about` too, as an edge in front of the relay would.
+    edge: Arc<Mutex<Option<EdgePage>>>,
 }
+
+/// A status and body from in front of the relay.
+type EdgePage = (StatusCode, &'static str);
+
+/// A firewall's block page, as an edge serves one.
+const BLOCKED: EdgePage = (
+    StatusCode::FORBIDDEN,
+    "<!DOCTYPE html><html><head><title>Access denied</title></head><body>Blocked.</body></html>",
+);
+
+/// A bare 502, as a proxy in front of a relay that is down answers.
+const DOWN: EdgePage = (StatusCode::BAD_GATEWAY, "");
 
 impl StandInRelay {
     /// Every call but those for the config document.
@@ -175,6 +187,16 @@ impl StandInRelay {
         *self.refusal.lock().expect("refusal") = Some(refusal);
     }
 
+    /// Refuses nothing, and no edge answers in front of it.
+    fn answer(&self) {
+        *self.refusal.lock().expect("refusal") = None;
+        *self.edge.lock().expect("edge") = None;
+    }
+
+    fn behind(&self, edge: EdgePage) {
+        *self.edge.lock().expect("edge") = Some(edge);
+    }
+
     /// `/about` answers `document`, merged over the recorded one's credit.
     fn serve(&self, document: Value) {
         let mut about: Value = serde_json::from_slice(ABOUT).expect("about");
@@ -194,25 +216,25 @@ pub(crate) async fn relay(tmdb: &str, tvdb: &str) -> StandInRelay {
     let about = Arc::new(Mutex::new(Some(
         serde_json::from_slice::<Value>(ABOUT).expect("about"),
     )));
-    let down = Arc::new(AtomicBool::new(false));
+    let edge = Arc::new(Mutex::new(None::<EdgePage>));
     let (tmdb, tvdb) = (tmdb.to_owned(), tvdb.to_owned());
     let state = (
         Arc::clone(&seen),
         Arc::clone(&refusal),
         Arc::clone(&about),
-        Arc::clone(&down),
+        Arc::clone(&edge),
     );
     let app = Router::new().fallback(
         move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
-            let (seen, refusal, about, down) = state.clone();
+            let (seen, refusal, about, edge) = state.clone();
             let (tmdb, tvdb) = (tmdb.clone(), tvdb.clone());
             async move {
                 let body = String::from_utf8_lossy(&body);
                 seen.lock()
                     .expect("seen")
                     .push((Instant::now(), format!("{method} {uri} {headers:?} {body}")));
-                if down.load(Ordering::SeqCst) {
-                    return StatusCode::BAD_GATEWAY.into_response();
+                if let Some((status, page)) = *edge.lock().expect("edge") {
+                    return (status, [(header::CONTENT_TYPE, "text/html")], page).into_response();
                 }
                 let refusal = *refusal.lock().expect("refusal");
                 match refusal {
@@ -236,7 +258,7 @@ pub(crate) async fn relay(tmdb: &str, tvdb: &str) -> StandInRelay {
         seen,
         refusal,
         about,
-        down,
+        edge,
     }
 }
 
@@ -653,7 +675,7 @@ async fn a_document_kept_from_before_a_restart_holds_while_the_relay_is_down() {
     assert_eq!(relay.documents_asked(), 1);
     drop(app);
 
-    relay.down.store(true, Ordering::SeqCst);
+    relay.behind(DOWN);
     let app = app_at(dir.path(), &tmdb, &tvdb, &clock).await;
     let looked = call(
         &app,
@@ -836,10 +858,10 @@ async fn a_refused_own_key_raises_its_own_warning_beside_too_old() {
     assert!(message.contains("check tmdb.api_key"), "{message}");
 }
 
-/// A 503 with Retry-After pauses that address alone: the Retry-After stands even when a
+/// A 503 with Retry-After pauses lookups at that address alone: the Retry-After stands even when a
 /// later address refuses for good, so the caller asks again then, not tomorrow.
 #[tokio::test]
-async fn a_503_with_retry_after_pauses_the_address_and_says_when_to_ask_again() {
+async fn a_503_with_retry_after_pauses_lookups_and_says_when_to_ask_again() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (tmdb, _) = tmdb().await;
     let tvdb = bowerbird_tvdb::testing::serve().await;
@@ -870,4 +892,128 @@ async fn a_503_with_retry_after_pauses_the_address_and_says_when_to_ask_again() 
     assert_eq!(refusing.seen().len(), 2);
     let warnings = ok(&app, "warning_list", json!({})).await;
     assert!(too_old(&warnings).is_empty(), "{warnings}");
+}
+
+const DAY: i64 = 24 * 60 * 60;
+
+/// #2280: a 403 page, or a 5xx with no body, from in front of the relay.
+#[tokio::test]
+async fn an_edge_page_holds_the_address_for_a_day_and_the_own_key_answers() {
+    let (tmdb, tmdb_keys) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    for edge in [BLOCKED, DOWN] {
+        tmdb_keys.lock().expect("keys").clear();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let relay = relay(&tmdb, &tvdb).await;
+        relay.behind(edge);
+        let clock = clock();
+        let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, true).await;
+
+        for n in 0..2 {
+            let looked = call(&app, "title_lookup", unknown_film(n))
+                .await
+                .expect_err("TMDB has no such film");
+            assert!(
+                looked.contains("NotFound"),
+                "{edge:?}: the own key's answer: {looked}"
+            );
+        }
+        assert_eq!(relay.seen().len(), 1, "{edge:?}: asked once, then held");
+        assert_eq!(relay.documents_asked(), 1, "{edge:?}: nor its document");
+        let warnings = ok(&app, "warning_list", json!({})).await;
+        assert!(
+            metadata_unavailable(&warnings).is_empty(),
+            "{edge:?}: {warnings}"
+        );
+        assert!(too_old(&warnings).is_empty(), "{edge:?}: {warnings}");
+
+        relay.answer();
+        clock.fetch_add(DAY - 1, Ordering::SeqCst);
+        call(&app, "title_lookup", unknown_film(2))
+            .await
+            .expect_err("TMDB has no such film");
+        assert_eq!(relay.seen().len(), 1, "{edge:?}: held for the day");
+        clock.fetch_add(1, Ordering::SeqCst);
+        let looked = ok(&app, "title_lookup", FILM()).await;
+        assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+        assert_eq!(relay.seen().len(), 2, "{edge:?}: asked after the day");
+        let keys = tmdb_keys.lock().expect("keys").clone();
+        assert_eq!(
+            keys,
+            [OWN_TMDB_KEY, OWN_TMDB_KEY, OWN_TMDB_KEY, RELAY_TMDB_KEY],
+            "{edge:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_edge_page_with_no_own_key_is_the_one_metadata_warning_and_is_never_shown() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    relay.behind(BLOCKED);
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), false).await;
+
+    for _ in 0..2 {
+        let refused = call(&app, "title_lookup", FILM())
+            .await
+            .expect_err("no source answers");
+        assert!(refused.contains("left alone for a day"), "{refused}");
+        assert!(!refused.contains("Blocked"), "{refused}");
+    }
+    assert_eq!(relay.seen().len(), 1, "asked once");
+    let warnings = ok(&app, "warning_list", json!({})).await;
+    let unavailable = metadata_unavailable(&warnings);
+    assert_eq!(unavailable.len(), 1, "{warnings}");
+    let message = unavailable[0]["message"].as_str().unwrap_or_default();
+    let host = relay.url.trim_start_matches("http://");
+    assert!(message.contains(host), "{message}");
+    assert!(!message.contains("Blocked"), "{message}");
+    assert!(too_old(&warnings).is_empty(), "{warnings}");
+}
+
+async fn retry_after_of(app: &crate::App, name: &str, input: Value) -> Option<Duration> {
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let refused = app.registry.call(context, name, input).await;
+    refused.expect_err("refused").retry_after
+}
+
+/// #2280: the relay refuses searches on their own budget while lookups go on.
+#[tokio::test]
+async fn a_search_503_pauses_searches_alone_and_at_most_five_minutes() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let clock = clock();
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, false).await;
+    ok(&app, "title_lookup", FILM()).await;
+
+    let search = || json!({"kind": "film", "name": "Made Up Film", "year": 2001});
+    relay.refuse(RelayRefusal(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "search_budget",
+        Some("3600"),
+    ));
+    let five_minutes = Some(Duration::from_secs(300));
+    let paused = retry_after_of(&app, "title_search", search()).await;
+    assert_eq!(paused, five_minutes);
+    relay.answer();
+    call(&app, "title_lookup", unknown_film(0))
+        .await
+        .expect_err("TMDB has no such film");
+    assert_eq!(relay.seen().len(), 3, "the lookup went");
+
+    let paused = retry_after_of(&app, "title_search", search()).await;
+    assert_eq!(paused, five_minutes);
+    clock.fetch_add(299, Ordering::SeqCst);
+    let left = retry_after_of(&app, "title_search", search()).await;
+    assert_eq!(left, Some(Duration::from_secs(1)));
+    assert_eq!(relay.seen().len(), 3, "no search while paused");
+    clock.fetch_add(1, Ordering::SeqCst);
+    let _ = call(&app, "title_search", search()).await;
+    assert_eq!(relay.seen().len(), 4, "asked again after five minutes");
 }

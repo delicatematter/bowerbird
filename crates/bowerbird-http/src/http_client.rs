@@ -475,7 +475,7 @@ impl HttpClient {
 
     /// [`HttpClient::send`] after `key`'s turn. A 429, a 503 with Retry-After, or for a
     /// [`RateLimitKey::Metadata`] any 5xx, pauses `key` and comes back as
-    /// [`HttpError::RateLimited`].
+    /// [`HttpError::RateLimited`]. A relay's 5xx comes back as it is.
     pub async fn send_limited(
         &self,
         key: &RateLimitKey,
@@ -540,13 +540,20 @@ impl HttpClient {
             // A zero wait pauses nothing; the caller sees the status like any other.
             (_, Some(Duration::ZERO)) => return Ok(response),
             (StatusCode::TOO_MANY_REQUESTS, wait) => wait,
+            // Whose page a relay's 5xx is decides its pause: `MetadataClient` reads it.
+            _ if matches!(key, RateLimitKey::Relay(_)) => return Ok(response),
             (StatusCode::SERVICE_UNAVAILABLE, Some(wait)) => Some(wait),
             (status, wait) if status.is_server_error() && key.backs_off_on_server_error() => wait,
             _ => return Ok(response),
         };
-        let paused = self.rate_limiter.pause(key, pause).await;
+        Err(self.pause(key, pause).await.into())
+    }
+
+    /// Leaves `key` alone for `wait`, or the default pause.
+    pub(crate) async fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
+        let paused = self.rate_limiter.pause(key, wait).await;
         tracing::warn!(%paused, "a service asked Bowerbird to slow down");
-        Err(paused.into())
+        paused
     }
 
     /// A Release's link fetched for its Indexer, as [`IndexerProtocol::fetch_link`] says:

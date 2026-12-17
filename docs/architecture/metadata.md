@@ -338,6 +338,12 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Because:** the relay already answers every refusal in that shape, and neither TMDB's nor TheTVDB's error body is one field alone. A refusal costs the relay no upstream call, and a relay's config can change under us. `forbidden` keeps the first call after a start from its retries: waiting does not fix a refusal.
 **Revisit if:** an upstream answers a lone `error` field, or the refusals crowd a relay's client limit.
 
+### An edge's page holds a relay address a day; a busy relay pauses one kind of call ([#2280](https://github.com/delicatematter/bowerbird/issues/2280))
+**Chose:** a relayed 403 or 5xx whose body is neither the relay's refusal nor JSON (an HTML page, no body) came from an edge in front of it. The address, its `/about` included, is not asked for a day, `forbidden`; the page is never shown. An edge page with Retry-After is held all the same. A relay's 503 with Retry-After pauses only searches (a path under `/search`) or only lookups, at most 5 minutes. Any other 5xx pauses the address, as before. Relayed query parameters go out sorted by name.
+**Over:** a Warning kind of its own; an address-wide pause of up to an hour for every 503; holding on any body that is not the relay's refusal.
+**Because:** an edge that blocked one call blocks the next, and the relay cannot speak through it. An upstream's error passed through is JSON and says nothing about the address. The relay budgets searches apart (`search_budget`), so lookups go on. The edge caches by the literal URL.
+**Revisit if:** an edge answers JSON, the relay budgets other calls apart, or a relay restart behind its own proxy (a bare 502) costs installs with no own key a day of metadata.
+
 ### One crate reads each upstream and holds the relay's format ([#2275](https://github.com/delicatematter/bowerbird/issues/2275))
 **Chose:** `bowerbird-upstream` holds TMDB's and TheTVDB's JSON mappings to `TitleMetadata` and the relay's answer format, `proto/title.proto`, built by `prost-build` through `protox`. The format mirrors `TitleMetadata` field for field: every `Option` is `optional`, so season 0 or an empty name stays apart from no value. Numbers are never reused, and an unknown field, enum value or episode order is skipped. It depends on `bowerbird-core` for `TitleMetadata`, but on no store, HTTP or runtime code.
 **Over:** mapping upstream JSON straight to the protobuf types; a copy of `TitleMetadata` in the crate; `protoc`.

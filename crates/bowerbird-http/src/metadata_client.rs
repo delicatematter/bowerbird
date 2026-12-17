@@ -5,11 +5,13 @@ use std::time::Duration;
 use bowerbird_cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::{MetadataSourceName, is_past_the_cache};
 use bowerbird_core::{ErrorKind, Frequency, OperationError};
+use reqwest::header::RETRY_AFTER;
 use reqwest::{Method, RequestBuilder, StatusCode, Url};
 use serde::de::DeserializeOwned;
 
 use crate::http_client::authority;
-use crate::relay::{RELAY_RATE_LIMIT, TOO_OLD_HINT};
+use crate::rate_limiter::retry_after;
+use crate::relay::{RELAY_RATE_LIMIT, RelayCall, TOO_OLD_HINT};
 use crate::{
     HttpClient, HttpError, MAX_BODY_BYTES, RateLimit, RateLimitKey, RelayAddress, read_body,
 };
@@ -186,6 +188,11 @@ impl MetadataClient {
             )
             .with_hint(format!("check {}.url", self.name.as_str()))
         })?;
+        let mut params = params.to_vec();
+        // The relay's edge caches by the literal URL.
+        if let Via::Relay(..) = self.via {
+            params.sort();
+        }
         if !params.is_empty() {
             url.query_pairs_mut().extend_pairs(params);
         }
@@ -193,13 +200,21 @@ impl MetadataClient {
     }
 
     /// Refuses, with no call, what the relay refuses whatever is asked: this Bowerbird as
-    /// too old, or a path or query it does not serve.
+    /// too old, a path or query it does not serve, any call after an edge page, or the kind
+    /// of call it is busy with.
     fn may_ask(&self, path: &str, params: &[(&str, String)]) -> Result<(), OperationError> {
         let Via::Relay(address, upstream) = &self.via else {
             return Ok(());
         };
         if address.too_old() {
             return Err(too_old(address.host()));
+        }
+        if address.behind_an_edge() {
+            return Err(edge_page(*upstream, address.host()));
+        }
+        let call = RelayCall::of(path);
+        if let Some(wait) = address.busy(call) {
+            return Err(busy(address.host(), call, wait));
         }
         match upstream {
             Some(upstream) if !address.serves(*upstream, path, params) => Err(relay_refused(
@@ -307,19 +322,60 @@ impl MetadataClient {
                     address.refused_as_too_old();
                     return Err(Failed::Error(too_old(address.host())));
                 }
-                let host = authority(response.url());
-                if let Some(refusal) = relay_refusal(response).await {
-                    let refused =
-                        relay_refused(*upstream, &host, Some(status), &refusal.error, path);
-                    return Err(Failed::Error(refused));
-                }
-                // #2280: an edge's own 403 or 5xx holds the address until the daily check.
+                let failed = self
+                    .relay_failed(address, *upstream, path, response, error)
+                    .await;
+                return Err(Failed::Error(failed));
             }
             return Err(Failed::Error(self.failed(error, path)));
         }
         read_body(response, MAX_BODY_BYTES)
             .await
             .map_err(|error| self.failure(error, path))
+    }
+
+    /// A relay address's answer that is neither a success nor a 426. A page from in front of the
+    /// relay holds the address; a 503 with Retry-After pauses that kind of call, since the
+    /// relay budgets searches apart; any other 5xx pauses the address.
+    async fn relay_failed(
+        &self,
+        address: &RelayAddress,
+        upstream: Option<MetadataSourceName>,
+        path: &str,
+        response: reqwest::Response,
+        error: HttpError,
+    ) -> OperationError {
+        let status = response.status();
+        let host = authority(response.url());
+        let wait = (response.headers().get(RETRY_AFTER))
+            .and_then(|value| value.to_str().ok())
+            .and_then(retry_after);
+        let answer = relay_answer(response).await;
+        if matches!(answer, RelayAnswer::Edge)
+            && (status == StatusCode::FORBIDDEN || status.is_server_error())
+        {
+            tracing::warn!(address = address.address(), %status, "an edge page came from a relay address");
+            address.answered_as_an_edge();
+            return edge_page(upstream, &host);
+        }
+        match wait {
+            Some(Duration::ZERO) => {}
+            Some(wait) if status == StatusCode::SERVICE_UNAVAILABLE => {
+                let call = RelayCall::of(path);
+                return busy(&host, call, address.busy_for(call, wait));
+            }
+            wait if status.is_server_error() => {
+                let paused = self.http.pause(&self.key, wait).await;
+                return self.failed(HttpError::RateLimited(paused), path);
+            }
+            _ => {}
+        }
+        match answer {
+            RelayAnswer::Refusal(refusal) => {
+                relay_refused(upstream, &host, Some(status), &refusal.error, path)
+            }
+            RelayAnswer::Passed | RelayAnswer::Edge => self.failed(error, path),
+        }
     }
 
     fn failure(&self, error: HttpError, path: &str) -> Failed {
@@ -368,12 +424,59 @@ struct RelayRefusal {
     error: String,
 }
 
-/// Far more than any refusal of the relay's; an upstream's error page is not read whole.
-const RELAY_REFUSAL_BYTES: usize = 1024;
+/// Far more than any error body of the relay's or an upstream's.
+const ERROR_BYTES: usize = 64 * 1024;
 
-async fn relay_refusal(response: reqwest::Response) -> Option<RelayRefusal> {
-    let body = read_body(response, RELAY_REFUSAL_BYTES).await.ok()?;
-    serde_json::from_slice(&body).ok()
+/// Whose a relay address's error answer is.
+enum RelayAnswer {
+    Refusal(RelayRefusal),
+    /// JSON: an upstream's answer passed through, or a body that could not be read.
+    Passed,
+    /// Neither: an HTML page or no body, from an edge in front of the relay. Never shown.
+    Edge,
+}
+
+async fn relay_answer(response: reqwest::Response) -> RelayAnswer {
+    let Ok(body) = read_body(response, ERROR_BYTES).await else {
+        return RelayAnswer::Passed;
+    };
+    if let Ok(refusal) = serde_json::from_slice(&body) {
+        return RelayAnswer::Refusal(refusal);
+    }
+    match serde_json::from_slice::<serde::de::IgnoredAny>(&body) {
+        Ok(_) => RelayAnswer::Passed,
+        Err(_) => RelayAnswer::Edge,
+    }
+}
+
+/// A page from in front of the relay: the address is held a day. The page is not shown.
+fn edge_page(upstream: Option<MetadataSourceName>, host: &str) -> OperationError {
+    OperationError::new(
+        ErrorKind::Forbidden,
+        format!("{host} answered with a page that is not the relay's; it is left alone for a day"),
+    )
+    .with_hint(relay_hint(upstream))
+}
+
+/// The relay's 503 with Retry-After, for `call`s alone.
+fn busy(host: &str, call: RelayCall, wait: Duration) -> OperationError {
+    let mut busy = OperationError::new(
+        ErrorKind::Unavailable,
+        format!(
+            "{host} asked Bowerbird to wait; its {} are left alone for another {}s",
+            call.plural(),
+            wait.as_secs().max(1)
+        ),
+    );
+    busy.retry_after = Some(wait);
+    busy
+}
+
+fn relay_hint(upstream: Option<MetadataSourceName>) -> String {
+    match upstream {
+        Some(upstream) => format!("check relay.addresses, or set {upstream}.api_key"),
+        None => "check relay.addresses".to_owned(),
+    }
 }
 
 /// The relay's 426 `client_too_old`, or a served `min_version` above this Bowerbird.
@@ -387,7 +490,7 @@ fn too_old(host: &str) -> OperationError {
 
 /// The relay turned the call down without asking `upstream`, or would by its document
 /// (no `status`): never a Title's absence, so the next address or the own key is asked. Its
-/// 429 and 5xx usually do not get here: the Rate limit pauses the address for them.
+/// 429 and 5xx pause, or hold the address, instead: they get here only with a zero Retry-After.
 fn relay_refused(
     upstream: Option<MetadataSourceName>,
     host: &str,
@@ -405,11 +508,7 @@ fn relay_refused(
         (_, Some(status)) => format!("{host} refused {at}: {} {reason}", status.as_str()),
         (_, None) => format!("{host} refused {at}: {reason}"),
     };
-    let hint = match upstream {
-        Some(upstream) => format!("check relay.addresses, or set {upstream}.api_key"),
-        None => "check relay.addresses".to_owned(),
-    };
-    OperationError::new(ErrorKind::Forbidden, message).with_hint(hint)
+    OperationError::new(ErrorKind::Forbidden, message).with_hint(relay_hint(upstream))
 }
 
 #[cfg(test)]
@@ -624,6 +723,47 @@ mod tests {
             client.requests_sent(),
             5,
             "the silent answer was asked twice"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #2280: the relay's edge caches by the literal URL.
+    #[tokio::test]
+    async fn a_relay_query_goes_out_in_one_order_whatever_the_callers() {
+        let queries = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&queries);
+        let app = Router::new().fallback(move |uri: axum::http::Uri| {
+            let seen = Arc::clone(&seen);
+            async move {
+                seen.lock()
+                    .unwrap()
+                    .push(uri.query().unwrap_or_default().to_owned());
+                axum::Json("found")
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let dir = tempfile_dir("bowerbird-relay-order");
+        let caches = Caches::new(dir.clone());
+        let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
+        let clock: crate::Clock = Arc::new(|| 0);
+        let http = HttpClient::new().unwrap();
+        let address = RelayAddress::new(&url, &http, Duration::from_secs(2), clock).unwrap();
+        let client =
+            MetadataClient::relayed(cache, Arc::new(address), Some(MetadataSourceName::Tmdb));
+
+        let year_first = [("year", "2001".to_owned()), ("query", "Made Up".to_owned())];
+        let query_first = [year_first[1].clone(), year_first[0].clone()];
+        for params in [year_first, query_first] {
+            let found: String = client.get("/search/movie", &params, None).await.unwrap();
+            assert_eq!(found, "found");
+        }
+        let queries = queries.lock().unwrap().clone();
+        assert_eq!(
+            queries,
+            ["query=Made+Up&year=2001"],
+            "one URL, then its cache"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
