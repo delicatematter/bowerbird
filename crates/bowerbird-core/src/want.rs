@@ -559,7 +559,7 @@ pub struct WantProgress {
     #[serde(default)]
     pub stopped: u32,
     pub searching: u32,
-    /// Searching, its Job choosing among Releases at its `choose_at`.
+    /// Searching or missing, its Job choosing among Releases at its `choose_at`.
     pub choosing: u32,
     /// Downloading, its Download not Stuck, paused or in error.
     pub downloading: u32,
@@ -611,7 +611,7 @@ pub enum Judged {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PartActivity {
     pub state: PartState,
-    /// Searching, its Job choosing among Releases.
+    /// Searching or missing, its Job choosing among Releases.
     pub choosing: bool,
     /// Its Release taken and its Download not started.
     pub queued: bool,
@@ -619,7 +619,7 @@ pub struct PartActivity {
     pub stuck: Option<StuckKind>,
     /// Downloading and not queued: its Download's state in the client. Stuck wins over it.
     pub client: Option<DownloadState>,
-    /// Searching, its Job holding a Shadow choice.
+    /// Searching or missing, its Job holding a Shadow choice.
     pub shadowed: bool,
     /// Its file, when `state` is `available`.
     pub judged: Judged,
@@ -650,7 +650,11 @@ pub struct RunningJob {
 
 impl PartActivity {
     pub fn new(state: PartState, job: RunningJob) -> Self {
-        let shadowed = state == PartState::Searching && job.shadowed;
+        // A scan that finds an upgrade's held file incomplete leaves the Part `missing` while
+        // its Job still runs (#2361). `taken` is safe here for a `missing` one: it holds only
+        // while the Job has no client download id, so a sent upgrade never reads Queued.
+        let may_choose = matches!(state, PartState::Searching | PartState::Missing);
+        let shadowed = may_choose && job.shadowed;
         let downloading = state == PartState::Downloading;
         let in_queue = downloading && job.client == Some(DownloadState::Queued);
         // Queued wins, then Stuck, as in `downloadWord`; `stall::observe` already clears a
@@ -658,10 +662,10 @@ impl PartActivity {
         let stuck = job.stuck.filter(|_| downloading && !in_queue);
         Self {
             state,
-            choosing: state == PartState::Searching && job.choosing,
+            choosing: may_choose && job.choosing,
             shadowed,
             queued: match state {
-                PartState::Searching => job.taken && !shadowed,
+                PartState::Searching | PartState::Missing => job.taken && !shadowed,
                 PartState::Downloading => in_queue,
                 _ => false,
             },

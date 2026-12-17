@@ -3860,7 +3860,7 @@ export type WantId = string;
 /** Where a Want stands: its Parts in scope, each counted once under its [`WantState`] word. */
 export type WantProgress = {
   available: number;
-  /** Searching, its Job choosing among Releases at its `choose_at`. */
+  /** Searching or missing, its Job choosing among Releases at its `choose_at`. */
   choosing: number;
   /** Downloading, its Download not Stuck, paused or in error. */
   downloading: number;

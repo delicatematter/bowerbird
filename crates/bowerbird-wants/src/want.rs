@@ -6286,7 +6286,7 @@ fn running_upgrades(
         }
         let record: PartRecord = record::decode("part", id.as_str(), &body)?;
         let download = record.download.as_ref().filter(|_| !unsent);
-        // An unsent add reads Queued: `PartActivity::new` reads `taken` only for Searching.
+        // An unsent add reads Queued through `client`: a Downloading Part ignores `taken`.
         let job = RunningJob {
             client: download
                 .map(|download| download.state)

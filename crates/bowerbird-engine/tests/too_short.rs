@@ -593,3 +593,95 @@ async fn an_unreadable_library_file_is_not_whole_until_a_read_works() {
         ]
     );
 }
+
+/// #2361, BEHAVIORS 5.10: in Shadow, a done film's upgrade takes a Release, and a later scan
+/// finds its held file incomplete. The Want reads Shadowed, not Missing, everywhere.
+#[tokio::test(start_paused = true)]
+async fn a_want_whose_held_file_is_incomplete_reads_shadowed_once_its_search_took_a_release_in_shadow()
+ {
+    let mut world = World::new();
+    world.mode = bowerbird_core::Mode::Shadow;
+    let indexer = FakeFeed::finding(vec![release("Arrow.Lake.2019.2160p.WEB-DL-GROUP")]);
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "2160p" }, { "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("tracker", indexer)]),
+        profiles: profiles.clone(),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        placer: Arc::new(FilePlacer),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let registry = world.registry_with(&profiles, &engine);
+    let (want, part_id) = world
+        .matched_film("Arrow Lake", 2019, "hd", PartState::Missing, None)
+        .await;
+    let short = world.path("films/Arrow Lake (2019)/Arrow Lake (2019) 1080p WEB-DL.mkv");
+    std::fs::create_dir_all(short.parent().unwrap()).unwrap();
+    std::fs::write(&short, mkv(40 * MINUTE)).unwrap();
+    let scan = || async {
+        engine.scan_library().await.unwrap().unwrap();
+    };
+    let call = |operation: &'static str, input| {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        registry.call(context, operation, input)
+    };
+    // `want_get`'s word, Shadowed count and Part flag, `want_list`'s word, and its `by_state`.
+    let served = || async {
+        let got = call("want_get", json!({ "want_id": want.id }))
+            .await
+            .unwrap();
+        let listed = call("want_list", json!({})).await.unwrap();
+        (
+            got["want"]["state"].clone(),
+            got["want"]["progress"]["shadowed"].clone(),
+            got["seasons"][0]["parts"][0]["shadowed"].clone(),
+            listed["items"][0]["state"].clone(),
+            listed["by_state"].clone(),
+        )
+    };
+    scan().await;
+    let title_id = want.title.id.clone();
+    world
+        .store
+        .call(move |c| want::fulfill(c, &title_id))
+        .await
+        .unwrap();
+    // The upgrade's Shadow choice leaves the whole file's Part available.
+    engine.search(want.id.clone()).await.unwrap();
+    tick(&engine).await;
+    assert_eq!(served().await.0, json!("available"));
+
+    // The source now lists 100 minutes: the held file is incomplete, the Part missing.
+    world
+        .store
+        .call(move |c| {
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.running_minutes', 100) WHERE id = ?1",
+                [&part_id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    scan().await;
+    tick(&engine).await;
+    assert_eq!(
+        world.open_warnings(WarningKind::FileIncomplete).await.len(),
+        1
+    );
+    assert_eq!(
+        served().await,
+        (
+            json!("shadowed"),
+            json!(1),
+            json!(true),
+            json!("shadowed"),
+            json!([{ "state": "shadowed", "wants": 1 }]),
+        )
+    );
+}
