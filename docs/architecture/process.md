@@ -54,6 +54,12 @@
 **Because:** bounded by fixed reads, and the picture is all a scan and Verify need. A clock that jumps mid-file mis-measures the duration.
 **Revisit if:** a real stream reads a wrong length or no picture.
 
+### HDR signals from an HEVC stream's first frame, unit by unit
+**Chose:** `first_frame.rs` reads the first frame's SEI and Dolby Vision RPU: in Matroska, the first video block of the first Cluster (up to 64 elements in); in MP4, the first sample that `stsz` and `stco`/`co64` place; in MPEG-TS, every unit of the head's 4 MiB of stream. It reads each unit's length and type and seeks over slices. The alternative transfer wins only when it says HLG or PQ. A frame that shows nothing, or does not parse, changes nothing (#2410).
+**Over:** reading the whole frame; trusting the alternative transfer whatever it says; letting a frame with no HDR10+ or RPU overrule the name.
+**Because:** the RPU comes after the slices, and a 4K frame is megabytes. On local sample files, the headers cost 0.5 to 13 KB, and the first frame 76 to 2,460 bytes more, mostly an encoder's settings message. MPEG-TS reads nothing more. Only the first frame is read, so a signal absent there may still come later.
+**Revisit if:** a real first video block sits past 64 Cluster elements, or a fragmented MP4 (no `stco` sample) carries a signal only in its frames.
+
 ### A file shorter than its container says is cut short
 **Chose:** before parsing, compare the size the container declares (Matroska's Segment, MP4's top-level boxes, AVI's first RIFF) with the file's; larger is `cut_short`, with the declared size kept on the media file, and 0 bytes is `empty`. A transport stream declares no size, so it is never cut short.
 **Over:** reading what the cut file still holds and storing its Header; leaving it `unreadable`.

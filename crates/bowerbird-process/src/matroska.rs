@@ -1,15 +1,17 @@
 //! Matroska and WebM: Info's duration and title, the first video track's picture size and
-//! color (its Colour, Dolby Vision mapping and CodecPrivate's sequence header), and the
-//! Segment's tags. Only Info, Tracks, Tags and SeekHead are read, each by a fixed number of
-//! levels; everything else (Clusters, Chapters, Attachments) is skipped by seeking.
+//! color (its Colour, Dolby Vision mapping, CodecPrivate's sequence header and an HEVC
+//! track's first frame), and the Segment's tags. Only Info, Tracks, Tags and SeekHead are
+//! read, each by a fixed number of levels, and the first Cluster's first video block;
+//! everything else (Chapters, Attachments, later Clusters) is skipped by seeking.
 
 use std::io::{Read, Seek};
 use std::time::Duration;
 
-use bowerbird_core::plugin::{Color, Container, Picture};
+use bowerbird_core::plugin::{Container, Picture};
 
 use crate::bounded_file::BoundedFile;
-use crate::color::{DOLBY_VISION, color};
+use crate::color::{DOLBY_VISION, StreamColor, color};
+use crate::first_frame::{self, FrameColor};
 use crate::header_reader::{non_empty, year};
 use crate::sequence_header::{self, Record};
 
@@ -41,6 +43,13 @@ const SIMPLE_TAG: u32 = 0x67C8;
 const TAG_NAME: u32 = 0x45A3;
 const TAG_STRING: u32 = 0x4487;
 const CLUSTER: u32 = 0x1F43_B675;
+const TRACK_NUMBER: u32 = 0xD7;
+const SIMPLE_BLOCK: u32 = 0xA3;
+const BLOCK_GROUP: u32 = 0xA0;
+const BLOCK: u32 = 0xA1;
+/// Most elements of the first Cluster looked at for the video's first block: other tracks'
+/// blocks come between.
+const CLUSTER_ELEMENTS: usize = 64;
 
 /// The longest element header: a 4-byte id and an 8-byte size.
 const HEADER: u64 = 12;
@@ -67,11 +76,13 @@ pub(crate) fn read<R: Read + Seek>(file: &mut BoundedFile<R>) -> Result<Containe
     let mut bodies = Bodies::default();
     let mut seek_heads = Vec::new();
     let mut at = segment.body;
+    let mut cluster = None;
     while at < segment_end {
         let Some(element) = element_at(file, at)? else {
             break;
         };
         if element.id == CLUSTER {
+            cluster = Some(element);
             break;
         }
         let end = element.end()?;
@@ -115,10 +126,18 @@ pub(crate) fn read<R: Read + Seek>(file: &mut BoundedFile<R>) -> Result<Containe
     let mut container = Container::default();
     read_info(&info, &mut container)?;
     if let Some(tracks) = bodies.tracks
-        && let Some((picture, color)) = video(&tracks)?
+        && let Some(track) = video(&tracks)?
     {
-        container.picture = Some(picture);
-        container.color = color;
+        // A frame that does not parse says nothing; the headers still read.
+        let frame = cluster
+            .zip(track.number.zip(track.length_size))
+            .map(|(cluster, (number, length_size))| {
+                first_video_frame(file, &cluster, segment_end, number, length_size)
+            })
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        container.picture = Some(track.picture);
+        container.color = color(track.transfer, track.dolby_vision, track.stream, frame);
     }
     if let Some(tags) = bodies.tags {
         read_tags(&tags, &mut container)?;
@@ -305,8 +324,18 @@ fn read_info(info: &[u8], container: &mut Container) -> Result<(), String> {
     Ok(())
 }
 
-/// The picture size and color of the first track with video settings.
-fn video(tracks: &[u8]) -> Result<Option<(Picture, Option<Color>)>, String> {
+/// What the first track with video settings states of its picture and color.
+struct VideoTrack<'a> {
+    picture: Picture,
+    number: Option<u64>,
+    transfer: Option<u64>,
+    dolby_vision: Option<&'a [u8]>,
+    stream: StreamColor,
+    /// The bytes of each unit's length in an HEVC track's frames.
+    length_size: Option<u64>,
+}
+
+fn video(tracks: &[u8]) -> Result<Option<VideoTrack<'_>>, String> {
     for (id, entry) in children(tracks)? {
         if id != TRACK_ENTRY {
             continue;
@@ -360,11 +389,88 @@ fn video(tracks: &[u8]) -> Result<Option<(Picture, Option<Color>)>, String> {
             Some("V_AV1") => Some(Record::Av1),
             _ => None,
         };
+        let private = field(CODEC_PRIVATE);
         let stream = record
-            .zip(field(CODEC_PRIVATE))
+            .zip(private)
             .map(|(record, bytes)| sequence_header::record_color(record, bytes))
             .unwrap_or_default();
-        return Ok(Some((picture, color(transfer, dolby_vision, stream))));
+        return Ok(Some(VideoTrack {
+            picture,
+            number: field(TRACK_NUMBER).and_then(uint),
+            transfer,
+            dolby_vision,
+            stream,
+            // #2415: AV1 and H.264 frames.
+            length_size: private
+                .filter(|_| record == Some(Record::Hevc))
+                .and_then(sequence_header::hvcc_length_size),
+        }));
+    }
+    Ok(None)
+}
+
+/// The facts of track `number`'s first frame: its first block in `cluster`.
+fn first_video_frame<R: Read + Seek>(
+    file: &mut BoundedFile<R>,
+    cluster: &Element,
+    segment_end: u64,
+    number: u64,
+    length_size: u64,
+) -> Result<FrameColor, String> {
+    // A live muxer leaves a Cluster's size unknown.
+    let end = cluster
+        .size
+        .and_then(|size| cluster.body.checked_add(size))
+        .map_or(segment_end, |end| end.min(segment_end));
+    let mut at = cluster.body;
+    for _ in 0..CLUSTER_ELEMENTS {
+        if at >= end {
+            break;
+        }
+        let Some(element) = element_at(file, at)? else {
+            break;
+        };
+        at = element.end()?;
+        let block = match element.id {
+            SIMPLE_BLOCK => element,
+            BLOCK_GROUP => match block_of(file, &element)? {
+                Some(block) => block,
+                None => continue,
+            },
+            _ => continue,
+        };
+        // The track number, a 2-byte timestamp and the flags.
+        let head = file.header(block.body, 8 + 3)?;
+        let (track, length) = vint(&head, 8).ok_or("a bad block track number")?;
+        let flags = *head.get(length + 2).ok_or("cut short in a block header")?;
+        if track != number {
+            continue;
+        }
+        // A laced video block is not walked: video is not laced.
+        if flags & 0x06 != 0 {
+            break;
+        }
+        let frame = block.body + length as u64 + 3;
+        return first_frame::read(file, frame, block.end()?, length_size);
+    }
+    Ok(FrameColor::default())
+}
+
+/// A BlockGroup's Block.
+fn block_of<R: Read + Seek>(
+    file: &mut BoundedFile<R>,
+    group: &Element,
+) -> Result<Option<Element>, String> {
+    let end = group.end()?;
+    let mut at = group.body;
+    while at < end {
+        let Some(child) = element_at(file, at)? else {
+            break;
+        };
+        if child.id == BLOCK {
+            return Ok(Some(child));
+        }
+        at = child.end()?;
     }
     Ok(None)
 }

@@ -150,6 +150,107 @@ async fn a_scan_takes_an_episodes_hdr_from_its_headers_else_from_its_name() {
     assert_eq!(served(&world, &engine, &want.title.id).await, want_served);
 }
 
+/// #2410: a signal in the first frame wins over the name; where the frame shows none, the
+/// name's HDR10+ and Dolby Vision stay.
+#[tokio::test(start_paused = true)]
+async fn a_scan_takes_the_first_frames_hdr_and_keeps_the_names_where_it_shows_none() {
+    use testing::FrameColor;
+    use testing::sequence_header::Hevc;
+
+    let world = World::new();
+    let plugins = Plugins {
+        profiles: common::profiles(uhd()),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let episodes = [(1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6)];
+    let want = world
+        .matched_show("Copper Kettle", 2024, "uhd", &episodes, Some(50))
+        .await;
+    let video = |transfer, sps: Hevc, dolby_vision, frame| Video {
+        seconds: 50 * 60,
+        transfer,
+        dolby_vision,
+        hevc: Some(sps),
+        frame,
+        ..Video::uhd()
+    };
+    let hlg_over_bt2020 = Hevc {
+        transfer: Some(14),
+        ..Hevc::pq()
+    };
+    let unstated = Hevc {
+        transfer: None,
+        ..Hevc::pq()
+    };
+    let plus = FrameColor {
+        hdr10_plus: true,
+        ..FrameColor::default()
+    };
+    let nothing = FrameColor::default();
+    let files = [
+        (
+            "S01E01 WEBDL-2160p.mkv",
+            testing::matroska(video(Some(16), Hevc::pq(), Some(1), plus)),
+        ),
+        (
+            "S01E02 WEBDL-2160p HDR10.mkv",
+            testing::matroska(video(Some(16), Hevc::pq(), None, plus)),
+        ),
+        (
+            "S01E03 WEBDL-2160p.mkv",
+            testing::matroska(video(
+                Some(14),
+                hlg_over_bt2020,
+                None,
+                FrameColor {
+                    alternative_transfer: Some(18),
+                    ..nothing
+                },
+            )),
+        ),
+        (
+            "S01E04 WEBDL-2160p.mp4",
+            testing::mp4(video(
+                None,
+                unstated,
+                None,
+                FrameColor {
+                    dolby_vision: true,
+                    ..nothing
+                },
+            )),
+        ),
+        (
+            "S01E05 WEBDL-2160p HDR10+.mkv",
+            testing::matroska(video(Some(16), Hevc::pq(), None, nothing)),
+        ),
+        (
+            "S01E06 WEBDL-2160p DV.mp4",
+            testing::mp4(video(Some(16), Hevc::pq(), None, nothing)),
+        ),
+    ];
+    for (name, bytes) in &files {
+        let path = world.path("films").join(format!(
+            "Copper Kettle (2024)/Season 01/Copper Kettle - {name}"
+        ));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+    }
+    scan(&engine).await;
+    let want_served = [
+        ("S01E01 WEBDL-2160p.mkv", json!("dolby_vision_hdr10_plus")),
+        ("S01E02 WEBDL-2160p HDR10.mkv", json!("hdr10_plus")),
+        ("S01E03 WEBDL-2160p.mkv", json!("hlg")),
+        ("S01E04 WEBDL-2160p.mp4", json!("dolby_vision")),
+        ("S01E05 WEBDL-2160p HDR10+.mkv", json!("hdr10_plus")),
+        ("S01E06 WEBDL-2160p DV.mp4", json!("dolby_vision_hdr10")),
+    ]
+    .map(|(name, hdr)| (format!("Copper Kettle - {name}"), hdr));
+    assert_eq!(served(&world, &engine, &want.title.id).await, want_served);
+}
+
 /// #2267: episodes held before scans read HDR, named with none, gain their headers' HDR at
 /// the next scan.
 #[tokio::test(start_paused = true)]

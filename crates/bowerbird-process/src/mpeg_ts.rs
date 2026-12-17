@@ -1,5 +1,5 @@
 //! MPEG-TS and Blu-ray's M2TS: the program tables for a video stream and Dolby Vision, the
-//! stream's sequence header for the picture and color, and the first and last clock
+//! stream's sequence header and frames for the picture and color, and the first and last clock
 //! reference for the duration.
 
 use std::time::Duration;
@@ -7,6 +7,7 @@ use std::time::Duration;
 use bowerbird_core::plugin::Container;
 
 use crate::color::color;
+use crate::first_frame::FrameColor;
 use crate::sequence_header::{self, Codec};
 
 /// Read from the start: the tables repeat every 100 ms, a sequence header at least every
@@ -83,6 +84,12 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
     let stream = elementary_stream(&head_packets, video.pid);
     let header = sequence_header::first(codec, sequence_header::annex_b(&stream))
         .ok_or("no sequence header for the video stream")?;
+    // Every unit of the head: a capture may start mid-picture, before its first whole frame.
+    let frame = match codec {
+        Codec::Hevc => FrameColor::of(sequence_header::annex_b(&stream)),
+        // #2415: AV1 and H.264 frames.
+        _ => FrameColor::default(),
+    };
     Ok(Container {
         duration,
         picture: Some(header.picture),
@@ -91,6 +98,7 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
             None,
             program.dolby_vision.as_ref().map(|r| &r[..]),
             header.color,
+            frame,
         ),
         ..Container::default()
     })

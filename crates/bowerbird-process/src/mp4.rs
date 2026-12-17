@@ -1,8 +1,8 @@
 //! MP4 and QuickTime (ISO BMFF): `mvhd`'s duration, the first video track's `tkhd` picture
 //! size and its sample entry's color (`colr`, Dolby Vision, the codec configuration's
-//! sequence header), and the `©nam` and `©day` items of `moov/meta` and
-//! `moov/udta/meta`. Boxes are walked by seeking, a fixed number of levels deep; `mdat` and
-//! sample tables are never read.
+//! sequence header, an HEVC track's first frame), and the `©nam` and `©day` items of
+//! `moov/meta` and `moov/udta/meta`. Boxes are walked by seeking, a fixed number of levels
+//! deep; of the sample tables and `mdat` only the first sample is read.
 
 use std::io::{Read, Seek};
 use std::time::Duration;
@@ -11,6 +11,7 @@ use bowerbird_core::plugin::{Color, Container, Picture};
 
 use crate::bounded_file::BoundedFile;
 use crate::color::{DOLBY_VISION, StreamColor, color};
+use crate::first_frame::{self, FrameColor};
 use crate::header_reader::{non_empty, year};
 use crate::sequence_header::{self, Record};
 
@@ -234,7 +235,9 @@ fn sample_color<R: Read + Seek>(
     let Some(stbl) = boxes(file, minf)?.into_iter().find(|b| &b.kind == b"stbl") else {
         return Ok(None);
     };
-    let Some(stsd) = boxes(file, &stbl)?.into_iter().find(|b| &b.kind == b"stsd") else {
+    let tables = boxes(file, &stbl)?;
+    let table = |kind: &[u8; 4]| tables.iter().find(|b| &b.kind == kind);
+    let Some(stsd) = table(b"stsd") else {
         return Ok(None);
     };
     // A full box, then the entry count.
@@ -245,6 +248,7 @@ fn sample_color<R: Read + Seek>(
     let mut transfer = None;
     let mut dolby_vision = None;
     let mut stream = StreamColor::default();
+    let mut length_size = None;
     for child in children(file, entry.body + 78, entry.end)? {
         let record = match &child.kind {
             b"hvcC" => Some(Record::Hevc),
@@ -253,7 +257,12 @@ fn sample_color<R: Read + Seek>(
             _ => None,
         };
         if let Some(record) = record {
-            stream = sequence_header::record_color(record, &body(file, &child, CONFIG)?);
+            let bytes = body(file, &child, CONFIG)?;
+            stream = sequence_header::record_color(record, &bytes);
+            // #2415: AV1 and H.264 frames.
+            if record == Record::Hevc {
+                length_size = sequence_header::hvcc_length_size(&bytes);
+            }
         } else if &child.kind == b"colr" {
             let bytes = body(file, &child, 10)?;
             // `nclx` (ISO) or `nclc` (QuickTime): primaries, then transfer.
@@ -264,7 +273,46 @@ fn sample_color<R: Read + Seek>(
             dolby_vision = Some(body(file, &child, RECORD)?);
         }
     }
-    Ok(color(transfer, dolby_vision.as_deref(), stream))
+    // A first sample that does not parse says nothing; the headers still read.
+    let frame = match (
+        length_size,
+        table(b"stsz"),
+        table(b"stco").or(table(b"co64")),
+    ) {
+        (Some(length_size), Some(sizes), Some(offsets)) => first_sample(file, sizes, offsets)
+            .ok()
+            .flatten()
+            .and_then(|(at, size)| {
+                first_frame::read(file, at, at.saturating_add(size), length_size).ok()
+            })
+            .unwrap_or_default(),
+        _ => FrameColor::default(),
+    };
+    Ok(color(transfer, dolby_vision.as_deref(), stream, frame))
+}
+
+/// Where the track's first sample starts and its size, from `stsz` and `stco` or `co64`;
+/// `None` for a fragmented file, whose samples these tables do not list.
+fn first_sample<R: Read + Seek>(
+    file: &mut BoundedFile<R>,
+    sizes: &BoxHeader,
+    offsets: &BoxHeader,
+) -> Result<Option<(u64, u64)>, String> {
+    // Full boxes: the sample size shared by all or 0, the count, then each size.
+    let stsz = body(file, sizes, 16)?;
+    let size = match be32(&stsz, 4) {
+        Some(0) if be32(&stsz, 8).is_some_and(|count| count > 0) => be32(&stsz, 12),
+        Some(0) => None,
+        size => size,
+    };
+    // The entry count, then each chunk's offset.
+    let table = body(file, offsets, 16)?;
+    let offset = match (&offsets.kind, be32(&table, 4)) {
+        (_, None | Some(0)) => None,
+        (b"co64", _) => be64(&table, 8),
+        _ => be32(&table, 8).map(u64::from),
+    };
+    Ok(offset.zip(size.map(u64::from)))
 }
 
 #[derive(Default)]

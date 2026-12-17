@@ -1,9 +1,12 @@
 //! Matroska and MP4 heads built byte by byte, for tests that read a video's color: muxers
 //! write a Dolby Vision record only when one comes in.
 
+pub use crate::first_frame::FrameColor;
 // Public so the `testing` feature's lib build does not flag builders only unit tests call.
 pub use crate::sequence_header::build as sequence_header;
-use crate::sequence_header::build::{Hevc, hvcc};
+use crate::sequence_header::build::{
+    Hevc, alternative_transfer, dolby_vision_rpu, hdr10_plus, hvcc, idr_slice,
+};
 
 /// One video track.
 #[derive(Debug, Clone, Copy)]
@@ -20,6 +23,9 @@ pub struct Video {
     /// The HEVC sequence header the track's configuration record carries: Matroska's
     /// CodecPrivate, MP4's `hvcC`. `None` writes no record.
     pub hevc: Option<Hevc>,
+    /// What the first frame carries besides its slice, written only with an `hevc` record:
+    /// a Matroska Cluster after another track's block, an MP4 `mdat` after `moov`.
+    pub frame: FrameColor,
 }
 
 impl Video {
@@ -32,8 +38,37 @@ impl Video {
             transfer: None,
             dolby_vision: None,
             hevc: None,
+            frame: FrameColor::default(),
         }
     }
+}
+
+/// The first frame's units in order: the SEI, a slice of `slice` bytes, then the RPU last as
+/// encoders write it.
+pub fn frame_units(frame: FrameColor, slice: usize) -> Vec<Vec<u8>> {
+    let mut units = Vec::new();
+    if let Some(transfer) = frame.alternative_transfer {
+        units.push(alternative_transfer(transfer));
+    }
+    if frame.hdr10_plus {
+        units.push(hdr10_plus());
+    }
+    units.push(idr_slice(slice));
+    if frame.dolby_vision {
+        units.push(dolby_vision_rpu());
+    }
+    units
+}
+
+/// The first frame's units, each after a 4-byte length as `hvcc` states.
+fn frame(frame: FrameColor) -> Vec<u8> {
+    frame_units(frame, 600)
+        .into_iter()
+        .flat_map(|unit| {
+            let length = u32::try_from(unit.len()).unwrap_or(u32::MAX);
+            [length.to_be_bytes().to_vec(), unit].concat()
+        })
+        .collect()
 }
 
 fn record(compatibility: u8) -> Vec<u8> {
@@ -83,12 +118,27 @@ pub fn matroska(video: Video) -> Vec<u8> {
         entry.extend(element(&[0x41, 0xE4], &mapping));
     }
     let tracks = element(&[0x16, 0x54, 0xAE, 0x6B], &element(&[0xAE], &entry));
+    let mut segment = [info, tracks].concat();
+    if video.hevc.is_some() {
+        // Track 2's block first, then track 1's in a BlockGroup: track, timestamp, flags.
+        let other = element(&[0xA3], &[0x82, 0, 0, 0x80, 0xFF, 0xF1]);
+        let block = element(
+            &[0xA1],
+            &[[0x81, 0, 0, 0].as_slice(), &frame(video.frame)].concat(),
+        );
+        let group = element(&[0xA0], &block);
+        let timestamp = element(&[0xE7], &[0]);
+        segment.extend(element(
+            &[0x1F, 0x43, 0xB6, 0x75],
+            &[timestamp, other, group].concat(),
+        ));
+    }
     [
         element(
             &[0x1A, 0x45, 0xDF, 0xA3],
             &element(&[0x42, 0x82], b"matroska"),
         ),
-        element(&[0x18, 0x53, 0x80, 0x67], &[info, tracks].concat()),
+        element(&[0x18, 0x53, 0x80, 0x67], &segment),
     ]
     .concat()
 }
@@ -98,8 +148,23 @@ fn mp4_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
     [&size.to_be_bytes()[..], kind, body].concat()
 }
 
-/// `ftyp`, then a `moov` of `mvhd` and one HEVC track.
+/// `ftyp`, then a `moov` of `mvhd` and one HEVC track, then with an `hevc` record an
+/// `mdat` of the first frame.
 pub fn mp4(video: Video) -> Vec<u8> {
+    let ftyp = mp4_box(b"ftyp", b"isom\0\0\x02\0isom");
+    if video.hevc.is_none() {
+        return [ftyp, moov(video, None)].concat();
+    }
+    let frame = frame(video.frame);
+    // The tables' sizes do not change with the offset they hold.
+    let offset = ftyp.len() + moov(video, Some((0, 0))).len() + 8;
+    let size = u32::try_from(frame.len()).unwrap_or(u32::MAX);
+    let first = (u32::try_from(offset).unwrap_or(u32::MAX), size);
+    [ftyp, moov(video, Some(first)), mp4_box(b"mdat", &frame)].concat()
+}
+
+/// `first`: the first sample's offset and size, written as `stco` and `stsz`.
+fn moov(video: Video, first: Option<(u32, u32)>) -> Vec<u8> {
     let mut mvhd = vec![0; 100];
     mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
     mvhd[16..20].copy_from_slice(&(video.seconds * 1000).to_be_bytes());
@@ -129,13 +194,18 @@ pub fn mp4(video: Video) -> Vec<u8> {
         entry.extend(mp4_box(b"dvcC", &record(compatibility)));
     }
     let stsd = [&[0, 0, 0, 0, 0, 0, 0, 1][..], &mp4_box(b"hvc1", &entry)].concat();
-    let stbl = mp4_box(b"stbl", &mp4_box(b"stsd", &stsd));
+    let mut tables = mp4_box(b"stsd", &stsd);
+    if let Some((offset, size)) = first {
+        let stsz = [[0; 4], [0; 4], 1u32.to_be_bytes(), size.to_be_bytes()].concat();
+        let stco = [[0; 4], 1u32.to_be_bytes(), offset.to_be_bytes()].concat();
+        tables.extend(mp4_box(b"stsz", &stsz));
+        tables.extend(mp4_box(b"stco", &stco));
+    }
+    let stbl = mp4_box(b"stbl", &tables);
     let mdia = [mp4_box(b"hdlr", &hdlr), mp4_box(b"minf", &stbl)].concat();
     let trak = [mp4_box(b"tkhd", &tkhd), mp4_box(b"mdia", &mdia)].concat();
-    let moov = [mp4_box(b"mvhd", &mvhd), mp4_box(b"trak", &trak)].concat();
-    [
-        mp4_box(b"ftyp", b"isom\0\0\x02\0isom"),
-        mp4_box(b"moov", &moov),
-    ]
-    .concat()
+    mp4_box(
+        b"moov",
+        &[mp4_box(b"mvhd", &mvhd), mp4_box(b"trak", &trak)].concat(),
+    )
 }

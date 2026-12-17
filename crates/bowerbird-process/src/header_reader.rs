@@ -613,6 +613,149 @@ mod tests {
         }
     }
 
+    /// #2410: a 4K film whose stream's header is `sps` and whose first frame carries `frame`,
+    /// in Matroska, MP4 and MPEG-TS.
+    fn with_frame(
+        container_transfer: Option<u16>,
+        dolby_vision: Option<u8>,
+        sps: crate::sequence_header::build::Hevc,
+        frame: crate::first_frame::FrameColor,
+    ) -> [(&'static str, Vec<u8>); 3] {
+        let video = crate::testing::Video {
+            transfer: container_transfer,
+            dolby_vision,
+            frame,
+            ..stream_only(sps)
+        };
+        let mut stream = hevc_stream(sps);
+        // The test transport stream's PES holds about 700 bytes.
+        for nal in crate::testing::frame_units(frame, 40) {
+            stream.extend([0, 0, 0, 1]);
+            stream.extend(nal);
+        }
+        let ts = mpeg_ts::build::ts(5400, 0x24, &stream, false);
+        [
+            ("film.mkv", crate::testing::matroska(video)),
+            ("film.mp4", crate::testing::mp4(video)),
+            ("film.ts", ts),
+        ]
+    }
+
+    #[tokio::test]
+    async fn a_stream_stating_transfer_14_with_an_hlg_alternative_transfer_reads_hlg() {
+        use bowerbird_core::Hdr;
+        use bowerbird_core::plugin::Color;
+
+        use crate::first_frame::FrameColor;
+        use crate::sequence_header::build::Hevc;
+        let bt2020 = Hevc {
+            transfer: Some(14),
+            ..Hevc::pq()
+        };
+        let hlg = FrameColor {
+            alternative_transfer: Some(18),
+            ..FrameColor::default()
+        };
+        let want = Some(Color {
+            dolby_vision: false,
+            hdr: Some(Hdr::Hlg),
+        });
+        // The stream states 14; then the container does too, as some muxers copy it.
+        for container in [None, Some(14)] {
+            for (name, bytes) in with_frame(container, None, bt2020, hlg) {
+                if container.is_some() && name == "film.ts" {
+                    continue;
+                }
+                assert_eq!(color_of(name, &bytes).await, want, "{name}, {container:?}");
+            }
+        }
+        // An alternative that is no HDR transfer leaves the stated one.
+        let sdr = FrameColor {
+            alternative_transfer: Some(1),
+            ..FrameColor::default()
+        };
+        for (name, bytes) in with_frame(None, None, Hevc::pq(), sdr) {
+            assert_eq!(color_of(name, &bytes).await, hdr10(), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_mp4_with_dolby_vision_only_in_its_first_frame_reads_dolby_vision() {
+        use bowerbird_core::Hdr;
+        use bowerbird_core::plugin::Color;
+
+        use crate::first_frame::FrameColor;
+        use crate::sequence_header::build::Hevc;
+        let rpu = FrameColor {
+            dolby_vision: true,
+            ..FrameColor::default()
+        };
+        // No `colr` box, no record, a stream that states no transfer: Dolby Vision alone.
+        let unstated = Hevc {
+            transfer: None,
+            ..Hevc::pq()
+        };
+        // Over a PQ stream the base is HDR10.
+        for (sps, hdr) in [(unstated, None), (Hevc::pq(), Some(Hdr::Hdr10))] {
+            for (name, bytes) in with_frame(None, None, sps, rpu) {
+                assert_eq!(
+                    color_of(name, &bytes).await,
+                    Some(Color {
+                        dolby_vision: true,
+                        hdr
+                    }),
+                    "{name}, {sps:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_first_frame_with_hdr10_plus_metadata_reads_hdr10_plus() {
+        use bowerbird_core::Hdr;
+        use bowerbird_core::plugin::Color;
+
+        use crate::first_frame::FrameColor;
+        use crate::sequence_header::build::Hevc;
+        let plus = FrameColor {
+            hdr10_plus: true,
+            ..FrameColor::default()
+        };
+        let color = |dolby_vision, hdr| Some(Color { dolby_vision, hdr });
+        for (name, bytes) in with_frame(None, None, Hevc::pq(), plus) {
+            assert_eq!(
+                color_of(name, &bytes).await,
+                color(false, Some(Hdr::Hdr10Plus)),
+                "{name}"
+            );
+        }
+        // Under a Dolby Vision record over an HDR10 base, and with an RPU in the frame.
+        let with_rpu = FrameColor {
+            dolby_vision: true,
+            ..plus
+        };
+        for (record, frame) in [(Some(1), plus), (None, with_rpu)] {
+            for (name, bytes) in with_frame(Some(16), record, Hevc::pq(), frame) {
+                if name == "film.ts" {
+                    continue;
+                }
+                assert_eq!(
+                    color_of(name, &bytes).await,
+                    color(true, Some(Hdr::Hdr10Plus)),
+                    "{name}, {record:?}"
+                );
+            }
+        }
+        // A stated transfer that is no PQ wins over the metadata.
+        let bt709 = Hevc {
+            transfer: Some(1),
+            ..Hevc::pq()
+        };
+        for (name, bytes) in with_frame(None, None, bt709, plus) {
+            assert_eq!(color_of(name, &bytes).await, not_hdr(), "{name}");
+        }
+    }
+
     /// An EBML element header with an 8-byte size.
     fn ebml(id: &[u8], size: u64) -> Vec<u8> {
         let mut header = id.to_vec();

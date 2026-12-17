@@ -1,9 +1,11 @@
 //! A video track's dynamic range from what its headers state: the container's transfer
-//! characteristics (ITU-T H.273) and Dolby Vision configuration record, and the video
-//! stream's own sequence header.
+//! characteristics (ITU-T H.273) and Dolby Vision configuration record, the video
+//! stream's own sequence header, and its first frame.
 
 use bowerbird_core::Hdr;
 use bowerbird_core::plugin::Color;
+
+use crate::first_frame::FrameColor;
 
 /// The Dolby Vision configuration record's box names, as Matroska's `BlockAddIDType` too.
 pub(crate) const DOLBY_VISION: [&[u8; 4]; 3] = [b"dvcC", b"dvvC", b"dvwC"];
@@ -18,28 +20,42 @@ pub(crate) struct StreamColor {
 }
 
 /// `None` when nothing stated says anything: an unspecified transfer is unknown, never
-/// SDR. The container's transfer wins over the stream's (BEHAVIORS 8.1).
+/// SDR. The container's transfer wins over the stream's, and the first frame's HDR
+/// alternative transfer over both (BEHAVIORS 8.1).
 pub(crate) fn color(
     transfer: Option<u64>,
     dolby_vision: Option<&[u8]>,
     stream: StreamColor,
+    frame: FrameColor,
 ) -> Option<Color> {
-    let from_transfer = reading(transfer)
+    let from_transfer = reading(frame.alternative_transfer.map(u64::from))
+        .filter(Option::is_some)
+        .or_else(|| reading(transfer))
         .or_else(|| reading(stream.transfer.map(u64::from)))
         // HDR10, HLG and Dolby Vision all need 10 bits or more.
         .or_else(|| (stream.bits == Some(8)).then_some(None));
-    let Some(record) = dolby_vision else {
-        return from_transfer.map(|hdr| Color {
+    // HDR10+ metadata rides on PQ alone; a stated transfer that is not PQ wins over it.
+    let plus = |base: Option<Hdr>| match base {
+        Some(Hdr::Hdr10) if frame.hdr10_plus => Some(Hdr::Hdr10Plus),
+        base => base,
+    };
+    let with_plus = match from_transfer {
+        None if frame.hdr10_plus => Some(Some(Hdr::Hdr10Plus)),
+        known => known.map(plus),
+    };
+    // An RPU with no record says nothing of the base: an empty record.
+    let Some(record) = dolby_vision.or(frame.dolby_vision.then_some(&[][..])) else {
+        return with_plus.map(|hdr| Color {
             dolby_vision: false,
             hdr,
         });
     };
     // The base layer's signal compatibility, the high nibble of the fifth byte.
     let base = match record.get(4).map(|byte| byte >> 4) {
-        Some(1 | 6) => Some(Hdr::Hdr10),
+        Some(1 | 6) => plus(Some(Hdr::Hdr10)),
         Some(4) => Some(Hdr::Hlg),
         Some(0 | 2) => None,
-        _ => from_transfer.flatten(),
+        _ => with_plus.flatten(),
     };
     Some(Color {
         dolby_vision: true,

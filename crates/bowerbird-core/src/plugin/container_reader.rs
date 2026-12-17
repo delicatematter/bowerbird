@@ -123,21 +123,20 @@ pub struct Container {
 
 /// What a video track's headers say of its dynamic range: Matroska's `Colour` and MP4's
 /// `colr` give the transfer, or else the stream's sequence header does; a Dolby Vision
-/// configuration record (an MPEG-TS descriptor) gives Dolby Vision and its base layer.
-/// HDR10+ rides in the frames, so headers never say it.
+/// configuration record (an MPEG-TS descriptor) gives Dolby Vision and its base layer. An
+/// HEVC stream's first frame adds HDR10+, a Dolby Vision RPU and an HDR alternative transfer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color {
     pub dolby_vision: bool,
-    /// HDR10 (PQ) or HLG; `None` for an SDR picture or a Dolby Vision layer with no HDR
+    /// HDR10, HDR10+ or HLG; `None` for an SDR picture or a Dolby Vision layer with no HDR
     /// base.
     pub hdr: Option<Hdr>,
 }
 
 impl Color {
     /// A file's HDR where its headers say, over `named`, what its name says. A name's HDR10+
-    /// stays on a PQ picture: only the frames tell it from HDR10. A name's Dolby Vision stays
-    /// on an HDR picture with no Dolby Vision record: Matroska muxed before
-    /// BlockAdditionMapping carries it only in the frames.
+    /// stays on a PQ picture and its Dolby Vision on an HDR picture: the reader sees only the
+    /// first frame, and AV1 and H.264 frames not at all.
     pub fn over(self, named: Option<Hdr>) -> Option<Hdr> {
         let (named_dolby_vision, named_base) = named.map_or((false, None), Hdr::facts);
         let base = match (self.hdr, named_base) {

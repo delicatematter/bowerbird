@@ -4,6 +4,7 @@
 mod avi;
 mod bounded_file;
 mod color;
+mod first_frame;
 mod header_reader;
 mod matroska;
 mod mp4;

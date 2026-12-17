@@ -110,6 +110,11 @@ fn hvcc_units(record: &[u8]) -> Vec<&[u8]> {
     units
 }
 
+/// The bytes of each unit's length in the frames of a track with this `hvcC` record.
+pub(crate) fn hvcc_length_size(record: &[u8]) -> Option<u64> {
+    record.get(21).map(|byte| u64::from(byte & 3) + 1)
+}
+
 /// The sequence parameter sets of an `avcC` record.
 fn avcc_units(record: &[u8]) -> Vec<&[u8]> {
     let mut units = Vec::new();
@@ -139,7 +144,7 @@ fn be16(bytes: &[u8], at: usize) -> Option<u16> {
 }
 
 /// Drops the emulation-prevention `03` of each `00 00 03`.
-fn unescape(unit: &[u8]) -> Vec<u8> {
+pub(crate) fn unescape(unit: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(unit.len());
     let mut zeros = 0;
     for &byte in unit {
@@ -995,6 +1000,58 @@ pub mod build {
         record.push(u8::try_from(header.len()).unwrap_or(u8::MAX));
         record.extend(header);
         record
+    }
+
+    /// An HEVC prefix SEI NAL, without a start code, holding `messages`, each a payload
+    /// type and its payload of under 255 bytes.
+    pub fn hevc_sei(messages: &[(u8, &[u8])]) -> Vec<u8> {
+        let mut rbsp = Vec::new();
+        for (kind, payload) in messages {
+            rbsp.push(*kind);
+            rbsp.push(u8::try_from(payload.len()).unwrap_or(u8::MAX));
+            rbsp.extend_from_slice(payload);
+        }
+        rbsp.push(0x80);
+        let mut nal = vec![39 << 1, 1];
+        nal.extend(escape(&rbsp));
+        nal
+    }
+
+    /// The alternative transfer characteristics message stating `transfer`.
+    pub fn alternative_transfer(transfer: u8) -> Vec<u8> {
+        hevc_sei(&[(147, &[transfer])])
+    }
+
+    /// A mastering display message, then HDR10+ dynamic metadata (SMPTE ST 2094-40 in an
+    /// ITU-T T.35 message), with zeros that need emulation prevention.
+    pub fn hdr10_plus() -> Vec<u8> {
+        let mastering = [0u8; 24];
+        let metadata = [0xB5, 0, 0x3C, 0, 1, 4, 1, 0, 0, 0, 0x40, 0, 0];
+        hevc_sei(&[(137, &mastering), (4, &metadata)])
+    }
+
+    /// A Dolby Vision RPU NAL (type 62) as profile 8 writes one: its prefix, then data.
+    pub fn dolby_vision_rpu() -> Vec<u8> {
+        vec![
+            62 << 1,
+            1,
+            0x19,
+            0x08,
+            0x09,
+            0x00,
+            0x00,
+            0x03,
+            0x00,
+            0xA0,
+            0x80,
+        ]
+    }
+
+    /// An IDR slice NAL with `length` bytes of slice data.
+    pub fn idr_slice(length: usize) -> Vec<u8> {
+        let mut nal = vec![19 << 1, 1, 0xAF];
+        nal.resize(3 + length, 0x5A);
+        nal
     }
 
     pub fn mpeg2(width: u32, height: u32) -> Vec<u8> {
