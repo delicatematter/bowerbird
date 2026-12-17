@@ -372,3 +372,36 @@ async fn what_onboarding_has_not_set_up_waits_for_it_to_end() {
     assert!(open[0].1 >= ended, "its Since is not before the end");
     assert_eq!(hard_errors(registry).await, ["download_client", "trackers"]);
 }
+
+/// #2519: onboarding's folder check answers what `media_path_list`'s probe would, for a folder
+/// that is no Media path yet, and leaves the folder and the Library as they were.
+#[tokio::test]
+async fn the_folder_check_probes_a_folder_and_records_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = &offline(dir.path()).registry;
+    let films = dir.path().join("films");
+    std::fs::create_dir_all(&films).unwrap();
+    let check = |path: &Path| call(registry, "media_path_check", json!({"path": path}));
+
+    let found = check(&films).await;
+    assert_eq!(found["folder"], true, "{found}");
+    assert_eq!(found["found"]["read_only"], false, "{found}");
+    let methods = found["found"]["methods"].as_array().unwrap();
+    assert!(methods.contains(&json!("hardlink")), "{found}");
+    assert_eq!(
+        std::fs::read_dir(&films).unwrap().count(),
+        0,
+        "the probe's files are gone"
+    );
+    let listed = call(registry, "media_path_list", json!({})).await;
+    assert_eq!(listed["media_paths"], json!([]), "{listed}");
+
+    let missing = check(&dir.path().join("shows")).await;
+    assert_eq!(missing["folder"], false, "{missing}");
+    assert_eq!(missing["error"], "no folder there", "{missing}");
+    assert!(missing.get("found").is_none(), "{missing}");
+    assert!(
+        !dir.path().join("shows").exists(),
+        "a missing folder is not made"
+    );
+}

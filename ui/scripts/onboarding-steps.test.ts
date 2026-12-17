@@ -89,8 +89,6 @@ const answers = (client = "down", trackers: { id: string; item: unknown }[] = []
   download_list: { client, items: [], total: 0, offset: 0, limit: 100 },
 });
 
-const dialogKeys = () => [...document.body.querySelectorAll<HTMLElement>("[role=dialog] [data-key]")].map((element) => element.dataset.key);
-
 test("the step line names every step and marks the one open", async () => {
   const page = await mount(Onboarding, "/start?step=tracker", answers());
   const steps = page.findAll((element) => element.tagName === "LI" && element.closest(".onboarding-steps") !== null);
@@ -102,16 +100,6 @@ test("the step line names every step and marks the one open", async () => {
     steps.map((step) => step.getAttribute("aria-current")),
     [null, "step", null, null, null],
   );
-});
-
-test("onboarding and Settings > Library add a Media path with the same form", async () => {
-  const start = await mount(Onboarding, "/start", answers());
-  await start.click(start.find("Add Media path", "button"));
-  const onboarding = dialogKeys();
-  const settings = await mount(() => createElement(SettingsSubpage, { page: "library", user: USER, onChanged: () => {} }), "/settings/library", answers());
-  await settings.click(settings.find("Add Media path", "button"));
-  assert.deepEqual(onboarding, ["id", "path", "placement", "storage.filesystem"]);
-  assert.deepEqual(dialogKeys(), onboarding);
 });
 
 test("the Tracker step picks a site, takes its Secret and saves the Tracker", async () => {
@@ -370,17 +358,6 @@ test("Next on the Tracker step adds the Tracker filled in, then goes on", async 
   assert.equal(calls.filter((call) => call.name === "settings_save").length, 1);
   assert.equal(page.address(), "/start?step=import");
   assert.equal(notice(page), "Added Lantern Hall");
-});
-
-// #2012: a help mark sits on the line of what it explains, as on every form.
-test("the Media paths step's help mark sits in its heading, and no mark stands alone", async () => {
-  const page = await mount(Onboarding, "/start", answers());
-  const marks = page.findAll((element) => element.classList.contains("help-mark"));
-  assert.deepEqual(
-    marks.map((mark) => mark.getAttribute("aria-label")),
-    ["About Media path order"],
-  );
-  assert.equal(marks[0]?.closest("h1")?.textContent, "Media paths?");
 });
 
 // The Media paths step has no Skip (#2024).

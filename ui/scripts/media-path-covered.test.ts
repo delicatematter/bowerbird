@@ -11,7 +11,6 @@ after(done);
 
 type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
-const { Onboarding } = await load<{ Onboarding: ComponentType }>("pages/Onboarding.tsx");
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
@@ -69,7 +68,6 @@ const tip = (page: Page, about: string) =>
 // Mutation: drop the Covered pill from `MediaPathRow`: the standup row reads only its rules.
 for (const [where, page, address] of [
   ["Settings > Library", settings, "/settings/library"],
-  ["onboarding", Onboarding, "/start"],
 ] as const) {
   test(`${where}: a Media path the paths above it cover reads Covered, its mark naming them`, async () => {
     const shown = await mount(page, address, answers({ standup: ["films", "shows"] }));

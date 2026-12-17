@@ -1,14 +1,17 @@
 // pnpm test
-// #1475: onboarding's Media path form takes a name as typed and refuses one beside it, never as a raw key. #1853: it is Settings' form.
+// #1475: the Media path form takes a name as typed and refuses one beside it, never as a raw key.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import type { ComponentType } from "react";
-import type { Field } from "../src/types.ts";
+import { createElement, type ComponentType } from "react";
+import type { Field, User } from "../src/types.ts";
 import { calls, done, load, mount, type Answers, type Page } from "./page.ts";
 
 after(done);
 
-const { Onboarding } = await load<{ Onboarding: ComponentType }>("pages/Onboarding.tsx");
+type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
+const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
+const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
+const settings = () => createElement(SettingsSubpage, { page: "library", user: USER, onChanged: () => {} });
 
 const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
@@ -45,7 +48,7 @@ const sentIds = () =>
     .map((call) => (call.args as { config: { item: { media_paths: { id: string }[] } }[] }).config[0]?.item.media_paths[0]?.id);
 
 test("a name typed with capitals and a space is taken lowercase, a space as -", async () => {
-  const page = await mount(Onboarding, "/start", answers);
+  const page = await mount(settings, "/settings/library", answers);
   const name = await fill(page, "My Films");
   assert.equal(name.value, "my-films");
   assert.equal(beside(), undefined);
@@ -55,7 +58,7 @@ test("a name typed with capitals and a space is taken lowercase, a space as -", 
 
 // #1911: the Name follows the one rule a Profile's does, so nothing typed is half made and then refused.
 test("a name typed with brackets and other signs is made whole and sent", async () => {
-  const page = await mount(Onboarding, "/start", answers);
+  const page = await mount(settings, "/settings/library", answers);
   const name = await fill(page, "_Films (HD)!");
   assert.equal(name.value, "films-hd");
   assert.equal(beside(), undefined);

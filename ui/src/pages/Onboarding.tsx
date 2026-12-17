@@ -30,7 +30,8 @@ import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORD
 import { ConnectionField } from "./CompareConnections";
 import { ClientHeadOf, useClientState } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
-import { MediaPathOrderHelp, MediaPaths, RemoveItem, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
+import { MediaPathsStep } from "./MediaPathsStep";
+import { RemoveItem, SettingValues, fieldAt, useSettings } from "./SettingsBlocks";
 import { NewSite, TrackerTest } from "./TrackerPage";
 import { StateWord, switchedOn, useConfigList, useFeeds } from "./Trackers";
 
@@ -96,14 +97,7 @@ export function Onboarding() {
       {step === "client" ? (
         <ClientHeadOf title={STEPS[at]?.title} savesFirst shown={shown} />
       ) : (
-        <PageHead
-          title={
-            <>
-              {STEPS[at]?.title}
-              {step === "paths" && <MediaPathOrderHelp />}
-            </>
-          }
-        />
+        <PageHead title={STEPS[at]?.title} />
       )}
       <ol className="onboarding-steps" aria-label="Steps">
         {STEPS.map((each, index) => {
@@ -119,7 +113,7 @@ export function Onboarding() {
           );
         })}
       </ol>
-      {step === "paths" && <Paths onNext={() => go("tracker")} />}
+      {step === "paths" && <MediaPathsStep onNext={() => go("tracker")} />}
       {step === "tracker" && <TrackerStep onNext={() => go("import")} skip={skip} />}
       {step === "import" && <ImportStep onNext={() => go("client")} skip={skip} />}
       {step === "client" && <ClientFields onNext={() => go("scan")} skip={skip()} />}
@@ -153,24 +147,6 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | 
     // A run on time does not count: a new instance runs one at its first start, before any Media path exists.
     scan: scan !== undefined && scan.runs.some((run) => run.by !== null),
   };
-}
-
-/** Settings > Library's Media paths, the same list and form. No Skip: onboarding needs one. */
-function Paths({ onNext }: { onNext: () => void }) {
-  const media_paths = useMediaPaths();
-  const count = media_paths.status === "ready" ? media_paths.value.media_paths.length : 0;
-  return (
-    <>
-      <DraftProvider>
-        <MediaPaths titled={false} />
-      </DraftProvider>
-      <p className="actions">
-        <button type="button" className="primary" disabled={count === 0} onClick={onNext}>
-          Next
-        </button>
-      </p>
-    </>
-  );
 }
 
 /** Each Tracker saved, with its state, then Settings > Trackers' Site form to add one more. */

@@ -273,6 +273,20 @@ fn refreshed_titles(
     Ok(rested)
 }
 
+/// What [`Engine::check_folder`] found at a path.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct FolderCheck {
+    /// A folder is there.
+    pub folder: bool,
+    /// What placing a file there can do, as `media_path_list` shows a Media path's probe.
+    /// Absent with no folder, and in Shadow, which writes nothing there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub found: Option<bowerbird_core::plugin::StorageProbe>,
+    /// Why there is no folder, or why the probe could not write there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 async fn folder_exists(path: &Path) -> bool {
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || path.is_dir())
@@ -591,13 +605,55 @@ impl Engine {
         }
     }
 
+    /// A probe writes a file into a Media path, and creates a new one's folder: Shadow writes
+    /// nothing there.
+    fn probes(&self) -> bool {
+        !self.inner.mode.is_shadow()
+    }
+
+    /// Whether `path` is a folder and, outside Shadow, what placing a file there can do: the
+    /// probe `media_path_list` serves, recorded nowhere. Its files are removed after it.
+    pub async fn check_folder(&self, path: PathBuf) -> FolderCheck {
+        if !path.is_absolute() {
+            return FolderCheck {
+                folder: false,
+                found: None,
+                error: Some(format!(
+                    "an absolute path, like {}",
+                    bowerbird_core::MediaPath::EXAMPLE
+                )),
+            };
+        }
+        if !folder_exists(&path).await {
+            return FolderCheck {
+                folder: false,
+                found: None,
+                error: Some("no folder there".to_owned()),
+            };
+        }
+        if !self.probes() {
+            return FolderCheck {
+                folder: true,
+                found: None,
+                error: None,
+            };
+        }
+        let (found, error) = match self.inner.plugins.placer.probe(path).await {
+            Ok(found) => (Some(found), None),
+            Err(error) => (None, Some(error.message)),
+        };
+        FolderCheck {
+            folder: true,
+            found,
+            error,
+        }
+    }
+
     /// The worker, for the life of the process. Only `serve` starts it.
     pub fn start(&self) {
         let poll = Duration::from_secs(self.inner.settings.get().poll_interval_seconds.max(1));
-        // A probe writes a file into each Media path, and creates a new one's folder: Shadow
-        // writes nothing there. A scan writes nothing, so an added Media path is scanned in
-        // either mode.
-        let probing = !self.inner.mode.is_shadow();
+        // A scan writes nothing, so an added Media path is scanned in either mode.
+        let probing = self.probes();
         // Apart from Jobs: probing or scanning a slow disk never holds them up.
         let library = self.clone();
         let mut changes = self.inner.library_config.config().clone();

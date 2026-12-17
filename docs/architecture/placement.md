@@ -30,6 +30,12 @@
 **Because:** trying is the most truthful test and needs no libc: `FICLONE` and hardlink either work or fail. What it cannot tell: whether `copy_file_range` shared blocks or copied them (only ZFS's pool counters say), so `block_share` is kept only where `statfs` names ZFS, and the filesystem name only on Linux; whether block cloning is enabled on the pool; and whether a method works from the Download's dataset, since the probe stays inside the Media path. A method that fails from there falls back at placement (`fell_back`).
 **Revisit if:** a filesystem exposes per-file sharing cheaply.
 
+### A typed folder is checked by the real probe
+**Chose:** `media_path_check` runs the Media path probe on a folder not saved yet and records nothing; in Shadow it only looks for the folder.
+**Over:** a check that only reads, by `statfs` and permissions.
+**Because:** onboarding shows the method a folder will use (#2519), and only writing a file once per method tells hard link from copy. The probe removes its files.
+**Revisit if:** writing into a folder a person only typed, during setup, is ever unwelcome.
+
 ### Refuse placement into a read-only Media path before fetching
 **Chose:** the Probe's `read_only` decides: `want_add` and a `file_gone`'s `want` refuse, and the worker starts no Job for, a Title whose Media path choice is read-only (#523, #773). A Probe that finds the Media path read-only raises its `read_only` Warning unless one is open or a person kept it; `keep` is marked on the probe row (`kept`), a Probe error carries it, and a Probe that writes there closes the Warning and clears it (#776, #799).
 **Over:** refusing at placement, after the Download; a Warning per Want; raising it when a Job or a search is refused, which made the Warnings depend on which Title pages someone had opened.

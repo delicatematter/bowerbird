@@ -971,6 +971,16 @@ export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
   move: "Moved out of the Unpack folder; no extra space",
 };
 
+/** A typed folder's state on onboarding's Media paths step, from `media_path_check` (#2519). */
+export const FOLDER_STATE_LABEL = {
+  unpicked: "Not picked",
+  checking: "Checking",
+  found: "Found",
+  missing: "No folder",
+  read_only: "Read-only",
+  failed: "Check failed",
+} as const;
+
 /** The first Placement method a Media path tries, as its one value. */
 export const PLACEMENT_METHOD_LABEL: Record<PlacementMethod, string> = {
   block_share: "Block share",
@@ -1783,10 +1793,10 @@ export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   tie: "tie, by Release id",
 };
 
-/** "alpha", "alpha and beta", "alpha, beta and gamma". */
-export function listWords(items: string[]): string {
+/** "alpha", "alpha and beta", "alpha, beta and gamma"; with `or`, "alpha, beta or gamma". */
+export function listWords(items: readonly string[], last: "and" | "or" = "and"): string {
   if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  return `${items.slice(0, -1).join(", ")} ${last} ${items[items.length - 1]}`;
 }
 
 /** "Blu-ray 2160p remux": a Quality's source, resolution and modifier. */

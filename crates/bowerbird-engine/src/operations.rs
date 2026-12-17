@@ -30,7 +30,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    Changed, Engine, Looking, judge_held, wanting_better, wanting_better_when_done,
+    Changed, Engine, FolderCheck, Looking, judge_held, wanting_better, wanting_better_when_done,
 };
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepDetail, StepResult};
@@ -102,6 +102,9 @@ pub fn register(
             engine: engine.clone(),
         })?
         .register(DownloadCancelOp {
+            engine: engine.clone(),
+        })?
+        .register(MediaPathCheck {
             engine: engine.clone(),
         })?;
     Ok(())
@@ -1891,6 +1894,35 @@ impl Operation for TitleMove {
                 context.caller.to_string(),
             )
             .await
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MediaPathCheckInput {
+    /// As Bowerbird sees it.
+    pub path: std::path::PathBuf,
+}
+
+pub struct MediaPathCheck {
+    engine: Engine,
+}
+
+impl Operation for MediaPathCheck {
+    const NAME: &'static str = "media_path_check";
+    const DESCRIPTION: &'static str = "Say whether a folder is at a path and what placing a \
+        file there can do, by media_path_list's probe, before it is a Media path. Records \
+        nothing; the probe's files are removed.";
+    const READ_ONLY: bool = true;
+    type Input = MediaPathCheckInput;
+    type Output = FolderCheck;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: MediaPathCheckInput,
+    ) -> Result<FolderCheck, OperationError> {
+        Ok(self.engine.check_folder(input.path).await)
     }
 }
 

@@ -6,7 +6,7 @@ import { Confirm, useConfirm } from "../confirm";
 import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords } from "../common";
 import { PlacementRules, ruleWords } from "../placement-rule-list";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
-import { RULE_KINDS, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
+import { RULE_KINDS, defaultKey, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
@@ -168,7 +168,7 @@ export function ConfigItems({ page }: { page: SettingsPage }) {
 const LIBRARY = "library";
 
 /** The Library's default Media path for each Kind (#2127). */
-const DEFAULT_KEYS = ["default_for_films", "default_for_shows"];
+const DEFAULT_KEYS = RULE_KINDS.map(defaultKey);
 
 const mapping = (value: unknown) =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -565,10 +565,10 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   );
 }
 
-export const MediaPathOrderHelp = () => <Help text="The first with a matching rule takes a new Title" about="Media path order" />;
+const MediaPathOrderHelp = () => <Help text="The first with a matching rule takes a new Title" about="Media path order" />;
 
 /** Each Media path as a row, in Config's order, and the one form that adds and edits one. */
-export function MediaPaths(props: { titled?: boolean }) {
+export function MediaPaths() {
   const loaded = useMediaPaths();
   const list = useLibraryConfig();
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
@@ -719,17 +719,13 @@ export function MediaPaths(props: { titled?: boolean }) {
   return (
     <>
       <ListHead
-        // Untitled, the page's own heading names them and carries the mark.
         title={
-          props.titled !== false && (
-            <>
-              Media paths <MediaPathOrderHelp />
-            </>
-          )
+          <>
+            Media paths <MediaPathOrderHelp />
+          </>
         }
         add={addable && <AddButton thing="Media path" onClick={() => setOpen({})} />}
       />
-      {props.titled === false && savedItem?.item === null && <ItemErrors file={savedItem} errors={[]} fields={[]} />}
       {body()}
     </>
   );

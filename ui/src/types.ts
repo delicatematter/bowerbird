@@ -4543,6 +4543,18 @@ export type MatchAttemptListOutput = {
   total: number;
 };
 
+export type MediaPathCheckOutput = {
+  /** Why there is no folder, or why the probe could not write there. */
+  error?: string | null;
+  /** A folder is there. */
+  folder: boolean;
+  /**
+   * What placing a file there can do, as `media_path_list` shows a Media path's probe.
+   * Absent with no folder, and in Shadow, which writes nothing there.
+   */
+  found?: StorageProbe | null;
+};
+
 export type MediaPathListOutput = {
   /** What the store holds in all the Media paths together: a Title in two counts once. */
   held: MediaPathHeld;
@@ -5723,6 +5735,11 @@ export type MatchAttemptListInput = {
   offset?: number;
   /** Only this Title's attempt, if it has one. */
   title_id?: TitleId | null;
+};
+
+export type MediaPathCheckInput = {
+  /** As Bowerbird sees it. */
+  path: string;
 };
 
 export type MediaPathListInput = Record<string, never>;

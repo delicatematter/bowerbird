@@ -5,6 +5,12 @@ export const RULE_KINDS = ["film", "show"] as const;
 
 export type RuleKind = (typeof RULE_KINDS)[number];
 
+/** A kind as a page names its Titles: `films`. */
+export const kindsWord = (kind: string) => `${kind}s`;
+
+/** The Library key naming a kind's default Media path. */
+export const defaultKey = (kind: string) => `default_for_${kindsWord(kind)}`;
+
 /** A Tag as Rust `Tag::new` makes it, held to it by `tag_forms.json`; empty when nothing is left. */
 export const tagOf = (raw: string) =>
   [...raw]

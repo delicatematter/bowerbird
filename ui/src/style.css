@@ -3743,6 +3743,162 @@ button.help-mark:focus-visible {
   color: var(--mute);
 }
 
+/* Onboarding's Media paths step: one slot per kind, side by side (#2519). */
+.paths-step h2 {
+  margin: 0 0 6px;
+  font-size: var(--type-l);
+}
+
+.paths-step > p {
+  margin: 0 0 12px;
+  color: var(--dim);
+}
+
+.placement-order {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  counter-reset: order;
+  font-size: var(--type-s);
+}
+
+.placement-order li {
+  flex: 1;
+  position: relative;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--graphite);
+  box-shadow: 0 0 0 1px var(--edge);
+  counter-increment: order;
+}
+
+.placement-order li::before {
+  content: counter(order) " ";
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.placement-order li + li::after {
+  content: "→";
+  position: absolute;
+  top: 50%;
+  left: -8px;
+  transform: translate(-50%, -50%);
+  color: var(--mute);
+}
+
+.kind-slots {
+  display: grid;
+  grid-template-columns: repeat(var(--kinds), minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.kind-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--graphite);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+
+.kind-slot[data-kind="film"] {
+  box-shadow: inset 3px 0 0 var(--film), 0 0 0 1px var(--edge);
+}
+
+.kind-slot[data-kind="show"] {
+  box-shadow: inset 3px 0 0 var(--show), 0 0 0 1px var(--edge);
+}
+
+.kind-slot-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  /* A switch's height: a slot without one keeps its input level with the others. */
+  min-height: 26px;
+}
+
+.kind-slot h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--type-base);
+}
+
+.kind-slot-default,
+.kind-slot .folder-name {
+  color: var(--mute);
+  font-weight: 400;
+}
+
+.kind-slot label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--dim);
+  font-size: var(--type-s);
+}
+
+.kind-slot label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.kind-slot label input {
+  color: var(--ink);
+}
+
+.kind-slot p {
+  margin: 0;
+  font-size: var(--type-s);
+}
+
+.kind-slot .folder-name code {
+  color: var(--ink);
+}
+
+.paths-step .promise {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--graphite);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+
+.paths-step .promise p {
+  margin: 4px 0 0;
+  color: var(--dim);
+}
+
+.paths-step .actions {
+  align-items: center;
+}
+
+@media (max-width: 40rem) {
+  .placement-order,
+  .kind-slots {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .placement-order {
+    gap: 16px;
+  }
+
+  .placement-order li + li::after {
+    content: "↓";
+    top: -8px;
+    left: 50%;
+  }
+}
+
 /* Radarr and Sonarr side by side. */
 .onboarding .import-step {
   display: grid;
