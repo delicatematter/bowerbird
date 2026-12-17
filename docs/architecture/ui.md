@@ -528,7 +528,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #2019: a reason such as Hungarian read as the Release's language, and red means only an error. The groups read `best` and `ruled_out` as served, so the browser judges nothing.
 
 ### Pick Release opens at its row, and a row's Take takes
-**Chose:** `PickPanel` (`ui/src/release-picker.tsx`) on a Title, a Want and a Warning: on a show's page it opens under the season head or episode row that asked, opening a closed season, and scrolls into view when it opens and when its list arrives. Each row's Take takes its Release in one click; a ruled-out one reads Take anyway. Only a Take over a running Download asks (BEHAVIORS.md 1.24). The add dialog keeps Pick and Add, since Add sends the Want too. Each row reads `per_hour` beside its size.
+**Chose:** `PickPanel` (`ui/src/release-picker.tsx`) on a Title, a Want and a Warning: on a show's page it opens under the season head or episode row that asked, opening a closed season, and scrolls into view when it opens and when its list arrives. Each row's Take takes its Release in one click; a ruled-out one reads Take anyway. Only a Take over a running Download asks (BEHAVIORS.md 1.24). The add dialog keeps Pick and Add, since Add sends the Want too; its list sits under every episode, so it scrolls into view as it is drawn (#2430). Each row reads `per_hour` beside its size.
 **Over:** one panel above every season; Pick to choose a row, then a separate Take.
 **Because:** #1885: the panel opened far from the row, sometimes below the fold, and a pick took two clicks under two names. A Take starts a Download a person can cancel, so it asks nothing.
 

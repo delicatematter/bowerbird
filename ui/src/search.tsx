@@ -536,6 +536,12 @@ export function AddDialog(props: {
   const waits = none ? "Nothing" : pickWaits(releaseChoice, pickAt, wanted.length, list.listed, releaseName);
   const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable && waits === null;
   const nothing = notOut ? PART_STATE_LABEL.unreleased : asked === "pick" ? headWords(list) : null;
+  // Drawn under every episode, so it scrolls into view.
+  const drawn = asked === "pick" && (list.loaded.status === "failed" || (list.loaded.status === "ready" && !!list.loaded.value));
+  const picker = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (drawn) picker.current?.scrollIntoView({ block: "nearest" });
+  }, [drawn, listed]);
   return (
     <Dialog
       label={`Add ${pick.name}`}
@@ -669,9 +675,13 @@ export function AddDialog(props: {
       </dl>
       {lookup.status === "failed" && <ErrorBox error={lookup.error} />}
       {show && <ScopePicker episodes={episodes} scope={scope} onChange={setScope} status={looked?.title.status} />}
-      {asked === "pick" && list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
-      {asked === "pick" && list.loaded.status === "ready" && list.loaded.value && (
-        <ReleasePicker list={list.loaded.value} picked={releaseName} onPick={(name) => setTaken({ listed, name })} />
+      {drawn && (
+        <div ref={picker}>
+          {list.loaded.status === "failed" && <ErrorBox error={list.loaded.error} />}
+          {list.loaded.status === "ready" && list.loaded.value && (
+            <ReleasePicker list={list.loaded.value} picked={releaseName} onPick={(name) => setTaken({ listed, name })} />
+          )}
+        </div>
       )}
     </Dialog>
   );
