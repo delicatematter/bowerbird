@@ -21,9 +21,10 @@ fn hint(instead: Option<&str>, words: &[&str]) -> String {
     }
 }
 
-/// The one way to write such an enum, in any crate. The calling crate depends on `serde`
-/// and `schemars`; extra derives (`PartialOrd`) go in the attributes. `(not "word")` after
-/// a variant names a word callers say for it: refused, with an error naming the right one.
+/// The one way to write such an enum, in any crate. The calling crate depends on `serde`,
+/// and on `schemars` when this crate's `schemars` feature is on; extra derives
+/// (`PartialOrd`) go in the attributes. `(not "word")` after a variant names a word callers
+/// say for it: refused, with an error naming the right one.
 #[macro_export]
 macro_rules! text_enum {
     (
@@ -32,12 +33,12 @@ macro_rules! text_enum {
             $($(#[$variant_meta:meta])* $variant:ident = $text:literal $((not $wrong:literal))?),+ $(,)?
         }
     ) => {
-        $(#[$meta])*
-        #[derive(
-            Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, schemars::JsonSchema,
-        )]
-        pub enum $name {
-            $($(#[$variant_meta])* #[serde(rename = $text)] $variant,)+
+        $crate::__json_schema! {
+            $(#[$meta])*
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+            pub enum $name {
+                $($(#[$variant_meta])* #[serde(rename = $text)] $variant,)+
+            }
         }
 
         impl $name {
@@ -81,5 +82,26 @@ macro_rules! text_enum {
                 text.parse().map_err(serde::de::Error::custom)
             }
         }
+    };
+}
+
+// A `cfg` inside `text_enum!` would read the calling crate's features, so the choice is
+// made here, where the feature is this crate's.
+#[cfg(feature = "schemars")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __json_schema {
+    ($item:item) => {
+        #[derive(schemars::JsonSchema)]
+        $item
+    };
+}
+
+#[cfg(not(feature = "schemars"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __json_schema {
+    ($item:item) => {
+        $item
     };
 }

@@ -1,0 +1,10 @@
+//! The plain types a metadata source's answer is read into, and the helpers that read it.
+//! `bowerbird-core` re-exports each at its old path.
+
+pub mod date;
+pub mod language;
+pub mod metadata;
+mod text_enum;
+pub mod title;
+
+pub use text_enum::UnknownVariant;

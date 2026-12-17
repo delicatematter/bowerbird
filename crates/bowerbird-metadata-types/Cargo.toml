@@ -1,0 +1,23 @@
+[package]
+name = "bowerbird-metadata-types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The relay depends on this crate: nothing here may reach for the store, HTTP or a runtime.
+[dependencies]
+schemars = { workspace = true, optional = true }
+serde.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# `JsonSchema` for every type, for the product's operation schemas. The relay leaves it off.
+schemars = ["dep:schemars"]

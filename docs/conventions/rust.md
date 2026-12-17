@@ -10,6 +10,7 @@ Below are only the rules that change how code is written here. Clippy enforces w
 
 - `crates/bowerbird`: the binary. Wiring, its arguments and `serve`; no domain logic.
 - `crates/bowerbird-core`: ids, the model types and `Event`, `Operation`, `Registry`, `OperationError`. Small; a type goes here only when several crates need it.
+- `crates/bowerbird-metadata-types`: the plain types the relay's mappings read into (`TitleMetadata`, `Kind`, `Language` ...); core re-exports them. A type the relay encodes goes here, not in core.
 - `crates/bowerbird-rest`, `crates/bowerbird-mcp`: surfaces over the registry. They never name an operation.
 - `crates/bowerbird-ui`: embeds the built `ui/` app and serves it as the HTTP fallback. Not a surface, no operations.
 - A new area is a new crate `crates/bowerbird-<area>`. Add it to `[workspace.dependencies]` and to the binary's dependencies; `members = ["crates/*"]` picks it up.

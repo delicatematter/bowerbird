@@ -371,6 +371,7 @@ dependencies = [
 name = "bowerbird-core"
 version = "0.1.0"
 dependencies = [
+ "bowerbird-metadata-types",
  "futures",
  "getrandom 0.4.4",
  "metrics",
@@ -385,7 +386,6 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
- "unicode-normalization",
  "url",
 ]
 
@@ -585,6 +585,17 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "bowerbird-metadata-types"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -882,6 +893,7 @@ name = "bowerbird-upstream"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
+ "bowerbird-metadata-types",
  "prost",
  "prost-build",
  "protox",

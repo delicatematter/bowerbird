@@ -3508,7 +3508,7 @@ export type TitleId = string;
 
 /** What a metadata source knows about a Title. */
 export type TitleMetadata = {
-  /** See [`Title::aliases`](crate::Title::aliases). */
+  /** See `Title::aliases` in bowerbird-core. */
   aliases?: string[];
   facts: TitleFacts;
   ids: ExternalIds;

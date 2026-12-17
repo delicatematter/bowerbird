@@ -1,12 +1,12 @@
 //! The relay's answer format: `TitleMetadata` as protobuf (`proto/title.proto`). The upstream
 //! mappings target `TitleMetadata`, never these types, so the encoding can change alone.
 
-use bowerbird_core::date;
-use bowerbird_core::plugin::{
+use bowerbird_metadata_types::date;
+use bowerbird_metadata_types::metadata::{
     EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata, Rating, ReleaseDates, ShowStatus,
     ShowType, TitleFacts, TitleMetadata,
 };
-use bowerbird_core::{ExternalIds, Kind};
+use bowerbird_metadata_types::title::{ExternalIds, Kind};
 use prost::Message as _;
 
 /// The types `title.proto` compiles to.

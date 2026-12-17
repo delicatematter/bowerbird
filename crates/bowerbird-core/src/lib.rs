@@ -5,7 +5,6 @@
 mod access;
 pub mod config;
 pub mod confined;
-pub mod date;
 pub mod event;
 mod event_bus;
 #[cfg(feature = "fake")]
@@ -34,7 +33,6 @@ pub mod span;
 pub mod start;
 pub mod storage;
 pub mod tag;
-mod text_enum;
 pub mod title;
 mod torrent_hashes;
 pub mod url_field;
@@ -43,6 +41,7 @@ pub mod warning;
 pub mod words;
 
 pub use access::{Access, FilledLink, SecretMarker, mark_unlisted, percent_encode_marked};
+pub use bowerbird_metadata_types::{UnknownVariant, date, text_enum};
 pub use config::{
     ChangedValue, ConfigAction, ConfigChange, ConfigKind, InSave, KindReceiver, SaveItems,
     ValidationError,
@@ -73,7 +72,6 @@ pub use size::{Percent, Rate, Size};
 pub use span::Span;
 pub use storage::{FilesystemPreset, Storage};
 pub use tag::{Tag, TagOrigin};
-pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Namesakes, Numbering, Title};
 pub use torrent_hashes::{TorrentHashes, torrent_files};
 pub use want::{

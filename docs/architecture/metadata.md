@@ -345,10 +345,16 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Revisit if:** an edge answers JSON, the relay budgets other calls apart, or a relay restart behind its own proxy (a bare 502) costs installs with no own key a day of metadata.
 
 ### One crate reads each upstream and holds the relay's format ([#2275](https://github.com/delicatematter/bowerbird/issues/2275))
-**Chose:** `bowerbird-upstream` holds TMDB's and TheTVDB's JSON mappings to `TitleMetadata` and the relay's answer format, `proto/title.proto`, built by `prost-build` through `protox`. The format mirrors `TitleMetadata` field for field: every `Option` is `optional`, so season 0 or an empty name stays apart from no value. Numbers are never reused, and an unknown field, enum value or episode order is skipped. It depends on `bowerbird-core` for `TitleMetadata`, but on no store, HTTP or runtime code.
+**Chose:** `bowerbird-upstream` holds TMDB's and TheTVDB's JSON mappings to `TitleMetadata` and the relay's answer format, `proto/title.proto`, built by `prost-build` through `protox`. The format mirrors `TitleMetadata` field for field: every `Option` is `optional`, so season 0 or an empty name stays apart from no value. Numbers are never reused, and an unknown field, enum value or episode order is skipped.
 **Over:** mapping upstream JSON straight to the protobuf types; a copy of `TitleMetadata` in the crate; `protoc`.
 **Because:** the own-keys path keeps today's mapping, and the relay encodes the very value that path produces, so the two cannot disagree (`tests/two_paths.rs`). The encoding stays swappable for compact JSON. One model type has no copy to drift. `protox` needs no binary on any machine.
-**Revisit if:** the relay cannot take `bowerbird-core`'s dependencies.
+**Revisit if:** the relay needs more of the model than `bowerbird-metadata-types` holds.
+
+### The relay's model types live in a crate of their own ([#2301](https://github.com/delicatematter/bowerbird/issues/2301))
+**Chose:** `bowerbird-metadata-types` holds `TitleMetadata` and what it holds, `Kind`, `ExternalIds`, `Language`, `date`, the name helpers the mappings call and `text_enum!`. `bowerbird-core` re-exports each at its old path. `bowerbird-upstream` depends on this crate, never on core. `JsonSchema` sits behind the crate's `schemars` feature, which core turns on.
+**Over:** a `bowerbird-core` feature that drops its runtime half; a copy of the types in the relay.
+**Because:** `bowerbird-upstream` went from 95 crates to 20: no tokio, schemars, metrics, tracing, sha1, sha2 or futures. Core's runtime parts (the plugin traits, `EventBus`, operations) run through most of its modules, so a feature would gate half the crate. One crate keeps one definition.
+**Revisit if:** the mapping needs a type that holds an id, a Tag or anything else of core.
 
 ### A relay's config document is kept in its File cache and its pace in memory ([#2272](https://github.com/delicatematter/bowerbird/issues/2272))
 **Chose:** `/about` is fetched outside the Rate limit and kept in the `relay` File cache; when the relay does not answer, the kept one holds. Its `per_day` and a 426 are held in memory.

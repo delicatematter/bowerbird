@@ -3,13 +3,13 @@
 
 use std::collections::HashMap;
 
-use bowerbird_core::date::{day, year};
-use bowerbird_core::plugin::{
+use bowerbird_metadata_types::date::{day, year};
+use bowerbird_metadata_types::language::Language;
+use bowerbird_metadata_types::metadata::{
     EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata, ReleaseDates, ShowStatus,
     TitleFacts, TitleMetadata,
 };
-use bowerbird_core::title::{aliases, non_empty, original_name};
-use bowerbird_core::{ExternalIds, Kind, Language};
+use bowerbird_metadata_types::title::{ExternalIds, Kind, aliases, non_empty, original_name};
 use serde::{Deserialize, Deserializer};
 
 use crate::codes;
@@ -271,7 +271,7 @@ fn ids(tvdb_id: u64, remote: &[RemoteId]) -> ExternalIds {
         tmdb_id: of("TheMovieDB.com")
             .and_then(|id| id.parse().ok())
             .filter(|id| *id > 0),
-        imdb_id: of("IMDB").and_then(bowerbird_core::title::imdb_id),
+        imdb_id: of("IMDB").and_then(bowerbird_metadata_types::title::imdb_id),
     }
 }
 

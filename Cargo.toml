@@ -21,6 +21,7 @@ bowerbird-indexers = { path = "crates/bowerbird-indexers" }
 bowerbird-library = { path = "crates/bowerbird-library" }
 bowerbird-mcp = { path = "crates/bowerbird-mcp" }
 bowerbird-metadata = { path = "crates/bowerbird-metadata" }
+bowerbird-metadata-types = { path = "crates/bowerbird-metadata-types" }
 bowerbird-observability = { path = "crates/bowerbird-observability" }
 bowerbird-parser = { path = "crates/bowerbird-parser" }
 bowerbird-placer = { path = "crates/bowerbird-placer" }

@@ -1,11 +1,12 @@
 //! TMDB's JSON, read into the crossing types. Only the fields we use; serde skips the rest.
 
-use bowerbird_core::date::{day, year};
-use bowerbird_core::plugin::{
+use bowerbird_metadata_types::date::{day, year};
+use bowerbird_metadata_types::metadata::{
     PartMetadata, Rating, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
 };
-use bowerbird_core::title::{aliases, non_empty, original_name as original};
-use bowerbird_core::{ExternalIds, Kind};
+use bowerbird_metadata_types::title::{
+    ExternalIds, Kind, aliases, non_empty, original_name as original,
+};
 use serde::Deserialize;
 
 /// `GET /search/movie` with [`SearchResult`], `GET /search/tv` with [`ShowResult`].
