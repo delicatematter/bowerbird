@@ -133,10 +133,16 @@ async function addFilms(page: Page) {
   return box;
 }
 
+// #2222: the other half of an overlap, in the same words, reads once.
 test("a refused Media path shows every refusal the save gave", async () => {
-  const page = await mount(subpage("library"), "/settings/library", library([[refused("media_paths.films.path", INSIDE), refused("media_paths.library.path", INSIDE)]]));
+  const other = "Media path library holds the cache folder";
+  const page = await mount(
+    subpage("library"),
+    "/settings/library",
+    library([[refused("media_paths.films.path", INSIDE), refused("media_paths.library.path", INSIDE), refused("media_paths.library.path", other)]]),
+  );
   const box = await addFilms(page);
-  assert.deepEqual(refusals(box).sort(), [INSIDE, `media_paths.library.path ${INSIDE}`]);
+  assert.deepEqual(refusals(box).sort(), [INSIDE, `media_paths.library.path ${other}`]);
 });
 
 // The Media paths are drawn apart from the Library's other fields, so a refusal under them shows with its key.
@@ -153,7 +159,7 @@ test("a Library save refused at a Media path shows that refusal", async () => {
 test("both halves of an overlap go once the edited Media path changes", async () => {
   const page = await mount(subpage("library"), "/settings/library", library([[refused("media_paths.films.path", INSIDE), refused("media_paths.library.path", INSIDE)]]));
   const box = await addFilms(page);
-  assert.equal(refusals(box).length, 2);
+  assert.deepEqual(refusals(box), [INSIDE]);
   await page.type(inDialog("path") as HTMLInputElement, "/srv/films");
   assert.deepEqual(refusals(box), []);
 });

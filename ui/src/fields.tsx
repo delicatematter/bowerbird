@@ -2,7 +2,7 @@
 // edits wait in one Draft until its Save sends them all in one settings_save.
 import { createContext, Fragment, useContext, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
-import { ErrorBox, announceChange, toOperationError, useLoad } from "./common";
+import { ErrorBox, announceChange, toOperationError, useLoad, withCode } from "./common";
 import { ProfileSelect } from "./profile-select";
 import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
 import { Switch } from "./switch";
@@ -460,9 +460,18 @@ export function OriginWord({ mark, name, room }: { mark: OriginMark; name: strin
   );
 }
 
-/** The one look of a refused value, under its input on every form (#1886). */
-export function FieldError({ children, role }: { children: ReactNode; role?: "alert" }) {
-  return <span className="field-error" role={role}>{typeof children === "string" ? capitalized(children) : children}</span>;
+/**
+ * The one look of a refused value, under its input on every form (#1886). `field`: the key it names, in code, where
+ * no input of its own shows it.
+ */
+export function FieldError({ children, role, field }: { children: ReactNode; role?: "alert"; field?: string }) {
+  return (
+    <span className="field-error" role={role}>
+      {field && <code>{field}</code>}
+      {field && " "}
+      {typeof children === "string" ? withCode(field ? children : capitalized(children)) : children}
+    </span>
+  );
 }
 
 /** The word and its mark wrap as one, so the mark never lands alone on the next line. */
@@ -490,11 +499,6 @@ export function RequiredMark({ when }: { when: boolean }) {
 export function HelpMark({ field, name, id }: { field: Field; name: string; id?: string }) {
   if (!field.description) return null;
   return <Help text={withCode(field.description.split("\n\n")[0])} about={name} id={id} />;
-}
-
-/** A doc comment's `code` spans as code. */
-export function withCode(text: string): ReactNode {
-  return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 }
 
 const simple = (field: Field) => ["text", "integer", "number", "span", "rate", "percent", "frequency", "choice", "switch", "profile", "media_path"].includes(field.shape);
@@ -1033,8 +1037,8 @@ function AnyInput(props: { value: unknown; disabled: boolean; label: string; des
       />
       {bad && <FieldError>Not JSON</FieldError>}
       {props.errors?.errorsUnder(props.label).map((error, index) => (
-        <FieldError key={index}>
-          <code>{error.field}</code> {error.message}
+        <FieldError key={index} field={error.field}>
+          {error.message}
         </FieldError>
       ))}
     </span>

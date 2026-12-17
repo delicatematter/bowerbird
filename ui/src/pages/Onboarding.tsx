@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
-import { ErrorBox, ErrorWords, fieldOf, Loading, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
+import { ErrorBox, ErrorWords, fieldOf, Loading, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths, withCode } from "../common";
 import { restarted, type LiveMessage } from "../live";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
 import { DraftProvider, FieldError, HelpMark, SecretNamesUnder, useDraft } from "../fields";
@@ -551,7 +551,7 @@ function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) 
         <div className="error-box" role="alert">
           {refused.map((e) => (
             <p key={e.field + e.message} className="error-message">
-              <code>{e.field}</code> {e.message}
+              <code>{e.field}</code> {withCode(e.message)}
             </p>
           ))}
         </div>

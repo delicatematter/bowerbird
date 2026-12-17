@@ -16,6 +16,7 @@ import {
   useLoad,
   useMediaPaths,
   ReleaseName,
+  withCode,
 } from "../common";
 import { COMPARE_PATH, COMPARE_SIDE_WORDS } from "../compare";
 import { Confirm, useConfirm } from "../confirm";
@@ -25,7 +26,6 @@ import { ProfileSelect } from "../profile-select";
 import { pickAtParts } from "../release-pick";
 import { isWantable } from "../rematch";
 import { Link, navigate, useLocation } from "../router";
-import { withCode } from "../fields";
 import { ScanButton, refusalWords } from "../scan";
 import { TitlePick } from "../title-pick";
 import { type Names, TrackerName, useNames } from "../tracker-names";

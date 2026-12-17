@@ -1,0 +1,130 @@
+// pnpm test
+// #2222: a Media path's Remove the save would refuse says why in place of its confirm, and no refusal prints a backtick.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { createElement, type ComponentType } from "react";
+import type { Field, SaveFieldError, User } from "../src/types.ts";
+import { done, load, mount, words, type Page } from "./page.ts";
+
+after(done);
+
+type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
+const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
+
+const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): Field =>
+  ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, expects: "text", ...more }) as Field;
+
+const NONE = { bytes: 0, files: 0, titles: 0 };
+
+/** Settings > Library with `ids` as Media paths, each refusing its Remove as `refused` says; every save answers `errors`. */
+function library(ids: string[], refused: Record<string, string[]>, errors: SaveFieldError[] = []) {
+  const media_paths = ids.map((id) => ({ id, path: `/srv/media/${id}`, placement: [{ kind: "film" }] }));
+  let saves = 0;
+  return {
+    saves: () => saves,
+    answers: {
+      media_path_list: {
+        held: NONE,
+        media_paths: media_paths.map(({ id, path, placement }) => ({
+          media_path_id: id,
+          path,
+          placement,
+          covered_by: [],
+          default_for: [],
+          remove_refused: refused[id] ?? [],
+          takes_untagged: [],
+          effective_methods: ["hardlink"],
+          storage: { filesystem: null },
+          probe: { found: "hardlink" },
+          held: NONE,
+        })),
+        tags: [],
+      },
+      config_list: { kinds: [{ kind: "library", folder: "library", items: [{ id: "library", errors: [], item: { media_paths } }] }] },
+      config_schema: {
+        fields: { library: [field("media_paths", "list", { item: field("", "group", { fields: [field("id", "text"), field("path", "text")] }) })] },
+        kinds: {},
+      },
+      settings_get: { fields: [], values: {}, origins: {} },
+      settings_save: () => {
+        saves++;
+        return { change: "1 Config item", config: [], errors, restarts: [], secrets: [], settings: [] };
+      },
+    },
+  };
+}
+
+const subpage = () => createElement(SettingsSubpage, { page: "library", user: {} as User, onChanged: () => {} });
+
+async function clickRemove(page: Page, id: string) {
+  await page.click(page.find(`Remove Media path ${id}`, "button"));
+  const row = page.findAll((element) => element.classList.contains("confirm-row"))[0];
+  assert.ok(row, "Remove opens its row");
+  return row;
+}
+
+/** The row's destructive button, if it can be pressed. */
+const removeAction = (row: Element) => [...row.querySelectorAll<HTMLButtonElement>("button.danger")].filter((button) => !button.disabled);
+
+// Mutation: the row ignores `remove_refused` and asks "Remove films?": the reason is missing and Remove is live.
+test("Remove on the only Media path shows the reason and no Remove action", async () => {
+  const fixture = library(["films"], { films: ["at least one Media path"] });
+  const page = await mount(subpage, "/settings/library", fixture.answers);
+  const row = await clickRemove(page, "films");
+  assert.equal(words(row.querySelector(".confirm") as Element).replace(/\s*Remove\s*Keep$/, ""), "At least one Media path");
+  assert.deepEqual(removeAction(row), []);
+  assert.equal(fixture.saves(), 0);
+});
+
+// Mutation: `withCode` returns the text as it is: the row reads the backticks.
+test("Remove on the default for films shows the reason, with no backtick", async () => {
+  const fixture = library(["films", "shows"], { films: ["cannot remove `films`: it is the default for films"] });
+  const page = await mount(subpage, "/settings/library", fixture.answers);
+  const row = await clickRemove(page, "films");
+  const confirm = row.querySelector(".confirm") as Element;
+  assert.match(words(confirm), /^Cannot remove films: it is the default for films/);
+  assert.equal(confirm.querySelector("code")?.textContent, "films");
+  assert.doesNotMatch(confirm.textContent ?? "", /`/);
+  assert.deepEqual(removeAction(row), []);
+});
+
+test("Remove on a Media path the save takes still asks", async () => {
+  const fixture = library(["films", "shows"], {});
+  const page = await mount(subpage, "/settings/library", fixture.answers);
+  const row = await clickRemove(page, "shows");
+  assert.match(words(row), /Remove shows\?/);
+  assert.equal(removeAction(row).length, 1);
+});
+
+// Mutation: `withCode` returns the text as it is: the box reads the backticks.
+test("a refused save's box shows code in code font, never a backtick", async () => {
+  const fixture = library(["films", "shows"], {}, [{ kind: "library", id: "library", field: "default_for_shows", message: "cannot remove `shows`: it is the default for shows" }]);
+  const page = await mount(subpage, "/settings/library", fixture.answers);
+  const row = await clickRemove(page, "shows");
+  await page.click(removeAction(row)[0] as HTMLElement);
+  const box = page.findAll((element) => element.classList.contains("error-box"))[0];
+  assert.ok(box, "the save's refusal shows");
+  assert.doesNotMatch(box.textContent ?? "", /`/);
+  assert.equal(box.querySelector("code")?.textContent, "shows");
+});
+
+const dialog = () => document.body.querySelector<HTMLElement>("[role=dialog]");
+
+// Mutation: the dialog lists every refusal not at its own fields: the other half of the overlap reads again, keyed.
+test("an Edit refusal of a path reads without media_paths.", async () => {
+  const inside = "Media path films is inside Media path shows";
+  const fixture = library(["films", "shows"], {}, [
+    { kind: "library", id: "library", field: "media_paths.films.path", message: inside },
+    { kind: "library", id: "library", field: "media_paths.shows.path", message: inside },
+  ]);
+  const page = await mount(subpage, "/settings/library", fixture.answers);
+  await page.click(page.find("Edit Media path films", "button"));
+  const path = [...(dialog()?.querySelectorAll<HTMLInputElement>("input") ?? [])].find((input) => input.getAttribute("aria-label") === "path");
+  assert.ok(path);
+  await page.type(path, "/srv/media/shows/films");
+  const save = [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => button.textContent?.trim() === "Save");
+  assert.ok(save);
+  await page.click(save);
+  const refusals = [...(dialog()?.querySelectorAll(".field-error") ?? [])].map(words);
+  assert.deepEqual(refusals, [inside]);
+});

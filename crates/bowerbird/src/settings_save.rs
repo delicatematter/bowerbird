@@ -430,6 +430,68 @@ async fn media_paths_save_only_with_both_defaults() {
     );
 }
 
+/// #2222: `media_path_list` says why a Media path cannot be removed in the words the save
+/// refuses its removal with, so Remove says it before asking.
+#[tokio::test]
+async fn a_media_path_says_what_a_save_removing_it_refuses() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let folder = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(&path).expect("folder");
+        path
+    };
+    let entry = |id: &str| json!({"id": id, "path": folder(id), "placement": [{"kind": "film"}]});
+    let library = |ids: &[&str], films: &str, shows: &str| {
+        let media_paths: Vec<Value> = ids.iter().map(|id| entry(id)).collect();
+        json!({"config": [{"kind": "library", "id": "library", "item": {
+            "media_paths": media_paths, "default_for_films": films, "default_for_shows": shows,
+        }}]})
+    };
+    let remove_refused = |listed: &Value, id: &str| -> Value {
+        listed["media_paths"]
+            .as_array()
+            .expect("media paths")
+            .iter()
+            .find(|m| m["media_path_id"] == id)
+            .map_or(Value::Null, |m| m["remove_refused"].clone())
+    };
+
+    let answer = call(
+        &app,
+        "settings_save",
+        library(&["films", "shows", "extra"], "films", "shows"),
+    )
+    .await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "media_path_list", json!({})).await;
+    let said = json!(["cannot remove `films`: it is the default for films"]);
+    assert_eq!(remove_refused(&listed, "films"), said.clone(), "{listed}");
+    assert_eq!(
+        remove_refused(&listed, "shows"),
+        json!(["cannot remove `shows`: it is the default for shows"]),
+        "{listed}"
+    );
+    assert_eq!(remove_refused(&listed, "extra"), json!([]), "{listed}");
+    let answer = call(
+        &app,
+        "settings_save",
+        library(&["shows", "extra"], "films", "shows"),
+    )
+    .await;
+    let messages: Vec<String> = refusals(&answer).into_iter().map(|(_, m)| m).collect();
+    assert_eq!(json!(messages), said, "{answer}");
+
+    let answer = call(&app, "settings_save", library(&["films"], "films", "films")).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "media_path_list", json!({})).await;
+    let said = json!(["at least one Media path"]);
+    assert_eq!(remove_refused(&listed, "films"), said.clone(), "{listed}");
+    let answer = call(&app, "settings_save", library(&[], "films", "films")).await;
+    let messages: Vec<String> = refusals(&answer).into_iter().map(|(_, m)| m).collect();
+    assert_eq!(json!(messages), said, "{answer}");
+}
+
 /// #2127: a `library.yaml` written before the defaults loads, and the Hard error names both.
 /// `no_media_path.rs` shows it places as before.
 #[tokio::test]

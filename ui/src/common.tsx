@@ -380,10 +380,15 @@ export function ErrorWords({ error }: { error: OperationError }) {
   const words = errorWords(error);
   return (
     <>
-      {words}
-      <Help text={words.toLowerCase() === error.message.toLowerCase() ? undefined : error.message} about={words} />
+      {withCode(words)}
+      <Help text={words.toLowerCase() === error.message.toLowerCase() ? undefined : withCode(error.message)} about={words} />
     </>
   );
+}
+
+/** Server text's `code` spans (a doc comment's, a refusal's) in code font, never as backticks (#2222). */
+export function withCode(text: string): ReactNode {
+  return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 }
 
 /** An empty list (ui.md, "An empty list reads one way"): "No <things>" and at most one action. */

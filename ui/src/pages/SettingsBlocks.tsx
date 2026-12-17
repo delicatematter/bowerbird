@@ -1,9 +1,9 @@
 // What a Settings subpage edits of Config and the settings: only the keys and Config kinds
 // `settings-homes.json` gives it, each drawn from its Field.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
-import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
+import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, withCode } from "../common";
 import { PlacementRules, ruleWords } from "../placement-rule-list";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
@@ -29,6 +29,7 @@ import type {
 } from "../types";
 import {
   COVERED_LABEL,
+  capitalized,
   NOT_VALID_YAML,
   PLACEMENT_METHOD_LABEL,
   PLACEMENT_METHOD_WORDS,
@@ -281,8 +282,8 @@ export function ItemErrors({ file, errors, fields }: { file?: Item; errors: Save
   return (
     <>
       {[...(file?.errors ?? []), ...unplaced].map((error, index) => (
-        <FieldError key={index}>
-          {error.field && <code>{error.field}</code>} {error.message}
+        <FieldError key={index} field={error.field}>
+          {error.message}
         </FieldError>
       ))}
     </>
@@ -698,6 +699,7 @@ function MediaPathRow(props: {
   }, [props.moved, atTop, atBottom]);
   const confirm = useConfirm();
   const held = status && status.held.files > 0 ? status.held : undefined;
+  const removeRefused = status?.remove_refused ?? [];
   // The server gives no effective methods only to a Media path its probe found read-only.
   const first = status?.effective_methods[0];
   const readOnly = status !== undefined && first === undefined;
@@ -777,17 +779,29 @@ function MediaPathRow(props: {
             <Confirm
               as="span"
               action="Remove"
+              refused={removeRefused.length > 0}
               onConfirm={() => {
                 confirm.done();
                 props.onRemove();
               }}
               onBack={confirm.back}
             >
-              Remove {id}?
-              {held && (
+              {removeRefused.length > 0 ? (
+                removeRefused.map((why, index) => (
+                  <Fragment key={index}>
+                    {index > 0 && " · "}
+                    {withCode(capitalized(why))}
+                  </Fragment>
+                ))
+              ) : (
                 <>
-                  {" "}
-                  {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · stays on disk
+                  Remove {id}?
+                  {held && (
+                    <>
+                      {" "}
+                      {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · stays on disk
+                    </>
+                  )}
                 </>
               )}
             </Confirm>
@@ -863,8 +877,12 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const placementField = field.fields.find((child) => child.key === "placement");
   const filesystem = storage?.fields.find((child) => child.key === "storage.filesystem");
   const rules = (Array.isArray(at(value, "placement")) ? at(value, "placement") : []) as PlacementRule[];
-  // Every refusal no field here draws, such as the other half of an overlap, named by its key.
-  const elsewhere = errors.filter((error) => !error.field.startsWith(`${own}.`) && !unset.some((child) => child.key === error.field));
+  // Every refusal no field here draws, named by its key. An overlap's other half is in the words already under this
+  // path, so it is not read twice (#2222).
+  const shown = errors.filter((error) => error.field.startsWith(`${own}.`)).map((error) => error.message);
+  const elsewhere = errors.filter(
+    (error) => !error.field.startsWith(`${own}.`) && !unset.some((child) => child.key === error.field) && !shown.includes(error.message),
+  );
   const nameError = taken ? "taken" : lookup.errorOf("id");
   return (
     <DraftDialog

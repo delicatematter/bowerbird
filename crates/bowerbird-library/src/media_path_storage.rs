@@ -351,6 +351,9 @@ pub struct MediaPathStatus {
     /// The Kinds whose new Title with no Tags comes here: the first Media path with a rule
     /// naming the Kind and no Tag, else the Kind's default.
     pub takes_untagged: Vec<Kind>,
+    /// What a save without it would refuse; empty when it can be removed. Not the scan's
+    /// `refused`.
+    pub remove_refused: Vec<String>,
     /// As Config gives it; unset fields mean the probe decides.
     pub storage: Storage,
     /// What placing a file here can do, found by trying each method once with a small file
@@ -471,6 +474,7 @@ impl Operation for MediaPathList {
                 covered_by,
                 default_for: library.defaults_of(&media_path.id),
                 takes_untagged: library.takes_untagged(&media_path.id),
+                remove_refused: media_path_choice::remove_refused(&library, &media_path.id),
                 storage: media_path.storage.clone(),
                 effective_methods: if read_only {
                     Vec::new()

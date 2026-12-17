@@ -2000,6 +2000,11 @@ export type MediaPathStatus = {
    * Bowerbird's own folders, which placements refuse too.
    */
   refused?: ScanRefusal | null;
+  /**
+   * What a save without it would refuse; empty when it can be removed. Not the scan's
+   * `refused`.
+   */
+  remove_refused: string[];
   /** As Config gives it; unset fields mean the probe decides. */
   storage: Storage;
   /**
