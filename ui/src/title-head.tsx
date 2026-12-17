@@ -37,6 +37,7 @@ import { offers } from "./want-actions";
 import {
   BY_RULES_LABEL,
   DOWNLOAD_WORDS,
+  METADATA_SOURCE_LABEL,
   MOVED_LABEL,
   MOVE_METHOD_LABEL,
   MOVE_REFUSED_LABEL,
@@ -89,7 +90,7 @@ export function TitleHead(props: {
           {!show && minutes != null && <span className="figure">{durationLabel(minutes * 60)}</span>}
           {title.ids.tmdb_id != null && (
             <a href={`https://www.themoviedb.org/${show ? "tv" : "movie"}/${title.ids.tmdb_id}`} target="_blank" rel="noreferrer">
-              TMDB
+              {METADATA_SOURCE_LABEL.tmdb}
             </a>
           )}
           {title.ids.imdb_id && (

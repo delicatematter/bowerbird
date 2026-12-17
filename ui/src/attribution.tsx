@@ -1,41 +1,42 @@
 // Credit for the metadata sources in use. TMDB's API terms ask for their attribution and a
 // notice that TMDB does not endorse us (#330); TheTVDB's ask for a credit with a link (#1720);
 // Radarr's metadata service publishes no terms for other apps, so it gets a plain credit (#363).
-// Skyhook serves TheTVDB's data, so it is credited and named as TheTVDB. Through a relay, each
-// source it passes through gets the credit the relay's `/about` names (#2133). Plain text, no
-// logo: docs/architecture/ui.md says why.
+// Skyhook serves TheTVDB's data, so it reads with TheTVDB linked. Through a relay, each source
+// it passes through gets the credit the relay's `/about` names (#2133). Plain text, no logo:
+// docs/architecture/ui.md says why.
 import type { ReactNode } from "react";
 import { call } from "./api";
 import { useLoad } from "./common";
-import type { MetadataSettings, RelayAboutOutput, SettingsGetOutput } from "./types";
-import { METADATA_SOURCE_LABEL } from "./words";
+import type { LiveMessage } from "./live";
+import type { MetadataSourceName, RelayAboutOutput, SystemInfoOutput } from "./types";
+import { METADATA_SOURCE_LABEL, RELAYED, type SourceKind, sourceWords, upstreamOf } from "./words";
 
-const TMDB = "https://www.themoviedb.org/";
-const TVDB = "https://thetvdb.com/";
-const RADARR = "https://radarr.video/";
 const NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
 
-/** `metadata.films` and `metadata.shows` once the settings are read: no credit is better than a wrong one. */
-function useSources(): MetadataSettings | undefined {
-  const loaded = useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), false);
+const HOME: Partial<Record<MetadataSourceName, string>> = {
+  tmdb: "https://www.themoviedb.org/",
+  tvdb: "https://thetvdb.com/",
+  radarr_metadata: "https://radarr.video/",
+};
+
+type Sources = Record<SourceKind, MetadataSourceName>;
+
+// A save of `metadata` or of `tvdb.api_key` changes which source is asked.
+const saved = (change: LiveMessage) => change.kind === "event" && change.event.name === "settings_saved";
+
+/** The source each kind is asked now, as the server routes it: no credit is better than a wrong one. */
+function useSources(): Sources | undefined {
+  const loaded = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}), saved);
   if (loaded.status !== "ready") return undefined;
-  return (loaded.value.values as { metadata: MetadataSettings }).metadata;
+  return { films: loaded.value.films_source, shows: loaded.value.shows_source };
 }
 
-const usesTmdb = (sources: MetadataSettings) => sources.films === "tmdb" || sources.shows === "tmdb";
-
-type Which = "films" | "shows";
+const usesTmdb = (sources: Sources) => sources.films === "tmdb" || sources.shows === "tmdb";
 
 type Credit = { text: string; href?: string };
 
-/** What the relay passes through for each, by its name there, and the credit while its `/about` does not answer. */
-const RELAYED: Record<Which, { name: string; credit: Credit }> = {
-  films: { name: "tmdb", credit: { text: NOTICE, href: TMDB } },
-  shows: { name: "tvdb", credit: { text: "TheTVDB", href: TVDB } },
-};
-
-const relayedKinds = (sources: MetadataSettings): Which[] =>
-  (["films", "shows"] as const).filter((which) => sources[which] === "relay");
+const relayedKinds = (sources: Sources): SourceKind[] =>
+  (["films", "shows"] as const).filter((kind) => sources[kind] === "relay");
 
 function Link({ href, children }: { href: string; children: string }) {
   return (
@@ -45,35 +46,52 @@ function Link({ href, children }: { href: string; children: string }) {
   );
 }
 
-/** A source by the one name Settings gives it, linked to whom the credit goes; the relay's credits are its notices. */
-function Source({ sources, which }: { sources: MetadataSettings; which: Which }) {
-  const source = sources[which];
-  if (source === "relay") return <>{METADATA_SOURCE_LABEL.relay}</>;
-  const href = source === "tmdb" ? TMDB : source === "radarr_metadata" ? RADARR : TVDB;
-  return <Link href={href}>{METADATA_SOURCE_LABEL[source]}</Link>;
+function Named({ source }: { source: MetadataSourceName }) {
+  const href = HOME[source];
+  return href ? <Link href={href}>{METADATA_SOURCE_LABEL[source]}</Link> : <>{METADATA_SOURCE_LABEL[source]}</>;
+}
+
+/** A source as `sourceWords` names it, the one whose data it is linked; the relay's credits are its notices. */
+function Source({ sources, kind }: { sources: Sources; kind: SourceKind }) {
+  const source = sources[kind];
+  if (source === "relay") return <>{sourceWords(source, kind)}</>;
+  const upstream = upstreamOf(source, kind);
+  if (!upstream) return <Named source={source} />;
+  return (
+    <>
+      {METADATA_SOURCE_LABEL[source]} (<Named source={upstream} />)
+    </>
+  );
 }
 
 type Shown = (key: string, text: ReactNode) => ReactNode;
 
 const credited = (credit: Credit) => (credit.href ? <Link href={credit.href}>{credit.text}</Link> : credit.text);
 
-function RelayNotices({ sources, relayed, shown }: { sources: MetadataSettings; relayed: Which[]; shown: Shown }) {
+/** The credit for a relayed source while the relay's `/about` does not answer. */
+function fallback(upstream: MetadataSourceName): Credit {
+  if (upstream === "tmdb") return { text: NOTICE, href: HOME.tmdb };
+  return { text: METADATA_SOURCE_LABEL[upstream], href: HOME[upstream] };
+}
+
+function RelayNotices({ sources, relayed, shown }: { sources: Sources; relayed: SourceKind[]; shown: Shown }) {
   const loaded = useLoad("relay_about", () => call<RelayAboutOutput>("relay_about", {}), false);
   const about = loaded.status === "ready" ? loaded.value.upstreams : [];
   const credits = new Map<string, Credit>();
   if (usesTmdb(sources)) credits.set(NOTICE, { text: NOTICE });
-  for (const which of relayed) {
-    const upstream = about.find((listed) => listed.name === RELAYED[which].name);
+  for (const kind of relayed) {
+    const name = RELAYED[kind];
+    const upstream = about.find((listed) => listed.name === name);
     // The link comes from a remote server: only http(s) becomes an href.
     const href = upstream && /^https?:\/\//i.test(upstream.link) ? upstream.link : undefined;
-    const credit = upstream ? { text: upstream.attribution, href } : RELAYED[which].credit;
+    const credit = upstream ? { text: upstream.attribution, href } : fallback(name);
     credits.set(credit.text, credit);
   }
   return <>{[...credits.values()].map((credit) => shown(credit.text, credited(credit)))}</>;
 }
 
 /** TMDB's notice when TMDB is asked, and each relayed source's credit, linked. */
-function Notices({ sources, shown }: { sources: MetadataSettings; shown: Shown }) {
+function Notices({ sources, shown }: { sources: Sources; shown: Shown }) {
   const relayed = relayedKinds(sources);
   if (relayed.length > 0) return <RelayNotices sources={sources} relayed={relayed} shown={shown} />;
   return usesTmdb(sources) ? shown(NOTICE, NOTICE) : null;
@@ -88,11 +106,11 @@ export function MetadataNotice() {
       <dl className="fields">
         <dt>Films</dt>
         <dd>
-          <Source sources={sources} which="films" />
+          <Source sources={sources} kind="films" />
         </dd>
         <dt>Shows</dt>
         <dd>
-          <Source sources={sources} which="shows" />
+          <Source sources={sources} kind="shows" />
         </dd>
       </dl>
       <Notices
@@ -113,7 +131,7 @@ export function MetadataLine() {
   if (!sources) return null;
   return (
     <p className="attribution-line muted">
-      Films: <Source sources={sources} which="films" /> · Shows: <Source sources={sources} which="shows" />
+      Films: <Source sources={sources} kind="films" /> · Shows: <Source sources={sources} kind="shows" />
       <Notices
         sources={sources}
         shown={(key, text) => (

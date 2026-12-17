@@ -57,7 +57,7 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
     sources.skyhook.url = crate::recorded("bowerbird-skyhook", "search_futurama.json").await;
     let mut settings = Settings::load(&folders.state).unwrap();
     let http = HttpClient::new().unwrap();
-    let (source, _) = crate::metadata_source(
+    let (source, _, _) = crate::metadata_source(
         &mut settings,
         &http,
         &bowerbird_cache::Caches::new(folders.cache.clone()),

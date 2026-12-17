@@ -158,3 +158,26 @@ async fn shows_come_from_thetvdb_with_the_key_and_their_orders_join_by_episode_i
         assert!(!answered.contains(secret), "{secret} answered: {answered}");
     }
 }
+
+/// #2225: `system_info` names the source each kind is asked, so a page tells Skyhook from
+/// TheTVDB under `metadata.shows: skyhook`.
+#[tokio::test]
+async fn system_info_names_the_source_each_kind_is_asked() {
+    let (_dir, app) = crate::test_app();
+    let asked = async || {
+        let info = ok(&app, "system_info", json!({})).await;
+        (info["films_source"].clone(), info["shows_source"].clone())
+    };
+    assert_eq!(asked().await, (json!("radarr_metadata"), json!("skyhook")));
+
+    let keyed =
+        json!({"secrets": {"tvdb.api_key": KEY}, "values": {"tvdb.api_key": "tvdb.api_key"}});
+    let saved = ok(&app, "settings_save", keyed).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    assert_eq!(asked().await, (json!("radarr_metadata"), json!("tvdb")));
+
+    let relayed = json!({"values": {"metadata.films": "relay", "metadata.shows": "relay"}});
+    let saved = ok(&app, "settings_save", relayed).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    assert_eq!(asked().await, (json!("relay"), json!("relay")));
+}

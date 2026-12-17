@@ -34,7 +34,8 @@ impl Routing {
         }
     }
 
-    fn films(&self) -> MetadataSourceName {
+    /// The source films are asked now.
+    pub fn films(&self) -> MetadataSourceName {
         match self.chosen.get().films {
             FilmSource::Tmdb => MetadataSourceName::Tmdb,
             FilmSource::RadarrMetadata => MetadataSourceName::RadarrMetadata,
@@ -42,7 +43,8 @@ impl Routing {
         }
     }
 
-    fn shows(&self) -> MetadataSourceName {
+    /// The source shows are asked now: `skyhook` with `tvdb.api_key` set is TheTVDB.
+    pub fn shows(&self) -> MetadataSourceName {
         match self.chosen.get().shows {
             ShowSource::Tmdb => MetadataSourceName::Tmdb,
             ShowSource::Skyhook if (self.tvdb_keyed)() => MetadataSourceName::Tvdb,

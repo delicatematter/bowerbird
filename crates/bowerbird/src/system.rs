@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, MediaPathId, WarningId};
 use bowerbird_core::plugin::ClientState;
+use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::{
     CallContext, Kind, Library, Mode, NoInput, Operation, OperationError, Registry, RegistryError,
     Warning, WarningKind,
@@ -29,6 +30,7 @@ pub fn register(
     store: &Store,
     library: &LibraryConfig,
     indexers: &Arc<Indexers>,
+    routing: bowerbird_metadata::Routing,
 ) -> Result<(), RegistryError> {
     registry.register(SystemInfo {
         mode,
@@ -36,6 +38,7 @@ pub fn register(
         store: store.clone(),
         library: library.clone(),
         indexers: Arc::clone(indexers),
+        routing,
     })?;
     Ok(())
 }
@@ -54,6 +57,11 @@ pub struct SystemInfoOutput {
     /// What keeps Bowerbird from its work until a person fixes it; empty when nothing does.
     /// While Onboarding is unfinished, only those with a Warning behind them.
     pub hard_errors: Vec<HardError>,
+    /// The Metadata source films are asked now.
+    pub films_source: MetadataSourceName,
+    /// The Metadata source shows are asked now: `skyhook` with `tvdb.api_key` set is
+    /// `tvdb`.
+    pub shows_source: MetadataSourceName,
 }
 
 bowerbird_core::text_enum! {
@@ -91,11 +99,12 @@ pub struct SystemInfo {
     store: Store,
     library: LibraryConfig,
     indexers: Arc<Indexers>,
+    routing: bowerbird_metadata::Routing,
 }
 
 impl Operation for SystemInfo {
     const NAME: &'static str = "system_info";
-    const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and `started_at`, which changes at every start: after a save that restarts `serve`, retry until it differs. `hard_errors` says what keeps it from its work until a person fixes it: the download client, the Media paths, their defaults or the Trackers, each with the open Warnings behind it. Everything else is a Warning: warning_list.";
+    const DESCRIPTION: &'static str = "Version, build commit and mode of this Bowerbird, and `started_at`, which changes at every start: after a save that restarts `serve`, retry until it differs. `films_source` and `shows_source` are the Metadata sources asked now. `hard_errors` says what keeps it from its work until a person fixes it: the download client, the Media paths, their defaults or the Trackers, each with the open Warnings behind it. Everything else is a Warning: warning_list.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SystemInfoOutput;
@@ -128,6 +137,8 @@ impl Operation for SystemInfo {
             mode: self.mode,
             started_at: bowerbird_core::date::timestamp(self.started_at),
             hard_errors,
+            films_source: self.routing.films(),
+            shows_source: self.routing.shows(),
         })
     }
 }

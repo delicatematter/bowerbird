@@ -146,7 +146,7 @@ fn app(
         store.clone(),
     )));
     bowerbird_events::register(&mut registry, &store)?;
-    let (metadata_source, relay) = metadata_source(
+    let (metadata_source, relay, routing) = metadata_source(
         &mut settings,
         &http,
         &caches,
@@ -355,6 +355,7 @@ fn app(
         &store,
         &library_config,
         &indexers,
+        routing,
     )?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
@@ -395,7 +396,11 @@ fn metadata_source(
     bus: &EventBus,
     secrets: &Secrets,
     sources: SourceConstants,
-) -> anyhow::Result<(Arc<dyn MetadataSource>, Arc<bowerbird_metadata::Relay>)> {
+) -> anyhow::Result<(
+    Arc<dyn MetadataSource>,
+    Arc<bowerbird_metadata::Relay>,
+    bowerbird_metadata::Routing,
+)> {
     use bowerbird_metadata::{Relay, Routing, Sources, Through, Watched};
     let SourceConstants {
         radarr,
@@ -477,9 +482,9 @@ fn metadata_source(
             MetadataSourceName::Relay,
             Arc::clone(&relay) as Arc<dyn MetadataSource>,
         ),
-        routing,
+        routing: routing.clone(),
     });
-    Ok((source, relay))
+    Ok((source, relay, routing))
 }
 
 /// The Metadata sources' constants, which a test points at recorded answers. TMDB's URL

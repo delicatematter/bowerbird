@@ -676,7 +676,7 @@ test("an episode name all in capitals reads word by word; a mixed or one-word na
 });
 
 // #1884, #1882, #1892 (vocabulary.md, "Miss reasons"). Mutation: "None fit", "Not found" for a match, "Stalled 3 d",
-// a closest with no comma, or Skyhook named apart: the assertion on that word fails.
+// a closest with no comma, or Skyhook named TheTVDB: the assertion on that word fails.
 test("search and match outcomes, a stuck Download, a miss and a source each read one plain name", async () => {
   const w = await import("../src/words.ts");
   assert.deepEqual([w.ATTEMPT_OUTCOME_LABEL.none_fit, w.ATTEMPT_OUTCOME_LABEL.not_found], [w.NONE_FITS_LABEL, "No match"]);
@@ -693,7 +693,7 @@ test("search and match outcomes, a stuck Download, a miss and a source each read
   assert.deepEqual(w.unmatchedWords({ files: 7, picks: 1, notFound: 2 }), ["1 to match", "2 no match", "7 not recognized"]);
   assert.equal(w.dotJoined(["S01E01", "", null, false]), "S01E01");
   assert.equal(w.CURRENT_MATCH_LABEL, "Current match");
-  assert.equal(w.choiceWords("skyhook"), w.METADATA_SOURCE_LABEL.tvdb, "Skyhook reads as the TheTVDB it serves");
+  assert.notEqual(w.choiceWords("skyhook"), w.choiceWords("tvdb"), "Skyhook and TheTVDB read apart");
   assert.equal(w.cancelWantQuestion([]), "Cancel the Want? Library files stay.");
 });
 

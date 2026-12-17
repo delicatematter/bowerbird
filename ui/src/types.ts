@@ -4535,6 +4535,8 @@ export type SystemInfoOutput = {
    * `BOWERBIRD_COMMIT`.
    */
   commit: string;
+  /** The Metadata source films are asked now. */
+  films_source: MetadataSourceName;
   /**
    * What keeps Bowerbird from its work until a person fixes it; empty when nothing does.
    * While Onboarding is unfinished, only those with a Warning behind them.
@@ -4542,6 +4544,11 @@ export type SystemInfoOutput = {
   hard_errors: HardError[];
   /** The mode this process started in; a saved change applies at the restart it causes. */
   mode: Mode;
+  /**
+   * The Metadata source shows are asked now: `skyhook` with `tvdb.api_key` set is
+   * `tvdb`.
+   */
+  shows_source: MetadataSourceName;
   /**
    * RFC 3339, UTC: when this process started. `version`, `commit` and `mode` stay the
    * same over a restart; this does not.

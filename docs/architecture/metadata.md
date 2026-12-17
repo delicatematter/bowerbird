@@ -234,7 +234,7 @@ Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `meta
 | Film dates | earliest per release type, any country | n/a | n/a | the service's `InCinema`, `DigitalRelease`, `PhysicalRelease` |
 | Collection | not read | n/a | n/a | not read |
 
-Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bowerbird sends an honest user agent and keeps their rate limits and File caches. Radarr's metadata service gets a plain credit where TMDB's notice shows. Skyhook serves TheTVDB's data, so it is credited there as TheTVDB, with a link, as TheTVDB asks; the credit and the Settings select use one name (#1892).
+Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bowerbird sends an honest user agent and keeps their rate limits and File caches. Radarr's metadata service gets a plain credit where TMDB's notice shows. Skyhook serves TheTVDB's data, so it reads as Skyhook (TheTVDB), with TheTVDB linked as TheTVDB asks; the credit, the summary and the Settings select use one name (#1892, #2225).
 
 ### A film's rating is TMDB's, from either film source
 **Chose:** from Radarr's metadata service, `MovieRatings.Tmdb`; one `Rating` out of 10, no scale stored; no score with no votes.

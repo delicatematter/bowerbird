@@ -1,5 +1,5 @@
 // pnpm test
-// #1882: No match is the metadata source's, Not found a media file's. #1892: the show source has one name on
+// #1882: No match is the metadata source's, Not found a media file's. #1892, #2225: each source has one name on
 // Settings > Metadata and under search results; Change match marks the current match.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -65,29 +65,51 @@ const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): F
 const METADATA = field("metadata", "group", {
   fields: [
     field("metadata.films", "choice", { choices: ["radarr_metadata", "tmdb"], default: "radarr_metadata" }),
-    field("metadata.shows", "choice", { choices: ["skyhook", "tmdb"], default: "skyhook" }),
+    field("metadata.shows", "choice", { choices: ["skyhook", "tmdb", "relay"], default: "skyhook" }),
   ],
 });
-const answers = {
-  settings_get: { fields: [METADATA], values: { metadata: { films: "radarr_metadata", shows: "skyhook" } }, origins: {}, restarting: false },
+const settingsAnswers = (shows: string, shows_source: string) => ({
+  settings_get: { fields: [METADATA], values: { metadata: { films: "radarr_metadata", shows } }, origins: {}, restarting: false },
+  system_info: { hard_errors: [], mode: "live", started_at: "2026-01-01T00:00:00Z", films_source: "radarr_metadata", shows_source },
+  relay_about: { upstreams: [] },
   config_list: { kinds: [] },
   config_schema: { fields: {}, kinds: {} },
   secret_list: { secrets: [] },
-};
+});
+const answers = settingsAnswers("skyhook", "skyhook");
+const user = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
+const metadataPage = (given: ReturnType<typeof settingsAnswers>) =>
+  mount(() => createElement(SettingsSubpage, { page: "metadata", user, onChanged: () => {} }), "/settings/metadata", given);
 
-// Mutation: `METADATA_SOURCE_LABEL.skyhook` back to "Skyhook", or `Source` naming films "Radarr metadata": a
+// Mutation: `METADATA_SOURCE_LABEL.skyhook` back to "TheTVDB", or `Source` naming films "Radarr metadata": a
 // select and its summary differ.
 test("Settings > Metadata names each source the same in its summary, its select and under search results", async () => {
-  const user = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
-  const settings = await mount(() => createElement(SettingsSubpage, { page: "metadata", user, onChanged: () => {} }), "/settings/metadata", answers);
+  const settings = await metadataPage(answers);
   const chosen = (key: string) => settings.find<HTMLSelectElement>(key, "select").selectedOptions[0]?.textContent;
   const shows = settings.find("Shows", "dt").nextElementSibling?.textContent;
   const films = settings.find("Films", "dt").nextElementSibling?.textContent;
-  assert.equal(shows, "TheTVDB");
+  assert.equal(shows, "Skyhook (TheTVDB)");
   assert.equal(chosen("metadata.shows"), shows);
   assert.equal(chosen("metadata.films"), films);
   const line = await mount(MetadataLine, "/", answers);
-  assert.match(line.text(), new RegExp(`Films: ${films} · Shows: ${shows}`));
+  assert.ok(line.text().includes(`Films: ${films} · Shows: ${shows}`), line.text());
+});
+
+// #2225. Mutation: `METADATA_SOURCE_LABEL.skyhook` back to "TheTVDB" fails the select; `useSources` reading the
+// setting rather than `shows_source` fails the keyed summary; `sourceWords` dropping the upstream fails the relay.
+test("Skyhook and TheTVDB read apart, the summary names the one asked, and a relay names what it passes", async () => {
+  const w = await import("../src/words.ts");
+  const showsField = METADATA.fields[1];
+  assert.notEqual(w.choiceWords("skyhook", showsField), w.METADATA_SOURCE_LABEL.tvdb);
+
+  const keyed = await metadataPage(settingsAnswers("skyhook", "tvdb"));
+  assert.equal(keyed.find<HTMLSelectElement>("metadata.shows", "select").selectedOptions[0]?.textContent, "Skyhook (TheTVDB)");
+  assert.equal(keyed.find("Shows", "dt").nextElementSibling?.textContent, "TheTVDB");
+
+  const relayed = await metadataPage(settingsAnswers("relay", "relay"));
+  assert.equal(relayed.find<HTMLSelectElement>("metadata.shows", "select").selectedOptions[0]?.textContent, "Relay (TheTVDB)");
+  assert.equal(relayed.find("Shows", "dt").nextElementSibling?.textContent, "Relay (TheTVDB)");
+  assert.equal(w.sourceWords("relay", "films"), "Relay (TMDB)");
 });
 
 const entry = (name: string, tmdb_id: number) => ({
