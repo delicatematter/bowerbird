@@ -477,6 +477,16 @@ impl DownloadClient for FakeDownloadClient {
         if let Some(down) = &downloads.down {
             return future::ready(Err(down.clone())).boxed();
         }
+        // A worker round that keeps taking one Release never returns, and neither a round count
+        // nor a timeout under the paused clock can stop it; this fails the test instead (#2407).
+        let again = (downloads.added.iter())
+            .filter(|added| added.id == release.id)
+            .count();
+        assert!(
+            again < 100,
+            "{} added {again} times: the engine takes it again and again",
+            release.name
+        );
         downloads.added.push(release.clone());
         let error = downloads
             .add_error

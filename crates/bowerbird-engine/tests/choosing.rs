@@ -2881,7 +2881,8 @@ async fn held_hdr_off_target_reads_off_target_and_takes_an_hdr_copy_nearer() {
 /// than the SDR file held on target: the held file stays, and an ask does not take it again.
 ///
 /// Mutation: Verify keeping the claimed HDR: the SDR file is placed over the one held.
-/// The refusal not read by `decide::judge`: the ask never finishes.
+/// The refusal not read by `decide::judge`: the fake client fails it for adding A again and
+/// again.
 #[tokio::test(start_paused = true)]
 async fn a_release_claiming_hdr_whose_file_has_none_leaves_a_held_file_on_target() {
     let mut h = Harness::new(Way::Feed, profile(hdr_level(true), "0s")).await;
