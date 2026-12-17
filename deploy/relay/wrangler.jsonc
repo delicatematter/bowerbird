@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "bowerbird-relay",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  // The project's relay address is a custom domain the infrastructure repository binds, behind
+  // its rate limit rule. A workers.dev or preview address would skip that rule.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Edge copies: the relay's own Cache-Control decides what is kept and for how long.
+  "cache": { "enabled": true },
+  "secrets": { "required": ["TMDB_TOKEN", "TVDB_KEY"] },
+  "containers": [
+    {
+      "class_name": "Relay",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "relay": {
+          "dockerfile": "./Dockerfile",
+          "build_context": "../..",
+          "build_vars": { "HOST": "cloudflare" }
+        }
+      }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "Relay" }] },
+  "exports": { "Relay": { "type": "durable-object", "storage": "sqlite" } }
+}

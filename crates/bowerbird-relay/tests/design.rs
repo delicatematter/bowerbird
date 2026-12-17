@@ -51,7 +51,11 @@ async fn a_gzip_answer_stays_gzip_for_a_client_that_takes_it() {
     assert_eq!(gunzip(&gzip.body), movie, "the upstream's bytes inside");
     assert_eq!(plain.header("content-encoding"), None, "unpacked for curl");
     assert_eq!(plain.body, movie, "byte for byte");
-    assert_eq!(plain.header("vary"), Some("accept-encoding"), "caches told");
+    assert_eq!(
+        plain.header("vary"),
+        Some("accept-encoding, user-agent"),
+        "caches told"
+    );
     assert_eq!(setup.tmdb.calls(), 1, "one entry serves both");
 }
 

@@ -43,7 +43,7 @@
 **Revisit if:** a dev dependency gets access to something beyond the build.
 
 ### The relay is a second binary in this workspace
-**Chose:** crate `bowerbird-relay`, its own binary. Of Bowerbird's crates it links only `bowerbird-upstream` and `bowerbird-metadata-types`, which hold everything the relay and Bowerbird's relay client must agree on. Its deploy files are in `deploy/relay/`.
+**Chose:** crate `bowerbird-relay`, its own binary. Of Bowerbird's crates it links only `bowerbird-upstream` and `bowerbird-metadata-types`, which hold everything the relay and Bowerbird's relay client must agree on. Its deploy files are in `deploy/relay/`; hosting decisions are in [relay.md](relay.md).
 **Over:** its own repository, depending on Bowerbird's by git revision and copying the client's paths and spelling.
 **Because:** the project's ruling. A copy drifts with nothing failing, and CI could not fetch a private git dependency. Here the contract test drives `RelayFormat` itself against the relay. Bowerbird's binary is unchanged: no Bowerbird crate depends on the relay.
 **Revisit if:** the relay needs a crate of Bowerbird's beyond those two.

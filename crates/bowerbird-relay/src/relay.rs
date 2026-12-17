@@ -663,7 +663,12 @@ impl Relay {
         if let Ok(value) = HeaderValue::from_str(&cache_control) {
             headers.insert(CACHE_CONTROL, value);
         }
-        headers.insert(VARY, HeaderValue::from_static("accept-encoding"));
+        // An edge keys on the path alone: without the version, a client below `min_version`
+        // would get the copy a newer one was sent instead of its 426.
+        headers.insert(
+            VARY,
+            HeaderValue::from_static("accept-encoding, user-agent"),
+        );
         (response, sent)
     }
 

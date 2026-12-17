@@ -31,9 +31,43 @@ A client points its base address at the relay: `https://api.themoviedb.org/3` be
 
 ## Release and deploy
 
-No image is published yet (#2504). `deploy/relay/Dockerfile` builds one from the repository root: a `scratch` image holding the static binary, TLS roots for the upstreams and an empty `/cache`. It runs as uid 65534.
+No image is published yet (#2504). `deploy/relay/Dockerfile` builds one from the repository root: a `scratch` image holding the static binary, TLS roots for the upstreams and an empty `/cache`. It runs as uid 65534. With `--build-arg HOST=cloudflare` it builds the hosted image instead.
 
-`deploy/relay/` holds the two ways to run it on one Linux server:
+### Hosted on Cloudflare
+
+The project's relay runs on Cloudflare Containers behind a Worker, from `deploy/relay/`:
+
+```mermaid
+flowchart LR
+  I[Bowerbird] --> C[Workers Cache<br/>edge copies]
+  C -->|miss| W[Worker]
+  W -->|getByName relay| D[Durable Object Relay]
+  D --> R[Relay container<br/>lite, no public address]
+  R --> T[TMDB, TheTVDB]
+```
+
+- **Edge copies:** Workers Cache answers a repeat before the Worker runs. The relay's `Cache-Control` decides what is kept, and every refusal is `no-store`. Answers vary on `User-Agent`, so each Bowerbird version gets its own copy and one below `min_version` still gets its 426 ([relay.md](../../docs/architecture/relay.md)). A client that varies its `User-Agent` skips the edge; the relay's budgets bound it. A deploy starts the edge cold: its copies are keyed by the Worker version.
+- **One copy:** every miss goes to the Durable Object named `relay`, which runs the one container. The relay's budgets toward the sources live in its memory, so a second copy would double them.
+- **Size and sleep:** the `lite` instance, 1/16 vCPU, 256 MiB and 2 GB of disk. It sleeps after 10 idle minutes and wakes in 1 to 3 seconds by Cloudflare's docs; the first cold miss measured 8 seconds. Its disk is lost on sleep: the relay's own copies and the traffic count start again. `cache_max_bytes` is 1.5 GB, under the disk the image shares.
+- **Rollout:** a deploy brings a new image. The next miss finds the old one running, sends it SIGTERM, waits up to 40 seconds for its answers in flight, and starts the new one.
+- **Keys:** two Worker secrets, passed to the container as environment variables at start. `start.sh` writes them to the key files and starts the relay without them in its environment.
+- **Config:** `deploy/relay/cloudflare.toml`, built into the image. Its upstreams are the example's, without TheTVDB's pin.
+
+The Worker expects these bindings; the values, the custom domain and the rate limit rule wait on #2108:
+
+| Binding | Kind | Holds |
+| --- | --- | --- |
+| `TMDB_TOKEN` | Worker secret | TMDB's v4 read access token |
+| `TVDB_KEY` | Worker secret | TheTVDB's project key |
+| `RELAY` | Durable Object namespace, class `Relay` | the relay container; declared in `wrangler.jsonc` |
+
+The Worker is named `bowerbird-relay` and has no `workers.dev` or preview address, so every request comes through the custom domain and its rule. `wrangler deploy` from `deploy/relay/` builds the `linux/amd64` image with Docker and deploys both. Deploying from a tag waits on #2540.
+
+Check it locally against stand-in sources: `pnpm install`, then `wrangler dev` with the two keys in `.dev.vars` and a config whose upstream bases point at the stand-ins. The routing test runs without Docker or the network: `pnpm test` in `deploy/relay/`.
+
+### On one server
+
+`deploy/relay/` also holds the two ways to run it on one Linux server:
 
 | | `compose.yaml` | `bowerbird-relay.service` |
 | --- | --- | --- |
@@ -44,11 +78,11 @@ No image is published yet (#2504). `deploy/relay/Dockerfile` builds one from the
 | `/metrics` | `127.0.0.1:9090` on the host | `127.0.0.1:9090` |
 | Logs | `docker logs` | the journal |
 
-Keys and certificates are files. They never go in arguments or the environment, where `ps`, `docker inspect` and crash reports can show them.
+Keys and certificates are files. They never go in arguments or the relay's environment, where `ps`, `docker inspect` and crash reports can show them. On Cloudflare they arrive as environment variables, and `start.sh` turns them into the files.
 
-**Network.** The hosted relay sits behind a tunnel, such as Cloudflare's, with no open port: the example listens on `127.0.0.1:8080`. Binding to all addresses is a choice for the operator of another deployment. Behind a tunnel, the tunnel ends TLS.
+**Network.** On one server the relay sits behind a tunnel with no open port: the example listens on `127.0.0.1:8080`. Binding to all addresses is a choice for the operator of another deployment. Behind a tunnel, the tunnel ends TLS. On Cloudflare the container has no public address, and the Worker reaches it on port 8080.
 
-**TLS.** Behind a tunnel, the relay runs without `[tls]` and speaks plain HTTP on `127.0.0.1`. The other deployment, with an open port and no tunnel, has the relay end TLS itself from the PEM files in `[tls]`. Any ACME client can get and renew the files; restart the relay after a renewal. Plain HTTP also suits a relay on a home network.
+**TLS.** Behind a tunnel or the Worker, the relay runs without `[tls]` and speaks plain HTTP. The other deployment, with an open port and no tunnel, has the relay end TLS itself from the PEM files in `[tls]`. Any ACME client can get and renew the files; restart the relay after a renewal. Plain HTTP also suits a relay on a home network.
 
 **Stop.** On SIGTERM or Ctrl-C the relay takes no new connection, finishes the answers in flight for up to `request_timeout_secs`, saves the traffic count and exits. Both deploy files allow it 40 seconds.
 
@@ -127,7 +161,7 @@ Each `[[upstream]]`:
 - **`/about`:** each upstream's attribution, terms, link, path rules and sign-in path. An upstream's rules list its pass-through paths, under `/{name}`, then the own-format paths it serves, at the root, each with `"root": true`. `serves` names the upstream for films and the one for shows, so a client shows the right credit. Then `pace`, `min_version` and `keep_secs`. The path rules are the ones the router matches, so a client cannot ask for what it would refuse. `Cache-Control: public, max-age=300`, so a change reaches every client within `keep_secs` plus 5 minutes.
 - **Client version:** read from `User-Agent: bowerbird/MAJOR.MINOR.PATCH (...)`. A pre-release orders with its release. A version below `min_version`, or a request that names none, gets 426 `client_too_old` with `Cache-Control: no-store`, before any upstream call. `/about` and `/health` need no version. `/metrics` counts requests per served version, `/health` aside: a version below `min_version` or none takes no slot, and past 64 distinct versions the rest count as `other`.
 - **Fresh in the cache:** from disk, no upstream call. `Cache-Control: public, max-age` tells the client and an edge how long they may keep it.
-- **Headers:** `Content-Type`, `Content-Encoding`, `ETag` and `Last-Modified` as the upstream sent them, the relay's own `Cache-Control`, and `Vary: Accept-Encoding`.
+- **Headers:** `Content-Type`, `Content-Encoding`, `ETag` and `Last-Modified` as the upstream sent them, the relay's own `Cache-Control`, and `Vary: Accept-Encoding, User-Agent` (an edge keeps one copy per Bowerbird version).
 - **Gzip:** the relay asks upstream for gzip and stores it as sent. A client without `Accept-Encoding: gzip` gets it unpacked.
 - **Expired:** asked again with `If-None-Match` or `If-Modified-Since` when the upstream gave a validator.
 - **Many clients missing the same entry:** one upstream call for all of them.

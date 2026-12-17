@@ -1,0 +1,25 @@
+# Relay
+
+### One relay container on the Durable Object scheduling policy ([#2531](https://github.com/delicatematter/bowerbird/issues/2531))
+**Chose:** the `durable_object` policy. Every miss goes to the Durable Object named `relay`, and that object replaces its own container when a deploy brings a new image.
+**Over:** the `default` policy with `max_instances = 1` and Cloudflare's rollouts.
+**Because:** Cloudflare deprecates `default`, and an application cannot change policy without being replaced. The `durable_object` policy refuses `max_instances`, so the one name in `deploy/relay/worker/forward.ts` is the only bound; its test holds it.
+**Revisit if:** the Worker ever needs a second name in that namespace.
+
+### The source keys are Worker secrets
+**Chose:** two Worker secrets, passed to the container at start.
+**Over:** Secrets Store bindings.
+**Because:** a Secrets Store binding names its store's id in `wrangler.jsonc`, and the repository is public. A Worker secret needs nothing here.
+**Revisit if:** another Worker needs the same keys.
+
+### A shell turns the keys into files on Cloudflare
+**Chose:** a `busybox` image stage whose `start.sh` writes the keys to the relay's key files and starts it without them in its environment.
+**Over:** the relay reading keys from its environment.
+**Because:** Cloudflare hands a container only environment variables, and the relay keeps keys out of its environment so `ps` and crash reports cannot show them. The relay's code stays as it is.
+**Revisit if:** Cloudflare can mount files into a container.
+
+### Answers vary on `User-Agent`
+**Chose:** `Vary: accept-encoding, user-agent` on every upstream and own-format answer.
+**Over:** a version check in the Worker.
+**Because:** Workers Cache keys on the path and query only, so a copy a current Bowerbird fetched would reach one below `min_version` and skip its 426. Bowerbird's `User-Agent` is fixed per version, so this costs one edge copy per version, and the check stays in the relay alone.
+**Revisit if:** Bowerbird's `User-Agent` gains a part that differs per install.

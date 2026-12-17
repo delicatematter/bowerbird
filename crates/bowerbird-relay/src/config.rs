@@ -338,6 +338,34 @@ mod tests {
         assert_eq!(config.upstreams.len(), 2, "both upstreams");
     }
 
+    /// The hosted config is a second file only because Cloudflare mounts nothing: its path
+    /// rules, budgets and credits must not drift from the example's.
+    #[test]
+    fn the_hosted_config_takes_the_examples_upstreams() {
+        let hosted_text = include_str!("../../../deploy/relay/cloudflare.toml");
+        Config::from_toml(hosted_text).unwrap();
+        let upstreams = |text: &str| -> Vec<toml::Table> {
+            let table: toml::Table = toml::from_str(text).unwrap();
+            let toml::Value::Array(list) = &table["upstream"] else {
+                panic!("no [[upstream]]");
+            };
+            list.iter()
+                .map(|u| {
+                    let mut u = u.as_table().unwrap().clone();
+                    // TheTVDB's pin: a project key has none.
+                    if let Some(toml::Value::Table(attach)) = u.get_mut("attach") {
+                        attach.remove("pin_file");
+                    }
+                    u
+                })
+                .collect()
+        };
+        assert_eq!(
+            upstreams(hosted_text),
+            upstreams(include_str!("../relay.example.toml")),
+        );
+    }
+
     #[test]
     fn a_refusal_names_the_keys_at_fault() {
         let base = |extra: &str| {
