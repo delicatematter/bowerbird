@@ -33,7 +33,8 @@ use bowerbird_library::{
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{
-    CompiledProfile, Measured, OnDisk, Preferred, Profiles, Running, TrackerOrder, WhenDone,
+    CompiledProfile, HeldFiles, HeldOf, Measured, OnDisk, Preferred, Profiles, Running,
+    TrackerOrder, WhenDone,
 };
 use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError, event_log};
@@ -8367,12 +8368,53 @@ pub fn held_measured(
     let part = want::part(connection, part_id)?;
     let title = want::title(connection, &part.title_id)?;
     let running = want::running_minutes(connection, &title.id)?;
-    let held = held_on_disk(connection, &part, file, title.kind, &running)?;
-    Ok(OnDisk {
-        stated: held.stated,
-        several_tracks: held.several_tracks,
-        quality: held.quality,
-        measured: held.measured,
+    Ok(held_on_disk(connection, &part, file, title.kind, &running)?.on_disk())
+}
+
+/// `release_explain`'s reader of a stored Title's held files: Decide's.
+pub fn held_of(store: Store, settings: Live<EngineSettings>) -> HeldOf {
+    Arc::new(move |title_id, names| {
+        let (store, when_done) = (store.clone(), settings.get().when_done());
+        Box::pin(async move {
+            let read = store.call(move |c| held_files(c, &title_id, &names, when_done));
+            Ok(read.await?)
+        })
+    })
+}
+
+/// The files each of `names` would replace, read as Decide reads the Title's files and
+/// the Parts a name holds. #2544: Decide's `picked`, `never_upgrade` and `file_shared`
+/// refusals go here.
+fn held_files(
+    connection: &rusqlite::Connection,
+    title_id: &TitleId,
+    names: &[String],
+    when_done: WhenDone,
+) -> Result<HeldFiles, StoreError> {
+    let parts = want::parts(connection, title_id)?;
+    let inputs = decide_inputs(connection, &parts)?;
+    let kind = want::title(connection, title_id)?.kind;
+    let orders = Orders::new(&inputs.orders, &parts);
+    let parser = bowerbird_parser::for_kind(kind);
+    let ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
+    let files = (names.iter())
+        .map(|name| {
+            // Mirrors `decide::held`: when no Part has a season (a film), all are held.
+            let named: Vec<&Part> = if parts.iter().all(|part| part.season.is_none()) {
+                parts.iter().collect()
+            } else {
+                let named = decide::named(&parser.parse(name), None, &parts, &orders, &[]);
+                decide::reads(&named, &ids, &inputs.uncounted).0
+            };
+            (named.iter())
+                .filter_map(|part| inputs.on_disk.get(&part.id))
+                .map(Held::on_disk)
+                .collect()
+        })
+        .collect();
+    Ok(HeldFiles {
+        files,
+        done: inputs.done.then_some(when_done),
     })
 }
 

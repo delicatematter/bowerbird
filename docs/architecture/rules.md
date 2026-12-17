@@ -83,6 +83,12 @@
 **Because:** a stated language is taken or not by whether it is the film's own, which only the film says. A name that states none is the original of any film. A person asking why a Release was not taken asks about one Title (#2439).
 **Revisit if:** a Title's page sends its Releases to the Check.
 
+### `release_explain` given a Title holds Releases against its stored files
+**Chose:** with `title_id`, each Release is held against the files of the Parts its name holds, read by the engine as Decide reads them: stored quality, the headers' HDR reading, size over the running time, languages, and a done Want's rule. `on_disk_name` and `on_disk` are refused beside `title_id`. A Release must better every file it replaces; the first it does not is served (#2541).
+**Over:** reading the held file from `on_disk_name`, which disagreed with Decide on the same file; letting `on_disk_name` override the stored file.
+**Because:** one fact has one reader. A file's name often states no quality or HDR its scan read.
+**Revisit if:** someone needs to ask about a file the Title does not hold.
+
 ### No Profile takes 3D
 **Chose:** the parser reads 3D (full, side-by-side, over-under) onto `Quality::three_d`, and the Rule `reject_3d` refuses it under every Profile. A pick still takes it. It reads only after the title; a bare `SBS` or `OU` counts only in capitals and only for a film.
 **Over:** a Profile or Level setting to take 3D; reading 3D only as a disc modifier.

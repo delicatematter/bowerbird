@@ -24,8 +24,11 @@ fn registry(stored: Value) -> Registry {
         &mut registry,
         &profiles,
         Arc::new(|| vec![Language::Original]),
-        // These tests give no `title_id`, so the Title read is never called.
+        // These tests give no `title_id`, so neither store read is called.
         Arc::new(|_| Box::pin(async { Err(OperationError::new(ErrorKind::NotFound, "no store")) })),
+        Arc::new(|_, _| {
+            Box::pin(async { Err(OperationError::new(ErrorKind::NotFound, "no store")) })
+        }),
     )
     .unwrap();
     registry

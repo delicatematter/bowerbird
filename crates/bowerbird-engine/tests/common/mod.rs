@@ -131,6 +131,12 @@ impl World {
         }
     }
 
+    /// `release_explain`'s reader of the held files, under [`World::settings`].
+    pub fn held_of(&self) -> bowerbird_rules::HeldOf {
+        let settings = bowerbird_settings::Live::fixed(self.settings());
+        bowerbird_engine::held_of(self.store.clone(), settings)
+    }
+
     /// No Indexer, no Profile, a metadata source that knows nothing, and the World's
     /// download client and Placer.
     pub fn plugins(&self) -> Plugins {

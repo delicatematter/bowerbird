@@ -32,6 +32,7 @@ pub fn register(
             profiles.clone(),
             bowerbird_engine::languages_of(engine_settings.clone()),
             bowerbird_wants::want::title_of(store.clone()),
+            bowerbird_engine::held_of(store.clone(), engine_settings.clone()),
         ),
         engine_settings,
     })?;

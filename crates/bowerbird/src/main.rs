@@ -218,6 +218,7 @@ fn app(
         &profiles,
         languages_of.clone(),
         bowerbird_wants::want::title_of(store.clone()),
+        bowerbird_engine::held_of(store.clone(), engine_settings.clone()),
     )?;
     let indexer_settings = settings.section::<bowerbird_engine::TrackerSettings>()?;
     let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);

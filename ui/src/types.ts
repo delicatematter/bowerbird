@@ -897,8 +897,9 @@ export type ExplainedRelease = {
   /** One per Rule, in chain order. */
   rules: RuleDecision[];
   /**
-   * The Release against `on_disk_name`; absent without one. A Release that is not better
-   * ranks with the refused, as Decide would refuse it.
+   * The Release against the held file it would replace, the first it does not better;
+   * absent without one. A Release that is not better ranks with the refused, as Decide
+   * would refuse it.
    */
   upgrade?: Comparison | null;
   verdict: Verdict;
@@ -5813,11 +5814,11 @@ export type ReleaseExplainInput = {
   kind?: Kind | null;
   /** The name of the film or show the releases are wanted for, when no `title_id`. */
   name?: string | null;
-  /** The size of the file on disk, which places it in a Level. */
+  /** The size of `on_disk_name`, which places it in a Level. */
   on_disk?: Size | null;
   /**
-   * The name of the file already in the Library, e.g. `Alien (1979) [WEBDL-720p].mkv`.
-   * Given, each Release says whether it is better.
+   * Without `title_id`, the name of a file on disk, e.g. `Alien (1979) [WEBDL-720p].mkv`:
+   * each Release says whether it is better.
    */
   on_disk_name?: string | null;
   /**

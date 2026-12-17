@@ -16,8 +16,8 @@ use bowerbird_engine::EngineSettings;
 use bowerbird_import::ImportSource;
 use bowerbird_library::media_file;
 use bowerbird_rules::{
-    CompiledProfile, OnDisk, Profiles, ReleaseExplain, ReleaseExplainInput, ReleaseInput,
-    TITLE_MATCH, Unmet, WhenDone,
+    CompiledProfile, HeldFiles, OnDisk, Profiles, ReleaseExplain, ReleaseExplainInput,
+    ReleaseInput, TITLE_MATCH, Unmet, WhenDone,
 };
 use bowerbird_settings::Live;
 use bowerbird_store::feed_reject::{self, FeedReject};
@@ -705,8 +705,8 @@ fn choice_counts<'a>(rows: impl Iterator<Item = &'a CompareRow>, since: i64) -> 
 
 impl CompareList {
     /// Why today's Rules turn the Feed reject down. None when they would take it: Decide may
-    /// have turned it down for what this call cannot see, such as the file on disk, and a
-    /// winner's words must not read as a loss.
+    /// have turned it down for what this call does not weigh, such as the Tracker (#2544) or
+    /// whether it betters the held file, and a winner's words must not read as a loss.
     async fn feed_reason(
         &self,
         context: &CallContext,
@@ -1845,7 +1845,10 @@ fn verdict(
         (&judging.title, &judging.same_named),
         judging.running,
         std::slice::from_ref(&judging.release),
-        judging.held.as_ref(),
+        &HeldFiles {
+            files: vec![judging.held.iter().cloned().collect()],
+            done: None,
+        },
     );
     let release = judged.into_iter().next()?;
     let rejections: Vec<_> = release.decision.rejections().collect();

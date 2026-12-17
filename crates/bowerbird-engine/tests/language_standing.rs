@@ -184,6 +184,7 @@ impl Harness {
             &profiles(),
             bowerbird_wants::testing::default_languages(),
             bowerbird_wants::want::title_of(self.world.store.clone()),
+            self.world.held_of(),
         )
         .unwrap();
         registry

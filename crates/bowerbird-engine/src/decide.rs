@@ -14,8 +14,8 @@ use bowerbird_core::{
 };
 use bowerbird_core::{Comparison, ComparisonReason, Fact, words};
 use bowerbird_rules::{
-    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Preferred, Rank, Running, SAME_NAMED,
-    TITLE_MATCH, TrackerOrder, Unmet, WhenDone,
+    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, OnDisk, Preferred, Rank, Running,
+    SAME_NAMED, TITLE_MATCH, TrackerOrder, Unmet, WhenDone,
 };
 use bowerbird_wants::want::TrackerOrderOf;
 
@@ -119,6 +119,16 @@ impl Held {
     /// Its language, where the Title's list puts it.
     pub fn spoken(&self, languages: &Languages) -> Spoken {
         languages.spoken_of(&self.stated, self.several_tracks)
+    }
+
+    /// The held file as an `OnDisk`.
+    pub fn on_disk(&self) -> OnDisk {
+        OnDisk {
+            stated: self.stated.clone(),
+            several_tracks: self.several_tracks,
+            quality: self.quality,
+            measured: self.measured,
+        }
     }
 }
 
@@ -1109,7 +1119,7 @@ pub(crate) struct HeldParts {
 /// The Parts `named` holds, a season pack read for `pack_for`, and those its size per hour
 /// is over ([`HeldParts`]). Neither has a Part of `uncounted`; a name of no Part or an
 /// unsure one gives neither.
-fn reads<'a>(
+pub(crate) fn reads<'a>(
     named: &Named<'a>,
     pack_for: &[PartId],
     uncounted: &HashSet<PartId>,

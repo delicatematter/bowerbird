@@ -24,7 +24,7 @@ pub use profile_summary::{LevelSummary, ProfileSummary, TwoHours};
 pub use profiles::Profiles;
 pub use rank::{DecidedBy, Rank, TrackerOrder, capture, hdr_base};
 pub use release_explain::{
-    ExplainedRelease, LanguagesOf, OnDisk, ReleaseExplain, ReleaseExplainInput,
+    ExplainedRelease, HeldFiles, HeldOf, LanguagesOf, OnDisk, ReleaseExplain, ReleaseExplainInput,
     ReleaseExplainOutput, ReleaseInput, TitleOf, judge,
 };
 pub use rule_chain::{

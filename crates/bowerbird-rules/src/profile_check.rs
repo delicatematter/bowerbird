@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::compiled_profile::{CompiledProfile, LevelCheck, Unmet};
 use crate::profiles::Profiles;
-use crate::release_explain::{LanguagesOf, ReleaseInput, TitleOf, explained_title, judge};
+use crate::release_explain::{
+    HeldFiles, LanguagesOf, ReleaseInput, TitleOf, explained_title, judge,
+};
 use crate::rule_chain::{LANGUAGES, NAME_RULES};
 use crate::running::{Measured, Running};
 
@@ -131,7 +133,7 @@ impl ProfileCheck {
             (title, same_named),
             None,
             std::slice::from_ref(&given),
-            None,
+            &HeldFiles::default(),
         );
         let Some(explained) = explained.first() else {
             return (None, false);
