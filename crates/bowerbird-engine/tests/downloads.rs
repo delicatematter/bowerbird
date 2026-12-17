@@ -587,6 +587,118 @@ async fn with_nothing_in_fetch_an_open_page_asks_nothing() {
     reading.abort();
 }
 
+/// #2429, #2438, BEHAVIORS 5.32: from the Take on, `want_get`, `want_list` and
+/// `download_list` read one word for the Download at each state the client walks through,
+/// before the round's next check: the Live read and `download_list` store the state they read.
+// Mutations, each failing its step: the Live read not calling `keep_states` (Downloading),
+// `progress` keeping a paused one's Stuck mark (Paused), `download_list` not calling
+// `keep_states` (the last).
+#[tokio::test]
+async fn a_download_reads_one_word_in_want_get_want_list_and_download_list() {
+    let (world, engine, titles) = downloading(1, unmanaged()).await;
+    let registry = world.registry_with(&up(), &engine);
+    let call = |name: &'static str, input: serde_json::Value| {
+        let registry = &registry;
+        async move {
+            let caller = Caller::User(UserId::generate());
+            registry
+                .call(CallContext { caller }, name, input)
+                .await
+                .unwrap()
+        }
+    };
+    let got = call(
+        "title_get",
+        json!({"title_id": titles[0], "held_or_wanted": true}),
+    )
+    .await;
+    let want_id = got["want"]["id"].clone();
+    let want_word = || async {
+        let got = call("want_get", json!({"want_id": want_id})).await;
+        got["want"]["state"].as_str().unwrap().to_owned()
+    };
+    let listed_word = || async {
+        let listed = call("want_list", json!({})).await;
+        listed["items"][0]["state"].as_str().unwrap().to_owned()
+    };
+    let download_row = || async {
+        let listed = call("download_list", json!({})).await;
+        let row = &listed["items"][0];
+        (row["state"].clone(), row["stuck"]["kind"].clone())
+    };
+    let none = DownloadFigures::default();
+    let set = |state| world.client.set_status(&id(0), state, 0.0, none.clone());
+
+    // The fake client holds an added Download queued.
+    assert_eq!(
+        [want_word().await, listed_word().await],
+        ["queued"; 2],
+        "right after the Take"
+    );
+    assert_eq!(download_row().await, (json!("queued"), json!(null)));
+
+    // Stalled with no peer: qBittorrent says it downloads.
+    set(DownloadState::Downloading);
+    live_read(&world, &engine, DownloadState::Downloading).await;
+    assert_eq!(
+        [want_word().await, listed_word().await],
+        ["downloading"; 2],
+        "the Live read"
+    );
+    assert_eq!(download_row().await, (json!("downloading"), json!(null)));
+
+    tokio::time::pause();
+    engine.tick_at(common::now()).await.unwrap();
+    tokio::time::advance(Duration::from_secs(90 * 60)).await;
+    engine.tick_at(common::now()).await.unwrap();
+    tokio::time::resume();
+    assert_eq!(
+        [want_word().await, listed_word().await],
+        ["not_started"; 2],
+        "no byte in an hour and a half"
+    );
+    assert_eq!(
+        download_row().await,
+        (json!("downloading"), json!("not_started"))
+    );
+
+    set(DownloadState::Paused);
+    live_read(&world, &engine, DownloadState::Paused).await;
+    assert_eq!(
+        [want_word().await, listed_word().await],
+        ["paused"; 2],
+        "the Live read"
+    );
+    assert_eq!(download_row().await, (json!("paused"), json!(null)));
+
+    // No page open: `download_list`'s own read moves the Want.
+    set(DownloadState::Queued);
+    assert_eq!(download_row().await, (json!("queued"), json!(null)));
+    assert_eq!([want_word().await, listed_word().await], ["queued"; 2]);
+}
+
+/// Opens a page until the Live read stores `state`, as its Nudge says. Waits on the Nudge,
+/// not the clock.
+async fn live_read(world: &World, engine: &Engine, state: DownloadState) {
+    let mut nudges = world.bus.subscribe_nudges();
+    let reader = engine.clone();
+    let reading = tokio::spawn(async move { reader.read_live_progress().await });
+    let open = world.bus.open_live_stream();
+    let stored = async {
+        loop {
+            if let Ok(Nudge::Download { download }) = nudges.recv().await
+                && download.state == state
+            {
+                return;
+            }
+        }
+    };
+    let waited = tokio::time::timeout(Duration::from_secs(60), stored).await;
+    drop(open);
+    reading.abort();
+    assert!(waited.is_ok(), "the Live read stored no {state:?}");
+}
+
 /// The sample of `series` exactly, e.g. `bowerbird_download_client_failing`.
 fn sample(rendered: &str, series: &str) -> Option<f64> {
     rendered

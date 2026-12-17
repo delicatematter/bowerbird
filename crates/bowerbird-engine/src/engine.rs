@@ -53,7 +53,7 @@ use crate::job::{
     self, Alternatives, DownloadCancel, Job, JobRow, JobState, NewSeedingOut, NewStepResult,
     OtherTitleHolds, Ranking, SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome, Transition,
 };
-use crate::live_progress::Fetching;
+use crate::live_progress::{self, Fetching};
 use crate::match_attempt;
 use crate::pacing::{self, AgedRefresh, BacklogSearch, CallBudget, Pacer, Searched};
 use crate::placing;
@@ -4336,13 +4336,7 @@ impl Engine {
                     .await;
             }
         };
-        let running_now = matches!(
-            status.state,
-            DownloadState::Queued
-                | DownloadState::Downloading
-                | DownloadState::Paused
-                | DownloadState::Error
-        );
+        let running_now = live_progress::running(status.state);
         self.inner.fetching.send_if_modified(|fetching| {
             if running_now {
                 fetching.insert(id.clone(), job.part_ids.clone()) != Some(job.part_ids.clone())

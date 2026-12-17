@@ -1,14 +1,20 @@
 //! Running Downloads' progress for open pages, read from the client every few seconds while
-//! a Live stream is open. Never stored and never an Event: the tick keeps the stored copy.
+//! a Live stream is open. Never an Event. Stored only when its state changed (`keep_states`).
 
 use std::collections::HashMap;
 use std::time::Duration;
 
+use tokio::sync::watch;
+
 use bowerbird_core::id::PartId;
-use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
+use bowerbird_core::plugin::{
+    ClientDownload, ClientDownloadId, DownloadProgress, DownloadState, Stuck,
+};
 use bowerbird_core::{Nudge, date};
+use bowerbird_wants::want;
 
 use crate::engine::Engine;
+use crate::job::{self, Stage};
 
 /// The Parts of each Download a Job watches in Fetch.
 pub(crate) type Fetching = HashMap<ClientDownloadId, Vec<PartId>>;
@@ -22,6 +28,18 @@ impl Engine {
     pub async fn read_live_progress(&self) {
         let mut streams = self.inner.bus.live_streams();
         let mut fetching = self.inner.fetching.subscribe();
+        // One keeper apart from the reads, so a slow store never slows them, and only the
+        // newest read waiting: writes stay in order and never pile up.
+        let (keep, mut to_keep) = watch::channel::<Option<(Vec<ClientDownload>, i64)>>(None);
+        let keeper = self.clone();
+        tokio::spawn(async move {
+            while to_keep.changed().await.is_ok() {
+                let newest = to_keep.borrow_and_update().clone();
+                if let Some((read, now)) = newest {
+                    keeper.keep_states(&read, now).await;
+                }
+            }
+        });
         loop {
             // Never `Err`: the engine holds both senders. Each `Ref` drops at its `;`.
             let opened = streams.wait_for(|open| *open > 0).await.is_ok();
@@ -44,22 +62,20 @@ impl Engine {
             };
             match client.downloads(&ids).await {
                 Ok(read) => {
-                    let reported_at = date::timestamp(date::now_seconds());
+                    let now = date::now_seconds();
+                    let reported_at = date::timestamp(now);
                     let stuck = self.inner.stuck.lock().await.clone();
                     let downloads: Vec<DownloadProgress> = read
                         .iter()
                         .filter_map(|download| {
-                            let id = &download.client_download_id;
-                            let parts = running.get(id)?;
-                            let mut progress =
-                                DownloadProgress::new(parts.clone(), download, reported_at.clone());
-                            progress.stuck = stuck.get(id).cloned();
-                            Some(progress)
+                            let parts = running.get(&download.client_download_id)?;
+                            Some(progress(parts, download, &reported_at, &stuck))
                         })
                         .collect();
                     if !downloads.is_empty() {
                         self.inner.bus.nudge(Nudge::Downloads { downloads });
                     }
+                    keep.send_replace(Some((read, now)));
                 }
                 // Not through `client_said`, which writes: the tick raises the Warning, and
                 // pages keep the last report with its age.
@@ -68,4 +84,81 @@ impl Engine {
             tokio::time::sleep(READ_EVERY).await;
         }
     }
+
+    /// Stores the state a read of the client found for each Download a running Job watches in
+    /// Fetch, where the stored one differs or none is stored yet. The Want's state is read
+    /// from the store, so every read of the client moves it with the Download's word (#2429).
+    pub(crate) async fn keep_states(&self, read: &[ClientDownload], now: i64) {
+        let read: HashMap<ClientDownloadId, ClientDownload> = (read.iter())
+            .filter(|download| running(download.state))
+            .map(|download| (download.client_download_id.clone(), download.clone()))
+            .collect();
+        if read.is_empty() {
+            return;
+        }
+        let stuck = self.inner.stuck.lock().await.clone();
+        let reported_at = date::timestamp(now);
+        let kept = self
+            .inner
+            .store
+            .call(move |c| {
+                let mut kept = Vec::new();
+                for row in job::running(c)? {
+                    let job = row.job;
+                    let held = (job.client_download_id.as_ref()).and_then(|id| read.get(id));
+                    let (Stage::Fetch, Some(download)) = (job.stage, held) else {
+                        continue;
+                    };
+                    let stored = want::download_of(c, &job.part_ids)?;
+                    if stored.is_some_and(|stored| {
+                        stored.client_download_id == download.client_download_id
+                            && stored.state == download.state
+                    }) {
+                        continue;
+                    }
+                    let progress = progress(&job.part_ids, download, &reported_at, &stuck);
+                    if want::set_download(c, &progress)? {
+                        kept.push(progress);
+                    }
+                }
+                Ok(kept)
+            })
+            .await;
+        match kept {
+            Ok(kept) => {
+                for download in kept {
+                    self.inner.bus.nudge(Nudge::Download {
+                        download: Box::new(download),
+                    });
+                }
+            }
+            Err(error) => tracing::warn!(%error, "keeping running Downloads' states"),
+        }
+    }
+}
+
+/// The states the round's watch keeps on the Parts.
+pub(crate) fn running(state: DownloadState) -> bool {
+    matches!(
+        state,
+        DownloadState::Queued
+            | DownloadState::Downloading
+            | DownloadState::Paused
+            | DownloadState::Error
+    )
+}
+
+/// A read Download as pages get it, with the round's Stuck mark while the client says it
+/// downloads: only that time counts, and the round's next watch clears it otherwise.
+fn progress(
+    parts: &[PartId],
+    download: &ClientDownload,
+    reported_at: &str,
+    stuck: &HashMap<ClientDownloadId, Stuck>,
+) -> DownloadProgress {
+    let mut progress = DownloadProgress::new(parts.to_vec(), download, reported_at.to_owned());
+    progress.stuck = (stuck.get(&download.client_download_id))
+        .filter(|_| download.state == DownloadState::Downloading)
+        .cloned();
+    progress
 }

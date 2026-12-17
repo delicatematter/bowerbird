@@ -187,6 +187,9 @@ impl Operation for DownloadList {
             Ok(listed) => listed,
             Err(error) => return Ok(none(ClientState::of(&error), Some(error.message))),
         };
+        // Stored first, so each row and its Want read one word. Still read-only to a caller:
+        // it stores only what the client already says.
+        self.engine.keep_states(&listed, date::now_seconds()).await;
         let rules = Arc::clone(&self.engine.inner.plugins.seeding_rules);
         // The client lists in no set order; pages need one.
         listed.sort_by(|a, b| {

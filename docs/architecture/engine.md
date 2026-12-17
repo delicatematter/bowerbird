@@ -337,10 +337,16 @@
 **Revisit if:** a client cannot read many Downloads in one call.
 
 ### Open pages read running Downloads every 2 s, apart from the tick
-**Chose:** a task of its own reads every Download a Job has in Fetch with one `downloads` call every 2 s while a Live stream is open, and sends one `downloads` Nudge for all of them. It stores nothing and logs no Event; the tick keeps the stored copy, the stall clock and every move. Its ids come from memory the tick fills; it waits on the stream count and that map, never polling either.
+**Chose:** a task of its own reads every Download a Job has in Fetch with one `downloads` call every 2 s while a Live stream is open, and sends one `downloads` Nudge for all of them. It logs no Event and stores a read only when its state is new (below); the tick keeps the stall clock and every move. Its ids come from memory the tick fills; it waits on the stream count and that map, never polling either.
 **Over:** a shorter poll interval; a Nudge per Download.
 **Because:** a page wants the client's figures as fresh as the client has them (it refreshes about every 1.5 s), but only someone watching does: with no page open, nothing leaves at that rate. A shorter tick would write the Parts and run every Job each time. A stream queues 32 messages and drops Nudges past that, so 50 Downloads as 50 Nudges would lose most.
 **Revisit if:** another client charges per request, or the open stream stops meaning someone is watching (a stream is open while any tab is, hidden ones too).
+
+### Every read of the client stores a new state ([#2429](https://github.com/delicatematter/bowerbird/issues/2429))
+**Chose:** the Live read and `download_list` store a running Download's state on its Parts when it differs from the stored one (`keep_states`). A Stuck mark is kept only while the client says it downloads. The Live read stores through one task of its own that takes only the newest read, so a slow store never slows the reads and writes never land out of order.
+**Over:** `download_list` serving the stored state; the Want reading the client.
+**Because:** the Want's state is read from the store, while pages and `download_list` show what the client says. A Download going from queued to downloading read Downloading on Downloads and the Wants card but Queued on its Want for up to a round. A state changes seldom, so the writes are few. Serving the stored state would be one round stale.
+**Revisit if:** a state change must reach a Want with no page open and no `download_list` read before the next round.
 
 ### A placed Download follows its Tracker's rule, read every round ([#1217](https://github.com/delicatematter/bowerbird/issues/1217))
 **Chose:** each round the seeding sweep asks Config for the rule of the Tracker behind each placed Download (`Plugins::seeding_rules`); a Tracker gone from Config is Unmanaged. Seed time counts from placing; ratios come from the round's list (below), and a Download missing from it is no longer Bowerbird's. The first start made `downloads.after_placing: remove` a `seed_time: 0s`, since Managed needs a condition.

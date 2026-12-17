@@ -450,7 +450,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `error` (the client stopped it on its own fault; it waits). |
 | Download progress | `DownloadProgress` | `Job::download`, `downloads`, `reported_at` | A running Download as its client last reported it, with its Parts. |
 | Stopping | `DownloadProgress::stopping`, `DownloadSummary::stopping` | `stopping` | A running Download where every running Job that holds it has had all its Parts go `skipped` (a canceled Want, a narrowed Scope, a removed Title's). Those Jobs let go of it at the worker's next round. A skipped Part keeps its progress, marked, only while a running Job holds it with that Download (`want::set_stopping`, #1905, #1954). Otherwise the progress is dropped. |
-| Live read | `Engine::read_live_progress` | | Every running Download read every 2 s while a Live stream is open; never stored. |
+| Live read | `Engine::read_live_progress`, `Engine::keep_states` | | Every running Download read every 2 s while a Live stream is open. Only a new state is stored (`Engine::keep_states`, [why](engine.md#every-read-of-the-client-stores-a-new-state-2429)). |
 | Download file | `DownloadFile` | `files[]` | One file of a Download, or one a Processor made: path and bytes. |
 
 ## Indexers
