@@ -10,7 +10,7 @@ import { MoreOnScroll, usePagedList } from "../paged-list";
 import { Link } from "../router";
 import { TestButton } from "../test-button";
 import type { DownloadListOutput, DownloadSummary } from "../types";
-import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, TEST_FAILED, clientTone, downloadTone, downloadWord, nameAndYear, percent, pillClass, sizeLabel } from "../words";
+import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, DOWNLOAD_WORDS, PART_STATE_LABEL, TEST_FAILED, clientTone, downloadFigures, downloadTone, downloadWord, nameAndYear, percent, pillClass, sizeLabel, speedWords } from "../words";
 
 const PAGE = 100;
 
@@ -108,6 +108,8 @@ function DownloadList({ list }: { list: ReturnType<typeof useDownloads> }) {
               <th>Title</th>
               <th>State</th>
               <th className="num">Progress</th>
+              <th className="num">Speed</th>
+              <th className="num">Seeders</th>
               <th className="num">Size</th>
               {seeding && <th>Seeding since</th>}
             </tr>
@@ -153,7 +155,7 @@ function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
       </tr>
       {asking && (
         <tr className="confirm-row">
-          <td colSpan={props.seeding ? 5 : 4}>
+          <td colSpan={props.seeding ? 7 : 6}>
             {asking}
             {error}
           </td>
@@ -166,6 +168,7 @@ function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
 function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode }) {
   const { title } = download;
   const seeds = !download.stopping && download.seeding_since && download.state === "completed";
+  const { speed, seeders } = downloadFigures(download);
   return (
     <>
       <td data-label="Title">
@@ -187,6 +190,12 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
       </td>
       <td data-label="Progress" className="num">
         {percent(download.progress)}
+      </td>
+      <td data-label="Speed" className="num">
+        {speed != null ? speedWords("down", speed) : ""}
+      </td>
+      <td data-label="Seeders" className="num">
+        {seeders ?? ""}
       </td>
       <td data-label="Size" className="num">
         {download.bytes ? sizeLabel(download.bytes) : ""}

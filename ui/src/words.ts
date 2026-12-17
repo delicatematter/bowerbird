@@ -1590,6 +1590,18 @@ export function errorWords(error: OperationError): string {
 export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(0, fraction)) * 100)}%`;
 
 /**
+ * A Download's down speed and seeders as every page shows them (#2228): speed while it reads Downloading, seeders
+ * while the client still fetches it, stuck included. Null where not shown or not reported.
+ */
+export function downloadFigures(
+  d: DownloadWordOf & Pick<DownloadProgress, "bytes_per_second" | "seeders">,
+): { speed: number | null; seeders: number | null } {
+  const fetching = !d.stopping && d.state === "downloading";
+  const moving = downloadWord(d) === DOWNLOAD_WORDS.downloading;
+  return { speed: moving ? d.bytes_per_second : null, seeders: fetching ? d.seeders : null };
+}
+
+/**
  * A Download's bar, as the client reported it; each figure the client did not give is left out. `lead` is what a
  * person watches: percent, down speed and time left while it moves, else `downloadWord`, a stuck one's with how
  * long. `rest` follows muted.
@@ -1598,11 +1610,12 @@ export function downloadWords(d: DownloadProgress, now: number): { lead: string[
   const word = downloadWord(d);
   if (d.stopping) return { lead: [word], rest: [] };
   const downloading = d.state === "downloading";
+  const { speed, seeders } = downloadFigures(d);
   const lead =
     word === DOWNLOAD_WORDS.downloading
       ? [
           percent(d.progress),
-          d.bytes_per_second != null ? speedWords("down", d.bytes_per_second) : null,
+          speed != null ? speedWords("down", speed) : null,
           d.seconds_left != null ? `${durationLabel(Math.max(1, d.seconds_left))} left` : null,
         ]
       : d.stuck && downloading
@@ -1610,7 +1623,7 @@ export function downloadWords(d: DownloadProgress, now: number): { lead: string[
         : [word];
   const rest = [
     downloading && d.upload_bytes_per_second != null ? speedWords("up", d.upload_bytes_per_second) : null,
-    downloading && d.seeders != null ? countOf(d.seeders, "seeder") : null,
+    seeders != null ? countOf(seeders, "seeder") : null,
     downloading && d.leechers != null ? countOf(d.leechers, "leecher") : null,
     d.bytes && d.bytes_done != null ? `${sizeLabel(d.bytes_done)} of ${sizeLabel(d.bytes)}` : d.bytes ? sizeLabel(d.bytes) : null,
   ];

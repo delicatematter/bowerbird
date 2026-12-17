@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { User } from "../src/types.ts";
+import { measureAll, noChrome } from "./chrome-frame.ts";
 import { done, load, mount, words, type Answers } from "./page.ts";
 
 after(done);
@@ -135,4 +136,42 @@ test("Unmanaged carries a mark and opens its Tracker's page", async () => {
   const page = await mount(App, "/downloads", { ...shell, download_list: listed("ready", [seeding]) });
   assert.equal(tipOf(page, "Unmanaged"), "Bowerbird removes nothing: qBittorrent's own limits apply");
   assert.equal(page.find("Unmanaged", "A").getAttribute("href"), "/settings/trackers/nimbus");
+});
+
+/** The figure cells that wrap, whether the table outgrows its box or the window, and whether the head shows. */
+const ROWS = `(() => {
+  const lines = (cell) => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+  };
+  const table = document.querySelector("table.data");
+  const box = table.getBoundingClientRect();
+  return {
+    wrapped: [...document.querySelectorAll("tbody td.num")].filter((cell) => lines(cell) > 1).map((cell) => cell.dataset.label),
+    wide: box.width > table.parentElement.clientWidth + 0.5 || box.right > innerWidth + 0.5,
+    heads: getComputedStyle(document.querySelector("thead")).display !== "none",
+  };
+})()`;
+
+// #2228. Mutations: the Speed cell holding every figure of `downloadWords`: the table outgrows its box at 1024 and
+// Speed wraps at 390; the table without `stack`: it outgrows the window at 390.
+test("a Downloads row with its speed and seeders stays on its line", { skip: noChrome }, async () => {
+  const moving = {
+    ...running,
+    name: "Larkspur.2020.1080p.WEB-DL.DDP5.1.Atmos.H.264-LONGGROUPNAME",
+    bytes_per_second: 12_500_000,
+    seeders: 148,
+    upload_bytes_per_second: 300_000,
+    leechers: 9,
+    seconds_left: 840,
+  };
+  await mount(App, "/downloads", { ...shell, download_list: listed("ready", [moving, { ...running, client_download_id: "b" }]) });
+  const body = document.body.innerHTML;
+  const widths = [390, 1024, 1440, 2560];
+  const seen = measureAll<{ wrapped: string[]; wide: boolean; heads: boolean }[]>(widths.map((width) => ({ body, width, expression: ROWS, whole: true })));
+  assert.deepEqual(
+    seen,
+    widths.map((width) => ({ wrapped: [], wide: false, heads: width > 390 })),
+  );
 });

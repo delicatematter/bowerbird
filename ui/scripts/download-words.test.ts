@@ -306,3 +306,49 @@ test("only downloadWord maps a Download's state to a word", () => {
   const found = sources(src).flatMap((path) => ownMappings(relative(src, path), readFileSync(path, "utf8")));
   assert.deepEqual(found, []);
 });
+
+/** `answers("stalled")` with every copy of its one Download given `figures`. */
+function reported(figures: object, moving: boolean): Answers {
+  const given = answers("stalled");
+  const titleGot = given.title_get as { downloads: object[]; jobs: { download: object }[] };
+  titleGot.downloads = titleGot.downloads.map((d) => ({ ...d, ...figures }));
+  titleGot.jobs = titleGot.jobs.map((j) => ({ ...j, download: { ...j.download, ...figures } }));
+  const list = given.download_list as { items: object[] };
+  list.items = list.items.map((d) => ({ ...d, ...figures }));
+  if (moving) {
+    const wantGot = { ...want("stalled"), state: "downloading", progress: { ...wantProgress("stalled"), stalled: 0, downloading: 2 } };
+    (given.want_get as { want: object }).want = wantGot;
+  }
+  return given;
+}
+
+/** The first Downloads row's cell under `heading`. */
+function cell(page: Page, heading: string): string {
+  const heads = page.findAll((element) => element.tagName === "TH").map(words);
+  const row = page.findAll((element) => element.matches("tbody tr"))[0];
+  assert.ok(row && heads.includes(heading), `no ${heading} column`);
+  return words(row.children[heads.indexOf(heading)]);
+}
+
+const FIGURES = { bytes_per_second: 1_500_000, seeders: 12 };
+
+// #2228. Mutation: `downloadFigures` gating seeders on the Downloading word: the Stalled row loses "12"; the row
+// reading `bytes_per_second` itself: the Stalled row shows a speed; the Speed and Seeders cells swapped.
+test("a Downloads row reads the same speed and seeders as its Want page", async () => {
+  const moving = () => reported({ ...FIGURES, message: null, reported_state: "downloading", stuck: null }, true);
+  const wantPage = await mount(() => createElement(WantPage, { wantId: WANT_ID }), `/wants/${WANT_ID}`, moving());
+  const panel = under(wantPage, "Downloads");
+  assert.match(panel, /↓ 1\.5MB\/s/);
+  assert.match(panel, /12 seeders/);
+  const downloads = await mount(Downloads, "/downloads", moving());
+  assert.equal(cell(downloads, "Speed"), "↓ 1.5MB/s");
+  assert.equal(cell(downloads, "Seeders"), "12");
+
+  const stalled = () => reported(FIGURES, false);
+  const stalledPanel = under(await mount(() => createElement(WantPage, { wantId: WANT_ID }), `/wants/${WANT_ID}`, stalled()), "Downloads");
+  assert.doesNotMatch(stalledPanel, /MB\/s/);
+  assert.match(stalledPanel, /12 seeders/);
+  const stalledRow = await mount(Downloads, "/downloads", stalled());
+  assert.equal(cell(stalledRow, "Speed"), "");
+  assert.equal(cell(stalledRow, "Seeders"), "12");
+});
