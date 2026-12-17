@@ -1,7 +1,8 @@
 // pnpm test
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Feed, LevelSummary, ListedTracker, Missed, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
+import type { Feed, LevelSummary, ListedTracker, Missed, Quality, Title, TitleFile, WantProgress, WantState } from "../src/types.ts";
 import {
   sizeTextLabel,
   episodeName,
@@ -54,6 +55,8 @@ import {
   WARNING_KIND_LABEL,
   warningWord,
   withoutYear,
+  qualityLabel,
+  qualityLead,
   qualityLeadAndHdr,
 } from "../src/words.ts";
 
@@ -714,4 +717,14 @@ test("#2249: a pick list row tells Dolby Vision alone from Dolby Vision over HDR
   assert.equal(qualityLeadAndHdr({ ...pack, hdr: "dolby_vision" }), "WEB-DL 2160p, Dolby Vision");
   assert.equal(qualityLeadAndHdr({ ...pack, hdr: "dolby_vision_hdr10" }), "WEB-DL 2160p, Dolby Vision + HDR10");
   assert.equal(qualityLeadAndHdr({ ...pack, hdr: null }), "WEB-DL 2160p");
+});
+
+test("#2374: a Quality reads as the server writes it, an interlaced height with i", () => {
+  const cases: { quality: Quality; lead: string; words: string }[] = JSON.parse(
+    readFileSync(new URL("../../crates/bowerbird-core/src/quality-words.cases.json", import.meta.url), "utf8"),
+  );
+  for (const c of cases) {
+    assert.equal(qualityLead(c.quality), c.lead);
+    assert.equal(qualityLabel(c.quality), c.words);
+  }
 });

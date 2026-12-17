@@ -1727,10 +1727,11 @@ export const qualityLead = (quality: Quality) => leadWords(quality) ?? "quality 
 export const qualityLeadAndHdr = (quality: Quality) =>
   [qualityLead(quality), hdrLabel(quality.hdr)].filter(Boolean).join(", ");
 
+// Kept in step with `bowerbird_core::words::quality_lead` by quality-words.cases.json.
 function leadWords(quality: Quality): string | undefined {
   const lead = [
     quality.source && (SOURCE_WORDS[quality.source] ?? quality.source),
-    quality.resolution,
+    quality.resolution && (quality.interlaced ? quality.resolution.replace(/p$/, "i") : quality.resolution),
     quality.modifier,
   ].filter(Boolean);
   return lead.length ? lead.join(" ") : undefined;

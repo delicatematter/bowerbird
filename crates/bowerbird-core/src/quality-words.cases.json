@@ -1,0 +1,22 @@
+[
+  {
+    "quality": { "source": "blu_ray", "resolution": "2160p", "modifier": "remux", "codec": "h265", "hdr": "hdr10", "audio": "truehd", "three_d": false, "interlaced": false, "size": 65820373811 },
+    "lead": "Blu-ray 2160p remux",
+    "words": "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8GB"
+  },
+  {
+    "quality": { "source": "blu_ray", "resolution": "1080p", "modifier": null, "codec": "h264", "hdr": null, "audio": null, "three_d": true, "interlaced": false, "size": null },
+    "lead": "Blu-ray 1080p",
+    "words": "Blu-ray 1080p, 3D, H.264"
+  },
+  {
+    "quality": { "source": "tv", "resolution": "1080p", "modifier": null, "codec": "h264", "hdr": null, "audio": "ac3", "three_d": false, "interlaced": true, "size": 1370000000 },
+    "lead": "TV 1080i",
+    "words": "TV 1080i, H.264, AC-3, 1.37GB"
+  },
+  {
+    "quality": { "source": "tv", "resolution": "1080p", "modifier": null, "codec": "mpeg2", "hdr": null, "audio": null, "three_d": false, "interlaced": false, "size": null },
+    "lead": "TV 1080p",
+    "words": "TV 1080p, MPEG-2"
+  }
+]

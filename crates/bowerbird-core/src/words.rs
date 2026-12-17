@@ -12,11 +12,19 @@ pub fn capitalized(word: &str) -> String {
     })
 }
 
-/// `Blu-ray 2160p remux`, or `quality unknown` without a source, resolution or modifier.
+/// `Blu-ray 2160p remux`, `TV 1080i`, or `quality unknown` without a source, resolution or
+/// modifier.
 pub fn quality_lead(quality: &Quality) -> String {
+    let height = quality.resolution.map(|r| {
+        if quality.interlaced {
+            r.as_str().replace('p', "i")
+        } else {
+            r.as_str().to_owned()
+        }
+    });
     let lead: Vec<&str> = [
         quality.source.map(source),
-        quality.resolution.map(|r| r.as_str()),
+        height.as_deref(),
         quality.modifier.map(modifier),
     ]
     .into_iter()
@@ -208,5 +216,39 @@ mod tests {
             ..Quality::default()
         };
         assert_eq!(quality(&unknown), "quality unknown, 12GB");
+    }
+
+    /// `ui/scripts/words.test.ts` reads the same cases, so the two writers stay in step.
+    #[test]
+    fn a_quality_reads_the_same_on_a_page() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            quality: Quality,
+            lead: String,
+            words: String,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("quality-words.cases.json")).unwrap();
+        for case in cases {
+            assert_eq!(quality_lead(&case.quality), case.lead);
+            assert_eq!(quality(&case.quality), case.words);
+        }
+    }
+
+    /// #2374: a Release named `1080i` reads `1080i`, not `1080p`.
+    #[test]
+    fn an_interlaced_quality_writes_its_height_with_i() {
+        let hdtv = Quality {
+            source: Some(Source::Tv),
+            resolution: Some(Resolution::P1080),
+            interlaced: true,
+            ..Quality::default()
+        };
+        assert_eq!(quality_lead(&hdtv), "TV 1080i");
+        let progressive = Quality {
+            interlaced: false,
+            ..hdtv
+        };
+        assert_eq!(quality_lead(&progressive), "TV 1080p");
     }
 }
