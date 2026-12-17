@@ -6,7 +6,7 @@ import { Help } from "../help";
 import { RULE_KINDS, defaultKey, kindsWord } from "../placement-rules";
 import { Link } from "../router";
 import { Switch } from "../switch";
-import { ItemErrors } from "./SettingsBlocks";
+import { ItemErrors, MediaPathPromise } from "./SettingsBlocks";
 import type { MediaPathCheckOutput, SaveFieldError, SettingsSaveOutput } from "../types";
 import { FOLDER_STATE_LABEL, PLACEMENT_METHOD_LABEL, PLACEMENT_METHOD_WORDS, capitalized, listWords, typedName } from "../words";
 
@@ -150,10 +150,7 @@ function Slots({ item, kinds, onNext }: { item: Record<string, unknown>; kinds: 
           );
         })}
       </div>
-      <div className="promise">
-        <strong>Nothing already there is touched.</strong>
-        <p>Adding a folder only reads it. Bowerbird never moves, renames or deletes the files already in it. New downloads go in beside them.</p>
-      </div>
+      <MediaPathPromise />
       <p>
         Folders for stand-up, documentaries or kids: add them after setup in <Link to="/settings/library">Settings › Library</Link>.
       </p>

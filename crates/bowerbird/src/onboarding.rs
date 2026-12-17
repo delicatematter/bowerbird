@@ -84,6 +84,75 @@ async fn library(registry: &Registry) -> Vec<String> {
     names
 }
 
+/// Each file under `folder` with its size and modified time; a folder's own time is left out,
+/// as a probe's file coming and going changes it.
+fn files_under(folder: &Path) -> Vec<(std::path::PathBuf, u64, std::time::SystemTime)> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(files_under(&path));
+        } else {
+            let meta = std::fs::metadata(&path).unwrap();
+            files.push((path, meta.len(), meta.modified().unwrap()));
+        }
+    }
+    files.sort();
+    files
+}
+
+/// #2558: onboarding's "A scan only reads the folder." Adding a Media path over a folder of
+/// files, its check and its first scan leave each file's name, size and modified time as they
+/// were, in Shadow and in Active.
+#[tokio::test]
+async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
+    for mode in ["active", "shadow"] {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::Folders::under(dir.path()).state;
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(
+            state.join("settings.yaml"),
+            format!("serve:\n  mode: {mode}\n"),
+        )
+        .unwrap();
+        let app = offline(dir.path());
+        let registry = &app.registry;
+        let media = dir.path().join("media");
+        touch(&media, "Paper Lanterns (2019)/Paper Lanterns (2019).mkv");
+        touch(&media, "Paper Lanterns (2019)/movie.nfo");
+        touch(&media, "loose clip.mkv");
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_500_000_000);
+        for (path, _, _) in files_under(&media) {
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        let before = files_under(&media);
+
+        let checked = call(registry, "media_path_check", json!({"path": &media})).await;
+        assert_eq!(checked["folder"], true, "{mode}: {checked}");
+        let probed = checked.get("found").is_some();
+        assert_eq!(probed, mode == "active", "only Active probes: {checked}");
+        save_media_paths(registry, &[("media", &media)]).await;
+        let set = json!({"schedule_id": "library_scan", "on": true, "when": "2h"});
+        call(registry, "schedule_set", set).await;
+        app.schedules
+            .run_due_at(date::now_seconds() + 7_200 + 60)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            library(registry).await,
+            ["Paper Lanterns"],
+            "{mode}: scanned"
+        );
+        assert_eq!(files_under(&media), before, "{mode}");
+    }
+}
+
 /// The first Library scan runs when onboarding's last step timed it, not when the Media
 /// path is saved.
 #[tokio::test]

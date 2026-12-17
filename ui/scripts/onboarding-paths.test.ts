@@ -9,6 +9,7 @@ after(done);
 
 type Step = ComponentType<{ onNext: () => void; kinds?: readonly string[] }>;
 const { MediaPathsStep } = await load<{ MediaPathsStep: Step }>("pages/MediaPathsStep.tsx");
+const { MEDIA_PATH_PROMISE } = await load<typeof import("../src/words.ts")>("words.ts");
 
 const SAVED = { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] };
 const FOLDERS = ["/media/films", "/media/shows", "/media/books"];
@@ -85,8 +86,9 @@ test("the step shows the lead and the promise, and no other prose", async () => 
     "A film or show is added",
     "Folders for a Tag, such as stand-up, are tried first",
     "None fits: it goes to its default below",
-    "Nothing already there is touched.",
-    "Adding a folder only reads it. Bowerbird never moves, renames or deletes the files already in it. New downloads go in beside them.",
+    // #2558: one constant, each sentence true in Shadow and Active (BEHAVIORS.md 8.2, 8.5, 8.11).
+    MEDIA_PATH_PROMISE.lead,
+    MEDIA_PATH_PROMISE.rest,
     "Folders for stand-up, documentaries or kids: add them after setup in Settings › Library.",
   ]);
 });

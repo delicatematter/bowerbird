@@ -991,6 +991,12 @@ export const FOLDER_STATE_LABEL = {
   failed: "Check failed",
 } as const;
 
+/** What Bowerbird does to files already in a Media path (BEHAVIORS.md 8.35). */
+export const MEDIA_PATH_PROMISE = {
+  lead: "A scan only reads the folder.",
+  rest: "Bowerbird moves, renames or deletes a file already in it only when you ask, or when a better copy replaces it.",
+} as const;
+
 /** The first Placement method a Media path tries, as its one value. */
 export const PLACEMENT_METHOD_LABEL: Record<PlacementMethod, string> = {
   block_share: "Block share",

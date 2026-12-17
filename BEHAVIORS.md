@@ -957,6 +957,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_media_path_overlapping_the_save_path_is_refused_under_its_path`, `a_save_path_inside_a_media_path_is_refused_under_its_key`, `a_refused_folder_says_what_it_takes_and_names_the_folder_in_the_way`, `an_overlap_in_the_files_warns_once_at_start_and_a_fix_closes_it` (`crates/bowerbird/src/save_path_overlap.rs`); `a_save_path_reached_through_a_symlink_or_not_made_yet_is_held`; `ui/scripts/field-error.test.ts`
   - Code: `save_path_overlaps` (`crates/bowerbird-library/src/own_folders.rs`); `joint_check`, `SavePathOverlap` (`crates/bowerbird/src/save_path_overlap.rs`); `warning::save_path_overlaps`
   - Mutated: the save's check answering nothing (both save tests fail); an open Warning never closed (the start test fails); folders compared as text (the symlink test fails); the Media path's refusals not read by its own path (the page test fails)
+- **8.35** Onboarding's Media paths step and the Add Media path dialog say what Bowerbird does to the files already in a folder. A scan only reads the folder (8.2). Bowerbird moves, renames or deletes a file already in it only when you ask, or when a better copy replaces it (8.5, 8.11). Both hold in Shadow and in Active.
+  - Tests: #2558: `adding_a_folder_and_its_first_scan_change_no_file_in_it`; `a_video_dropped_beside_a_held_film_survives_its_upgrade`; `an_upgrade_replaces_a_moved_file_where_it_is_now`; `removing_a_title_keeps_its_files_unless_settings_permit`; `in_shadow_a_removal_that_deletes_files_is_refused`; `ui/scripts/onboarding-paths.test.ts`; `ui/scripts/media-path-name.test.ts`
+  - Code: `MEDIA_PATH_PROMISE` (`ui/src/words.ts`); `MediaPathPromise` (`ui/src/pages/SettingsBlocks.tsx`)
+  - Mutated: the probe keeping its first file: the #2558 test fails in Active; the Add Media path dialog without `MediaPathPromise`: its page test fails
 
 ## 9. Safety and access
 

@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
-import { calls, done, load, mount, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
 type Subpage = ComponentType<{ page: string; user: User; onChanged: () => void }>;
 const { SettingsSubpage } = await load<{ SettingsSubpage: Subpage }>("pages/Settings.tsx");
+const { MEDIA_PATH_PROMISE } = await load<typeof import("../src/words.ts")>("words.ts");
 const USER = { id: "u1", email: "someone@example.invalid", name: "Someone" } as unknown as User;
 const settings = () => createElement(SettingsSubpage, { page: "library", user: USER, onChanged: () => {} });
 
@@ -64,4 +65,16 @@ test("a name typed with brackets and other signs is made whole and sent", async 
   assert.equal(beside(), undefined);
   await page.click(addButton());
   assert.deepEqual(sentIds(), ["films-hd"]);
+});
+
+// #2558: the promise onboarding's Media paths step makes, from its one constant.
+// Mutation: the dialog without MediaPathPromise.
+test("the Add Media path dialog says what onboarding says about files already in the folder", async () => {
+  const page = await mount(settings, "/settings/library", answers);
+  await fill(page, "films");
+  const promise = dialog()?.querySelector(".media-path-promise");
+  assert.deepEqual(
+    [...(promise?.children ?? [])].map(words),
+    [MEDIA_PATH_PROMISE.lead, MEDIA_PATH_PROMISE.rest],
+  );
 });

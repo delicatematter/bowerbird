@@ -4041,7 +4041,7 @@ select {
   color: var(--ink);
 }
 
-.paths-step .promise {
+.media-path-promise {
   margin: 0 0 12px;
   padding: 10px 14px;
   border-radius: var(--radius);
@@ -4049,7 +4049,7 @@ select {
   box-shadow: 0 0 0 1px var(--edge);
 }
 
-.paths-step .promise p {
+.media-path-promise p {
   margin: 4px 0 0;
   color: var(--dim);
 }

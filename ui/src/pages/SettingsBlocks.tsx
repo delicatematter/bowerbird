@@ -35,6 +35,7 @@ import {
   COVERED_LABEL,
   DONE_LABEL,
   FOLDER_STATE_LABEL,
+  MEDIA_PATH_PROMISE,
   NOTHING_NEW_LABEL,
   NOT_VALID_YAML,
   PLACEMENT_METHOD_LABEL,
@@ -290,6 +291,15 @@ export function useItemAccess(props: { kind: string; id: string; file?: Item; se
     media_paths: kind === LIBRARY ? (mediaPathList(at(item, "media_paths")) ?? []).map(idOf) : undefined,
   };
   return { access, item, original, drafted, errors, replace };
+}
+
+export function MediaPathPromise() {
+  return (
+    <div className="media-path-promise">
+      <strong>{MEDIA_PATH_PROMISE.lead}</strong>
+      <p>{MEDIA_PATH_PROMISE.rest}</p>
+    </div>
+  );
 }
 
 /** What refused a Config item, on disk or in the last save, that no field of `fields` shows beside it. */
@@ -1266,6 +1276,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
       {unset.map((child) => (
         <FieldEditor key={child.key} field={child} access={library} />
       ))}
+      {adding && <MediaPathPromise />}
     </DraftDialog>
   );
 }
