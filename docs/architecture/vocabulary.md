@@ -580,7 +580,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| User | `User`, `UserId`, `Email` | `user`, `user_id`, `email`, `user_add`, `user_list`, `user_set`, `user_remove`, `user_added`, `user_changed`, `user_removed` | Someone who signs in, known by their email; no roles. |
+| User | `User`, `UserId`, `Email` | `user`, `user_id`, `email`, `user_add`, `user_list`, `user_set`, `user_remove`, `user_added`, `user_changed`, `user_removed`, `user_name` (what Activity called them: display name, else email; for `user_changed`, before the change) | Someone who signs in, known by their email; no roles. |
 | Display name | | `display_name` | What the UI calls a User. |
 | Sign-in method | | `auth.oidc` | How people sign in: email and password, and OIDC when set. |
 | Setup | `SETUP_PATH`, `ANONYMOUS_PATHS` | `/auth/setup`, `/setup` | Creating the first User while none exists: the one write without a sign-in. |

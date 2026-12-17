@@ -1910,7 +1910,8 @@ mod tests {
         assert_eq!(reply.status, StatusCode::OK, "one of two: {}", reply.body);
     }
 
-    /// The history names who added or changed a user, never a password.
+    /// The history names who added or changed a user, and the user as named before the
+    /// change, never a password.
     #[tokio::test]
     async fn adding_or_changing_a_user_logs_who_did_it() {
         let dir = tempfile::tempdir().unwrap();
@@ -1919,7 +1920,8 @@ mod tests {
             .await
             .json()["user"]["id"]
             .clone();
-        let bob = json!({"email": "bob@example.com", "password": "bobs horse"});
+        let bob =
+            json!({"email": "bob@example.com", "display_name": "Robert", "password": "bobs horse"});
         let bob = login
             .operation("user_add", &login.session, bob)
             .await
@@ -1950,10 +1952,11 @@ mod tests {
         assert_eq!(
             logged,
             [
-                json!({"name": "user_added", "by": ada, "user_id": bob, "user": "bob@example.com"}),
+                json!({"name": "user_added", "by": ada, "user_id": bob, "user": "bob@example.com",
+                    "user_name": "Robert"}),
                 json!({"name": "user_changed", "by": ada, "user_id": bob, "user": "bob@example.com",
-                    "display_name": "Bob", "password": false}),
-                json!({"name": "user_changed", "by": ada, "user_id": ada, "user": ADA,
+                    "user_name": "Robert", "display_name": "Bob", "password": false}),
+                json!({"name": "user_changed", "by": ada, "user_id": ada, "user": ADA, "user_name": "ada",
                     "display_name": null, "password": true}),
             ]
         );

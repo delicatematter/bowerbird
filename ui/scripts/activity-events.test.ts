@@ -275,3 +275,68 @@ test("a Feed's Gap word has a help mark", async () => {
   const tip = document.getElementById(mark.getAttribute("aria-describedby") ?? "");
   assert.equal(tip?.textContent, "A poll missed some Releases, so the backlog search hurries");
 });
+
+const cleared = (id: string, count: number) => ({
+  id,
+  happened_at: AT,
+  name: "refusal_cleared",
+  by: "user_ada",
+  title: TITLE,
+  part: { absolute: null, id: "part_1", name: null, number: null, release_dates: {}, season: null, state: "missing", title_id: TITLE.id },
+  cleared: count,
+});
+
+/** #2223. Mutation: the line ignores `cleared`: the kept one reads "cleared refused Releases". */
+test("a refusal_cleared line says how many it cleared, and none reads as a search", async () => {
+  const shown = await mount(Activity, "/activity", page([cleared("e2", 2), cleared("e1", 0)], ADA));
+  assert.match(shown.text(), /Ada cleared 2 refused Releases of Lantern Harbor \(2019\)/);
+  assert.match(shown.text(), /Ada asked to search Lantern Harbor \(2019\) again/);
+  assert.doesNotMatch(shown.text(), /cleared 0|cleared refused/);
+});
+
+/**
+ * #2223. Mutation: `user_changed` leads with `who(event.by)`: the rename reads "Guest removed
+ * changed their name to Guest".
+ */
+test("a removed User's add, rename and removal name them as they were", async () => {
+  const guest = "user_guest";
+  const events = [
+    { id: "e3", happened_at: AT, name: "user_removed", by: "user_ada", user_id: guest, user_name: "Guest" },
+    {
+      id: "e2",
+      happened_at: AT,
+      name: "user_changed",
+      by: guest,
+      user_id: guest,
+      user: "guest@example.com",
+      user_name: "guest@example.com",
+      display_name: "Guest",
+      password: false,
+    },
+    { id: "e1", happened_at: AT, name: "user_added", by: "user_ada", user_id: guest, user: "guest@example.com", user_name: "guest@example.com" },
+  ];
+  const callers = { ...ADA, [guest]: { name: "Guest", removed: true } };
+  const text = (await mount(Activity, "/activity", page(events, callers))).text();
+  assert.match(text, /Ada removed User Guest/);
+  assert.match(text, /guest@example\.com changed their name to Guest/);
+  assert.match(text, /Ada added User guest@example\.com/);
+  assert.doesNotMatch(text, /removed changed/);
+});
+
+/** #2223. Mutation: the line reads `user`, not `user_name`: it names Bob by his email. */
+test("a User another changed is named as they were, by email in an Event without a name", async () => {
+  const changed = (id: string, user_name?: string) => ({
+    id,
+    happened_at: AT,
+    name: "user_changed",
+    by: "user_ada",
+    user_id: "user_bob",
+    user: "bob@example.com",
+    ...(user_name ? { user_name } : {}),
+    display_name: null,
+    password: true,
+  });
+  const shown = await mount(Activity, "/activity", page([changed("e2", "Bob"), changed("e1")], ADA));
+  assert.match(shown.text(), /Ada changed User Bob's password/);
+  assert.match(shown.text(), /Ada changed User bob@example\.com's password/);
+});

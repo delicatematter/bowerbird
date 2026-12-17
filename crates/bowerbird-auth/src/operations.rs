@@ -173,6 +173,7 @@ impl Operation for UserAdd {
                         by,
                         user_id: user.id.clone(),
                         user: user.email.to_string(),
+                        user_name: Some(user.name()),
                     },
                 )?;
                 transaction.commit()?;
@@ -349,6 +350,7 @@ impl Operation for UserSet {
                             by,
                             user_id: user_id.clone(),
                             user: user.email.to_string(),
+                            user_name: Some(before.name()),
                             display_name,
                             password,
                         },

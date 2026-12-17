@@ -122,13 +122,23 @@ pub struct User {
     pub added_at: String,
 }
 
+/// Their display name, else their email when it is unset or blank.
+fn name(display_name: Option<&str>, email: &Email) -> String {
+    match display_name.map(str::trim) {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ => email.to_string(),
+    }
+}
+
 impl UserRecord {
-    /// Their display name, else their email when it is unset or blank.
     pub(crate) fn name(&self) -> String {
-        match self.display_name.as_deref().map(str::trim) {
-            Some(name) if !name.is_empty() => name.to_owned(),
-            _ => self.email.to_string(),
-        }
+        name(self.display_name.as_deref(), &self.email)
+    }
+}
+
+impl User {
+    pub(crate) fn name(&self) -> String {
+        name(self.display_name.as_deref(), &self.email)
     }
 }
 

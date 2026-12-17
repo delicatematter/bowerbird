@@ -761,10 +761,17 @@ function describe(event: LoggedEvent, who: Who) {
         </>
       );
     case "refusal_cleared":
-      return (
+      // With `keep` nothing is cleared: the Part only left needs help.
+      return event.cleared > 0 ? (
         <>
-          {who(event.by)} cleared refused Releases of <TitleName title={event.title} />
+          {who(event.by)} cleared {event.cleared} refused {event.cleared === 1 ? "Release" : "Releases"} of{" "}
+          <TitleName title={event.title} />
           {partsOf([event.part])}
+        </>
+      ) : (
+        <>
+          {who(event.by)} asked to search <TitleName title={event.title} />
+          {partsOf([event.part])} again
         </>
       );
     case "part_available":
@@ -907,15 +914,18 @@ function describe(event: LoggedEvent, who: Who) {
     case "user_added":
       return (
         <>
-          {who(event.by)} added User <b>{event.user}</b>
+          {who(event.by)} added User <b>{event.user_name ?? event.user}</b>
         </>
       );
     case "user_changed": {
       const what = [event.password && "password", event.display_name !== null && "name"].filter(Boolean).join(" and ");
-      const whose = event.by === event.user_id ? "their" : <><b>{event.user}</b>'s</>;
+      // Named as when written: `who` gives today's name and a removed mark, which garble a rename of oneself.
+      const name = event.user_name ?? event.user;
+      const self = event.by === event.user_id;
       return (
         <>
-          {who(event.by)} changed {whose} {what}
+          {self ? <span title={event.by}>{name}</span> : who(event.by)} changed{" "}
+          {self ? "their" : <>User <b>{name}</b>'s</>} {what}
           {event.display_name !== null && (
             <>
               {" "}

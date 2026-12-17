@@ -217,6 +217,10 @@ pub enum Event {
         user_id: UserId,
         /// The User's email.
         user: String,
+        /// What Activity called them when added, as `user_removed`'s. None: logged before
+        /// #2223.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user_name: Option<String>,
     },
     /// `user_set` changed a User; the Event never holds a password.
     UserChanged {
@@ -225,6 +229,10 @@ pub enum Event {
         user_id: UserId,
         /// The User's email.
         user: String,
+        /// What Activity called them before the change, as `user_removed`'s. None: logged
+        /// before #2223.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user_name: Option<String>,
         /// The new display name, when it changed.
         display_name: Option<String>,
         /// The password changed.
@@ -704,5 +712,25 @@ mod tests {
         };
         assert!(replaced.is_empty());
         assert_eq!(serde_json::json!(event), stored);
+    }
+
+    /// User Events stored before #2223 have no `user_name` and decode without a rewrite.
+    #[test]
+    fn older_user_events_decode() {
+        for stored in [
+            serde_json::json!({"name": "user_added", "by": "user_a", "user_id": "user_0VdmV2s9Qk3RtYbZa",
+                "user": "bob@example.com"}),
+            serde_json::json!({"name": "user_changed", "by": "user_a", "user_id": "user_0VdmV2s9Qk3RtYbZa",
+                "user": "bob@example.com", "display_name": "Bob", "password": false}),
+        ] {
+            let event: Event = serde_json::from_value(stored.clone()).unwrap();
+            let (Event::UserAdded { user_name, .. } | Event::UserChanged { user_name, .. }) =
+                &event
+            else {
+                panic!("not a user Event");
+            };
+            assert_eq!(user_name, &None);
+            assert_eq!(serde_json::json!(event), stored);
+        }
     }
 }

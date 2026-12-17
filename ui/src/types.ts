@@ -1627,6 +1627,11 @@ export type LoggedEvent = {
   /** The User's email. */
   user: string;
   user_id: UserId;
+  /**
+   * What Activity called them when added, as `user_removed`'s. None: logged before
+   * #2223.
+   */
+  user_name?: string | null;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
@@ -1638,6 +1643,11 @@ export type LoggedEvent = {
   /** The User's email. */
   user: string;
   user_id: UserId;
+  /**
+   * What Activity called them before the change, as `user_removed`'s. None: logged
+   * before #2223.
+   */
+  user_name?: string | null;
 } | {
   /** The Caller who picked it, as `Caller` displays; none when Decide chose it. */
   by: string | null;
