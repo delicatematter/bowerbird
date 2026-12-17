@@ -19,6 +19,8 @@ const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; img-src 'self' https:
 /// them. `/api` and `/mcp` answer every path under them, so none reaches here. Keep in
 /// step with `bowerbird_auth::AUTH_PATH`; `.well-known` holds MCP login's metadata.
 const SERVER_PREFIXES: &[&str] = &["auth", ".well-known"];
+/// Vite's output folder (#2445).
+const ASSET_DIR: &str = "assets";
 
 /// Serves an embedded file, or `index.html` for any path that could be a client-side route.
 /// Mount as the router's fallback so the API routes win.
@@ -26,7 +28,7 @@ pub async fn serve(uri: Uri) -> Response {
     match resolve(uri.path()) {
         Some(asset) => {
             // Vite content-hashes everything under `assets/`, so it never changes.
-            let cache = if asset.path.starts_with("assets/") {
+            let cache = if first_segment(asset.path) == ASSET_DIR {
                 "public, max-age=31536000, immutable"
             } else {
                 "no-cache"
@@ -72,14 +74,17 @@ fn resolve(path: &str) -> Option<&'static Asset> {
     if let Some(asset) = find(path) {
         return Some(asset);
     }
-    // An unknown API path or a missing file is a 404, never the app: a stale script tag or
-    // API client would otherwise get HTML back and fail confusingly.
-    let first = path.split('/').next().unwrap_or(path);
-    let file_name = path.rsplit('/').next().unwrap_or(path);
-    if SERVER_PREFIXES.contains(&first) || file_name.contains('.') {
+    // A missing asset or server path is a 404, never the app: a stale script tag or client
+    // would otherwise get HTML back and fail confusingly.
+    let first = first_segment(path);
+    if first == ASSET_DIR || SERVER_PREFIXES.contains(&first) {
         return None;
     }
     find(INDEX)
+}
+
+fn first_segment(path: &str) -> &str {
+    path.split('/').next().unwrap_or(path)
 }
 
 fn find(path: &str) -> Option<&'static Asset> {
@@ -103,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn auth_and_missing_files_are_not_found() {
+    fn auth_and_missing_assets_are_not_found() {
         assert_eq!(resolved("/auth/nope"), None, "unknown auth route");
         assert_eq!(
             resolved("/.well-known/oauth-protected-resource"),

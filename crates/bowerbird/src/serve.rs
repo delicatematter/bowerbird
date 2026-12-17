@@ -553,6 +553,28 @@ pub(crate) mod tests {
         );
     }
 
+    /// #2445: a page address loads the app whatever a name in it holds; only a missing
+    /// file under `assets/` or a path the server owns answers 404.
+    #[tokio::test]
+    async fn a_page_address_loads_whatever_its_name_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let (router, _) = router(&dir);
+        let get = |path: &str| Request::get(path).body(Body::empty()).unwrap();
+        for page in [
+            "/settings/profiles/small-tv-720p-..x",
+            "/settings/profiles/a.b",
+            "/index.html",
+        ] {
+            let (status, body) = send(&router, get(page)).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            assert!(body.contains("<html"), "{page}: {body}");
+        }
+        for missing in ["/assets/missing.js", "/auth/nope"] {
+            let (status, _) = send(&router, get(missing)).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+        }
+    }
+
     /// #863: a save that refused a value is an MCP error result, and a method other than
     /// POST or GET on an operation says operations take POST.
     #[tokio::test]
