@@ -671,11 +671,19 @@ impl Config {
         self.refused(replace).await
     }
 
-    /// Each message once: an overlap refuses both of its fields with the same words.
+    /// Each message once. One at a nested key, in any kind, leads with that key: "A folder outside
+    /// Media path films" says what a field takes, not which (#2485).
     async fn refused(&self, change: Change) -> Result<Vec<String>, ConfigError> {
         let errors = self.refusals(vec![change], BTreeSet::new()).await?;
         let mut seen = BTreeSet::new();
-        Ok((errors.into_iter().map(|error| error.message))
+        Ok((errors.into_iter())
+            .map(|error| {
+                if error.field.contains('.') {
+                    format!("`{}` {}", error.field, error.message)
+                } else {
+                    error.message
+                }
+            })
             .filter(|message| seen.insert(message.clone()))
             .collect())
     }

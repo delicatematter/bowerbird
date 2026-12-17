@@ -8,7 +8,7 @@ import { PlacementRules, ruleWords } from "../placement-rule-list";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
-import { DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
+import { DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, useShown, type Access } from "../fields";
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { ListHead } from "../page-head";
@@ -506,7 +506,8 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const file = adding ? undefined : found?.items.find((item) => item.id === id);
   const seed = adding ? undefined : props.seeds?.find((s) => s.id === id);
   const taken = adding && ((found?.items ?? []).some((item) => item.id === id) || (props.seeds ?? []).some((s) => s.id === id) || !!props.reserved?.includes(id));
-  const problem = taken ? "taken" : undefined;
+  const [shown, leave] = useShown(draft.tried);
+  const problem = taken && shown ? "taken" : undefined;
   // Typing its name drafts a new item, each field at its default, so Save can send it with nothing else changed.
   const rename = (typed: string) => {
     const to = typedName(typed);
@@ -526,7 +527,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   ) : (
     <>
       {adding && (
-        <div className={`field${problem ? " invalid" : ""}`} data-key="id">
+        <div className={`field${problem ? " invalid" : ""}`} data-key="id" onBlur={leave}>
           <label className="field-key" htmlFor={`${kind}-new-name`}>
             Name
             <RequiredMark when />
@@ -542,7 +543,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   );
   const drafted = draft.items[`${kind}/${id}`];
   const dirty = adding ? name !== "" || (fields !== undefined && !same(drafted?.item, blank(fields))) : draft.changes > 0;
-  const ready = !!fields && id !== "" && !problem;
+  const ready = !!fields && id !== "" && !taken;
   const named = configItemWords(kind, id) ?? id;
   const label = adding ? `Add ${one}` : named;
   return back ? (
@@ -922,6 +923,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const value = adding ? added : (drafted?.find((entry) => idOf(entry) === id) ?? before);
   const listed = (name: unknown) => was.some((entry) => idOf(entry) === name);
   const taken = adding && listed(id);
+  const [shown, leave] = useShown(draft.tried);
   const write = (next: Record<string, unknown>) => {
     if (adding) setAdded(next);
     const media_paths = put(was, next);
@@ -951,13 +953,14 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
   const placementField = field.fields.find((child) => child.key === "placement");
   const filesystem = storage?.fields.find((child) => child.key === "storage.filesystem");
   const rules = (Array.isArray(at(value, "placement")) ? at(value, "placement") : []) as PlacementRule[];
-  // Every refusal no field here draws, named by its key. An overlap's other half is in the words already under this
-  // path, so it is not read twice (#2222).
-  const shown = errors.filter((error) => error.field.startsWith(`${own}.`)).map((error) => error.message);
+  // Every refusal no field here draws, named by its key. Another Media path's path naming this one is the other half
+  // of an overlap already under its path, so it is not read twice (#2222, #2485).
+  const naming = new RegExp(`Media path ${id.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")}(?![a-z0-9-])`);
+  const half = (error: SaveFieldError) => id !== "" && /^media_paths\.[^.]+\.path$/.test(error.field) && naming.test(error.message);
   const elsewhere = errors.filter(
-    (error) => !error.field.startsWith(`${own}.`) && !unset.some((child) => child.key === error.field) && !shown.includes(error.message),
+    (error) => !error.field.startsWith(`${own}.`) && !unset.some((child) => child.key === error.field) && !half(error),
   );
-  const nameError = taken ? "taken" : lookup.errorOf("id");
+  const nameError = (taken && shown ? "taken" : undefined) ?? lookup.errorOf("id");
   return (
     <DraftDialog
       label={adding ? "Add Media path" : `Media path ${id}`}
@@ -969,7 +972,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0] & { latest
     >
       <ItemErrors errors={elsewhere} fields={[]} />
       {adding && (
-        <div className={`field${nameError ? " invalid" : ""}`} data-key="id">
+        <div className={`field${nameError ? " invalid" : ""}`} data-key="id" onBlur={leave}>
           <FieldKey name="id">
             <RequiredMark when />
             <HelpMark field={field.fields.find((child) => child.key === "id") ?? field} name="id" />

@@ -492,8 +492,8 @@ async fn a_media_path_says_what_a_save_removing_it_refuses() {
     assert_eq!(json!(messages), said, "{answer}");
 }
 
-/// #2335: an overlap the disk made after the save refuses removing a third Media path, once,
-/// as the save does.
+/// #2335: an overlap the disk made after the save refuses removing a third Media path, as the
+/// save does.
 #[tokio::test]
 async fn a_media_path_remove_says_every_refusal_of_the_librarys_save() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -523,13 +523,16 @@ async fn a_media_path_remove_says_every_refusal_of_the_librarys_save() {
         .iter())
     .find(|m| m["media_path_id"] == "extra")
     .map_or(Value::Null, |m| m["remove_refused"].clone());
-    let overlap = "Media path shows is inside Media path films";
-    assert_eq!(extra, json!([overlap]), "{listed}");
+    // #2485: each half says what its own path takes, so Remove names whose path it is.
+    let halves = json!([
+        "`media_paths.films.path` A folder that does not hold Media path shows",
+        "`media_paths.shows.path` A folder outside Media path films",
+    ]);
+    assert_eq!(extra, halves, "{listed}");
 
     let answer = call(&app, "settings_save", library(&["films", "shows"])).await;
-    let mut seen = std::collections::BTreeSet::new();
-    let messages: Vec<String> = (refusals(&answer).into_iter().map(|(_, m)| m))
-        .filter(|m| seen.insert(m.clone()))
+    let messages: Vec<String> = (refusals(&answer).into_iter())
+        .map(|(field, message)| format!("`{field}` {message}"))
         .collect();
     assert_eq!(json!(messages), extra, "{answer}");
 }

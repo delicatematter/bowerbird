@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { ErrorBox, Joined, Loading, useAction, useLoad, useMediaPaths, When } from "../common";
-import { FieldError, useDraft } from "../fields";
+import { FieldError, useDraft, useShown } from "../fields";
 import type { LiveMessage } from "../live";
 import type { Schedule, ScheduleListOutput, ScheduleRun } from "../types";
 import { NO_TRACKER_OUTCOME, RUN_CAUSE_LABEL, RUNNING_LABEL, everyError } from "../words";
@@ -54,7 +54,8 @@ function Row({ schedule }: { schedule: Schedule }) {
   const original = { on: schedule.on, when: schedule.when };
   const edit = draft.schedules[schedule.id] ?? original;
   const changed = edit !== original;
-  const wrong = changed ? everyError(edit.when.trim()) : undefined;
+  const [shown, leave] = useShown(draft.tried);
+  const wrong = changed && shown ? everyError(edit.when.trim()) : undefined;
   const refused = draft.scheduleErrors[schedule.id];
   const last = schedule.runs[0];
   // Run now answers before the list is read again; that read shows the run going, or its result. If the
@@ -78,7 +79,7 @@ function Row({ schedule }: { schedule: Schedule }) {
       <td data-label="On">
         <Switch on={edit.on} label={`${name} on`} onChange={(on) => draft.setSchedule(schedule.id, { ...edit, on }, original)} />
       </td>
-      <td className={`nowrap${wrong ? " invalid" : ""}`} data-label="Every">
+      <td className={`nowrap${wrong ? " invalid" : ""}`} data-label="Every" onBlur={leave}>
         <span className="when-editor">
           <EveryInput
             every={edit.when}

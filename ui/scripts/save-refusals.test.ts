@@ -145,6 +145,20 @@ test("a refused Media path shows every refusal the save gave", async () => {
   assert.deepEqual(refusals(box).sort(), [INSIDE, `media_paths.library.path ${other}`]);
 });
 
+// #2485: each half says what its own path takes, in its own words; the form still reads the overlap once.
+test("an overlap's other half, in words of its own, does not read again in the place's form", async () => {
+  const outside = "A folder outside Media path library";
+  const hold = "A folder that does not hold Media path films";
+  const elsewhere = "A folder that does not hold Media path films-hd";
+  const page = await mount(
+    subpage("library"),
+    "/settings/library",
+    library([[refused("media_paths.films.path", outside), refused("media_paths.library.path", hold), refused("media_paths.other.path", elsewhere)]]),
+  );
+  const box = await addFilms(page);
+  assert.deepEqual(refusals(box).sort(), [outside, `media_paths.other.path ${elsewhere}`]);
+});
+
 // The Media paths are drawn apart from the Library's other fields, so a refusal under them shows with its key.
 test("a Library save refused at a Media path shows that refusal", async () => {
   const fixture = library([[refused("media_paths.library.path", INSIDE)]]);

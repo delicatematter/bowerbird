@@ -19,6 +19,8 @@ type FormProps = {
   actions?: ReactNode;
   /** What it saved, for the Notice, or false when it did not. */
   onSubmit: () => Promise<Saved>;
+  /** Every send, `ready` or not: a refusal waiting for its field to be left shows (`useShown`). */
+  onAttempt?: () => void;
   children: ReactNode;
 };
 
@@ -76,6 +78,7 @@ export function Dialog(
       onKeyDown={enterSubmits}
       onSubmit={(event) => {
         event.preventDefault();
+        props.onAttempt?.();
         if (!props.busy && props.ready !== false) void sayDone(props.submit, props.onSubmit());
       }}
     >
@@ -118,6 +121,7 @@ export function FormPage(props: FormProps & PageParts) {
       onKeyDown={formKeys(cancel)}
       onSubmit={(event) => {
         event.preventDefault();
+        props.onAttempt?.();
         if (!props.busy && props.ready !== false) void sayDone(props.submit, props.onSubmit());
       }}
     >
@@ -161,6 +165,7 @@ export function DraftDialog(props: DraftForm & { label: string; dirty?: boolean;
       ready={props.ready !== false && draft.changes > 0}
       busy={draft.saving}
       actions={<Refusals />}
+      onAttempt={draft.attempt}
       onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
     />
   );
@@ -175,6 +180,7 @@ export function DraftPage(props: DraftForm & PageParts) {
       ready={props.ready !== false && draft.changes > 0}
       busy={draft.saving}
       actions={<Refusals />}
+      onAttempt={draft.attempt}
       onSubmit={() => draft.save().then((worked) => worked && { name: props.name })}
     />
   );

@@ -49,8 +49,24 @@ impl OwnFolders {
         self
     }
 
-    /// Why each Media path that may not be used may not, as the disk is now. Blocks on file I/O.
+    /// Why each Media path that may not be used may not, as the disk is now, naming the clash:
+    /// a Warning's words. Blocks on file I/O.
     pub fn overlaps(&self, library: &Library) -> BTreeMap<MediaPathId, String> {
+        (self.clashes(library).into_iter())
+            .map(|(id, clash)| (id, clash.named))
+            .collect()
+    }
+
+    /// For `Config::kind_validated`: an overlapping Media path is refused at load and save,
+    /// saying what its path takes (#2485).
+    pub fn validate(&self, library: &Library) -> Vec<ValidationError> {
+        (self.clashes(library).into_iter())
+            .map(|(id, clash)| ValidationError::new(format!("media_paths.{id}.path"), clash.takes))
+            .collect()
+    }
+
+    /// Each Media path's first clash. Blocks on file I/O.
+    fn clashes(&self, library: &Library) -> BTreeMap<MediaPathId, Clash> {
         let folders: Vec<(&OwnFolder, Resolved)> = self
             .folders
             .iter()
@@ -65,39 +81,46 @@ impl OwnFolders {
                     continue;
                 };
                 // Never a Media path's path: what was typed may be a secret (invariant 6).
-                let why = format!(
-                    "Media path {id} {} {} ({})",
-                    overlap.words(),
-                    folder.name,
-                    own.path.display()
-                );
-                found.entry((*id).clone()).or_insert(why);
+                let folder = format!("{} ({})", folder.name, own.path.display());
+                let clash = Clash {
+                    named: format!("Media path {id} {} {folder}", overlap.words()),
+                    takes: overlap.takes(&folder),
+                };
+                found.entry((*id).clone()).or_insert(clash);
             }
         }
         for (i, (id, media_path)) in media_paths.iter().enumerate() {
             for (other_id, other) in &media_paths[i + 1..] {
-                let why = match (media_path.within(other), other.within(media_path)) {
-                    (true, true) => {
-                        format!("Media path {id} is the same folder as Media path {other_id}")
-                    }
-                    (true, false) => format!("Media path {id} is inside Media path {other_id}"),
-                    (false, true) => format!("Media path {other_id} is inside Media path {id}"),
+                let overlap = match (media_path.within(other), other.within(media_path)) {
+                    (true, true) => Overlap::Same,
+                    (true, false) => Overlap::Inside,
+                    (false, true) => Overlap::Holds,
                     (false, false) => continue,
                 };
-                found.entry((*id).clone()).or_insert_with(|| why.clone());
-                found.entry((*other_id).clone()).or_insert(why);
+                let named = match overlap {
+                    Overlap::Holds => format!("Media path {other_id} is inside Media path {id}"),
+                    _ => format!("Media path {id} {} Media path {other_id}", overlap.words()),
+                };
+                let ours = Clash {
+                    named: named.clone(),
+                    takes: overlap.takes(&format!("Media path {other_id}")),
+                };
+                let theirs = Clash {
+                    named,
+                    takes: overlap.turned().takes(&format!("Media path {id}")),
+                };
+                found.entry((*id).clone()).or_insert(ours);
+                found.entry((*other_id).clone()).or_insert(theirs);
             }
         }
         found
     }
+}
 
-    /// For `Config::kind_validated`: an overlapping Media path is refused at load and save.
-    pub fn validate(&self, library: &Library) -> Vec<ValidationError> {
-        self.overlaps(library)
-            .into_iter()
-            .map(|(id, why)| ValidationError::new(format!("media_paths.{id}.path"), why))
-            .collect()
-    }
+/// A Media path's clash, in a Warning's words and in its refused field's.
+struct Clash {
+    named: String,
+    takes: String,
 }
 
 /// How a Media path stands to a folder it overlaps.
@@ -335,6 +358,69 @@ mod tests {
         );
         let validated = own.validate(&library(&[("films", data.join("cache"))]));
         assert_eq!(validated[0].field, "media_paths.films.path");
+    }
+
+    /// #2485: a refused Media path says what its path takes, as the save path's refusal does
+    /// (#2435); the Warning still names the clash.
+    #[test]
+    fn a_refused_media_path_says_what_its_path_takes() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = fs::canonicalize(temp.path()).unwrap();
+        let data = base.join("data");
+        fs::create_dir_all(base.join("pool/films")).unwrap();
+        let own = own(&data);
+        let takes = |media_paths: &[(&str, PathBuf)]| -> Vec<(String, String)> {
+            (own.validate(&library(media_paths)).into_iter())
+                .map(|error| (error.field, error.message))
+                .collect()
+        };
+        let path = |id: &str| format!("media_paths.{id}.path");
+
+        let state = format!("the state folder ({})", data.display());
+        assert_eq!(
+            takes(&[("films", base.clone())]),
+            [(
+                path("films"),
+                format!("A folder that does not hold {state}")
+            )]
+        );
+        let cache = format!("the cache folder ({})", data.join("cache").display());
+        assert_eq!(
+            takes(&[("films", data.join("cache/a"))]),
+            [(path("films"), format!("A folder outside {cache}"))]
+        );
+        assert_eq!(
+            takes(&[("films", data.join("cache"))]),
+            [(path("films"), format!("A folder apart from {cache}"))]
+        );
+        assert_eq!(
+            takes(&[
+                ("all", base.join("pool")),
+                ("films", base.join("pool/films")),
+            ]),
+            [
+                (
+                    path("all"),
+                    "A folder that does not hold Media path films".into()
+                ),
+                (path("films"), "A folder outside Media path all".into()),
+            ]
+        );
+        assert_eq!(
+            takes(&[
+                ("a", base.join("pool/films")),
+                ("b", base.join("pool/films/")),
+            ]),
+            [
+                (path("a"), "A folder apart from Media path b".into()),
+                (path("b"), "A folder apart from Media path a".into()),
+            ]
+        );
+        let warned = own.overlaps(&library(&[("films", base.clone())]));
+        assert_eq!(
+            warned[&MediaPathId::new("films")],
+            format!("Media path films holds {state}")
+        );
     }
 
     /// A symlink is resolved: the message names where it leads, and a link that changes

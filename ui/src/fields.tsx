@@ -83,6 +83,9 @@ type Draft = {
   forgetSecret: (name: string) => void;
   changes: number;
   saving: boolean;
+  /** Once a save was tried: every refusal shows, in fields never left too (`useShown`). */
+  tried: boolean;
+  attempt: () => void;
   /** A save that failed as a whole, not by field. */
   failed?: OperationError;
   /** True once nothing refused it. With `stay`, a form's `onSaved` is not called: it stays open. */
@@ -121,6 +124,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   const [forgotten, setForgotten] = useState<string[]>([]);
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
   const [saving, setSaving] = useState(false);
+  const [tried, setTried] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
   const [done, setDone] = useState(0);
   // A link or Back held by the guard while the leave question is open.
@@ -232,9 +236,11 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
   };
 
   const save = async (stay?: boolean): Promise<boolean> => {
+    setTried(true);
     // A cadence refused where it was typed is not sent; its row may be off screen.
     if (Object.values(schedules).some((edit) => everyError(edit.when.trim()))) {
-      document.querySelector<HTMLInputElement>("tr[data-schedule] input[aria-invalid]")?.focus();
+      // Once React has drawn the refusal.
+      setTimeout(() => document.querySelector<HTMLInputElement>("tr[data-schedule] input[aria-invalid]")?.focus());
       return false;
     }
     setSaving(true);
@@ -242,6 +248,8 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     try {
       const [schedulesSaved, settingsSaved] = await Promise.all([saveSchedules(), saveSettings()]);
       const worked = schedulesSaved && settingsSaved;
+      // The provider outlives a save: a field typed in next is judged once left again.
+      if (worked) setTried(false);
       if (!worked) setTimeout(stopAt); // Once React has drawn the refusals.
       else if (!stay) setDone((n) => n + 1);
       announceChange();
@@ -266,6 +274,7 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
     setScheduleErrors({});
     setErrors([]);
     setFailed(undefined);
+    setTried(false);
   };
 
   const bar = (where: string) =>
@@ -303,6 +312,8 @@ export function DraftProvider({ children, onSaved }: { children: ReactNode; onSa
         forgetSecret,
         changes,
         saving,
+        tried,
+        attempt: () => setTried(true),
         failed,
         save,
       }}

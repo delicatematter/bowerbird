@@ -80,6 +80,7 @@ test("a wrong cadence is refused where it is typed and never sent", async () => 
   const page = await mount(Page, "/settings/schedules", answers);
   const every = page.find<HTMLInputElement>("feed_poll every", "input");
   await page.type(every, "15 minutes");
+  await page.leave(every);
   assert.ok(page.find("A length of time, like 1w2d, 6h or 90s"));
   assert.equal(every.getAttribute("aria-invalid"), "true");
   await page.type(every, "30s");

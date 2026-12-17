@@ -54,6 +54,7 @@ test("a Name is made one the server takes as typed, and a taken one is refused b
     assert.equal(beside(page), undefined, typed);
   }
   await page.type(nameInput(page), "taken-one");
+  await page.leave(nameInput(page));
   assert.equal(beside(page), "Taken");
   assert.equal(add(page).disabled, true);
 });
