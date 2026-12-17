@@ -612,6 +612,27 @@ impl Config {
         Ok((writes, errors))
     }
 
+    /// For each of `ids`, what a save deleting that `K` item alone would refuse, by the save's
+    /// own check, for a page to say before anyone asks. An id with no refusal is absent.
+    pub async fn delete_refused<K: ConfigKind>(
+        &self,
+        ids: Vec<K::Id>,
+    ) -> Result<BTreeMap<K::Id, Vec<String>>, ConfigError> {
+        let mut refused = BTreeMap::new();
+        for id in ids {
+            let delete = Change {
+                kind: K::KEY.to_owned(),
+                id: id.clone().into(),
+                item: None,
+            };
+            let errors = self.refusals(vec![delete], BTreeSet::new()).await?;
+            if !errors.is_empty() {
+                refused.insert(id, errors.into_iter().map(|error| error.message).collect());
+            }
+        }
+        Ok(refused)
+    }
+
     /// [`Self::check_stored`] on the store's connection: what a save of `changes` refuses.
     pub(crate) async fn refusals(
         &self,

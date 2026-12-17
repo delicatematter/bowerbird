@@ -273,6 +273,7 @@ impl World {
             search_at_of,
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
             pick_of,
+            &bowerbird_wants::testing::no_remove_refused(),
         )
         .unwrap();
         registry

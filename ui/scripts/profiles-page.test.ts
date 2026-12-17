@@ -32,7 +32,7 @@ const PROFILES = [
 async function profilesPage(): Promise<Page> {
   let chosen = "made-up-hd";
   return mount(Profiles, "/settings/profiles", {
-    profile_list: () => ({ profiles: PROFILES, new_want_profile_id: chosen, titles: { "made-up-hd": 3 } }),
+    profile_list: () => ({ profiles: PROFILES, new_want_profile_id: chosen, titles: { "made-up-hd": 3 }, remove_refused: {} }),
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up-small", errors: [], item: { levels: [] } }] }] },
     new_want_profile_set: (args: Record<string, unknown>) => {
       chosen = String(args.profile_id);
@@ -100,23 +100,29 @@ test("Make default saves at once and moves the badge", async () => {
   assert.doesNotMatch(words(row(page, "made-up-hd")), /Default/);
 });
 
-/** The Profiles page with `made-up-small`, a file of its own, had by `titles` Titles. */
-const removable = (titles: number) =>
+/** The Profiles page with `made-up-small`, a file of its own, had by `titles` Titles; the server refuses its removal as `refused` says. */
+const removable = (titles: number, refused?: string[]) =>
   mount(Profiles, "/settings/profiles", {
-    profile_list: { profiles: PROFILES, new_want_profile_id: "made-up-hd", titles: titles ? { "made-up-small": titles } : {} },
+    profile_list: {
+      profiles: PROFILES,
+      new_want_profile_id: "made-up-hd",
+      titles: titles ? { "made-up-small": titles } : {},
+      remove_refused: refused ? { "made-up-small": refused } : {},
+    },
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up-small", errors: [], item: { levels: [] } }] }] },
     settings_save: { errors: [], config: [], settings: [], secrets: [], restarting: false, change: "1 Config item" },
   });
 
 const saves = () => calls.filter((call) => call.name === "settings_save").map((call) => call.args.config);
 
-// #2219: the save refuses it, as its Titles would be left on a Profile that is gone.
-test("Remove on a Profile Titles have states how many and removes nothing", async () => {
-  const page = await removable(2);
+// #2219, #2310: the save refuses it, as its Titles would be left on a Profile that is gone; the server says so.
+// Mutation: the row ignores `remove_refused`: it asks "Remove made-up-small?" and Remove is live.
+test("Remove on a Profile the save refuses says the server's reason and removes nothing", async () => {
+  const page = await removable(2, ["used by 2 Titles: A Film (2001), Another Film (2001)"]);
   await page.click(page.find("Remove made-up-small", "button"));
   const confirm = page.findAll((element) => element.classList.contains("confirm"))[0];
   assert.ok(confirm);
-  assert.match(words(confirm), /^Used by 2 Titles Remove Keep$/);
+  assert.match(words(confirm), /^Used by 2 Titles: A Film \(2001\), Another Film \(2001\) Remove Keep$/);
   const remove = page.find<HTMLButtonElement>("Remove", "button");
   assert.ok(remove.disabled);
   await page.click(remove);
@@ -197,6 +203,7 @@ test("a saved built-in reads Reset, one of a new id Remove, and a reset's confir
       profiles: [profile("made-up-hd", [], "replaces_builtin"), profile("made-up-small", [], "added")],
       new_want_profile_id: "made-up-hd",
       titles: { "made-up-hd": 3 },
+      remove_refused: {},
     },
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [item("made-up-hd"), item("made-up-small")] }] },
     settings_save: { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] },
@@ -223,7 +230,7 @@ test("a saved built-in reads Reset, one of a new id Remove, and a reset's confir
 test("a refused file at a built-in's id reads Reset, one at a new id Remove", async () => {
   const refused = (id: string) => ({ id, errors: [{ field: "levels.0.min", message: "not a rate" }], item: { levels: [] } });
   const page = await mount(Profiles, "/settings/profiles", {
-    profile_list: { profiles: [profile("made-up-hd", [])], new_want_profile_id: "made-up-hd", titles: {} },
+    profile_list: { profiles: [profile("made-up-hd", [])], new_want_profile_id: "made-up-hd", titles: {}, remove_refused: {} },
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [refused("made-up-hd"), refused("made-up-gone")] }] },
   });
   assert.ok(page.find("Reset made-up-hd", "button"));

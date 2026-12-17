@@ -96,6 +96,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &bowerbird_wants::testing::no_search_at(),
         &bowerbird_wants::want::adopts_nothing(),
         &bowerbird_wants::testing::no_picks(),
+        &bowerbird_wants::testing::no_remove_refused(),
     )
     .unwrap();
     let tmdb = Tmdb::new(Live::fixed(settings), &url, http, &caches, secrets.clone()).unwrap();

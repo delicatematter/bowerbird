@@ -323,6 +323,7 @@ fn app(
         &engine.search_at_of(),
         &bowerbird_library::media_file::adopt_kept_of(library_config.clone()),
         &engine.pick_of(),
+        &remove_refused_of(config.clone()),
     )?;
     bowerbird_library::register(
         &mut registry,
@@ -400,6 +401,17 @@ fn app(
         config_pointers,
         unknown_keys,
         save_path_overlap,
+    })
+}
+
+/// [`bowerbird_config::Config::delete_refused`] for Profiles, as `profile_list` asks it.
+fn remove_refused_of(config: bowerbird_config::Config) -> bowerbird_wants::want::RemoveRefusedOf {
+    Arc::new(move |ids| {
+        let config = config.clone();
+        Box::pin(async move {
+            let refused = config.delete_refused::<bowerbird_core::Profile>(ids).await;
+            refused.map_err(bowerbird_core::OperationError::from)
+        })
     })
 }
 

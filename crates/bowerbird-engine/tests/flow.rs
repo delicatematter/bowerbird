@@ -2772,6 +2772,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &bowerbird_wants::testing::no_search_at(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
             &bowerbird_wants::testing::no_picks(),
+            &bowerbird_wants::testing::no_remove_refused(),
         )
         .unwrap();
         let context = bowerbird_core::CallContext {
@@ -2877,6 +2878,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
             &engine.search_at_of(),
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
             &engine.pick_of(),
+            &bowerbird_wants::testing::no_remove_refused(),
         )
         .unwrap();
         let call = |name: &'static str, input: serde_json::Value| {

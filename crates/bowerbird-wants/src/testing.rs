@@ -34,6 +34,11 @@ pub fn no_ask_again() -> crate::want::AskAgainOf {
     })
 }
 
+/// Refuses removing no Profile: for a test with no Config area, whose save it is.
+pub fn no_remove_refused() -> crate::want::RemoveRefusedOf {
+    Arc::new(|_| Box::pin(async { Ok(std::collections::BTreeMap::new()) }))
+}
+
 /// `engine.languages` at its default: for a test with no engine, whose setting it is.
 pub fn default_languages() -> bowerbird_rules::LanguagesOf {
     Arc::new(|| vec![bowerbird_core::Language::Original])

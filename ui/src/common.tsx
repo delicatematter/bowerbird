@@ -19,6 +19,7 @@ import type {
   WantState,
 } from "./types";
 import {
+  capitalized,
   kindWord,
   partWord,
   wantLine,
@@ -389,6 +390,16 @@ export function ErrorWords({ error }: { error: OperationError }) {
 /** Server text's `code` spans (a doc comment's, a refusal's) in code font, never as backticks (#2222). */
 export function withCode(text: string): ReactNode {
   return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
+}
+
+/** A Remove's refusals, as the server words them, in one line. */
+export function refusalWords(reasons: string[]): ReactNode {
+  return reasons.map((why, index) => (
+    <Fragment key={index}>
+      {index > 0 && " · "}
+      {withCode(capitalized(why))}
+    </Fragment>
+  ));
 }
 
 /** An empty list (ui.md, "An empty list reads one way"): "No <things>" and at most one action. */

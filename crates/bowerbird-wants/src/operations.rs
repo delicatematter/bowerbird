@@ -35,6 +35,7 @@ pub fn register(
     search_at_of: &want::SearchAtOf,
     adopt_kept_of: &want::AdoptKeptOf,
     pick_of: &want::PickOf,
+    remove_refused_of: &want::RemoveRefusedOf,
 ) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
@@ -51,6 +52,7 @@ pub fn register(
         .register(ProfileList {
             store: store.clone(),
             profiles: profiles.clone(),
+            remove_refused_of: remove_refused_of.clone(),
         })?
         .register(NewWantProfileSet {
             store: store.clone(),
@@ -484,11 +486,14 @@ pub struct ProfileListOutput {
     pub new_want_profile_id: ProfileId,
     /// Titles (not removed) per Profile; a Profile no Title has is absent.
     pub titles: BTreeMap<ProfileId, u32>,
+    /// What settings_save would refuse removing a Config Profile for; one it takes is absent.
+    pub remove_refused: BTreeMap<ProfileId, Vec<String>>,
 }
 
 pub struct ProfileList {
     store: Store,
     profiles: Profiles,
+    remove_refused_of: want::RemoveRefusedOf,
 }
 
 impl Operation for ProfileList {
@@ -509,6 +514,7 @@ impl Operation for ProfileList {
         _: NoInput,
     ) -> Result<ProfileListOutput, OperationError> {
         let profiles = self.profiles.clone();
+        let summaries = ProfileSummary::all(&self.profiles);
         let (new_want_profile_id, titles) = self
             .store
             .call(move |connection| {
@@ -518,10 +524,16 @@ impl Operation for ProfileList {
                 ))
             })
             .await?;
+        let files = (summaries.iter())
+            .filter(|profile| profile.origin != bowerbird_core::config::ItemOrigin::Builtin)
+            .map(|profile| profile.id.clone())
+            .collect();
+        let remove_refused = (self.remove_refused_of)(files).await?;
         Ok(ProfileListOutput {
-            profiles: ProfileSummary::all(&self.profiles),
+            profiles: summaries,
             new_want_profile_id,
             titles,
+            remove_refused,
         })
     }
 }

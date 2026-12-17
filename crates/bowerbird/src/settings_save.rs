@@ -1314,6 +1314,8 @@ async fn adopted_profile_never_names_a_removed_profile() {
         .map(|profile| &profile["id"])
         .collect();
     assert!(ids.contains(&&json!("kept")), "{listed}");
+    let refused = json!({"kept": ["the Library's adopted_profile names it"]});
+    assert_eq!(listed["remove_refused"], refused, "{listed}");
 
     // Removed with the Library moved off it in the same save.
     let both = json!({"config": [
@@ -1343,6 +1345,41 @@ async fn adopted_profile_never_names_a_removed_profile() {
         &json!([{"field": "adopted_profile", "message": "no such Profile"}]),
         "{listed}"
     );
+}
+
+/// #2310: profile_list says why removing a Profile is refused in the save's own words, and
+/// nothing for one a save removes or resets.
+#[tokio::test]
+async fn profile_list_serves_the_refusal_the_save_gives() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
+    let change = |id: &str, item: &Value| json!({"kind": "profile", "id": id, "item": item});
+    let save =
+        async |changes: Vec<Value>| call(&app, "settings_save", json!({"config": changes})).await;
+    let saved = save(vec![change("kept", &profile), change("1080p", &profile)]).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    let ask = async |name: &str, profile: &str| {
+        let input = json!({"kind": "film", "name": name, "year": 2001, "profile_id": profile});
+        call(&app, "want_add", input).await
+    };
+    ask("A Film", "kept").await;
+    ask("Another Film", "1080p").await;
+    let refused = async || call(&app, "profile_list", json!({})).await["remove_refused"].clone();
+
+    let said = save(vec![change("kept", &Value::Null)]).await;
+    let message = &said["errors"][0]["message"];
+    assert_eq!(message, "used by 1 Title: A Film (2001)", "{said}");
+    assert_eq!(refused().await, json!({"kept": [message]}));
+
+    ask("A Film", "1080p").await;
+    assert_eq!(refused().await, json!({}));
+    let said = save(vec![
+        change("kept", &Value::Null),
+        change("1080p", &Value::Null),
+    ])
+    .await;
+    assert_eq!(said["errors"], json!([]), "{said}");
 }
 
 /// #2092: a file at a built-in Profile's id that is refused at load leaves the built-in in

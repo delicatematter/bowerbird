@@ -87,6 +87,7 @@ const profiles: Answers = {
     profiles: [{ id: "made-up-hd", origin: "builtin", levels: [level("4GB", "10GB", "20GB")], item: { levels: [] }, choose_after: "1h", tolerance: "10%", description: null }],
     new_want_profile_id: "made-up-hd",
     titles: {},
+    remove_refused: {},
   },
   config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [] }] },
 };

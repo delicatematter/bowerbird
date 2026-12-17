@@ -241,6 +241,7 @@ fn registry(
         &bowerbird_wants::testing::no_search_at(),
         &bowerbird_wants::want::adopts_nothing(),
         &bowerbird_wants::testing::no_picks(),
+        &bowerbird_wants::testing::no_remove_refused(),
     )
     .unwrap();
     let tmdb = Tmdb::new(

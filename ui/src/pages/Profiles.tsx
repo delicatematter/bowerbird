@@ -2,7 +2,7 @@ import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { Confirm, useConfirm } from "../confirm";
-import { ErrorBox, fieldOf, ItemTrouble, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
+import { ErrorBox, fieldOf, ItemTrouble, Loading, toOperationError, refusalWords, useAction, useChoices, useLoad } from "../common";
 import { FieldError, type InputProps } from "../fields";
 import { AddButton } from "../form";
 import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from "../level-bar";
@@ -51,7 +51,7 @@ export function Profiles() {
       </section>
     );
   }
-  const { profiles, titles, new_want_profile_id } = loaded.value;
+  const { profiles, titles, remove_refused, new_want_profile_id } = loaded.value;
   const onDisk = new Map((files.value.kinds[0]?.items ?? []).map((item) => [item.id, item]));
   const ids = [...new Set([...profiles.map((profile) => profile.id), ...onDisk.keys()])].sort();
   const scale = scaleOf(profiles.flatMap((profile) => profile.levels.flatMap((level) => Object.values(marksOf(level)))));
@@ -82,6 +82,7 @@ export function Profiles() {
               profile={profiles.find((profile) => profile.id === id)}
               file={onDisk.get(id)}
               titles={titles[id]}
+              removeRefused={remove_refused[id]}
               isDefault={id === new_want_profile_id}
               scale={scale}
             />
@@ -92,15 +93,23 @@ export function Profiles() {
   );
 }
 
-function ProfileRow(props: { id: string; profile?: ProfileSummary; reset: boolean; file?: Item; titles?: number; isDefault: boolean; scale: Scale }) {
+function ProfileRow(props: {
+  id: string;
+  profile?: ProfileSummary;
+  reset: boolean;
+  file?: Item;
+  titles?: number;
+  removeRefused?: string[];
+  isDefault: boolean;
+  scale: Scale;
+}) {
   const { id, profile, file, reset } = props;
   const action = useAction();
   const confirm = useConfirm();
   const remove = useAction();
   const verb = reset ? "Reset" : "Remove";
   const used = props.titles ? countOf(props.titles, "Title") : undefined;
-  // The save refuses it: its Titles would be left on a Profile that is gone. A reset leaves the built-in.
-  const refused = !reset && used !== undefined;
+  const refused = props.removeRefused ?? [];
   return (
     <>
       <tr data-item={`profile/${id}`}>
@@ -147,11 +156,13 @@ function ProfileRow(props: { id: string; profile?: ProfileSummary; reset: boolea
               as="span"
               action={verb}
               busy={remove.pending}
-              refused={refused}
+              refused={refused.length > 0}
               onConfirm={() => remove.run(() => saveItems([{ kind: "profile", id, item: null }]), confirm.done)}
               onBack={confirm.back}
             >
-              {refused ? `Used by ${used}` : `${verb} ${id}${reset ? " to built-in" : ""}?${used ? ` Used by ${used}` : ""}`}
+              {refused.length > 0
+                ? refusalWords(refused)
+                : `${verb} ${id}${reset ? " to built-in" : ""}?${used ? ` Used by ${used}` : ""}`}
             </Confirm>
             {remove.error && <ErrorBox error={remove.error} />}
           </td>

@@ -4347,6 +4347,8 @@ export type ProfileListOutput = {
   new_want_profile_id: ProfileId;
   /** By id. */
   profiles: ProfileSummary[];
+  /** What settings_save would refuse removing a Config Profile for; one it takes is absent. */
+  remove_refused: Record<string, string[]>;
   /** Titles (not removed) per Profile; a Profile no Title has is absent. */
   titles: Record<string, number>;
 };

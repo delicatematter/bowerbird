@@ -1,9 +1,9 @@
 // What a Settings subpage edits of Config and the settings: only the keys and Config kinds
 // `settings-homes.json` gives it, each drawn from its Field.
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Confirm, useConfirm } from "../confirm";
-import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, withCode } from "../common";
+import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths, refusalWords } from "../common";
 import { PlacementRules, ruleWords } from "../placement-rule-list";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
 import { RULE_KINDS, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
@@ -29,7 +29,6 @@ import type {
 } from "../types";
 import {
   COVERED_LABEL,
-  capitalized,
   NOT_VALID_YAML,
   PLACEMENT_METHOD_LABEL,
   PLACEMENT_METHOD_WORDS,
@@ -786,12 +785,7 @@ function MediaPathRow(props: {
               onBack={confirm.back}
             >
               {removeRefused.length > 0 ? (
-                removeRefused.map((why, index) => (
-                  <Fragment key={index}>
-                    {index > 0 && " · "}
-                    {withCode(capitalized(why))}
-                  </Fragment>
-                ))
+                refusalWords(removeRefused)
               ) : (
                 <>
                   Remove {id}?
