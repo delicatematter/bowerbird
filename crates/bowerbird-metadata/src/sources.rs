@@ -150,6 +150,10 @@ impl MetadataSource for Sources {
         self.of(kind).lookup(kind, ids)
     }
 
+    fn tvdb_id_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<u64, OperationError>> {
+        self.shows().tvdb_id_by_slug(slug)
+    }
+
     fn requests_sent(&self) -> u64 {
         self.tmdb.requests_sent()
             + self.radarr_metadata.requests_sent()
@@ -301,6 +305,11 @@ impl MetadataSource for Watched {
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
         self.watch(move || self.source.lookup(kind, ids)).boxed()
+    }
+
+    fn tvdb_id_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<u64, OperationError>> {
+        self.watch(move || self.source.tvdb_id_by_slug(slug))
+            .boxed()
     }
 
     fn requests_sent(&self) -> u64 {

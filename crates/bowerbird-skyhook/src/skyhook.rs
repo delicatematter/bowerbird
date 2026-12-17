@@ -69,6 +69,21 @@ impl Skyhook {
         Ok(show.into_metadata(kind))
     }
 
+    /// Skyhook reads no slug, so one search by the slug's words, kept only on an exact
+    /// match: a near name is never taken for it.
+    async fn tvdb_id_of_slug(&self, slug: &str) -> Result<u64, OperationError> {
+        let found = self.search_term(&slug.replace('-', " ")).await?;
+        (found.into_iter())
+            .find(|show| show.slug.as_deref() == Some(slug))
+            .map(|show| show.tvdb_id)
+            .ok_or_else(|| {
+                OperationError::new(
+                    ErrorKind::NotFound,
+                    format!("Skyhook has no show with the TheTVDB slug {slug}"),
+                )
+            })
+    }
+
     async fn tvdb_id(&self, ids: &ExternalIds) -> Result<u64, OperationError> {
         let term = match (ids.tmdb_id, &ids.imdb_id) {
             (Some(tmdb_id), _) => format!("tmdb:{tmdb_id}"),
@@ -101,6 +116,10 @@ impl MetadataSource for Skyhook {
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
         self.lookup_show(kind, ids).boxed()
+    }
+
+    fn tvdb_id_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<u64, OperationError>> {
+        self.tvdb_id_of_slug(slug).boxed()
     }
 
     fn requests_sent(&self) -> u64 {

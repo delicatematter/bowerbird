@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::date;
 use crate::frequency::Frequency;
-use crate::operation::OperationError;
+use crate::operation::{ErrorKind, OperationError};
 use crate::text_enum;
 use crate::title::{ExternalIds, Kind};
 
@@ -25,6 +25,16 @@ pub trait MetadataSource: Send + Sync {
         kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>>;
+
+    /// TheTVDB's id of the show its site links by `slug` (`thetvdb.com/series/<slug>`).
+    /// `not_found` when no show has it; with no call from a source that reads no slug.
+    fn tvdb_id_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<u64, OperationError>> {
+        let refused = OperationError::new(
+            ErrorKind::NotFound,
+            format!("this source reads no TheTVDB slug: {slug}"),
+        );
+        Box::pin(std::future::ready(Err(refused)))
+    }
 
     /// Requests sent past the cache since start: what the Call budget spends.
     fn requests_sent(&self) -> u64;

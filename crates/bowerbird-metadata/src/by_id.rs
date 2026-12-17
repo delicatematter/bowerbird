@@ -1,5 +1,5 @@
-//! A search typed as one external id (#2210): `title_search` answers that Title alone, never
-//! a search by name.
+//! A search typed as one external id (#2210), or a TheTVDB link by slug (#2217):
+//! `title_search` answers that Title alone, never a search by name.
 
 use bowerbird_core::{ExternalIds, Kind};
 
@@ -9,6 +9,8 @@ pub(crate) struct SearchedId {
     /// The Kind the id itself names: a TMDB link's `movie` or `tv`, TheTVDB's show.
     kind: Option<Kind>,
     pub(crate) ids: ExternalIds,
+    /// From `thetvdb.com/series/<slug>`: `ids` is empty until the source reads it.
+    pub(crate) slug: Option<String>,
 }
 
 impl SearchedId {
@@ -26,8 +28,9 @@ impl SearchedId {
 }
 
 /// `tt0000001`; `imdb:`, `tmdb:` or `tvdb:` and a number; or an IMDb, TMDB or TheTVDB link
-/// that holds the number. `None` for anything else, which is a name.
+/// that holds the number or a show's slug. `None` for anything else, which is a name.
 pub(crate) fn searched_id(text: &str) -> Option<SearchedId> {
+    // TheTVDB's slugs are lowercase, so a typed `A-Name` reads as `a-name`.
     let lower = text.trim().to_ascii_lowercase();
     if let Some(imdb_id) = imdb(&lower) {
         return Some(imdb_of(imdb_id));
@@ -72,8 +75,12 @@ fn link(lower: &str) -> Option<SearchedId> {
                     .map(|id| tmdb(Some(Kind::Show), id))
             }
         }
-        // `/series/81189`. A link by the show's slug holds no number: #2217.
-        "thetvdb.com" => after("series").and_then(number).map(tvdb),
+        // `/series/81189` or `/series/a-name`. A slug of digits reads as the number: #2281.
+        "thetvdb.com" => after("series").and_then(|segment| {
+            number(segment)
+                .map(tvdb)
+                .or_else(|| slug(segment).map(tvdb_slug))
+        }),
         _ => None,
     }
 }
@@ -92,6 +99,13 @@ fn number(text: &str) -> Option<u64> {
     text.parse().ok().filter(|id| *id > 0)
 }
 
+/// TheTVDB's slugs are lowercase letters, digits and `-`.
+fn slug(segment: &str) -> Option<&str> {
+    let fits = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
+    (segment.bytes().any(|byte| byte.is_ascii_lowercase()) && segment.bytes().all(fits))
+        .then_some(segment)
+}
+
 fn imdb_of(imdb_id: String) -> SearchedId {
     SearchedId {
         kind: None,
@@ -99,6 +113,7 @@ fn imdb_of(imdb_id: String) -> SearchedId {
             imdb_id: Some(imdb_id),
             ..ExternalIds::default()
         },
+        slug: None,
     }
 }
 
@@ -109,6 +124,7 @@ fn tmdb(kind: Option<Kind>, tmdb_id: u64) -> SearchedId {
             tmdb_id: Some(tmdb_id),
             ..ExternalIds::default()
         },
+        slug: None,
     }
 }
 
@@ -119,6 +135,15 @@ fn tvdb(tvdb_id: u64) -> SearchedId {
             tvdb_id: Some(tvdb_id),
             ..ExternalIds::default()
         },
+        slug: None,
+    }
+}
+
+fn tvdb_slug(slug: &str) -> SearchedId {
+    SearchedId {
+        kind: Some(Kind::Show),
+        ids: ExternalIds::default(),
+        slug: Some(slug.to_owned()),
     }
 }
 
@@ -128,6 +153,10 @@ mod tests {
 
     fn read(text: &str) -> Option<(Option<Kind>, ExternalIds)> {
         searched_id(text).map(|typed| (typed.kind, typed.ids))
+    }
+
+    fn slug_of(text: &str) -> Option<String> {
+        searched_id(text).and_then(|typed| typed.slug)
     }
 
     #[test]
@@ -165,13 +194,34 @@ mod tests {
             "tmdb:0",
             "tmdb: a name",
             "Number: Two",
-            "https://thetvdb.com/series/a-name",
             "https://thetvdb.com/?tab=episode&seriesid=900004&id=900005",
             "https://example.org/movie/900002",
             "https://www.themoviedb.org/person/900005-a-name",
+            "https://thetvdb.com/series/a_name",
+            "https://thetvdb.com/series/-",
+            "https://thetvdb.com/movies/a-name",
+            "https://example.org/series/a-name",
         ] {
             assert_eq!(read(name), None, "{name}");
         }
+    }
+
+    #[test]
+    fn a_tvdb_link_by_slug_reads_as_the_slug_of_a_show() {
+        for link in [
+            "https://thetvdb.com/series/a-name-2021",
+            "https://www.thetvdb.com/series/A-Name-2021/",
+            "thetvdb.com/series/a-name-2021/seasons/official/1",
+            "https://thetvdb.com/series/a-name-2021#seasons",
+        ] {
+            assert_eq!(slug_of(link).as_deref(), Some("a-name-2021"), "{link}");
+            assert_eq!(read(link), Some((Some(Kind::Show), ExternalIds::default())));
+        }
+        assert_eq!(
+            slug_of("https://thetvdb.com/series/900004"),
+            None,
+            "a number"
+        );
     }
 
     #[test]

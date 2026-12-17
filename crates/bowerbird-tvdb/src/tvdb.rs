@@ -13,7 +13,8 @@ use tokio::sync::Mutex;
 
 use crate::tvdb_settings::TvdbSettings;
 use bowerbird_upstream::tvdb::{
-    Answer, ByRemoteId, ENGLISH, Episode, EpisodePage, SearchResult, Series, SignedIn, season_type,
+    Answer, ByRemoteId, ENGLISH, Episode, EpisodePage, SearchResult, Series, SeriesId, SignedIn,
+    season_type,
 };
 
 /// TheTVDB's API v4, unless a test points [`Tvdb::new`] elsewhere.
@@ -185,6 +186,11 @@ impl Tvdb {
             })
     }
 
+    async fn tvdb_id_of_slug(&self, slug: &str) -> Result<u64, OperationError> {
+        let series: Answer<SeriesId> = self.get(&format!("/series/slug/{slug}"), &[]).await?;
+        Ok(series.data.id)
+    }
+
     /// `None` through a relay.
     fn credentials(&self) -> Result<Option<Credentials>, OperationError> {
         let Some((settings, secrets)) = &self.own else {
@@ -274,6 +280,10 @@ impl MetadataSource for Tvdb {
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
         self.lookup_show(kind, ids).boxed()
+    }
+
+    fn tvdb_id_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<u64, OperationError>> {
+        self.tvdb_id_of_slug(slug).boxed()
     }
 
     fn requests_sent(&self) -> u64 {

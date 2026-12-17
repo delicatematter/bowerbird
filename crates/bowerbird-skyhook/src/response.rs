@@ -17,6 +17,9 @@ use serde::Deserialize;
 pub struct Show {
     pub tvdb_id: u64,
     pub title: String,
+    /// TheTVDB's, as its site links the show.
+    #[serde(default)]
+    pub slug: Option<String>,
     #[serde(default)]
     pub overview: Option<String>,
     #[serde(default)]

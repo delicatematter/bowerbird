@@ -98,6 +98,7 @@ pub struct ByRemoteId {
     pub series: Option<SeriesId>,
 }
 
+/// Also `GET /series/slug/{slug}`, whose record holds more than the id.
 #[derive(Debug, Deserialize)]
 pub struct SeriesId {
     pub id: u64,

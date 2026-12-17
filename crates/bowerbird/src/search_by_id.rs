@@ -4,7 +4,9 @@
 use bowerbird_tvdb::testing::KEY;
 use serde_json::{Value, json};
 
-use crate::relay_source::{OWN_TMDB_KEY, RELAY_TMDB_KEY, app, call, ok, relay, save, tmdb};
+use crate::relay_source::{
+    OWN_TMDB_KEY, RELAY_TMDB_KEY, StandInRelay, app, call, ok, relay, save, tmdb,
+};
 
 const LINK: &str = "https://www.themoviedb.org/movie/438631-a-name";
 
@@ -42,9 +44,7 @@ async fn a_tmdb_link_finds_its_film_with_one_lookup_direct_and_through_the_relay
     save(&relayed, through).await;
     let found = ok(&relayed, "title_search", json!({"name": LINK})).await;
     assert_eq!(only(&found)["title"]["ids"]["tmdb_id"], 438631);
-    let asked: Vec<String> = (relay.seen().into_iter())
-        .filter(|request| !request.contains("/about"))
-        .collect();
+    let asked = asked(&relay);
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert!(asked[0].contains("/tmdb/movie/438631"), "{asked:?}");
     assert_eq!(
@@ -61,8 +61,7 @@ async fn a_tvdb_id_finds_its_show_with_no_search_by_name() {
     let relay = relay(&tmdb, &tvdb).await;
     let dir = tempfile::tempdir().expect("temp dir");
     let app = app(dir.path(), &tmdb, &tvdb).await;
-    let through = json!({"values": {"metadata.shows": "relay", "relay.addresses": [relay.url]}});
-    save(&app, through).await;
+    save(&app, through(&relay)).await;
 
     let found = ok(&app, "title_search", json!({"name": "tvdb:900001"})).await;
     let show = only(&found);
@@ -71,9 +70,7 @@ async fn a_tvdb_id_finds_its_show_with_no_search_by_name() {
         (&json!("show"), &json!(900001))
     );
     assert_eq!(show["title"]["parts"], json!([]), "as a search answers it");
-    let asked: Vec<String> = (relay.seen().into_iter())
-        .filter(|request| !request.contains("/about"))
-        .collect();
+    let asked = asked(&relay);
     assert!(!asked.is_empty());
     assert!(
         asked
@@ -139,4 +136,105 @@ async fn an_id_the_source_does_not_know_finds_nothing() {
         .expect("an answer, not an error");
     assert_eq!(found["titles"], json!([]));
     assert_eq!(keys.lock().expect("keys").len(), 1, "one lookup");
+}
+
+const SLUG_LINK: &str = "https://thetvdb.com/series/harbor-lights";
+
+/// What the relay was asked for, but its `/about`.
+fn asked(relay: &StandInRelay) -> Vec<String> {
+    (relay.seen().into_iter())
+        .filter(|request| !request.contains("/about"))
+        .collect()
+}
+
+fn through(relay: &StandInRelay) -> Value {
+    json!({"values": {"metadata.shows": "relay", "relay.addresses": [relay.url]}})
+}
+
+/// #2217: a slug costs one call for the show's id, then the lookup a number link costs.
+#[tokio::test]
+async fn a_tvdb_link_by_slug_finds_its_show_by_its_id_never_by_name() {
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = app(dir.path(), &tmdb, &tvdb).await;
+    save(&app, through(&relay)).await;
+
+    let found = ok(
+        &app,
+        "title_search",
+        json!({"name": SLUG_LINK, "local": true}),
+    )
+    .await;
+    assert_eq!(found["titles"], json!([]), "no Title stores a slug");
+    assert_eq!(asked(&relay), Vec::<String>::new(), "local asks no one");
+
+    let found = ok(&app, "title_search", json!({"name": SLUG_LINK})).await;
+    assert_eq!(only(&found)["title"]["ids"]["tvdb_id"], 900001);
+    assert_eq!(only(&found)["title"]["parts"], json!([]));
+    let asked = asked(&relay);
+    assert!(
+        asked[0].contains("/tvdb/series/slug/harbor-lights"),
+        "{asked:?}"
+    );
+    assert!(
+        asked[1..]
+            .iter()
+            .all(|request| request.contains("/tvdb/series/900001")),
+        "then the show's lookup alone: {asked:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_slug_no_show_has_finds_nothing_with_one_call() {
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = app(dir.path(), &tmdb, &tvdb).await;
+    save(&app, through(&relay)).await;
+    let link = "https://thetvdb.com/series/no-such-show";
+    let found = call(&app, "title_search", json!({"name": link}))
+        .await
+        .expect("an answer, not an error");
+    assert_eq!(found["titles"], json!([]));
+    assert_eq!(asked(&relay).len(), 1, "{:?}", asked(&relay));
+}
+
+/// No Title stores its slug, so a held show costs the one call for its id and no lookup.
+#[tokio::test]
+async fn a_held_show_is_found_by_its_slug_with_one_call() {
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = app(dir.path(), &tmdb, &tvdb).await;
+    let shows = dir.path().join("shows");
+    std::fs::create_dir_all(&shows).expect("folder");
+    let library = json!({"kind": "library", "id": "library", "item": {"media_paths": [
+        {"id": "shows", "path": shows, "placement": [{"kind": "show"}]},
+    ], "default_for_films": "shows", "default_for_shows": "shows"}});
+    save(&app, json!({"config": [library]})).await;
+    save(&app, own_keys()).await;
+    let looked = ok(
+        &app,
+        "title_lookup",
+        json!({"kind": "show", "tvdb_id": 900001}),
+    )
+    .await;
+    let added = json!({"kind": "show", "name": looked["title"]["name"],
+        "ids": looked["title"]["ids"], "profile_id": "4k"});
+    let added = ok(&app, "want_add", added).await;
+    // The relay's File cache is empty: a lookup would show in what it was asked.
+    save(&app, through(&relay)).await;
+
+    let found = ok(&app, "title_search", json!({"name": SLUG_LINK})).await;
+    assert_eq!(only(&found)["known"]["want_id"], added["id"], "{found}");
+    let asked = asked(&relay);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(
+        asked[0].contains("/tvdb/series/slug/harbor-lights"),
+        "{asked:?}"
+    );
 }

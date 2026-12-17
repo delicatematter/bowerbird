@@ -76,3 +76,42 @@ async fn an_unknown_show_is_not_found() {
         .unwrap_err();
     assert_eq!(unknown.kind, ErrorKind::NotFound, "{unknown}");
 }
+
+/// #2217: Skyhook reads no slug. One search by its words finds the show whose slug it is,
+/// the second answer here; a near name, the first answer, is never taken for it.
+#[tokio::test]
+async fn a_slug_is_read_by_one_search_kept_only_on_an_exact_match() {
+    use bowerbird_http::testing::{Answer, replay};
+    use std::sync::{Arc, Mutex};
+
+    let terms = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&terms);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recorded");
+    // Every search answers Friends' recorded list, whatever its term.
+    let url = replay(dir, move |call| {
+        let term = call.query.get("term").cloned().unwrap_or_default();
+        seen.lock().unwrap().push(term);
+        Answer::Recorded("search_friends.json".into(), axum::http::StatusCode::OK)
+    })
+    .await
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let settings = SkyhookSettings {
+        url,
+        ..SkyhookSettings::default()
+    };
+    let skyhook = Skyhook::new(
+        settings,
+        HttpClient::new().unwrap(),
+        &Caches::new(dir.path().join("cache")),
+    )
+    .unwrap();
+
+    assert_eq!(
+        skyhook.tvdb_id_by_slug("friends-2021").await.unwrap(),
+        396947
+    );
+    assert_eq!(*terms.lock().unwrap(), ["friends 2021"], "one search");
+    let near = skyhook.tvdb_id_by_slug("friends-1999").await.unwrap_err();
+    assert_eq!(near.kind, ErrorKind::NotFound, "{near}");
+}

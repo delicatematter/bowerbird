@@ -263,7 +263,8 @@ impl Operation for TitleSearch {
 
 impl TitleSearch {
     /// The one Title with `typed`'s id: a stored one with no call, else one lookup per Kind
-    /// it may be, until one finds it. Not found anywhere is an empty answer.
+    /// it may be, until one finds it. Not found anywhere is an empty answer. A slug costs one
+    /// call first for its id: no Title stores it.
     async fn by_id(
         &self,
         typed: SearchedId,
@@ -271,7 +272,17 @@ impl TitleSearch {
         local: bool,
     ) -> Result<Vec<Found>, OperationError> {
         let kinds = typed.kinds(asked);
-        let ids = typed.ids;
+        let mut ids = typed.ids;
+        if let Some(slug) = typed.slug {
+            if local || kinds.is_empty() {
+                return Ok(Vec::new());
+            }
+            match self.source.tvdb_id_by_slug(&slug).await {
+                Ok(tvdb_id) => ids.tvdb_id = Some(tvdb_id),
+                Err(error) if error.kind == ErrorKind::NotFound => return Ok(Vec::new()),
+                Err(error) => return Err(error),
+            }
+        }
         let served = self.served.clone();
         let (stored_kinds, stored_ids) = (kinds.clone(), ids.clone());
         let stored = self

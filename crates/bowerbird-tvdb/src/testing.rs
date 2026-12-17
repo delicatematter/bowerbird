@@ -68,6 +68,11 @@ pub fn answer(call: &Call) -> Answer {
             "remoteid_unknown.json",
             StatusCode::OK,
         ),
+        ["", "series", "slug", slug] => known(
+            format!("series_slug_{slug}.json"),
+            "not_found.json",
+            StatusCode::NOT_FOUND,
+        ),
         ["", "series", id, "extended"] => known(
             format!("series_{id}_extended.json"),
             "not_found.json",

@@ -206,6 +206,13 @@ impl MetadataSource for Relay {
         .boxed()
     }
 
+    fn tvdb_id_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<u64, OperationError>> {
+        self.first_answer(Kind::Show, move |source| async move {
+            source.tvdb_id_by_slug(slug).await
+        })
+        .boxed()
+    }
+
     /// Through the relay only: the own sources count their own.
     fn requests_sent(&self) -> u64 {
         let connected = self

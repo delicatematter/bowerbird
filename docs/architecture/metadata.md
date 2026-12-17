@@ -349,3 +349,9 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Over:** a store table for the document, the 426 mark and the day's count; the document under the Rate limit.
 **Because:** the store is frozen, and the File cache already survives a restart for the 24 hours a document is worth keeping. The relay calls its pace what an honest client keeps, not a limit it enforces, so a restart granting a fresh day costs the relay nothing it refuses. A spent day must not hide a new `min_version`.
 **Revisit if:** the relay enforces `per_day`, or a per-install id (#2134) gives it one to count against.
+
+### A TheTVDB slug is read by the show source, one call, before the number path ([#2217](https://github.com/delicatematter/bowerbird/issues/2217))
+**Chose:** `MetadataSource::tvdb_id_by_slug` turns the slug into TheTVDB's number: TheTVDB, keyed or through the relay, at `/series/slug/{slug}`; Skyhook by one search of the slug's words, kept only when a result's `slug` is exactly it. Then the search goes on as for a number link. A held show costs that one call; TMDB reads no slug and finds nothing.
+**Over:** storing each Title's slug; a name search shown as the answer; slugs for TheTVDB with a key only.
+**Because:** the store is frozen and old Titles hold no slug. TheTVDB slugs are unique, so an exact match never takes a namesake. Most instances read shows from Skyhook, which has no slug lookup.
+**Revisit if:** Skyhook's search misses shows by their slug's words, the relay's own format (#2275) drops TheTVDB's paths, or Titles come to store the slug.
