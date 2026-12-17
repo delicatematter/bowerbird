@@ -3,6 +3,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { AddEntryButton, FieldError, HelpMark, Input, RemoveButton, type InputProps } from "./fields";
 import { rowAdded, rowRemoved, rowSet } from "./draft";
+import { Help } from "./help";
 import { at, withAt } from "./tree";
 import type { LevelSummary } from "./types";
 import { choiceWords, perHour, rateBytes, rateLabel, sizeLabel } from "./words";
@@ -66,13 +67,19 @@ function ticks(scale: Scale): number[] {
   return out;
 }
 
-/** The scale's decades, labeled, over a column of bars. */
+/** The scale's decades, labeled, over a column of bars; the unit's help mark follows the last label. */
 export function LevelAxis({ scale }: { scale: Scale }) {
+  const all = ticks(scale);
   return (
-    <div className="level-axis" aria-hidden="true">
-      {ticks(scale).map((tick) => (
+    <div className="level-axis">
+      {all.map((tick, index) => (
         <span key={tick} style={{ left: pct(place(tick, scale)) }}>
-          {rateLabel(tick)}
+          <span aria-hidden="true">{rateLabel(tick)}</span>
+          {index === all.length - 1 && (
+            <span className="level-axis-help">
+              <Help text="Size per hour of running time" about="GB/h" />
+            </span>
+          )}
         </span>
       ))}
     </div>
@@ -198,20 +205,22 @@ export function LevelsInput({ field, value, disabled, errors, onChange }: InputP
   return (
     <div className="table-scroll level-table" role="group" aria-label={label}>
       <table className="list rows level-rows">
-        <thead>
-          <tr>
-            {["resolution", ...ENDS].map((key) => (
-              <th key={key}>
-                <code>{key}</code>
-                {columns[key] && <HelpMark field={columns[key]} name={key} />}
+        {rows.length > 0 && (
+          <thead>
+            <tr>
+              {["resolution", ...ENDS].map((key) => (
+                <th key={key}>
+                  <code>{key}</code>
+                  {columns[key] && <HelpMark field={columns[key]} name={key} />}
+                </th>
+              ))}
+              <th className="level-bar-cell">
+                <LevelAxis scale={scale} />
               </th>
-            ))}
-            <th className="level-bar-cell">
-              <LevelAxis scale={scale} />
-            </th>
-            <th />
-          </tr>
-        </thead>
+              <th />
+            </tr>
+          </thead>
+        )}
         <tbody>
           {rows.map((row, index) => (
             <tr key={index}>

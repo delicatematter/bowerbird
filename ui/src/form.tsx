@@ -103,11 +103,13 @@ export function Dialog(
   );
 }
 
+type PageParts = { title: ReactNode; summary?: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean; after?: ReactNode };
+
 /**
  * A thing with sections, on its own address: back to its list above the heading; Cancel and Escape go back there.
- * `top` puts Save and Cancel at the head's right end too.
+ * `top` puts Save and Cancel at the head's right end too. `after` is a tool that is not a field, under Save (ui.md).
  */
-export function FormPage(props: FormProps & { title: ReactNode; summary?: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean }) {
+export function FormPage(props: FormProps & PageParts) {
   const cancel = () => navigate(props.back.to);
   return (
     <form
@@ -136,6 +138,7 @@ export function FormPage(props: FormProps & { title: ReactNode; summary?: ReactN
       />
       {props.children}
       <Buttons {...props} onCancel={cancel} />
+      {props.after}
     </form>
   );
 }
@@ -164,7 +167,7 @@ export function DraftDialog(props: DraftForm & { label: string; dirty?: boolean;
 }
 
 /** A FormPage over a form `DraftProvider`; leaving it unsaved asks through the Draft's guard. */
-export function DraftPage(props: DraftForm & { title: ReactNode; summary?: ReactNode; side?: ReactNode; back: { to: string; label: string }; top?: boolean }) {
+export function DraftPage(props: DraftForm & PageParts) {
   const draft = useDraft();
   return (
     <FormPage

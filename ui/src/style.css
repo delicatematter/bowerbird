@@ -4210,11 +4210,17 @@ td.row-actions {
   font-weight: 400;
 }
 
-.level-axis span {
+.level-axis > span {
   position: absolute;
   transform: translateX(-50%);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* Out of the label's flow, so the label stays centered on its tick. */
+.level-axis-help {
+  position: absolute;
+  left: 100%;
 }
 
 .level-bar {

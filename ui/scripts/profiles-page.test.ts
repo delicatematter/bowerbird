@@ -264,3 +264,39 @@ test("a save over a built-in leaves its description out, so it names no Level it
     [[{ kind: "profile", id: "made-up-hd", item: { levels: [{ resolution: "1080p", target: "5GB/h" }] } }]],
   );
 });
+
+const editorWith = (id: string, saved: Record<string, unknown>[], profiles: ProfileSummary[] = []) =>
+  mount(() => createElement(ProfilePage, { id }), `/settings/profiles/${id}`, {
+    profile_list: { profiles, new_want_profile_id: "made-up-hd", titles: {} },
+    config_schema: { fields: { profile: [LEVELS] } },
+    config_list: { kinds: [{ kind: "profile", folder: "profiles", items: saved }] },
+  });
+
+/** The axis label a help mark follows, with the mark. */
+const axisLabel = (page: Page) => words(page.find("About GB/h", "button").closest(".level-axis > span")!);
+
+// #2199. Mutation: `LevelAxis` without its mark.
+test("the GB/h help mark follows the scale's last label, on the list and in the editor", async () => {
+  const list = await profilesPage();
+  assert.equal(axisLabel(list), "100GB/h?");
+  const editor = await editorWith("made-up-small", [{ id: "made-up-small", errors: [], item: { levels: [{ resolution: "720p", max: "3GB/h" }] } }]);
+  assert.equal(axisLabel(editor), "100GB/h?");
+});
+
+// #2199. Mutation: `LevelsInput` drawing its column labels with no row.
+test("Add Profile's Levels show no column labels before a Level", async () => {
+  const page = await editorWith("new", []);
+  const levels = () => page.find("levels", "DIV");
+  assert.equal(levels().querySelectorAll("th").length, 0);
+  await page.click(page.find("Add to levels", "button"));
+  assert.equal(levels().querySelectorAll("th").length, 6);
+});
+
+// #2199. Mutation: `FormPage` drawing `after` above Save.
+test("on a Profile's page Save follows the fields, and Check follows Save", async () => {
+  const page = await editorWith("made-up-hd", [], [profile("made-up-hd", [])]);
+  const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  const save = page.find("Save", "button");
+  assert.ok(follows(page.find("levels", "DIV"), save), "Save follows the fields");
+  assert.ok(follows(save, page.find("Check", "button")), "Check follows Save");
+});

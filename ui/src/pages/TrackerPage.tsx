@@ -111,7 +111,17 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   );
   const side = !adding && <Test id={id} name={title} disabled={draft.changes > 0 || !trackerOn(trackerState(tracker, feed, switchedOn(file?.item)))} />;
   return (
-    <DraftPage title={title} summary={summary} side={side} back={{ to: "/settings/trackers", label: "Trackers" }} name={title} submit={adding ? "Add" : "Save"} ready={ready} top>
+    <DraftPage
+      title={title}
+      summary={summary}
+      side={side}
+      back={{ to: "/settings/trackers", label: "Trackers" }}
+      name={title}
+      submit={adding ? "Add" : "Save"}
+      ready={ready}
+      top
+      after={!adding && <RemoveTracker id={id} name={title} />}
+    >
       <ItemErrors file={file} errors={errors} fields={fields} />
       <SecretNamesUnder value={`tracker.${id}.`}>
         <div className="tracker-sections">
@@ -148,7 +158,6 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
           ))}
         </div>
       </SecretNamesUnder>
-      {!adding && <RemoveTracker id={id} name={title} />}
     </DraftPage>
   );
 }

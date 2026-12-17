@@ -117,9 +117,9 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 **Revisit if:** names may hold signs the server refuses today; then the server's rule changes first.
 
 ### Save and Cancel are one control
-**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save, with Cancel beside it; `ui/scripts/save-cancel.test.ts` fails on a Save button drawn anywhere else. A page's Cancel empties its Draft without asking; a dialog's still asks once when something is unsaved, since Escape and a click beside it close it too.
-**Over:** a Cancel added page by page.
-**Because:** the project (#1822): a page showed "1 changed" and Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view, and asking would make it two clicks.
+**Chose:** `SaveCancel` (`ui/src/save-cancel.tsx`) draws every Save, with Cancel beside it; `ui/scripts/save-cancel.test.ts` fails on a Save button drawn anywhere else. A page's Cancel empties its Draft without asking; a dialog's still asks once when something is unsaved, since Escape and a click beside it close it too. On a `FormPage` Save follows the fields; a tool that is not a field (a Profile's Check, a Tracker's Remove) goes in its `after` slot, under Save. Held by `profiles-page.test.ts`.
+**Over:** a Cancel added page by page; a tool between the fields and Save.
+**Because:** the project (#1822): a page showed "1 changed" and Save with no way back. One control means no page can draw one without the other. A page's Cancel loses only edits still in view, and asking would make it two clicks. #2199: with Check above it, Save read as part of Check.
 
 ### A Secret is one masked field; a required value has an asterisk
 **Chose:** a stored Secret's field is an empty password input whose placeholder is a fixed mask in ink, gone on focus; typing drafts a new value, empty keeps the stored one, and × removes it (`SecretInput`). A value the person must give (`mustGive`: the schema's `required`, with no default, not nullable, not locked) has an asterisk after its key; an emptied required text is refused as missing on both sides.
@@ -156,7 +156,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** a thing outgrows its dialog; then it moves to a `FormPage`, not a taller dialog.
 
 ### Every page's head is one layout
-**Chose:** `PageHead` (`ui/src/page-head.tsx`) draws the head of every list, settings and form page: the heading, one summary beside it (a count, the client's state, a filter), actions at the line's end, tabs on the line below. A Title's and a Want's poster head and Sign-in stay apart. `ListHead` draws a list's heading with its `Add <thing>` ending the line. A form's key breaks only after a `.` (`FieldKey`), its marks kept on its last line. A list of rows shows column labels only once it has a row. `ui/scripts/page-heads.test.ts` fails on a page drawing its own head.
+**Chose:** `PageHead` (`ui/src/page-head.tsx`) draws the head of every list, settings and form page: the heading, one summary beside it (a count, the client's state, a filter), actions at the line's end, tabs on the line below. A Title's and a Want's poster head and Sign-in stay apart. `ListHead` draws a list's heading with its `Add <thing>` ending the line. A form's key breaks only after a `.` (`FieldKey`), its marks kept on its last line. A list of rows shows column labels only once it has a row, a Profile's Levels included. `ui/scripts/page-heads.test.ts` fails on a page drawing its own head.
 **Over:** each page placing its count, tabs and Add itself; a key breaking anywhere, or at `_` too.
 **Because:** #2007: the slot beside a heading held a count, a state or nothing; tabs sat on the heading's line on Warnings and under it on Wants; Add floated between headings. A break at `_` still cut a name in two (`delete_removed_` / `files`), and keys stay whole (#1805), so one breaks only between its sections.
 
@@ -499,7 +499,7 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #1885: the panel opened far from the row, sometimes below the fold, and a pick took two clicks under two names. A Take starts a Download a person can cancel, so it asks nothing.
 
 ### A Level is a bar on one fixed log scale
-**Chose:** a log scale from 250MB/h to 250GB/h, widened only by a value outside it, shared by every bar on a page (a page shows at most one Profile select, so `ProfileLevels` scaling its own bars keeps this). The target's number sits above the bar and the ends' below, pointing apart. `LevelLine` is the one way a page shows a Level's range: on the Profiles page and under every Profile select (`ProfileLevels`); `levelWords` is only for a reason line.
+**Chose:** a log scale from 250MB/h to 250GB/h, widened only by a value outside it, shared by every bar on a page (a page shows at most one Profile select, so `ProfileLevels` scaling its own bars keeps this). The target's number sits above the bar and the ends' below, pointing apart. `LevelAxis` labels the decades, its GB/h help mark after the last (#2199). `LevelLine` is the one way a page shows a Level's range: on the Profiles page and under every Profile select (`ProfileLevels`); `levelWords` is only for a reason line.
 **Over:** a linear scale; a scale fitted to the page's values; all three numbers under the bar; the Profile select's Levels as a line of text (#1851).
 **Because:** linear squeezes a 700MB/h Level into a few pixels beside 200GB/h. A fitted scale moves under a dragged handle and differs page to page. Under the bar, a narrow Level's numbers (11, 16, 28GB/h) overlap on a phone. An arrow key moves a handle one two-digit value, since one step of the 1000 rounds back to where it was.
 **Revisit if:** Levels past 1TB/h become common.

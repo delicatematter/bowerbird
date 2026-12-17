@@ -5,7 +5,6 @@ import { Confirm, useConfirm } from "../confirm";
 import { ErrorBox, fieldOf, ItemTrouble, Loading, toOperationError, useAction, useChoices, useLoad } from "../common";
 import { FieldError, type InputProps } from "../fields";
 import { AddButton } from "../form";
-import { Help } from "../help";
 import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from "../level-bar";
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
@@ -65,9 +64,8 @@ export function Profiles() {
             <th />
             <th className="level-bar-cell">
               <div className="level-line">
-                <span>
-                  <Help text="Size per hour of running time" about="GB/h" />
-                </span>
+                {/* Holds the name column, so the axis lines up with the bars. */}
+                <span />
                 <LevelAxis scale={scale} />
               </div>
             </th>
@@ -182,9 +180,8 @@ export function ProfilePage({ id }: { id: string }) {
       input={levelsInput}
       back={{ to: PROFILES, label: "Profiles" }}
       onDone={() => navigate(PROFILES)}
-    >
-      {!adding && loaded.value.profiles.some((p) => p.id === id) && <Check profile={id} />}
-    </ConfigItemForm>
+      after={!adding && loaded.value.profiles.some((p) => p.id === id) && <Check profile={id} />}
+    />
   );
 }
 

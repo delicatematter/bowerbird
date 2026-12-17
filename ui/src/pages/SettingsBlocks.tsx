@@ -399,8 +399,8 @@ export function RemoveItem(props: { kind: string; id: string; name?: string; res
 }
 
 /**
- * Add (no `id`) or edit one item of `kind`, in a dialog, or with `back` on its own page; `children` go under its
- * fields. `onDone` follows a save nothing refused, and Cancel.
+ * Add (no `id`) or edit one item of `kind`, in a dialog, or with `back` on its own page, `after` under its Save.
+ * `onDone` follows a save nothing refused, and Cancel.
  */
 export function ConfigItemForm(props: {
   kind: string;
@@ -411,7 +411,8 @@ export function ConfigItemForm(props: {
   reserved?: string[];
   input?: Access["input"];
   onDone: () => void;
-  children?: ReactNode;
+  /** Drawn on the page only (`back`); a dialog has none. */
+  after?: ReactNode;
 }) {
   return (
     <DraftProvider onSaved={props.onDone}>
@@ -466,7 +467,6 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
         </div>
       )}
       <ItemFields kind={kind} id={id} fields={fields} file={file} seed={seed} input={props.input} />
-      {props.children}
     </>
   );
   const drafted = draft.items[`${kind}/${id}`];
@@ -475,7 +475,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   const named = configItemWords(kind, id) ?? id;
   const label = adding ? `Add ${one}` : named;
   return back ? (
-    <DraftPage title={adding ? label : id} back={back} name={named} submit={adding ? "Add" : "Save"} ready={ready}>
+    <DraftPage title={adding ? label : id} back={back} name={named} submit={adding ? "Add" : "Save"} ready={ready} after={props.after}>
       {body}
     </DraftPage>
   ) : (
