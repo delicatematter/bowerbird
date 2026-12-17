@@ -200,7 +200,7 @@ function Users({ user }: { user: User }) {
   const [adding, setAdding] = useState(false);
   return (
     <>
-      <ListHead title="Sign-in" add={<AddButton thing="user" label="Add User" onClick={() => setAdding(true)} />} />
+      <ListHead title="Users" add={<AddButton thing="user" label="Add User" onClick={() => setAdding(true)} />} />
       {methods.status === "ready" && (
         <dl className="fields">
           <dt>Methods</dt>

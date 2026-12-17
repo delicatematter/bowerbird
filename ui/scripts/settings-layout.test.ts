@@ -56,9 +56,10 @@ const answers: Answers = {
   "/auth/session": { oidc: null, setup: false, user: USER },
 };
 
-// Mutation: `Values` draws `<h2>Settings</h2>` above its sections again; or Account's head says "Account".
+// Mutation: `Values` draws `<h2>Settings</h2>` above its sections again; or Account's head says "Account"; or
+// Account's user list is headed "Sign-in" again, the name of the `auth` group below it (#2462).
 for (const { page: name, label } of SETTINGS) {
-  test(`Settings > ${label}: one heading, its side-list name, and none under it says Settings`, BOUNDED, async () => {
+  test(`Settings > ${label}: one heading, its side-list name, none under it says Settings, no two alike`, BOUNDED, async () => {
     const page = await mount(subpage(name), `/settings/${name}`, answers);
     const heads = page.findAll((element) => element.matches("h1"));
     assert.deepEqual(
@@ -67,6 +68,8 @@ for (const { page: name, label } of SETTINGS) {
     );
     const settings = page.findAll((element) => element.matches("h2, h3") && words(element) === "Settings");
     assert.equal(settings.length, 0, "no heading reads Settings");
+    const names = page.findAll((element) => element.matches("h2, h3")).map((head) => words(head));
+    assert.deepEqual(names.filter((head, at) => names.indexOf(head) !== at), [], "no two headings share a name");
   });
 }
 

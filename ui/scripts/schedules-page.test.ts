@@ -89,6 +89,38 @@ test("a wrong cadence is refused where it is typed and never sent", async () => 
   assert.deepEqual(sets(), []);
 });
 
+// #2450: the Draft's one guard holds a Schedule's edit.
+const { Link, redirect } = await load<{ Link: ComponentType<{ to: string; children: ReactNode }>; redirect: (to: string) => void }>("router.tsx");
+const WithHeader = () => createElement("div", null, createElement("header", null, createElement(Link, { to: "/wants" }, "Wants")), createElement(Page));
+const dialog = () => document.body.querySelector<HTMLElement>("[role=dialog]");
+
+async function keep() {
+  const box = dialog();
+  assert.ok(box, "the leave question");
+  assert.match(words(box), /Leave without saving\?/);
+  await key(box, "Escape");
+  await settle();
+  assert.equal(dialog(), null);
+}
+
+// Mutation: the Draft's guard counting settings edits only (`changes` without the Schedules): both fail.
+test("with a Schedule switched and unsaved, a header link and Back ask before leaving", async () => {
+  const page = await mount(WithHeader, "/settings/schedules", answers);
+  redirect("/settings/schedules"); // The router learns the shown address as the app moves; a mount sets it directly.
+  await page.click(page.find("feed_poll on", "button"));
+  assert.ok(saveButtons(page).length > 0);
+  await page.click(page.find("Wants", "a"));
+  assert.equal(page.address(), "/settings/schedules");
+  await keep();
+  // What Back does: the browser has moved, then says so.
+  history.replaceState(null, "", "/wants");
+  await act(async () => window.dispatchEvent(new PopStateEvent("popstate")));
+  await settle();
+  assert.equal(page.address(), "/settings/schedules");
+  await keep();
+  assert.equal(page.find("feed_poll on", "button").getAttribute("aria-checked"), "false", "the edit stays");
+});
+
 // #1910: a Last run cell, read as a person reads it.
 const { momentLabel, NO_TRACKER_OUTCOME } = await load<{ momentLabel: (at: string, now: number) => string; NO_TRACKER_OUTCOME: string }>(
   "words.ts",
