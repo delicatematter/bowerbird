@@ -198,6 +198,17 @@ impl Hdr {
             (true, Some(_)) => Some(Hdr::DolbyVisionHdr10),
         }
     }
+
+    /// `Hdr::of`'s inverse.
+    pub fn facts(self) -> (bool, Option<Hdr>) {
+        match self {
+            Hdr::Hdr10 | Hdr::Hdr10Plus | Hdr::Hlg => (false, Some(self)),
+            Hdr::DolbyVision => (true, None),
+            Hdr::DolbyVisionHdr10 => (true, Some(Hdr::Hdr10)),
+            Hdr::DolbyVisionHdr10Plus => (true, Some(Hdr::Hdr10Plus)),
+            Hdr::DolbyVisionHlg => (true, Some(Hdr::Hlg)),
+        }
+    }
 }
 
 text_enum! {

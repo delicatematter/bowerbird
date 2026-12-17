@@ -478,7 +478,7 @@ What the Parser reads from a Release name.
 | Modifier | `Modifier` | `modifier` | What was done to the source: `remux`, `disc`, `raw`, `screener`, `regional`. |
 | Revision | `Revision` | `revision` | How often a release was redone (PROPER, REPACK, `v2`); ranks equals, never makes an upgrade. |
 | Codec | `Codec` | `codec` | The video codec: `xvid` … `av1`. |
-| HDR | `Hdr` | `hdr` | Two facts in one value: Dolby Vision or not, and the HDR base. `hdr10`, `hdr10_plus`, `hlg`; `dolby_vision` (no base); `dolby_vision_hdr10`, `dolby_vision_hdr10_plus`, `dolby_vision_hlg`. |
+| HDR | `Hdr`, `Hdr::of`, `Hdr::facts` | `hdr` | Two facts in one value: Dolby Vision or not, and the HDR base. `hdr10`, `hdr10_plus`, `hlg`; `dolby_vision` (no base); `dolby_vision_hdr10`, `dolby_vision_hdr10_plus`, `dolby_vision_hlg`. |
 | Audio | `Audio` | `audio` | The main audio format: `aac` … `truehd`. |
 | Hardcoded subs | `HardcodedSubs` | `hardcoded_subs` | Subtitles burned into the picture. |
 | Release group | `group::Group`, `Blanked` | `group` | Who made a Release, usually the `-GROUP` suffix. Never read for quality, revision, subtitles, 3D or language: every reader of those takes the name with it blanked. |

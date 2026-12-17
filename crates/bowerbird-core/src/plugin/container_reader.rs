@@ -138,19 +138,10 @@ impl Color {
     /// on an HDR picture with no Dolby Vision record: Matroska muxed before
     /// BlockAdditionMapping carries it only in the frames.
     pub fn over(self, named: Option<Hdr>) -> Option<Hdr> {
-        let named_plus = matches!(named, Some(Hdr::Hdr10Plus | Hdr::DolbyVisionHdr10Plus));
-        let named_dolby_vision = matches!(
-            named,
-            Some(
-                Hdr::DolbyVision
-                    | Hdr::DolbyVisionHdr10
-                    | Hdr::DolbyVisionHdr10Plus
-                    | Hdr::DolbyVisionHlg
-            )
-        );
-        let base = match self.hdr {
-            Some(Hdr::Hdr10) if named_plus => Some(Hdr::Hdr10Plus),
-            base => base,
+        let (named_dolby_vision, named_base) = named.map_or((false, None), Hdr::facts);
+        let base = match (self.hdr, named_base) {
+            (Some(Hdr::Hdr10), Some(Hdr::Hdr10Plus)) => Some(Hdr::Hdr10Plus),
+            (base, _) => base,
         };
         Hdr::of(
             self.dolby_vision || (named_dolby_vision && base.is_some()),
