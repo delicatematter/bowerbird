@@ -607,11 +607,7 @@ const LOG_LEVEL: &str = "log-level";
 
 fn command() -> Command {
     let mut command = Command::new("bowerbird")
-        .version(format!(
-            "{} ({})",
-            env!("CARGO_PKG_VERSION"),
-            system::COMMIT
-        ))
+        .version(bowerbird_core::build::identity())
         .about("Finds, fetches and files media: serves REST, MCP and the UI over HTTP.")
         .subcommand(secret_command::command())
         .arg(
@@ -700,7 +696,7 @@ async fn run() -> anyhow::Result<Exit> {
         Loaded::new(settings)
     })
     .await??;
-    let observability = Observability::init(observability, system::COMMIT)?;
+    let observability = Observability::init(observability, bowerbird_core::build::COMMIT)?;
     secrets.log_opened();
     renamed.log();
     rewritten.log();

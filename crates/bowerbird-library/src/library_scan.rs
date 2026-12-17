@@ -4245,6 +4245,32 @@ mod tests {
         assert_eq!(opens(&store, &media_path, &reader).await, 0);
     }
 
+    /// #2414: a file read by a build of this version number and another commit is read again
+    /// once, and so is one read by a build that recorded only the version number.
+    #[tokio::test]
+    async fn the_first_scan_by_another_build_of_this_version_reads_every_held_file_once() {
+        let other_commit = format!("{} (0000000)", bowerbird_core::build::VERSION);
+        for read_by in [other_commit.as_str(), bowerbird_core::build::VERSION] {
+            let dir = tempfile::tempdir().unwrap();
+            let (store, media_path) = held_needing_headers(dir.path()).await;
+            let reader = Counted::default();
+            assert_eq!(opens(&store, &media_path, &reader).await, HELD);
+            let read_by = read_by.to_owned();
+            store
+                .call(move |connection| {
+                    connection.execute(
+                        "UPDATE media_file SET body = json_set(body, '$.headers_read.version', ?1)",
+                        [read_by],
+                    )?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            assert_eq!(opens(&store, &media_path, &reader).await, HELD);
+            assert_eq!(opens(&store, &media_path, &reader).await, 0);
+        }
+    }
+
     /// Never ends a read once `hangs_at` reads began, as when Bowerbird stops part way
     /// through a scan.
     #[derive(Clone)]

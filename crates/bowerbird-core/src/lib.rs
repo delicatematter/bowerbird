@@ -3,6 +3,7 @@
 //! them. Tables and engine stages live in their own crates.
 
 mod access;
+pub mod build;
 pub mod config;
 pub mod confined;
 pub mod event;

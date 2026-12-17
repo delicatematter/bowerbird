@@ -1074,13 +1074,11 @@ pub fn replaced_paths(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// The version `system_info` reports: the workspace's.
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-
 /// A read of a file's headers that did not fail (#2394).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeadersRead {
-    /// The Bowerbird version that read them.
+    /// The build that read them, as `bowerbird_core::build::identity` gives it: version and
+    /// commit, not the version number alone.
     pub version: String,
     /// The file's modified time then, in nanoseconds since the Unix epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1100,7 +1098,7 @@ pub fn modified(metadata: &std::fs::Metadata) -> Option<u64> {
     u64::try_from(since.as_nanos()).ok()
 }
 
-/// Live paths of the Media path whose headers a scan reads: never read by this version, read
+/// Live paths of the Media path whose headers a scan reads: never read by this build, read
 /// before `color_stated` was stored, or changed since their read by their time in
 /// `modified` (a new size is a new file). A failed read leaves a file unread. A container
 /// Bowerbird does not read is left out.
@@ -1125,10 +1123,11 @@ pub fn to_read(
             row.get::<_, bool>(3)?,
         ))
     })?;
+    let build = bowerbird_core::build::identity();
     let mut to_read = HashSet::new();
     for row in rows {
         let (path, version, was, color) = row?;
-        let read = version.as_deref() == Some(VERSION)
+        let read = version.as_deref() == Some(build)
             && color
             && was.and_then(|was| u64::try_from(was).ok()) == modified.get(&path).copied();
         if !read && unchecked_on_disk(&path).is_none() {
@@ -1160,7 +1159,7 @@ pub fn fill_resolution(
     Ok(())
 }
 
-/// Gives the live files at `path` what this version's read of their headers found, the
+/// Gives the live files at `path` what this build's read of their headers found, the
 /// file then `modified`. A read that works gives what the headers say: Header, and HDR over
 /// the name's except on a file a Job placed (BEHAVIORS 8.1); a cut-short or empty file is
 /// recorded as such. A read that fails leaves the files unread. A second failure in a row
@@ -1195,7 +1194,7 @@ pub fn fill_read(
             found => {
                 file.read_failed = false;
                 file.headers_read = Some(HeadersRead {
-                    version: VERSION.to_owned(),
+                    version: bowerbird_core::build::identity().to_owned(),
                     modified,
                     color_stated: Some(matches!(found, Ok(Some(c)) if c.color.is_some())),
                 });
@@ -1500,7 +1499,7 @@ pub struct MediaFile {
     #[serde(flatten)]
     pub header: Header,
     /// Its headers' last read, unless that read failed. A scan reads them again only when
-    /// this version has not or the file changed since (#2394).
+    /// this build has not or the file changed since (#2394).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub headers_read: Option<HeadersRead>,

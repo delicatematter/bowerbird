@@ -8,20 +8,13 @@ use bowerbird_core::plugin::ClientState;
 use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::{
     CallContext, Kind, Library, Mode, NoInput, Operation, OperationError, Registry, RegistryError,
-    Warning, WarningKind,
+    Warning, WarningKind, build,
 };
 use bowerbird_engine::Indexers;
 use bowerbird_library::{LibraryConfig, onboarding};
 use bowerbird_store::Store;
 use schemars::JsonSchema;
 use serde::Serialize;
-
-/// Passed in rather than read from git: a dirty local tree would report a commit it does not
-/// match. Cargo rebuilds when the variable changes.
-pub const COMMIT: &str = match option_env!("BOWERBIRD_COMMIT") {
-    Some(commit) => commit,
-    None => "unknown",
-};
 
 pub fn register(
     registry: &mut Registry,
@@ -132,8 +125,8 @@ impl Operation for SystemInfo {
             })
             .await?;
         Ok(SystemInfoOutput {
-            version: env!("CARGO_PKG_VERSION"),
-            commit: COMMIT,
+            version: build::VERSION,
+            commit: build::COMMIT,
             mode: self.mode,
             started_at: bowerbird_core::date::timestamp(self.started_at),
             hard_errors,
