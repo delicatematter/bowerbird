@@ -77,11 +77,11 @@
 **Because:** a product decision. On by default from that stated preference. A Feed costs no Tracker call; a search for a file alone would.
 **Revisit if:** people want the extra track kept, or ask open Wants to search for it as well.
 
-### A Check that knows no film does not judge a stated language
-**Chose:** `profile_check` judges a name by the Rules that read it alone, through `release_explain`'s path. Without `own_languages`, a name or Category that states a language is not judged by it, nor a plain name when `engine.languages` lacks `original`; the answer says so in `language_judged`. The Profile page's Check reads that as "language not checked", never Taken (#2015).
-**Over:** judging it against a Title with no language Tag, which calls an English film's `ENG` Release English and turns it down; asking the Profile page for a film.
-**Because:** a stated language is taken or not by whether it is the film's own, which only the film says. A name that states none is the original of any film. A Profile is shared by every film, so the page has no film to ask about.
-**Revisit if:** people check names from a film's own page, which knows its languages.
+### A Check judges a stated language only for a Title
+**Chose:** `profile_check` judges a name by the Rules that read it alone, through `release_explain`'s path. Given `title_id`, it reads the stored Title as `release_explain` does, so a language is judged as Pick Release judges it. Without `title_id` or `own_languages`, a name or Category that states a language is not judged by it, nor a plain name when `engine.languages` lacks `original`; the answer says so in `language_judged`. The Profile page's Check has a Title field; left empty, it reads "language not checked", never Taken (#2015, #2439).
+**Over:** judging against a Title with no language Tag, which calls an English film's `ENG` Release English and turns it down; assuming an original language, which the Check would then state as if known.
+**Because:** a stated language is taken or not by whether it is the film's own, which only the film says. A name that states none is the original of any film. A person asking why a Release was not taken asks about one Title (#2439).
+**Revisit if:** a Title's page sends its Releases to the Check.
 
 ### No Profile takes 3D
 **Chose:** the parser reads 3D (full, side-by-side, over-under) onto `Quality::three_d`, and the Rule `reject_3d` refuses it under every Profile. A pick still takes it. It reads only after the title; a bare `SBS` or `OU` counts only in capitals and only for a film.

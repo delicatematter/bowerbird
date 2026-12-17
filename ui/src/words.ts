@@ -1246,6 +1246,8 @@ export function trackerState(listed: ListedTracker | undefined, feed: Feed | und
 /** A Profile's Check of a Release name: it would take it at a Level, or not. */
 export const TAKEN_LEVEL_LABEL = "Taken, Level";
 export const NOT_TAKEN_LABEL = "Not taken";
+/** Its Title field holds text no Title in the Library answers to. */
+export const NO_SUCH_TITLE = "No such Title";
 
 /** A Test whose call failed. */
 export const TEST_FAILED = "Failed";

@@ -4477,9 +4477,9 @@ export type ProfileCheckOutput = {
   /** When it meets no Level, why. */
   lacked: string | null;
   /**
-   * False when its language was not judged: no `own_languages` and the name or Category
-   * names a language, or `engine.languages` lacks `original`. Also false for a Check of
-   * a `quality`, which no Rule reads.
+   * False when its language was not judged: no `title_id` or `own_languages`, and the
+   * name or Category names a language or `engine.languages` lacks `original`. Also false
+   * for a Check of a `quality`, which no Rule reads.
    */
   language_judged: boolean;
   /** The Level it meets, 1 being best; absent when the Profile would refuse it. */
@@ -5627,8 +5627,8 @@ export type ProfileCheckInput = {
   /** How to read `release_name`; `film` when absent. */
   kind?: Kind | null;
   /**
-   * The film's or show's own languages, as for `release_explain`. Without them, a name
-   * that names a language is not judged by it.
+   * The film's or show's own languages, as for `release_explain`. Without them or
+   * `title_id`, a name that names a language is not judged by it.
    */
   own_languages?: Language[] | null;
   /** How many films or episodes the release holds; 1 when absent. */
@@ -5644,6 +5644,11 @@ export type ProfileCheckInput = {
    * episode.
    */
   running?: Span | null;
+  /**
+   * A Title whose kind and languages are read as a search reads them.
+   * Instead of `kind` and `own_languages`.
+   */
+  title_id?: TitleId | null;
 };
 
 export type ProfileListInput = Record<string, never>;

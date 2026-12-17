@@ -711,3 +711,107 @@ async fn release_explain_takes_a_release_by_an_alternative_title_as_decide_does(
     assert_eq!(title_match(&explained["rules"]), decided, "{explained:#}");
     assert_eq!(explained["verdict"], "accept", "{explained:#}");
 }
+
+/// #2439: an English film under the default `engine.languages` (`[original]`). Given its
+/// `title_id`, the Check judges a name's language as Pick Release and `release_explain`
+/// do: one stating Hungarian is turned down for it with the same reason; one stating
+/// English, the film's own, or nothing is taken.
+///
+/// Mutation: `profile_check` ignoring `title_id` fails on the `HuN` name: Level 1, its
+/// language unjudged.
+#[tokio::test]
+async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() {
+    const NAMES: [(&str, bool); 3] = [
+        (
+            "Glass.Orchard.2019.1080p.BluRay.DD-EX.5.1.x264.HuN-GRP",
+            false,
+        ),
+        ("Glass.Orchard.2019.1080p.BluRay.x264.ENG-GRP", true),
+        ("Glass.Orchard.2019.1080p.BluRay.x264-GRP", true),
+    ];
+    let world = World::new();
+    let tracker = FakeFeed::finding(
+        (NAMES.iter())
+            .map(|(name, _)| Release {
+                bytes: Some(BYTES),
+                ..common::release_from("fake", name)
+            })
+            .collect(),
+    );
+    let profiles = common::profiles(json!({"hd": {
+        "levels": [{ "resolution": "1080p" }],
+        "choose_after": "0s",
+    }}));
+    let plugins = Plugins {
+        indexers: common::indexers(vec![("fake", tracker)]),
+        profiles: profiles.clone(),
+        ..world.plugins()
+    };
+    let engine = world.engine(world.settings(), plugins);
+    let (want, _) = world
+        .matched_film("Glass Orchard", 2019, "hd", PartState::Missing, Some(120))
+        .await;
+    let title_id = want.title.id.clone();
+    let id = title_id.clone();
+    world
+        .store
+        .call(move |c| {
+            tag::set(c, &id, &Tag::new("english").unwrap(), TagOrigin::Added)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let mut registry = world.registry_with(&profiles, &engine);
+    bowerbird_rules::register(
+        &mut registry,
+        &profiles,
+        bowerbird_wants::testing::default_languages(),
+        want::title_of(world.store.clone()),
+    )
+    .unwrap();
+    let call = async |operation: &str, input: Value| {
+        (registry.call(context(), operation, input).await)
+            .unwrap_or_else(|error| panic!("{operation}: {}", error.message))
+    };
+
+    let list = call("release_list", json!({ "title_id": title_id })).await;
+    for (name, taken) in NAMES {
+        let row = (list["releases"].as_array().unwrap().iter())
+            .find(|listed| listed["name"] == name)
+            .unwrap_or_else(|| panic!("{name} not listed: {list:#}"));
+        let explained = call(
+            "release_explain",
+            json!({
+                "profile_id": "hd", "title_id": title_id,
+                "releases": [{ "name": name, "bytes": BYTES }],
+            }),
+        )
+        .await;
+        let explained = &explained["releases"][0];
+        let verdict = first_reject(&explained["rules"]);
+        assert_eq!(verdict.is_none(), taken, "{name}: explain {explained:#}");
+        assert!(
+            same_pill(row["ruled_out"].as_str(), &verdict),
+            "{name}: the pick list {row}"
+        );
+
+        let check = call(
+            "profile_check",
+            json!({
+                "profile_id": "hd", "title_id": title_id,
+                "release_name": name, "bytes": BYTES,
+            }),
+        )
+        .await;
+        assert_eq!(check["language_judged"], true, "{name}");
+        assert_eq!(
+            check["rule_reason"].as_str(),
+            verdict.as_ref().map(|(_, reason)| reason.as_str()),
+            "{name}: Check"
+        );
+    }
+    let hun = (list["releases"].as_array().unwrap().iter())
+        .find(|listed| listed["name"] == NAMES[0].0)
+        .unwrap();
+    assert_eq!(hun["ruled_out"], "Hungarian audio", "{hun}");
+}

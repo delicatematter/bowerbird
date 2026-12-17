@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { Confirm, useConfirm } from "../confirm";
@@ -9,8 +9,8 @@ import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from 
 import type { LiveMessage } from "../live";
 import { Link, navigate } from "../router";
 import { TestButton } from "../test-button";
-import type { ConfigListOutput, Item, NewWantProfileSetOutput, ProfileCheckOutput, ProfileSummary } from "../types";
-import { choiceWords, countOf, DEFAULT_PROFILE_LABEL, qualityLabel, spanLabel, NOT_TAKEN_LABEL, TAKEN_LEVEL_LABEL, TEST_FAILED } from "../words";
+import type { ConfigListOutput, Item, NewWantProfileSetOutput, ProfileCheckOutput, ProfileSummary, Title, TitleListOutput } from "../types";
+import { choiceWords, countOf, DEFAULT_PROFILE_LABEL, nameAndYear, qualityLabel, spanLabel, NO_SUCH_TITLE, NOT_TAKEN_LABEL, TAKEN_LEVEL_LABEL, TEST_FAILED } from "../words";
 import { ConfigItemForm, hasBuiltin, saveItems, type Seed } from "./SettingsBlocks";
 
 const PROFILES = "/settings/profiles";
@@ -203,8 +203,43 @@ export function ProfilePage({ id }: { id: string }) {
 const checkWords = (result: ProfileCheckOutput) =>
   result.level != null && !result.rule_reason ? `${result.language_judged ? TAKEN_LEVEL_LABEL : "Level"} ${result.level}` : NOT_TAKEN_LABEL;
 
+/** A Title as its field and suggestions read it. */
+const titleWords = (title: Title) => nameAndYear(title.name, title.year);
+
+/** The Titles whose name holds `typed`, as the Library lists them; the newest typing's answer wins. */
+function useTitlesNamed(typed: string) {
+  const [offered, setOffered] = useState<Title[]>([]);
+  // A picked or pasted label's "(2017)" is in no Title's name.
+  const name = typed.trim().replace(/\s*\(\d{4}\)$/, "");
+  useEffect(() => {
+    if (!name) return setOffered([]);
+    let current = true;
+    call<TitleListOutput>("title_list", { name, held: null, limit: 20 }).then(
+      (page) => current && setOffered(page.items.map((item) => item.title)),
+      () => current && setOffered([]),
+    );
+    return () => {
+      current = false;
+    };
+  }, [name]);
+  return offered;
+}
+
+/** The Title `typed` names: an exact label or name, else the only one offered (as `AddBox` reads its text). */
+function titleNamed(typed: string, offered: Title[]): Title | undefined {
+  const text = typed.trim().toLowerCase();
+  if (!text) return undefined;
+  const exact = offered.find((title) => titleWords(title).toLowerCase() === text || title.name.toLowerCase() === text);
+  return exact ?? (offered.length === 1 ? offered[0] : undefined);
+}
+
 function Check({ profile }: { profile: string }) {
   const [name, setName] = useState("");
+  const [titleTyped, setTitleTyped] = useState("");
+  const [titleRefused, setTitleRefused] = useState(false);
+  const offered = useTitlesNamed(titleTyped);
+  const titles = useId();
+  const picked = titleNamed(titleTyped, offered);
   const [gb, setGb] = useState("");
   const [running, setRunning] = useState("");
   const [result, setResult] = useState<ProfileCheckOutput>();
@@ -212,7 +247,13 @@ function Check({ profile }: { profile: string }) {
   const button = useRef<HTMLButtonElement>(null);
   const check = () => {
     setError(undefined);
+    if (titleTyped.trim() && !picked) {
+      setResult(undefined);
+      setTitleRefused(true);
+      return Promise.resolve(undefined);
+    }
     const input: Record<string, unknown> = { profile_id: profile, release_name: name.trim() };
+    if (picked) input.title_id = picked.id;
     if (Number(gb) > 0) input.bytes = Math.round(Number(gb) * 1e9);
     if (running.trim()) input.running = running.trim();
     return call<ProfileCheckOutput>("profile_check", input).then(
@@ -266,6 +307,29 @@ function Check({ profile }: { profile: string }) {
           "Running time",
           <input id="check-running" type="text" placeholder="2h10m" value={running} onChange={edit(setRunning)} />,
           runningRefused,
+        )}
+        {field(
+          "check-title",
+          "Title",
+          <>
+            <input
+              id="check-title"
+              type="text"
+              placeholder="Film (2020)"
+              list={titles}
+              value={titleTyped}
+              onChange={(event) => {
+                setTitleTyped(event.target.value);
+                setTitleRefused(false);
+              }}
+            />
+            <datalist id={titles}>
+              {offered.map((title) => (
+                <option key={title.id} value={titleWords(title)} />
+              ))}
+            </datalist>
+          </>,
+          titleRefused ? NO_SUCH_TITLE : undefined,
         )}
         <div className="toolbar">
           <TestButton ref={button} verb="Check" name={name.trim()} disabled={!name.trim()} ask={check} />

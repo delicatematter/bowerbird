@@ -1,15 +1,15 @@
-use bowerbird_core::id::ProfileId;
+use bowerbird_core::id::{ProfileId, TitleId};
 use bowerbird_core::plugin::Verdict;
 use bowerbird_core::{
     CallContext, ErrorKind, Kind, Language, Languages, Operation, OperationError, Profile, Quality,
-    Span,
+    Span, Title,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::compiled_profile::{CompiledProfile, LevelCheck, Unmet};
 use crate::profiles::Profiles;
-use crate::release_explain::{LanguagesOf, ReleaseInput, explained_title, judge};
+use crate::release_explain::{LanguagesOf, ReleaseInput, TitleOf, explained_title, judge};
 use crate::rule_chain::{LANGUAGES, NAME_RULES};
 use crate::running::{Measured, Running};
 
@@ -38,11 +38,15 @@ pub struct ProfileCheckInput {
     /// episode.
     #[serde(default)]
     pub running: Option<Span>,
+    /// A Title whose kind and languages are read as a search reads them.
+    /// Instead of `kind` and `own_languages`.
+    #[serde(default)]
+    pub title_id: Option<TitleId>,
     /// How to read `release_name`; `film` when absent.
     #[serde(default)]
     pub kind: Option<Kind>,
-    /// The film's or show's own languages, as for `release_explain`. Without them, a name
-    /// that names a language is not judged by it.
+    /// The film's or show's own languages, as for `release_explain`. Without them or
+    /// `title_id`, a name that names a language is not judged by it.
     #[serde(default)]
     pub own_languages: Option<Vec<Language>>,
     /// The audio language its Tracker's Category states; counts when the name states none.
@@ -67,9 +71,9 @@ pub struct ProfileCheckOutput {
     /// down, as a search's `rule chain` step gives it: its language, burned-in subtitles
     /// or 3D.
     pub rule_reason: Option<String>,
-    /// False when its language was not judged: no `own_languages` and the name or Category
-    /// names a language, or `engine.languages` lacks `original`. Also false for a Check of
-    /// a `quality`, which no Rule reads.
+    /// False when its language was not judged: no `title_id` or `own_languages`, and the
+    /// name or Category names a language or `engine.languages` lacks `original`. Also false
+    /// for a Check of a `quality`, which no Rule reads.
     pub language_judged: bool,
     /// Every Level, best first.
     pub levels: Vec<LevelCheck>,
@@ -80,28 +84,39 @@ pub struct ProfileCheckOutput {
 pub struct ProfileCheck {
     profiles: Profiles,
     languages: LanguagesOf,
+    title_of: TitleOf,
 }
 
 impl ProfileCheck {
-    pub(crate) fn new(profiles: Profiles, languages: LanguagesOf) -> Self {
+    pub(crate) fn new(profiles: Profiles, languages: LanguagesOf, title_of: TitleOf) -> Self {
         Self {
             profiles,
             languages,
+            title_of,
         }
     }
 
     /// The first reason a [name Rule](NAME_RULES) turns `name` down, through
-    /// `release_explain`'s path, and whether its language was judged.
+    /// `release_explain`'s path, and whether its language was judged. `titled` is a stored
+    /// Title and its namesakes.
     fn rule_reason(
         &self,
         profile: &CompiledProfile,
         kind: Kind,
         name: &str,
         input: &ProfileCheckInput,
+        titled: Option<&(Title, Vec<Title>)>,
     ) -> (Option<String>, bool) {
         let order = (self.languages)();
         let own = input.own_languages.as_deref();
-        let title = explained_title(kind, "", None, own.unwrap_or_default());
+        let untitled;
+        let (title, same_named) = match titled {
+            Some((title, same_named)) => (title, same_named.as_slice()),
+            None => {
+                untitled = explained_title(kind, "", None, own.unwrap_or_default());
+                (&untitled, &[][..])
+            }
+        };
         let given = ReleaseInput {
             name: name.to_owned(),
             bytes: input.bytes,
@@ -113,7 +128,7 @@ impl ProfileCheck {
         let explained = judge(
             profile,
             &order,
-            (&title, &[]),
+            (title, same_named),
             None,
             std::slice::from_ref(&given),
             None,
@@ -124,7 +139,8 @@ impl ProfileCheck {
         // One naming a language may be the film's own. One naming none is judged only when
         // `original` is taken, since without the film nothing says whether its original is
         // listed.
-        let judged = own.is_some()
+        let judged = titled.is_some()
+            || own.is_some()
             || !Languages::names_one(&explained.parsed.languages)
                 && order.contains(&Language::Original);
         let reason = (explained.decision.rules.iter())
@@ -142,8 +158,8 @@ impl Operation for ProfileCheck {
         a Profile, stored or a draft: the Level it meets and whether it is on target, or what it \
         lacked, with every Level's answer in GB per hour and what that comes to for the running \
         time given (120 minutes a film, 45 an episode, when not given). A name is judged by \
-        the Rules that read it alone, as a search judges it: its language only when the film's \
-        or show's own languages are given or it names none.";
+        the Rules that read it alone, as a search judges it: its language only when a Title or \
+        its own languages are given, or it names none.";
     const READ_ONLY: bool = true;
     type Input = ProfileCheckInput;
     type Output = ProfileCheckOutput;
@@ -153,7 +169,15 @@ impl Operation for ProfileCheck {
         _: CallContext,
         input: ProfileCheckInput,
     ) -> Result<ProfileCheckOutput, OperationError> {
-        let kind = input.kind.unwrap_or(Kind::Film);
+        let titled = match &input.title_id {
+            Some(_) if input.kind.is_some() || input.own_languages.is_some() => {
+                return Err(invalid("give `title_id` without `kind` or `own_languages`"));
+            }
+            Some(id) => Some((self.title_of)(id.clone()).await?),
+            None => None,
+        };
+        let kind =
+            (titled.as_ref()).map_or(input.kind.unwrap_or(Kind::Film), |(title, _)| title.kind);
         let parts = input.part_count.unwrap_or(1).max(1);
         let (quality, bytes) = match (input.quality, &input.release_name) {
             (Some(quality), _) => {
@@ -186,7 +210,7 @@ impl Operation for ProfileCheck {
         };
         let fit = compiled.fit(&quality, measured);
         let (rule_reason, language_judged) = match (&input.quality, &input.release_name) {
-            (None, Some(name)) => self.rule_reason(&compiled, kind, name, &input),
+            (None, Some(name)) => self.rule_reason(&compiled, kind, name, &input, titled.as_ref()),
             _ => (None, false),
         };
         Ok(ProfileCheckOutput {
@@ -222,6 +246,10 @@ mod tests {
         std::sync::Arc::new(|| vec![Language::Original])
     }
 
+    fn no_title() -> TitleOf {
+        std::sync::Arc::new(|_| Box::pin(async { Err(invalid("no Title here")) }))
+    }
+
     /// The Level a one-hour 1080p WEB-DL episode of `bytes` meets.
     async fn level_of(profile: &str, bytes: u64) -> Option<usize> {
         level_at(profile, "1080p", bytes).await
@@ -240,11 +268,12 @@ mod tests {
             bytes: Some(bytes),
             part_count: None,
             running: Some(Span::hours(1)),
+            title_id: None,
             kind: Some(Kind::Show),
             own_languages: None,
             category_language: None,
         };
-        let check = ProfileCheck::new(Profiles::builtin(), original());
+        let check = ProfileCheck::new(Profiles::builtin(), original(), no_title());
         check.call(context, input).await.unwrap().level
     }
 
@@ -261,7 +290,7 @@ mod tests {
             "running": "1h29m31s",
         }))
         .unwrap();
-        let check = ProfileCheck::new(Profiles::builtin(), original());
+        let check = ProfileCheck::new(Profiles::builtin(), original(), no_title());
         let out = check.call(context, input).await.unwrap();
         assert_eq!(out.running, Running::known(90));
         assert_eq!(out.per_hour.as_deref(), Some("2GB/h"));
@@ -275,7 +304,7 @@ mod tests {
                 caller: Caller::User(UserId::generate()),
             };
             let input: ProfileCheckInput = serde_json::from_value(input).unwrap();
-            let check = ProfileCheck::new(Profiles::builtin(), original());
+            let check = ProfileCheck::new(Profiles::builtin(), original(), no_title());
             let out = check.call(context, input).await.unwrap();
             serde_json::to_value(out).unwrap()["running"].clone()
         };
@@ -313,7 +342,7 @@ mod tests {
             "release_name": "Paper.Lanterns.2021.3D.1080p.BluRay.x264-GRP",
         }))
         .unwrap();
-        let check = ProfileCheck::new(Profiles::builtin(), original());
+        let check = ProfileCheck::new(Profiles::builtin(), original(), no_title());
         let out = check.call(context, input).await.unwrap();
         assert_eq!(out.quality.to_string(), "Blu-ray 1080p, 3D, H.264");
     }

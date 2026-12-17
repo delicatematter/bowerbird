@@ -24,7 +24,13 @@ const CHECKED: ProfileCheckOutput = {
   warnings: [],
 };
 
+const FILM = { id: "title_made-up", kind: "film", name: "Paper Lanterns", year: 2017, tags: ["english"] };
+
 const answers = (check: unknown): Answers => ({
+  title_list: (args) => {
+    const items = FILM.name.includes(String(args.name)) ? [{ title: FILM }] : [];
+    return { all: items.length, items, media_paths: [], next_offset: null, total: items.length };
+  },
   profile_list: { profiles: [{ id: "made-up", origin: "config", item: {}, levels: [] }], titles: {} },
   config_schema: { fields: { profile: [] } },
   config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [{ id: "made-up", errors: [], item: {} }] }] },
@@ -104,6 +110,41 @@ test("a language the Check could not judge is never Taken", async () => {
   await page.click(page.find("Check", "button"));
   assert.match(page.text(), /Level 1, language not checked/);
   assert.doesNotMatch(page.text(), /Taken/);
+});
+
+// #2439: Check said "Level 1, language not checked" while Pick Release ruled the Release out for its
+// language. Given a Title, the Check judges as Pick Release does and says the refusal on its line.
+// Mutation: the Check sends no `title_id`: the server answers unjudged and the line reads Level 1.
+test("a Title picked for the Check judges its language and shows the refusal", async () => {
+  const check = (args: Record<string, unknown>) =>
+    args.title_id === FILM.id ? { ...CHECKED, rule_reason: "Hungarian audio, not in languages" } : { ...CHECKED, language_judged: false };
+  const page = await open(check);
+  await page.type(labeled(page, "Release name"), "Paper.Lanterns.2017.1080p.BluRay.x264.HuN-A");
+  await page.type(labeled(page, "Title"), "Paper");
+  await page.type(labeled(page, "Title"), "Paper Lanterns (2017)");
+  await page.click(page.find("Check", "button"));
+  assert.equal(calls.findLast((call) => call.name === "profile_check")?.args.title_id, FILM.id);
+  assert.match(page.text(), /Not taken: Hungarian audio, not in languages/);
+  assert.doesNotMatch(page.text(), /language not checked/);
+});
+
+// Mutation: `picked` back on an exact label only: "Paper Lanterns" reads "No such Title".
+test("a Title's bare name, no suggestion picked, checks against it", async () => {
+  const page = await open(CHECKED);
+  await page.type(labeled(page, "Release name"), "Paper.Lanterns.2017.1080p.BluRay.x264.HuN-A");
+  await page.type(labeled(page, "Title"), "Paper Lanterns");
+  await page.click(page.find("Check", "button"));
+  assert.equal(calls.findLast((call) => call.name === "profile_check")?.args.title_id, FILM.id);
+});
+
+// Mutation: the Check goes without the Title it cannot name: `profile_check` is called.
+test("a Title no suggestion names is refused at its field, and nothing is checked", async () => {
+  const page = await open(CHECKED);
+  await page.type(labeled(page, "Release name"), "Paper.Lanterns.2017.1080p.BluRay.x264.HuN-A");
+  await page.type(labeled(page, "Title"), "Lanterns of Paper");
+  await page.click(page.find("Check", "button"));
+  assert.equal(shownAt(page, "Title"), "No such Title");
+  assert.equal(calls.some((call) => call.name === "profile_check"), false);
 });
 
 test("a refusal of no field stays in the box below", async () => {

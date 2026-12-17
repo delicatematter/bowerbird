@@ -14,8 +14,8 @@ pub fn register(
         .register(ReleaseExplain::new(
             profiles.clone(),
             languages.clone(),
-            title_of,
+            title_of.clone(),
         ))?
-        .register(ProfileCheck::new(profiles.clone(), languages))?;
+        .register(ProfileCheck::new(profiles.clone(), languages, title_of))?;
     Ok(())
 }
