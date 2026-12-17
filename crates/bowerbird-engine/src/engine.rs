@@ -7342,12 +7342,10 @@ fn lost_to<T>(stage: Stage, error: OperationError) -> Result<Option<T>, Lost> {
     }
 }
 
-/// Whether a failed Feed poll or search went unanswered: any `unavailable` with no failing
-/// cause and no Rate limit wait, such as a timeout, a reset connection or a 5xx.
+/// Whether a failed Feed poll or search went unanswered: [`OperationError::unanswered`] with
+/// no failing cause.
 pub(crate) fn unanswered(error: &OperationError) -> bool {
-    error.kind == ErrorKind::Unavailable
-        && error.retry_after.is_none()
-        && failing_cause(error).is_none()
+    error.unanswered() && failing_cause(error).is_none()
 }
 
 /// What a failed Feed poll or search makes its Indexer failing for; none when the site is

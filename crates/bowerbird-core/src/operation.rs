@@ -116,6 +116,12 @@ impl OperationError {
         self.hint = Some(hint.into());
         self
     }
+
+    /// `unavailable` with no Rate limit wait: a timeout, a reset connection or a 5xx. A
+    /// refusal that says when to ask again is an answer (#2311).
+    pub fn unanswered(&self) -> bool {
+        self.kind == ErrorKind::Unavailable && self.retry_after.is_none()
+    }
 }
 
 /// One capability. Implement this and register it; never write per-surface code.

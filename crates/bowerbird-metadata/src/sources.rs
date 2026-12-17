@@ -289,10 +289,9 @@ impl Watched {
 /// What `relay_too_old` asks of the person, with the keys as Settings shows them.
 const TOO_OLD_REASON: &str = "Update Bowerbird, or set `tmdb.api_key` and `tvdb.api_key`.";
 
-/// Unavailable with no Rate limit wait, as the engine's `unanswered`. #2311: waiting out
-/// the start cannot clear a refusal that says when to ask again.
+/// Waiting out the start cannot clear a refusal that says when to ask again (#2311).
 fn unanswered<T>(result: &Result<T, OperationError>) -> bool {
-    matches!(result, Err(error) if error.kind == ErrorKind::Unavailable && error.retry_after.is_none())
+    matches!(result, Err(error) if error.unanswered())
 }
 
 impl MetadataSource for Watched {
