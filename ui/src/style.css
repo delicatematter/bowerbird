@@ -1825,9 +1825,8 @@ td .field-error {
 
 .title-head {
   display: grid;
-  /* Fixed facts columns, so every Title and Want page puts its values in one place. The middle's 42rem holds five head
-     actions in one row (#2197). */
-  grid-template-columns: 176px minmax(42rem, 1fr) minmax(0, 36rem);
+  /* The middle's 48rem holds six head actions in one row (#2197, #2191). */
+  grid-template-columns: 176px minmax(48rem, 1fr) minmax(0, 36rem);
   gap: 20px 28px;
   align-items: start;
   margin-bottom: 28px;
@@ -3746,8 +3745,8 @@ button.help-mark:focus-visible {
   }
 }
 
-/* Beside the head actions' 42rem, the facts would cut a Profile's name and bars: they go under the name (#2197). */
-@media (min-width: 901px) and (max-width: 1399px) {
+/* Beside the head actions' 48rem, the facts would cut a Profile's name and bars: they go under the name (#2197). */
+@media (min-width: 901px) and (max-width: 1499px) {
   .title-head {
     grid-template-columns: 176px minmax(0, 1fr);
   }

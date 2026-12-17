@@ -89,10 +89,10 @@ Element.prototype.scrollIntoView = function (this: Element) {
   scrolled.push(this);
 };
 
-async function page() {
+async function page(answer: Record<string, unknown> = title_get) {
   scrolled.length = 0;
   return mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
-    title_get,
+    title_get: answer,
     tracker_list: { scripts: [], trackers: [] },
     release_list: { out: true, releases: [PACK, TOO_BIG, OTHER], unsearched: [], terms: [], running_release: null },
     want_search: { jobs: [{ id: "job_1" }], part_ids: [], not_searched: null, widened: [] },
@@ -156,4 +156,16 @@ test("each row takes in one click, a ruled-out one says anyway, and its size rea
     calls.filter((call) => call.name === "want_search" && call.args.release_name).map((call) => call.args),
     [{ title_id: TITLE_ID, release_name: TOO_BIG.name }],
   );
+});
+
+// #2191. Mutation: `openingSeason` answering the first season: the panel opens on Season 1.
+test("Pick Release from the head opens on the first season with an episode out and not held, past a complete one", async () => {
+  const held = (group: ReturnType<typeof season>) => ({ ...group, parts: group.parts.map((one) => ({ ...one, state: "available" })), parts_available: group.parts.length, parts_missing: 0 });
+  const newest = season(3, 4);
+  newest.parts[3] = { ...newest.parts[3], out: false, state: "unreleased" };
+  const shown = await page({ ...title_get, seasons: [held(season(1, 8)), held(season(2, 2)), newest] });
+  const head = shown.findAll((element) => element.classList.contains("head-actions"))[0];
+  await shown.click([...head.querySelectorAll("button")].find((button) => words(button) === "Pick Release") as HTMLElement);
+  assert.equal((shown.findAll((element) => element.id === "pick-season")[0] as HTMLSelectElement).value, "3");
+  assert.deepEqual(calls.filter((call) => call.name === "release_list").map((call) => [call.args.season, call.args.episode]), [[3, undefined]]);
 });

@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { call } from "./api";
 import { sayTaken } from "./notice";
-import type { PickAt } from "./release-pick";
+import { openingSeason, type PickAt } from "./release-pick";
 import { PickPanel, useReleaseList } from "./release-picker";
-import type { Part, Title, WantSearchOutput } from "./types";
+import type { DatedPart, Part, Title, WantSearchOutput } from "./types";
 import { RELEASE_CHOICE_LABEL, episodeCode, isShow, seasonLabel } from "./words";
 
 /**
  * Pick Release on a Title or its Want: a film, or a show's season or episode, held or not. Taking a Release
- * replaces what is held. A show's season and episode start at `at`, else at the first season wanted.
+ * replaces what is held. A show's season and episode start at `at`, else at `openingSeason`. Warnings pass
+ * plain Parts, which carry no `out`, and set `at` themselves.
  */
-export function TitlePick(props: { title: Title; parts: Part[]; at: PickAt; onClose: () => void }) {
+export function TitlePick(props: { title: Title; parts: (Part | DatedPart)[]; at: PickAt; onClose: () => void }) {
   const { title, parts, at, onClose } = props;
   const show = isShow(title.kind);
   const wanted = parts.filter((part) => part.state !== "skipped" && part.season != null);
@@ -21,8 +22,9 @@ export function TitlePick(props: { title: Title; parts: Part[]; at: PickAt; onCl
     const whole = parts.filter((part) => part.season === season);
     return own.length === 1 && whole.length > 1 ? (own[0].number ?? undefined) : undefined;
   };
-  const [season, setSeason] = useState<number | undefined>(at.season ?? seasons[0]);
-  const [episode, setEpisode] = useState<number | undefined>(at.season != null ? at.episode : ownEpisode(seasons[0]));
+  const opening = at.season ?? openingSeason(seasons, wanted);
+  const [season, setSeason] = useState<number | undefined>(opening);
+  const [episode, setEpisode] = useState<number | undefined>(at.season != null ? at.episode : ownEpisode(opening));
   const numbers = [
     ...new Set([
       ...wanted.flatMap((part) => (part.season === season && part.number != null ? [part.number] : [])),

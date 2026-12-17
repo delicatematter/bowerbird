@@ -1,6 +1,6 @@
 // Pick Release: what a list is asked for, and when Add may go. Type-only imports, so
 // `node --test` runs its test without a bundler.
-import type { Kind, Scope } from "./types";
+import type { Kind, PartState, Scope } from "./types";
 
 /** The choice in the add dialog: Bowerbird's best, or a Release the person picks. */
 export type ReleaseChoice = "best" | "pick";
@@ -48,6 +48,15 @@ export function pickAtParts(parts: { season: number | null; number: number | nul
   if (first?.season == null) return {};
   if (parts.length === 1 && first.number != null) return { season: first.season, episode: first.number };
   return parts.every((part) => part.season === first.season) ? { season: first.season } : {};
+}
+
+/**
+ * Where Pick Release opens on a whole show (#2191): the first season with a wanted episode out and not held, specials
+ * last; else the first season. A Part served without `out` is never counted as out.
+ */
+export function openingSeason(seasons: number[], wanted: { season: number | null; state: PartState; out?: boolean }[]): number | undefined {
+  const gap = (season: number) => wanted.some((part) => part.season === season && part.out === true && part.state !== "available");
+  return [...seasons.filter((season) => season !== 0), ...seasons.filter((season) => season === 0)].find(gap) ?? seasons[0];
 }
 
 /** Where Pick Release's list stands: coming, with a Release to pick, or with none. */
