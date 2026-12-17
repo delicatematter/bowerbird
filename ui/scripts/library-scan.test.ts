@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { ComponentType } from "react";
 import { act } from "react";
-import { calls, done, load, mount, settle, words, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, settle, stepped, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -71,6 +71,20 @@ const head = (page: Page) => page.findAll((element) => element.className === "li
 
 const sent = (name: string) => calls.filter((call) => call.name === name).map((call) => call.args);
 
+const nudged = (media_path_id: string, running: boolean) =>
+  stepped(() => act(async () => emit({ kind: "nudge", nudge: { name: "scan", media_path_id, running } })));
+
+/** `media_path_list` as the server serves it now: `scanning` while `running` holds `movies`. */
+function served() {
+  const now = { running: false, last: hoursAgo(3) };
+  const list = () => ({
+    held: { bytes: 58.9 * GB, files: 47, titles: 17 },
+    media_paths: [{ ...MOVIES, scanning: now.running, last_scan: lastScan(now.last) }, SERIES],
+    tags: [],
+  });
+  return { now, list };
+}
+
 test("Everything's head gives the Library's totals and when it was last scanned", async () => {
   // "Total row: Titles, Files, Size → Library head on Everything: `17 titles · 47 files · 58.9 GB`"; "head: `scanned 3 h ago`"
   const page = await mount(Library, "/", answers([MOVIES, SERIES]));
@@ -102,16 +116,45 @@ test("Scan scans what the tab shows, and reads Running while a scan runs", async
   await every.click(every.find("Scan", "button"));
   assert.deepEqual(sent("library_scan"), [{}]);
 
-  const page = await mount(Library, "/?media_path=movies", answers([MOVIES, SERIES]));
-  await page.click(page.find("Scan", "button"));
+  const server = served();
+  const page = await mount(Library, "/?media_path=movies", answers([], { media_path_list: server.list }));
+  await stepped(() => page.click(page.find("Scan", "button")));
   assert.deepEqual(sent("library_scan"), [{ media_path_id: "movies" }]);
-  await act(async () => emit({ kind: "nudge", nudge: { name: "scan", media_path_id: "movies", running: true } }));
-  await settle();
+  server.now.running = true;
+  await nudged("movies", true);
   const button = page.find<HTMLButtonElement>("Running", "button");
   assert.equal(button.disabled, true);
-  await act(async () => emit({ kind: "nudge", nudge: { name: "scan", media_path_id: "movies", running: false } }));
-  await settle();
+  server.now.running = false;
+  await nudged("movies", false);
   assert.equal(page.find<HTMLButtonElement>("Scan", "button").disabled, false);
+});
+
+// #2434: after onboarding's First scan the head kept the scan before it until a reload.
+test("with the Library open, a scan's start and end Nudges move the head's word and time", async () => {
+  const server = served();
+  const page = await mount(Library, "/?media_path=movies", answers([], { media_path_list: server.list }));
+  assert.match(head(page), / · scanned 3 h ago$/);
+  assert.ok(page.find("Scan", "button"));
+
+  server.now.running = true;
+  await nudged("movies", true);
+  assert.ok(page.find("Running", "button"));
+
+  server.now.running = false;
+  server.now.last = hoursAgo(0);
+  await nudged("movies", false);
+  assert.match(head(page), / · scanned just now$/);
+  assert.ok(page.find("Scan", "button"));
+});
+
+// #2434: the start Nudge came before the page did; the served `scanning` still says so.
+test("a Library opened while a scan runs reads Running", async () => {
+  const server = served();
+  server.now.running = true;
+  const page = await mount(Library, "/?media_path=movies", answers([], { media_path_list: server.list }));
+  assert.equal(page.find<HTMLButtonElement>("Running", "button").disabled, true);
+  const every = await mount(Library, "/", answers([], { media_path_list: server.list }));
+  assert.equal(every.find<HTMLButtonElement>("Running", "button").disabled, true);
 });
 
 test("a refused scan shows its cause and the last good scan, and Scan anyway… in place of Scan", async () => {

@@ -861,6 +861,12 @@ impl Engine {
             .map(Some)
     }
 
+    /// The process's one scan: the `library_scan` operation runs it too, so the Schedule's and a
+    /// call's runs share what `media_path_list` says is scanning.
+    pub fn library_scan(&self) -> &LibraryScan {
+        &self.inner.scan
+    }
+
     /// Whether any Tracker is on and built: with none, nothing searches.
     pub fn any_tracker(&self) -> bool {
         !(self.inner.plugins.indexers)().is_empty()

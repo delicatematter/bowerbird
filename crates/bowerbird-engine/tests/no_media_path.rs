@@ -326,7 +326,12 @@ fn library_registry(world: &World) -> Registry {
         &world.store,
         &world.bus,
         &world.library_config,
-        Arc::new(FakeContainerReader),
+        &bowerbird_library::LibraryScan::new(
+            world.store.clone(),
+            world.bus.clone(),
+            world.library_config.clone(),
+            Arc::new(FakeContainerReader),
+        ),
         &Default::default(),
         &bowerbird_wants::testing::no_remove_refused(),
     )

@@ -1,9 +1,6 @@
 //! Registers the library operations; the Tag operations and `placement_explain` live here.
 
-use std::sync::Arc;
-
 use bowerbird_core::id::{MediaPathId, TitleId};
-use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::{
     CallContext, Event, EventBus, Operation, OperationError, Registry, RegistryError, Tag,
     TagOrigin, Title,
@@ -26,22 +23,18 @@ pub fn register(
     store: &Store,
     bus: &EventBus,
     library_config: &LibraryConfig,
-    reader: Arc<dyn ContainerReader>,
+    scan: &LibraryScan,
     statting: &Statting,
     remove_refused_of: &bowerbird_core::RemoveRefusedOf<MediaPathId>,
 ) -> Result<(), RegistryError> {
     registry
-        .register(LibraryScan::new(
-            store.clone(),
-            bus.clone(),
-            library_config.clone(),
-            reader,
-        ))?
+        .register(scan.clone())?
         .register(MediaPathList {
             store: store.clone(),
             library_config: library_config.clone(),
             statting: statting.clone(),
             remove_refused_of: remove_refused_of.clone(),
+            scanning: scan.scanning(),
         })?
         .register(LibraryUnmatched {
             store: store.clone(),

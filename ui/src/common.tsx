@@ -334,11 +334,12 @@ export function useMediaPaths() {
     "media_path_list",
     () => call<MediaPathListOutput>("media_path_list"),
     // A removed Title's files leave the totals, and come back when it is asked for again.
-    // A Tag added or removed changes the known Tags the tag filter and Add tag offer.
+    // A Tag added or removed changes the known Tags the tag filter and Add tag offer. A scan
+    // starting or ending changes `scanning` and `last_scan`.
     (change) =>
       (change.kind === "event" &&
         ["config_applied", "title_removed", "want_added", "want_changed", "tag_added", "tag_removed"].includes(change.event.name)) ||
-      (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
+      (change.kind === "nudge" && change.nudge.name === "scan"),
   );
 }
 

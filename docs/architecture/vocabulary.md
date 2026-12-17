@@ -339,7 +339,7 @@ Rust `Stage`, column `stage`. Search to Place are fixed, in this order; Move sta
 | Adopt | `Adopted`, `media_file::adopt_kept`, `want::AdoptKeptOf` | `adopted`, `library_adopt`, `library_adopted` | Recording a file already in a Media path as a media file. |
 | Adopted by hand | `MediaFile::by_hand`, `media_file::record_by_hand` | `by_hand` | A media file a person said the film or episode of with `library_adopt`. An Import does not move it. |
 | Ignored | `Ignored` | `library_ignore`, `library_ignored`, `library_unignored`, `undo`, `ignored` | A path a person said is not media; no scan lists it again. Restore takes it back. |
-| Library scan | `LibraryScan`, `MediaPathScan`, `LibraryScanStarted` | `library_scan`, `library_scanned`, `moved` | Walking the Media paths: follow what moved, adopt what is new, mark what is gone. |
+| Library scan | `LibraryScan`, `MediaPathScan`, `LibraryScanStarted`, `Scanning`, `Nudge::Scan` | `library_scan`, `library_scanned`, `moved`, `scanning` (`media_path_list`), `scan` (Nudge) | Walking the Media paths: follow what moved, adopt what is new, mark what is gone. One per process: the Schedule and `library_scan` run the same, so `scanning` says whether either is in a Media path now. |
 | Clues | `Clues`, `recognize` | | What a film file says about itself beyond its name: container tags or an `.nfo`. |
 | Season folder | | `season_folder` | A show folder's subfolder holding one season. |
 | Files' name | `FilesName`, `files_name`, `find_adopted` | | The name and year a Title's video file names give, tried when its own name finds nothing or only a Near match. |

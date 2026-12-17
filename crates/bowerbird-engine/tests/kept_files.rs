@@ -16,7 +16,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 
-use bowerbird_core::fake::{FakeContainerReader, FakeFeed, FakeMetadataSource};
+use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, TitleId, UserId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, MetadataSource, PartMetadata, ReleaseDates, TitleFacts,
@@ -448,7 +448,7 @@ impl Harness {
             &self.world.store,
             &self.world.bus,
             &self.world.library_config,
-            Arc::new(FakeContainerReader),
+            self.engine.library_scan(),
             &Default::default(),
             &bowerbird_wants::testing::no_remove_refused(),
         )

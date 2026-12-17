@@ -8,7 +8,6 @@ mod common;
 use std::sync::Arc;
 
 use bowerbird_core::LibraryPath;
-use bowerbird_core::fake::FakeContainerReader;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{IndexerProtocol, PlacementMethod, StorageProbe};
@@ -415,7 +414,7 @@ async fn a_want_whose_media_path_turned_read_only_reads_read_only_until_it_can_w
         &world.store,
         &world.bus,
         &world.library_config,
-        Arc::new(FakeContainerReader),
+        engine.library_scan(),
         &Default::default(),
         &bowerbird_wants::testing::no_remove_refused(),
     )

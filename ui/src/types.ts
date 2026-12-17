@@ -2217,6 +2217,8 @@ export type MediaPathStatus = {
    * `refused`.
    */
   remove_refused: string[];
+  /** A scan of it runs now; `last_scan` is the one before. */
+  scanning: boolean;
   /** As Config gives it; unset fields mean the probe decides. */
   storage: Storage;
   /**

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
@@ -125,6 +125,23 @@ pub struct LibraryScan {
     reader: Arc<dyn ContainerReader>,
     /// Held by the scan a `library_scan` call started, so a second call starts none.
     called: Arc<tokio::sync::Mutex<()>>,
+    scanning: Scanning,
+}
+
+/// The Media paths a scan is in now, as `media_path_list` serves them: a page opened mid-scan
+/// missed the start Nudge. Counted, since the Schedule's scan and a call's may overlap.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Scanning(Arc<Mutex<BTreeMap<MediaPathId, usize>>>);
+
+impl Scanning {
+    pub(crate) fn contains(&self, media_path_id: &MediaPathId) -> bool {
+        self.lock().contains_key(media_path_id)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<MediaPathId, usize>> {
+        // A panic while held leaves the map itself whole.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Operation for LibraryScan {
@@ -222,7 +239,13 @@ impl LibraryScan {
             library_config,
             reader,
             called: Arc::default(),
+            scanning: Scanning::default(),
         }
+    }
+
+    /// What `media_path_list` reads; every clone of this scan shares it.
+    pub(crate) fn scanning(&self) -> Scanning {
+        self.scanning.clone()
     }
 
     /// Scans `media_path_id`, or every Media path one at a time. A Media path that refuses is reported in
@@ -329,14 +352,7 @@ impl LibraryScan {
                 adopted_follow: library.adopted_follow,
                 by: by.clone(),
             };
-            self.bus.nudge(Nudge::Scan {
-                media_path_id: media_path_id.clone(),
-                running: true,
-            });
-            let scanning = Scanning {
-                bus: &self.bus,
-                media_path_id: &media_path_id,
-            };
+            let in_scan = InScan::start(&self.bus, &self.scanning, &media_path_id);
             let stopped = match overlaps.get(&media_path_id) {
                 Some(why) => Err(Stopped::Refused(ScanRefusal::overlap(why.clone()))),
                 None => {
@@ -354,7 +370,7 @@ impl LibraryScan {
                 }
             };
             // Only now: its Nudge has the Library page read media_path_list again.
-            drop(scanning);
+            drop(in_scan);
             let moved = moved.remove(&media_path_id).unwrap_or(0);
             match scanned_media_path {
                 Ok(scan) => {
@@ -477,15 +493,40 @@ pub fn refuse_absent(
     scan_refusal::refused(connection, media_path_id, path, &refusal)
 }
 
-/// Says a Media path's scan ended even when the call is dropped mid-scan (a client gone), so
-/// the Library page does not show it scanning forever.
-struct Scanning<'a> {
+/// One Media path's scan in [`Scanning`], with its `scan` Nudges. Ends even when the call is
+/// dropped mid-scan (a client gone), so the Library page does not show it scanning forever.
+struct InScan<'a> {
     bus: &'a EventBus,
+    scanning: &'a Scanning,
     media_path_id: &'a MediaPathId,
 }
 
-impl Drop for Scanning<'_> {
+impl<'a> InScan<'a> {
+    fn start(bus: &'a EventBus, scanning: &'a Scanning, media_path_id: &'a MediaPathId) -> Self {
+        *scanning.lock().entry(media_path_id.clone()).or_default() += 1;
+        bus.nudge(Nudge::Scan {
+            media_path_id: media_path_id.clone(),
+            running: true,
+        });
+        Self {
+            bus,
+            scanning,
+            media_path_id,
+        }
+    }
+}
+
+impl Drop for InScan<'_> {
     fn drop(&mut self) {
+        {
+            let mut scanning = self.scanning.lock();
+            if let Some(count) = scanning.get_mut(self.media_path_id) {
+                *count -= 1;
+                if *count == 0 {
+                    scanning.remove(self.media_path_id);
+                }
+            }
+        }
         self.bus.nudge(Nudge::Scan {
             media_path_id: self.media_path_id.clone(),
             running: false,
@@ -4530,6 +4571,7 @@ mod tests {
                 library_config: scan.library_config.clone(),
                 statting: Default::default(),
                 remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+                scanning: Default::default(),
             }
             .call(
                 CallContext {
@@ -4735,6 +4777,7 @@ mod tests {
             library_config: scan.library_config.clone(),
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            scanning: Default::default(),
         }
         .call(
             CallContext {
@@ -4778,6 +4821,7 @@ mod tests {
                     library_config: scan.library_config.clone(),
                     statting: Default::default(),
                     remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+                    scanning: Default::default(),
                 };
                 let caller = CallContext {
                     caller: Caller::User(bowerbird_core::id::UserId::generate()),
@@ -4855,6 +4899,7 @@ mod tests {
             library_config: scan.library_config.clone(),
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            scanning: Default::default(),
         };
         let last = || async {
             let listed = list
@@ -4986,6 +5031,7 @@ mod tests {
                     library_config,
                     statting: Default::default(),
                     remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+                    scanning: Default::default(),
                 }
                 .call(
                     CallContext {
@@ -5058,6 +5104,7 @@ mod tests {
             library_config: without,
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            scanning: Default::default(),
         }
         .call(
             CallContext {
@@ -5093,6 +5140,7 @@ mod tests {
             library_config: LibraryConfig::new(receiver),
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            scanning: Default::default(),
         }
         .call(
             CallContext {
@@ -5141,6 +5189,7 @@ mod tests {
             library_config: scan.library_config.clone(),
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            scanning: Default::default(),
         }
         .call(
             CallContext {
@@ -5208,6 +5257,7 @@ mod tests {
             library_config: library_config.clone(),
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            scanning: Default::default(),
         }
         .call(context(), NoInput {})
         .await
@@ -5311,6 +5361,7 @@ mod tests {
             library_config: library_config.clone(),
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            scanning: Default::default(),
         }
         .call(context(), NoInput {})
         .await
@@ -6814,12 +6865,12 @@ mod tests {
             reading: Arc::default(),
             gate: Arc::new(tokio::sync::Semaphore::new(0)),
         };
-        let scanning = scanner(&store, &[("media", media_path)], gated.clone());
+        let library_scan = scanner(&store, &[("media", media_path)], gated.clone());
         let context = || CallContext {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
 
-        let call = scanning.call(context(), LibraryScanInput::default());
+        let call = library_scan.call(context(), LibraryScanInput::default());
         let started = tokio::time::timeout(Duration::from_secs(1), call)
             .await
             .expect("answers within a second, the scan still going")
@@ -6827,19 +6878,20 @@ mod tests {
         assert_eq!(started.media_paths, [MediaPathId::new("media")]);
 
         gated.reading.notified().await;
-        let again = scanning.call(context(), LibraryScanInput::default());
+        let again = library_scan.call(context(), LibraryScanInput::default());
         let refused = again.await.unwrap_err();
         assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
         let list = MediaPathList {
             store: store.clone(),
-            library_config: scanning.library_config.clone(),
+            library_config: library_scan.library_config.clone(),
             statting: Default::default(),
             remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            scanning: Default::default(),
         };
         let listed = list.call(context(), NoInput {}).await.unwrap();
         assert!(listed.status("media").last_scan.is_none(), "still scanning");
 
-        let mut nudges = scanning.bus.subscribe_nudges();
+        let mut nudges = library_scan.bus.subscribe_nudges();
         gated.gate.add_permits(1);
         while nudges.recv().await.unwrap()
             != (Nudge::Scan {
@@ -6852,8 +6904,59 @@ mod tests {
         assert_eq!(last.adopted, 1);
         assert!(last.at >= started.started_at, "{last:?} {started:?}");
 
-        let next = scanning.call(context(), LibraryScanInput::default());
+        let next = library_scan.call(context(), LibraryScanInput::default());
         next.await.expect("the scan ended, so a new one starts");
+    }
+
+    /// #2434: a page opened mid-scan reads that the scan runs, whichever clone of the one
+    /// scan (the Schedule's, a call's) started it.
+    #[tokio::test(start_paused = true)]
+    async fn media_path_list_says_a_media_path_is_scanning_until_its_scan_ends() {
+        use bowerbird_core::{CallContext, Caller, NoInput};
+
+        use crate::media_path_storage::MediaPathList;
+
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("media");
+        touch(
+            &media_path,
+            "Paper Lanterns (2019)/Paper Lanterns (2019).mkv",
+            2000,
+        );
+        let store = store_in(dir.path());
+        let gated = Gated {
+            reading: Arc::default(),
+            gate: Arc::new(tokio::sync::Semaphore::new(0)),
+        };
+        let scan = scanner(&store, &[("media", media_path)], gated.clone());
+        let list = MediaPathList {
+            store: store.clone(),
+            library_config: scan.library_config.clone(),
+            statting: Default::default(),
+            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            scanning: scan.scanning(),
+        };
+        let listed = || async {
+            let context = CallContext {
+                caller: Caller::User(bowerbird_core::id::UserId::generate()),
+            };
+            list.call(context, NoInput {}).await.unwrap()
+        };
+        assert!(!listed().await.status("media").scanning, "no scan yet");
+
+        let schedules = scan.clone();
+        let running =
+            tokio::spawn(async move { schedules.scan(LibraryScanInput::default()).await });
+        gated.reading.notified().await;
+        let during = listed().await;
+        assert!(during.status("media").scanning, "{during:?}");
+        assert!(during.status("media").last_scan.is_none());
+
+        gated.gate.add_permits(1);
+        running.await.unwrap().unwrap();
+        let after = listed().await;
+        assert!(!after.status("media").scanning, "{after:?}");
+        assert!(after.status("media").last_scan.is_some());
     }
 
     /// #1979: a path a scan passed while it was ignored is listed again, with that scan's

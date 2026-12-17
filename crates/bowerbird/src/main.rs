@@ -342,7 +342,7 @@ fn app(
         &store,
         &bus,
         &library_config,
-        Arc::new(bowerbird_process::HeaderReader),
+        engine.library_scan(),
         &statting,
         &media_path_remove_refused_of(config.clone(), library_config.clone()),
     )?;

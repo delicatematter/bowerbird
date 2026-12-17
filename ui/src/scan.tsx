@@ -1,29 +1,9 @@
 // The Library head's scan: whether it runs, when it last ran, a refusal, and Scan.
-import { useEffect, useState } from "react";
 import { call } from "./api";
 import { When, useAction, useMediaPaths } from "./common";
 import { Confirm, useConfirm } from "./confirm";
-import { onChange } from "./live";
 import type { GoneCounts, ScanRefusal } from "./types";
 import { RUNNING_LABEL, WARNING_KIND_LABEL, countOf, errorWords, sizeTextLabel, sizeLabel } from "./words";
-
-type Running = Record<string, boolean>;
-
-/** Which Media paths are being scanned, from the Live stream's `scan` nudges. */
-function useScanning(): Running {
-  const [running, setRunning] = useState<Running>({});
-  useEffect(
-    () =>
-      onChange((change) => {
-        if (change.kind === "nudge" && change.nudge.name === "scan") {
-          const { media_path_id, running: now } = change.nudge;
-          setRunning((before) => ({ ...before, [media_path_id]: now }));
-        }
-      }),
-    [],
-  );
-  return running;
-}
 
 /** Why a scan changed nothing in a place: "4 of 6 files not found · limit 10% · nothing removed". */
 export function refusalWords(refused: ScanRefusal): string {
@@ -77,15 +57,14 @@ function ScanAnyway(props: { refused: GoneCounts; busy: boolean; onScanAnyway: (
  */
 export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; figures?: boolean }) {
   const loaded = useMediaPaths();
-  const running = useScanning();
   if (loaded.status !== "ready") return null;
   const listed = loaded.value.media_paths;
   const one = mediaPath ? listed.find((media_path) => media_path.media_path_id === mediaPath) : undefined;
   if (listed.length === 0 || (mediaPath && !one)) return null;
   const covered = one ? [one] : listed;
   const held = one ? one.held : loaded.value.held;
-  const refusing = covered.filter((media_path) => media_path.refused && !running[media_path.media_path_id]);
-  const refused = one && !running[one.media_path_id] ? one.refused : undefined;
+  const refusing = covered.filter((media_path) => media_path.refused && !media_path.scanning);
+  const refused = one && !one.scanning ? one.refused : undefined;
   // The oldest, so a Media path the last Scan left alone never reads scanned just now.
   const scans = covered.map((media_path) => media_path.last_scan?.at);
   const oldest = scans.every((at) => !!at) ? scans.sort().at(0) : undefined;
@@ -142,14 +121,13 @@ export function ScanHead({ mediaPath, figures = true }: { mediaPath: string; fig
  */
 export function ScanButton({ mediaPath }: { mediaPath: string }) {
   const loaded = useMediaPaths();
-  const running = useScanning();
   const scan = useAction();
   if (loaded.status !== "ready") return null;
   const listed = loaded.value.media_paths;
   const one = mediaPath ? listed.find((media_path) => media_path.media_path_id === mediaPath) : undefined;
   if (listed.length === 0 || (mediaPath && !one)) return null;
   const covered = one ? [one] : listed;
-  const scanning = scan.pending || covered.some((media_path) => running[media_path.media_path_id]);
+  const scanning = scan.pending || covered.some((media_path) => media_path.scanning);
   const refused = one && !scanning ? one.refused : undefined;
   const start = (confirmGone = false) =>
     scan.run(() => call("library_scan", { ...(one ? { media_path_id: one.media_path_id } : {}), ...(confirmGone ? { confirm_gone: true } : {}) }));

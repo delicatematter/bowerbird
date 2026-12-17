@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use bowerbird_core::fake::FakeContainerReader;
 use bowerbird_core::id::{JobId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
     DestinationPath, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
@@ -155,7 +154,7 @@ fn registry(world: &World, engine: &Engine) -> Registry {
         &world.store,
         &world.bus,
         &world.library_config,
-        Arc::new(FakeContainerReader),
+        engine.library_scan(),
         &Statting::default(),
         &bowerbird_wants::testing::no_remove_refused(),
     )

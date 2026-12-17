@@ -2,9 +2,9 @@
 // #1880: the Add dialog preselects the Title's own Profile, else the Default, and marks the Default; Make default in
 // another tab moves its preselection.
 import assert from "node:assert/strict";
-import { after, mock, test } from "node:test";
+import { after, test } from "node:test";
 import { act, createElement, type ComponentType } from "react";
-import { calls, done, load, mount, settle, stopped, type Page } from "./page.ts";
+import { calls, done, load, mount, stepped, type Page } from "./page.ts";
 
 after(done);
 
@@ -73,16 +73,7 @@ test("on a Title with its own Profile the dialog preselects that one", async () 
 test("Make default in another tab moves an open dialog's preselection and mark", async () => {
   const page = await dialog();
   defaultId = "made-up-hd";
-  // Pages re-read a moment after a change; the clock is stepped past it.
-  mock.timers.enable({ apis: ["setTimeout"] });
-  try {
-    await act(async () => emit({ kind: "nudge", nudge: { name: "new_want_profile" } }));
-    mock.timers.tick(1000);
-    await stopped(settle());
-  } finally {
-    mock.timers.reset();
-  }
-  await settle();
+  await stepped(() => act(async () => emit({ kind: "nudge", nudge: { name: "new_want_profile" } })));
   assert.equal(select().value, "made-up-hd");
   assert.deepEqual(optionWords(), ["made-up-hd · Default", "made-up-4k"]);
 });

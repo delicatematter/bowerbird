@@ -143,6 +143,19 @@ export async function stopped(step: Promise<void>) {
   await run;
 }
 
+/** `step`, then the clock stepped past the re-read it starts (`rereader`). */
+export async function stepped(step: () => Promise<void>) {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    await stopped(Promise.resolve(step()));
+    mock.timers.tick(1000);
+    await stopped(settle());
+  } finally {
+    mock.timers.reset();
+  }
+  await settle();
+}
+
 /** Every element under `element` that `keep` takes, in document order. */
 export const all = (element: Element, keep: (element: HTMLElement) => boolean) =>
   [...element.querySelectorAll<HTMLElement>("*")].filter(keep);

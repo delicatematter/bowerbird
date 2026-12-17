@@ -378,6 +378,8 @@ pub struct MediaPathStatus {
     /// What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
     /// Empty while the probe found the Media path read-only: nothing can be placed there.
     pub effective_methods: Vec<PlacementMethod>,
+    /// A scan of it runs now; `last_scan` is the one before.
+    pub scanning: bool,
     /// The last scan of the path. Absent until scanned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_scan: Option<LastScan>,
@@ -402,6 +404,7 @@ pub struct MediaPathList {
     pub(crate) library_config: LibraryConfig,
     pub(crate) statting: crate::gauges::Statting,
     pub(crate) remove_refused_of: bowerbird_core::RemoveRefusedOf<MediaPathId>,
+    pub(crate) scanning: crate::library_scan::Scanning,
 }
 
 impl Operation for MediaPathList {
@@ -469,6 +472,7 @@ impl Operation for MediaPathList {
         let mut media_paths = Vec::new();
         for (probe, id) in probes {
             let last_scan = scans.remove(&id).map(LastScan::from);
+            let scanning = self.scanning.contains(&id);
             let held = by_media_path.remove(&id).unwrap_or_default();
             let refused = match overlaps.remove(&id) {
                 Some(why) => Some(ScanRefusal::overlap(why)),
@@ -498,6 +502,7 @@ impl Operation for MediaPathList {
                     media_path.storage.methods_with(detected).to_vec()
                 },
                 probe,
+                scanning,
                 last_scan,
                 refused,
                 held,
