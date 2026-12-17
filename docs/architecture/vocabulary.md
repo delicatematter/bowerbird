@@ -390,7 +390,7 @@ Rust `Stage`, column `stage`. Search to Place are fixed, in this order; Move sta
 | Download client | `DownloadClient`, `DownloadClientNow`, `ClientDownload`, `DownloadSummary` | `download_client`, `download_list`, `client`, `seeding_since` | Adds, reads and removes Downloads in its category. |
 | Client state | `ClientState`, `OperationError.client_state` | `off`, `down`, `refused`, `error`, `ready` | Where the download client stands. `error`: it answers but would not add, or stopped a Download on its own error. |
 | Processor | `Processor` | `processor` | Makes new files from a Download's into the Unpack folder, never changing the Download. The one is Unpack. |
-| Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture`, `Color` | `container_reader` | Reads a video's container headers without decoding: Matroska, MP4, AVI and MPEG-TS (M2TS too). `Color` is what Matroska and MP4 headers say of HDR. |
+| Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture`, `Color` | `container_reader` | Reads a video's container headers without decoding: Matroska, MP4, AVI and MPEG-TS (M2TS too). `Color` is what its headers say of HDR: the container's, or else the video stream's sequence header. |
 | Matcher | `bowerbird_library::match_files` | `matcher` | Files to Parts. |
 | File match | `bowerbird_library::FileMatch` | | A file the Matcher assigned to a Part. |
 | Placer | `Placer` | `placer` | Puts files in the Library. |

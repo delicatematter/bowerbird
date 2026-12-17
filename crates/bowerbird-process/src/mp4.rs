@@ -1,5 +1,6 @@
 //! MP4 and QuickTime (ISO BMFF): `mvhd`'s duration, the first video track's `tkhd` picture
-//! size and its sample entry's color, and the `©nam` and `©day` items of `moov/meta` and
+//! size and its sample entry's color (`colr`, Dolby Vision, the codec configuration's
+//! sequence header), and the `©nam` and `©day` items of `moov/meta` and
 //! `moov/udta/meta`. Boxes are walked by seeking, a fixed number of levels deep; `mdat` and
 //! sample tables are never read.
 
@@ -9,8 +10,9 @@ use std::time::Duration;
 use bowerbird_core::plugin::{Color, Container, Picture};
 
 use crate::bounded_file::BoundedFile;
-use crate::color::{DOLBY_VISION, color};
+use crate::color::{DOLBY_VISION, StreamColor, color};
 use crate::header_reader::{non_empty, year};
+use crate::sequence_header::{self, Record};
 
 /// The longest text item read; a title is short, cover art is not text.
 const TEXT: u64 = 64 << 10;
@@ -219,8 +221,12 @@ fn video_track<R: Read + Seek>(
 
 /// The longest Dolby Vision configuration record read; it is 24 bytes.
 const RECORD: u64 = 64;
+/// The most of a codec configuration record read; its parameter sets are a few hundred
+/// bytes.
+const CONFIG: u64 = 64 << 10;
 
-/// What `minf/stbl/stsd`'s first sample entry says in its `colr` and Dolby Vision boxes.
+/// What `minf/stbl/stsd`'s first sample entry says in its `colr`, Dolby Vision and codec
+/// configuration boxes.
 fn sample_color<R: Read + Seek>(
     file: &mut BoundedFile<R>,
     minf: &BoxHeader,
@@ -238,8 +244,17 @@ fn sample_color<R: Read + Seek>(
     // A visual sample entry's own fields take 78 bytes before its boxes.
     let mut transfer = None;
     let mut dolby_vision = None;
+    let mut stream = StreamColor::default();
     for child in children(file, entry.body + 78, entry.end)? {
-        if &child.kind == b"colr" {
+        let record = match &child.kind {
+            b"hvcC" => Some(Record::Hevc),
+            b"avcC" => Some(Record::H264),
+            b"av1C" => Some(Record::Av1),
+            _ => None,
+        };
+        if let Some(record) = record {
+            stream = sequence_header::record_color(record, &body(file, &child, CONFIG)?);
+        } else if &child.kind == b"colr" {
             let bytes = body(file, &child, 10)?;
             // `nclx` (ISO) or `nclc` (QuickTime): primaries, then transfer.
             if matches!(bytes.get(..4), Some(b"nclx" | b"nclc")) {
@@ -249,7 +264,7 @@ fn sample_color<R: Read + Seek>(
             dolby_vision = Some(body(file, &child, RECORD)?);
         }
     }
-    Ok(color(transfer, dolby_vision.as_deref()))
+    Ok(color(transfer, dolby_vision.as_deref(), stream))
 }
 
 #[derive(Default)]

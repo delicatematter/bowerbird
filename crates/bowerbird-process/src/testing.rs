@@ -1,6 +1,10 @@
 //! Matroska and MP4 heads built byte by byte, for tests that read a video's color: muxers
 //! write a Dolby Vision record only when one comes in.
 
+// Public so the `testing` feature's lib build does not flag builders only unit tests call.
+pub use crate::sequence_header::build as sequence_header;
+use crate::sequence_header::build::{Hevc, hvcc};
+
 /// One video track.
 #[derive(Debug, Clone, Copy)]
 pub struct Video {
@@ -8,11 +12,14 @@ pub struct Video {
     pub width: u16,
     pub height: u16,
     /// ITU-T H.273 transfer characteristics: 1 BT.709, 16 PQ, 18 HLG. `None` writes no
-    /// color at all.
+    /// Colour element or `colr` box.
     pub transfer: Option<u16>,
     /// A Dolby Vision profile 8 record with this base-layer compatibility id: 1 HDR10,
     /// 2 SDR, 4 HLG; 0 no compatible base.
     pub dolby_vision: Option<u8>,
+    /// The HEVC sequence header the track's configuration record carries: Matroska's
+    /// CodecPrivate, MP4's `hvcC`. `None` writes no record.
+    pub hevc: Option<Hevc>,
 }
 
 impl Video {
@@ -24,6 +31,7 @@ impl Video {
             height: 2160,
             transfer: None,
             dolby_vision: None,
+            hevc: None,
         }
     }
 }
@@ -61,6 +69,10 @@ pub fn matroska(video: Video) -> Vec<u8> {
         settings.extend(element(&[0x55, 0xB0], &transfer));
     }
     let mut entry = [element(&[0xD7], &[1]), element(&[0x83], &[1])].concat();
+    if let Some(sps) = video.hevc {
+        entry.extend(element(&[0x86], b"V_MPEGH/ISO/HEVC"));
+        entry.extend(element(&[0x63, 0xA2], &hvcc(sps)));
+    }
     entry.extend(element(&[0xE0], &settings));
     if let Some(compatibility) = video.dolby_vision {
         let mapping = [
@@ -109,6 +121,9 @@ pub fn mp4(video: Video) -> Vec<u8> {
         ]
         .concat();
         entry.extend(mp4_box(b"colr", &colr));
+    }
+    if let Some(sps) = video.hevc {
+        entry.extend(mp4_box(b"hvcC", &hvcc(sps)));
     }
     if let Some(compatibility) = video.dolby_vision {
         entry.extend(mp4_box(b"dvcC", &record(compatibility)));

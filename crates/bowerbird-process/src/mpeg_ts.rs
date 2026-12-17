@@ -1,10 +1,12 @@
-//! MPEG-TS and Blu-ray's M2TS: the program tables for a video stream, its sequence header
-//! for the picture, and the first and last clock reference for the duration.
+//! MPEG-TS and Blu-ray's M2TS: the program tables for a video stream and Dolby Vision, the
+//! stream's sequence header for the picture and color, and the first and last clock
+//! reference for the duration.
 
 use std::time::Duration;
 
 use bowerbird_core::plugin::Container;
 
+use crate::color::color;
 use crate::sequence_header::{self, Codec};
 
 /// Read from the start: the tables repeat every 100 ms, a sequence header at least every
@@ -66,25 +68,30 @@ pub(crate) fn read(head: &[u8], tail: &[u8]) -> Result<Container, String> {
         }
         _ => None,
     };
-    let picture = match program.video {
-        None => None,
-        Some(video) => {
-            let codec = video.codec.ok_or_else(|| {
-                format!(
-                    "its video stream (type {:#04x}) is not one Bowerbird can size",
-                    video.stream_type
-                )
-            })?;
-            let stream = elementary_stream(&head_packets, video.pid);
-            Some(
-                sequence_header::picture(codec, &stream)
-                    .ok_or("no sequence header for the video stream")?,
-            )
-        }
+    let Some(video) = program.video else {
+        return Ok(Container {
+            duration,
+            ..Container::default()
+        });
     };
+    let codec = video.codec.ok_or_else(|| {
+        format!(
+            "its video stream (type {:#04x}) is not one Bowerbird can size",
+            video.stream_type
+        )
+    })?;
+    let stream = elementary_stream(&head_packets, video.pid);
+    let header = sequence_header::first(codec, sequence_header::annex_b(&stream))
+        .ok_or("no sequence header for the video stream")?;
     Ok(Container {
         duration,
-        picture,
+        picture: Some(header.picture),
+        // A transport stream states no transfer of its own.
+        color: color(
+            None,
+            program.dolby_vision.as_ref().map(|r| &r[..]),
+            header.color,
+        ),
         ..Container::default()
     })
 }
@@ -214,6 +221,9 @@ fn pat(section: &[u8]) -> Option<u16> {
 struct Program {
     pcr_pid: u16,
     video: Option<Video>,
+    /// A Dolby Vision descriptor's fields laid out as a configuration record's first five
+    /// bytes.
+    dolby_vision: Option<[u8; 5]>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -230,9 +240,16 @@ fn pmt(section: &[u8]) -> Option<Program> {
     let body = section_body(section, 8)?;
     let pcr_pid = (u16::from(*body.first()? & 0x1F) << 8) | u16::from(*body.get(1)?);
     let info_length = (usize::from(*body.get(2)? & 0x0F) << 8) | usize::from(*body.get(3)?);
+    let mut dolby_vision = body
+        .get(4..4 + info_length)
+        .and_then(dolby_vision_descriptor);
     let mut streams = body.get(4 + info_length..)?;
     let mut video = None;
+    // Every stream's descriptors: a dual-layer disc may describe Dolby Vision on its second.
     while let [stream_type, p1, p2, l1, l2, rest @ ..] = streams {
+        let length = es_info_length(*l1, *l2);
+        dolby_vision = dolby_vision.or_else(|| dolby_vision_descriptor(rest.get(..length)?));
+        streams = rest.get(length..).unwrap_or_default();
         let codec = match stream_type {
             0x01 | 0x02 => Some(Codec::Mpeg2),
             0x1B => Some(Codec::H264),
@@ -240,19 +257,40 @@ fn pmt(section: &[u8]) -> Option<Program> {
             0xEA => Some(Codec::Vc1),
             // MPEG-4 Visual, MVC, AVS, Dirac: video, but not sized here.
             0x10 | 0x20 | 0x42 | 0xD1 => None,
-            _ => {
-                streams = rest.get(es_info_length(*l1, *l2)..).unwrap_or_default();
-                continue;
-            }
+            _ => continue,
         };
-        video = Some(Video {
+        video = video.or(Some(Video {
             pid: (u16::from(p1 & 0x1F) << 8) | u16::from(*p2),
             stream_type: *stream_type,
             codec,
-        });
-        break;
+        }));
     }
-    Some(Program { pcr_pid, video })
+    Some(Program {
+        pcr_pid,
+        video,
+        dolby_vision,
+    })
+}
+
+/// The `DOVI_video_stream_descriptor` (tag `0xB0`) among `descriptors`.
+fn dolby_vision_descriptor(mut descriptors: &[u8]) -> Option<[u8; 5]> {
+    while let [tag, length, rest @ ..] = descriptors {
+        let body = rest.get(..usize::from(*length))?;
+        descriptors = rest.get(body.len()..).unwrap_or_default();
+        if *tag != 0xB0 {
+            continue;
+        }
+        // Without a base layer in this stream, a 13-bit dependency pid comes first.
+        let base_layer = body.get(3)? & 1 != 0;
+        // ffmpeg reads a descriptor too short for this byte as compatibility 0.
+        let compatibility = body
+            .get(if base_layer { 4 } else { 6 })
+            .copied()
+            .unwrap_or(0);
+        let [major, minor, profile, flags] = *body.first_chunk::<4>()?;
+        return Some([major, minor, profile, flags, compatibility]);
+    }
+    None
 }
 
 fn es_info_length(high: u8, low: u8) -> usize {
@@ -345,6 +383,17 @@ pub(crate) mod build {
     /// A transport stream of `seconds` with one video stream of `stream_type` whose first
     /// PES holds `sequence_header`; 192-byte M2TS packets when `m2ts`.
     pub(crate) fn ts(seconds: u64, stream_type: u8, sequence_header: &[u8], m2ts: bool) -> Vec<u8> {
+        described(seconds, stream_type, sequence_header, m2ts, &[])
+    }
+
+    /// As [`ts`], the video stream's entry in the program map carrying `descriptors`.
+    pub(crate) fn described(
+        seconds: u64,
+        stream_type: u8,
+        sequence_header: &[u8],
+        m2ts: bool,
+        descriptors: &[u8],
+    ) -> Vec<u8> {
         let pat = section(0, &[0, 1, 0xE0 | (PMT_PID >> 8) as u8, PMT_PID as u8]);
         let pmt = section(
             2,
@@ -362,19 +411,27 @@ pub(crate) mod build {
                 0xE0 | (VIDEO_PID >> 8) as u8,
                 VIDEO_PID as u8,
                 0xF0,
-                0,
-            ],
+                descriptors.len() as u8,
+            ]
+            .into_iter()
+            .chain(descriptors.iter().copied())
+            .collect::<Vec<u8>>(),
         );
         let mut pes = vec![0, 0, 1, 0xE0, 0, 0, 0x80, 0x80, 5, 0x21, 0, 1, 0, 1];
         pes.extend_from_slice(sequence_header);
         let start = 900_000 * 300;
+        // The PES runs on into the next three packets: the first's clock leaves 176 bytes,
+        // the others 182.
+        let (head, rest) = pes.split_at(pes.len().min(PACKET - 12));
+        let mut rest = rest.chunks(PACKET - 6);
+        let mut next = || rest.next().unwrap_or(&[0; 100][..]);
         let packets = [
             packet(0, true, None, &pat),
             packet(PMT_PID, true, None, &pmt),
-            packet(VIDEO_PID, true, Some(start), &pes),
-            packet(VIDEO_PID, false, None, &[0; 100]),
-            packet(VIDEO_PID, false, None, &[0; 100]),
-            packet(VIDEO_PID, false, None, &[0; 100]),
+            packet(VIDEO_PID, true, Some(start), head),
+            packet(VIDEO_PID, false, None, next()),
+            packet(VIDEO_PID, false, None, next()),
+            packet(VIDEO_PID, false, None, next()),
             packet(
                 VIDEO_PID,
                 false,

@@ -1,7 +1,7 @@
 //! Matroska and WebM: Info's duration and title, the first video track's picture size and
-//! color, and the Segment's tags. Only Info, Tracks, Tags and SeekHead are read, each by a
-//! fixed number of levels; everything else (Clusters, Chapters, Attachments) is skipped by
-//! seeking.
+//! color (its Colour, Dolby Vision mapping and CodecPrivate's sequence header), and the
+//! Segment's tags. Only Info, Tracks, Tags and SeekHead are read, each by a fixed number of
+//! levels; everything else (Clusters, Chapters, Attachments) is skipped by seeking.
 
 use std::io::{Read, Seek};
 use std::time::Duration;
@@ -11,6 +11,7 @@ use bowerbird_core::plugin::{Color, Container, Picture};
 use crate::bounded_file::BoundedFile;
 use crate::color::{DOLBY_VISION, color};
 use crate::header_reader::{non_empty, year};
+use crate::sequence_header::{self, Record};
 
 const EBML: u32 = 0x1A45_DFA3;
 const SEGMENT: u32 = 0x1853_8067;
@@ -24,6 +25,8 @@ const DURATION: u32 = 0x4489;
 const TITLE: u32 = 0x7BA9;
 const TRACKS: u32 = 0x1654_AE6B;
 const TRACK_ENTRY: u32 = 0xAE;
+const CODEC_ID: u32 = 0x86;
+const CODEC_PRIVATE: u32 = 0x63A2;
 const VIDEO: u32 = 0xE0;
 const PIXEL_WIDTH: u32 = 0xB0;
 const PIXEL_HEIGHT: u32 = 0xBA;
@@ -350,7 +353,18 @@ fn video(tracks: &[u8]) -> Result<Option<(Picture, Option<Color>)>, String> {
                 dolby_vision = Some(field(BLOCK_ADD_ID_EXTRA_DATA).unwrap_or_default());
             }
         }
-        return Ok(Some((picture, color(transfer, dolby_vision))));
+        let field = |wanted| entry.iter().find(|(id, _)| *id == wanted).map(|f| f.1);
+        let record = match field(CODEC_ID).map(text).as_deref() {
+            Some("V_MPEGH/ISO/HEVC") => Some(Record::Hevc),
+            Some("V_MPEG4/ISO/AVC") => Some(Record::H264),
+            Some("V_AV1") => Some(Record::Av1),
+            _ => None,
+        };
+        let stream = record
+            .zip(field(CODEC_PRIVATE))
+            .map(|(record, bytes)| sequence_header::record_color(record, bytes))
+            .unwrap_or_default();
+        return Ok(Some((picture, color(transfer, dolby_vision, stream))));
     }
     Ok(None)
 }

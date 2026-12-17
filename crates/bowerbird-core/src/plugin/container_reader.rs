@@ -122,8 +122,9 @@ pub struct Container {
 }
 
 /// What a video track's headers say of its dynamic range: Matroska's `Colour` and MP4's
-/// `colr` give the transfer, a Dolby Vision configuration record gives Dolby Vision and
-/// its base layer. HDR10+ rides in the frames, so headers never say it.
+/// `colr` give the transfer, or else the stream's sequence header does; a Dolby Vision
+/// configuration record (an MPEG-TS descriptor) gives Dolby Vision and its base layer.
+/// HDR10+ rides in the frames, so headers never say it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color {
     pub dolby_vision: bool,

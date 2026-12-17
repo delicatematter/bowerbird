@@ -139,6 +139,11 @@ mod tests {
                     width: 1280,
                     height: 720
                 }),
+                // #2409: its H.264 stream is 8 bits, which no HDR is.
+                color: Some(bowerbird_core::plugin::Color {
+                    dolby_vision: false,
+                    hdr: None,
+                }),
                 ..Container::default()
             }
         );
@@ -408,6 +413,202 @@ mod tests {
                     Some(Resolution::P2160),
                     "{scenario}, {extension}"
                 );
+            }
+        }
+    }
+
+    /// #2409: the color a file's headers give, read from `bytes` written to disk as `name`.
+    async fn color_of(name: &str, bytes: &[u8]) -> Option<bowerbird_core::plugin::Color> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        HeaderReader.read(&path).await.unwrap().unwrap().color
+    }
+
+    fn hdr10() -> Option<bowerbird_core::plugin::Color> {
+        Some(bowerbird_core::plugin::Color {
+            dolby_vision: false,
+            hdr: Some(bowerbird_core::Hdr::Hdr10),
+        })
+    }
+
+    fn not_hdr() -> Option<bowerbird_core::plugin::Color> {
+        Some(bowerbird_core::plugin::Color {
+            dolby_vision: false,
+            hdr: None,
+        })
+    }
+
+    /// A 4K film whose container states no color and whose stream's header is `sps`.
+    fn stream_only(sps: crate::sequence_header::build::Hevc) -> crate::testing::Video {
+        crate::testing::Video {
+            hevc: Some(sps),
+            ..crate::testing::Video::uhd()
+        }
+    }
+
+    #[tokio::test]
+    async fn an_mkv_with_no_colour_element_and_a_pq_stream_reads_hdr10() {
+        use crate::sequence_header::build::Hevc;
+        let mkv = crate::testing::matroska(stream_only(Hevc::pq()));
+        assert_eq!(color_of("film.mkv", &mkv).await, hdr10());
+    }
+
+    #[tokio::test]
+    async fn an_mp4_with_no_colr_box_and_a_pq_stream_reads_hdr10() {
+        use crate::sequence_header::build::Hevc;
+        let mp4 = crate::testing::mp4(stream_only(Hevc::pq()));
+        assert_eq!(color_of("film.mp4", &mp4).await, hdr10());
+    }
+
+    fn hevc_stream(sps: crate::sequence_header::build::Hevc) -> Vec<u8> {
+        let mut stream = vec![0, 0, 0, 1];
+        stream.extend(crate::sequence_header::build::hevc_nal(sps));
+        stream
+    }
+
+    #[tokio::test]
+    async fn an_mpeg_ts_with_a_pq_stream_reads_hdr10() {
+        use crate::sequence_header::build::Hevc;
+        for (name, m2ts) in [("film.ts", false), ("film.m2ts", true)] {
+            let ts = mpeg_ts::build::ts(5400, 0x24, &hevc_stream(Hevc::pq()), m2ts);
+            assert_eq!(color_of(name, &ts).await, hdr10(), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_mpeg_ts_with_the_dolby_vision_descriptor_reads_dolby_vision() {
+        use bowerbird_core::Hdr;
+        use bowerbird_core::plugin::Color;
+
+        use crate::sequence_header::build::Hevc;
+        // Profile 8 with its base layer here, compatible with HDR10; profile 7's
+        // enhancement-layer form, which names the base layer's pid first; profile 5, with no
+        // compatible base. The stream states no transfer, so only the descriptor speaks.
+        let single = [0xB0, 5, 1, 0, 8 << 1, (6 << 3) | 0b101, 1 << 4];
+        let dual = [
+            0xB0,
+            7,
+            1,
+            0,
+            7 << 1,
+            (6 << 3) | 0b110,
+            0xF0,
+            0x11 << 3,
+            6 << 4,
+        ];
+        let alone = [0xB0, 5, 1, 0, 5 << 1, (6 << 3) | 0b101, 0];
+        let unspecified = Hevc {
+            transfer: Some(2),
+            ..Hevc::pq()
+        };
+        let cases: [(&[u8], Option<Hdr>); 3] = [
+            (&single, Some(Hdr::Hdr10)),
+            (&dual, Some(Hdr::Hdr10)),
+            (&alone, None),
+        ];
+        for (descriptor, hdr) in cases {
+            let stream = hevc_stream(unspecified);
+            let ts = mpeg_ts::build::described(5400, 0x24, &stream, true, descriptor);
+            assert_eq!(
+                color_of("film.m2ts", &ts).await,
+                Some(Color {
+                    dolby_vision: true,
+                    hdr
+                }),
+                "{descriptor:02x?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stream_stating_bt709_reads_not_hdr() {
+        use crate::sequence_header::build::{self, Hevc};
+        let sps = Hevc {
+            transfer: Some(1),
+            ..Hevc::pq()
+        };
+        let ts = mpeg_ts::build::ts(5400, 0x24, &hevc_stream(sps), false);
+        let mut h264 = vec![0, 0, 1];
+        h264.extend(build::h264_nal(1920, 1080, Some(1)));
+        let h264_ts = mpeg_ts::build::ts(5400, 0x1B, &h264, false);
+        let cases = [
+            ("film.mkv", crate::testing::matroska(stream_only(sps))),
+            ("film.mp4", crate::testing::mp4(stream_only(sps))),
+            ("film.ts", ts),
+            ("capture.ts", h264_ts),
+        ];
+        for (name, bytes) in cases {
+            assert_eq!(color_of(name, &bytes).await, not_hdr(), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn eight_bits_with_nothing_stated_reads_not_hdr() {
+        use crate::sequence_header::build::Hevc;
+        let sps = Hevc {
+            bits: 8,
+            transfer: None,
+            ..Hevc::pq()
+        };
+        let ts = mpeg_ts::build::ts(5400, 0x24, &hevc_stream(sps), false);
+        let h264 = crate::sequence_header::build::h264(1920, 1080);
+        let h264_ts = mpeg_ts::build::ts(5400, 0x1B, &h264, false);
+        let cases = [
+            ("film.mkv", crate::testing::matroska(stream_only(sps))),
+            ("film.mp4", crate::testing::mp4(stream_only(sps))),
+            ("film.ts", ts),
+            ("capture.ts", h264_ts),
+        ];
+        for (name, bytes) in cases {
+            assert_eq!(color_of(name, &bytes).await, not_hdr(), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn ten_bits_with_nothing_stated_reads_not_known() {
+        use crate::sequence_header::build::Hevc;
+        let nothing = Hevc {
+            transfer: None,
+            ..Hevc::pq()
+        };
+        let unspecified = Hevc {
+            transfer: Some(2),
+            ..Hevc::pq()
+        };
+        for sps in [nothing, unspecified] {
+            let ts = mpeg_ts::build::ts(5400, 0x24, &hevc_stream(sps), false);
+            let cases = [
+                ("film.mkv", crate::testing::matroska(stream_only(sps))),
+                ("film.mp4", crate::testing::mp4(stream_only(sps))),
+                ("film.ts", ts),
+            ];
+            for (name, bytes) in cases {
+                assert_eq!(color_of(name, &bytes).await, None, "{name}, {sps:?}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_container_fact_wins_over_the_streams() {
+        use crate::sequence_header::build::Hevc;
+        let pq_in_container = crate::testing::Video {
+            transfer: Some(16),
+            ..stream_only(Hevc {
+                transfer: Some(1),
+                ..Hevc::pq()
+            })
+        };
+        let bt709_in_container = crate::testing::Video {
+            transfer: Some(1),
+            ..stream_only(Hevc::pq())
+        };
+        for (video, want) in [(pq_in_container, hdr10()), (bt709_in_container, not_hdr())] {
+            for (name, bytes) in [
+                ("film.mkv", crate::testing::matroska(video)),
+                ("film.mp4", crate::testing::mp4(video)),
+            ] {
+                assert_eq!(color_of(name, &bytes).await, want, "{name}, {video:?}");
             }
         }
     }
