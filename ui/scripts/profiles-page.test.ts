@@ -263,13 +263,46 @@ test("a save over a built-in leaves its description out, so it names no Level it
     config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [] }] },
     settings_save: { change: "1 Config item", config: [], errors: [], restarts: [], secrets: [], settings: [] },
   });
-  assert.equal(page.find<HTMLTextAreaElement>("description", "textarea").value, "");
   await page.click(page.find("Remove levels 2", "button"));
   await page.click(page.find("Save", "button"));
   assert.deepEqual(
     calls.filter((call) => call.name === "settings_save").map((call) => call.args.config),
     [[{ kind: "profile", id: "made-up-hd", item: { levels: [{ resolution: "1080p", target: "5GB/h" }] } }]],
   );
+});
+
+// #2442. Mutation: `seed` without `defaults`: the description reads empty, the example in its place.
+test("a built-in Profile's page draws its served item, its description marked default", async () => {
+  const description = "Takes 1080p near 5 GB/h, HDR first.";
+  const builtin = {
+    ...profile("made-up-hd", [level("1080p", "2GB", "5GB", "10GB")]),
+    description,
+    item: { description, levels: [{ resolution: "1080p", min: "2GB/h", max: "10GB/h", target: "5GB/h", prefer_hdr: true }], choose_after: "2h", tolerance: "10%" },
+  } as ProfileSummary;
+  const page = await mount(() => createElement(ProfilePage, { id: "made-up-hd" }), "/settings/profiles/made-up-hd", {
+    profile_list: { profiles: [builtin], new_want_profile_id: "made-up-hd", titles: {} },
+    config_schema: {
+      fields: {
+        profile: [
+          field("description", "text", { nullable: true, example: "Small files for the TV" }),
+          LEVELS,
+          field("choose_after", "span", { nullable: true, default: "1h" }),
+          field("tolerance", "percent", { nullable: true, default: "20%" }),
+        ],
+      },
+    },
+    config_list: { kinds: [{ kind: "profile", folder: "profiles", items: [] }] },
+  });
+  const value = (label: string) => page.find<HTMLInputElement | HTMLTextAreaElement>(label, label === "description" ? "textarea" : "input").value;
+  assert.equal(value("description"), description);
+  const mark = page.findAll((element) => element.dataset.key === "description")[0]?.querySelector(".origin-mark");
+  assert.equal(mark && words(mark), "default?");
+  assert.equal(value("levels 1 min"), "2GB/h");
+  assert.equal(value("levels 1 target"), "5GB/h");
+  assert.equal(value("levels 1 max"), "10GB/h");
+  assert.equal(page.find("levels 1 prefer_hdr", "button").getAttribute("aria-checked"), "true");
+  assert.equal(value("choose_after"), "2h");
+  assert.equal(value("tolerance"), "10%");
 });
 
 const editorWith = (id: string, saved: Record<string, unknown>[], profiles: ProfileSummary[] = []) =>

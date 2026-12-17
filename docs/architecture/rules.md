@@ -102,10 +102,10 @@
 **Revisit if:** agents need to list built-in Profiles through `config_list`.
 
 ### A save over a built-in Profile starts without its description
-**Chose:** the Profile page's form starts a built-in without its `description`, so a first save over it writes none.
+**Chose:** the Profile page's form starts a built-in without its `description`, so a first save over it writes none. Until then the field shows the built-in's description, marked default (#2442).
 **Over:** clearing it only when the Levels change; showing a summary built from the Levels in its place.
 **Because:** the description tells of the built-in's Levels, and an edit that drops one left text naming it (#2018). Once saved, the page no longer has the built-in's Levels to compare with, so a later edit could not tell. A summary is a second rule to keep in step with the Levels.
-**Revisit if:** people miss the built-in's note on a Profile they saved.
+**Revisit if:** people miss the built-in's note on a Profile they saved, or are surprised that a description marked default is gone after a save.
 
 ### `any` takes the largest and keeps it
 **Chose:** `any` is one Level of any resolution, 0 to 200 GB/h, aimed at 1000: the closest to that target is the largest on offer. A target past the max leaves nothing on target, and a Level that can hold nothing on target wants nothing better, so a held file is neither replaced nor searched for again, unless it is a cam. Leaving the target out does the same (#1005).

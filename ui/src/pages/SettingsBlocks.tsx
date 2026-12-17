@@ -182,8 +182,15 @@ const idOf = (mediaPath: unknown) => {
   return typeof id === "string" ? id : "";
 };
 
-/** A built-in item a Config item of the same id would replace, such as a built-in Profile. */
-export type Seed = { id: string; item: unknown };
+/**
+ * A built-in item a Config item of the same id would replace, such as a built-in Profile. `defaults`: what it holds
+ * that a save over it leaves out, each read as its Field's default until then. Not `Access.inForce`: that draws
+ * only for groups, and `description` is a scalar.
+ */
+export type Seed = { id: string; item: unknown; defaults?: Record<string, unknown> };
+
+const seededFields = (fields: Field[], seed?: Seed) =>
+  fields.map((field) => (seed?.defaults?.[field.key] != null ? { ...field, default: seed.defaults[field.key] } : field));
 
 /** A new item of `fields`: only the keys it needs. The rest follow their defaults, and read so (#2008). */
 function blank(fields: Field[]): Record<string, unknown> {
@@ -295,8 +302,10 @@ export function ItemErrors({ file, errors, fields }: { file?: Item; errors: Save
 
 /** One Config item's fields in the nearest Draft, with what refused it, on disk or in the last save. */
 function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: Item; seed?: Seed; input?: Access["input"] }) {
-  const { kind, id, fields, file } = props;
+  const { kind, id, file } = props;
   const { access, drafted, errors } = useItemAccess(props);
+  // Once on disk the file is in force, not the built-in.
+  const fields = file ? props.fields : seededFields(props.fields, props.seed);
   return (
     <>
       <ItemErrors file={file} errors={errors} fields={fields.filter((field) => access.shows?.(field) ?? true)} />

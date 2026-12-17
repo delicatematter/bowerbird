@@ -20,8 +20,11 @@ const NEW = "new";
 /** A Profile has sections, Levels and the Check: it opens on its own page. */
 export const profilePage = (id?: string) => `${PROFILES}/${encodeURIComponent(id ?? NEW)}`;
 
-/** A built-in's description tells of its own Levels, so a save over it starts without one (rules.md). */
-const seed = ({ id, item: { description: _, ...item } }: ProfileSummary): Seed => ({ id, item });
+/**
+ * A built-in's description tells of its own Levels, so a save over it starts without one (rules.md).
+ * Until then it reads as the default.
+ */
+const seed = ({ id, item: { description, ...item } }: ProfileSummary): Seed => ({ id, item, defaults: { description } });
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 
