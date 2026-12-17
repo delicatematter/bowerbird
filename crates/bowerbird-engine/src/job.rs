@@ -337,6 +337,9 @@ pub(crate) struct SeedingOut {
     pub client_download_id: ClientDownloadId,
     /// Its Release's: whose rule it follows, and the upload figures by Indexer.
     pub indexer_id: IndexerId,
+    /// Its Release's, which names it on Downloads; absent on one stored before #2443.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_name: Option<String>,
     /// Unix seconds: when its Job let go of it.
     #[serde(with = "date::stored")]
     pub since: i64,
@@ -719,6 +722,7 @@ pub(crate) struct Transition {
 pub(crate) struct NewSeedingOut {
     pub client_download_id: ClientDownloadId,
     pub indexer_id: IndexerId,
+    pub release_name: String,
     pub removal_unanswered: bool,
 }
 
@@ -1130,6 +1134,7 @@ pub(crate) fn apply(
         record.seeding_out.push(SeedingOut {
             client_download_id: out.client_download_id.clone(),
             indexer_id: out.indexer_id.clone(),
+            release_name: Some(out.release_name.clone()),
             since: now,
             removal_unanswered: out.removal_unanswered,
         });
@@ -1611,6 +1616,8 @@ pub(crate) struct Seeding {
     pub seeded: Duration,
     /// Its Release's: whose Tracker's rule it follows.
     pub indexer_id: Option<IndexerId>,
+    /// Its Release's, which names it on Downloads.
+    pub release_name: Option<String>,
     pub hold: Hold,
     /// Kept while its Job's question is open.
     pub needs_help: bool,
@@ -1659,6 +1666,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 since,
                 seeded: seeded(since),
                 indexer_id: job.release.as_ref().map(|r| r.indexer_id.clone()),
+                release_name: job.release.as_ref().map(|r| r.name.clone()),
                 hold: Hold::Own,
                 needs_help,
                 removal_unanswered: false,
@@ -1673,6 +1681,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 since: out.since,
                 seeded: seeded(out.since),
                 indexer_id: Some(out.indexer_id),
+                release_name: out.release_name,
                 hold: Hold::SeedingOut(out.since),
                 needs_help,
                 removal_unanswered: out.removal_unanswered,
@@ -3060,6 +3069,7 @@ mod tests {
             [SeedingOut {
                 client_download_id: ClientDownloadId::new("abc"),
                 indexer_id: IndexerId::new("tracker"),
+                release_name: None,
                 since: date::seconds("2026-01-01T00:00:00Z").unwrap(),
                 removal_unanswered: false,
             }]

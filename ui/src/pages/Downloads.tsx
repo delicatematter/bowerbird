@@ -174,6 +174,13 @@ function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
   );
 }
 
+/** Its Release's name, as the Want page names it (#2443); the client's own name behind the mark where it differs. */
+function DownloadName({ download, className }: { download: DownloadSummary; className?: "cell-note" }) {
+  const name = download.release_name ?? download.name;
+  const mark = name !== download.name && <Help details text={download.name} about={name} />;
+  return <ReleaseName name={name} className={className} mark={mark} />;
+}
+
 function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode }) {
   const { title } = download;
   const seeds = !download.stopping && download.seeding_since && download.state === "completed";
@@ -186,10 +193,10 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
             <Link to={`/titles/${title.id}`}>
               {nameAndYear(title.name, title.year)}
             </Link>
-            <ReleaseName name={download.name} className="cell-note" />
+            <DownloadName download={download} className="cell-note" />
           </>
         ) : (
-          <ReleaseName name={download.name} />
+          <DownloadName download={download} />
         )}
       </td>
       <td data-label="State">

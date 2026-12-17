@@ -1304,7 +1304,7 @@ impl Engine {
         let kept = release.filter(|_| complete).and_then(|release| {
             let rule = (self.inner.plugins.seeding_rules)(&release.indexer_id);
             (needs_help || seeding::removal(&rule, None, Duration::ZERO).is_none())
-                .then(|| (rule.managed, release.indexer_id.clone()))
+                .then_some((rule.managed, release))
         });
         tracing::debug!(
             %job_id,
@@ -1313,12 +1313,13 @@ impl Engine {
             managed = kept.as_ref().map(|(managed, _)| *managed),
             "letting go of a Download"
         );
-        if let Some((managed, indexer_id)) = kept {
+        if let Some((managed, release)) = kept {
             return Ok(LetGo {
                 step: Some(Self::kept_step(stage, managed)),
                 seed_out: Some(NewSeedingOut {
                     client_download_id: id.clone(),
-                    indexer_id,
+                    indexer_id: release.indexer_id.clone(),
+                    release_name: release.name.clone(),
                     removal_unanswered: false,
                 }),
             });
@@ -1351,6 +1352,7 @@ impl Engine {
             seed_out: Some(NewSeedingOut {
                 client_download_id: id.clone(),
                 indexer_id: release.indexer_id.clone(),
+                release_name: release.name.clone(),
                 removal_unanswered: false,
             }),
             ..ended
@@ -8493,6 +8495,7 @@ fn left_in_client(stage: Stage, job: &Job, release: &Release, error: &OperationE
         seed_out: job.client_download_id.as_ref().map(|id| NewSeedingOut {
             client_download_id: id.clone(),
             indexer_id: release.indexer_id.clone(),
+            release_name: release.name.clone(),
             removal_unanswered: true,
         }),
     }

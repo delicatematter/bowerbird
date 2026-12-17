@@ -305,6 +305,8 @@ struct FakeDownloads {
     stuck_reasons: HashMap<ClientDownloadId, String>,
     /// The ids `why_stuck` was asked about, in order.
     why_stuck_asked: Vec<ClientDownloadId>,
+    /// The client's own names, where they are not the Release's.
+    names: HashMap<ClientDownloadId, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -379,6 +381,14 @@ impl FakeDownloadClient {
         );
     }
 
+    /// Lists the Download under `name`, as qBittorrent names a torrent by its own name, not
+    /// the one its Tracker lists.
+    pub fn set_name(&self, id: &ClientDownloadId, name: &str) {
+        lock(&self.downloads)
+            .names
+            .insert(id.clone(), name.to_owned());
+    }
+
     /// The files it answers for a Download it holds.
     pub fn set_files(&self, id: &ClientDownloadId, files: Vec<DownloadFile>) {
         if let Some(known) = lock(&self.downloads).statuses.get_mut(id) {
@@ -448,13 +458,16 @@ impl FakeDownloads {
         self.added.get(index.checked_sub(1)?)
     }
 
-    /// Named after the Release added.
+    /// Named after the Release added, unless `name` gave it another.
     fn listed(&self, id: &ClientDownloadId) -> Option<ClientDownload> {
         let download = self.statuses.get(id)?;
         let release = self.release_of(id)?;
         Some(ClientDownload {
             client_download_id: id.clone(),
-            name: release.name.clone(),
+            name: self
+                .names
+                .get(id)
+                .map_or_else(|| release.name.clone(), Clone::clone),
             state: download.state,
             progress: download.progress,
             message: None,

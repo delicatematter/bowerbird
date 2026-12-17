@@ -310,6 +310,33 @@ async fn a_refused_download_shows_seeding_until_removed() {
     assert_eq!(refusals["seeding"], json!([]), "{refusals}");
 }
 
+/// #2443: a Download seeding out is named on Downloads by the Release its refusal names, not
+/// by the client's name for it.
+#[tokio::test]
+async fn a_download_seeding_out_is_named_by_its_refused_release() {
+    let world = World::new();
+    let (engine, want_id) = fetching(&world, Setup::new(1, hours_72())).await;
+    world.client.complete(&id(), sample());
+    world
+        .client
+        .set_name(&id(), "Heron.2020.1080p.WEB-DL.DDP5.1.H.264-GROUP");
+    engine.tick_at(common::now()).await.unwrap();
+
+    let listed = call(&world, &engine, "download_list", json!({})).await;
+    let download = &listed["items"][0];
+    assert!(download["seeding_since"].is_string(), "{listed}");
+    assert_eq!(
+        download["name"],
+        "Heron.2020.1080p.WEB-DL.DDP5.1.H.264-GROUP"
+    );
+    let refusals = call(&world, &engine, "refusal_list", json!({"want_id": want_id})).await;
+    assert_eq!(
+        download["release_name"],
+        refusals["refusals"][0]["release_name"]
+    );
+    assert_eq!(download["release_name"], "Heron.2020.1080p.WEB-DL-GROUP");
+}
+
 #[tokio::test]
 async fn refused_under_a_seed_time_of_0s_is_removed_at_once() {
     let world = World::new();

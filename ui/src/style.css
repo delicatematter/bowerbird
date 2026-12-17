@@ -3200,7 +3200,7 @@ tr.changed {
   line-height: 20px;
 }
 
-/* A key breaks only after a `.` (`FieldKey`): never inside a name, and its marks never wrap away from it (#2007). */
+/* A name's last piece and its marks never wrap apart (FieldKey #2007, ReleaseName #2443). */
 .key-end {
   white-space: nowrap;
 }

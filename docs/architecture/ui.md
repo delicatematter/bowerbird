@@ -523,6 +523,11 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Over:** `word-break: break-all` or `overflow-wrap: anywhere`.
 **Because:** #2019: either lets a table column shrink to one letter, so `DETAiLS` split as `DETAi` / `LS`. `break-word` still breaks a piece wider than a phone.
 
+### A Download is named by its Release
+**Chose:** every page names a Download by the name its Tracker listed its Release by. The client's own name sits behind the row's details mark where it differs. A Download no Job holds has only the client's name. `ui/scripts/download-name.test.ts` holds it.
+**Over:** the client's name everywhere.
+**Because:** #2443: one season pack read `Show Name S01 1080p` on its Want page and the torrent's longer name on Downloads, so a person could not match the two. Refusals, Pick Release and a Job's story already name a Release as its Tracker listed it, and a Download is a Release handed to the client.
+
 ### A Media path wraps only after a slash
 **Chose:** `PathName` (`ui/src/common.tsx`) draws a Media path's or a root folder's path, a `<wbr>` after each `/` and each folder name unbroken; a folder name wider than the line scrolls inside the path. Remove's confirm opens in a row of its own. `ui/scripts/media-path-widths.test.ts` fails on a path broken inside a folder name or a row that moves when the confirm opens.
 **Over:** `overflow-wrap: anywhere`; breaking at `-` as a Release name does; the confirm in the actions cell; cutting the path in the middle with the whole in a `title`.

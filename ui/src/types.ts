@@ -768,6 +768,11 @@ export type DownloadSummary = {
   progress: number;
   /** Share ratio: bytes uploaded over bytes downloaded. */
   ratio: number | null;
+  /**
+   * Its Release's name as its Tracker listed it; `name` is the client's. Null when no Job
+   * holds it.
+   */
+  release_name: string | null;
   /** The client's own word for the Download's state, e.g. qBittorrent's `stalledDL`. */
   reported_state: string | null;
   /** `None` also when the client cannot tell, e.g. no peers. */

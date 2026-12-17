@@ -137,6 +137,9 @@ pub struct DownloadSummary {
     /// The running or seeding Job that added it; none when no Job holds it any more.
     pub job_id: Option<JobId>,
     pub title: Option<Title>,
+    /// Its Release's name as its Tracker listed it; `name` is the client's. Null when no Job
+    /// holds it.
+    pub release_name: Option<String>,
     /// RFC 3339, UTC: when it began seeding for its Job, placed from or let go of once
     /// complete.
     pub seeding_since: Option<String>,
@@ -279,6 +282,7 @@ fn held_by(
     struct Holder {
         job_id: JobId,
         title_id: TitleId,
+        release_name: Option<String>,
         seeding_since: Option<String>,
         seeding: Option<SeedingRule>,
         indexer_id: Option<IndexerId>,
@@ -302,6 +306,7 @@ fn held_by(
             Holder {
                 job_id: row.job.id,
                 title_id: row.job.title_id,
+                release_name: row.job.release_name,
                 seeding_since: None,
                 seeding: None,
                 indexer_id: None,
@@ -320,6 +325,7 @@ fn held_by(
             Holder {
                 job_id: seeding.job_id,
                 title_id: seeding.title_id,
+                release_name: seeding.release_name,
                 seeding_since: Some(date::timestamp(seeding.since)),
                 seeding: Some((seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
                 indexer_id: seeding.indexer_id,
@@ -337,6 +343,7 @@ fn held_by(
                 download,
                 job_id: None,
                 title: None,
+                release_name: None,
                 seeding_since: None,
                 seeding: None,
                 indexer_id: None,
@@ -349,6 +356,7 @@ fn held_by(
         summaries.push(DownloadSummary {
             title: Some(title_of(connection, &mut titles, &holder.title_id)?),
             job_id: Some(holder.job_id),
+            release_name: holder.release_name,
             seeding_since: holder.seeding_since,
             seeding: holder.seeding,
             indexer_id: holder.indexer_id,

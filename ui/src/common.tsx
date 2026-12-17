@@ -618,15 +618,23 @@ export const sameRelease = (a: string, b?: string | null) => b != null && a.toLo
 
 /**
  * A Release's name, on every page. It wraps only after `.`, `-` or `_` (#2019); a piece longer
- * than the line still breaks, so a phone never scrolls sideways.
+ * than the line still breaks, so a phone never scrolls sideways. A `mark` stays on its last piece's line.
  */
-export function ReleaseName({ name, className }: { name: string; className?: "inline" | "muted" | "cell-note" }) {
+export function ReleaseName({ name, className, mark }: { name: string; className?: "inline" | "muted" | "cell-note"; mark?: ReactNode }) {
+  const pieces = name.split(/(?<=[._-])/);
   return (
     <code className={className ? `release ${className}` : "release"}>
-      {name.split(/(?<=[._-])/).map((piece, at) => (
+      {pieces.map((piece, at) => (
         <Fragment key={at}>
           {at > 0 && <wbr />}
-          {piece}
+          {mark && at === pieces.length - 1 ? (
+            <span className="key-end">
+              {piece}
+              {mark}
+            </span>
+          ) : (
+            piece
+          )}
         </Fragment>
       ))}
     </code>

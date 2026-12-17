@@ -3006,6 +3006,51 @@ async fn download_list_names_each_download_s_title_and_seeding() {
     assert_eq!(listed["items"], serde_json::json!([]));
 }
 
+/// #2443: a Download is named by its Release, as its Tracker listed it, while it runs and
+/// while it seeds; `name` stays the client's own.
+#[tokio::test]
+async fn download_list_names_a_download_by_its_release_as_job_list_does() {
+    let h = harness(false);
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
+    let call = |name: &'static str| {
+        let registry = &registry;
+        async move {
+            let context = bowerbird_core::CallContext {
+                caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+            };
+            registry
+                .call(context, name, serde_json::json!({}))
+                .await
+                .unwrap()
+        }
+    };
+    let want_id = h.matched_want().await;
+    h.engine.search(want_id).await.unwrap();
+    h.engine.tick().await.unwrap();
+    let id = ClientDownloadId::new("fake-1");
+    let torrent = "Dune.2021.1080p.WEB-DL.DDP5.1.H.264-GROUP";
+    h.client.set_name(&id, torrent);
+
+    let listed = call("download_list").await;
+    let jobs = call("job_list").await;
+    let download = &listed["items"][0];
+    assert_eq!(download["name"], torrent, "{listed}");
+    assert_eq!(download["release_name"], "Dune.2021.1080p.WEB-DL-GROUP");
+    assert_eq!(
+        download["release_name"], jobs["items"][0]["release_name"],
+        "{jobs}"
+    );
+
+    h.placer.report(6 * GB);
+    h.client.complete(&id, movie());
+    h.engine.tick().await.unwrap();
+    let listed = call("download_list").await;
+    let download = &listed["items"][0];
+    assert!(download["seeding_since"].is_string(), "{listed}");
+    assert_eq!(download["release_name"], "Dune.2021.1080p.WEB-DL-GROUP");
+}
+
 /// #864: `download_list` pages, by name.
 #[tokio::test]
 async fn download_list_pages_by_name() {
