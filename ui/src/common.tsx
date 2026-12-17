@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
 import type { Frame } from "./frames";
+import { PageHead } from "./page-head";
 import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
 import { Link } from "./router";
 import type {
@@ -350,12 +351,15 @@ export function useLibraryConfig() {
   );
 }
 
-/** An unknown path, or an item address whose id is malformed or names nothing. */
-export function NotFound() {
+/** An unknown path, or an item address whose id is malformed or names nothing; `back` is the list it would be in. */
+export function NotFound({ back = { to: "/", label: "Library" } }: { back?: { to: string; label: string } }) {
   return (
-    <Empty title="Not found">
-      <Link to="/">Back to the Library</Link>
-    </Empty>
+    <section>
+      <p className="form-page-back">
+        <Link to={back.to}>← {back.label}</Link>
+      </p>
+      <PageHead title="Not found" />
+    </section>
   );
 }
 

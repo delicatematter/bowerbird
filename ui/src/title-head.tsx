@@ -65,10 +65,12 @@ export function TitleHead(props: {
   posterTo?: string;
   /** A line under the facts line, such as why the Title has no match. */
   lead?: ReactNode;
+  /** What the page shows of the Title, when it is not the Title itself: the browser title says it (`page-name.ts`). */
+  page?: string;
   actions: ReactNode;
   facts: ReactNode;
 }) {
-  const { title, minutes, posterTo, lead, actions, facts } = props;
+  const { title, minutes, posterTo, lead, actions, facts, page } = props;
   const show = isShow(title.kind);
   return (
     <header className="title-head">
@@ -82,7 +84,7 @@ export function TitleHead(props: {
         </div>
       )}
       <div>
-        <h1>{withoutYear(title.name, title.year)}</h1>
+        <h1 data-page={page}>{withoutYear(title.name, title.year)}</h1>
         <p className="meta">
           <KindTag kind={title.kind} />
           <Year year={title.year} />

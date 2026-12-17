@@ -63,7 +63,7 @@ test("a running download is one click from the header", async () => {
   await page.click(link);
   assert.equal(page.address(), "/downloads");
   assert.equal(page.find("Larkspur (2020)", "A").getAttribute("href"), `/titles/${title.id}`);
-  assert.equal(page.find("Downloads", "A").className, "on");
+  assert.equal(page.find("Downloads", "A").getAttribute("aria-current"), "page");
 });
 
 // Mutation: `ClientPill` draws the state alone: the head reads "Downloads Answering".

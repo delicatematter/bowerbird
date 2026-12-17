@@ -137,7 +137,7 @@ test("a Title's page lights one header entry whichever page it was reached from"
     const page = await mount(App, from, answers);
     await act(async () => navigate(`/titles/${TITLE_ID}`));
     await page.click(document.body);
-    return page.findAll((element) => element.tagName === "A" && element.classList.contains("on")).map(words);
+    return page.findAll((element) => element.tagName === "A" && element.getAttribute("aria-current") === "page").map(words);
   };
   const fromLibrary = await lit("/");
   assert.deepEqual(fromLibrary, ["Wants"]);

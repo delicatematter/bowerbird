@@ -81,7 +81,7 @@ test("with no Warning open, there is no Warnings entry", async () => {
 });
 
 /** The header entries marked current. */
-const current = (page: Page) => page.findAll((element) => element.tagName === "A" && element.closest("header nav") !== null && element.classList.contains("on")).map(words);
+const current = (page: Page) => page.findAll((element) => element.tagName === "A" && element.closest("header nav") !== null && element.getAttribute("aria-current") === "page").map(words);
 
 // #2209. Mutation: `onWarnings` without `warnings > 0`: with none open, no entry is current.
 test("on the Warnings page, Settings is current with none open, and Warnings with some", async () => {

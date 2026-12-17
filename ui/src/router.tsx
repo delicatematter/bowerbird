@@ -94,9 +94,9 @@ export const InDialog = createContext(false);
 
 /**
  * `pointerOnly`: a second link beside one that names the place, skipped by the keyboard and screen readers. Inside a
- * dialog it opens a new tab.
+ * dialog it opens a new tab. `current`: a navigation list's link to the page shown.
  */
-export function Link(props: { to: string; className?: string; title?: string; pointerOnly?: boolean; children: ReactNode }) {
+export function Link(props: { to: string; className?: string; title?: string; pointerOnly?: boolean; current?: boolean; children: ReactNode }) {
   const inDialog = useContext(InDialog);
   const onClick = (event: MouseEvent) => {
     if (inDialog) return;
@@ -117,6 +117,7 @@ export function Link(props: { to: string; className?: string; title?: string; po
       onClick={onClick}
       tabIndex={props.pointerOnly ? -1 : undefined}
       aria-hidden={props.pointerOnly || undefined}
+      aria-current={props.current ? "page" : undefined}
     >
       {props.children}
     </a>

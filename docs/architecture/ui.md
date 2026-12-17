@@ -107,7 +107,7 @@ This says what a page shows. How to word it: [writing.md](../conventions/writing
 ### Red is a refusal; a state reads with color off
 **Chose:** the error tokens (`--red`, `--redhi`, `--red-dim`, `--red-ground`) draw only a refusal, trouble or danger. A Draft's edit, a pressed filter, a Switch that is on (a light track, a dark knob) and the current nav or Settings entry are `--ink`; the focus ring is `--beam`. A download in progress is `--beam`, a wanted frame's edge `--dim`, and a Level's target and a notice's edge (the Notice and a page's own notice line, such as Account's Revoked) `--ink`. Every state also differs from its opposite by shape, fill, weight or a glyph, so it reads with color off: on and pressed are filled, current is edged, focus is a ring, a Kind is its mark's shape, fetching is striped, a target stands taller or is a diamond. Held by `ui/scripts/color-off.test.ts`.
 **Over:** red for changed, on and current, fetching, wanted, target and a notice; a lighter shade for pressed; a new accent color, which waits on a theme.
-**Because:** #2003: a valid edit read as a fault, and a pressed filter looked like an unpressed one in grayscale. #2085: an on Switch and the current page read as faults. #2112, #2079: with color off the Switch and the kind mark were not drawn at all. #2154: a download in progress, a wanted episode and a saved form read as faults.
+**Because:** #2003: a valid edit read as a fault, and a pressed filter looked like an unpressed one in grayscale. #2085: an on Switch and the current page read as faults. #2112, #2079: with color off the Switch and the kind mark were not drawn at all. #2154: a download in progress, a wanted episode and a saved form read as faults. #2198: with color off a caret drew as a bar, open or closed; the logo vanished; a held frame's number was Canvas on Canvas.
 **Revisit if:** the theme gains an accent; on, current and focus may take it, and still need their shape.
 
 ### A typed name is made valid as it is typed
@@ -164,6 +164,11 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Chose:** a subpage's one heading is its name in the side list. Every heading under it names what it holds, a list or a group of keys, never "Settings". Media paths' and Compare connections' headings carry a help mark, since neither name says what the list holds. A button that changes a value sits right after it, as Account's Edit and Change do. `ui/scripts/settings-layout.test.ts` holds the headings on every subpage, Compare connections' mark, and Account's buttons.
 **Over:** a "Settings" heading above a subpage's keys; Account's buttons in one column at a set x (#2007).
 **Because:** #2201: inside Settings, the heading said Settings twice. Edit sat 250 px from the name it changes, so it read as a control of its own.
+
+### A page's one `h1` is its name; the browser title follows it
+**Chose:** every page, Not found too, draws one `h1`. `ui/src/page-name.ts` writes the browser title from it, then the h1's `data-page` or else the lit header link, then Bowerbird: `Library · Settings · Bowerbird`. The header marks its lit link `aria-current="page"`, the one source of its look. `ui/scripts/page-names.test.ts` walks every route and fails on a missing `h1`, a title two pages share, or a header with no current link.
+**Over:** a table of route names beside the headings, a second place a page's name would live.
+**Because:** #2198: every tab read "Bowerbird", the current link was marked by look alone, and Not found had no heading.
 
 ### A list keeps fixed columns
 **Chose:** `ColumnTable` (`ui/src/columns.tsx`) for a list drawn as several tables (a show's seasons) and for one whose cells swing in width row to row (Activity's Feeds): every column a set width but one, which takes the rest, under `table-layout: fixed`. Below 900 px a show's episodes stack instead, since the set columns leave a name no room. `narrow.mjs --widths 1440` measures every `ColumnTable` in Chrome.

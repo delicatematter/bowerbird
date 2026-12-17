@@ -52,7 +52,7 @@ export function SettingsLayout({ path, children }: { path: string; children: Rea
             const on = path === to || path.startsWith(`${to}/`);
             return (
               <li key={page}>
-                <Link to={to} className={on ? "on" : undefined}>
+                <Link to={to} current={on}>
                   {label}
                 </Link>
               </li>

@@ -473,7 +473,7 @@ export function WarningPage({ warningId }: { warningId: string }) {
     (change, warning) => shownChanged(change, [warning]),
   );
   // warning_get cannot tell a closed Warning from one that never was.
-  if (loaded.status === "failed" && loaded.error.kind === "not_found") return <NotFound />;
+  if (loaded.status === "failed" && loaded.error.kind === "not_found") return <NotFound back={{ to: WARNINGS_PATH, label: "Warnings" }} />;
   return (
     <section>
       <PageHead title="Warning" />

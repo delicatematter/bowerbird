@@ -25,12 +25,15 @@ import type { Mode, SessionState, SystemInfoOutput, User } from "./types";
 import { Help } from "./help";
 import { Notice } from "./notice";
 import { countOf } from "./words";
+import { followPageName } from "./page-name";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
 export function App() {
   const [version, setVersion] = useState(0);
   const recheck = () => setVersion((n) => n + 1);
   const loaded = useLoad(`session:${version}`, session, false);
+  useEffect(followPageName, []);
+
   useEffect(() => {
     // Another tab signed in or out.
     const onStorage = (event: StorageEvent) => {
@@ -79,9 +82,9 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const mode = useMode();
   const [titleTab, setTitleTab] = useState<LitTab>();
   const tab = titleTab !== undefined && path === `/titles/${titleTab.titleId}` ? titleTab.tab : undefined;
-  const on = (prefix: string) => (path === prefix || path.startsWith(`${prefix}/`) ? "on" : undefined);
+  const on = (prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
   const warnings = useOpenWarnings();
-  // With no Warnings entry, its page lights Settings, where its side list entry is.
+  // With no Warnings entry, its page lights Settings, where its side list entry is. Onboarding sets up Settings.
   const onWarnings = warnings > 0 && on(WARNINGS_PATH);
   return (
     <>
@@ -92,26 +95,26 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           Bowerbird
         </Link>
         <nav>
-          <Link to="/" className={path === "/" || tab === "library" ? "on" : undefined}>
+          <Link to="/" current={path === "/" || tab === "library"}>
             Library
           </Link>
-          <Link to="/wants" className={tab === "wants" ? "on" : on("/wants")}>
+          <Link to="/wants" current={tab === "wants" || on("/wants")}>
             Wants
           </Link>
-          <Link to={DOWNLOADS_PATH} className={on(DOWNLOADS_PATH)}>
+          <Link to={DOWNLOADS_PATH} current={on(DOWNLOADS_PATH)}>
             Downloads
           </Link>
           {mode && showsCompare(mode) ? (
-            <Link to={COMPARE_PATH} className={on(COMPARE_PATH)}>
+            <Link to={COMPARE_PATH} current={on(COMPARE_PATH)}>
               Compare
             </Link>
           ) : (
-            <Link to="/activity" className={on("/activity")}>
+            <Link to="/activity" current={on("/activity")}>
               Activity
             </Link>
           )}
-          {warnings > 0 && <WarningsLink open={warnings} className={on(WARNINGS_PATH)} />}
-          <Link to="/settings" className={onWarnings ? undefined : on("/settings")}>
+          {warnings > 0 && <WarningsLink open={warnings} current={onWarnings} />}
+          <Link to="/settings" current={!onWarnings && (on("/settings") || path === ONBOARDING_PATH)}>
             Settings
           </Link>
         </nav>
@@ -182,10 +185,10 @@ function SignOut({ onDone }: { onDone: () => void }) {
 }
 
 /** Shown while a Warning is open and not dismissed, with how many. */
-function WarningsLink({ open, className }: { open: number; className?: string }) {
+function WarningsLink({ open, current }: { open: number; current: boolean }) {
   const words = countOf(open, "open Warning");
   return (
-    <Link to={WARNINGS_PATH} className={className}>
+    <Link to={WARNINGS_PATH} current={current}>
       Warnings
       <span className="nav-count alert" title={words} aria-label={words}>
         {open}

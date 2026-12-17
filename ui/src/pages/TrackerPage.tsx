@@ -27,7 +27,7 @@ import {
 } from "../words";
 import { ItemErrors, Rules, saveItems, useItemAccess } from "./SettingsBlocks";
 import { useTrackerList } from "../tracker-names";
-import { NEW_TRACKER, StateWord, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
+import { NEW_TRACKER, StateWord, TRACKERS, switchedOn, trackerPage, useConfigList, useFeeds } from "./Trackers";
 
 type Section = "site" | "script" | "rate_limit" | "seeding" | "searching";
 
@@ -78,7 +78,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const failed = [listed, configured, schema].find((load) => load.status === "failed");
   if (failed?.status === "failed") return <ErrorBox error={failed.error} />;
   if (listed.status !== "ready" || configured.status !== "ready" || schema.status !== "ready") return <Loading />;
-  if (!adding && !file) return id === picked ? <Loading /> : <NotFound />;
+  if (!adding && !file) return id === picked ? <Loading /> : <NotFound back={{ to: TRACKERS, label: "Trackers" }} />;
   const fields = schema.value.fields.tracker ?? [];
   const seedingField = fields.find((field) => field.key === "seeding");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];

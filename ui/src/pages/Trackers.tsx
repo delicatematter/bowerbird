@@ -24,7 +24,7 @@ import {
 import { SavedSwitch } from "../saved-switch";
 import { hasBuiltin, RemoveItem, saveItems } from "./SettingsBlocks";
 
-const TRACKERS = "/settings/trackers";
+export const TRACKERS = "/settings/trackers";
 /** The add page's address. */
 export const NEW_TRACKER = "new";
 

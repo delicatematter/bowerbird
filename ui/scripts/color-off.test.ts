@@ -1,12 +1,12 @@
 // pnpm test
-// #2085, #2094, #2112, #2079, #2154: the shared controls' states with color off, and red kept for a refusal.
+// #2085, #2094, #2112, #2079, #2154, #2198: the shared controls' states with color off, and red kept for a refusal.
 // happy-dom draws the pages; headless Chrome lays them out with style.css, in forced colors or not.
 // Sibling of bars-color-off.test.ts, which reads the CSS text: pressed and current need real layout.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, type ComponentType } from "react";
 import type { Field } from "../src/types.ts";
-import { measure, noChrome } from "./chrome-frame.ts";
+import { measure, measureAll, noChrome } from "./chrome-frame.ts";
 import { done, load, mount, type Answers, type Page } from "./page.ts";
 
 after(done);
@@ -217,8 +217,8 @@ const PAGES: [string, [string, string, string][], string[], Answers, string[]?, 
     [
       // Passes on the knob's position alone; `blank` and `unseen` below prove the Switch draws.
       ["a Switch on against off", 'button.switch[aria-checked="true"]', 'button.switch[aria-checked="false"]'],
-      ["the current nav entry against another", ".site-header nav a.on", ".site-header nav a:not(.on)"],
-      ["the current Settings entry against another", ".settings-side a.on", ".settings-side a:not(.on)"],
+      ["the current nav entry against another", ".site-header nav a[aria-current=\"page\"]", ".site-header nav a:not([aria-current])"],
+      ["the current Settings entry against another", ".settings-side a[aria-current=\"page\"]", ".settings-side a:not([aria-current])"],
       ["a Switch", 'button.switch[aria-checked="true"]', "focus"],
     ],
     ['button.switch[aria-checked="true"]', 'button.switch[aria-checked="false"]'],
@@ -285,4 +285,63 @@ test("with color off every state differs from its opposite by more than color", 
 test("on, current, pressed, focused, fetching, wanted, a target and a notice never wear the error color", { skip: noChrome }, async () => {
   const seen = measure<Seen>(await drawAll(), 1440, LOOK(PAIRS, PAINTS, CALM), { whole: true });
   assert.deepEqual(seen.reds, []);
+});
+
+// #2198: a show's page with one season open and one closed, each episode's frame numbered.
+const SHOW_ID = "title_harrowgate0000000";
+const show = { ...title, id: SHOW_ID, kind: "show", name: "Harrowgate", status: "ended" };
+const episode = (season: number, number: number, state: string) => ({
+  ...part, id: `part_${season}_${number}`, name: `Episode ${number}`, number, season, state, title_id: SHOW_ID,
+});
+const showSeason = (number: number) => ({
+  ...season, season: number, parts: [episode(number, 1, "available"), episode(number, 2, "missing")], parts_total: 2,
+  parts_available: 1, parts_missing: 1, parts_out: 2, parts_out_all: 2,
+});
+const showWant = { ...want, title: show, scope: { selection: "all", specials: false, future: true } };
+const showPage: Answers = {
+  ...titlePage,
+  title_get: { ...(titlePage.title_get as object), seasons: [showSeason(1), showSeason(2)], title: show, want: showWant },
+  want_get: { ...(titlePage.want_get as object), want: { ...(titlePage.want_get as { want: object }).want, title: show }, seasons: [showSeason(1), showSeason(2)] },
+};
+
+/** With color off: a caret's clear sides stay clear, the logo keeps its picture, and a frame's number differs from its frame. */
+const MARKS = `(() => {
+  const caret = (selector) => getComputedStyle(document.querySelector(selector), "::before").borderTopColor;
+  const numbers = [...document.querySelectorAll(".strip .frames i > span")];
+  const probe = document.createElement("i");
+  document.body.append(probe);
+  probe.style.color = "Canvas";
+  const canvas = getComputedStyle(probe).color;
+  return {
+    open: caret(".season[open] > summary"),
+    closed: caret(".season:not([open]) > summary"),
+    logo: getComputedStyle(document.querySelector(".port")).backgroundImage !== "none",
+    numbers: numbers.length,
+    // On its frame's color, or Canvas on the Canvas backplate Chrome draws unless the text opts out.
+    unreadable: numbers
+      .filter((span) => {
+        const s = getComputedStyle(span);
+        return s.color === getComputedStyle(span.parentElement).backgroundColor || (s.color === canvas && s.forcedColorAdjust === "auto");
+      })
+      .map((span) => span.textContent),
+  };
+})()`;
+
+// Mutation: drop the forced-colors rules for the caret, `.port` or the frame numbers in style.css.
+test("with color off the season markers, the logo and the strip's numbers show", { skip: noChrome }, async () => {
+  await mount(App, `/titles/${SHOW_ID}`, showPage);
+  const body = document.body.innerHTML;
+  const widths = [1440, 390];
+  const all = measureAll<{ open: string; closed: string; logo: boolean; numbers: number; unreadable: string[] }[]>(
+    widths.map((width) => ({ body, width, expression: MARKS, whole: true })),
+    { colorOff: true },
+  );
+  const clear = "rgba(0, 0, 0, 0)";
+  for (const [at, seen] of all.entries()) {
+    const where = `at ${widths[at]}`;
+    assert.deepEqual([seen.open, seen.closed], [clear, clear], `${where}: a caret is a triangle, not a bar`);
+    assert.equal(seen.logo, true, `${where}: the logo draws`);
+    assert.equal(seen.numbers, 4, where);
+    assert.deepEqual(seen.unreadable, [], where);
+  }
 });

@@ -100,7 +100,7 @@ export function WantPage({ wantId }: { wantId: string }) {
   }, [askedToPick, path]);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
-    if (loaded.error.kind === "not_found") return <NotFound />;
+    if (loaded.error.kind === "not_found") return <NotFound back={{ to: "/wants", label: "Wants" }} />;
     return <ErrorBox error={loaded.error} />;
   }
   const { want, seasons, needsHelp, title: got, warnings } = loaded.value;
@@ -120,6 +120,7 @@ export function WantPage({ wantId }: { wantId: string }) {
     <article>
       <TitleHead
         title={title}
+        page="Want"
         minutes={minutes}
         posterTo={`/titles/${title.id}`}
         actions={

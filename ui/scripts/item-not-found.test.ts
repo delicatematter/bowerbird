@@ -68,7 +68,7 @@ const ADDRESSES = [
 for (const address of ADDRESSES) {
   test(`${address} reads Not found, with nothing to save`, async () => {
     const page = await mount(App, address, ANSWERS);
-    assert.ok(page.find("Not found", "P"));
+    assert.ok(page.find("Not found", "H1"));
     assert.equal(page.findAll((element) => element.tagName === "BUTTON" && /^(Save|Add)$/.test(element.textContent ?? "")).length, 0);
     assert.doesNotMatch(page.text(), /is not a|expected/);
   });

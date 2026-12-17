@@ -327,9 +327,10 @@ textarea {
   font-size: var(--type-m);
 }
 
+/* Meets 4.5:1 on a field. */
 input::placeholder,
 textarea::placeholder {
-  color: #6c6e76;
+  color: var(--mute);
 }
 
 input:hover,
@@ -564,6 +565,8 @@ button[aria-busy="true"] {
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
+  /* The focus ring inside: the header clips one drawn outside. */
+  outline-offset: -2px;
 }
 
 .site-header nav a:hover {
@@ -574,11 +577,11 @@ button[aria-busy="true"] {
   color: var(--mute);
 }
 
-.site-header nav a.on {
+.site-header nav a[aria-current="page"] {
   color: var(--ink);
 }
 
-.site-header nav a.on::after {
+.site-header nav a[aria-current="page"]::after {
   content: "";
   position: absolute;
   left: 12px;
@@ -1288,11 +1291,11 @@ td .field-error {
     color: inherit !important;
   }
 
-  .site-header nav a.on::after {
+  .site-header nav a[aria-current="page"]::after {
     background: CanvasText;
   }
 
-  .settings-side a.on {
+  .settings-side a[aria-current="page"] {
     border-left: 2px solid CanvasText;
   }
 
@@ -1300,6 +1303,28 @@ td .field-error {
   .kind-mark {
     forced-color-adjust: none;
     background: CanvasText !important;
+  }
+
+  /* The mode paints a caret's clear sides too, so open and closed would both read as a bar. */
+  .season > summary::before,
+  .fold .caret {
+    forced-color-adjust: none;
+    border-left-color: CanvasText !important;
+  }
+
+  /* The logo is a picture: the mode would drop its gradients and leave nothing. */
+  .port {
+    forced-color-adjust: none;
+  }
+
+  /* A frame's number in the frame's opposite color, not on a backplate. */
+  .strip .frames i > span {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+
+  .strip .frames [data-mark="held"] > span {
+    color: Canvas;
   }
 
   .card-show .gate::before {
@@ -2980,7 +3005,7 @@ td.move {
   background: var(--field);
 }
 
-.settings-side a.on {
+.settings-side a[aria-current="page"] {
   background: var(--raised);
   box-shadow: inset 2px 0 0 var(--ink);
   color: var(--ink);
@@ -3534,14 +3559,15 @@ button.help-mark:focus-visible {
 
 /* ---- Sign-in, setup and the name prompt: one small card before the app. */
 
+/* Hung from a fixed top, not centered: a refusal under a field grows the card downward only. */
 .sign-in {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   max-width: 26rem;
   min-height: 100vh;
   min-height: 100dvh;
-  padding-block: 24px;
+  padding-block: clamp(24px, 25vh, 280px) 24px;
 }
 
 .sign-in-card {
@@ -3739,7 +3765,7 @@ button.help-mark:focus-visible {
     padding: 0 6px;
   }
 
-  .site-header nav a.on::after {
+  .site-header nav a[aria-current="page"]::after {
     left: 6px;
     right: 6px;
   }

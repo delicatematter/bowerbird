@@ -446,7 +446,7 @@ function ItemForm(props: Parameters<typeof ConfigItemForm>[0]) {
   };
   const failed = list.status === "failed" ? list.error : schema.status === "failed" ? schema.error : undefined;
   // An early return: every hook must stay above it.
-  if (back && !adding && list.status === "ready" && !file && !seed) return <NotFound />;
+  if (back && !adding && list.status === "ready" && !file && !seed) return <NotFound back={back} />;
   const body = failed ? (
     <ErrorBox error={failed} />
   ) : !fields || list.status !== "ready" ? (
