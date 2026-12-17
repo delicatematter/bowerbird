@@ -1,4 +1,4 @@
-// A Job's step results as tables: what was seen, ruled out and chosen, then the steps after.
+// A Job's step results as tables: each Release seen with why it was ruled out, the chosen one, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
 import { Empty, ReleaseName, sameRelease, When } from "./common";
 import { ChoosingTable } from "./choosing";
@@ -70,7 +70,6 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
   const choosingStep = steps.find((step) => step.detail?.name === "collecting")?.detail as ChoosingStep | undefined;
   const missed = steps.find((step) => step.detail?.name === "missed")?.detail as MissedStep | undefined;
   const picked = chosenStep && offered.find((o) => sameRelease(o.name, chosenStep.release_name));
-  const ruledOut = offered.filter((o) => o.step.outcome !== "accepted");
   // Decide's own failures, then Fetch, Process and Place.
   const rest = steps.filter(
     (step) => step.detail == null || ["missed", "needs_help", "canceled"].includes(step.detail.name),
@@ -84,33 +83,6 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
         picked={picked}
         distinct={chosen?.distinct || missed?.missed.releases || offered.length}
       />
-      {ruledOut.length > 0 && (
-        <>
-          <h4>Ruled out</h4>
-          <div className="table-scroll">
-            <table className="data stack">
-              <thead>
-                <tr>
-                  <th>Release</th>
-                  <th>Why</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ruledOut.map((o) => (
-                  <tr key={o.name}>
-                    <td data-label="Release">
-                      <ReleaseName name={o.name} />
-                    </td>
-                    <td data-label="Why">
-                      {o.judged.compared?.length ? <Comparisons compared={o.judged.compared} /> : o.judged.ruled_out_words}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
       {choosing ? (
         <>
           <h4>
@@ -223,6 +195,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
             <th>Level</th>
             <th>Seeders</th>
             <th>Tracker</th>
+            <th>Why</th>
           </tr>
         </thead>
         <tbody>
@@ -240,6 +213,13 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
               <td data-label="Seeders" className="num">{o.judged.seeders ?? "–"}</td>
               <td data-label="Tracker">
                 <TrackerNames ids={o.trackers} />
+              </td>
+              <td data-label="Why">
+                {o.step.outcome === "accepted" ? null : o.judged.compared?.length ? (
+                  <Comparisons compared={o.judged.compared} />
+                ) : (
+                  o.judged.ruled_out_words
+                )}
               </td>
             </tr>
           ))}

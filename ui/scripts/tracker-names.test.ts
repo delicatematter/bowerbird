@@ -66,14 +66,14 @@ test("Activity names the Tracker in its Feeds and its Events", async () => {
   assert.doesNotMatch(page.text(), /juniperbay/);
 });
 
-// #2006: the last read sat across an empty column from the name. Mutations: the name's width or the state's
-// dropped to null in `FEED_COLUMNS`.
-test("Activity's Feed row reads its state in the set column beside the name", async () => {
+// #2006: the last read sat across an empty column from the name; #2459: a set-width state wrapped beside an empty
+// notes column. Mutations: the name's width dropped to null in `FEED_COLUMNS`; a third column back.
+test("Activity's Feed row reads its state beside the name, in the free column", async () => {
   const page = await mount(Activity, "/activity", answers);
   const feed = page.findAll((e) => e.tagName === "TABLE" && e.classList.contains("feeds"))[0] as HTMLTableElement;
   const widths = [...feed.querySelectorAll("col")].map((col) => col.style.width);
-  assert.equal(widths.filter((width) => width === "").length, 1, "one free column");
-  assert.ok(widths[0] && widths[1], "name and state have set widths");
+  assert.equal(widths.length, 2, "name and state");
+  assert.ok(widths[0] && !widths[1], "the name has a set width, the state the rest");
   assert.match(feed.rows[0].cells[1].textContent ?? "", /^\s*Read /);
 });
 

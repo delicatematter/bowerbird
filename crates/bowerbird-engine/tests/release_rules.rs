@@ -543,3 +543,35 @@ async fn a_title_reject_reads_before_no_level() {
         "fit more than one Title"
     );
 }
+
+/// #2460: a Job that ruled out every Release it saw serves one judged step per Release, each
+/// with its reason, so a page lists each once.
+#[tokio::test]
+async fn a_job_that_ruled_out_three_releases_serves_each_once() {
+    let names = [
+        "Quiet.Orchard.2021.1080p.WEB-DL-DEAD",
+        "Quiet.Orchard.2021.1080p.BluRay-DEAD",
+        "Quiet.Orchard.2021.1080p.HDTV-DEAD",
+    ];
+    let film = ("Quiet Orchard", 2021, None);
+    let releases = names.iter().map(|name| release(name, 0)).collect();
+    let decided = Decided::beside(film, &[], &[Language::Original], releases).await;
+    assert!(decided.taken.is_empty(), "{:?}", decided.taken);
+    let judged: Vec<(&str, &str)> = decided
+        .steps
+        .iter()
+        .filter(|s| s["detail"]["name"] == "judged")
+        .map(|s| {
+            (
+                s["release_name"].as_str().unwrap(),
+                s["detail"]["ruled_out_words"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        judged,
+        names.map(|name| (name, "too few seeders")),
+        "{:#?}",
+        decided.steps
+    );
+}

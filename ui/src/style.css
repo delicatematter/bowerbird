@@ -2409,12 +2409,19 @@ td.num {
 }
 
 .events button.fold {
-  gap: 8px;
+  --fold-gap: 6px;
+  gap: var(--fold-gap);
   width: auto;
   min-height: 0;
   font: inherit;
   white-space: normal;
   text-align: left;
+}
+
+/* In the cell's padding, so a folded Event's text starts where the others' does (#2459). 5px is the caret's
+   width; the stacked row's 16px gutter leaves room for both. */
+.events button.fold .caret {
+  margin-inline-start: calc(-5px - var(--fold-gap));
 }
 
 .events .when {
@@ -4072,6 +4079,11 @@ button.help-mark:focus-visible {
   /* An Event is one sentence: as flex items its words would get a gap before each colon. */
   .events.stack td {
     display: block;
+  }
+
+  /* Room for a fold's caret, which sits left of the text. */
+  .events.stack tr {
+    padding-inline-start: 16px;
   }
 
   .stack td > * {

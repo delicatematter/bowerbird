@@ -1048,8 +1048,6 @@ function Feeds() {
                 ) : (
                   NOT_READ_LABEL
                 )}
-              </td>
-              <td>
                 {feed.gap_open && (
                   <span className="cell-note">
                     {FEED_GAP_LABEL} <Help text={FEED_GAP_HELP} about={FEED_GAP_LABEL} />
@@ -1066,5 +1064,5 @@ function Feeds() {
   );
 }
 
-/** Name, state and last read, then why: the state sits beside the name, not across the row. */
-const FEED_COLUMNS: Columns = { name: "feeds", widths: ["12rem", "22rem", null] };
+/** The name, then its state with any gap or failure under it, taking the rest (#2459). */
+const FEED_COLUMNS: Columns = { name: "feeds", widths: ["12rem", null] };

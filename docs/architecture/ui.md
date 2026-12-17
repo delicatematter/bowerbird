@@ -172,9 +172,9 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #2198: every tab read "Bowerbird", the current link was marked by look alone, and Not found had no heading.
 
 ### A list keeps fixed columns
-**Chose:** `ColumnTable` (`ui/src/columns.tsx`) for a list drawn as several tables (a show's seasons) and for one whose cells swing in width row to row (Activity's Feeds): every column a set width but one, which takes the rest, under `table-layout: fixed`. Below 900 px a show's episodes stack instead, since the set columns leave a name no room. `narrow.mjs --widths 1440` measures every `ColumnTable` in Chrome.
+**Chose:** `ColumnTable` (`ui/src/columns.tsx`) for a list drawn as several tables (a show's seasons) and for one whose cells swing in width row to row (Activity's Feeds, whose state takes the rest, a gap or failure under it): every column a set width but one, which takes the rest, under `table-layout: fixed`. Below 900 px a show's episodes stack instead, since the set columns leave a name no room. `narrow.mjs --widths 1440` measures every `ColumnTable` in Chrome.
 **Over:** content-sized columns, each table sized to its own rows; set widths on every list.
-**Because:** #2006: Pick Release sat 70 px apart from one season to the next, names were cut beside 800 px of empty row, and Feeds put its state across an empty column. One table already lines up its own rows, and a set width can cut what a content-sized column would show, so only tables that repeat or cells that swing take them.
+**Because:** #2006: Pick Release sat 70 px apart from one season to the next, names were cut beside 800 px of empty row, and Feeds put its state across an empty column. #2459: a set-width state wrapped beside an empty notes column. One table already lines up its own rows, and a set width can cut what a content-sized column would show, so only tables that repeat or cells that swing take them.
 **Revisit if:** a set width cuts a value people need: widen that column, not the free one.
 
 ### A new Media path goes last
