@@ -29,7 +29,8 @@ const RULES: [string, PlacementRule[]][] = [
   ],
 ];
 
-const answers = (covered: Record<string, string[]>): Answers => ({
+type ByPath = Record<string, string[]>;
+const answers = (covered: ByPath, untagged: ByPath = { films: ["film"], shows: ["show"] }, defaults: ByPath = {}): Answers => ({
   media_path_list: {
     held: { bytes: 0, files: 0, titles: 0 },
     media_paths: RULES.map(([id, placement]) => ({
@@ -37,6 +38,8 @@ const answers = (covered: Record<string, string[]>): Answers => ({
       path: `/srv/${id}`,
       placement,
       covered_by: covered[id] ?? [],
+      default_for: defaults[id] ?? [],
+      takes_untagged: untagged[id] ?? [],
       effective_methods: ["hardlink"],
       storage: { filesystem: null },
       held: { bytes: 0, files: 0, titles: 0 },
@@ -94,4 +97,13 @@ test("no two controls on Settings > Library share a name, and a placement mark n
     .map((button) => button.getAttribute("aria-label") ?? words(button));
   assert.deepEqual(names.filter((name, at) => names.indexOf(name) !== at), []);
   assert.equal(tip(page, "Hard link on standup"), "A second name for the download's file; no extra space");
+});
+
+const summary = () => [...document.querySelectorAll<HTMLElement>(".placement-catch-alls [data-kind]")].map(words);
+
+// #2205: the summary reads where the server sends an untagged new Title. Mutations: the summary read from `default_for`,
+// or from the rules on the page: either reads "Films → films".
+test("Films and Shows name where the server sends a new Title, not the default its rules pass over", async () => {
+  await mount(settings, "/settings/library", answers({}, { standup: ["film"], shows: ["show"] }, { films: ["film", "show"] }));
+  assert.deepEqual(summary(), ["Films → standup", "Shows → shows"]);
 });

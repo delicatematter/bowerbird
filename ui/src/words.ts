@@ -122,7 +122,10 @@ export const REMOVED_LABEL = "Removed";
 /** What a Save or Add button says once its save worked. */
 export const DONE_LABEL = { Save: "Saved", Add: "Added" } as const;
 
-/** A Media path whose every rule an earlier one's takes first (`MediaPathStatus.covered_by`). */
+/** An onboarding step passed over with Skip. */
+export const SKIPPED_LABEL = "Skipped";
+
+/** A Media path no new Title goes to: other Media paths' rules take them first (`MediaPathStatus.covered_by`). */
 export const COVERED_LABEL = "Covered";
 
 /** Behind Covered's mark: where its Titles go instead. */

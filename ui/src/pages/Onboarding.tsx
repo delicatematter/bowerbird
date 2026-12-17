@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { ErrorBox, ErrorWords, fieldOf, Loading, PathName, toOperationError, useAction, useChoices, useLoad, useMediaPaths } from "../common";
@@ -6,10 +6,10 @@ import { restarted, type LiveMessage } from "../live";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, startInShadow, type Given, type Source } from "../compare-connection";
 import { DraftProvider, FieldError, HelpMark, SecretNamesUnder, useDraft } from "../fields";
 import { Refusals } from "../form";
-import { ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
+import { IMPORT_STEP_PATH, ONBOARDING_PATH, STEPS, stepAt, type Step } from "../onboarding";
 import { ProfileSelect } from "../profile-select";
 import { Link, navigate, useLocation } from "../router";
-import { sayDone } from "../notice";
+import { say, sayDone } from "../notice";
 import { SaveCancel } from "../save-cancel";
 import { Switch } from "../switch";
 import { TestButton } from "../test-button";
@@ -25,7 +25,7 @@ import type {
   SourceFound,
 } from "../types";
 import { Help } from "../help";
-import { TEST_FAILED, countOf, everyError } from "../words";
+import { DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, TEST_FAILED, countOf, everyError } from "../words";
 import { ConnectionField } from "./CompareConnections";
 import { ClientHead } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
@@ -40,15 +40,51 @@ export const loadOnboarding = () => call<OnboardingGetOutput>("onboarding_get");
 
 const stepPath = (step: Step) => `${ONBOARDING_PATH}?step=${step}`;
 
+/** Where a step's setting is set later: its Skip's Notice links there. */
+const SET_LATER: Record<Step, string> = {
+  paths: "/settings/library",
+  tracker: "/settings/trackers",
+  import: IMPORT_STEP_PATH,
+  client: "/settings/downloads",
+  scan: "/settings/schedules",
+};
+
+/** A step's Skip; `left` is what stays as it is, as the step shows it. */
+type SkipButton = (left?: string) => ReactNode;
+
 export function Onboarding() {
   const { query } = useLocation();
   const at = stepAt(query);
   const step: Step = STEPS[at]?.step ?? "paths";
   const go = (next: Step) => navigate(stepPath(next));
+  const state = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const skipping = useAction();
-  // Import has its own Skip, which goes on to the next step.
-  const skip = (
-    <button type="button" disabled={skipping.pending} onClick={() => skipping.run(() => call("onboarding_skip"), () => navigate("/"))}>
+  const following = STEPS[at + 1]?.step;
+  const unfinished = state.status !== "ready" || state.value.unfinished;
+  const [ending, setEnding] = useState(false);
+  // Home only once `onboarding_get` reads it ended: home sends an unfinished onboarding straight back here.
+  useEffect(() => {
+    if (ending && !unfinished) navigate("/");
+  }, [ending, unfinished]);
+  // Skip goes on; the last step's ends onboarding, unless a saved Media path ended it already.
+  const skipped = (left?: string) => {
+    const said = () => say({ word: SKIPPED_LABEL, name: STEPS[at]?.title, to: SET_LATER[step], answer: left });
+    if (following) {
+      said();
+      return go(following);
+    }
+    void skipping.run(
+      async () => {
+        if (unfinished) await call("onboarding_skip");
+      },
+      () => {
+        said();
+        setEnding(true);
+      },
+    );
+  };
+  const skip: SkipButton = (left) => (
+    <button type="button" disabled={skipping.pending || ending} onClick={() => skipped(left)}>
       Skip
     </button>
   );
@@ -75,7 +111,7 @@ export function Onboarding() {
       </ol>
       {step === "paths" && <Paths onNext={() => go("tracker")} skip={skip} />}
       {step === "tracker" && <TrackerStep onNext={() => go("import")} skip={skip} />}
-      {step === "import" && <ImportStep onNext={() => go("client")} />}
+      {step === "import" && <ImportStep onNext={() => go("client")} skip={skip} />}
       {step === "client" && <ClientStep onNext={() => go("scan")} skip={skip} />}
       {step === "scan" && <FirstScan skip={skip} />}
       {skipping.error && <ErrorBox error={skipping.error} />}
@@ -84,31 +120,32 @@ export function Onboarding() {
 }
 
 /** Settings > Library's Media paths, the same list and form. */
-function Paths({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
+function Paths({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
   const media_paths = useMediaPaths();
-  const none = media_paths.status !== "ready" || media_paths.value.media_paths.length === 0;
+  const count = media_paths.status === "ready" ? media_paths.value.media_paths.length : 0;
   return (
     <>
       <DraftProvider>
         <MediaPaths titled={false} />
       </DraftProvider>
       <p className="actions">
-        <button type="button" className="primary" disabled={none} onClick={onNext}>
+        <button type="button" className="primary" disabled={count === 0} onClick={onNext}>
           Next
         </button>
-        {skip}
+        {skip(countOf(count, "Media path"))}
       </p>
     </>
   );
 }
 
 /** Each Tracker saved, with its state, then Settings > Trackers' Site form to add one more. */
-function TrackerStep({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
+function TrackerStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
   const listed = useTrackerList();
   const configured = useConfigList("tracker");
   const feeds = useFeeds();
   // A fresh, empty form after each Tracker added, and on Cancel.
   const [round, setRound] = useState(0);
+  const thenNext = useRef(false);
   const saved = configured.status === "ready" ? (configured.value.kinds[0]?.items ?? []) : [];
   const names = namesOf(listed.status === "ready" ? listed.value : undefined);
   return (
@@ -133,11 +170,47 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: ReactNode }) 
           </tbody>
         </table>
       )}
-      <DraftProvider key={round} onSaved={() => setRound(round + 1)}>
-        <TrackerAdd nameOf={names.tracker} onCancel={() => setRound(round + 1)} />
+      {/* Next goes on from `onSaved`: before it, the leave guard still holds the unsaved form. */}
+      <DraftProvider key={round} onSaved={() => (thenNext.current ? onNext() : setRound(round + 1))}>
+        <TrackerAdd nameOf={names.tracker} onCancel={() => setRound(round + 1)} onNext={onNext} thenNext={thenNext} skip={skip(countOf(saved.length, "Tracker"))} />
       </DraftProvider>
+    </>
+  );
+}
+
+/** Next adds the Tracker filled in, as Add does, then goes on. */
+function TrackerAdd(props: { nameOf: (id: string) => string; onCancel: () => void; onNext: () => void; thenNext: RefObject<boolean>; skip: ReactNode }) {
+  const { nameOf, onCancel, onNext, thenNext, skip } = props;
+  const draft = useDraft();
+  const [picked, setPicked] = useState<string>();
+  const ready = picked !== undefined && draft.changes > 0 && !draft.saving;
+  const add = () => sayDone("Add", draft.save().then((worked) => worked && { name: picked && nameOf(picked) }));
+  const next = () => {
+    if (draft.changes === 0) return onNext();
+    thenNext.current = true;
+    void add().then((added) => {
+      if (!added) thenNext.current = false;
+    });
+  };
+  return (
+    <>
+      <form
+        className="sign-in-form tracker-step"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) void add();
+        }}
+      >
+        <SecretNamesUnder value={`tracker.${picked ?? ""}.`}>
+          <NewSite picked={picked} onPick={setPicked} />
+        </SecretNamesUnder>
+        <SaveCancel submit="Add" disabled={!ready} onCancel={onCancel}>
+          <Refusals />
+        </SaveCancel>
+      </form>
       <p className="actions">
-        <button type="button" className="primary" onClick={onNext}>
+        <button type="button" className="primary" disabled={draft.saving} onClick={next}>
           Next
         </button>
         {skip}
@@ -146,47 +219,38 @@ function TrackerStep({ onNext, skip }: { onNext: () => void; skip: ReactNode }) 
   );
 }
 
-function TrackerAdd({ nameOf, onCancel }: { nameOf: (id: string) => string; onCancel: () => void }) {
-  const draft = useDraft();
-  const [picked, setPicked] = useState<string>();
-  const ready = picked !== undefined && draft.changes > 0 && !draft.saving;
+/** Settings > Downloads' address and sign-in fields; the head's Test is that page's too. Next is the only Save. */
+function ClientStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
+  // With `onSaved` the Draft draws no Save bar; it calls `onNext` once its leave guard is gone.
   return (
-    <form
-      className="sign-in-form tracker-step"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (ready) void sayDone("Add", draft.save().then((worked) => worked && { name: nameOf(picked) }));
-      }}
-    >
-      <SecretNamesUnder value={`tracker.${picked ?? ""}.`}>
-        <NewSite picked={picked} onPick={setPicked} />
-      </SecretNamesUnder>
-      <SaveCancel submit="Add" disabled={!ready} onCancel={onCancel}>
-        <Refusals />
-      </SaveCancel>
+    <DraftProvider onSaved={onNext}>
+      <ClientFields onNext={onNext} skip={skip()} />
+    </DraftProvider>
+  );
+}
+
+function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
+  const draft = useDraft();
+  const next = (event: FormEvent) => {
+    event.preventDefault();
+    if (draft.changes === 0) return onNext();
+    void sayDone("Save", draft.save().then((worked) => worked && { name: DOWNLOAD_CLIENT_NAME }));
+  };
+  return (
+    <form noValidate onSubmit={next}>
+      <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.login"]} />
+      <Refusals />
+      <p className="actions">
+        <button type="submit" className="primary" disabled={draft.saving}>
+          Next
+        </button>
+        {skip}
+      </p>
     </form>
   );
 }
 
-/** Settings > Downloads' address and sign-in fields; the head's Test is that page's too. */
-function ClientStep({ onNext, skip }: { onNext: () => void; skip: ReactNode }) {
-  return (
-    <>
-      <DraftProvider>
-        <SettingValues page="downloads" only={["qbittorrent.url", "qbittorrent.login"]} />
-      </DraftProvider>
-      <p className="actions">
-        <button type="button" className="primary" onClick={onNext}>
-          Next
-        </button>
-        {skip}
-      </p>
-    </>
-  );
-}
-
-function FirstScan({ skip }: { skip: ReactNode }) {
+function FirstScan({ skip }: { skip: SkipButton }) {
   const loaded = useLoad("schedule_list", loadSchedules, false);
   const [now, setNow] = useState(true);
   const [typed, setTyped] = useState<string | null>(null);
@@ -235,7 +299,7 @@ function FirstScan({ skip }: { skip: ReactNode }) {
         <button type="submit" className="primary" disabled={save.pending}>
           Done
         </button>
-        {skip}
+        {skip()}
       </p>
     </form>
   );
@@ -301,7 +365,7 @@ function resultRows(counts: ImportCounts): [string, number][] {
 }
 
 /** Radarr and Sonarr, either or both: Check counts what they hold, Import brings it in. The key is sent with each call and kept only by Start in Shadow. */
-function ImportStep({ onNext }: { onNext: () => void }) {
+function ImportStep({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
   const choices = useChoices();
   const run = useLoad("import_get", () => call<ImportGetOutput>("import_get"), importChanged);
   const media_paths = useMediaPaths();
@@ -498,9 +562,13 @@ function ImportStep({ onNext }: { onNext: () => void }) {
         <button type="submit" className="primary" disabled={busy !== undefined || state.running || save.pending}>
           Import
         </button>{" "}
-        <button type="button" disabled={state.running || save.pending} onClick={next}>
-          {ran || shadow ? "Next" : "Skip"}
-        </button>
+        {ran || shadow ? (
+          <button type="button" disabled={state.running || save.pending} onClick={next}>
+            Next
+          </button>
+        ) : (
+          skip()
+        )}
       </p>
       {ran && (
         <section className="import-run" aria-label="Import">

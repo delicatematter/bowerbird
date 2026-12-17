@@ -8,7 +8,7 @@ import { ATTEMPT_OUTCOME_LABEL, DONE_LABEL, WANTED_LABEL, WANT_STATE_LABEL, epis
 /** What an action touched: its name, and its page when it has one. */
 export type NoticeTarget = { name?: string; to?: string };
 
-/** `answer`: what a Test or Check answered, after what it touched. */
+/** `answer`: shown after what it touched, such as a Test's answer or what a Skip left unset. */
 export type Said = NoticeTarget & { word: string; answer?: string };
 
 /** What a save names once it worked; false when it did not, which says nothing. */

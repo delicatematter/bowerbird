@@ -2,9 +2,9 @@
 // #1853: onboarding names its steps, adds a Media path with the Settings form, adds a Tracker, and shows the download client's state.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { createElement, Fragment, type ComponentType } from "react";
+import { act, createElement, Fragment, type ComponentType } from "react";
 import type { Field, User } from "../src/types.ts";
-import { calls, done, load, mount, words, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, settle, until, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -156,13 +156,13 @@ test("the client step shows the client's state, and Test asks the client again",
   assert.equal(calls.filter((call) => call.name === "download_list").length, 2);
 });
 
-test("the client step saves the address, and the password as a Secret the setting only names", async () => {
+test("the client step's Next saves the address, and the password as a Secret the setting only names", async () => {
   const page = await mount(Onboarding, "/start?step=client", answers("off"));
   await page.type(page.find<HTMLInputElement>("qbittorrent.url", "input"), "http://client.example:8080/");
   await page.click(page.find("Edit", "button"));
   await page.type(page.find<HTMLInputElement>("qbittorrent.login.username", "input"), "admin");
   await page.type(page.find<HTMLInputElement>("qbittorrent.login.password", "input"), "made-up-pass");
-  await page.click(page.find("Save", "button"));
+  await page.click(page.find("Next", "button"));
   const saved = calls.filter((call) => call.name === "settings_save").map((call) => call.args);
   assert.equal(saved.length, 1);
   assert.deepEqual(saved[0]?.values, {
@@ -184,13 +184,91 @@ test("the client step and Settings > Downloads draw the same fields and the same
   assert.ok(settings.find("Test", "button"));
 });
 
-test("Skip on the client step sets no client", async () => {
+// #2205: Skip goes on to the next step; it ends nothing.
+test("Skip on the client step sets no client and goes on to the first scan", async () => {
   const page = await mount(Onboarding, "/start?step=client", answers("off"));
   await page.click(page.find("Skip", "button"));
   assert.deepEqual(
     calls.filter((call) => call.name === "onboarding_skip" || call.name === "settings_save").map((call) => call.name),
-    ["onboarding_skip"],
+    [],
   );
+  assert.equal(page.address(), "/start?step=scan");
+});
+
+const withNotice = () => createElement(Fragment, null, createElement(Onboarding), createElement(Notice));
+const notice = (page: Page) => words(page.findAll((element) => element.classList.contains("action-notice"))[0] as HTMLElement);
+
+// #2205, mutation: Skip calling `onboarding_skip` and going home on every step: the address reads "/" and the call is made.
+test("Skip on Media paths goes on to the Tracker step and says what stays unset", async () => {
+  const page = await mount(withNotice, "/start", answers());
+  await page.click(page.find("Skip", "button"));
+  assert.equal(page.address(), "/start?step=tracker");
+  assert.equal(calls.filter((call) => call.name === "onboarding_skip").length, 0);
+  assert.equal(notice(page), "Skipped Media paths · 0 Media paths");
+  assert.equal(page.find("Media paths", "A").getAttribute("href"), "/settings/library");
+});
+
+// #2205: home sends an unfinished onboarding back, so the page goes home only once `onboarding_get` reads it ended.
+// Mutations: `unfinished` ignored on the last step (onboarding_skip called with a Media path saved); going home
+// before the re-read (the address reads "/" while the skip is still unread).
+test("Skip on the last step ends onboarding: it is marked skipped only while unfinished", async () => {
+  for (const unfinished of [true, false]) {
+    let skipped = false;
+    const given = {
+      ...answers(),
+      onboarding_get: () => ({ media_paths: unfinished ? 0 : 1, trackers: 0, skipped, unfinished: unfinished && !skipped, metadata: null }),
+      onboarding_skip: () => {
+        skipped = true;
+        return {};
+      },
+    };
+    const page = await mount(withNotice, "/start?step=scan", given);
+    const reads = () => calls.filter((call) => call.name === "onboarding_get").length;
+    const before = reads();
+    await page.click(page.find("Skip", "button"));
+    if (unfinished) {
+      assert.equal(page.address(), "/start?step=scan", "not home before the re-read");
+      const tick = () => act(async () => new Promise((done) => setTimeout(done, 10)));
+      await until("an onboarding_get read", () => reads() > before, tick);
+      await settle();
+    }
+    assert.equal(page.address(), "/");
+    assert.equal(calls.filter((call) => call.name === "onboarding_skip").length, unfinished ? 1 : 0, `unfinished: ${unfinished}`);
+    assert.equal(notice(page), "Skipped First scan");
+  }
+});
+
+// #2205, mutation: Next only navigating (no settings_save; the leave question opens instead).
+test("Next on the client step saves the typed address once and shows the first scan", async () => {
+  const page = await mount(withNotice, "/start?step=client", answers("off"));
+  await page.type(page.find<HTMLInputElement>("qbittorrent.url", "input"), "http://client.example:8080/");
+  await page.click(page.find("Next", "button"));
+  const saved = calls.filter((call) => call.name === "settings_save").map((call) => call.args.values);
+  assert.deepEqual(saved, [{ "qbittorrent.url": "http://client.example:8080/" }]);
+  assert.equal(page.address(), "/start?step=scan");
+  assert.equal(notice(page), "Saved qBittorrent");
+  assert.doesNotMatch(page.text(), /Leave without saving/);
+});
+
+// #2205, mutation: the client step's DraftProvider without `onSaved` (its Save bars come back).
+test("the client step with an edit has no Save of its own: Next is the one action", async () => {
+  const page = await mount(Onboarding, "/start?step=client", answers("off"));
+  await page.type(page.find<HTMLInputElement>("qbittorrent.url", "input"), "http://client.example:8080/");
+  const buttons = page.findAll((element) => element.tagName === "BUTTON").map(words);
+  assert.ok(!buttons.includes("Save"), buttons.join(", "));
+  assert.equal(page.findAll((element) => element.classList.contains("save-bar")).length, 0);
+});
+
+// #2205, mutation: Tracker's Next only navigating (no settings_save).
+test("Next on the Tracker step adds the Tracker filled in, then goes on", async () => {
+  const page = await mount(withNotice, "/start?step=tracker", answers());
+  await page.choose(page.find<HTMLSelectElement>("Site", "select"), "lanternhall");
+  const secret = page.findAll((element) => element.tagName === "INPUT" && (element as HTMLInputElement).type === "password")[0] as HTMLInputElement;
+  await page.type(secret, "made-up-key");
+  await page.click(page.find("Next", "button"));
+  assert.equal(calls.filter((call) => call.name === "settings_save").length, 1);
+  assert.equal(page.address(), "/start?step=import");
+  assert.equal(notice(page), "Added Lantern Hall");
 });
 
 // #2012: a help mark sits on the line of what it explains, as on every form.

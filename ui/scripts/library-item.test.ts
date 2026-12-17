@@ -26,6 +26,7 @@ const status = (id: string) => ({
   path: `/srv/${id}`,
   placement: [],
   default_for: [],
+  takes_untagged: ({ films: ["film"], shows: ["show"] } as Record<string, string[]>)[id] ?? [],
   effective_methods: ["hardlink"],
   storage: { filesystem: null },
   probe: null,

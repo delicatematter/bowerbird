@@ -6,7 +6,7 @@ import { Confirm, useConfirm } from "../confirm";
 import { Empty, ErrorBox, ItemTrouble, Loading, NotFound, PathName, announceChange, toOperationError, useAction, useLibraryConfig, useLoad, useMediaPaths } from "../common";
 import { PlacementRules, ruleWords } from "../placement-rule-list";
 import { DEFAULT_TAKES, rulesOf } from "../media-path-takes";
-import { RULE_KINDS, catchAlls, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
+import { RULE_KINDS, moved, put, ruleOf, tagSuggestions, type RuleKind } from "../placement-rules";
 import { useLocation } from "../router";
 import { DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, type InForce, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, same } from "../draft";
@@ -566,13 +566,8 @@ export function MediaPaths(props: { titled?: boolean }) {
         media_paths.map((entry) => shape(idOf(entry), rulesIn(entry))),
         statuses.map((status) => shape(status.media_path_id, status.placement)),
       );
-    const ruled = catchAlls(
-      media_paths
-        ? media_paths.map((entry) => ({ id: idOf(entry), placement: rulesIn(entry) }))
-        : statuses.map((status) => ({ id: status.media_path_id, placement: status.placement })),
-    );
-    // What no rule takes goes to the Default (#2127).
-    const goesTo = (kind: RuleKind) => ruled[kind] ?? statuses.find((status) => status.default_for.includes(kind))?.media_path_id;
+    // As placed: a move shows here once it is saved and read again (#2205).
+    const goesTo = (kind: RuleKind) => statuses.find((status) => status.takes_untagged.includes(kind))?.media_path_id;
     return (
       <>
         {refused && <ErrorBox error={refused} />}

@@ -41,13 +41,6 @@ export function put<T extends { id?: unknown }>(mediaPaths: T[], entry: T): T[] 
   return index < 0 ? [...mediaPaths, entry] : mediaPaths.map((other, at) => (at === index ? entry : other));
 }
 
-/** Each Kind's catch-all: the first Media path with a rule naming that Kind and no Tag. */
-export function catchAlls(mediaPaths: { id: string; placement: PlacementRule[] }[]): Record<RuleKind, string | undefined> {
-  const catchAll = (kind: RuleKind) =>
-    mediaPaths.find((mediaPath) => mediaPath.placement.some((rule) => rule.kind === kind && (rule.tags ?? []).length === 0))?.id;
-  return { film: catchAll("film"), show: catchAll("show") };
-}
-
 /** The datalist for a Tags input: what is typed so far, then each known Tag not yet typed. */
 export function tagSuggestions(typed: string, known: string[]): string[] {
   const words = typed.split(/[\s,]+/);

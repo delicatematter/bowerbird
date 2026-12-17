@@ -341,13 +341,16 @@ pub struct MediaPathStatus {
     pub path: PathBuf,
     /// Which Titles go here, as Config gives them.
     pub placement: Vec<PlacementRule>,
-    /// The earlier Media paths that take every Title its rules match, so none goes here by
-    /// rule; it still takes a pick and keeps its files. Empty when its rules take some Title, or
-    /// it is a default.
+    /// The Media paths that take every Title its rules match, and every Title its default
+    /// would take, so no new Title goes here; it still takes a pick and keeps its files. Empty
+    /// when some new Title would still come here.
     pub covered_by: Vec<MediaPathId>,
     /// The Kinds it is the default for: where a Title no rule takes goes. Empty while either
     /// default is missing.
     pub default_for: Vec<Kind>,
+    /// The Kinds whose new Title with no Tags comes here: the first Media path with a rule
+    /// naming the Kind and no Tag, else the Kind's default.
+    pub takes_untagged: Vec<Kind>,
     /// As Config gives it; unset fields mean the probe decides.
     pub storage: Storage,
     /// What placing a file here can do, found by trying each method once with a small file
@@ -467,6 +470,7 @@ impl Operation for MediaPathList {
                 placement: media_path.placement.clone(),
                 covered_by,
                 default_for: library.defaults_of(&media_path.id),
+                takes_untagged: library.takes_untagged(&media_path.id),
                 storage: media_path.storage.clone(),
                 effective_methods: if read_only {
                     Vec::new()

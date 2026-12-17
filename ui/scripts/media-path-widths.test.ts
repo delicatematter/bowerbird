@@ -32,6 +32,8 @@ const ANSWERS = {
       path,
       placement,
       covered_by: id === "standup" ? ["films"] : [],
+      default_for: [],
+      takes_untagged: placement.filter((rule) => !("tags" in rule)).map((rule) => rule.kind),
       effective_methods: ["hardlink"],
       storage: { filesystem: null },
       probe: { found: "hardlink" },

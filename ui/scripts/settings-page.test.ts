@@ -149,6 +149,7 @@ const status = (id: string) => ({
   path: `/srv/${id}`,
   placement: [],
   default_for: [],
+  takes_untagged: ({ films: ["film"], shows: ["show"] } as Record<string, string[]>)[id] ?? [],
   effective_methods: ["hardlink"],
   storage: { filesystem: null },
   probe: null,
@@ -254,12 +255,12 @@ test("adding a Media path puts it last, so each Kind's catch-all stays", async (
   assert.deepEqual(summary(), ["Films → films", "Shows → shows"]);
 });
 
-// #2127: what no rule takes goes to the default `media_path_list` serves. Mutation: the default left out.
+// #2127, #2205: the summary reads where `media_path_list` sends an untagged Title. Mutation: `takes_untagged` ignored.
 test("a Kind no rule takes reads its default Media path", async () => {
   const answers = library();
   answers.media_path_list = {
     held: { bytes: 0, files: 0, titles: 0 },
-    media_paths: ["films", "shows", "extra"].map((id) => ({ ...status(id), default_for: id === "extra" ? ["film", "show"] : [] })),
+    media_paths: ["films", "shows", "extra"].map((id) => ({ ...status(id), default_for: id === "extra" ? ["film", "show"] : [], takes_untagged: id === "extra" ? ["film", "show"] : [] })),
     tags: [],
   };
   const page = await mount(subpage("library"), "/settings/library", answers);

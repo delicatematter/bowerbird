@@ -4884,6 +4884,115 @@ mod tests {
         );
     }
 
+    /// #2205: a new Media path whose catch-alls stand first takes every new Title. The summary
+    /// (`takes_untagged`), Covered and `placement_explain` all say so, though the defaults name
+    /// the paths behind it.
+    #[tokio::test]
+    async fn catch_alls_before_the_defaults_take_every_new_title_and_every_reader_says_so() {
+        use crate::media_path_choice::MediaPathReason;
+        use crate::media_path_storage::MediaPathList;
+        use crate::operations::{PlacementExplain, PlacementExplainInput};
+        use bowerbird_core::{CallContext, Caller, NoInput};
+
+        let dir = tempfile::tempdir().unwrap();
+        let every = |kinds: &[Kind]| {
+            kinds
+                .iter()
+                .map(|kind| PlacementRule {
+                    kind: *kind,
+                    tags: Vec::new(),
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut media_paths = Vec::new();
+        for (id, kinds) in [
+            ("docs", vec![Kind::Film, Kind::Show]),
+            ("films", vec![Kind::Film]),
+            ("shows", vec![Kind::Show]),
+        ] {
+            let path = dir.path().join(id);
+            fs::create_dir_all(&path).unwrap();
+            media_paths.push(MediaPath {
+                id: MediaPathId::new(id),
+                path,
+                storage: Default::default(),
+                placement: every(&kinds),
+            });
+        }
+        let library = Library {
+            media_paths,
+            max_gone: bowerbird_core::Percent::whole(10),
+            auto_adopt: true,
+            adopted_profile: None,
+            adopted_follow: false,
+            default_for_films: Some(MediaPathId::new("films")),
+            default_for_shows: Some(MediaPathId::new("shows")),
+        };
+        let store = store_in(dir.path());
+        let library_config = scanner_of(&store, library, Tagged(BTreeMap::new())).library_config;
+        let context = || CallContext {
+            caller: Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let listed = MediaPathList {
+            store: store.clone(),
+            library_config: library_config.clone(),
+            statting: Default::default(),
+        }
+        .call(context(), NoInput {})
+        .await
+        .unwrap();
+        let read = |id: &str| {
+            let status = listed.status(id);
+            let covered: Vec<String> = status.covered_by.iter().map(ToString::to_string).collect();
+            (status.takes_untagged.clone(), covered)
+        };
+        assert_eq!(read("docs"), (vec![Kind::Film, Kind::Show], vec![]));
+        assert_eq!(read("films"), (vec![], vec!["docs".to_owned()]));
+        assert_eq!(read("shows"), (vec![], vec!["docs".to_owned()]));
+
+        let wanted = store
+            .call(|connection| {
+                let input = NewWant {
+                    kind: Kind::Show,
+                    name: "Cedar Hollow".into(),
+                    year: Some(2011),
+                    ids: ExternalIds::default(),
+                    scope: Scope::default(),
+                    profile_id: ProfileId::new("hd"),
+                };
+                let (placeable, adopts) = (want::all_placeable(), want::adopts_nothing());
+                want::add_picked(
+                    connection,
+                    &EventBus::default(),
+                    input,
+                    &want::Picked::default(),
+                    &placeable,
+                    &adopts,
+                    "local",
+                )
+            })
+            .await
+            .unwrap();
+        let choice = PlacementExplain {
+            store,
+            library_config,
+        }
+        .call(
+            context(),
+            PlacementExplainInput {
+                title_id: wanted.title.id,
+            },
+        )
+        .await
+        .unwrap()
+        .choice
+        .unwrap();
+        assert_eq!(
+            (choice.media_path_id.to_string(), choice.reason),
+            ("docs".to_owned(), MediaPathReason::Rule)
+        );
+    }
+
     #[test]
     fn marking_gone_stops_at_too_many() {
         assert!(check_gone(0, 100, 10).is_ok(), "nothing gone");

@@ -1959,9 +1959,9 @@ export type MediaPathReason = "already_there" | "picked" | "rule" | "default";
 
 export type MediaPathStatus = {
   /**
-   * The earlier Media paths that take every Title its rules match, so none goes here by
-   * rule; it still takes a pick and keeps its files. Empty when its rules take some Title, or
-   * it is a default.
+   * The Media paths that take every Title its rules match, and every Title its default
+   * would take, so no new Title goes here; it still takes a pick and keeps its files. Empty
+   * when some new Title would still come here.
    */
   covered_by: MediaPathId[];
   /**
@@ -2002,6 +2002,11 @@ export type MediaPathStatus = {
   refused?: ScanRefusal | null;
   /** As Config gives it; unset fields mean the probe decides. */
   storage: Storage;
+  /**
+   * The Kinds whose new Title with no Tags comes here: the first Media path with a rule
+   * naming the Kind and no Tag, else the Kind's default.
+   */
+  takes_untagged: Kind[];
   /** Its filesystem's size; absent with `free`. */
   total?: Size | null;
 };
