@@ -5983,8 +5983,6 @@ impl Engine {
         let moving: Vec<PlacementMethod> = std::iter::once(PlacementMethod::Move)
             .chain(methods.iter().copied())
             .collect();
-        // #2395: shares a pack's bytes over the Parts it takes, not every episode Decide
-        // measured it over.
         let held_ids: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
         // A Part skipped since the grab is not placed.
         let wanted: Vec<Part> = held
@@ -6064,7 +6062,8 @@ impl Engine {
         // corrects the resolution from the container. Every video is verified before any
         // is placed, so a refused Release leaves nothing in the Library.
         let parser = bowerbird_parser::for_kind(title.kind);
-        let parts = wanted.clone();
+        // Every Part of the Title, so the Release's running time is Decide's (#2395).
+        let parts = all_parts.clone();
         let inputs = match self
             .inner
             .store
@@ -6079,13 +6078,18 @@ impl Engine {
         };
         let languages = self.languages(title);
         let when_done = self.when_done();
-        let release_in = {
-            let parsed = parser.parse_release(release);
-            languages.spoken_of(&parsed.languages, parsed.several_tracks)
-        };
+        let parsed = parser.parse_release(release);
+        let release_in = languages.spoken_of(&parsed.languages, parsed.several_tracks);
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
         let running = &inputs.running;
-        let release_running = decide::running_of(title.kind, running, &held_ids);
+        let release_running = {
+            let orders = Orders::new(&orders, &all_parts);
+            let published_at = release.published_at.as_deref();
+            // Unsettled, as Decide reads it.
+            let named = decide::named(&parsed, published_at, &all_parts, &orders, &[]);
+            let over = decide::measured_over(&named, &held_ids, &inputs.uncounted);
+            decide::running_of(title.kind, running, &over)
+        };
         let mut verified = Vec::with_capacity(videos.len());
         for (pieces, parts) in videos {
             let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();

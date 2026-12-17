@@ -566,7 +566,7 @@ fn judge(
     );
     let HeldParts {
         mut held,
-        measured: measured_over,
+        measured: over,
     } = match held(
         &parsed,
         &named,
@@ -591,13 +591,13 @@ fn judge(
             return judged;
         }
     };
-    let parts = measured_over.len().max(1) as u64;
+    let parts = over.len().max(1) as u64;
     let quality = parsed
         .quality
         .with_size(release.bytes.map(|bytes| bytes / parts));
     let measured = Measured {
         bytes: release.bytes,
-        running: wanted.running_of(&measured_over),
+        running: wanted.running_of(&over),
         hdr_unread: false,
     };
     let refusal = held.iter().find_map(|part_id| {
@@ -959,12 +959,7 @@ pub(crate) fn held(
     if !names_some {
         return Err(not_held("names no episode".into()));
     }
-    let (mut held, mut measured) = match named {
-        Named::Parts(held) => (held.clone(), held.clone()),
-        Named::Pack { aired, other } => {
-            let pack = pack_parts(aired, other, |part| pack_for.contains(&part.id));
-            (pack.read_for, pack.season)
-        }
+    match named {
         Named::NoPart => return Err(not_held("names no Part: no aired season has it".into())),
         Named::Unsure(readings) => {
             let own =
@@ -973,11 +968,10 @@ pub(crate) fn held(
                 let reason = format!("unsure: {}", unsure_words(readings));
                 return Err((RuledOut::Unsure, reason));
             }
-            (Vec::new(), Vec::new())
         }
-    };
-    held.retain(|part| !uncounted.contains(&part.id));
-    measured.retain(|part| !uncounted.contains(&part.id));
+        Named::Parts(_) | Named::Pack { .. } => {}
+    }
+    let (held, measured) = reads(named, pack_for, uncounted);
     if !held.iter().any(|part| job_parts.contains(&part.id)) {
         return Err(not_held(match own.as_slice() {
             [part] => format!("does not hold {}", label(part)),
@@ -1016,6 +1010,41 @@ pub(crate) struct HeldParts {
     pub held: Vec<PartId>,
     /// The Parts its size per hour is over: a season pack's every episode.
     pub measured: Vec<PartId>,
+}
+
+/// The Parts `named` holds, a season pack read for `pack_for`, and those its size per hour
+/// is over ([`HeldParts`]). Neither has a Part of `uncounted`; a name of no Part or an
+/// unsure one gives neither.
+fn reads<'a>(
+    named: &Named<'a>,
+    pack_for: &[PartId],
+    uncounted: &HashSet<PartId>,
+) -> (Vec<&'a Part>, Vec<&'a Part>) {
+    let (mut held, mut measured) = match named {
+        Named::Parts(held) => (held.clone(), held.clone()),
+        Named::Pack { aired, other } => {
+            let pack = pack_parts(aired, other, |part| pack_for.contains(&part.id));
+            (pack.read_for, pack.season)
+        }
+        Named::NoPart | Named::Unsure(_) => (Vec::new(), Vec::new()),
+    };
+    held.retain(|part| !uncounted.contains(&part.id));
+    measured.retain(|part| !uncounted.contains(&part.id));
+    (held, measured)
+}
+
+/// The Parts Decide measured a Release over ([`HeldParts::measured`]); `job_parts` when the
+/// name measures none of them (a film).
+pub(crate) fn measured_over(
+    named: &Named<'_>,
+    job_parts: &[PartId],
+    uncounted: &HashSet<PartId>,
+) -> Vec<PartId> {
+    let (_, measured) = reads(named, job_parts, uncounted);
+    if !measured.iter().any(|part| job_parts.contains(&part.id)) {
+        return job_parts.to_vec();
+    }
+    measured.into_iter().map(|part| part.id.clone()).collect()
 }
 
 /// A season pack's Parts (`Named::Pack`): its aired season's first, else the first other
@@ -1793,6 +1822,13 @@ mod tests {
         let judged = two_hollows_pack("Two.Hollows.S01.1080p.WEB-DL-G", true);
         assert_eq!(judged.measured.bytes_per_hour(), Some(4 * GB));
         assert_eq!(judged.held, [part_id(11), part_id(12)]);
+    }
+
+    /// #2395: a name of no Part, a film's, is measured over the Job's Parts.
+    #[test]
+    fn a_name_of_no_part_is_measured_over_the_jobs_parts() {
+        let job = [part_id(1)];
+        assert_eq!(measured_over(&Named::NoPart, &job, &HashSet::new()), job);
     }
 
     /// #335: a pack is judged per episode, taken when it brings more than one, and brings
