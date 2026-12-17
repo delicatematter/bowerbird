@@ -1,7 +1,7 @@
 // Kept apart from pages/Onboarding.tsx so node --test can import it without JSX.
 import type { OnboardingGetOutput } from "./types";
 
-/** Media paths, a Tracker, an import from Radarr and Sonarr, the download client, then the first scan; `onboarding_get` sends a person here until a Media path exists. */
+/** Media paths, a Tracker, an import from Radarr and Sonarr, the download client, the first scan, then an agent; `onboarding_get` sends a person here until a Media path exists. */
 export const ONBOARDING_PATH = "/start";
 
 /** The import step, reopened from Settings > Library. */
@@ -13,6 +13,7 @@ export const STEPS = [
   { step: "import", title: "Import" },
   { step: "client", title: "Download client" },
   { step: "scan", title: "First scan" },
+  { step: "agent", title: "Agent" },
 ] as const;
 export type Step = (typeof STEPS)[number]["step"];
 

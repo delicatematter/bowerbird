@@ -260,7 +260,7 @@ async function main() {
       ...warnings.items.map((warning) => ({ name: `warning-${warning.kind}`, path: `/settings/warnings/${warning.id}` })),
       ...SETTINGS.map((page) => ({ name: `settings-${page}`, path: `/settings/${page}` })),
       { name: "settings-tracker-new", path: "/settings/trackers/new" },
-      ...["paths", "tracker", "import", "scan"].map((step) => ({ name: `onboarding-${step}`, path: `/start?step=${step}` })),
+      ...["paths", "tracker", "import", "scan", "agent"].map((step) => ({ name: `onboarding-${step}`, path: `/start?step=${step}` })),
       ...(trackers.kinds[0]?.items ?? []).map(({ id }) => ({ name: `settings-tracker-${id}`, path: `/settings/trackers/${encodeURIComponent(id)}` })),
       { name: "search", path: "/", search: "severance" },
       // `add` is the result's KindTag (KIND_LABEL): a show's dialog holds the episode switch and seasons.

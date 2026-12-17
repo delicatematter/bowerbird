@@ -87,6 +87,7 @@ const answers = (client = "down", trackers: { id: string; item: unknown }[] = []
     schedules: [{ description: "", id: "schedule_1", name: "library_scan", next_run_at: null, on: false, running_since: null, runs: [], when: "6h" }],
   },
   download_list: { client, items: [], total: 0, offset: 0, limit: 100 },
+  token_list: { tokens: [], mcp_url: null },
 });
 
 test("the step line names every step and marks the one open", async () => {
@@ -94,11 +95,11 @@ test("the step line names every step and marks the one open", async () => {
   const steps = page.findAll((element) => element.tagName === "LI" && element.closest(".onboarding-steps") !== null);
   assert.deepEqual(
     steps.map((step) => words(step.querySelector("a") as HTMLElement)),
-    ["Media paths", "Tracker", "Import", "Download client", "First scan"],
+    ["Media paths", "Tracker", "Import", "Download client", "First scan", "Agent"],
   );
   assert.deepEqual(
     steps.map((step) => step.getAttribute("aria-current")),
-    [null, "step", null, null, null],
+    [null, "step", null, null, null, null],
   );
 });
 
@@ -225,34 +226,40 @@ test("Skip on the last step with no Media path shows the refusal and stays", asy
     onboarding_get: { media_paths: 0, trackers: 0, skipped: false, unfinished: true, metadata: null },
     onboarding_skip: () => refusal("conflict", "the Library has no Media path", 409),
   };
-  const page = await mount(withNotice, "/start?step=scan", given);
+  const page = await mount(withNotice, "/start?step=agent", given);
   await page.click(page.find("Skip", "button"));
   assert.match(page.text(), /the Library has no Media path/i);
-  assert.equal(page.address(), "/start?step=scan");
+  assert.equal(page.address(), "/start?step=agent");
 });
 
 const ONBOARDING = { media_paths: 1, trackers: 0, skipped: false, unfinished: false, metadata: null };
 const scanCalls = () => calls.filter((call) => call.name.startsWith("schedule_") && call.name !== "schedule_list").map((call) => call.name);
 
-// #2432: home sends an onboarding with no Media path back to step 1, so Done says why and stays.
-// Mutation: FirstScan ignoring `pathless` (schedule_set and schedule_run called, the page goes to "/").
-test("Done on First scan with no Media path saves nothing and links to the Media paths step", async () => {
+// #2432: home sends an onboarding with no Media path back to step 1, so Done on the last step says why and stays.
+// Mutation: AgentStep ignoring `pathless` (the page goes to "/").
+test("Done on the last step with no Media path links to the Media paths step and stays", async () => {
   const given = { ...answers(), onboarding_get: { ...ONBOARDING, media_paths: 0, unfinished: true } };
-  const page = await mount(Onboarding, "/start?step=scan", given);
+  const page = await mount(Onboarding, "/start?step=agent", given);
   await page.click(page.find("Done", "button"));
-  assert.deepEqual(scanCalls(), []);
-  assert.equal(page.address(), "/start?step=scan");
+  assert.equal(page.address(), "/start?step=agent");
   const alert = page.findAll((element) => element.getAttribute("role") === "alert");
   assert.deepEqual(alert.map(words), ["No Media path"]);
   await page.click(alert[0]?.querySelector("a") as HTMLElement);
   assert.equal(page.address(), "/start?step=paths");
 });
 
-// #2432. Mutation: `pathless` always true (no schedule call, the page stays).
-test("Done on First scan with a Media path times the scan, starts it and goes home", async () => {
+// #2432, #2351. Mutation: FirstScan's Next going home (the address reads "/").
+test("Next on First scan times the scan, starts it and goes on to the Agent step", async () => {
   const page = await mount(Onboarding, "/start?step=scan", { ...answers(), onboarding_get: ONBOARDING, schedule_set: {}, schedule_run: {} });
-  await page.click(page.find("Done", "button"));
+  await page.click(page.find("Next", "button"));
   assert.deepEqual(scanCalls(), ["schedule_set", "schedule_run"]);
+  assert.equal(page.address(), "/start?step=agent");
+});
+
+// #2351. Mutation: `pathless` always true (the page stays).
+test("Done on the Agent step with a Media path goes home, with no Token too", async () => {
+  const page = await mount(Onboarding, "/start?step=agent", { ...answers(), onboarding_get: ONBOARDING });
+  await page.click(page.find("Done", "button"));
   assert.equal(page.address(), "/");
   assert.equal(page.findAll((element) => element.getAttribute("role") === "alert").length, 0);
 });
@@ -270,6 +277,7 @@ test("the step line marks a step with its setting Done and one passed without it
     ["Import", null],
     ["Download client", null],
     ["First scan", null],
+    ["Agent", null],
   ]);
   const set = { ...settings, values: { qbittorrent: { ...settings.values.qbittorrent, url: "http://client.example:8080/" } } };
   const later = await mount(Onboarding, "/start?step=tracker", { ...answers("ready"), onboarding_get: ONBOARDING, settings_get: set });
@@ -279,15 +287,16 @@ test("the step line marks a step with its setting Done and one passed without it
     ["Import", null],
     ["Download client Done", "done"],
     ["First scan", null],
+    ["Agent", null],
   ]);
   // The first start's on-time scan is not the first scan; one a person started is.
   // Mutation: any run counting (the first mount's scan reads Done).
   const run = (by: string | null) => ({ by, cause: null, failed: false, finished_at: "2026-01-01T00:00:00Z", id: `run_${by}`, outcome: "0 new", schedule_id: "schedule_1", started_at: "2026-01-01T00:00:00Z" });
   const scan = (runs: unknown[]) => ({ schedules: [{ description: "", id: "schedule_1", name: "library_scan", next_run_at: null, on: true, running_since: null, runs, when: "6h" }] });
   const onTime = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, schedule_list: scan([run(null)]) });
-  assert.deepEqual(marks(onTime).at(-1), ["First scan", null]);
+  assert.deepEqual(marks(onTime)[4], ["First scan", null]);
   const started = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, schedule_list: scan([run("u1")]) });
-  assert.deepEqual(marks(started).at(-1), ["First scan Done", "done"]);
+  assert.deepEqual(marks(started)[4], ["First scan Done", "done"]);
   // Mutation: a failed import run counting (the refused import reads Done).
   const finished = { counts: {}, error: null, finished_at: "2026-01-01T00:00:00Z", outside: [], running: false, skipped: [], started_at: "2026-01-01T00:00:00Z" };
   const imported = await mount(Onboarding, "/start?step=client", { ...answers(), onboarding_get: ONBOARDING, import_get: finished });
@@ -311,19 +320,19 @@ test("Skip on the last step ends onboarding: it is marked skipped only while unf
         return {};
       },
     };
-    const page = await mount(withNotice, "/start?step=scan", given);
+    const page = await mount(withNotice, "/start?step=agent", given);
     const reads = () => calls.filter((call) => call.name === "onboarding_get").length;
     const before = reads();
     await page.click(page.find("Skip", "button"));
     if (unfinished) {
-      assert.equal(page.address(), "/start?step=scan", "not home before the re-read");
+      assert.equal(page.address(), "/start?step=agent", "not home before the re-read");
       const tick = () => act(async () => new Promise((done) => setTimeout(done, 10)));
       await until("an onboarding_get read", () => reads() > before, tick);
       await settle();
     }
     assert.equal(page.address(), "/");
     assert.equal(calls.filter((call) => call.name === "onboarding_skip").length, unfinished ? 1 : 0, `unfinished: ${unfinished}`);
-    assert.equal(notice(page), "Skipped First scan");
+    assert.equal(notice(page), "Skipped Agent · 0 Tokens");
   }
 });
 
@@ -365,7 +374,8 @@ test("Skip is a button beside each step's own Next or Done", async () => {
   for (const [step, next] of [
     ["tracker", "Next"],
     ["client", "Next"],
-    ["scan", "Done"],
+    ["scan", "Next"],
+    ["agent", "Done"],
   ]) {
     const page = await mount(Onboarding, `/start?step=${step}`, answers());
     const row = page.find(next, "button").parentElement;
@@ -479,5 +489,34 @@ test("on Settings > Downloads, a saved address is tested at once and its state s
     await page.type(page.find<HTMLInputElement>("qbittorrent.url", "input"), typed);
     await saveAndReread(page, page.find("Save", "button"));
     assert.equal(head(page), word, typed);
+  }
+});
+
+// #2351: the last step shows where an agent connects and how many Tokens there are.
+const TOKEN = { id: "token_1", name: "Made-up Agent", user: "Someone", added_at: "2026-01-01T00:00:00Z", expires_at: "2026-02-01T00:00:00Z" };
+const MCP = "http://bowerbird.example/mcp";
+const agentRows = (page: Page) => page.findAll((element) => element.tagName === "DT" || element.tagName === "DD").map(words);
+
+// Mutations: none read as 0 (the row reads 0); McpAddress without Copy (the row reads the address alone).
+test("the Agent step shows the MCP address with Copy and the Token count, none and some", async () => {
+  for (const [tokens, count] of [
+    [[], "None"],
+    [[TOKEN, { ...TOKEN, id: "token_2" }], "2"],
+  ] as const) {
+    const page = await mount(Onboarding, "/start?step=agent", { ...answers(), onboarding_get: ONBOARDING, token_list: { tokens, mcp_url: MCP } });
+    assert.deepEqual(agentRows(page), ["MCP", `${MCP}Copy`, "Tokens", count]);
+    assert.equal(page.find(count, "a").getAttribute("href"), "/settings/account");
+    assert.equal(page.find(MCP, "code").tagName, "CODE");
+  }
+});
+
+// Mutation: `agent` done at `length >= 0` (the step reads Done with none).
+test("the step line marks Agent Done once a Token exists", async () => {
+  for (const [tokens, mark] of [
+    [[], ["Agent", null]],
+    [[TOKEN], ["Agent Done", "done"]],
+  ] as const) {
+    const page = await mount(Onboarding, "/start?step=scan", { ...answers(), onboarding_get: ONBOARDING, token_list: { tokens, mcp_url: MCP } });
+    assert.deepEqual(marks(page).at(-1), mark);
   }
 });

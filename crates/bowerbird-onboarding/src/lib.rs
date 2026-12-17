@@ -134,7 +134,8 @@ impl Operation for OnboardingGet {
         access Secrets, with settings_save; `trackers` counts those that load); Import \
         (import_check, import_run); Download client (qbittorrent.url, qbittorrent.login and \
         its Secret, with settings_save; download_list's `client` tests it); First scan \
-        (schedule_set or schedule_run on library_scan). `metadata` says why no Title can be \
+        (schedule_set or schedule_run on library_scan); Agent (token_list's mcp_url and \
+        Tokens). `metadata` says why no Title can be \
         looked up yet, such as no TMDB key while metadata.films or metadata.shows is tmdb: \
         save tmdb.api_key and its Secret with settings_save, or a keyless source.";
     const READ_ONLY: bool = true;

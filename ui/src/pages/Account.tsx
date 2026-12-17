@@ -301,8 +301,11 @@ function AddUserDialog({ passwordNeeded, onClose }: { passwordNeeded: boolean; o
 const tokenChanged = (change: LiveMessage) =>
   change.kind === "event" && ["token_added", "token_revoked"].includes(change.event.name);
 
+/** Every valid Token and the MCP address. */
+export const useTokens = () => useLoad("token_list", () => call<TokenListOutput>("token_list", {}), tokenChanged);
+
 function Tokens() {
-  const loaded = useLoad("token_list", () => call<TokenListOutput>("token_list", {}), tokenChanged);
+  const loaded = useTokens();
   const action = useAction();
   // `token_list` lists valid Tokens only, so the revoked one is named here.
   const [revoked, setRevoked] = useState<Token>();
@@ -311,7 +314,11 @@ function Tokens() {
   return (
     <>
       <h2 className="section-title">Tokens</h2>
-      {loaded.status === "ready" && <McpAddress address={loaded.value.mcp_url} />}
+      {loaded.status === "ready" && (
+        <dl className="fields">
+          <McpAddress address={loaded.value.mcp_url} />
+        </dl>
+      )}
       {revoked && <p className="notice">Revoked {revoked.name}</p>}
       {action.error && <ErrorBox error={action.error} />}
       {loaded.status === "loading" && <Loading />}
@@ -359,7 +366,8 @@ function Tokens() {
   );
 }
 
-function McpAddress({ address }: { address: string | null }) {
+/** The MCP row of a `dl.fields`, with Copy. */
+export function McpAddress({ address }: { address: string | null }) {
   const [copied, setCopied] = useState<"Copied" | "Failed">();
   // Outside https and localhost `navigator.clipboard` is missing, so the call itself throws.
   const copy = (text: string) => {
@@ -371,7 +379,7 @@ function McpAddress({ address }: { address: string | null }) {
       );
   };
   return (
-    <dl className="fields">
+    <>
       <dt>MCP</dt>
       {address ? (
         <dd className="copyable">
@@ -383,7 +391,7 @@ function McpAddress({ address }: { address: string | null }) {
       ) : (
         <dd className="muted">Off</dd>
       )}
-    </dl>
+    </>
   );
 }
 

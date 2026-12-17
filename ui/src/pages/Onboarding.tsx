@@ -27,6 +27,7 @@ import type {
 } from "../types";
 import { Help } from "../help";
 import { CLIENT_STATE_WORDS, DOWNLOAD_CLIENT_NAME, SKIPPED_LABEL, STEP_MARK_WORDS, TEST_FAILED, WARNING_KIND_LABEL, countOf, everyError, trackerOn, trackerState } from "../words";
+import { McpAddress, useTokens } from "./Account";
 import { ConnectionField } from "./CompareConnections";
 import { ClientHeadOf, useClientState } from "./Downloads";
 import { EveryInput, loadSchedules } from "./Schedules";
@@ -42,12 +43,15 @@ export const loadOnboarding = () => call<OnboardingGetOutput>("onboarding_get");
 
 const stepPath = (step: Step) => `${ONBOARDING_PATH}?step=${step}`;
 
+const TOKENS_PATH = "/settings/account";
+
 /** Where a step's setting is set later: its Skip's Notice links there. */
 const SET_LATER: Partial<Record<Step, string>> = {
   tracker: "/settings/trackers",
   import: IMPORT_STEP_PATH,
   client: "/settings/downloads",
   scan: "/settings/schedules",
+  agent: TOKENS_PATH,
 };
 
 /** A step's Skip; `left` is what stays as it is, as the step shows it. */
@@ -117,7 +121,8 @@ export function Onboarding() {
       {step === "tracker" && <TrackerStep onNext={() => go("import")} skip={skip} />}
       {step === "import" && <ImportStep onNext={() => go("client")} skip={skip} />}
       {step === "client" && <ClientFields onNext={() => go("scan")} skip={skip()} />}
-      {step === "scan" && <FirstScan pathless={state.status === "ready" && state.value.media_paths === 0} skip={skip} />}
+      {step === "scan" && <FirstScan onNext={() => go("agent")} skip={skip} />}
+      {step === "agent" && <AgentStep pathless={state.status === "ready" && state.value.media_paths === 0} skip={skip} />}
       {skipping.error && <ErrorBox error={skipping.error} />}
     </>
   );
@@ -137,6 +142,7 @@ export function Onboarding() {
 function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | undefined): Record<Step, boolean> {
   const imported = useLoad("import_get", loadImport, importChanged);
   const schedules = useLoad("schedule_list", loadSchedules, false);
+  const tokens = useTokens();
   const onboarding = state.status === "ready" ? state.value : undefined;
   const scan = schedules.status === "ready" ? schedules.value.schedules.find((s) => s.name === "library_scan") : undefined;
   return {
@@ -146,6 +152,7 @@ function useStepsDone(state: Loaded<OnboardingGetOutput>, client: ClientState | 
     client: client === "ready",
     // A run on time does not count: a new instance runs one at its first start, before any Media path exists.
     scan: scan !== undefined && scan.runs.some((run) => run.by !== null),
+    agent: tokens.status === "ready" && tokens.value.tokens.length > 0,
   };
 }
 
@@ -260,13 +267,11 @@ function ClientFields({ onNext, skip }: { onNext: () => void; skip: ReactNode })
   );
 }
 
-/** Done with no Media path is refused here: home would send the person back to step 1 (BEHAVIORS 8.12). */
-function FirstScan({ pathless, skip }: { pathless: boolean; skip: SkipButton }) {
+function FirstScan({ onNext, skip }: { onNext: () => void; skip: SkipButton }) {
   const loaded = useLoad("schedule_list", loadSchedules, false);
   const [now, setNow] = useState(true);
   const [typed, setTyped] = useState<string | null>(null);
   const [wrong, setWrong] = useState<string>();
-  const [refused, setRefused] = useState(false);
   const save = useAction();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
@@ -278,14 +283,13 @@ function FirstScan({ pathless, skip }: { pathless: boolean; skip: SkipButton }) 
     const error = everyError(when);
     setWrong(error);
     if (error) return;
-    if (pathless) return setRefused(true);
     save.run(
       async () => {
         await call("schedule_set", { schedule_id: scan.id, on: true, when });
         // Not awaited: the scan can outlast the page, and the Library fills as it goes.
         if (now) void call("schedule_run", { schedule_id: scan.id });
       },
-      () => navigate("/"),
+      onNext,
     );
   };
   return (
@@ -307,6 +311,35 @@ function FirstScan({ pathless, skip }: { pathless: boolean; skip: SkipButton }) 
           {wrong && <FieldError>{wrong}</FieldError>}
         </span>
       </label>
+      {save.error && <ErrorBox error={save.error} />}
+      <p className="actions">
+        <button type="submit" className="primary" disabled={save.pending}>
+          Next
+        </button>
+        {skip()}
+      </p>
+    </form>
+  );
+}
+
+/** Done with no Media path is refused: home would send the person back to step 1 (BEHAVIORS 8.12). */
+function AgentStep({ pathless, skip }: { pathless: boolean; skip: SkipButton }) {
+  const tokens = useTokens();
+  const [refused, setRefused] = useState(false);
+  const count = tokens.status === "ready" ? tokens.value.tokens.length : undefined;
+  return (
+    <>
+      {tokens.status === "loading" && <Loading />}
+      {tokens.status === "failed" && <ErrorBox error={tokens.error} />}
+      {tokens.status === "ready" && (
+        <dl className="fields">
+          <McpAddress address={tokens.value.mcp_url} />
+          <dt>Tokens</dt>
+          <dd>
+            <Link to={TOKENS_PATH}>{count === 0 ? "None" : count}</Link>
+          </dd>
+        </dl>
+      )}
       {refused && pathless && (
         <div className="error-box" role="alert">
           <p className="error-message">
@@ -314,14 +347,13 @@ function FirstScan({ pathless, skip }: { pathless: boolean; skip: SkipButton }) 
           </p>
         </div>
       )}
-      {save.error && <ErrorBox error={save.error} />}
       <p className="actions">
-        <button type="submit" className="primary" disabled={save.pending}>
+        <button type="button" className="primary" onClick={() => (pathless ? setRefused(true) : navigate("/"))}>
           Done
         </button>
-        {skip()}
+        {skip(count === undefined ? undefined : countOf(count, "Token"))}
       </p>
-    </form>
+    </>
   );
 }
 
