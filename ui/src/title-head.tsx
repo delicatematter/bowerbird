@@ -11,7 +11,7 @@ import { MissedWords, missedMore } from "./missed-words";
 import { say, titleNamed } from "./notice";
 import { TAG_MAX_CHARS, tagOf, tagSuggestions, tagTooLong } from "./placement-rules";
 import type { PickAt } from "./release-pick";
-import { offersRematch, rematchInput } from "./rematch";
+import { heldRunningSeconds, offersRematch, rematchInput } from "./rematch";
 import { Link, navigate } from "./router";
 import type {
   DatedPart,
@@ -22,6 +22,7 @@ import type {
   PlacementExplainOutput,
   TagListOutput,
   Title,
+  TitleFile,
   TitleMetadata,
   TitleRefreshOutput,
   TitleMoveOutput,
@@ -242,7 +243,7 @@ function ChangeMatch({ title, open, onToggle }: { title: Title; open: boolean; o
 }
 
 /** Pick another entry for a matched Title; its files and Want stay. Opens on its name field; Escape gives focus back to Change match. */
-export function Rematch({ title, onDone }: { title: Title; onDone: () => void }) {
+export function Rematch({ title, files, onDone }: { title: Title; files: TitleFile[]; onDone: () => void }) {
   const pick = useAction();
   const panel = useRef<HTMLElement>(null);
   const opener = useRef<Element | null>(null);
@@ -262,7 +263,15 @@ export function Rematch({ title, onDone }: { title: Title; onDone: () => void })
       }}
     >
       <h2>Change match</h2>
-      <TitleSearch kinds={[title.kind]} first={{ kind: title.kind, name: title.name, year: "" }} onPick={choose} onClose={onDone} busy={pick.pending} matchedTitleId={title.id} />
+      <TitleSearch
+        kinds={[title.kind]}
+        first={{ kind: title.kind, name: title.name, year: "" }}
+        onPick={choose}
+        onClose={onDone}
+        busy={pick.pending}
+        matchedTitleId={title.id}
+        heldSeconds={isShow(title.kind) ? undefined : heldRunningSeconds(files)}
+      />
       {pick.error && <ErrorBox error={pick.error} />}
     </section>
   );

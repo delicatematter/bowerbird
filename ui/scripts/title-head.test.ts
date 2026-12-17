@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, createElement, type ComponentType } from "react";
-import { done, load, mount, words, type Answers, type Page } from "./page.ts";
+import { calls, done, load, mount, settle, words, type Answers, type Page } from "./page.ts";
 
 after(done);
 
@@ -142,4 +142,59 @@ test("a Title's page lights one header entry whichever page it was reached from"
   const fromLibrary = await lit("/");
   assert.deepEqual(fromLibrary, ["Wants"]);
   assert.deepEqual(await lit("/wants"), fromLibrary);
+});
+
+// #2226: Change match lists each film entry's running time beside the held file's, so a wrong one shows.
+const heldFile = {
+  added_at: "2026-12-01T10:00:00Z", bytes: 4_000_000_000, id: "file_1", level: null, media_path_id: "movies",
+  part_id: "part_film", path: "Wrenfield (2021)/Wrenfield (2021).mkv", piece: null, running_seconds: 97 * 60,
+  quality: { resolution: "1080p", source: "web_dl", codec: null, size: null },
+  revision: { version: 1, repack: false }, unchecked: null, unmet: null, wants_better: false,
+};
+const entry = (tmdb_id: number, running_minutes: number) => ({
+  title: {
+    kind: "film", name: `Wrenfield ${tmdb_id}`, year: 2021, ids: { tmdb_id, tvdb_id: null, imdb_id: null },
+    parts: [{ season: null, number: null, name: null, release_dates: {}, running_minutes }],
+    facts: { countries: [], genres: [], keywords: [], original_language: null, show_type: null, studios: [] }, status: null,
+  },
+  known: null,
+});
+const changing = async () => {
+  const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
+    ...answers,
+    title_get: { ...(answers.title_get as object), held: true, media_files: [heldFile] },
+    title_search: { titles: [entry(24, 24), entry(95, 95)] },
+    title_refresh: { title },
+  });
+  await page.click(button(page, "Change match…"));
+  await settle();
+  return page;
+};
+const result = (page: Page, name: string) =>
+  page.findAll((element) => element.classList.contains("candidate") && words(element).includes(name))[0] ?? assert.fail(`no ${name}`);
+
+// Mutation: `lengthAgainst` always undefined: Shorter is gone.
+test("a result far shorter than the held film shows both times and Shorter", async () => {
+  const page = await changing();
+  assert.match(words(result(page, "Wrenfield 24")), /24 min · File 1 h 37 min Shorter/);
+});
+
+// Mutation: the tenth in `lengthAgainst` back to 0: the 95 min entry reads Shorter.
+test("a result within a few minutes of the held film shows both times and no mark", async () => {
+  const page = await changing();
+  const near = words(result(page, "Wrenfield 95"));
+  assert.match(near, /1 h 35 min · File 1 h 37 min/);
+  assert.doesNotMatch(near, /Shorter|Longer/);
+});
+
+// Mutation: the result's button not calling `onPick`: no call is sent.
+test("choosing a result still sends one call", async () => {
+  const page = await changing();
+  calls.length = 0;
+  await page.click(result(page, "Wrenfield 24").querySelector("button") ?? assert.fail("no button"));
+  await settle();
+  assert.deepEqual(
+    calls.filter((call) => call.name === "title_refresh").map((call) => call.args),
+    [{ title_id: TITLE_ID, tmdb_id: 24, tvdb_id: null, imdb_id: null }],
+  );
 });

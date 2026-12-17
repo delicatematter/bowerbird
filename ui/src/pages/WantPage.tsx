@@ -171,7 +171,7 @@ export function WantPage({ wantId }: { wantId: string }) {
 
       {!want.matched && <MatchPicker want={want} onMatched={() => refresh()} />}
 
-      {panel && "rematch" in panel && <Rematch title={title} onDone={() => setPanel(undefined)} />}
+      {panel && "rematch" in panel && <Rematch title={title} files={got.media_files} onDone={() => setPanel(undefined)} />}
       {panel && "move" in panel && <MoveTo title={title} onDone={() => setPanel(undefined)} />}
       {panel && "pick" in panel && (
         <TitlePick key={JSON.stringify(panel.pick)} title={title} parts={parts} at={panel.pick} onClose={() => setPanel(undefined)} />

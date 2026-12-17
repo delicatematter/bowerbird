@@ -261,7 +261,7 @@ A Stuck Download's word reads with its span: "Stalled for 3 d". A stale figure's
 | `rules`, `title_match` | for another Title | Other Title |
 | `rules`, `languages` | in other languages | Other language |
 
-A last search's word (`AttemptOutcome`): Taken, None fits (a search that took nothing), Failed. A last match's: No match (the metadata source answered and nothing fits), Several matches, No answer. No match is never Not found, a media file a scan could not find. In Change match, the Title's own entry reads Current match (`CURRENT_MATCH_LABEL`).
+A last search's word (`AttemptOutcome`): Taken, None fits (a search that took nothing), Failed. A last match's: No match (the metadata source answered and nothing fits), Several matches, No answer. No match is never Not found, a media file a scan could not find. In Change match, the Title's own entry reads Current match (`CURRENT_MATCH_LABEL`). A film entry listed more than a tenth off the held file's running time reads Shorter or Longer (`LENGTH_LABEL`).
 
 ## Stages
 

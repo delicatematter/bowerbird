@@ -116,6 +116,9 @@ export const GONE_LABEL = "Gone";
 /** Among Change match's entries, the one the Title is matched to now. */
 export const CURRENT_MATCH_LABEL = "Current match";
 
+/** Among Change match's film entries, one listed more than a tenth off the held file's running time. */
+export const LENGTH_LABEL = { shorter: "Shorter", longer: "Longer" } as const;
+
 /** A Title taken out of the Library; asking for it again brings it back. */
 export const REMOVED_LABEL = "Removed";
 

@@ -289,7 +289,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
       />
 
       {!want && <Identify title={title} />}
-      {panel && "rematch" in panel && <Rematch title={title} onDone={() => setPanel(undefined)} />}
+      {panel && "rematch" in panel && <Rematch title={title} files={files} onDone={() => setPanel(undefined)} />}
       {panel && "move" in panel && <MoveTo title={title} onDone={() => setPanel(undefined)} />}
       {picking && (!show || picking.season == null) && pickPanel}
 

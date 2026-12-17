@@ -558,3 +558,9 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Over:** a same-tab link, or keeping each dialog's choices in the address to restore them on Back.
 **Because:** a dialog's choices live in the page that opened it; the Add dialog's Profiles link dropped them (#2193). A new tab costs nothing to keep.
 **Revisit if:** a dialog needs a link that should leave it.
+
+### Change match marks a film entry more than a tenth off the held file
+**Chose:** each film entry shows its listed running time beside the held file's (`heldRunningSeconds`, pieces added up), and reads Shorter or Longer past a tenth of the file's (`lengthAgainst`, `ui/src/rematch.ts`). Held by `ui/scripts/title-head.test.ts`.
+**Over:** a fixed number of minutes; a confirm before an entry far off; `bowerbird_library::runs_whole`'s three quarters, which asks whether one disc of several runs whole, not whether this is another cut.
+**Because:** a PAL speed-up runs 4% short and credits differ by a few minutes, while another cut or another film differs by far more (#2226). Choosing stays one click: a wrong pick is undone by another (BEHAVIORS 8.14).
+**Revisit if:** the right film often reads Shorter or Longer.
