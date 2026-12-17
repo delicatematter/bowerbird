@@ -529,9 +529,9 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #2190: `anywhere` let the path column shrink to one letter at 768 and 1024, and the confirm in its cell took the path column's width at 1440. Short cells that always wrapped gave a long path their room even at 1440. A folder name is one name, and a cut path hides the part that tells two apart.
 
 ### Pick Release groups its rows by the served verdict
-**Chose:** Best, then the rows with no `ruled_out`, then those ruled out, one `tbody` each. A ruled-out row is dimmed as in a Job's story (`tr.off`), under Ruled out, its reason's question mark holding `reason`. With no Best and no row that fits, the head reads None fits.
+**Chose:** Best, then the rows with no `ruled_out`, then those ruled out, one `tbody` each. A ruled-out row is dimmed as in a Job's story (`tr.off`), under Ruled out, its reason's question mark holding `reason`. With no Best and no row that fits, the head reads None fits. The running Release counts as fitting, since Running hides its verdict (#2441).
 **Over:** a red pill for a reason a pick cannot overrule and a plain one for the rest; a verdict column.
-**Because:** #2019: a reason such as Hungarian read as the Release's language, and red means only an error. The groups read `best` and `ruled_out` as served, so the browser judges nothing.
+**Because:** #2019: a reason such as Hungarian read as the Release's language, and red means only an error. The groups read `best` and `ruled_out` as served, so the browser judges nothing beyond matching `running_release` by name.
 
 ### Pick Release opens at its row, and a row's Take takes
 **Chose:** `PickPanel` (`ui/src/release-picker.tsx`) on a Title, a Want and a Warning: on a show's page it opens under the season head or episode row that asked, opening a closed season, and scrolls into view when it opens and when its list arrives. Each row's Take takes its Release in one click; a ruled-out one reads Take anyway. Only a Take over a running Download asks (BEHAVIORS.md 1.24). The add dialog keeps Pick and Add, since Add sends the Want too; its list sits under every episode, so it scrolls into view as it is drawn (#2430). Each row reads `per_hour` beside its size.

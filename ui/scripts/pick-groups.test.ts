@@ -39,10 +39,10 @@ const HUNGARIAN = row("Quillmere.2019.HUN.1080p.BluRay.x264-Kestrel", { ruled_ou
 const TOO_BIG = row("Quillmere.2019.2160p.REMUX-Kestrel", { ruled_out: "Too big for its Level", reason: "meets no Level of hd: 33GB/h, max 28GB/h" });
 const OTHER_TITLE = row("Quillmere.Returns.2021.1080p.WEB-Wrenfield", { ruled_out: "Other title", pickable: false });
 
-async function picker(releases: unknown[]) {
+async function picker(releases: unknown[], running_release: string | null = null) {
   const page = await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, {
     title_get,
-    release_list: { out: true, releases, unsearched: [], terms: [], running_release: null },
+    release_list: { out: true, releases, unsearched: [], terms: [], running_release },
     adapter_list: { adapters: [] }, tracker_list: { trackers: [] },
   });
   await page.click(page.find("Pick Release", "button"));
@@ -94,6 +94,28 @@ test("a list with a Best row puts it first and marked, and says nothing in its h
   ]);
   assert.ok(rowOf(BEST.name)?.querySelector(".pill.best"), "Best is marked");
   assert.doesNotMatch(page.text(), /None fits/);
+});
+
+// #2441: the engine serves the running Release unpickable and ruled out as Running, Best or not.
+const running = (release: typeof BEST) => ({ ...release, pickable: false, ruled_out: "Running" });
+
+// Mutation: `headWords` back to counting only pickable rows: "None fits" shows over the Best.
+test("a list whose Best is held back as Running says nothing in its head", async () => {
+  const { page, bodies } = await picker([running(BEST), HUNGARIAN], BEST.name);
+  assert.deepEqual(bodies.map(({ group }) => group), ["best", "ruled-out"]);
+  assert.doesNotMatch(page.text(), /None fits/);
+});
+
+// Mutation: `headWords` ignoring `running_release`: "None fits" shows over the running Download.
+test("a list whose running Release is not Best says nothing in its head", async () => {
+  const { page } = await picker([running(FITS), HUNGARIAN], FITS.name.toLowerCase());
+  assert.doesNotMatch(page.text(), /None fits/);
+});
+
+// Mutation: `headWords` reading `running_release` alone, listed or not: "None fits" is missing.
+test("a list of only ruled-out rows says None fits while a Download it does not list runs", async () => {
+  const { page } = await picker([HUNGARIAN, TOO_BIG], BEST.name);
+  assert.match(page.text(), /None fits/);
 });
 
 // Mutation: ReleaseName splitting on any letter, or not at all: the breaks differ.

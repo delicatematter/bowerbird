@@ -1,6 +1,6 @@
 // A Job's step results as tables: what was seen, ruled out and chosen, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
-import { Empty, ReleaseName, When } from "./common";
+import { Empty, ReleaseName, sameRelease, When } from "./common";
 import { ChoosingTable } from "./choosing";
 import { MissedWords } from "./missed-words";
 import { TrackerNames, useNames } from "./tracker-names";
@@ -68,7 +68,7 @@ function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Cho
   const chosen = chosenStep?.detail as Chosen | undefined;
   const choosingStep = steps.find((step) => step.detail?.name === "collecting")?.detail as ChoosingStep | undefined;
   const missed = steps.find((step) => step.detail?.name === "missed")?.detail as MissedStep | undefined;
-  const picked = chosenStep && offered.find((o) => same(o.name, chosenStep.release_name));
+  const picked = chosenStep && offered.find((o) => sameRelease(o.name, chosenStep.release_name));
   const ruledOut = offered.filter((o) => o.step.outcome !== "accepted");
   // Decide's own failures, then Fetch, Process and Place.
   const rest = steps.filter(
@@ -329,7 +329,7 @@ function gather(steps: StepResult[]): Offered[] {
   const offered: Offered[] = [];
   for (const step of steps) {
     if (step.detail?.name !== "judged" || !step.release_name) continue;
-    const known = offered.find((o) => same(o.name, step.release_name));
+    const known = offered.find((o) => sameRelease(o.name, step.release_name));
     if (known) {
       if (!known.trackers.includes(step.detail.indexer_id)) known.trackers.push(step.detail.indexer_id);
       // Seeders differ per Tracker, so one copy can pass where another failed: the passing one speaks.
@@ -343,5 +343,3 @@ function gather(steps: StepResult[]): Offered[] {
   }
   return offered;
 }
-
-const same = (a: string, b?: string | null) => b != null && a.toLowerCase() === b.toLowerCase();

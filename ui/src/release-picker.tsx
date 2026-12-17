@@ -1,7 +1,7 @@
 // Pick Release's list: what every Tracker has, best first; a row picked for Add, or taken at once.
 import { Fragment, type ReactNode, type Ref, useEffect, useState } from "react";
 import { call } from "./api";
-import { ErrorBox, Loading, StatePill, useAction, useLoad, type Loaded, ReleaseName } from "./common";
+import { ErrorBox, Loading, StatePill, useAction, useLoad, type Loaded, ReleaseName, sameRelease } from "./common";
 import { Confirm, useConfirm } from "./confirm";
 import { Help } from "./help";
 import { useFocusBack } from "./panel";
@@ -31,16 +31,15 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
 
 const isRuledOut = (release: ListedRelease) => !release.best && release.ruled_out !== null;
 
-/**
- * Pick Release's head in a word or two: nothing out, nothing found, or none that fits and may be
- * picked. Null while one does.
- */
+/** Pick Release's head in a word or two: nothing out, nothing found, or none that fits. */
 export function headWords(list: ReleaseList): string | null {
   if (list.loaded.status !== "ready" || !list.loaded.value) return null;
-  const { out, releases } = list.loaded.value;
+  const { out, releases, running_release } = list.loaded.value;
   if (!out) return PART_STATE_LABEL.unreleased;
   if (releases.length === 0) return JOB_OUTCOME_LABEL.nothing_found;
-  return releases.some((release) => release.pickable && !isRuledOut(release)) ? null : JOB_OUTCOME_LABEL.none_fit;
+  const fits = (release: ListedRelease) =>
+    release.best || (release.pickable && !isRuledOut(release)) || sameRelease(release.name, running_release);
+  return releases.some(fits) ? null : JOB_OUTCOME_LABEL.none_fit;
 }
 
 /** Best, then the Releases that fit, then those ruled out: one body each, in the served order. */

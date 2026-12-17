@@ -613,6 +613,9 @@ export function Poster({ url, small }: { url?: string | null; small?: boolean })
   return <div className={`${className} drawn`} aria-hidden="true" />;
 }
 
+/** Whether two Release names are one Release: case aside, as the engine compares them. */
+export const sameRelease = (a: string, b?: string | null) => b != null && a.toLowerCase() === b.toLowerCase();
+
 /**
  * A Release's name, on every page. It wraps only after `.`, `-` or `_` (#2019); a piece longer
  * than the line still breaks, so a phone never scrolls sideways.
