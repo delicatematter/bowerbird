@@ -1,9 +1,10 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bowerbird_cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
-use bowerbird_http::{HttpClient, MetadataClient, RateLimitKey, SourceKey};
+use bowerbird_http::{HttpClient, MetadataClient, RateLimitKey, RelayAddress, SourceKey};
 use bowerbird_secrets::{Plaintext, Secrets};
 use bowerbird_settings::Live;
 use futures::FutureExt as _;
@@ -63,9 +64,9 @@ impl Tmdb {
     }
 
     /// TMDB through the relay at `address`, with no key. Posters stay on TMDB's image host.
-    pub fn relayed(http: HttpClient, cache: FileCache, address: &str) -> Self {
+    pub fn relayed(cache: FileCache, address: Arc<RelayAddress>) -> Self {
         Self {
-            client: MetadataClient::relayed(http, cache, address, Some(MetadataSourceName::Tmdb)),
+            client: MetadataClient::relayed(cache, address, Some(MetadataSourceName::Tmdb)),
             image_url: TmdbSettings::default().image_url,
             own: None,
         }

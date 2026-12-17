@@ -343,3 +343,9 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Bo
 **Over:** mapping upstream JSON straight to the protobuf types; a copy of `TitleMetadata` in the crate; `protoc`.
 **Because:** the own-keys path keeps today's mapping, and the relay encodes the very value that path produces, so the two cannot disagree (`tests/two_paths.rs`). The encoding stays swappable for compact JSON. One model type has no copy to drift. `protox` needs no binary on any machine.
 **Revisit if:** the relay cannot take `bowerbird-core`'s dependencies.
+
+### A relay's config document is kept in its File cache and its pace in memory ([#2272](https://github.com/delicatematter/bowerbird/issues/2272))
+**Chose:** `/about` is fetched outside the Rate limit and kept in the `relay` File cache; when the relay does not answer, the kept one holds. Its `per_day` and a 426 are held in memory.
+**Over:** a store table for the document, the 426 mark and the day's count; the document under the Rate limit.
+**Because:** the store is frozen, and the File cache already survives a restart for the 24 hours a document is worth keeping. The relay calls its pace what an honest client keeps, not a limit it enforces, so a restart granting a fresh day costs the relay nothing it refuses. A spent day must not hide a new `min_version`.
+**Revisit if:** the relay enforces `per_day`, or a per-install id (#2134) gives it one to count against.

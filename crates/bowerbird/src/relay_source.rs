@@ -2,7 +2,9 @@
 //! stand-in relay passes calls on to stand-in upstreams with its own key, as the real one
 //! does, and keeps every request it saw.
 
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Bytes;
@@ -15,6 +17,8 @@ use serde_json::{Value, json};
 
 /// The instance's own TMDB key.
 pub(crate) const OWN_TMDB_KEY: &str = "made-up-own-tmdb-key";
+/// An own TMDB key TMDB refuses.
+const REFUSED_TMDB_KEY: &str = "made-up-refused-tmdb-key";
 /// The key the stand-in relay holds for TMDB.
 pub(crate) const RELAY_TMDB_KEY: &str = "made-up-relay-tmdb-key";
 const ABOUT: &[u8] = include_bytes!("../tests/fixtures/relay/about.json");
@@ -54,6 +58,9 @@ pub(crate) async fn tmdb() -> (String, Arc<Mutex<Vec<String>>>) {
             return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
         };
         seen.lock().expect("keys").push(key.clone());
+        if key == REFUSED_TMDB_KEY {
+            return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
+        }
         match call.path.as_str() {
             "/movie/438631" => Answer::Recorded("movie_438631.json".to_owned(), StatusCode::OK),
             _ => Answer::Made((StatusCode::NOT_FOUND, TMDB_NOT_FOUND).into_response()),
@@ -73,9 +80,17 @@ const UNKNOWN_PATH: RelayRefusal = RelayRefusal(StatusCode::NOT_FOUND, "unknown_
 const CLIENT_LIMIT: RelayRefusal =
     RelayRefusal(StatusCode::TOO_MANY_REQUESTS, "client_limit", Some("120"));
 
+const SEARCH_BUDGET: RelayRefusal =
+    RelayRefusal(StatusCode::SERVICE_UNAVAILABLE, "search_budget", Some("30"));
+/// delicatematter/bowerbird-relay#14.
+const CLIENT_TOO_OLD: RelayRefusal =
+    RelayRefusal(StatusCode::UPGRADE_REQUIRED, "client_too_old", None);
+
 /// Every refusal bowerbird-relay makes, as its `relay.rs` answers them. It answers `method`
 /// only to a call Bowerbird never makes.
-const REFUSALS: [RelayRefusal; 12] = [
+const REFUSALS: [RelayRefusal; 14] = [
+    SEARCH_BUDGET,
+    CLIENT_TOO_OLD,
     UNKNOWN_PATH,
     RelayRefusal(StatusCode::NOT_FOUND, "query", None),
     RelayRefusal(StatusCode::METHOD_NOT_ALLOWED, "method", None),
@@ -124,17 +139,50 @@ const TMDB_NOT_FOUND: &str = r#"{"success":false,"status_code":34,"status_messag
 
 pub(crate) struct StandInRelay {
     pub(crate) url: String,
-    seen: Arc<Mutex<Vec<String>>>,
+    seen: Arc<Mutex<Vec<(Instant, String)>>>,
     refusal: Arc<Mutex<Option<RelayRefusal>>>,
+    /// What `/about` answers; `None` is a 404, as from a relay with no such path.
+    about: Arc<Mutex<Option<Value>>>,
+    /// Answers every call, `/about` too, with a bare 502.
+    down: Arc<AtomicBool>,
 }
 
 impl StandInRelay {
+    /// Every call but those for the config document.
     pub(crate) fn seen(&self) -> Vec<String> {
-        self.seen.lock().expect("seen").clone()
+        let relayed = self.relayed();
+        relayed.into_iter().map(|(_, request)| request).collect()
+    }
+
+    /// [`Self::seen`] with when each came.
+    fn relayed(&self) -> Vec<(Instant, String)> {
+        let seen = self.seen.lock().expect("seen");
+        (seen.iter())
+            .filter(|(_, request)| !request.starts_with("GET /about"))
+            .cloned()
+            .collect()
+    }
+
+    /// Calls for the config document.
+    fn documents_asked(&self) -> usize {
+        let seen = self.seen.lock().expect("seen");
+        (seen.iter())
+            .filter(|(_, request)| request.starts_with("GET /about"))
+            .count()
     }
 
     fn refuse(&self, refusal: RelayRefusal) {
         *self.refusal.lock().expect("refusal") = Some(refusal);
+    }
+
+    /// `/about` answers `document`, merged over the recorded one's credit.
+    fn serve(&self, document: Value) {
+        let mut about: Value = serde_json::from_slice(ABOUT).expect("about");
+        let (Value::Object(about_fields), Value::Object(fields)) = (&mut about, document) else {
+            panic!("documents are objects");
+        };
+        about_fields.extend(fields);
+        *self.about.lock().expect("about") = Some(about);
     }
 }
 
@@ -143,21 +191,37 @@ impl StandInRelay {
 pub(crate) async fn relay(tmdb: &str, tvdb: &str) -> StandInRelay {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let refusal = Arc::new(Mutex::new(None::<RelayRefusal>));
+    let about = Arc::new(Mutex::new(Some(
+        serde_json::from_slice::<Value>(ABOUT).expect("about"),
+    )));
+    let down = Arc::new(AtomicBool::new(false));
     let (tmdb, tvdb) = (tmdb.to_owned(), tvdb.to_owned());
-    let state = (Arc::clone(&seen), Arc::clone(&refusal));
+    let state = (
+        Arc::clone(&seen),
+        Arc::clone(&refusal),
+        Arc::clone(&about),
+        Arc::clone(&down),
+    );
     let app = Router::new().fallback(
         move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
-            let (seen, refusal) = state.clone();
+            let (seen, refusal, about, down) = state.clone();
             let (tmdb, tvdb) = (tmdb.clone(), tvdb.clone());
             async move {
                 let body = String::from_utf8_lossy(&body);
                 seen.lock()
                     .expect("seen")
-                    .push(format!("{method} {uri} {headers:?} {body}"));
+                    .push((Instant::now(), format!("{method} {uri} {headers:?} {body}")));
+                if down.load(Ordering::SeqCst) {
+                    return StatusCode::BAD_GATEWAY.into_response();
+                }
                 let refusal = *refusal.lock().expect("refusal");
                 match refusal {
-                    Some(refusal) if uri.path() != "/about" => refusal.into_response(),
-                    _ => pass(&uri, &tmdb, &tvdb).await,
+                    _ if uri.path() == "/about" => match about.lock().expect("about").clone() {
+                        Some(about) => axum::Json(about).into_response(),
+                        None => StatusCode::NOT_FOUND.into_response(),
+                    },
+                    Some(refusal) => refusal.into_response(),
+                    None => pass(&uri, &tmdb, &tvdb).await,
                 }
             }
         },
@@ -167,7 +231,13 @@ pub(crate) async fn relay(tmdb: &str, tvdb: &str) -> StandInRelay {
         .expect("bind");
     let url = format!("http://{}", listener.local_addr().expect("address"));
     tokio::spawn(async move { axum::serve(listener, app).await });
-    StandInRelay { url, seen, refusal }
+    StandInRelay {
+        url,
+        seen,
+        refusal,
+        about,
+        down,
+    }
 }
 
 async fn pass(uri: &Uri, tmdb: &str, tvdb: &str) -> Response {
@@ -177,9 +247,7 @@ async fn pass(uri: &Uri, tmdb: &str, tvdb: &str) -> Response {
         .unwrap_or_default();
     let path = uri.path();
     let client = reqwest::Client::new();
-    let request = if path == "/about" {
-        return ([(header::CONTENT_TYPE, "application/json")], ABOUT).into_response();
-    } else if let Some(rest) = path.strip_prefix("/tmdb") {
+    let request = if let Some(rest) = path.strip_prefix("/tmdb") {
         client.get(format!("{tmdb}{rest}?{query}api_key={RELAY_TMDB_KEY}"))
     } else if let Some(rest) = path.strip_prefix("/tvdb") {
         client
@@ -204,10 +272,32 @@ pub(crate) async fn app(dir: &std::path::Path, tmdb: &str, tvdb: &str) -> crate:
     crate::app_with_sources(dir, sources)
 }
 
+/// [`app`] whose relay addresses read the time off `clock`, Unix seconds.
+async fn app_at(
+    dir: &std::path::Path,
+    tmdb: &str,
+    tvdb: &str,
+    clock: &Arc<AtomicI64>,
+) -> crate::App {
+    crate::folders::Folders::under(dir);
+    let clock = Arc::clone(clock);
+    let sources = crate::SourceConstants {
+        tmdb_url: Some(tmdb.to_owned()),
+        tvdb_url: Some(tvdb.to_owned()),
+        relay_clock: Some(Arc::new(move || clock.load(Ordering::SeqCst))),
+        ..Default::default()
+    };
+    crate::app_with_sources(dir, sources)
+}
+
 fn metadata_unavailable(warnings: &Value) -> Vec<Value> {
+    of_kind(warnings, "metadata_unavailable")
+}
+
+fn of_kind(warnings: &Value, kind: &str) -> Vec<Value> {
     (warnings["items"].as_array().cloned().unwrap_or_default())
         .into_iter()
-        .filter(|warning| warning["kind"] == "metadata_unavailable")
+        .filter(|warning| warning["kind"] == kind)
         .collect()
 }
 
@@ -429,4 +519,355 @@ async fn a_relay_that_does_not_serve_tmdb_is_unavailable_never_not_found() {
         Some(RELAY_TMDB_KEY),
         "asked through it"
     );
+}
+
+/// #2272: films through `relay` alone, with the own TMDB key when `own_key`.
+async fn films_through(
+    dir: &std::path::Path,
+    tmdb: &str,
+    tvdb: &str,
+    relay: &StandInRelay,
+    clock: &Arc<AtomicI64>,
+    own_key: bool,
+) -> crate::App {
+    let app = app_at(dir, tmdb, tvdb, clock).await;
+    let mut values = json!({"metadata.films": "relay", "relay.addresses": [relay.url]});
+    let mut input = json!({});
+    if own_key {
+        values["tmdb.api_key"] = json!("tmdb.api_key");
+        input["secrets"] = json!({"tmdb.api_key": OWN_TMDB_KEY});
+    }
+    input["values"] = values;
+    save(&app, input).await;
+    app
+}
+
+/// A film TMDB does not have: each is a call of its own, past every cache.
+fn unknown_film(n: u32) -> Value {
+    json!({"kind": "film", "tmdb_id": 900_100 + n})
+}
+
+fn clock() -> Arc<AtomicI64> {
+    Arc::new(AtomicI64::new(1_800_000_000))
+}
+
+#[tokio::test]
+async fn a_served_pace_is_the_addresss_rate_limit() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    relay.serve(json!({"pace": {"per_second": 1, "burst": 2}}));
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), false).await;
+
+    for n in 0..4 {
+        call(&app, "title_lookup", unknown_film(n))
+            .await
+            .expect_err("TMDB has no such film");
+    }
+    let seen: Vec<Instant> = relay.relayed().into_iter().map(|(at, _)| at).collect();
+    assert_eq!(seen.len(), 4, "every lookup went through the relay");
+    // Two at once, then one a second.
+    for (at, earlier) in [(2, 0), (3, 1)] {
+        let spacing = seen[at] - seen[earlier];
+        assert!(
+            spacing >= Duration::from_millis(900),
+            "call {at} came {spacing:?} after call {earlier}"
+        );
+    }
+    let ua = format!("\"user-agent\": \"bowerbird/{}", env!("CARGO_PKG_VERSION"));
+    let every = relay.seen.lock().expect("seen").clone();
+    for (_, request) in every {
+        assert!(request.contains(&ua), "no name and version: {request}");
+    }
+}
+
+#[tokio::test]
+async fn a_served_per_day_once_spent_sends_the_days_calls_to_the_own_key() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, tmdb_keys) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    relay.serve(json!({"pace": {"per_second": 100, "burst": 10, "per_day": 2}}));
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
+
+    for n in 0..3 {
+        call(&app, "title_lookup", unknown_film(n))
+            .await
+            .expect_err("TMDB has no such film");
+    }
+    assert_eq!(relay.seen().len(), 2, "the day's two");
+    let keys = tmdb_keys.lock().expect("keys").clone();
+    assert_eq!(keys, [RELAY_TMDB_KEY, RELAY_TMDB_KEY, OWN_TMDB_KEY]);
+}
+
+#[tokio::test]
+async fn the_document_is_fetched_again_after_keep_secs_and_its_new_pace_holds() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    relay.serve(json!({"keep_secs": 600, "pace": {"per_second": 100, "burst": 10, "per_day": 1}}));
+    let clock = clock();
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, false).await;
+
+    for n in 0..2 {
+        call(&app, "title_lookup", unknown_film(n))
+            .await
+            .expect_err("none");
+    }
+    assert_eq!(relay.seen().len(), 1, "the day's one");
+    relay.serve(json!({"keep_secs": 600, "pace": {"per_second": 100, "burst": 10, "per_day": 50}}));
+    clock.fetch_add(599, Ordering::SeqCst);
+    call(&app, "title_lookup", unknown_film(2))
+        .await
+        .expect_err("none");
+    assert_eq!(relay.seen().len(), 1, "the kept document still holds");
+    clock.fetch_add(1, Ordering::SeqCst);
+    call(&app, "title_lookup", unknown_film(3))
+        .await
+        .expect_err("none");
+    assert_eq!(
+        relay.documents_asked(),
+        2,
+        "fetched at the first call, then once more"
+    );
+    assert_eq!(relay.seen().len(), 2, "the new pace");
+}
+
+#[tokio::test]
+async fn a_document_kept_from_before_a_restart_holds_while_the_relay_is_down() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, tmdb_keys) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    // It serves TMDB's searches and nothing else.
+    let searches = json!([{"prefix": "/search/movie", "query": ["query", "year"]}]);
+    relay.serve(
+        json!({"upstreams": [{"name": "tmdb", "attribution": "", "terms": "",
+        "link": "", "paths": searches}]}),
+    );
+    let clock = clock();
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, true).await;
+    ok(&app, "title_lookup", FILM()).await;
+    assert_eq!(relay.documents_asked(), 1);
+    drop(app);
+
+    relay.down.store(true, Ordering::SeqCst);
+    let app = app_at(dir.path(), &tmdb, &tvdb, &clock).await;
+    let looked = call(
+        &app,
+        "title_lookup",
+        json!({"kind": "film", "tmdb_id": 900_001}),
+    )
+    .await
+    .expect_err("TMDB has no such film");
+    assert!(
+        looked.contains("NotFound"),
+        "the own key's answer: {looked}"
+    );
+    assert_eq!(relay.documents_asked(), 2, "asked again at start");
+    assert!(
+        relay.seen().is_empty(),
+        "the kept document serves no lookup"
+    );
+    let keys = tmdb_keys.lock().expect("keys").clone();
+    assert_eq!(keys, [OWN_TMDB_KEY, OWN_TMDB_KEY]);
+}
+
+#[tokio::test]
+async fn with_no_document_the_built_in_defaults_hold() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, tmdb_keys) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    *relay.about.lock().expect("about") = None;
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
+
+    for _ in 0..2 {
+        let looked = ok(&app, "title_lookup", FILM()).await;
+        assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+    }
+    assert_eq!(
+        relay.documents_asked(),
+        1,
+        "asked again only after a minute"
+    );
+    assert_eq!(relay.seen().len(), 1, "then the File cache");
+    let keys = tmdb_keys.lock().expect("keys").clone();
+    assert_eq!(keys, [RELAY_TMDB_KEY], "every path served, as before");
+}
+
+#[tokio::test]
+async fn a_path_the_document_does_not_serve_is_never_called() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, tmdb_keys) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let movie = json!({"prefix": "/movie/", "query": ["append_to_response"],
+        "values": {"append_to_response": ["videos"]}});
+    relay.serve(
+        json!({"upstreams": [{"name": "tmdb", "attribution": "", "terms": "",
+        "link": "", "paths": [movie]}]}),
+    );
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
+
+    let looked = ok(&app, "title_lookup", FILM()).await;
+    assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+    assert!(relay.seen().is_empty(), "{:?}", relay.seen());
+    let keys = tmdb_keys.lock().expect("keys").clone();
+    assert_eq!(keys, [OWN_TMDB_KEY], "the own key answered");
+}
+
+fn too_old(app_warnings: &Value) -> Vec<Value> {
+    of_kind(app_warnings, "relay_too_old")
+}
+
+#[tokio::test]
+async fn a_relay_that_says_bowerbird_is_too_old_is_not_asked_again_and_one_warning_says_so() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, tmdb_keys) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    relay.refuse(CLIENT_TOO_OLD);
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
+
+    for _ in 0..3 {
+        let looked = ok(&app, "title_lookup", FILM()).await;
+        assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+    }
+    assert_eq!(relay.seen().len(), 1, "asked once");
+    let keys = tmdb_keys.lock().expect("keys").clone();
+    assert_eq!(
+        keys,
+        [OWN_TMDB_KEY],
+        "then the own key, then its File cache"
+    );
+    let warnings = ok(&app, "warning_list", json!({})).await;
+    let raised = too_old(&warnings);
+    assert_eq!(raised.len(), 1, "{warnings}");
+    assert_eq!(raised[0]["metadata_source"], "relay");
+    assert_eq!(
+        raised[0]["reason"],
+        "Update Bowerbird, or set `tmdb.api_key` and `tvdb.api_key`."
+    );
+    assert!(metadata_unavailable(&warnings).is_empty(), "{warnings}");
+}
+
+#[tokio::test]
+async fn a_min_version_above_bowerbird_warns_with_no_call_and_a_lower_one_asks_again() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    relay.serve(json!({"min_version": "999.0.0", "keep_secs": 600}));
+    let clock = clock();
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock, false).await;
+
+    let refused = call(&app, "title_lookup", FILM())
+        .await
+        .expect_err("no source answers");
+    assert!(
+        refused.contains("serves only a newer Bowerbird"),
+        "{refused}"
+    );
+    assert!(relay.seen().is_empty(), "{:?}", relay.seen());
+    let warnings = ok(&app, "warning_list", json!({})).await;
+    assert_eq!(too_old(&warnings).len(), 1, "{warnings}");
+    assert!(metadata_unavailable(&warnings).is_empty(), "{warnings}");
+
+    relay.serve(json!({"min_version": "0.0.1", "keep_secs": 600}));
+    clock.fetch_add(600, Ordering::SeqCst);
+    let looked = ok(&app, "title_lookup", FILM()).await;
+    assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+    assert_eq!(relay.seen().len(), 1, "asked again");
+    let warnings = ok(&app, "warning_list", json!({})).await;
+    assert!(too_old(&warnings).is_empty(), "{warnings}");
+}
+
+/// A film the relay answered before its 426 comes from the File cache after it: no answer
+/// from the relay, so the Warning stays open.
+#[tokio::test]
+async fn an_answer_from_the_file_cache_leaves_too_old_open() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    let app = films_through(dir.path(), &tmdb, &tvdb, &relay, &clock(), true).await;
+    ok(&app, "title_lookup", FILM()).await;
+
+    relay.refuse(CLIENT_TOO_OLD);
+    call(&app, "title_lookup", unknown_film(0))
+        .await
+        .expect_err("TMDB has no such film");
+    let warnings = ok(&app, "warning_list", json!({})).await;
+    assert_eq!(too_old(&warnings).len(), 1, "{warnings}");
+
+    let looked = ok(&app, "title_lookup", FILM()).await;
+    assert_eq!(looked["title"]["ids"]["tmdb_id"], 438631);
+    assert_eq!(relay.seen().len(), 2, "the cached film asked nothing");
+    let warnings = ok(&app, "warning_list", json!({})).await;
+    assert_eq!(too_old(&warnings).len(), 1, "{warnings}");
+}
+
+#[tokio::test]
+async fn a_refused_own_key_raises_its_own_warning_beside_too_old() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let relay = relay(&tmdb, &tvdb).await;
+    relay.refuse(CLIENT_TOO_OLD);
+    let app = app_at(dir.path(), &tmdb, &tvdb, &clock()).await;
+    let input = json!({
+        "values": {"metadata.films": "relay", "relay.addresses": [relay.url],
+            "tmdb.api_key": "tmdb.api_key"},
+        "secrets": {"tmdb.api_key": REFUSED_TMDB_KEY},
+    });
+    save(&app, input).await;
+
+    call(&app, "title_lookup", FILM())
+        .await
+        .expect_err("no source answers");
+    let warnings = ok(&app, "warning_list", json!({})).await;
+    assert_eq!(too_old(&warnings).len(), 1, "{warnings}");
+    let unavailable = metadata_unavailable(&warnings);
+    assert_eq!(unavailable.len(), 1, "{warnings}");
+    let message = unavailable[0]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("check tmdb.api_key"), "{message}");
+}
+
+/// A 503 with Retry-After pauses that address alone: the Retry-After stands even when a
+/// later address refuses for good, so the caller asks again then, not tomorrow.
+#[tokio::test]
+async fn a_503_with_retry_after_pauses_the_address_and_says_when_to_ask_again() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (tmdb, _) = tmdb().await;
+    let tvdb = bowerbird_tvdb::testing::serve().await;
+    let (busy, refusing) = (relay(&tmdb, &tvdb).await, relay(&tmdb, &tvdb).await);
+    busy.refuse(SEARCH_BUDGET);
+    refusing.refuse(UNKNOWN_PATH);
+    let app = app_at(dir.path(), &tmdb, &tvdb, &clock()).await;
+    let relayed = json!({"values": {"metadata.films": "relay",
+        "relay.addresses": [busy.url, refusing.url]}});
+    save(&app, relayed).await;
+
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    for asked in 0..2 {
+        let refused = app
+            .registry
+            .call(context.clone(), "title_lookup", FILM())
+            .await
+            .expect_err("no source answers");
+        let wait = refused.retry_after.expect("a Retry-After");
+        assert!(
+            wait > Duration::from_secs(25) && wait <= Duration::from_secs(30),
+            "{asked}: {wait:?}"
+        );
+    }
+    assert_eq!(busy.seen().len(), 1, "left alone for its Retry-After");
+    assert_eq!(refusing.seen().len(), 2);
+    let warnings = ok(&app, "warning_list", json!({})).await;
+    assert!(too_old(&warnings).is_empty(), "{warnings}");
 }

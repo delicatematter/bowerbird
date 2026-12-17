@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -8,7 +9,10 @@ use reqwest::{Method, RequestBuilder, StatusCode, Url};
 use serde::de::DeserializeOwned;
 
 use crate::http_client::authority;
-use crate::{HttpClient, HttpError, MAX_BODY_BYTES, RateLimit, RateLimitKey, read_body};
+use crate::relay::{RELAY_RATE_LIMIT, TOO_OLD_HINT};
+use crate::{
+    HttpClient, HttpError, MAX_BODY_BYTES, RateLimit, RateLimitKey, RelayAddress, read_body,
+};
 
 /// How Bowerbird signs its own request to a Metadata source. Never part of the File
 /// cache key.
@@ -30,15 +34,21 @@ pub struct MetadataClient {
     via: Via,
 }
 
-#[derive(Clone, Copy)]
 enum Via {
     Direct,
     /// A relay, which holds the upstream keys, and the upstream behind it.
-    Relay(Option<MetadataSourceName>),
+    Relay(Arc<RelayAddress>, Option<MetadataSourceName>),
 }
 
-/// The relay's own limit for one client, 2 calls a second (#2108, section 2).
-const RELAY_RATE_LIMIT: RateLimit = RateLimit::per_minute(120, 20);
+/// The relay's config document.
+const DOCUMENT: &str = "/about";
+
+/// Why a call came back without an answer.
+enum Failed {
+    /// The answer sent nothing for the read deadline.
+    Silent(HttpError),
+    Error(OperationError),
+}
 
 impl MetadataClient {
     pub fn new(
@@ -67,23 +77,25 @@ impl MetadataClient {
     /// relay's own paths with none. Each address has its own Rate limit, so a pause at one
     /// leaves the next free. Every relayed client shares the one `cache`.
     pub fn relayed(
-        http: HttpClient,
         cache: FileCache,
-        address: &str,
+        address: Arc<RelayAddress>,
         upstream: Option<MetadataSourceName>,
     ) -> Self {
-        let address = address.trim_end_matches('/');
-        let key = RateLimitKey::Relay(address.to_owned());
-        http.set_rate_limit(&key, Some(RELAY_RATE_LIMIT));
+        let key = RateLimitKey::Relay(address.address().to_owned());
+        let http = address.pooled.clone();
+        // The address's other clients may have set its served pace already.
+        if http.rate_limit_keys().iter().all(|known| *known != key) {
+            http.set_rate_limit(&key, Some(RELAY_RATE_LIMIT));
+        }
         let path = upstream.map(|name| format!("/{name}")).unwrap_or_default();
         Self {
             name: MetadataSourceName::Relay,
             http,
             cache,
-            url: format!("{address}{path}"),
+            url: format!("{}{path}", address.address()),
             key,
             sent: AtomicU64::new(0),
-            via: Via::Relay(upstream),
+            via: Via::Relay(address, upstream),
         }
     }
 
@@ -95,6 +107,42 @@ impl MetadataClient {
     /// Its Rate limit's `calls` now.
     pub fn calls_allowed(&self) -> Frequency {
         self.http.rate_limit(&self.key).calls
+    }
+
+    /// Sets its Rate limit, which a relay address's clients share.
+    pub fn pace(&self, limit: RateLimit) {
+        self.http.set_rate_limit(&self.key, Some(limit));
+    }
+
+    /// The relay's config document, kept in the File cache. Asked outside the Rate limit:
+    /// the relay serves it to every client, and a spent day must not hide a new one.
+    pub async fn relay_document(&self) -> Result<serde_json::Value, OperationError> {
+        let url = self.url(DOCUMENT, &[])?;
+        self.sent.fetch_add(1, Ordering::Relaxed);
+        let fetched = match self
+            .http
+            .send(self.http.request(Method::GET, url.as_str()))
+            .await
+        {
+            Ok(response) if response.status().is_success() => {
+                read_body(response, MAX_BODY_BYTES).await
+            }
+            Ok(response) => Err(HttpError::answered(&response)),
+            Err(error) => Err(error),
+        };
+        let body = fetched.map_err(|error| self.failed(error, DOCUMENT))?;
+        let document = serde_json::from_slice(&body).map_err(|e| self.unreadable(e))?;
+        if let Err(error) = self.cache.put(url.as_str(), body).await {
+            tracing::warn!(%error, "file cache write failed");
+        }
+        Ok(document)
+    }
+
+    /// The config document [`Self::relay_document`] last kept, while the File cache holds it.
+    pub async fn kept_document(&self) -> Option<serde_json::Value> {
+        let url = self.url(DOCUMENT, &[]).ok()?;
+        let body = self.cache.get(url.as_str()).await?;
+        serde_json::from_slice(&body).ok()
     }
 
     pub async fn get<T: DeserializeOwned>(
@@ -123,8 +171,9 @@ impl MetadataClient {
         path: &str,
         json: &serde_json::Value,
     ) -> Result<T, OperationError> {
+        self.may_ask(path, &[])?;
         let url = self.url(path, &[])?;
-        let request = self.http.request(Method::POST, url.as_str()).json(json);
+        let request = |http: &HttpClient| http.request(Method::POST, url.as_str()).json(json);
         let body = self.send(path, request).await?;
         serde_json::from_slice(&body).map_err(|error| self.unreadable(error))
     }
@@ -141,6 +190,27 @@ impl MetadataClient {
             url.query_pairs_mut().extend_pairs(params);
         }
         Ok(url)
+    }
+
+    /// Refuses, with no call, what the relay refuses whatever is asked: this Bowerbird as
+    /// too old, or a path or query it does not serve.
+    fn may_ask(&self, path: &str, params: &[(&str, String)]) -> Result<(), OperationError> {
+        let Via::Relay(address, upstream) = &self.via else {
+            return Ok(());
+        };
+        if address.too_old() {
+            return Err(too_old(address.host()));
+        }
+        match upstream {
+            Some(upstream) if !address.serves(*upstream, path, params) => Err(relay_refused(
+                Some(*upstream),
+                address.host(),
+                None,
+                "unknown_path",
+                path,
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// Only success bodies are cached; a cache write failure is logged and the body
@@ -163,22 +233,27 @@ impl MetadataClient {
                 .increment(1);
             return Ok(body);
         }
+        self.may_ask(path, params)?;
         // No key of Bowerbird's ever reaches a relay.
         // #2134: the relay token header is attached here.
         let source_key = match self.via {
             Via::Direct => source_key,
-            Via::Relay(_) => None,
+            Via::Relay(..) => None,
         };
-        let request = match source_key {
-            None => self.http.request(Method::GET, url.as_str()),
+        let bearer = match source_key {
+            None => None,
             Some(SourceKey::Query(name, value)) => {
                 url.query_pairs_mut().append_pair(name, value);
-                self.http.request(Method::GET, url.as_str())
+                None
             }
-            Some(SourceKey::Bearer(token)) => self
-                .http
-                .request(Method::GET, url.as_str())
-                .bearer_auth(token),
+            Some(SourceKey::Bearer(token)) => Some(token),
+        };
+        let request = |http: &HttpClient| {
+            let request = http.request(Method::GET, url.as_str());
+            match bearer {
+                Some(token) => request.bearer_auth(token),
+                None => request,
+            }
         };
         let body = self.send(path, request).await?;
         if let Err(error) = self.cache.put(&cache_key, body.clone()).await {
@@ -187,8 +262,32 @@ impl MetadataClient {
         Ok(body)
     }
 
-    /// The body of a success answer.
-    async fn send(&self, path: &str, request: RequestBuilder) -> Result<Vec<u8>, OperationError> {
+    /// The body of a success answer. A relay answer that goes silent is asked once more on a new
+    /// connection, and from then on each answer from that address comes on its own: some
+    /// networks freeze a connection to the relay's edge once it has carried about 16 KB.
+    async fn send(
+        &self,
+        path: &str,
+        request: impl Fn(&HttpClient) -> RequestBuilder,
+    ) -> Result<Vec<u8>, OperationError> {
+        let sent = match &self.via {
+            Via::Direct => self.send_on(path, request(&self.http)).await,
+            Via::Relay(address, _) => match self.send_on(path, request(address.http())).await {
+                Err(Failed::Silent(error)) => {
+                    tracing::warn!(%error, address = address.address(), "a relay answer went silent");
+                    address.went_silent();
+                    self.send_on(path, request(&address.one_use)).await
+                }
+                sent => sent,
+            },
+        };
+        sent.map_err(|failed| match failed {
+            Failed::Silent(error) => self.failed(error, path),
+            Failed::Error(error) => error,
+        })
+    }
+
+    async fn send_on(&self, path: &str, request: RequestBuilder) -> Result<Vec<u8>, Failed> {
         let source = self.name.as_str();
         self.sent.fetch_add(1, Ordering::Relaxed);
         let sent = self.http.send_limited(&self.key, request).await;
@@ -199,21 +298,37 @@ impl MetadataClient {
         };
         metrics::counter!("bowerbird_metadata_requests_total", "source" => source, "answer" => answer)
             .increment(1);
-        let response = sent.map_err(|error| self.failed(error, path))?;
+        let response = sent.map_err(|error| self.failure(error, path))?;
         let status = response.status();
         if !status.is_success() {
             let error = HttpError::answered(&response);
-            if let Via::Relay(upstream) = self.via {
+            if let Via::Relay(address, upstream) = &self.via {
+                if status == StatusCode::UPGRADE_REQUIRED {
+                    address.refused_as_too_old();
+                    return Err(Failed::Error(too_old(address.host())));
+                }
                 let host = authority(response.url());
                 if let Some(refusal) = relay_refusal(response).await {
-                    return Err(relay_refused(upstream, &host, status, &refusal.error, path));
+                    let refused =
+                        relay_refused(*upstream, &host, Some(status), &refusal.error, path);
+                    return Err(Failed::Error(refused));
                 }
+                // #2280: an edge's own 403 or 5xx holds the address until the daily check.
             }
-            return Err(self.failed(error, path));
+            return Err(Failed::Error(self.failed(error, path)));
         }
         read_body(response, MAX_BODY_BYTES)
             .await
-            .map_err(|error| self.failed(error, path))
+            .map_err(|error| self.failure(error, path))
+    }
+
+    fn failure(&self, error: HttpError, path: &str) -> Failed {
+        match &error {
+            HttpError::Request { error: sent, .. } if sent.is_timeout() && !sent.is_connect() => {
+                Failed::Silent(error)
+            }
+            _ => Failed::Error(self.failed(error, path)),
+        }
     }
 
     fn failed(&self, error: HttpError, path: &str) -> OperationError {
@@ -261,25 +376,34 @@ async fn relay_refusal(response: reqwest::Response) -> Option<RelayRefusal> {
     serde_json::from_slice(&body).ok()
 }
 
-/// The relay turned the call down without asking `upstream`: never a Title's absence, so
-/// the next address or the own key is asked. Its 429 and 5xx usually do not get here: the
-/// Rate limit pauses the address for them.
+/// The relay's 426 `client_too_old`, or a served `min_version` above this Bowerbird.
+fn too_old(host: &str) -> OperationError {
+    OperationError::new(
+        ErrorKind::Forbidden,
+        format!("{host} serves only a newer Bowerbird"),
+    )
+    .with_hint(TOO_OLD_HINT)
+}
+
+/// The relay turned the call down without asking `upstream`, or would by its document
+/// (no `status`): never a Title's absence, so the next address or the own key is asked. Its
+/// 429 and 5xx usually do not get here: the Rate limit pauses the address for them.
 fn relay_refused(
     upstream: Option<MetadataSourceName>,
     host: &str,
-    status: StatusCode,
+    status: Option<StatusCode>,
     reason: &str,
     path: &str,
 ) -> OperationError {
-    let status = status.as_str();
     let at = match upstream {
         Some(upstream) => format!("{} {path}", upstream.label()),
         None => path.to_owned(),
     };
-    let message = match reason {
-        "unknown_path" => format!("{host} does not serve {at}"),
-        "query" => format!("{host} does not take Bowerbird's query for {at}"),
-        _ => format!("{host} refused {at}: {status} {reason}"),
+    let message = match (reason, status) {
+        ("unknown_path", _) => format!("{host} does not serve {at}"),
+        ("query", _) => format!("{host} does not take Bowerbird's query for {at}"),
+        (_, Some(status)) => format!("{host} refused {at}: {} {reason}", status.as_str()),
+        (_, None) => format!("{host} refused {at}: {reason}"),
     };
     let hint = match upstream {
         Some(upstream) => format!("check relay.addresses, or set {upstream}.api_key"),
@@ -425,5 +549,88 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A stand-in edge that freezes a connection once it has sent `limit` bytes: an answer
+    /// past that sends part of itself and then nothing. The count of connections it took.
+    async fn freezing_edge(limit: usize) -> (String, Arc<AtomicUsize>) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let connections = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&connections);
+        let body = format!("\"{}\"", "x".repeat(100));
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                counted.fetch_add(1, Ordering::SeqCst);
+                let answer = answer.clone();
+                tokio::spawn(async move {
+                    let (mut sent, mut read) = (0, Vec::new());
+                    let mut buffer = [0; 1024];
+                    loop {
+                        let Ok(n @ 1..) = socket.read(&mut buffer).await else {
+                            return;
+                        };
+                        read.extend_from_slice(&buffer[..n]);
+                        if !read.windows(4).any(|w| w == b"\r\n\r\n") {
+                            continue;
+                        }
+                        read.clear();
+                        let room = limit.saturating_sub(sent).min(answer.len());
+                        socket.write_all(&answer.as_bytes()[..room]).await.unwrap();
+                        sent += room;
+                        if room < answer.len() {
+                            std::future::pending::<()>().await;
+                        }
+                    }
+                });
+            }
+        });
+        (url, connections)
+    }
+
+    #[tokio::test]
+    async fn a_silent_relay_answer_is_asked_again_and_each_answer_after_gets_a_new_connection() {
+        let dir = tempfile_dir("bowerbird-relay-silent");
+        let caches = Caches::new(dir.clone());
+        let cache = caches.file_cache("relay", Duration::from_secs(60)).unwrap();
+        // One answer fits on a connection; a second on it freezes.
+        let (url, connections) = freezing_edge(300).await;
+        let http = HttpClient::new().unwrap();
+        let clock: crate::Clock = Arc::new(|| 0);
+        let address = RelayAddress::new(&url, &http, Duration::from_secs(2), clock).unwrap();
+        let client =
+            MetadataClient::relayed(cache, Arc::new(address), Some(MetadataSourceName::Tmdb));
+
+        for id in 1..=4 {
+            let path = format!("/movie/{id}");
+            let asked = client.get::<String>(&path, &[], None);
+            let answer = asked
+                .await
+                .unwrap_or_else(|error| panic!("answer {id}: {error}"));
+            assert_eq!(answer.len(), 100, "answer {id}");
+        }
+        assert_eq!(
+            connections.load(Ordering::SeqCst),
+            4,
+            "the first, the silent one's retry, and one each after"
+        );
+        assert_eq!(
+            client.requests_sent(),
+            5,
+            "the silent answer was asked twice"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn tempfile_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
     }
 }

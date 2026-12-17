@@ -1,0 +1,430 @@
+//! One relay address: its served config document (delicatematter/bowerbird-relay#14), and
+//! what Bowerbird learned of the address since start.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use bowerbird_core::plugin::MetadataSourceName;
+use bowerbird_core::{Frequency, Span};
+use serde::Deserialize;
+
+use crate::http_client::Connections;
+use crate::{Clock, HttpClient, HttpError, RateLimit, lock_or_reset};
+
+/// What a relay's too-old refusal asks of the person; `Watched` tells it from other
+/// refusals by it.
+pub const TOO_OLD_HINT: &str = "update Bowerbird, or set tmdb.api_key and tvdb.api_key";
+
+/// Built in for an address that never served a `pace`: the relay's own limit before #14,
+/// 2 calls a second.
+pub const RELAY_RATE_LIMIT: RateLimit = RateLimit::per_minute(120, 20);
+
+/// The daily check: how long a document without `keep_secs` is kept, a refusal as too old
+/// holds, and one silent answer keeps every answer on a connection of its own.
+const DAY: i64 = 24 * 60 * 60;
+
+/// The shortest `keep_secs` taken: the document is fetched outside the Rate limit.
+const MIN_KEEP: i64 = 60;
+
+/// The relay's config document at `/about`. A relay from before #14 serves `upstreams`
+/// alone; each missing field is the built-in default.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RelayConfig {
+    #[serde(default)]
+    pub upstreams: Vec<ServedUpstream>,
+    pub pace: Option<Pace>,
+    /// The lowest Bowerbird the relay serves, `MAJOR.MINOR.PATCH`.
+    pub min_version: Option<String>,
+    pub keep_secs: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ServedUpstream {
+    /// `tmdb` or `tvdb`.
+    pub name: String,
+    pub paths: Option<Vec<PathRule>>,
+}
+
+/// One path the relay passes on, as its router matches it: the longest `prefix` a path is
+/// under decides, and only `query`'s names may follow.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PathRule {
+    pub prefix: String,
+    #[serde(default)]
+    pub query: Vec<String>,
+    /// Allowed values for some names: each comma-separated item listed, or under an item
+    /// ending in `*` with digits in its place.
+    #[serde(default)]
+    pub values: BTreeMap<String, Vec<String>>,
+}
+
+/// The pace an honest client keeps.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Pace {
+    pub per_second: f64,
+    pub burst: u32,
+    pub per_day: Option<u64>,
+}
+
+impl Pace {
+    fn rate_limit(self) -> RateLimit {
+        let per_minute = (self.per_second * 60.0).round();
+        let calls = if per_minute >= 1.0 {
+            per_minute.min(f64::from(u32::MAX)) as u32
+        } else {
+            1
+        };
+        RateLimit {
+            calls: Frequency::new(calls, Span::minutes(1)),
+            burst: self.burst,
+            quota: (self.per_day).map(|per_day| {
+                Frequency::new(u32::try_from(per_day).unwrap_or(u32::MAX), Span::days(1))
+            }),
+        }
+    }
+}
+
+impl RelayConfig {
+    fn rate_limit(&self) -> RateLimit {
+        self.pace.map_or(RELAY_RATE_LIMIT, Pace::rate_limit)
+    }
+
+    /// Below the served `min_version`. One that does not read as a version refuses nothing.
+    fn refuses(&self, version: &str) -> bool {
+        let served = self.min_version.as_deref().and_then(parsed);
+        served.is_some_and(|served| parsed(version).is_none_or(|own| own < served))
+    }
+
+    /// `None` from a relay that serves no paths: Bowerbird's own are taken as served.
+    fn paths(&self, upstream: MetadataSourceName) -> Option<&[PathRule]> {
+        if self.upstreams.iter().all(|served| served.paths.is_none()) {
+            return None;
+        }
+        let served = self.upstreams.iter().find(|u| u.name == upstream.as_str());
+        Some(served.and_then(|u| u.paths.as_deref()).unwrap_or_default())
+    }
+}
+
+fn parsed(version: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = version.trim().splitn(3, '.').map(str::parse::<u64>);
+    let (major, minor, patch) = (parts.next()?, parts.next()?, parts.next()?);
+    Some((major.ok()?, minor.ok()?, patch.ok()?))
+}
+
+/// One relay address, shared by its clients: the document it served, and whether it
+/// refused this Bowerbird as too old or went silent mid-answer.
+pub struct RelayAddress {
+    address: String,
+    /// Reuses connections.
+    pub(crate) pooled: HttpClient,
+    /// One answer per connection.
+    pub(crate) one_use: HttpClient,
+    version: String,
+    clock: Clock,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    config: RelayConfig,
+    document: Option<serde_json::Value>,
+    /// Unix seconds; `None` until the first fetch since start.
+    next_fetch: Option<i64>,
+    refused: Option<Refused>,
+    /// After a silent answer: until then each answer comes on a new connection.
+    one_use_until: Option<i64>,
+}
+
+/// A 426.
+struct Refused {
+    /// Served then: a new one clears the mark.
+    min_version: Option<String>,
+    /// Unix seconds: the daily check.
+    until: i64,
+}
+
+impl RelayAddress {
+    /// Calls to `address` through `http`'s Rate limits; an answer that sends nothing for
+    /// `read_deadline` went silent.
+    pub fn new(
+        address: &str,
+        http: &HttpClient,
+        read_deadline: Duration,
+        clock: Clock,
+    ) -> Result<Self, HttpError> {
+        Ok(Self {
+            address: address.trim_end_matches('/').to_owned(),
+            pooled: http.reading_within(read_deadline, Connections::Pooled)?,
+            one_use: http.reading_within(read_deadline, Connections::OneUse)?,
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            clock,
+            state: Mutex::default(),
+        })
+    }
+
+    /// As if this Bowerbird were `version`.
+    #[cfg(test)]
+    #[must_use]
+    pub fn at_version(mut self, version: &str) -> Self {
+        version.clone_into(&mut self.version);
+        self
+    }
+
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
+    /// `host:port`, for messages.
+    pub(crate) fn host(&self) -> &str {
+        let address = self
+            .address
+            .split_once("://")
+            .map_or(&*self.address, |(_, rest)| rest);
+        address.split('/').next().unwrap_or(address)
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        lock_or_reset(&self.state)
+    }
+
+    /// Whether the document is to be fetched: at the first call since start, and when its
+    /// `keep_secs` ends.
+    pub fn due(&self) -> bool {
+        let now = (self.clock)();
+        self.state().next_fetch.is_none_or(|next| now >= next)
+    }
+
+    /// Takes `document`, fetched now: asked again after its `keep_secs`, or a day. The Rate
+    /// limit to set on the address.
+    pub fn follow_fetched(&self, document: serde_json::Value) -> RateLimit {
+        let mut state = self.state();
+        self.take(&mut state, document);
+        let keep = match state.config.keep_secs {
+            Some(keep) => i64::try_from(keep).unwrap_or(i64::MAX).max(MIN_KEEP),
+            None => DAY,
+        };
+        self.next_fetch(&mut state, keep)
+    }
+
+    /// After a failed fetch: takes `document`, kept from before start; `None` keeps the one
+    /// held, else the built-in defaults. Asked again in a minute.
+    pub fn follow_kept(&self, document: Option<serde_json::Value>) -> RateLimit {
+        let mut state = self.state();
+        if let Some(document) = document {
+            self.take(&mut state, document);
+        }
+        self.next_fetch(&mut state, MIN_KEEP)
+    }
+
+    fn take(&self, state: &mut State, document: serde_json::Value) {
+        match serde_json::from_value::<RelayConfig>(document.clone()) {
+            Ok(config) => {
+                let changed = |refused: &Refused| refused.min_version != config.min_version;
+                if state.refused.as_ref().is_some_and(changed) {
+                    state.refused = None;
+                }
+                state.config = config;
+                state.document = Some(document);
+            }
+            Err(error) => {
+                tracing::warn!(address = %self.address, %error, "the relay's /about is not read");
+            }
+        }
+    }
+
+    fn next_fetch(&self, state: &mut State, keep: i64) -> RateLimit {
+        state.next_fetch = Some((self.clock)().saturating_add(keep));
+        state.config.rate_limit()
+    }
+
+    /// The document held: fetched, kept from before start, or `None`.
+    pub fn document(&self) -> Option<serde_json::Value> {
+        self.state().document.clone()
+    }
+
+    /// The relay refuses this Bowerbird: its 426, until the daily check or a new
+    /// `min_version`, or a served `min_version` above it.
+    pub fn too_old(&self) -> bool {
+        let now = (self.clock)();
+        let state = self.state();
+        state.config.refuses(&self.version)
+            || state
+                .refused
+                .as_ref()
+                .is_some_and(|refused| now < refused.until)
+    }
+
+    pub(crate) fn refused_as_too_old(&self) {
+        let now = (self.clock)();
+        let mut state = self.state();
+        state.refused = Some(Refused {
+            min_version: state.config.min_version.clone(),
+            until: now.saturating_add(DAY),
+        });
+    }
+
+    /// Whether the relay serves `path` with `params`' names and values for `upstream`.
+    pub(crate) fn serves(
+        &self,
+        upstream: MetadataSourceName,
+        path: &str,
+        params: &[(&str, String)],
+    ) -> bool {
+        let state = self.state();
+        let Some(rules) = state.config.paths(upstream) else {
+            return true;
+        };
+        let rule = (rules.iter())
+            .filter(|rule| under(path, &rule.prefix))
+            .max_by_key(|rule| rule.prefix.len());
+        rule.is_some_and(|rule| {
+            params.iter().all(|(name, value)| {
+                rule.query.iter().any(|served| served == name)
+                    && rule
+                        .values
+                        .get(*name)
+                        .is_none_or(|allowed| value.split(',').all(|item| listed(item, allowed)))
+            })
+        })
+    }
+
+    pub(crate) fn went_silent(&self) {
+        let now = (self.clock)();
+        self.state().one_use_until = Some(now.saturating_add(DAY));
+    }
+
+    /// The client for the next answer: a new connection for each since a silent answer,
+    /// until the daily check.
+    pub(crate) fn http(&self) -> &HttpClient {
+        let now = (self.clock)();
+        let one_use = self.state().one_use_until.is_some_and(|until| now < until);
+        if one_use { &self.one_use } else { &self.pooled }
+    }
+}
+
+/// `prefix` itself, or a path under it, as the relay's router reads it.
+fn under(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix)
+        .is_some_and(|rest| rest.is_empty() || prefix.ends_with('/') || rest.starts_with('/'))
+}
+
+/// Listed as it is, or under an item ending in `*` with digits in its place.
+fn listed(item: &str, allowed: &[String]) -> bool {
+    allowed.iter().any(|a| match a.strip_suffix('*') {
+        Some(stem) => item
+            .strip_prefix(stem)
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
+        None => a == item,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn address(document: serde_json::Value) -> RelayAddress {
+        let http = HttpClient::new().unwrap();
+        let clock: Clock = std::sync::Arc::new(|| 0);
+        let address =
+            RelayAddress::new("http://relay.example", &http, Duration::from_secs(1), clock)
+                .unwrap()
+                .at_version("1.4.0");
+        address.follow_fetched(document);
+        address
+    }
+
+    #[test]
+    fn a_served_path_takes_only_its_query_names_and_listed_values() {
+        let served = address(json!({"upstreams": [{"name": "tmdb", "paths": [
+            {"prefix": "/movie/", "query": ["append_to_response"],
+             "values": {"append_to_response": ["credits", "season/*"]}},
+            {"prefix": "/search/movie", "query": ["query", "year"]},
+        ]}]}));
+        let tmdb = MetadataSourceName::Tmdb;
+        let take = |path: &str, params: &[(&str, &str)]| {
+            let params: Vec<_> = params.iter().map(|(n, v)| (*n, (*v).to_owned())).collect();
+            served.serves(tmdb, path, &params)
+        };
+        assert!(take("/movie/1", &[]), "under a slash prefix");
+        assert!(
+            take("/movie/1", &[("append_to_response", "credits,season/2")]),
+            "listed"
+        );
+        assert!(
+            !take("/movie/1", &[("append_to_response", "videos")]),
+            "not listed"
+        );
+        assert!(
+            !take("/movie/1", &[("append_to_response", "season/x")]),
+            "not digits"
+        );
+        assert!(
+            !take("/movie/1", &[("language", "en")]),
+            "not a served name"
+        );
+        assert!(
+            take("/search/movie", &[("query", "a"), ("year", "2001")]),
+            "names served"
+        );
+        assert!(!take("/search/movies", &[]), "not under a bare prefix");
+        assert!(!take("/tv/1", &[]), "no rule");
+        assert!(
+            !served.serves(MetadataSourceName::Tvdb, "/series/1", &[]),
+            "tvdb unlisted"
+        );
+    }
+
+    #[test]
+    fn a_relay_that_serves_no_paths_takes_every_path() {
+        let old = address(json!({"upstreams": [{"name": "tmdb", "attribution": "",
+            "terms": "", "link": ""}]}));
+        assert!(
+            old.serves(
+                MetadataSourceName::Tvdb,
+                "/series/1",
+                &[("page", "0".to_owned())]
+            ),
+            "paths unknown"
+        );
+    }
+
+    #[test]
+    fn a_min_version_above_this_bowerbird_refuses_it() {
+        for (min_version, too_old) in [
+            ("1.4.1", true),
+            ("2.0.0", true),
+            ("1.4.0", false),
+            ("1.3.9", false),
+            ("soon", false),
+        ] {
+            let served = address(json!({"upstreams": [], "min_version": min_version}));
+            assert_eq!(served.too_old(), too_old, "{min_version}");
+        }
+    }
+
+    #[test]
+    fn a_served_pace_is_the_rate_limit_and_none_is_the_built_in_one() {
+        let paced = address(
+            json!({"upstreams": [], "pace": {"per_second": 0.5, "burst": 3, "per_day": 900}}),
+        );
+        let limit = paced.follow_kept(None);
+        assert_eq!(
+            limit.calls,
+            Frequency::new(30, Span::minutes(1)),
+            "kept with no new document"
+        );
+        assert_eq!(
+            (limit.burst, limit.daily_quota()),
+            (3, Some(900)),
+            "burst and per_day"
+        );
+        assert_eq!(
+            address(json!({"upstreams": []})).follow_kept(None),
+            RELAY_RATE_LIMIT,
+            "built in"
+        );
+    }
+}

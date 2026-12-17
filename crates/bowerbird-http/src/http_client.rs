@@ -295,15 +295,42 @@ pub struct HttpClient {
     proxy: Option<Arc<str>>,
 }
 
+/// How a relay's connections read; other clients reuse connections and bound only the
+/// whole request.
+#[derive(Clone, Copy, Default)]
+struct Reading {
+    /// The longest an answer may send nothing.
+    deadline: Option<Duration>,
+    /// Each request on a new connection.
+    one_use: bool,
+}
+
+/// Whether a client reuses its connections.
+#[derive(Clone, Copy)]
+pub(crate) enum Connections {
+    Pooled,
+    /// Each request on a new connection.
+    OneUse,
+}
+
 /// [`HttpClient`]'s two clients, through `proxy` if given.
-fn clients(proxy: Option<&str>) -> Result<(reqwest::Client, reqwest::Client), HttpError> {
+fn clients(
+    proxy: Option<&str>,
+    reading: Reading,
+) -> Result<(reqwest::Client, reqwest::Client), HttpError> {
     let builder = || -> Result<reqwest::ClientBuilder, HttpError> {
-        let builder = client_builder()?
+        let mut builder = client_builder()?
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(TIMEOUT)
             // A Referer repeats the previous address, query and all: an Indexer's key
             // would reach whatever host it redirects to.
             .referer(false);
+        if let Some(deadline) = reading.deadline {
+            builder = builder.read_timeout(deadline);
+        }
+        if reading.one_use {
+            builder = builder.pool_max_idle_per_host(0);
+        }
         let Some(proxy) = proxy else {
             return Ok(builder);
         };
@@ -341,11 +368,31 @@ const MAX_TORRENT_BYTES: usize = 16_000_000;
 
 impl HttpClient {
     pub fn new() -> Result<Self, HttpError> {
-        let (client, link_client) = clients(None)?;
+        let (client, link_client) = clients(None, Reading::default())?;
         Ok(Self {
             client,
             link_client,
             rate_limiter: Arc::new(RateLimiter::new(RateLimit::INDEXER, RATE_LIMIT_MAX_WAIT)),
+            proxy: None,
+        })
+    }
+
+    /// A direct client under the same Rate limits whose answer fails as a timeout once it
+    /// sends nothing for `deadline`.
+    pub(crate) fn reading_within(
+        &self,
+        deadline: Duration,
+        connections: Connections,
+    ) -> Result<Self, HttpError> {
+        let reading = Reading {
+            deadline: Some(deadline),
+            one_use: matches!(connections, Connections::OneUse),
+        };
+        let (client, link_client) = clients(None, reading)?;
+        Ok(Self {
+            client,
+            link_client,
+            rate_limiter: Arc::clone(&self.rate_limiter),
             proxy: None,
         })
     }
@@ -355,7 +402,7 @@ impl HttpClient {
     /// to end with the far side. `proxy` is `http://host:port`, as
     /// `url_field::check_proxy` lets through.
     pub fn through(&self, proxy: &str) -> Result<Self, HttpError> {
-        let (client, link_client) = clients(Some(proxy))?;
+        let (client, link_client) = clients(Some(proxy), Reading::default())?;
         let named = proxy.trim_start_matches("http://").trim_end_matches('/');
         Ok(Self {
             client,

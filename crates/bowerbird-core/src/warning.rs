@@ -154,6 +154,11 @@ text_enum! {
         /// months): one open at a time, naming them in `titles`. It takes no answer: each Title's
         /// next refresh, or its leaving the Library, takes it off.
         MetadataExpired = "metadata_expired",
+        /// Every relay address refuses this Bowerbird as too old, by its 426 or its served
+        /// `min_version`: one at a time, about the relay. It takes no answer: a call once an
+        /// address no longer refuses closes it, and so do settings that send no call to the
+        /// relay.
+        RelayTooOld = "relay_too_old",
     }
 }
 
@@ -195,7 +200,8 @@ impl WarningKind {
             | Self::TrackerUnavailable
             | Self::HistoryUnreadable
             | Self::UnknownKey
-            | Self::MetadataExpired => &[],
+            | Self::MetadataExpired
+            | Self::RelayTooOld => &[],
         }
     }
 }

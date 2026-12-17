@@ -493,7 +493,7 @@ export function HelpMark({ field, name, id }: { field: Field; name: string; id?:
 }
 
 /** A doc comment's `code` spans as code. */
-function withCode(text: string): ReactNode {
+export function withCode(text: string): ReactNode {
   return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 }
 

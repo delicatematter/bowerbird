@@ -98,6 +98,11 @@ test("a closed Warning reads as its end, never as the failure it was", () => {
   }
 });
 
+test("a relay that refuses this Bowerbird reads Too old, and its close reads closed", () => {
+  assert.equal(WARNING_KIND_LABEL.relay_too_old, "Too old");
+  assert.equal(WARNING_CLOSED_LABEL.relay_too_old, "closed");
+});
+
 test("the download client's Warning says its state: one not set up was never asked", () => {
   const kind = "client_unavailable";
   assert.equal(warningWord({ kind, client: "off" }), "Not set up");

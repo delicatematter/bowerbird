@@ -1159,6 +1159,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   history_unreadable: "Not read",
   unknown_key: "Unknown",
   metadata_expired: "Expired",
+  relay_too_old: "Too old",
 };
 
 /** A closed Warning's end, after its subject; plain "closed" where no truer word fits every way its kind closes. */
@@ -1180,6 +1181,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   history_unreadable: "read again",
   unknown_key: "gone",
   metadata_expired: "closed",
+  relay_too_old: "closed",
 };
 
 /** A Warning's pill: a `client_unavailable` says the client's state. */

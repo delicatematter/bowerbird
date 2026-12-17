@@ -4,6 +4,7 @@ mod http_client;
 mod metadata_client;
 mod rate_limiter;
 mod redact;
+mod relay;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
@@ -15,13 +16,14 @@ pub use http_client::{
 };
 pub use metadata_client::{MetadataClient, SourceKey};
 pub use rate_limiter::{
-    Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState, RateLimitStore,
+    Clock, Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState, RateLimitStore,
 };
 pub use redact::{redact, redact_error, redact_names};
+pub use relay::{RelayAddress, TOO_OLD_HINT};
 
-/// Locks `mutex`, emptying it if a panic poisoned it. For the limiters' timestamps
-/// alone: forgetting them at worst lets one burst through, and nothing is read from
-/// the poisoned state.
+/// Locks `mutex`, emptying it if a panic poisoned it. Only for state whose loss costs
+/// little: a limiter's timestamps let one burst through, a relay address's state is
+/// fetched again.
 fn lock_or_reset<T: Default>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     match mutex.lock() {
         Ok(guard) => guard,

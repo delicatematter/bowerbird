@@ -44,6 +44,12 @@ pub trait MetadataSource: Send + Sync {
     fn calls_allowed(&self) -> Option<Frequency> {
         None
     }
+
+    /// Every address of a relay refuses this Bowerbird as too old. Its own Warning,
+    /// `relay_too_old`, says so, in place of `metadata_unavailable`. Only `Relay` says yes.
+    fn too_old(&self) -> bool {
+        false
+    }
 }
 
 tokio::task_local! {

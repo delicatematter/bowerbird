@@ -25,6 +25,7 @@ import { ProfileSelect } from "../profile-select";
 import { pickAtParts } from "../release-pick";
 import { isWantable } from "../rematch";
 import { Link, navigate, useLocation } from "../router";
+import { withCode } from "../fields";
 import { ScanButton, refusalWords } from "../scan";
 import { TitlePick } from "../title-pick";
 import { type Names, TrackerName, useNames } from "../tracker-names";
@@ -317,6 +318,8 @@ export function WarningItem({ warning, compact, control }: { warning: WarningDet
             <dd>
               {warning.kind === "scan_refused" && warning.media_path_id ? (
                 <RefusalReason mediaPathId={warning.media_path_id} reason={warning.reason} />
+              ) : warning.kind === "relay_too_old" ? (
+                withCode(warning.reason)
               ) : (
                 warning.reason
               )}

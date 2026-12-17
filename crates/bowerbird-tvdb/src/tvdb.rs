@@ -1,13 +1,14 @@
 use bowerbird_cache::{CacheError, Caches, FileCache};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Frequency, Kind, OperationError};
-use bowerbird_http::{HttpClient, MetadataClient, SourceKey};
+use bowerbird_http::{HttpClient, MetadataClient, RelayAddress, SourceKey};
 use bowerbird_secrets::{Plaintext, Secrets};
 use bowerbird_settings::Live;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
 use serde_json::json;
+use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use crate::tvdb_settings::TvdbSettings;
@@ -68,9 +69,9 @@ impl Tvdb {
     }
 
     /// TheTVDB through the relay at `address`, with no key and no sign-in.
-    pub fn relayed(http: HttpClient, cache: FileCache, address: &str) -> Self {
+    pub fn relayed(cache: FileCache, address: Arc<RelayAddress>) -> Self {
         Self {
-            client: MetadataClient::relayed(http, cache, address, Some(MetadataSourceName::Tvdb)),
+            client: MetadataClient::relayed(cache, address, Some(MetadataSourceName::Tvdb)),
             own: None,
             token: Mutex::new(None),
         }

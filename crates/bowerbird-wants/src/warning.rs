@@ -504,9 +504,31 @@ pub fn source_unavailable(
     reason: String,
     message: String,
 ) -> Result<(), StoreError> {
+    let kind = WarningKind::MetadataUnavailable;
+    raise_about_source(connection, bus, kind, source, reason, message)
+}
+
+/// Raises the relay's `relay_too_old` and publishes it, unless one is open.
+pub fn relay_too_old(
+    connection: &mut Connection,
+    bus: &EventBus,
+    reason: String,
+    message: String,
+) -> Result<(), StoreError> {
+    let (kind, source) = (WarningKind::RelayTooOld, MetadataSourceName::Relay);
+    raise_about_source(connection, bus, kind, source, reason, message)
+}
+
+fn raise_about_source(
+    connection: &mut Connection,
+    bus: &EventBus,
+    kind: WarningKind,
+    source: MetadataSourceName,
+    reason: String,
+    message: String,
+) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let subject = Subject::MetadataSource(source);
-    let kind = WarningKind::MetadataUnavailable;
     if !open_about(&transaction, &subject, kind)?.is_empty() {
         return Ok(());
     }
@@ -536,12 +558,23 @@ pub fn source_available(
     bus: &EventBus,
     source: MetadataSourceName,
 ) -> Result<bool, StoreError> {
+    close_about_source(connection, bus, WarningKind::MetadataUnavailable, source)
+}
+
+/// A relay answered, or no call goes to it: closes `relay_too_old`, if open. Whether one was.
+pub fn relay_not_too_old(connection: &mut Connection, bus: &EventBus) -> Result<bool, StoreError> {
+    let (kind, source) = (WarningKind::RelayTooOld, MetadataSourceName::Relay);
+    close_about_source(connection, bus, kind, source)
+}
+
+fn close_about_source(
+    connection: &mut Connection,
+    bus: &EventBus,
+    kind: WarningKind,
+    source: MetadataSourceName,
+) -> Result<bool, StoreError> {
     let transaction = connection.transaction()?;
-    let open = open_about(
-        &transaction,
-        &Subject::MetadataSource(source),
-        WarningKind::MetadataUnavailable,
-    )?;
+    let open = open_about(&transaction, &Subject::MetadataSource(source), kind)?;
     let logged = open
         .iter()
         .map(|warning| close(&transaction, &warning.id))

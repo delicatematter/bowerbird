@@ -267,7 +267,8 @@ impl Quota {
     }
 }
 
-type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
+/// Unix seconds; [`date::now_seconds`] but in tests.
+pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 /// Per service: a token bucket kept as the time the next call is due (GCRA), and the
 /// calls counted today. Callers take turns in arrival order. An Indexer's state is

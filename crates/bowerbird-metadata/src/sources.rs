@@ -6,6 +6,7 @@ use std::time::Duration;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Frequency, Kind, OperationError};
+use bowerbird_http::TOO_OLD_HINT;
 use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError};
 use bowerbird_wants::warning;
@@ -66,6 +67,9 @@ impl Routing {
             if !self.routes(source) {
                 warning::source_available(connection, bus, source)?;
             }
+        }
+        if !self.routes(MetadataSourceName::Relay) {
+            warning::relay_not_too_old(connection, bus)?;
         }
         Ok(())
     }
@@ -223,46 +227,61 @@ impl Watched {
     }
 
     async fn saw<T>(&self, result: &Result<T, OperationError>) {
+        let too_old = self.source.too_old();
         let failed = match result {
+            // `relay_too_old` says it; the own key's refusal still raises this one.
+            Err(error) if too_old && error.hint.as_deref() == Some(TOO_OLD_HINT) => None,
             Err(error) if matches!(error.kind, ErrorKind::Unavailable | ErrorKind::Forbidden) => {
                 Some(error)
             }
             _ => None,
         };
-        let (bus, name) = (self.bus.clone(), self.name);
-        let written = match failed {
-            Some(error) => {
-                let message = format!("{}: {}", name.label(), error.message);
-                let message = match &error.hint {
-                    Some(hint) => format!("{message} ({hint})"),
-                    None => message,
-                };
-                let reason = error.message.clone();
-                let routing = self.routing.clone();
-                // Asked on the one connection, so `close_unrouted` after a settings change
-                // either sees this Warning or this sees the new routing.
-                self.store
-                    .call(move |connection| {
-                        if !routing.routes(name) {
-                            return Ok(());
-                        }
+        let failed = failed.map(|error| {
+            let message = format!("{}: {}", self.name.label(), error.message);
+            let message = match &error.hint {
+                Some(hint) => format!("{message} ({hint})"),
+                None => message,
+            };
+            (error.message.clone(), message)
+        });
+        let (bus, name, routing) = (self.bus.clone(), self.name, self.routing.clone());
+        // Asked on the one connection, so `close_unrouted` after a settings change either
+        // sees these Warnings or this sees the new routing.
+        let written = self
+            .store
+            .call(move |connection| {
+                let routed = routing.routes(name);
+                if name == MetadataSourceName::Relay {
+                    if !too_old {
+                        warning::relay_not_too_old(connection, &bus)?;
+                    } else if routed {
+                        let message =
+                            format!("The relay serves only a newer Bowerbird: {TOO_OLD_REASON}");
+                        warning::relay_too_old(
+                            connection,
+                            &bus,
+                            TOO_OLD_REASON.to_owned(),
+                            message,
+                        )?;
+                    }
+                }
+                match failed {
+                    Some((reason, message)) if routed => {
                         warning::source_unavailable(connection, &bus, name, reason, message)
-                    })
-                    .await
-            }
-            None => {
-                self.store
-                    .call(move |connection| {
-                        warning::source_available(connection, &bus, name).map(|_| ())
-                    })
-                    .await
-            }
-        };
+                    }
+                    Some(_) => Ok(()),
+                    None => warning::source_available(connection, &bus, name).map(|_| ()),
+                }
+            })
+            .await;
         if let Err(error) = written {
             tracing::warn!(%error, source = %name, "metadata Warning not written");
         }
     }
 }
+
+/// What `relay_too_old` asks of the person, with the keys as Settings shows them.
+const TOO_OLD_REASON: &str = "Update Bowerbird, or set `tmdb.api_key` and `tvdb.api_key`.";
 
 fn unanswered<T>(result: &Result<T, OperationError>) -> bool {
     matches!(result, Err(error) if error.kind == ErrorKind::Unavailable)

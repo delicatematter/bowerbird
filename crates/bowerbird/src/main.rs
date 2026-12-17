@@ -402,6 +402,7 @@ fn metadata_source(
         skyhook,
         tmdb_url,
         tvdb_url,
+        relay_clock,
     } = sources;
     let tmdb = Arc::new(bowerbird_tmdb::Tmdb::new(
         settings.section()?,
@@ -445,23 +446,21 @@ fn metadata_source(
         std::time::Duration::from_secs(24 * 3600),
     )?;
     let relay_http = http.clone();
-    let connect = move |address: &str| Through {
-        films: Arc::new(bowerbird_tmdb::Tmdb::relayed(
-            relay_http.clone(),
-            relay_cache.clone(),
+    let relay_clock = relay_clock.unwrap_or_else(|| Arc::new(bowerbird_core::date::now_seconds));
+    let connect = move |address: &str| {
+        let address = Arc::new(bowerbird_http::RelayAddress::new(
             address,
-        )),
-        shows: Arc::new(bowerbird_tvdb::Tvdb::relayed(
-            relay_http.clone(),
-            relay_cache.clone(),
+            &relay_http,
+            RELAY_READ_DEADLINE,
+            relay_clock.clone(),
+        )?);
+        let cache = || relay_cache.clone();
+        Ok(Through {
+            films: Arc::new(bowerbird_tmdb::Tmdb::relayed(cache(), address.clone())),
+            shows: Arc::new(bowerbird_tvdb::Tvdb::relayed(cache(), address.clone())),
+            about: bowerbird_http::MetadataClient::relayed(cache(), address.clone(), None),
             address,
-        )),
-        about: bowerbird_http::MetadataClient::relayed(
-            relay_http.clone(),
-            relay_cache.clone(),
-            address,
-            None,
-        ),
+        })
     };
     let relay = Arc::new(Relay::new(
         settings.section()?,
@@ -494,7 +493,13 @@ struct SourceConstants {
     tmdb_url: Option<String>,
     /// In place of [`bowerbird_tvdb::API`].
     tvdb_url: Option<String>,
+    /// In place of the wall clock, for when a relay's config document is due.
+    relay_clock: Option<bowerbird_http::Clock>,
 }
+
+/// A relay answer that sends nothing this long went silent, and is asked again on a new
+/// connection.
+const RELAY_READ_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The one place plugins are chosen.
 fn plugins(
