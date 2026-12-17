@@ -239,3 +239,16 @@ async fn a_removed_film_is_found_as_removed_and_asked_for_again() {
         "{first}"
     );
 }
+
+/// #1829: a real stand-up special from Radarr's metadata service is tagged `standup` from its
+/// TMDB keyword `stand-up comedy`, and keeps TMDB's score.
+#[tokio::test]
+async fn a_recorded_stand_up_special_is_tagged_standup() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (router, session) = started(&dir).await;
+    let lookup = json!({"kind": "film", "tmdb_id": 529_531});
+    let special = rest(&router, &session, "title_lookup", lookup).await;
+    let tags = special["tags"].as_array().expect("tags");
+    assert!(tags.contains(&json!("standup")), "{special}");
+    assert_eq!(special["title"]["facts"]["rating"], 7.9, "{special}");
+}

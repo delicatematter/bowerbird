@@ -223,7 +223,7 @@ Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `meta
 | Aliases | alternative titles | `aliases` and the English names marked `isAlias` | `alternativeTitles` (may be `null`) | `AlternativeTitles` |
 | Poster | yes | `image` | TheTVDB artwork URL | TMDB image, sized to `w342` |
 | Overview, genres | yes | yes; English overview where there is one; TheTVDB's genre names | yes; TheTVDB's genre names (`Anime`, `Talk Show`), so genre Tags differ from TMDB's | yes, TMDB's names |
-| Rating | `vote_average` | absent (`score` is popularity) | `rating`, TheTVDB's users' (#1838) | `MovieRatings.Tmdb` (#1838) |
+| Rating | `vote_average` | absent (`score` is popularity) | `rating`, IMDb's score as text with IMDb's vote count | `MovieRatings.Tmdb` |
 | Keywords | yes | absent | absent | yes |
 | Studios | production companies / networks | the original network, else the latest | the one network | the one `Studio` |
 | Countries | yes | `originalCountry`, alpha-3 mapped to alpha-2 | `originalCountry`, alpha-3 mapped to alpha-2 | absent |

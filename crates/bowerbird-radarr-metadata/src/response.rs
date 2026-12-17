@@ -49,7 +49,6 @@ pub struct Movie {
     pub original_language: Option<String>,
     #[serde(default)]
     pub alternative_titles: Option<Vec<AlternativeTitle>>,
-    /// #1838 checks it against a recorded answer.
     #[serde(default)]
     pub movie_ratings: Option<MovieRatings>,
 }
@@ -170,27 +169,22 @@ mod tests {
         assert!(dune.facts.countries.is_empty(), "the service gives none");
     }
 
-    /// The recorded answers were trimmed of `MovieRatings`; this one is made up in Radarr's
-    /// shape.
+    /// The cases without a TMDB score are made up in the recorded answer's shape.
     #[test]
     fn a_film_has_its_genre_and_tmdbs_rating() {
+        let rated = recorded::<Movie>("movie_529531.json").into_metadata();
+        assert_eq!(rated.facts.genre().as_deref(), Some("Comedy"));
+        assert_eq!(rated.facts.rating.map(Rating::score), Some(7.9));
+        assert_eq!(rated.facts.votes, Some(315));
         let film = |ratings: serde_json::Value| -> TitleMetadata {
             serde_json::from_value::<Movie>(serde_json::json!({
                 "TmdbId": 900002,
                 "Title": "Quiet Orchard",
-                "Genres": ["Comedy", "Romance"],
                 "MovieRatings": ratings,
             }))
             .unwrap()
             .into_metadata()
         };
-        let rated = film(serde_json::json!({
-            "Tmdb": {"Count": 1200, "Value": 7.8, "Type": "User"},
-            "Imdb": {"Count": 90000, "Value": 8.1, "Type": "User"},
-        }));
-        assert_eq!(rated.facts.genre().as_deref(), Some("Comedy"));
-        assert_eq!(rated.facts.rating.map(Rating::score), Some(7.8));
-        assert_eq!(rated.facts.votes, Some(1200));
         let imdb_only = film(serde_json::json!({"Imdb": {"Count": 90000, "Value": 8.1}}));
         assert_eq!(imdb_only.facts.rating, None, "only TMDB's counts");
         assert_eq!(imdb_only.facts.votes, None);

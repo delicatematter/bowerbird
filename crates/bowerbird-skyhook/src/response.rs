@@ -44,7 +44,7 @@ pub struct Show {
     pub original_country: Option<String>,
     #[serde(default)]
     pub genres: Option<Vec<String>>,
-    /// TheTVDB's users' score; #1838 checks it against a recorded answer.
+    /// IMDb's score, sent as text, with IMDb's vote count (`show_360893.json`).
     #[serde(default)]
     pub rating: Option<SourceRating>,
     #[serde(default)]
@@ -221,23 +221,22 @@ mod tests {
         assert_eq!(first.absolute, Some(1));
     }
 
-    /// The recorded answers were trimmed of `rating`; these are made up in Sonarr's shape.
+    /// The score as a number and the unrated case are made up in the recorded answer's shape.
     #[test]
     fn a_show_has_its_genre_and_rating_and_none_without_votes() {
+        let rated = recorded("show_360893.json").into_metadata(Kind::Show);
+        assert_eq!(rated.facts.genre().as_deref(), Some("Drama"));
+        assert_eq!(rated.facts.rating.map(Rating::score), Some(9.3));
+        assert_eq!(rated.facts.votes, Some(1_080_059));
         let show = |rating: serde_json::Value| -> TitleMetadata {
             serde_json::from_value::<Show>(serde_json::json!({
                 "tvdbId": 900001,
                 "title": "Harbor Lights",
-                "genres": ["Drama", "Mini-Series"],
                 "rating": rating,
             }))
             .unwrap()
             .into_metadata(Kind::Show)
         };
-        let rated = show(serde_json::json!({"count": 1200, "value": "8.6"}));
-        assert_eq!(rated.facts.genre().as_deref(), Some("Drama"));
-        assert_eq!(rated.facts.rating.map(Rating::score), Some(8.6));
-        assert_eq!(rated.facts.votes, Some(1200));
         let number = show(serde_json::json!({"count": 3, "value": 7.25}));
         assert_eq!(number.facts.rating.map(Rating::score), Some(7.3));
         let unrated = show(serde_json::json!({"count": 0, "value": 0}));
