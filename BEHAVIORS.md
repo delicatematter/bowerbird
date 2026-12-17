@@ -725,6 +725,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `an_event_keeps_a_titles_name_and_year_and_not_how_its_source_describes_it` (`crates/bowerbird-store/src/event_log.rs`); `an_event_older_than_five_months_loses_its_titles_source_text_and_keeps_its_place`, `a_removed_titles_source_text_goes_at_five_months_and_asked_again_it_is_refreshed` (`crates/bowerbird-wants/src/retention.rs`)
   - Code: `DESCRIBED` (`bowerbird-core/src/title.rs`); `event_log::append`, `event_log::forget_described_before`; `want::forget_removed`; `Retention::forget_described`
   - Mutated: `append` not dropping the text: the first test fails; `warning.titles` passed by: the first fails; the cutoff two days later: both `retention` tests fail; `metadata_at` cleared on a removed film: the last fails (never due)
+- **6.17** A refresh that changes what a film or show shows leaves one line in Activity. The line names a new name, the tags added and removed, and a new poster. A refresh that changes none of these leaves no line. A refresh changes only the tags the Classifier gave. A tag a person added or removed stays as it is.
+  - Tests: `a_refresh_logs_the_tags_and_poster_it_changed_but_keeps_a_persons_tags`, `a_refresh_that_changes_nothing_logs_nothing`, `a_refresh_takes_the_new_name_and_keeps_the_old_as_an_alias` (`crates/bowerbird-wants/src/want.rs`); `ui/scripts/activity-events.test.ts`
+  - Code: `want::refresh_change`, `tag::replace_classified` (`bowerbird-wants`)
+  - Mutated: Tags and poster never told: the first test fails; a line logged when nothing changed: the second fails; the line's change left off the page failed `ui/scripts/activity-events.test.ts`
 
 ## 7. When things go wrong
 

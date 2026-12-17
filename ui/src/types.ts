@@ -1499,7 +1499,7 @@ export type LoggedEvent = {
   /**
    * What changed, in words: a new Profile and what it did, as `want_changed` says it
    * (`profile hd → 4k · searching 1 for better`), `never upgrade on`, `matched`,
-   * `renamed from <old>`.
+   * `renamed from <old> · tagged <new> · untagged <gone> · new poster`.
    */
   change: string;
   name: "title_changed";

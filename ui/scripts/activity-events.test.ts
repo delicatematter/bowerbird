@@ -140,6 +140,20 @@ test("a folded run of matches opens to lines that each read matched", async () =
   assert.doesNotMatch(lines.join("\n"), /Updated/);
 });
 
+/** Mutation: `title_changed` drops its `change`: the line reads "Bowerbird updated Lantern Harbor (2019):". */
+test("a refresh's line reads the Tags it removed", async () => {
+  const refreshed = {
+    id: "e1",
+    happened_at: AT,
+    name: "title_changed",
+    by: null,
+    change: "untagged netflix, us · new poster",
+    title: TITLE,
+  };
+  const shown = await mount(Activity, "/activity", page([refreshed]));
+  assert.match(shown.text(), /Bowerbird updated Lantern Harbor \(2019\): untagged netflix, us · new poster/);
+});
+
 const scanned = (id: string, by: string | null) => ({
   id,
   happened_at: AT,

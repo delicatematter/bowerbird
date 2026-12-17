@@ -1603,8 +1603,14 @@ pub fn refresh_title(
             )));
         }
     }
-    let (refreshed, mut logged) =
-        refresh_in(&transaction, title_id, metadata, Announced::Later, today)?;
+    let (refreshed, mut logged) = refresh_in(
+        &transaction,
+        title_id,
+        metadata,
+        Announced::Later,
+        true,
+        today,
+    )?;
     logged.extend(fulfill(&transaction, title_id)?);
     transaction.commit()?;
     publish(bus, logged);
@@ -1613,12 +1619,14 @@ pub fn refresh_title(
 
 /// [`refresh_title`] in the caller's transaction; publish the Events after commit.
 /// `announced` is when Parts the Title lacks became known: [`Announced::Before`] at a first
-/// match, so `future` never takes a show's back catalog.
+/// match, so `future` never takes a show's back catalog. `tags_and_poster` is false under a
+/// match or merge, whose own `title_changed` stands for what it changed.
 fn refresh_in(
     transaction: &Connection,
     title_id: &TitleId,
     metadata: &TitleMetadata,
     announced: Announced,
+    tags_and_poster: bool,
     today: &str,
 ) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
     let want = match held_by(transaction, title_id, None)? {
@@ -1631,7 +1639,7 @@ fn refresh_in(
         )));
     }
     let mut record = read_title(transaction, title_id)?;
-    let renamed_from = (record.name != metadata.name).then(|| record.name.clone());
+    let shown = record.title();
     // Earlier names stay aliases, so releases under them still match after a rename.
     let earlier: Vec<String> = std::iter::once(record.name.clone())
         .chain(record.aliases.iter().cloned())
@@ -1643,14 +1651,16 @@ fn refresh_in(
         &record.name,
         metadata.aliases.iter().cloned().chain(earlier),
     );
+    // Taken before merge_holders: a holder's merge logs its own Event.
+    let change = refresh_change(&shown, &record.title(), tags_and_poster);
     let (mut logged, moved) = merge_holders(transaction, &mut record, &before)?;
-    if let Some(old) = renamed_from {
+    if let Some(change) = change {
         logged.push(event_log::append(
             transaction,
             &Event::TitleChanged {
                 by: None,
                 title: record.title(),
-                change: format!("renamed from {old}"),
+                change,
             },
         )?);
     }
@@ -1678,6 +1688,36 @@ fn refresh_in(
         &refreshed.unlisted,
     )?);
     Ok((refreshed, logged))
+}
+
+/// What a refresh changed that a person sees, as `title_changed` says it: `renamed from
+/// <old> · tagged <new> · untagged <gone> · new poster`; `None` when nothing.
+fn refresh_change(before: &Title, after: &Title, tags_and_poster: bool) -> Option<String> {
+    let mut said = Vec::new();
+    if before.name != after.name {
+        said.push(format!("renamed from {}", before.name));
+    }
+    if tags_and_poster {
+        let listed = |of: &Title, not_in: &Title| {
+            (of.tags.iter())
+                .filter(|tag| !not_in.tags.contains(tag))
+                .map(Tag::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        for (verb, tags) in [
+            ("tagged", listed(after, before)),
+            ("untagged", listed(before, after)),
+        ] {
+            if !tags.is_empty() {
+                said.push(format!("{verb} {tags}"));
+            }
+        }
+        if before.poster != after.poster {
+            said.push("new poster".into());
+        }
+    }
+    (!said.is_empty()).then(|| said.join(" · "))
 }
 
 /// Fills a Title a scan adopted, which has no Want, from the metadata source: its name,
@@ -1779,8 +1819,14 @@ fn join(
     let mut logged = warning::close_not_merged_of(transaction, &adopted.id)?;
     let moved = merge(transaction, &mut held, adopted)?;
     write_title(transaction, &held)?;
-    let (refreshed, refresh_logged) =
-        refresh_in(transaction, &held.id, metadata, Announced::Later, today)?;
+    let (refreshed, refresh_logged) = refresh_in(
+        transaction,
+        &held.id,
+        metadata,
+        Announced::Later,
+        false,
+        today,
+    )?;
     logged.extend(refresh_logged);
     if let Some(want_id) = held_by(transaction, &held.id, None)? {
         let want = get(transaction, &want_id)?;
@@ -1963,7 +2009,14 @@ fn take_match(
     record.aliases.clear();
     record.namesakes = namesakes;
     write_title(transaction, &record)?;
-    refresh_in(transaction, &title_id, metadata, Announced::Before, today)
+    refresh_in(
+        transaction,
+        &title_id,
+        metadata,
+        Announced::Before,
+        false,
+        today,
+    )
 }
 
 /// The Title as matched, and its `title_changed` to publish after commit.
@@ -7188,13 +7241,10 @@ mod tests {
             let renamed = title(connection, &title_id)?;
             assert_eq!(renamed.name, "The Night Ferry");
             assert_eq!(renamed.aliases, ["Nattfärjan", "Night Ferry"]);
-            let change: String = connection.query_row(
-                "SELECT json_extract(payload, '$.change') FROM event
-                 WHERE name = 'title_changed' ORDER BY id DESC LIMIT 1",
-                [],
-                |row| row.get(0),
-            )?;
-            assert_eq!(change, "renamed from Night Ferry");
+            assert_eq!(
+                title_changes(connection)?.last().map(String::as_str),
+                Some("renamed from Night Ferry")
+            );
 
             metadata.aliases = Vec::new();
             refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
@@ -7205,6 +7255,87 @@ mod tests {
                 ["Nattfärjan", "Night Ferry"],
                 "a later refresh keeps earlier names"
             );
+            Ok(())
+        })
+        .await;
+    }
+
+    /// Each `title_changed` change, oldest first.
+    fn title_changes(connection: &Connection) -> rusqlite::Result<Vec<String>> {
+        connection
+            .prepare(
+                "SELECT json_extract(payload, '$.change') FROM event
+                 WHERE name = 'title_changed' ORDER BY id",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_refresh_logs_the_tags_and_poster_it_changed_but_keeps_a_persons_tags() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let mut metadata = show_metadata();
+            metadata.facts.genres = vec!["drama".into(), "mystery".into()];
+            metadata.poster = Some("https://posters.example/a.jpg".into());
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                TODAY,
+                date::now_seconds(),
+                &adopts_nothing(),
+                None,
+            )?;
+            let title_id = want.title.id.clone();
+            let [added, removed] = ["favorite", "drama"].map(|raw| Tag::new(raw).unwrap());
+            tag::set(connection, &title_id, &added, TagOrigin::Added)?;
+            tag::set(connection, &title_id, &removed, TagOrigin::Removed)?;
+            let logged = title_changes(connection)?.len();
+
+            metadata.facts.genres = vec!["comedy".into()];
+            metadata.poster = Some("https://posters.example/b.jpg".into());
+            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert_eq!(
+                title_changes(connection)?[logged..],
+                ["tagged comedy · untagged mystery · new poster"]
+            );
+            let tags = title(connection, &title_id)?.tags;
+            assert!(tags.contains(&added), "a person's Tag stays");
+            assert!(
+                !tags.contains(&removed),
+                "a Tag a person removed stays removed"
+            );
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_refresh_that_changes_nothing_logs_nothing() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[1], &[], false)), "local")?;
+            let mut metadata = show_metadata();
+            metadata.facts.genres = vec!["drama".into()];
+            metadata.poster = Some("https://posters.example/a.jpg".into());
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &metadata,
+                None,
+                TODAY,
+                date::now_seconds(),
+                &adopts_nothing(),
+                None,
+            )?;
+            let logged = title_changes(connection)?;
+            refresh_title(connection, &bus, &want.title.id, &metadata, TODAY)?;
+            assert_eq!(title_changes(connection)?, logged);
             Ok(())
         })
         .await;

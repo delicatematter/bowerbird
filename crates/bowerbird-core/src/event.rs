@@ -75,14 +75,14 @@ pub enum Event {
         want: Want,
     },
     /// A Title changed: its Profile, a match of one a scan adopted,
-    /// several it could be, or a refresh that renamed it.
+    /// several it could be, or a refresh that changed its name, Tags or poster.
     TitleChanged {
         /// The Caller, as `Caller` displays; none when Bowerbird did it.
         by: Option<String>,
         title: Title,
         /// What changed, in words: a new Profile and what it did, as `want_changed` says it
         /// (`profile hd → 4k · searching 1 for better`), `never upgrade on`, `matched`,
-        /// `renamed from <old>`.
+        /// `renamed from <old> · tagged <new> · untagged <gone> · new poster`.
         change: String,
     },
     /// A person or agent gave the Title the Tag; `title` is after the change.
