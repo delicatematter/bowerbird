@@ -56,6 +56,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 - No sentence explains how Bowerbird works, what a page is for, or what a control does in general.
 - One word per state, the same word everywhere.
 - A count says what it counts. A reason is a short phrase with its numbers.
+- Wants' head counts the shown state tab and names it unless it is All: "0 Wants · Open" (#2440, `ui/scripts/wants-page.test.ts`).
 - A line never ends on a separator (`dotJoined`). Two times side by side each say what they measure: "Stalled for 3 d · reported 26 s ago". `ui/scripts/miss-reasons.test.ts` holds it for a miss.
 - A fact that was a sentence becomes a labeled value, a table column or a short reason. When no operation gives the value, the page leaves it out and an issue asks for it.
 - Empty states are one short line and one action ([below](#an-empty-list-reads-one-way)). Buttons are a verb and an object.

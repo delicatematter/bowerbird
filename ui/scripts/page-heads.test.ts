@@ -71,7 +71,7 @@ const summary = (page: Page) => {
 // Mutation: Trackers draws its "1 of 1 on" as a span of its own after the heading: no summary in the head.
 test("Library, Wants, Downloads and Trackers put their summary in one place in the head", BOUNDED, async () => {
   assert.equal(summary(await mount(Library, "/", answers)), "3 Titles");
-  assert.equal(summary(await mount(Wants, "/wants", answers)), "2 Wants");
+  assert.equal(summary(await mount(Wants, "/wants", answers)), "2 Wants · Open");
   assert.equal(summary(await mount(Downloads, "/downloads", answers)), "qBittorrent Answering");
   assert.equal(summary(await mount(Trackers, "/settings/trackers", answers)), "0 of 1 on");
 });

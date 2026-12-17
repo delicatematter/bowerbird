@@ -243,3 +243,53 @@ test("a Want for one episode of a long show counts its Scope on Wants, the show 
   assert.equal(heldOf(shelf[0]), "3 of 10");
   assert.equal(frameCount(shelf[0]), 10);
 });
+
+// #2440: the head counts the shown tab from the same `by_state` the tabs read, and says which tab.
+const only = (found: HTMLElement[]) => {
+  assert.equal(found.length, 1);
+  return words(found[0]);
+};
+const head = (page: Page) => only(page.findAll((element) => element.matches(".page-head > .head-summary")));
+const pressed = (page: Page) => only(page.findAll((element) => element.getAttribute("aria-pressed") === "true"));
+const listedBy = (by_state: { state: string; wants: number }[]) => ({
+  ...answers,
+  want_list: (args: Record<string, unknown>) => {
+    const states = args.states as string[] | undefined;
+    const kept = by_state.filter((row) => (states ? states.includes(row.state) : !["available", "canceled"].includes(row.state)));
+    return { items: [], total: kept.reduce((sum, row) => sum + row.wants, 0), next_offset: null, by_state };
+  },
+});
+
+// Mutations: `headCount` leaving out the tab's word: "0 Wants" on Open, as in the issue. `tabOf`
+// always answering Open: "0 Wants · Open" on Canceled.
+test("with only a canceled Want, the head counts the shown tab and names it", async () => {
+  const canceledOnly = listedBy([{ state: "canceled", wants: 1 }]);
+  const open = await mount(Wants, "/wants", canceledOnly);
+  assert.equal(head(open), "0 Wants · Open");
+  assert.equal(pressed(open), "Open0");
+  const canceled = await mount(Wants, "/wants?state=canceled", canceledOnly);
+  assert.equal(head(canceled), "1 Want · Canceled");
+  assert.equal(pressed(canceled), "Canceled1");
+  const all = await mount(Wants, "/wants?state=all", canceledOnly);
+  assert.equal(head(all), "1 Want");
+  assert.equal(pressed(all), "All1");
+});
+
+// Mutations: the same two; under the second, the Missing head reads 3 beside a tab of 2.
+test("with Wants in several states, the head reads the number of the tab it shows", async () => {
+  const mixed = listedBy([
+    { state: "missing", wants: 2 },
+    { state: "downloading", wants: 1 },
+    { state: "available", wants: 3 },
+    { state: "canceled", wants: 1 },
+  ]);
+  const shown = ["", "?state=missing", "?state=downloading", "?state=available", "?state=canceled", "?state=all"];
+  const heads = [];
+  for (const query of shown) {
+    const page = await mount(Wants, `/wants${query}`, mixed);
+    assert.equal(head(page).split(" ")[0], pressed(page).match(/\d+$/)?.[0], query);
+    heads.push(head(page));
+  }
+  assert.deepEqual(heads, ["3 Wants · Open", "2 Wants · Missing", "1 Want · Downloading", "3 Wants · Done", "1 Want · Canceled", "7 Wants"]);
+  assert.equal(head(await mount(Wants, "/wants?state=stalled", mixed)), "0 Wants · Stalled", "a state no Want is in counts 0");
+});

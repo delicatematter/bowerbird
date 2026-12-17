@@ -21,7 +21,9 @@ import { SORTS, addressOf, filterOf, statesOf, type Shown } from "../wants-filte
 import { PageHead } from "../page-head";
 import {
   WANT_STATE_LABEL,
+  countOf,
   countOfWhole,
+  dotJoined,
   dateLabel,
   linesOutDate,
   pillClass,
@@ -41,27 +43,23 @@ const CLOSED: WantState[] = ["available", "canceled"];
 /** The counts as `want_list` last served them, so they hold still while another filter loads. */
 const COUNTS = "want_list:by_state";
 
-/** `whole`: how many the tab shows with no name, read beside a list narrowed by one. */
-type Answer = WantListOutput & { whole?: number };
-
 export function Wants() {
   const { query } = useLocation();
   const filter = filterOf(query, EVERY);
   const { name, shown, sort } = filter;
-  const list = usePagedList<ListedWant, Answer>({
+  const list = usePagedList<ListedWant, WantListOutput>({
     key: `want_list:${name}:${shown}:${sort}`,
     page: PAGE,
-    read: (offset, limit): Promise<Answer> => {
+    read: (offset, limit): Promise<WantListOutput> => {
       const states = statesOf(shown, EVERY);
-      // Under a name, the count reads as the Library's does: of every Want the tab shows.
-      // The tab counts come from that read too, so a name never narrows them.
+      // Under a name, this read supplies only the tab counts, so a name never narrows them.
       const every: Promise<WantListOutput | undefined> =
         name && offset === 0 ? call<WantListOutput>("want_list", { states, limit: 1 }) : Promise.resolve(undefined);
       const page = call<WantListOutput>("want_list", { name: name || undefined, states, sort, offset, limit });
       return Promise.all([page, every]).then(([listed, every]) => {
         if (!name) remember(COUNTS, listed.by_state);
         else if (every) remember(COUNTS, every.by_state);
-        return { ...listed, whole: every ? every.total : name ? list.last?.whole : undefined };
+        return listed;
       });
     },
     rereadOn: (change, wants) => rereadsWants(change, wants.flatMap((want) => want.summary.downloads)),
@@ -83,7 +81,7 @@ export function Wants() {
     <section>
       <PageHead
         title="Wants"
-        summary={total !== undefined && countOfWhole(total, list.last?.whole, "Want")}
+        summary={counts && total !== undefined && headCount(total, !!name, tabOf(counts, none ? "all" : shown))}
         tabs={counts && !none && <StateCounts counts={counts} shown={shown} onShow={show} />}
       />
       {!none && (
@@ -135,11 +133,13 @@ function rereadsWants(change: LiveMessage, downloads: DownloadProgress[]): boole
   return change.nudge.name === "download" && wordChanged(change.nudge.download, downloads);
 }
 
-/** Open, each state with its count, then All: each a filter. */
-function StateCounts({ counts, shown, onShow }: { counts: StateCount[]; shown: Shown; onShow: (shown: Shown) => void }) {
+type Tab = { value: Shown; label: string; wants: number; trouble?: boolean };
+
+/** Open, each state with its count, then All. */
+function tabsOf(counts: StateCount[]): Tab[] {
   const sum = (rows: StateCount[]) => rows.reduce((total, row) => total + row.wants, 0);
   const open = counts.filter((row) => !CLOSED.includes(row.state));
-  const buttons: { value: Shown; label: string; wants: number; trouble?: boolean }[] = [
+  return [
     { value: "open", label: "Open", wants: sum(open) },
     ...counts.map((row) => ({
       value: row.state,
@@ -149,6 +149,21 @@ function StateCounts({ counts, shown, onShow }: { counts: StateCount[]; shown: S
     })),
     { value: "all", label: "All", wants: sum(counts) },
   ];
+}
+
+/** A state no Want is in has no row, so no tab: it counts 0. Open and All always have one, so the fallback is a state. */
+function tabOf(counts: StateCount[], shown: Shown): Tab {
+  return tabsOf(counts).find((tab) => tab.value === shown) ?? { value: shown, label: WANT_STATE_LABEL[shown as WantState], wants: 0 };
+}
+
+/** The head's count (#2440). */
+function headCount(listed: number, named: boolean, tab: Tab): string {
+  const count = named ? countOfWhole(listed, tab.wants, "Want") : countOf(tab.wants, "Want");
+  return tab.value === "all" ? count : dotJoined([count, tab.label]);
+}
+
+function StateCounts({ counts, shown, onShow }: { counts: StateCount[]; shown: Shown; onShow: (shown: Shown) => void }) {
+  const buttons = tabsOf(counts);
   return (
     <div className="segmented want-counts" role="group" aria-label="State">
       {buttons.map((button) => {
