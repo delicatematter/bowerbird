@@ -312,8 +312,8 @@ async fn a_failing_refresh_keeps_the_stored_data_and_backs_off() {
     assert_eq!(library.expired().await, [vec![ids[0].clone()]]);
 }
 
-/// #2170: a show whose source lists no episodes holds one a scan numbered. Its each-run
-/// refresh takes that answer, so it no longer reads Expired. One lookup a run.
+/// #2170: a show whose source lists no episodes holds one a scan numbered. Its weekly
+/// refresh takes that answer, so it no longer reads Expired.
 #[tokio::test(start_paused = true)]
 async fn a_show_whose_source_never_listed_its_episodes_is_refreshed() {
     let start = now();
@@ -365,5 +365,11 @@ async fn a_show_whose_source_never_listed_its_episodes_is_refreshed() {
 
     library.run(start + DAY).await;
     assert!(library.expired().await.is_empty(), "refreshed");
-    assert_eq!(source.lookups(&empty), 2, "one lookup a run");
+    assert_eq!(
+        source.lookups(&empty),
+        1,
+        "a show with more to come rests a week"
+    );
+    library.run(start + 7 * DAY).await;
+    assert_eq!(source.lookups(&empty), 2);
 }

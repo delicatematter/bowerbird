@@ -229,10 +229,16 @@
 **Revisit if:** packs often arrive while singles download; or a pack that betters the season's files with one episode missing should be taken.
 
 ### Refresh times live in memory
-**Chose:** the worker remembers in memory when it last refreshed each matched show whose Want is open, or done with `future` on (`want::refreshed_shows`), and each film whose open Want reads Unreleased (`want::unreleased_films`), refreshing each once per `title_refresh` run (daily by default), or at most once a week once its `status` says ended, paced with matches through the same spacing. After a restart nothing is due until the next run.
+**Chose:** the worker remembers in memory when it last refreshed each matched show whose Want is open, or done with `future` on (`want::refreshed_shows`), and each film whose open Want reads Unreleased (`want::unreleased_films`). A `title_refresh` run (daily by default) looks each up once its rest since then is over (`pacing::refresh_rest`), paced with matches through the same spacing. After a restart nothing is due until the next run; that run looks up every such Title once.
 **Over:** a table of refresh times.
 **Because:** a refresh is idempotent and cheap behind the File cache, and the pacer spreads the post-restart round.
-**Revisit if:** restarts are frequent and libraries large enough that the round after one matters.
+**Revisit if:** restarts are frequent and libraries large enough that the round after one matters ([#2260](https://github.com/delicatematter/bowerbird/issues/2260)).
+
+### A Title's refresh follows its release date ([#2245](https://github.com/delicatematter/bowerbird/issues/2245))
+**Chose:** a Title is out once every Part is out (`part::is_out`) and, for a show, its status is ended; it is then refreshed only by age. A show with an episode airing within 7 days rests nothing between runs. Anything else to come rests a week. An open Want no longer makes a lookup daily.
+**Over:** daily for every open Want's show and unreleased film, weekly for an ended show (6.3 before #2245); weekly for a show in mid-season too.
+**Because:** a product decision. Mid-season stays daily: weekly would list a new episode up to a week late, and the Feed lookup (3.12) catches only one a Tracker posts. For a library of several hundred titles, about 120 lookups a day before and 32 after (estimate in #2264).
+**Revisit if:** a show whose status stays continuing for years after its last episode holds many libraries' lookups weekly.
 
 ### A Feed Release for an unlisted episode looks its show up again, past the File cache ([#1770](https://github.com/delicatematter/bowerbird/issues/1770))
 **Chose:** before a Feed pass judges, each matched show a Release names a season or episode of that its Title lacks, and its Scope would take, is refreshed at once, unless this process refreshed it in the last hour (the same in-memory clock as `title_refresh`'s). The lookup runs inside `past_the_cache`, a task-local the Metadata sources' client reads. It takes no turn from the match pacer. What the source still lacks is kept as a `not_listed` Feed reject, ahead of Decide's own.

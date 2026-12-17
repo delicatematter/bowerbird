@@ -198,7 +198,7 @@ impl Life {
         self.tick().await;
     }
 
-    /// The source lists `title` now, and the daily refresh reads it.
+    /// The source lists `title` now, and a `title_refresh` run reads it if due.
     async fn refresh(&mut self, title: TitleMetadata) {
         self.source.lists(title);
         self.engine.refresh_titles_since(self.now).await.unwrap();
@@ -431,12 +431,14 @@ async fn a_shows_one_want_lives_from_not_matched_to_done_and_back_on_one_id() {
 
     // New episodes: season 2 grows, then the show ends.
     let grown = [(1, 1), (1, 2), (2, 1), (2, 2)];
+    life.now += 7 * 86_400;
     life.refresh(lantern_bay(ShowStatus::Continuing, &grown))
         .await;
     assert_eq!(life.word().await, "missing", "S02E02 joins");
     life.feed(&[&web("S02E02", "1080p")]).await;
     life.complete().await;
     assert_eq!(life.word().await, "may_return");
+    life.now += 7 * 86_400;
     life.refresh(lantern_bay(ShowStatus::Ended, &grown)).await;
     assert_eq!(life.word().await, "available", "ended");
     assert_eq!(life.count("want_fulfilled").await, 2);
@@ -647,11 +649,11 @@ async fn a_film_with_only_a_premiere_is_searched_once_out() {
     }
 }
 
-/// BEHAVIORS.md 6.11: a film reading Unreleased is looked up at each `title_refresh` run,
-/// so a date its source announces later is learned and the film searched once out. Once
-/// out, it is not looked up again.
+/// BEHAVIORS.md 6.11, #2245: a film reading Unreleased is looked up about weekly, so a
+/// date its source announces later is learned and the film searched once out. Once out, it
+/// is not looked up again.
 #[tokio::test(start_paused = true)]
-async fn an_unreleased_film_learns_its_date_at_each_refresh() {
+async fn an_unreleased_film_is_looked_up_weekly_and_learns_its_date() {
     let asked = json!({"profile_id": "hd", "kind": "film", "name": "Saltmere"});
     let mut life = Life::new(asked).await;
     let undated = TitleMetadata {
@@ -665,19 +667,22 @@ async fn an_unreleased_film_learns_its_date_at_each_refresh() {
 
     let matched = life.source.lookups();
     life.now += 86_400;
-    life.refresh(undated).await;
-    assert_eq!(life.source.lookups(), matched + 1, "one lookup a run");
+    life.refresh(undated.clone()).await;
+    assert_eq!(life.source.lookups(), matched + 1, "the first run");
+    life.now += 86_400;
+    life.refresh(undated.clone()).await;
+    assert_eq!(life.source.lookups(), matched + 1, "a day on, it rests");
     assert_eq!(life.word().await, "unreleased");
     assert_eq!(life.feed.searches(), 0);
 
-    life.now += 86_400;
+    life.now += 6 * 86_400;
     life.refresh(cinema_only("Saltmere", "2007-11-19")).await;
-    assert_eq!(life.source.lookups(), matched + 2);
+    assert_eq!(life.source.lookups(), matched + 2, "a week on");
     assert_eq!(life.word().await, "missing");
     life.run().await;
     assert!(life.feed.searches() > 0, "searched once out");
 
-    life.now += 86_400;
+    life.now += 7 * 86_400;
     life.refresh(cinema_only("Saltmere", "2007-11-19")).await;
     assert_eq!(life.source.lookups(), matched + 2, "out: not looked up");
 }

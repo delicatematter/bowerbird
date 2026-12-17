@@ -247,12 +247,23 @@ struct ProbeFailure {
     error: String,
 }
 
-/// What `title_refresh` looks up each run: shows a lookup may add to or redate, and films
-/// waiting on a date (#1788). Every other filled Title is looked up by age ([`AgedRefresh`]).
-fn refreshed_titles(connection: &rusqlite::Connection) -> Result<Vec<Title>, StoreError> {
+/// What `title_refresh` looks up, each with its rest ([`pacing::refresh_rest`]): shows a
+/// lookup may add to or redate, and films waiting on a date (#1788), until out. Every other
+/// filled Title is looked up by age ([`AgedRefresh`]).
+fn refreshed_titles(
+    connection: &rusqlite::Connection,
+    now: i64,
+) -> Result<Vec<(Title, i64)>, StoreError> {
     let mut titles = want::refreshed_shows(connection)?;
     titles.extend(want::unreleased_films(connection)?);
-    Ok(titles)
+    let mut rested = Vec::with_capacity(titles.len());
+    for title in titles {
+        let parts = want::parts(connection, &title.id)?;
+        if let Some(rest) = pacing::refresh_rest(&title, &parts, now) {
+            rested.push((title, rest));
+        }
+    }
+    Ok(rested)
 }
 
 async fn folder_exists(path: &Path) -> bool {
@@ -870,13 +881,32 @@ impl Engine {
         })
     }
 
-    /// The `title_refresh` run started at `since`: every Title to refresh and not refreshed
-    /// since is due, paced with matches. Answers how many Titles there are.
+    /// The `title_refresh` run started at `since`: every Title whose rest is over is due,
+    /// paced with matches. Answers how many are due.
     pub async fn refresh_titles_since(&self, since: i64) -> Result<usize, StoreError> {
         *self.inner.refresh_since.lock().await = Some(since);
-        let titles = self.inner.store.call(|c| refreshed_titles(c)).await?;
+        let titles = self
+            .inner
+            .store
+            .call(move |c| refreshed_titles(c, since))
+            .await?;
+        let due = self.refreshes_due(titles, since, since).await;
         self.inner.wake.notify_one();
-        Ok(titles.len())
+        Ok(due.len())
+    }
+
+    /// Of `titles` with their rests, those due a `title_refresh` lookup at `now`, most
+    /// overdue first.
+    async fn refreshes_due(&self, titles: Vec<(Title, i64)>, since: i64, now: i64) -> Vec<Title> {
+        let refreshed = self.inner.refreshed.lock().await;
+        pacing::due(
+            now,
+            titles.into_iter().map(|(title, rest)| {
+                let last_at = refreshed.get(&title.id).copied();
+                let at = pacing::refresh_due_at(last_at, rest, since, now);
+                (title, at)
+            }),
+        )
     }
 
     /// Advances every running Job as far as it goes now, file work included. A failing Job
@@ -1772,35 +1802,24 @@ impl Engine {
         let (titles, filled) = self
             .inner
             .store
-            .call(|c| Ok((refreshed_titles(c)?, want::filled_titles(c)?)))
+            .call(move |c| Ok((refreshed_titles(c, now)?, want::filled_titles(c)?)))
             .await?;
         self.warn_expired(&filled, now).await?;
         let Some(since) = *self.inner.refresh_since.lock().await else {
             return Ok(());
         };
-        let mut refreshed = self.inner.refreshed.lock().await;
-        refreshed.retain(|id, _| titles.iter().any(|title| title.id == *id));
+        (self.inner.refreshed.lock().await)
+            .retain(|id, _| titles.iter().any(|(title, _)| title.id == *id));
         // First, so the pacer always takes it.
         let aged = {
-            let each_run: Vec<(Title, i64)> = (filled.into_iter())
-                .filter(|(title, _)| !titles.iter().any(|t| t.id == title.id))
+            let by_age: Vec<(Title, i64)> = (filled.into_iter())
+                .filter(|(title, _)| !titles.iter().any(|(t, _)| t.id == title.id))
                 .collect();
-            self.inner.aged.lock().await.due(now, &each_run)
+            self.inner.aged.lock().await.due(now, &by_age)
         };
         let mut due: Vec<(Title, bool)> = aged.into_iter().map(|title| (title, true)).collect();
-        due.extend(
-            pacing::due(
-                now,
-                titles.into_iter().map(|title| {
-                    let last_at = refreshed.get(&title.id).copied();
-                    let at = pacing::refresh_due_at(last_at, title.status, since, now);
-                    (title, at)
-                }),
-            )
-            .into_iter()
-            .map(|title| (title, false)),
-        );
-        drop(refreshed);
+        let each_run = self.refreshes_due(titles, since, now).await;
+        due.extend(each_run.into_iter().map(|title| (title, false)));
         let taken = pacer.take(now, due.len());
         drop(pacer);
         if !due.is_empty() {

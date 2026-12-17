@@ -1615,6 +1615,31 @@ impl ShowLife {
             .collect()
     }
 
+    /// Calls `title_refresh` for the show, looking it up in `metadata`.
+    async fn refresh_asked(&self, metadata: Arc<dyn MetadataSource>) {
+        let world = &self.h.world;
+        let mut registry = bowerbird_core::Registry::default();
+        bowerbird_metadata::register(
+            &mut registry,
+            &metadata,
+            &world.store,
+            &world.bus,
+            &world.library_config,
+            &bowerbird_cache::Caches::new(world.dir.path().join("cache")),
+            &bowerbird_wants::testing::served(),
+            world.mode,
+        )
+        .unwrap();
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let input = serde_json::json!({ "title_id": self.want.title.id });
+        registry
+            .call(context, "title_refresh", input)
+            .await
+            .unwrap();
+    }
+
     async fn refresh(&self, metadata: Arc<dyn MetadataSource>) -> Engine {
         let engine = self.engine(metadata);
         engine
@@ -1653,14 +1678,16 @@ async fn a_show_is_done_once_it_ends_and_reopens_when_it_returns() {
         .await;
     assert_eq!(life.state().await, WantState::Available, "ended");
     assert_eq!(life.events("want_fulfilled").await, 1);
-    life.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &two))
+    // Out and ended, it is looked up only by age (#2245): these are asked for.
+    life.refresh_asked(show_source(NIGHT_FERRY, ShowStatus::Ended, &two))
         .await;
     assert_eq!(life.events("want_fulfilled").await, 1, "logged once");
 
     let three = [two[0], two[1], (3, 1, AIRED)];
-    let engine = life
-        .refresh(show_source(NIGHT_FERRY, ShowStatus::Continuing, &three))
+    life.refresh_asked(show_source(NIGHT_FERRY, ShowStatus::Continuing, &three))
         .await;
+    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &three));
+    engine.pace().await;
     assert_ne!(life.state().await, WantState::Available, "reopened");
     life.place_all(&engine).await;
     assert_eq!(life.parts().await[2], (3, 1, PartState::Available));
@@ -1895,10 +1922,10 @@ impl ShowLife {
     }
 }
 
-/// An open Want's show is
-/// looked up at each daily run.
+/// #2245. A
+/// continuing show between seasons, its Want open, is looked up once a week.
 #[tokio::test(start_paused = true)]
-async fn an_open_wants_show_is_looked_up_daily() {
+async fn a_continuing_show_between_seasons_is_looked_up_weekly() {
     let listed = [(1, 1, AIRED), (2, 1, AIRED)];
     let life = ShowLife::new(
         &[],
@@ -1909,18 +1936,54 @@ async fn an_open_wants_show_is_looked_up_daily() {
     let lookups = life
         .lookups(
             show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
-            &[0, 1],
+            &[0, 1, 6, 7, 8, 14],
         )
         .await;
-    assert_eq!(lookups, [1, 2]);
+    assert_eq!(lookups, [1, 1, 1, 2, 2, 3]);
 }
 
-/// #1057: a done Want with `future` on is looked up "weekly once ended, as today", so the
-/// show returning reopens it.
+/// #2245: a show in mid-season is looked up daily while an episode airs within 7 days, so
+/// each new one is listed the day it comes out; weekly once none does.
 #[tokio::test(start_paused = true)]
-async fn a_done_show_taking_new_episodes_is_looked_up_weekly_once_ended() {
-    let listed = [(1, 1, AIRED), (2, 1, AIRED)];
+async fn a_show_with_an_episode_airing_within_a_week_is_looked_up_daily() {
+    let today = bowerbird_core::date::now_seconds().div_euclid(86_400);
+    let in_three_days = bowerbird_core::date::date(today + 3);
+    let listed = [(1, 1, AIRED), (1, 2, Some(in_three_days.as_str()))];
     let life = ShowLife::new(
+        &[],
+        show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+    )
+    .await;
+    let lookups = life
+        .lookups(
+            show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
+            &[0, 1, 2, 3, 4, 9, 10],
+        )
+        .await;
+    assert_eq!(
+        lookups,
+        [1, 2, 3, 4, 4, 4, 5],
+        "daily up to the day it airs, then a week from the last"
+    );
+}
+
+/// #2245. An ended show whose
+/// episodes are all out is not looked up by the run, its Want open or done taking new
+/// episodes; only by age, at five months (6.15).
+#[tokio::test(start_paused = true)]
+async fn an_ended_show_is_looked_up_only_by_age() {
+    let listed = [(1, 1, AIRED), (2, 1, AIRED)];
+    let open = ShowLife::new(&[], show_source(NIGHT_FERRY, ShowStatus::Ended, &listed)).await;
+    assert_eq!(open.state().await, WantState::Searching);
+    let lookups = open
+        .lookups(
+            show_source(NIGHT_FERRY, ShowStatus::Ended, &listed),
+            &[0, 1, 7, 149, 151],
+        )
+        .await;
+    assert_eq!(lookups, [0, 0, 0, 0, 1], "an open Want");
+
+    let done = ShowLife::new(
         &[
             "Night.Ferry.S01E01.720p.WEB-DL-GROUP",
             "Night.Ferry.S02E01.720p.WEB-DL-GROUP",
@@ -1928,18 +1991,18 @@ async fn a_done_show_taking_new_episodes_is_looked_up_weekly_once_ended() {
         show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed),
     )
     .await;
-    let engine = life.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed));
-    life.place_all(&engine).await;
-    life.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &listed))
+    let engine = done.engine(show_source(NIGHT_FERRY, ShowStatus::Continuing, &listed));
+    done.place_all(&engine).await;
+    done.refresh(show_source(NIGHT_FERRY, ShowStatus::Ended, &listed))
         .await;
-    assert_eq!(life.state().await, WantState::Available);
-    let lookups = life
+    assert_eq!(done.state().await, WantState::Available);
+    let lookups = done
         .lookups(
             show_source(NIGHT_FERRY, ShowStatus::Ended, &listed),
             &[0, 1, 7],
         )
         .await;
-    assert_eq!(lookups, [1, 1, 2]);
+    assert_eq!(lookups, [0, 0, 0], "a done Want taking new episodes");
 }
 
 /// #1057: only "shows whose Want is not done or cancelled, plus done ones with `future`

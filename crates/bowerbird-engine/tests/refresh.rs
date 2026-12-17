@@ -1,5 +1,5 @@
-//! BEHAVIORS.md 6.3: each `title_refresh` run looks every show up once, an ended one at most
-//! once a week, and a refresh brings new episodes and changed air dates.
+//! BEHAVIORS.md 6.3: `title_refresh` runs look a show with more to come up about weekly, an
+//! ended one only by age, and a refresh brings new episodes and changed air dates.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -47,10 +47,11 @@ async fn run(engine: &Engine, at: i64) {
     engine.pace_at(at).await;
 }
 
-/// A running show is looked up once a run, every run, and takes the source's new episode
-/// and changed air date. An ended one rests a week between lookups.
+/// #2245: a running show with more to come is looked up once a week, and takes the
+/// source's new episode and changed air date. An ended one, every episode out, is looked
+/// up only by age.
 #[tokio::test(start_paused = true)]
-async fn each_run_refreshes_a_running_show_and_an_ended_one_weekly() {
+async fn each_run_refreshes_a_show_with_more_to_come_weekly_and_an_ended_one_by_age() {
     let world = World::new();
     let source = Arc::new(ChangingSource::default());
     let running = show(
@@ -79,15 +80,11 @@ async fn each_run_refreshes_a_running_show_and_an_ended_one_weekly() {
     run(&engine, start).await;
     assert_eq!(
         (source.lookups(&running), source.lookups(&ended)),
-        (1, 1),
-        "the first run looks up both"
+        (1, 0),
+        "the first run looks up the running show"
     );
     engine.pace_at(start + 3600).await;
-    assert_eq!(
-        (source.lookups(&running), source.lookups(&ended)),
-        (1, 1),
-        "once per run"
-    );
+    assert_eq!(source.lookups(&running), 1, "once per run");
 
     // The source moves S01E02 earlier and announces S01E03.
     let changed = show(
@@ -106,8 +103,15 @@ async fn each_run_refreshes_a_running_show_and_an_ended_one_weekly() {
     }
     assert_eq!(
         (source.lookups(&running), source.lookups(&ended)),
-        (7, 1),
-        "the ended show rests a week"
+        (1, 0),
+        "it rests a week"
+    );
+
+    run(&engine, start + 7 * DAY).await;
+    assert_eq!(
+        (source.lookups(&running), source.lookups(&ended)),
+        (2, 0),
+        "a week on"
     );
     assert_eq!(
         episodes(&world, &running_id).await,
@@ -116,13 +120,6 @@ async fn each_run_refreshes_a_running_show_and_an_ended_one_weekly() {
             (1, 2, "2099-04-01".to_owned()),
             (1, 3, "2099-04-08".to_owned()),
         ]
-    );
-
-    run(&engine, start + 7 * DAY).await;
-    assert_eq!(
-        (source.lookups(&running), source.lookups(&ended)),
-        (8, 2),
-        "a week on, the ended show too"
     );
 }
 
@@ -323,7 +320,7 @@ async fn a_whole_show_matched_before_any_episode_takes_the_first_ones_listed() {
             (1, 3, "2099-05-08"),
         ],
     ));
-    run(&engine, now() + DAY).await;
+    run(&engine, now() + 7 * DAY).await;
     let id = title_id.clone();
     let parts = world
         .store

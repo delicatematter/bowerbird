@@ -243,7 +243,11 @@ async fn asking_for_an_unmatched_show_still_matches_it() {
 #[tokio::test(start_paused = true)]
 async fn a_title_stored_with_no_genre_gains_one_at_its_refresh() {
     let h = Harness::new();
-    let metadata = ember_bay("/first.jpg", "Drama", 4);
+    // Continuing, so the run looks it up (#2245).
+    let metadata = TitleMetadata {
+        status: Some(ShowStatus::Continuing),
+        ..ember_bay("/first.jpg", "Drama", 4)
+    };
     h.source.set(metadata.clone());
     let title_id = h.world.wanted_show(&metadata, "hd").await;
     let id = title_id.clone();

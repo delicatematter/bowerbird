@@ -7,7 +7,7 @@ use bowerbird_core::date;
 use bowerbird_core::id::{PartId, TitleId};
 use bowerbird_core::plugin::ShowStatus;
 use bowerbird_core::title::{METADATA_LIMIT, METADATA_REFRESH_AGE};
-use bowerbird_core::{Frequency, Numbering, Part, Title};
+use bowerbird_core::{Frequency, Kind, Numbering, Part, Title, part};
 use serde::{Deserialize, Serialize};
 
 use crate::job::JobState;
@@ -241,26 +241,41 @@ pub(crate) fn match_due_at(attempted_at: i64, attempts: u32, backoff: Backoff) -
     attempted_at.saturating_add(backoff.wait(attempts))
 }
 
-/// The least time between two refreshes of an ended show: it rarely changes.
-pub(crate) const ENDED_REST: i64 = 7 * 86_400;
+/// The least time between two `title_refresh` lookups of a Title with something to come.
+pub(crate) const TO_COME_REST: i64 = 7 * DAY;
 
-/// When a Title is due for a refresh, given the start of the last `title_refresh`
-/// run: if this process last refreshed it (`last_at`) before then, or never. An ended
-/// show rests [`ENDED_REST`] between refreshes; one of unknown status counts as continuing.
-pub(crate) fn refresh_due_at(
-    last_at: Option<i64>,
-    status: Option<ShowStatus>,
-    since: i64,
-    now: i64,
-) -> Option<i64> {
+/// How many days ahead an episode's air date makes its show's lookup daily.
+const AIRING_SOON_DAYS: i64 = 7;
+
+/// The least time between two `title_refresh` lookups of `title` and its stored `parts`,
+/// by release date (#2245). `None` once the Title is out: only its age refreshes it
+/// ([`AgedRefresh`]). A show with an episode airing within [`AIRING_SOON_DAYS`] rests nothing.
+pub(crate) fn refresh_rest(title: &Title, parts: &[Part], now: i64) -> Option<i64> {
+    let today = now.div_euclid(DAY);
+    let today_iso = date::date(today);
+    let every_part_out = !parts.is_empty()
+        && (parts.iter()).all(|p| part::is_out(p, parts, Some(p.state), &today_iso));
+    let film = title.kind == Kind::Film;
+    if every_part_out && (film || title.status == Some(ShowStatus::Ended)) {
+        return None;
+    }
+    if film {
+        return Some(TO_COME_REST);
+    }
+    let airing_soon = (parts.iter())
+        .filter_map(|p| p.release_dates.air.as_deref().and_then(date::days))
+        .any(|air| (today..=today + AIRING_SOON_DAYS).contains(&air));
+    Some(if airing_soon { 0 } else { TO_COME_REST })
+}
+
+/// When a Title is due for a refresh, given the start of the last `title_refresh` run: if
+/// this process last refreshed it (`last_at`) before then and at least `rest` before
+/// `now`, or never.
+pub(crate) fn refresh_due_at(last_at: Option<i64>, rest: i64, since: i64, now: i64) -> Option<i64> {
     let Some(at) = last_at else {
         return Some(since);
     };
-    let rested = match status {
-        Some(ShowStatus::Ended) => at.saturating_add(ENDED_REST) <= now,
-        Some(ShowStatus::Continuing) | None => true,
-    };
-    (at < since && rested).then_some(since)
+    (at < since && at.saturating_add(rest) <= now).then_some(since)
 }
 
 const DAY: i64 = 86_400;
@@ -745,34 +760,36 @@ mod tests {
     }
 
     #[test]
-    fn shows_refresh_once_per_run_and_an_ended_one_rests_a_week() {
-        let shows = |since, now| {
+    fn a_title_refreshes_once_per_run_and_one_resting_a_week_waits_it() {
+        let titles = |since, now| {
             [
-                ("yesterday", refresh_due_at(Some(0), None, since, now)),
-                ("never", refresh_due_at(None, None, since, now)),
+                ("yesterday", refresh_due_at(Some(0), 0, since, now)),
+                ("never", refresh_due_at(None, TO_COME_REST, since, now)),
+                ("just now", refresh_due_at(Some(20 * HOUR), 0, since, now)),
                 (
-                    "just now",
-                    refresh_due_at(Some(20 * HOUR), Some(ShowStatus::Continuing), since, now),
-                ),
-                (
-                    "ended yesterday",
-                    refresh_due_at(Some(0), Some(ShowStatus::Ended), since, now),
+                    "a week's rest from yesterday",
+                    refresh_due_at(Some(0), TO_COME_REST, since, now),
                 ),
             ]
         };
         assert_eq!(
-            due(24 * HOUR, shows(10 * HOUR, 24 * HOUR)),
+            due(24 * HOUR, titles(10 * HOUR, 24 * HOUR)),
             ["yesterday", "never"]
         );
         assert_eq!(
-            due(24 * HOUR, shows(24 * HOUR, 24 * HOUR)),
+            due(24 * HOUR, titles(24 * HOUR, 24 * HOUR)),
             ["yesterday", "never", "just now"],
             "a run after the last refresh"
         );
         assert_eq!(
-            due(7 * 24 * HOUR, shows(7 * 24 * HOUR, 7 * 24 * HOUR)),
-            ["yesterday", "never", "just now", "ended yesterday"],
-            "an ended show waits a week"
+            due(7 * 24 * HOUR, titles(7 * 24 * HOUR, 7 * 24 * HOUR)),
+            [
+                "yesterday",
+                "never",
+                "just now",
+                "a week's rest from yesterday"
+            ],
+            "a week on"
         );
     }
 
