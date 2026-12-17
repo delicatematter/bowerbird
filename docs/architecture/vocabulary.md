@@ -478,10 +478,10 @@ What the Parser reads from a Release name.
 | Modifier | `Modifier` | `modifier` | What was done to the source: `remux`, `disc`, `raw`, `screener`, `regional`. |
 | Revision | `Revision` | `revision` | How often a release was redone (PROPER, REPACK, `v2`); ranks equals, never makes an upgrade. |
 | Codec | `Codec` | `codec` | The video codec: `xvid` … `av1`. |
-| HDR | `Hdr` | `hdr` | `hdr10`, `hdr10_plus`, `dolby_vision`, `hlg`. |
+| HDR | `Hdr` | `hdr` | Two facts in one value: Dolby Vision or not, and the HDR base. `hdr10`, `hdr10_plus`, `hlg`; `dolby_vision` (no base); `dolby_vision_hdr10`, `dolby_vision_hdr10_plus`, `dolby_vision_hlg`. |
 | Audio | `Audio` | `audio` | The main audio format: `aac` … `truehd`. |
 | Hardcoded subs | `HardcodedSubs` | `hardcoded_subs` | Subtitles burned into the picture. |
-| Release group | | `group` | Who made a Release, usually the `-GROUP` suffix. |
+| Release group | `group::Group`, `Blanked` | `group` | Who made a Release, usually the `-GROUP` suffix. Never read for quality, revision, subtitles, 3D or language: every reader of those takes the name with it blanked. |
 | Edition | | `edition` | A cut of a film, as written: `Director's Cut`, `IMAX`. |
 | Language | `Language` (`Language::from_code` reads a metadata code), `Spoken` (its place on Languages and whether it is stated alone) | `language` | An audio language; `original` is the film's own. `not_english` is a Category's, naming none but English: a dub only of a Title whose own languages are all English. A Release holds every one its name states (`Languages::audio`), else its Category's, else `original`. It is in the one of them earliest on Languages, else the first. |
 | Languages | `Languages`, `EngineSettings::languages` | `engine.languages`, the Rule `languages` | The ordered list of Languages taken. An earlier one ranks first inside a Level. |

@@ -22,7 +22,7 @@ import {
   COMPARE_DIFF_WORDS,
   COMPARE_VERDICT_WORDS,
   GRABBED_FROM_WORDS,
-  HDR_WORDS,
+  hdrLabel,
   SDR_WORD,
   THEIR_NOTHING_WORDS,
   momentLabel,
@@ -184,7 +184,7 @@ export const namedWords = (line: TheirLine) =>
 
 /** A line's HDR word, and SDR for a line with none where the row differs by HDR. */
 export const hdrWords = (hdr: Hdr | null, differs: boolean) =>
-  hdr ? (HDR_WORDS[hdr] ?? hdr) : differs ? SDR_WORD : undefined;
+  hdrLabel(hdr) ?? (differs ? SDR_WORD : undefined);
 
 /** A choice's Levels: "Level 2, 720p → Level 1, 1080p" over a held file, else its own. */
 export function choiceLevels(line: BowerbirdLine): string | undefined {

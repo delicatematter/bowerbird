@@ -162,6 +162,9 @@ fn hdr_name(hdr: Hdr) -> &'static str {
         Hdr::Hdr10 => "HDR10",
         Hdr::Hdr10Plus => "HDR10Plus",
         Hdr::Hlg => "HLG",
+        Hdr::DolbyVisionHdr10 => "DV HDR10",
+        Hdr::DolbyVisionHdr10Plus => "DV HDR10Plus",
+        Hdr::DolbyVisionHlg => "DV HLG",
     }
 }
 
@@ -281,6 +284,17 @@ mod tests {
             ("HDR10", "[WEBDL-2160p][HDR10]", Some(Hdr::Hdr10)),
             ("HDR10+", "[WEBDL-2160p][HDR10Plus]", Some(Hdr::Hdr10Plus)),
             ("HLG", "[WEBDL-2160p][HLG]", Some(Hdr::Hlg)),
+            (
+                "DV.HDR10",
+                "[WEBDL-2160p][DV HDR10]",
+                Some(Hdr::DolbyVisionHdr10),
+            ),
+            (
+                "DV.HDR10+",
+                "[WEBDL-2160p][DV HDR10Plus]",
+                Some(Hdr::DolbyVisionHdr10Plus),
+            ),
+            ("DV.HLG", "[WEBDL-2160p][DV HLG]", Some(Hdr::DolbyVisionHlg)),
             ("", "[WEBDL-2160p]", None),
         ];
         for (word, written, hdr) in cases {

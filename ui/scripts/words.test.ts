@@ -53,6 +53,7 @@ import {
   WARNING_KIND_LABEL,
   warningWord,
   withoutYear,
+  qualityLeadAndHdr,
 } from "../src/words.ts";
 
 test("a Span reads as the server reads it, and the rest is refused naming the form", () => {
@@ -705,4 +706,11 @@ test("a changed value hides a URL's password and reads an empty string as unset"
   assert.equal(changedValueWords("http://user:pw@host:8080/x"), "http://host:8080/x");
   assert.equal(changedValueWords("see a@b.org"), "see a@b.org");
   assert.equal(changedValueWords(""), "unset");
+});
+
+test("#2249: a pick list row tells Dolby Vision alone from Dolby Vision over HDR10", () => {
+  const pack = { audio: null, codec: "h265", modifier: null, resolution: "2160p", size: null, source: "web_dl", three_d: false } as const;
+  assert.equal(qualityLeadAndHdr({ ...pack, hdr: "dolby_vision" }), "WEB-DL 2160p, Dolby Vision");
+  assert.equal(qualityLeadAndHdr({ ...pack, hdr: "dolby_vision_hdr10" }), "WEB-DL 2160p, Dolby Vision + HDR10");
+  assert.equal(qualityLeadAndHdr({ ...pack, hdr: null }), "WEB-DL 2160p");
 });

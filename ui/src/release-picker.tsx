@@ -6,7 +6,7 @@ import { Confirm, useConfirm } from "./confirm";
 import { Help } from "./help";
 import { AskedTerms, TrackerName, TrackerNames } from "./tracker-names";
 import type { ExternalIds, Kind, ListedRelease, NotSearched, ReleaseListOutput, Tag, WantSearchOutput } from "./types";
-import { JOB_OUTCOME_LABEL, PART_STATE_LABEL, RELEASE_CHOICE_LABEL, RULED_OUT_LABEL, WANT_STATE_LABEL, qualityLead, sizeTextLabel } from "./words";
+import { JOB_OUTCOME_LABEL, PART_STATE_LABEL, RELEASE_CHOICE_LABEL, RULED_OUT_LABEL, WANT_STATE_LABEL, qualityLeadAndHdr, sizeTextLabel } from "./words";
 import { listedOf, type Listed, type PickAt } from "./release-pick";
 
 /** A Title in the Library, or one not added yet as the add dialog has it. */
@@ -219,7 +219,7 @@ function Row(props: {
       <td data-label="Tracker">
         <TrackerName id={release.indexer_id} />
       </td>
-      <td data-label="Quality">{qualityLead(release.quality)}</td>
+      <td data-label="Quality">{qualityLeadAndHdr(release.quality)}</td>
       <td data-label="Size" className="pick-size">
         {sizeTextLabel(release.size)}
         {release.per_hour && <span className="per-hour">{release.size && " · "}{release.per_hour}</span>}

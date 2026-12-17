@@ -712,7 +712,10 @@ async fn an_hdr_choice_beside_their_sdr_grab_differs_by_hdr() {
         ]
     );
     let lantern = &list["items"][2];
-    assert_eq!(lantern["bowerbird"]["lines"][0]["hdr"], "dolby_vision");
+    assert_eq!(
+        lantern["bowerbird"]["lines"][0]["hdr"],
+        "dolby_vision_hdr10"
+    );
     assert_eq!(lantern["theirs"]["lines"][0]["hdr"], Value::Null);
     let slate = &list["items"][0];
     assert_eq!(slate["bowerbird"]["lines"][0]["hdr"], "hdr10");

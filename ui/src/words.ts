@@ -1,6 +1,7 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
   BestMissed,
+  Hdr,
   Missed,
   Span,
   BowerbirdNothing,
@@ -502,14 +503,19 @@ const CODEC_WORDS: Record<string, string> = {
   av1: "AV1",
 };
 
-export const HDR_WORDS: Record<string, string> = {
+export const HDR_WORDS: Record<Hdr, string> = {
   hdr10: "HDR10",
   hdr10_plus: "HDR10+",
   dolby_vision: "Dolby Vision",
   hlg: "HLG",
+  dolby_vision_hdr10: "Dolby Vision + HDR10",
+  dolby_vision_hdr10_plus: "Dolby Vision + HDR10+",
+  dolby_vision_hlg: "Dolby Vision + HLG",
 };
 
 export const SDR_WORD = "SDR";
+
+export const hdrLabel = (hdr: Hdr | null | undefined) => (hdr ? HDR_WORDS[hdr] : undefined);
 
 const AUDIO_WORDS: Record<string, string> = {
   aac: "AAC",
@@ -531,7 +537,7 @@ export function qualityLabel(quality: Quality): string {
     leadWords(quality) ?? "Quality unknown",
     quality.three_d && "3D",
     quality.codec && (CODEC_WORDS[quality.codec] ?? quality.codec),
-    quality.hdr && (HDR_WORDS[quality.hdr] ?? quality.hdr),
+    hdrLabel(quality.hdr),
     quality.audio && (AUDIO_WORDS[quality.audio] ?? quality.audio),
     quality.size != null ? sizeLabel(quality.size) : undefined,
   ].filter(Boolean);
@@ -1669,6 +1675,10 @@ export function listWords(items: string[]): string {
 
 /** "Blu-ray 2160p remux": a Quality's source, resolution and modifier. */
 export const qualityLead = (quality: Quality) => leadWords(quality) ?? "quality unknown";
+
+/** A pick list row's quality: "WEB-DL 2160p, Dolby Vision + HDR10". */
+export const qualityLeadAndHdr = (quality: Quality) =>
+  [qualityLead(quality), hdrLabel(quality.hdr)].filter(Boolean).join(", ");
 
 function leadWords(quality: Quality): string | undefined {
   const lead = [

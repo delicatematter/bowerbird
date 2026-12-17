@@ -133,18 +133,29 @@ pub struct Color {
 }
 
 impl Color {
-    /// A file's HDR where its headers say, over `named`, what its name says. One HDR value
-    /// is kept, so Dolby Vision wins as the parser's does. A name's HDR10+ stays on a PQ
-    /// picture: only the frames tell it from HDR10. A name's Dolby Vision stays on an HDR
-    /// picture with no Dolby Vision record: Matroska muxed before BlockAdditionMapping
-    /// carries it only in the frames.
+    /// A file's HDR where its headers say, over `named`, what its name says. A name's HDR10+
+    /// stays on a PQ picture: only the frames tell it from HDR10. A name's Dolby Vision stays
+    /// on an HDR picture with no Dolby Vision record: Matroska muxed before
+    /// BlockAdditionMapping carries it only in the frames.
     pub fn over(self, named: Option<Hdr>) -> Option<Hdr> {
-        match (self.dolby_vision, self.hdr, named) {
-            (true, _, _) => Some(Hdr::DolbyVision),
-            (false, Some(Hdr::Hdr10), Some(Hdr::Hdr10Plus)) => Some(Hdr::Hdr10Plus),
-            (false, Some(Hdr::Hdr10 | Hdr::Hlg), Some(Hdr::DolbyVision)) => Some(Hdr::DolbyVision),
-            (false, hdr, _) => hdr,
-        }
+        let named_plus = matches!(named, Some(Hdr::Hdr10Plus | Hdr::DolbyVisionHdr10Plus));
+        let named_dolby_vision = matches!(
+            named,
+            Some(
+                Hdr::DolbyVision
+                    | Hdr::DolbyVisionHdr10
+                    | Hdr::DolbyVisionHdr10Plus
+                    | Hdr::DolbyVisionHlg
+            )
+        );
+        let base = match self.hdr {
+            Some(Hdr::Hdr10) if named_plus => Some(Hdr::Hdr10Plus),
+            base => base,
+        };
+        Hdr::of(
+            self.dolby_vision || (named_dolby_vision && base.is_some()),
+            base,
+        )
     }
 }
 

@@ -174,11 +174,29 @@ text_enum! {
 }
 
 text_enum! {
+    /// Two facts in one value: whether Dolby Vision is held, and the HDR base under it, if any.
+    /// `DolbyVision` holds no base.
     pub enum Hdr ("hdr") {
         Hdr10 = "hdr10",
         Hdr10Plus = "hdr10_plus",
         DolbyVision = "dolby_vision",
         Hlg = "hlg",
+        DolbyVisionHdr10 = "dolby_vision_hdr10",
+        DolbyVisionHdr10Plus = "dolby_vision_hdr10_plus",
+        DolbyVisionHlg = "dolby_vision_hlg",
+    }
+}
+
+impl Hdr {
+    /// The one value for the two facts. `base` is `Hdr10`, `Hdr10Plus` or `Hlg`.
+    pub fn of(dolby_vision: bool, base: Option<Hdr>) -> Option<Hdr> {
+        match (dolby_vision, base) {
+            (false, base) => base,
+            (true, None) => Some(Hdr::DolbyVision),
+            (true, Some(Hdr::Hdr10Plus)) => Some(Hdr::DolbyVisionHdr10Plus),
+            (true, Some(Hdr::Hlg)) => Some(Hdr::DolbyVisionHlg),
+            (true, Some(_)) => Some(Hdr::DolbyVisionHdr10),
+        }
     }
 }
 

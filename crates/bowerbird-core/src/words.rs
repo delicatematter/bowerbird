@@ -125,6 +125,9 @@ fn hdr(hdr: Hdr) -> &'static str {
         Hdr::Hdr10Plus => "HDR10+",
         Hdr::DolbyVision => "Dolby Vision",
         Hdr::Hlg => "HLG",
+        Hdr::DolbyVisionHdr10 => "Dolby Vision + HDR10",
+        Hdr::DolbyVisionHdr10Plus => "Dolby Vision + HDR10+",
+        Hdr::DolbyVisionHlg => "Dolby Vision + HLG",
     }
 }
 

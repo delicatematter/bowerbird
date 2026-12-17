@@ -133,12 +133,15 @@ async fn a_scan_takes_an_episodes_hdr_from_its_headers_else_from_its_name() {
     scan(&engine).await;
     let want_served = [
         ("S01E01 WEBDL-2160p.mkv", json!("hdr10")),
-        ("S01E02 WEBDL-2160p.mp4", json!("dolby_vision")),
-        ("S01E03 WEBDL-2160p DV HDR10.mkv", json!("dolby_vision")),
+        ("S01E02 WEBDL-2160p.mp4", json!("dolby_vision_hdr10")),
+        (
+            "S01E03 WEBDL-2160p DV HDR10.mkv",
+            json!("dolby_vision_hdr10"),
+        ),
         ("S01E04 WEBDL-2160p HDR.mkv", Value::Null),
         ("S01E05 WEBDL-2160p HDR10+.mkv", json!("hdr10_plus")),
         ("S01E06 WEBDL-2160p.mkv", Value::Null),
-        ("S01E07 WEBDL-2160p DV.mkv", json!("dolby_vision")),
+        ("S01E07 WEBDL-2160p DV.mkv", json!("dolby_vision_hdr10")),
     ]
     .map(|(name, hdr)| (format!("Copper Kettle - {name}"), hdr));
     assert_eq!(served(&world, &engine, &want.title.id).await, want_served);

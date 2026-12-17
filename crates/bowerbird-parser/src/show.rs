@@ -10,8 +10,9 @@ use bowerbird_core::{ParsedRelease, date};
 use regex::Regex;
 
 use crate::film::{self, FilmParser};
+use crate::group::Group;
 use crate::name::{self, Word, regex};
-use crate::{group, language, quality};
+use crate::{language, quality};
 
 /// Parses the release names of every show Kind: shows, daily shows and anime.
 #[derive(Debug, Clone, Copy, Default)]
@@ -37,15 +38,13 @@ impl Parser for ShowParser {
             return parsed;
         };
 
-        let group = leading_group
-            .map(str::to_owned)
-            .or_else(|| group::group(&cleaned));
+        let group = Group::of(&cleaned);
         let (titles, year) = title(&words, found.start);
-        let tail = &body[words.words[found.end - 1].end..];
-        let full = name::strip_extension(name.trim());
-        let mut quality = quality::quality(full);
-        quality.three_d = quality::three_d(tail, false);
-        let (episode_name, stated) = language::after_episode(tail, group.as_deref());
+        let tail = group.blanked(&body[words.words[found.end - 1].end..]);
+        let full = group.blanked(name::strip_extension(name.trim()));
+        let mut quality = quality::quality(&full);
+        quality.three_d = quality::three_d(&tail, false);
+        let (episode_name, stated) = language::after_episode(&tail);
         ParsedRelease {
             titles,
             year,
@@ -53,9 +52,9 @@ impl Parser for ShowParser {
             languages: stated.languages,
             several_tracks: stated.several_tracks,
             quality,
-            revision: quality::revision(full),
-            group,
-            hardcoded_subs: film::hardcoded_subs(&cleaned),
+            revision: quality::revision(&full),
+            hardcoded_subs: film::hardcoded_subs(&group.blanked(&cleaned)),
+            group: group.name,
             seasons: found.seasons,
             numbers: found.numbers,
             absolute_numbers: found.absolute_numbers,

@@ -306,6 +306,21 @@ async fn a_3d_release_is_never_best_and_a_pick_takes_it() {
     assert_eq!(h.added(), [THREE_D]);
 }
 
+/// #2248: a group's name is never read for burned-in subtitles, so its only Release is taken.
+/// Mutation: `Group::blanked` blanks nothing: nothing is taken.
+#[tokio::test(start_paused = true)]
+async fn a_wanted_film_whose_only_release_is_from_a_group_ending_in_subs_is_taken() {
+    const NORDSUBS: &str = "Larkspur.2020.1080p.WEB-DL.DDP5.1.H.264-NORDSUBS";
+    let h = Harness::with(Mode::default(), OUT, vec![release(NORDSUBS)]);
+    let input = json!({
+        "kind": "film", "name": "Larkspur", "year": 2020, "ids": {"tmdb_id": TMDB},
+        "profile_id": "hd",
+    });
+    h.call("want_add", input).await.unwrap();
+    h.run(now()).await;
+    assert_eq!(h.added(), [NORDSUBS]);
+}
+
 /// Mutation: pick.rs `listed` and `pick` ignore the kept list and search again: two searches.
 /// Mutation: engine.rs passes the Profile to Verify for a picked Job: the 720p file is refused.
 #[tokio::test(start_paused = true)]

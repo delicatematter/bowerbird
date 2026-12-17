@@ -889,7 +889,11 @@ export type HardcodedSubs = "generic" | {
   tagged: string;
 };
 
-export type Hdr = "hdr10" | "hdr10_plus" | "dolby_vision" | "hlg";
+/**
+ * Two facts in one value: whether Dolby Vision is held, and the HDR base under it, if any.
+ * `DolbyVision` holds no base.
+ */
+export type Hdr = "hdr10" | "hdr10_plus" | "dolby_vision" | "hlg" | "dolby_vision_hdr10" | "dolby_vision_hdr10_plus" | "dolby_vision_hlg";
 
 /** Why a Part reads Needs help now, never from an older Job than the one that left it so. */
 export type HelpCause = {
