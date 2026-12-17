@@ -102,20 +102,28 @@ async function loaded(at, frame) {
 }
 
 /**
- * Chrome's `--dump-dom` output. Chrome is killed once the page is whole (#2334): on a busy machine
+ * Stdin is a pipe from the test process, so it closes however that process ends, SIGKILL included,
+ * and the sh then kills its whole group (#2341). Chrome inherits the pipe but never reads it.
+ * Not detached, `kill 0` would hit the runner.
+ */
+const GROUP = 'exec 3<&0; { read -r _ <&3; kill -s KILL 0; } & "$0" "$@"; kill -s KILL 0';
+
+/**
+ * Chrome's `--dump-dom` output. Chrome's process group is killed once the page is whole (#2334): on a busy machine
  * its teardown took 3 to 10 s more, enough to put a one-measure test past its limit. Resolves once
  * every Chrome process has let go of the output, so the profile can be removed.
  */
 function dump(args: string[]): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const chrome = spawn(CHROME, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const chrome = spawn("/bin/sh", ["-c", GROUP, CHROME, ...args], { detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    const stop = () => chrome.stdin.end();
     const out = { stdout: "", stderr: "" };
     // The test's own timeout fires first; this only reaps a Chrome still running after it.
-    const late = setTimeout(() => chrome.kill("SIGKILL"), LIMITS.testMs);
+    const late = setTimeout(stop, LIMITS.testMs);
     chrome.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       out.stdout += chunk;
       // The first `</html>` is the page's end: frames load from files and the script escapes `<`.
-      if (out.stdout.includes("</html>")) chrome.kill("SIGKILL");
+      if (out.stdout.includes("</html>")) stop();
     });
     chrome.stderr.setEncoding("utf8").on("data", (chunk: string) => (out.stderr += chunk));
     chrome.on("error", reject);

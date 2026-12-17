@@ -1,6 +1,7 @@
-// Test processes that run away, for `limits.test.ts`; `RUNAWAY` picks which.
+// Test processes that run away, for `limits.test.ts` and `chrome-frame.test.ts`; `RUNAWAY` picks which.
 import { renameSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
+import { measure } from "./chrome-frame.ts";
 import { LIMITS } from "./limits.ts";
 import "./watchdog.ts";
 
@@ -24,4 +25,8 @@ test("never settles", { skip: runaway !== "hang" }, async () => {
   writeFileSync(`${pidFile}.part`, String(process.pid));
   renameSync(`${pidFile}.part`, pidFile);
   await new Promise(() => {});
+});
+
+test("measures a page that never finishes", { skip: runaway !== "chrome" }, async () => {
+  await measure("", 400, "for (;;) {}");
 });
