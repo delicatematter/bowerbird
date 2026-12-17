@@ -1276,6 +1276,75 @@ async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
     assert_eq!(answer["config"][0]["action"], "reset", "{answer}");
 }
 
+/// #2286: the Library's `adopted_profile` always names a Profile. A save naming none is
+/// refused, so is removing the one it names, and a file naming none is refused at start.
+#[tokio::test]
+async fn adopted_profile_never_names_a_removed_profile() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let films = dir.path().join("films");
+    std::fs::create_dir_all(&films).expect("folder");
+    let app = start(dir.path());
+    let profile = json!({"levels": [{"resolution": "1080p", "target": "5GB/h"}]});
+    let library = |adopted: &str| {
+        json!({"media_paths": [{"id": "films", "path": films, "placement": [{"kind": "film"}]}],
+            "default_for_films": "films", "default_for_shows": "films", "adopted_profile": adopted})
+    };
+    let save = async |kind: &str, id: &str, item: Value| {
+        let change = json!({"kind": kind, "id": id, "item": item});
+        call(&app, "settings_save", json!({"config": [change]})).await
+    };
+    let no_profile = json!([{"kind": "library", "id": "library", "field": "adopted_profile",
+        "message": "no such Profile"}]);
+
+    let answer = save("library", "library", library("made-up")).await;
+    assert_eq!(answer["errors"], no_profile, "{answer}");
+
+    assert_eq!(
+        save("profile", "kept", profile.clone()).await["errors"],
+        json!([])
+    );
+    let answer = save("library", "library", library("kept")).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let answer = save("profile", "kept", Value::Null).await;
+    let names_it = json!([{"kind": "library", "id": "library", "field": "adopted_profile",
+        "message": "the Library's adopted_profile names it"}]);
+    assert_eq!(answer["errors"], names_it, "{answer}");
+    let listed = call(&app, "profile_list", json!({})).await;
+    let ids: Vec<&Value> = (listed["profiles"].as_array().expect("profiles").iter())
+        .map(|profile| &profile["id"])
+        .collect();
+    assert!(ids.contains(&&json!("kept")), "{listed}");
+
+    // Removed with the Library moved off it in the same save.
+    let both = json!({"config": [
+        {"kind": "profile", "id": "kept", "item": null},
+        {"kind": "library", "id": "library", "item": library("1080p")},
+    ]});
+    let answer = call(&app, "settings_save", both).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+
+    // A reset leaves the built-in, so the Library keeps a Profile.
+    assert_eq!(save("profile", "1080p", profile).await["errors"], json!([]));
+    let answer = save("profile", "1080p", Value::Null).await;
+    assert_eq!(answer["config"][0]["action"], "reset", "{answer}");
+
+    let restarted = tempfile::tempdir().expect("temp dir");
+    let yaml = format!(
+        "media_paths: [{{id: films, path: {}, placement: [{{kind: film}}]}}]\n\
+         default_for_films: films\ndefault_for_shows: films\nadopted_profile: made-up\n",
+        films.display()
+    );
+    hand_written(restarted.path(), "library", "library", &yaml);
+    let app = start(restarted.path());
+    let listed = call(&app, "config_list", json!({"kind": "library"})).await;
+    let errors = &listed["kinds"][0]["items"][0]["errors"];
+    assert_eq!(
+        errors,
+        &json!([{"field": "adopted_profile", "message": "no such Profile"}]),
+        "{listed}"
+    );
+}
+
 /// #2092: a file at a built-in Profile's id that is refused at load leaves the built-in in
 /// force as the binary holds it; deleting the file is a reset.
 #[tokio::test]

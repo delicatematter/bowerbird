@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{ConfigKind, Kind, Library, PlacementRule, SaveItems, Title, ValidationError};
+use bowerbird_rules::Profiles;
 pub use bowerbird_wants::want::TitleMediaPaths;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -46,12 +47,20 @@ pub fn none_takes(title: &Title) -> String {
 }
 
 /// For `Config::kind_checked`: a Media path overlapping `own_folders` or another Media path is
-/// refused at load and save.
+/// refused at load and save, and so is an `adopted_profile` naming no Profile (#2286), which
+/// also refuses removing the Profile it names.
 pub fn validate_library(
     own_folders: &OwnFolders,
+    profiles: Profiles,
 ) -> impl Fn(&Library, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
     let own_folders = own_folders.clone();
-    move |library: &Library, _: &SaveItems| own_folders.validate(library)
+    move |library: &Library, save: &SaveItems| {
+        let mut errors = own_folders.validate(library);
+        if let Some(id) = &library.adopted_profile {
+            errors.extend(profiles.unknown("adopted_profile", id, save));
+        }
+        errors
+    }
 }
 
 /// For `Config::kind_checked`: a save refuses a Media path whose folder is missing or unreadable

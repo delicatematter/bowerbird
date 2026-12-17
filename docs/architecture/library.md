@@ -322,3 +322,9 @@
 **Over:** the name alone; one pass at start over every held file; reading them on a refresh or an upgrade decision, which open no file.
 **Because:** a name written by another tool often drops the HDR word, while the headers are what a player reads. Each read is one open and tens of KB, no frame. 5,000 held files take 10 scans, about 2.5 days at the 6-hour default, and a scan that runs late at start opens at most 500 more files.
 **Revisit if:** a scan's 500 extra opens are seen to slow it on a spinning disk, or HDR is wanted sooner than days after an upgrade.
+
+### An `adopted_profile` naming no Profile refuses the Library
+**Chose:** refusing the whole Library at start when a hand-edited `adopted_profile` names no Profile (#2286).
+**Over:** dropping the key at start and keeping the rest.
+**Because:** this is how every Config item's reference to another reads, like a Tracker's `script`. A Profile that is gone would fail every adopted Title's search as a Job. Only a hand-edited file can reach start this way, and its page says why.
+**Revisit if:** a Library ignored at start for this costs a scan people needed.

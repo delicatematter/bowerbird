@@ -195,14 +195,15 @@ fn app(
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config =
         bowerbird_config::Config::new(config_dir, store.clone(), bus.clone(), secrets.clone());
+    // Before the Library, whose `adopted_profile` names one.
+    let profiles = Profiles::new(config.kind()?);
+    config.builtins::<bowerbird_core::Profile>(bowerbird_rules::builtin_profiles().into_keys());
     let libraries = config.kind_checked(
-        bowerbird_library::validate_library(&own_folders),
+        bowerbird_library::validate_library(&own_folders, profiles.clone()),
         bowerbird_library::library_on_save,
     )?;
     let library_config =
         bowerbird_library::LibraryConfig::new(libraries.clone()).with_own_folders(own_folders);
-    let profiles = Profiles::new(config.kind()?);
-    config.builtins::<bowerbird_core::Profile>(bowerbird_rules::builtin_profiles().into_keys());
     config.refuse_delete_in_use::<bowerbird_core::Profile>(|connection, id| {
         bowerbird_wants::want::profile_in_use(
             connection,

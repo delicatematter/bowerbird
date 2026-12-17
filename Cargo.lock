@@ -540,6 +540,7 @@ version = "0.1.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-parser",
+ "bowerbird-rules",
  "bowerbird-store",
  "bowerbird-wants",
  "metrics",

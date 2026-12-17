@@ -53,13 +53,13 @@ fn config(dir: &Path, store: &Store) -> Config {
     );
     let own_folders =
         bowerbird_library::OwnFolders::state(dir).with("the Config folder", config_dir);
+    let profiles = bowerbird_rules::Profiles::new(config.kind().unwrap());
     config
         .kind_checked(
-            bowerbird_library::validate_library(&own_folders),
+            bowerbird_library::validate_library(&own_folders, profiles),
             bowerbird_library::library_on_save,
         )
         .unwrap();
-    config.kind::<bowerbird_core::Profile>().unwrap();
     let scripts = Arc::new(ScriptHost::new(ScriptLimits::default()));
     let adapters = bowerbird_indexers::Adapters::new(
         config
@@ -154,6 +154,14 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
             "library",
             format!(
                 "{}adopted_profile: [{TYPED}]\n",
+                library("[{id: a, path: /m}]")
+            ),
+        ),
+        (
+            "library",
+            "library",
+            format!(
+                "{}adopted_profile: {TYPED}\n",
                 library("[{id: a, path: /m}]")
             ),
         ),

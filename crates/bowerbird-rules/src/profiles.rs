@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use bowerbird_core::config::{ItemOrigin, with_origins};
 use bowerbird_core::id::ProfileId;
-use bowerbird_core::{ErrorKind, KindReceiver, OperationError, Profile};
+use bowerbird_core::{
+    ErrorKind, InSave, KindReceiver, OperationError, Profile, SaveItems, ValidationError,
+};
 
 use crate::builtin_profiles::builtin_profiles;
 use crate::compiled_profile::CompiledProfile;
@@ -82,6 +84,30 @@ impl Profiles {
                 format!("Profile {id} is invalid: {}", errors.join("; ")),
             )
         })
+    }
+
+    /// For a Config item's check: the error when `field` names `id` and no Profile has that id
+    /// once `save` applies. The id is not echoed: it may be a secret typed there (invariant 6).
+    pub fn unknown(
+        &self,
+        field: &str,
+        id: &ProfileId,
+        save: &SaveItems,
+    ) -> Option<ValidationError> {
+        let exists = match save.get::<Profile>(id) {
+            Some(InSave::Saved(_)) => true,
+            // The Profiles page shows this message beside the Profile being removed.
+            Some(InSave::Deleted) if !self.builtin.contains_key(id) => {
+                return Some(ValidationError::new(
+                    field,
+                    "the Library's adopted_profile names it",
+                ));
+            }
+            Some(InSave::Deleted) => true,
+            Some(InSave::Refused) => return None,
+            None => self.get(id).is_ok(),
+        };
+        (!exists).then(|| ValidationError::new(field, "no such Profile"))
     }
 }
 
