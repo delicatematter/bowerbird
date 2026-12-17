@@ -43,8 +43,9 @@ fn shortest(kind: Kind) -> Duration {
 /// time of the Parts it holds. A film's listed running time replaces the sample floor:
 /// under half of it is [`Incomplete`]. An episode keeps the floor, as its listed time may be
 /// the show's usual. Nothing caps the length: extended cuts and double
-/// episodes run long. The container's resolution replaces the claimed one, and the file
-/// must meet a Level of the Profile over the container's running time.
+/// episodes run long. The container's resolution replaces the claimed one, its HDR the
+/// claimed one where its headers say (as a scan reads it), and the file must meet a Level
+/// of the Profile over the container's running time.
 pub(crate) fn verify(
     kind: Kind,
     container: &Container,
@@ -81,6 +82,9 @@ pub(crate) fn verify(
     let size = format!("{}x{}", picture.width, picture.height);
     let quality = Quality {
         resolution: Some(found),
+        hdr: container
+            .color
+            .map_or(claimed.hdr, |color| color.over(claimed.hdr)),
         ..claimed
     };
     let minutes = u32::try_from(duration.as_secs() / 60).unwrap_or(u32::MAX);
@@ -178,6 +182,7 @@ mod tests {
         Measured {
             bytes: None,
             running: Running::assumed_for(Kind::Film, 1),
+            hdr_unread: false,
         }
     }
 
@@ -315,6 +320,7 @@ mod tests {
         let episode = |running: Running| Measured {
             bytes: Some(1_000_000_000),
             running,
+            hdr_unread: false,
         };
         let known = episode(Running::known(22));
         let claimed = claimed(Resolution::P1080);

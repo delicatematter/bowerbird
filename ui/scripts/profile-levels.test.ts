@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { Field } from "../src/types.ts";
-import { done, load, mount, words, type Page } from "./page.ts";
+import { calls, done, load, mount, words, type Page } from "./page.ts";
 
 after(done);
 
@@ -17,7 +17,7 @@ const RATE = "a size per hour, like 1.8GB/h";
 const rate = (key: string) => field(key, "rate", { nullable: true, expects: RATE });
 const LEVELS = field("levels", "list", {
   required: true,
-  item: field("", "group", { fields: [field("resolution", "choice", { required: true, choices: ["2160p", "1080p", "720p", "sd", "any"] }), rate("min"), rate("max"), rate("target")] }),
+  item: field("", "group", { fields: [field("resolution", "choice", { required: true, choices: ["2160p", "1080p", "720p", "sd", "any"] }), rate("min"), rate("max"), rate("target"), field("prefer_hdr", "switch")] }),
 });
 const ITEM = { levels: [{ resolution: "1080p", max: "10GB/h" }, { resolution: "720p" }] };
 
@@ -65,4 +65,16 @@ test("a refused target reads beside that Level's target", async () => {
   assert.ok(cell);
   assert.equal(words(cell), "A size per hour, like 1.8GB/h");
   assert.doesNotMatch(level(page, 1), /size per hour/i);
+});
+
+// #2252: each Level's Prefer HDR is the shared switch, saved on that Level alone.
+// Mutation: `prefer_hdr` left out of the editor's columns: no switch is found.
+test("a Level's prefer_hdr switch saves on that Level", async () => {
+  const page = await mount(MadeUp, "/settings/profiles/made-up", answers([]));
+  const on = page.find<HTMLButtonElement>("levels 1 prefer_hdr", "button");
+  assert.equal(on.getAttribute("role"), "switch");
+  await page.click(on);
+  await page.click(page.find("Save", "button"));
+  const saved = calls.filter((call) => call.name === "settings_save").map((call) => call.args.config);
+  assert.deepEqual(saved, [[{ kind: "profile", id: "made-up", item: { levels: [{ resolution: "1080p", max: "10GB/h", prefer_hdr: true }, { resolution: "720p" }] } }]]);
 });

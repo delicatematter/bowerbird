@@ -15,8 +15,9 @@ use std::time::Duration;
 use bowerbird_core::fake::{FakeFeed, PAGE};
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, Container, ContainerReader, DownloadFigures, DownloadFile, DownloadState,
-    FeedPage, FetchedLink, IndexerProtocol, PageToken, Picture, ReadFailure, SearchQuery,
+    ClientDownloadId, Color, Container, ContainerReader, DownloadFigures, DownloadFile,
+    DownloadState, FeedPage, FetchedLink, IndexerProtocol, PageToken, Picture, ReadFailure,
+    SearchQuery,
 };
 use bowerbird_core::{
     ErrorKind, OperationError, Release, Title, Want, WantDetail, WantState, date,
@@ -137,7 +138,46 @@ impl Harness {
     }
 
     async fn hold_bytes(&self, resolution: &str, bytes: u64) {
-        let quality = json!({"source": "blu_ray", "resolution": resolution}).to_string();
+        let quality = json!({"source": "blu_ray", "resolution": resolution});
+        self.hold_quality(quality, bytes).await;
+    }
+
+    /// The episode's file on disk, `gb` GB of 2160p web: `hdr` as its record holds it, and
+    /// `read` when a scan has read its headers for it, which gave its picture.
+    async fn hold_2160p(&self, gb: u64, hdr: Option<&str>, read: bool) {
+        let quality = json!({"source": "web_dl", "resolution": "2160p", "hdr": hdr});
+        self.hold_quality(quality, gb * GB).await;
+        self.store
+            .call(move |c| {
+                if read {
+                    c.execute(
+                        "UPDATE media_file SET body = json_set(body, '$.color_read', json('true'),
+                             '$.width', 3840, '$.height', 1600)",
+                        [],
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// A scan tried the held file's headers and the read failed: no Header.
+    async fn read_failed(&self) {
+        self.store
+            .call(|c| {
+                c.execute(
+                    "UPDATE media_file SET body = json_set(body, '$.color_read', json('true'))",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn hold_quality(&self, quality: Value, bytes: u64) {
+        let quality = quality.to_string();
         // On disk too, or the Guard takes the empty Media path for a drive not mounted.
         let film = self.path("films/Dune (2021)/Dune (2021).mkv");
         std::fs::create_dir_all(film.parent().unwrap()).unwrap();
@@ -264,6 +304,19 @@ impl Harness {
             .unwrap();
         let file = &got["media_files"][0];
         (file["level"].clone(), file["wants_better"].clone())
+    }
+
+    /// The episode's file as `title_get` serves its HDR: `quality.hdr` and `hdr_unread`.
+    async fn served_hdr(&self) -> (Value, Value) {
+        let got = self
+            .call(
+                "title_get",
+                json!({ "title_id": self.title_id, "seasons": [1] }),
+            )
+            .await
+            .unwrap();
+        let file = &got["media_files"][0];
+        (file["quality"]["hdr"].clone(), file["hdr_unread"].clone())
     }
 
     /// When the choosing Job chooses, Unix seconds.
@@ -504,12 +557,14 @@ fn engine_with(
     world.engine(settings, plugins)
 }
 
-/// Every container runs `hours` with a `width` by `height` picture.
+/// Every container runs `hours` with a `width` by `height` picture, its headers saying
+/// `color`.
 #[derive(Clone, Copy)]
 struct Reads {
     hours: u64,
     width: u32,
     height: u32,
+    color: Option<Color>,
 }
 
 impl Reads {
@@ -518,6 +573,7 @@ impl Reads {
         hours: 2,
         width: 3840,
         height: 1600,
+        color: None,
     };
 }
 
@@ -532,6 +588,7 @@ impl ContainerReader for Reads {
                 width: self.width,
                 height: self.height,
             }),
+            color: self.color,
             ..Container::default()
         };
         futures::future::ready(Ok(Some(container))).boxed()
@@ -2590,4 +2647,331 @@ async fn a_feeds_better_release_is_kept_beside_a_full_list_of_alternatives() {
         ],
         "the Feed's 2160p, once the 1080p is held"
     );
+}
+
+/// #2252's Level: 4K of 4 to 45 GB/h near 9, HDR preferred when `prefer_hdr`. A two-hour
+/// film is on target at 16.2 to 19.8 GB.
+fn hdr_level(prefer_hdr: bool) -> Value {
+    json!([{"resolution": "2160p", "min": "4GB/h", "max": "45GB/h", "target": "9GB/h",
+            "prefer_hdr": prefer_hdr}])
+}
+
+/// `Dune.S01E01.2160p.WEB-DL[.HDR10].x265-{group}` of `gb` GB, published at `at`.
+fn web(group: &str, hdr: bool, gb: u64, at: i64) -> Release {
+    let hdr = if hdr { ".HDR10" } else { "" };
+    Release {
+        bytes: Some(gb * GB),
+        published_at: Some(date::timestamp(at)),
+        ..common::release_from(
+            "tracker",
+            &format!("Dune.S01E01.2160p.WEB-DL{hdr}.x265-{group}"),
+        )
+    }
+}
+
+/// The name [`web`] gives.
+fn web_name(group: &str, hdr: bool) -> String {
+    web(group, hdr, 1, 0).name
+}
+
+/// What is held (GB, HDR, read), whether the Want is done, what is offered (group, HDR,
+/// GB), and the group taken; through the Feed and a search, the clock past choosing.
+async fn hdr_example(
+    prefer_hdr: bool,
+    held: Option<(u64, Option<&str>, bool)>,
+    done: bool,
+    offers: &[(&str, bool, u64)],
+    taken: Option<&str>,
+) {
+    for way in [Way::Feed, Way::Search] {
+        let h = Harness::new(way, profile(hdr_level(prefer_hdr), "1h")).await;
+        if let Some((gb, hdr, read)) = held {
+            h.hold_2160p(gb, hdr, read).await;
+        }
+        if done {
+            h.fulfill().await;
+        }
+        let start = now();
+        let releases = (offers.iter())
+            .map(|&(group, hdr, gb)| web(group, hdr, gb, start))
+            .collect();
+        h.at(start, releases).await;
+        h.at(start + HOUR + MINUTE, vec![]).await;
+        let want: Vec<String> = taken
+            .map(|group| web_name(group, offers.iter().any(|o| o.0 == group && o.1)))
+            .into_iter()
+            .collect();
+        assert_eq!(h.taken(), want, "{way:?}: {held:?} {offers:?}");
+    }
+}
+
+/// #2252: in a Level that prefers HDR, an HDR copy off target ranks before an SDR one on
+/// target: the HDR line comes before the size lines.
+///
+/// Mutation: `Rank`'s HDR line removed: B, on target, is taken.
+#[tokio::test]
+async fn an_hdr_release_off_target_ranks_before_an_sdr_one_on_target() {
+    let offers = [("A", true, 23), ("B", false, 18)];
+    hdr_example(true, None, false, &offers, Some("A")).await;
+}
+
+/// #2252: with the option off, HDR decides nothing: the copy on target is taken.
+///
+/// Mutation: `Fit::hdr_preferred` set without reading `prefer_hdr`: A is taken.
+#[tokio::test]
+async fn a_level_with_prefer_hdr_off_ranks_as_before() {
+    let offers = [("A", true, 23), ("B", false, 18)];
+    hdr_example(false, None, false, &offers, Some("B")).await;
+}
+
+/// #2252: HDR is preferred, not required: an SDR copy is taken when it is all there is.
+///
+/// Mutation: an SDR Release refused at a Level that prefers HDR: nothing is taken.
+#[tokio::test]
+async fn an_sdr_release_is_taken_when_nothing_else_is_listed() {
+    hdr_example(true, None, false, &[("B", false, 30)], Some("B")).await;
+}
+
+/// #2252: a held HDR file is never replaced by an SDR copy, even off target with the copy
+/// on target.
+///
+/// Mutation: `by_hdr`'s arm for a held HDR file removed: B replaces it.
+#[tokio::test]
+async fn an_sdr_release_never_replaces_held_hdr() {
+    let held = Some((30, Some("hdr10"), true));
+    hdr_example(true, held, false, &[("B", false, 18)], None).await;
+}
+
+/// #2252: a done Want's SDR file on target takes an HDR copy further from the target, from
+/// a Feed and from the project's ask.
+///
+/// Mutation: `lacks_hdr` always false: the done Want takes nothing.
+#[tokio::test]
+async fn an_hdr_release_replaces_held_sdr_on_target_from_a_feed() {
+    let held = Some((18, None, true));
+    hdr_example(true, held, true, &[("A", true, 23)], Some("A")).await;
+}
+
+/// #2252: a held file whose headers no scan has read may have HDR: an SDR copy does not
+/// replace it, even on target where it is off. Once read as SDR, the same copy does.
+///
+/// Mutation: `by_hdr`'s unread arm removed: B replaces the unread file.
+#[tokio::test]
+async fn held_hdr_unread_is_not_replaced_by_a_release_stating_none() {
+    hdr_example(
+        true,
+        Some((30, None, false)),
+        false,
+        &[("B", false, 18)],
+        None,
+    )
+    .await;
+    hdr_example(
+        true,
+        Some((30, None, true)),
+        false,
+        &[("B", false, 18)],
+        Some("B"),
+    )
+    .await;
+}
+
+/// #2252: a held file whose name states no HDR has three readings in `title_get`: not
+/// known while its headers are unread or their read failed, SDR once a read works.
+///
+/// Mutation: `hdr_unread` served as false: the unread file reads as SDR. `hdr_unread`
+/// without its Header check: the failed read reads as SDR.
+#[tokio::test]
+async fn a_held_file_with_unread_headers_and_no_hdr_in_its_name_reads_not_known() {
+    let h = Harness::new(Way::Feed, profile(hdr_level(true), "1h")).await;
+    h.hold_2160p(18, None, false).await;
+    assert_eq!(h.served_hdr().await, (Value::Null, json!(true)), "unread");
+    h.read_failed().await;
+    assert_eq!(
+        h.served_hdr().await,
+        (Value::Null, json!(true)),
+        "read failed"
+    );
+    h.hold_2160p(18, None, true).await;
+    assert_eq!(h.served_hdr().await, (Value::Null, json!(false)), "read");
+    h.hold_2160p(18, Some("hdr10"), false).await;
+    let hdr = (json!("hdr10"), json!(false));
+    assert_eq!(h.served_hdr().await, hdr, "HDR by its name");
+}
+
+/// #2252: a held file whose headers could not be read is not known to lack HDR: an SDR
+/// copy on target does not replace it off target.
+///
+/// Mutation: `hdr_unread` without its Header check: B replaces the file.
+#[tokio::test]
+async fn a_held_file_whose_header_read_failed_is_not_replaced_by_a_release_stating_none() {
+    for way in [Way::Feed, Way::Search] {
+        let h = Harness::new(way, profile(hdr_level(true), "1h")).await;
+        h.hold_2160p(30, None, false).await;
+        h.read_failed().await;
+        let start = now();
+        h.at(start, vec![web("B", false, 18, start)]).await;
+        h.at(start + HOUR + MINUTE, vec![]).await;
+        assert!(h.taken().is_empty(), "{way:?}: {:?}", h.taken());
+    }
+}
+
+/// #2252: a done Want's SDR file on target reads Done, and the backlog search never searches
+/// it for HDR.
+///
+/// Mutation: `lacks_hdr` counted in `off_target`: the Want reads Off target and is searched.
+#[tokio::test]
+async fn held_sdr_on_target_reads_done_and_is_not_searched() {
+    let h = Harness::new(Way::Feed, profile(hdr_level(true), "1h")).await;
+    h.hold_2160p(18, None, true).await;
+    h.fulfill().await;
+    let start = now();
+    for at in (0..24 * HOUR).step_by(15 * 60) {
+        h.engine.pace_at(start + at).await;
+        h.tick(start + at).await;
+    }
+    assert_eq!(h.tracker.searches(), 0);
+    let word = h.want_word().await;
+    assert_eq!(word, "available");
+}
+
+/// #2252: a done Want's HDR file off target reads Off target and takes an HDR copy nearer
+/// the target, never the SDR one on it.
+///
+/// Mutation: `by_hdr`'s arm for a held HDR file removed: B alone is taken.
+#[tokio::test]
+async fn held_hdr_off_target_reads_off_target_and_takes_an_hdr_copy_nearer() {
+    let h = Harness::new(Way::Feed, profile(hdr_level(true), "1h")).await;
+    let held = Some((30, Some("dolby_vision_hdr10"), true));
+    h.hold_2160p(30, Some("dolby_vision_hdr10"), true).await;
+    h.fulfill().await;
+    assert_eq!(h.want_word().await, "off_target");
+    hdr_example(true, held, true, &[("B", false, 18)], None).await;
+    let offers = [("A", true, 20), ("B", false, 18)];
+    hdr_example(true, held, true, &offers, Some("A")).await;
+}
+
+/// #2252 (2.6): a Release taken for its HDR whose file's headers say SDR measures no better
+/// than the SDR file held on target: the held file stays, and an ask does not take it again.
+///
+/// Mutation: Verify keeping the claimed HDR: the SDR file is placed over the one held.
+/// The refusal not read by `decide::judge`: the ask never finishes.
+#[tokio::test(start_paused = true)]
+async fn a_release_claiming_hdr_whose_file_has_none_leaves_a_held_file_on_target() {
+    let mut h = Harness::new(Way::Feed, profile(hdr_level(true), "0s")).await;
+    h.hold_2160p(18, None, true).await;
+    h.fulfill().await;
+    h.read_containers_as(reads_sdr());
+    let start = now();
+    h.at(start, vec![web("A", true, 23, start)]).await;
+    assert_eq!(h.taken(), [web_name("A", true)]);
+    h.complete(start + HOUR, 23).await;
+    assert_eq!(h.jobs("succeeded").await, 0, "not placed");
+    let reason: String = h
+        .store
+        .call(|c| {
+            Ok(c.query_row(
+                "SELECT json_extract(body, '$.reason') FROM refusal",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert!(reason.contains("not better"), "{reason}");
+    let _ = h.engine.search_title(h.title_id.clone()).await;
+    h.tick(start + 2 * HOUR).await;
+    assert_eq!(h.taken(), [web_name("A", true)], "not taken again");
+}
+
+/// #2252: a held file whose HDR is not known yet may have it, so HDR does not better it.
+/// On target, an HDR copy on target too takes nothing.
+///
+/// Mutation: `lacks_hdr` and `by_hdr` reading an unread file as SDR: A replaces it.
+#[tokio::test]
+async fn held_unread_is_not_bettered_by_an_hdr_release_at_a_target_equal_size() {
+    let held = Some((18, None, false));
+    hdr_example(true, held, false, &[("A", true, 19)], None).await;
+}
+
+/// #2252: off target, the size rule alone decides for an unread file: an HDR copy nearer
+/// the target by more than the band replaces it.
+///
+/// Mutation: `by_hdr` refusing an HDR Release against an unread file: nothing is taken.
+#[tokio::test]
+async fn held_unread_off_target_takes_an_hdr_release_nearer_the_target() {
+    let held = Some((30, None, false));
+    hdr_example(true, held, false, &[("A", true, 18)], Some("A")).await;
+}
+
+/// #2252: an open Want's file read as SDR on target is searched and bettered by HDR, as a
+/// done Want's is from a Feed.
+///
+/// Mutation: `lacks_hdr` left out of `wants_better`: the search takes nothing.
+#[tokio::test]
+async fn held_read_as_sdr_is_bettered_by_an_hdr_release() {
+    let held = Some((18, None, true));
+    hdr_example(true, held, false, &[("A", true, 23)], Some("A")).await;
+}
+
+/// Container reads whose headers show no HDR.
+fn reads_sdr() -> Reads {
+    Reads {
+        color: Some(Color {
+            dolby_vision: false,
+            hdr: None,
+        }),
+        ..Reads::DUNE
+    }
+}
+
+/// #2252 (2.6): a Release claiming HDR whose file has none is not refused for the
+/// mismatch: with nothing held it is placed.
+///
+/// Mutation: Verify refusing a file whose HDR differs from its name: nothing is placed.
+#[tokio::test(start_paused = true)]
+async fn a_release_claiming_hdr_whose_file_has_none_is_placed_when_nothing_is_held() {
+    let mut h = Harness::new(Way::Feed, profile(hdr_level(true), "0s")).await;
+    h.read_containers_as(reads_sdr());
+    let start = now();
+    h.at(start, vec![web("A", true, 18, start)]).await;
+    assert_eq!(h.taken(), [web_name("A", true)]);
+    h.complete(start + HOUR, 18).await;
+    assert_eq!(h.jobs("succeeded").await, 1, "placed");
+    assert_eq!(
+        h.served_hdr().await,
+        (Value::Null, json!(false)),
+        "as measured"
+    );
+}
+
+/// #2252 (2.6): the same Release against a held SDR file off target replaces it, being
+/// nearer the target by more than the band as measured.
+///
+/// Mutation: Verify refusing a file whose HDR differs from its name: the held file stays.
+#[tokio::test(start_paused = true)]
+async fn a_release_claiming_hdr_whose_file_has_none_replaces_a_held_file_off_target() {
+    let mut h = Harness::new(Way::Feed, profile(hdr_level(true), "0s")).await;
+    h.hold_2160p(30, None, true).await;
+    h.fulfill().await;
+    h.read_containers_as(reads_sdr());
+    let start = now();
+    h.at(start, vec![web("A", true, 18, start)]).await;
+    assert_eq!(h.taken(), [web_name("A", true)]);
+    h.complete(start + HOUR, 18).await;
+    assert_eq!(h.jobs("succeeded").await, 1, "placed over the held file");
+}
+
+impl Harness {
+    /// The Want's state as `want_get` serves it.
+    async fn want_word(&self) -> Value {
+        let title_id = self.title_id.clone();
+        let want = self.store.call(move |c| want::of_title(c, &title_id));
+        let id = want.await.unwrap().unwrap().id;
+        let got = self
+            .call("want_get", json!({ "want_id": id }))
+            .await
+            .unwrap();
+        got["want"]["state"].clone()
+    }
 }

@@ -4310,6 +4310,13 @@ td.row-actions {
   font-weight: 600;
 }
 
+.level-hdr {
+  display: block;
+  font-size: var(--type-xs);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
 .level-axis {
   position: relative;
   height: 16px;
@@ -4537,17 +4544,17 @@ td.row-actions {
 
     .level-rows tr {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr)) 30px;
+      grid-template-columns: repeat(4, minmax(0, 1fr)) 5rem 30px;
     }
 
     .level-rows .level-bar-cell {
-      grid-area: 2 / 1 / 3 / 5;
+      grid-area: 2 / 1 / 3 / 6;
       min-width: 0;
     }
 
     .level-rows th:last-child,
     .level-rows td.row-end {
-      grid-area: 2 / 5;
+      grid-area: 2 / 6;
       padding-right: 0;
     }
 
@@ -4566,6 +4573,11 @@ td.row-actions {
 
   .level-rows td[data-label]::before {
     font-family: var(--mono);
+  }
+
+  /* A switch has no text baseline: on baseline its label sank below it. */
+  .level-rows td:has(> button.switch) {
+    align-items: center;
   }
 }
 

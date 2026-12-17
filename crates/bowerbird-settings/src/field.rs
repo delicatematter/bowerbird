@@ -853,7 +853,7 @@ mod tests {
             .into_iter()
             .map(|field| field.key)
             .collect();
-        assert_eq!(keys, ["resolution", "min", "max", "target"]);
+        assert_eq!(keys, ["resolution", "min", "max", "target", "prefer_hdr"]);
     }
 
     #[test]

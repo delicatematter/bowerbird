@@ -174,7 +174,11 @@ impl Operation for ProfileCheck {
             Some(span) => Running::known(Running::minutes_of(span)),
             None => Running::assumed_for(kind, parts as usize),
         };
-        let measured = Measured { bytes, running };
+        let measured = Measured {
+            bytes,
+            running,
+            hdr_unread: false,
+        };
         let compiled = match (&input.profile_id, &input.draft) {
             (Some(id), None) => self.profiles.compiled(id)?,
             (None, Some(draft)) => self.profiles.compile(&ProfileId::new("draft"), draft)?,

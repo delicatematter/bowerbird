@@ -1240,6 +1240,9 @@ pub struct TitleFile {
     pub wants_better: bool,
     /// Why it meets no Level of the Profile, when it meets none.
     pub unmet: Option<String>,
+    /// Its HDR is not known: no read of its headers has worked, and its name states none.
+    /// `quality.hdr` is then null without meaning SDR (#2391).
+    pub hdr_unread: bool,
 }
 
 pub struct TitleGet {
@@ -1413,6 +1416,7 @@ fn judged(
         .map(|file| {
             let judgment = judgments.get(&file.part_id).cloned().unwrap_or_default();
             TitleFile {
+                hdr_unread: file.hdr_unread(),
                 file,
                 level: judgment
                     .level

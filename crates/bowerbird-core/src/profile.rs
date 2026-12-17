@@ -49,7 +49,7 @@ pub struct Profile {
 #[serde(deny_unknown_fields)]
 // The editor's columns in the order a Level is read out
 // ("1080p 2.5GB/h to 10GB/h, target 5GB/h"), not the schema's alphabetical one.
-#[schemars(extend("x-order" = ["resolution", "min", "max", "target"]))]
+#[schemars(extend("x-order" = ["resolution", "min", "max", "target", "prefer_hdr"]))]
 pub struct Level {
     /// The resolution this Level takes.
     ///
@@ -72,6 +72,9 @@ pub struct Level {
     /// is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<Rate>,
+    /// Take a Release with HDR before one without.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prefer_hdr: bool,
 }
 
 text_enum! {

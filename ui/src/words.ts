@@ -624,6 +624,9 @@ export function headerLabels(file: TitleFile): { runtime?: string; picture?: str
   };
 }
 
+/** A held file's HDR: its HDR, SDR once its headers show none, absent while not known (#2391). */
+export const heldHdrLabel = (file: TitleFile) => hdrLabel(file.quality.hdr) ?? (file.hdr_unread ? undefined : SDR_WORD);
+
 /** Bits per second as a video's bitrate is written, to three significant digits like a size: "12.3Mb/s". */
 export function bitrateLabel(bitsPerSecond: number): string {
   return `${Number((bitsPerSecond / 1e6).toPrecision(3))}Mb/s`;
@@ -1690,6 +1693,9 @@ const STEP_WORDS: Record<string, string> = {
   engine: "Stopped",
 };
 
+/** A Level whose `prefer_hdr` is on, where the Level is drawn. */
+export const PREFER_HDR_WORD = "Prefer HDR";
+
 /** What set the picked Release above the next best. */
 export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   parts: "more episodes",
@@ -1697,6 +1703,7 @@ export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   language: "better language",
   preferred: "preferred Tracker",
   capture: "no capture",
+  hdr: "HDR",
   on_target: "on target",
   distance: "closer to target",
   size: "larger",

@@ -633,7 +633,7 @@ export type DatedPart = {
 };
 
 /** The first rung of the ranking on which the chosen Release beat the next best. */
-export type DecidedBy = "only" | "parts" | "level" | "language" | "preferred" | "capture" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
+export type DecidedBy = "only" | "parts" | "level" | "language" | "preferred" | "capture" | "hdr" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
 /** Who set a Warning aside, and when. Not an answer. */
 export type Dismissal = {
@@ -1259,6 +1259,8 @@ export type Level = {
    * If empty, half of `target`, or no lower limit if that is empty too.
    */
   min?: Rate | null;
+  /** Take a Release with HDR before one without. */
+  prefer_hdr?: boolean;
   /**
    * The resolution this Level takes.
    * 
@@ -1306,6 +1308,8 @@ export type LevelSummary = {
    * If empty, half of `target`, or no lower limit if that is empty too.
    */
   min?: Rate | null;
+  /** Take a Release with HDR before one without. */
+  prefer_hdr?: boolean;
   /**
    * The resolution this Level takes.
    * 
@@ -3509,6 +3513,11 @@ export type TitleFile = {
   bytes: number;
   /** For a `cut_short` file: the size its container says the whole file is. */
   declared_bytes?: number | null;
+  /**
+   * Its HDR is not known: no read of its headers has worked, and its name states none.
+   * `quality.hdr` is then null without meaning SDR (#2391).
+   */
+  hdr_unread: boolean;
   height?: number | null;
   id: MediaFileId;
   /**

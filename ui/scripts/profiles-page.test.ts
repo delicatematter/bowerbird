@@ -143,7 +143,7 @@ const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): F
   ({ key, shape, nullable: false, required: false, default: null, choices: [], fields: [], item: null, locked: null, restarts: null, ...more }) as Field;
 const rate = (key: string) => field(key, "rate", { nullable: true });
 const LEVELS = field("levels", "list", {
-  item: field("", "group", { fields: [field("resolution", "choice", { required: true, choices: ["1080p", "720p"] }), rate("min"), rate("max"), rate("target")] }),
+  item: field("", "group", { fields: [field("resolution", "choice", { required: true, choices: ["1080p", "720p"] }), rate("min"), rate("max"), rate("target"), field("prefer_hdr", "switch")] }),
 });
 
 test("in the editor a handle writes its number, and a typed number moves its handle", async () => {
@@ -296,7 +296,7 @@ test("Add Profile's Levels show no column labels before a Level", async () => {
   const levels = () => page.find("levels", "DIV");
   assert.equal(levels().querySelectorAll("th").length, 0);
   await page.click(page.find("Add to levels", "button"));
-  assert.equal(levels().querySelectorAll("th").length, 6);
+  assert.equal(levels().querySelectorAll("th").length, 7);
 });
 
 // #2199. Mutation: `FormPage` drawing `after` above Save.

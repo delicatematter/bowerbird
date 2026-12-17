@@ -18,7 +18,7 @@ const field = (key: string, shape: Field["shape"], more: Partial<Field> = {}): F
 const rate = (key: string) => field(key, "rate", { nullable: true, expects: "a size per hour, like 1.8GB/h" });
 const LEVELS = field("levels", "list", {
   required: true,
-  item: field("", "group", { fields: [field("resolution", "choice", { required: true, choices: ["2160p", "1080p", "720p", "sd", "any"] }), rate("min"), rate("max"), rate("target")] }),
+  item: field("", "group", { fields: [field("resolution", "choice", { required: true, choices: ["2160p", "1080p", "720p", "sd", "any"] }), rate("min"), rate("max"), rate("target"), field("prefer_hdr", "switch")] }),
 });
 const ITEM = {
   levels: [

@@ -1080,8 +1080,8 @@ pub fn replaced_paths(
 pub struct ToReadAgain {
     pub unknown_resolution: HashSet<LibraryPath>,
     pub no_header: HashSet<LibraryPath>,
-    /// Files with a Header but no `color_read`. A file a Job placed keeps its Release's HDR
-    /// (BEHAVIORS 8.1), so it is not read for it.
+    /// Files with a Header but no `color_read`. A file a Job placed had its HDR read by
+    /// Verify (8.1), so a scan does not read it again.
     pub no_color: HashSet<LibraryPath>,
 }
 
@@ -1535,6 +1535,17 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(skip)]
     pub category_language: Option<Language>,
+}
+
+impl MediaFile {
+    /// No HDR recorded, and no read of its headers has worked yet: that it has none is
+    /// not known. A read that failed leaves no Header. A placed file holds its Release's
+    /// HDR as Verify measured it.
+    pub fn hdr_unread(&self) -> bool {
+        self.quality.hdr.is_none()
+            && (!self.color_read || self.header == Header::default())
+            && self.release_name.is_none()
+    }
 }
 
 /// An adopted file is never verified; this records only whether its container is one

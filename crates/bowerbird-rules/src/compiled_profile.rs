@@ -31,6 +31,8 @@ pub struct Fit {
     /// From the target in bytes per hour; `None` when the Level has no target.
     pub distance: Option<u64>,
     pub bytes_per_hour: Option<u64>,
+    /// Its Level prefers HDR and it has HDR: `Rank`'s HDR line.
+    pub hdr_preferred: bool,
 }
 
 /// Why a release or file meets no Level.
@@ -207,7 +209,7 @@ impl CompiledProfile {
             let (min, max) = level.ends();
             let Some(per_hour) = measured.gb_per_hour() else {
                 if min.is_none() && max.is_none() {
-                    return Ok(self.fitted(index, None));
+                    return Ok(self.fitted(index, None, quality));
                 }
                 nearest.get_or_insert((f64::INFINITY, Unmet::Unsized { level: index }));
                 continue;
@@ -226,7 +228,7 @@ impl CompiledProfile {
                 (None, None) => None,
             };
             match missed {
-                None => return Ok(self.fitted(index, bytes_per_hour)),
+                None => return Ok(self.fitted(index, bytes_per_hour, quality)),
                 Some((by, unmet)) => {
                     if nearest.is_none_or(|(least, _)| by < least) {
                         nearest = Some((by, unmet));
@@ -237,8 +239,9 @@ impl CompiledProfile {
         Err(nearest.map_or(Unmet::NoLevel(quality.resolution), |(_, unmet)| unmet))
     }
 
-    fn fitted(&self, index: usize, bytes_per_hour: Option<u64>) -> Fit {
-        let target = self.levels[index].target_gb();
+    fn fitted(&self, index: usize, bytes_per_hour: Option<u64>, quality: &Quality) -> Fit {
+        let level = &self.levels[index];
+        let target = level.target_gb();
         let (on_target, distance) = match (target, bytes_per_hour) {
             (Some(target), Some(bytes)) => {
                 let distance = bytes.abs_diff(self::bytes(target));
@@ -253,22 +256,26 @@ impl CompiledProfile {
             on_target,
             distance,
             bytes_per_hour,
+            hdr_preferred: level.prefer_hdr && quality.hdr.is_some(),
         }
     }
 
     /// Whether a better release is still looked for, by an open Want; a done one's is
     /// [`CompiledProfile::wants_better_when_done`]. A file that meets no Level, a cam among
-    /// them, always wants better (#1057). So does one in a later language (#1585).
+    /// them, always wants better (#1057). So does one in a later language (#1585),
+    /// and one known to lack HDR at a Level that prefers it (#2252).
     pub fn wants_better(&self, on_disk: &Quality, measured: Measured, held_in: Spoken) -> bool {
         in_a_later_language(held_in)
             || match self.fit(on_disk, measured) {
                 Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
                 Err(_) => true,
             }
+            || self.lacks_hdr(on_disk, measured)
     }
 
     /// What a done Want still takes from a Release: a move up a Level, any Level for a file
-    /// that meets none, a Release nearer the target for a file off target (#2142), and with
+    /// that meets none, a Release nearer the target for a file off target (#2142), HDR for a
+    /// file without at a Level that prefers it (#2252), and with
     /// [`WhenDone::LevelOrLanguage`] a better language standing. An open Want's is
     /// [`CompiledProfile::wants_better`].
     pub fn wants_better_when_done(
@@ -281,6 +288,20 @@ impl CompiledProfile {
         when_done == WhenDone::LevelOrLanguage && can_stand_better(held_in)
             || !self.fit(on_disk, measured).is_ok_and(|fit| fit.level == 0)
             || self.off_target(on_disk, measured)
+            || self.lacks_hdr(on_disk, measured)
+    }
+
+    /// The file is known to have no HDR, at a Level that prefers it. Only a Feed or an ask
+    /// brings HDR for it once its Want is done: the schedule searches a done Want only while it is off target.
+    fn lacks_hdr(&self, on_disk: &Quality, measured: Measured) -> bool {
+        !measured.hdr_unread
+            && self
+                .fit(on_disk, measured)
+                .is_ok_and(|fit| !fit.hdr_preferred && self.prefers_hdr(fit.level))
+    }
+
+    fn prefers_hdr(&self, level: usize) -> bool {
+        self.levels.get(level).is_some_and(|l| l.prefer_hdr)
     }
 
     /// The file meets a Level whose band it could be in, and is outside it: its Want is not
@@ -293,8 +314,9 @@ impl CompiledProfile {
 
     /// [`CompiledProfile::upgrade`] for a done Want: a higher Level, any Level for a file that
     /// meets none, a Release nearer the target by more than the band for a file off target,
-    /// and with [`WhenDone::LevelOrLanguage`] a better language standing. Never a preferred
-    /// Tracker's copy alone.
+    /// HDR for a file without at a Level that prefers it, and with
+    /// [`WhenDone::LevelOrLanguage`] a better language standing. Never a preferred Tracker's
+    /// copy alone.
     pub fn upgrade_when_done(
         &self,
         (on_disk, measured, held_in): (&Quality, Measured, Spoken),
@@ -310,8 +332,14 @@ impl CompiledProfile {
         let better_language = when_done == WhenDone::LevelOrLanguage
             && can_stand_better(held_in)
             && standing(candidate_in) > standing(held_in);
+        let better_hdr = candidate.hdr_preferred && self.lacks_hdr(on_disk, measured);
         match self.fit(on_disk, measured) {
-            Ok(held) if upgrade.is_upgrade && candidate.level >= held.level && !better_language => {
+            Ok(held)
+                if upgrade.is_upgrade
+                    && candidate.level >= held.level
+                    && !better_language
+                    && !better_hdr =>
+            {
                 if let Some(target) = self.levels.get(held.level).and_then(|l| l.target)
                     && !held.on_target
                     && self.can_be_on_target(held.level)
@@ -321,8 +349,8 @@ impl CompiledProfile {
                     return upgrade;
                 }
                 let only = match when_done {
-                    WhenDone::LevelOrLanguage => "only a higher Level, a better language",
-                    WhenDone::LevelOnly => "only a higher Level",
+                    WhenDone::LevelOrLanguage => "only a higher Level, a better language, HDR",
+                    WhenDone::LevelOnly => "only a higher Level, HDR",
                 };
                 Upgrade::no(format!(
                     "{}, as on disk, and the Want is done: {only} or nearer the target",
@@ -341,8 +369,9 @@ impl CompiledProfile {
 
     /// Better ranks above the file as a Release ranks (`Rank`): a higher Level, then at the
     /// same Level a better language standing ([`standing`]), then a preferred Tracker's over
-    /// another's, then, for a file off target, nearer the target by more than the band. A
-    /// language the list does not take betters nothing, not even a CAM.
+    /// another's, then HDR at a Level that prefers it ([`CompiledProfile::by_hdr`]), then,
+    /// for a file off target, nearer the target by more than the band. A language the list
+    /// does not take betters nothing, not even a CAM.
     pub fn upgrade(
         &self,
         (on_disk, measured, held_in): (&Quality, Measured, Spoken),
@@ -400,6 +429,8 @@ impl CompiledProfile {
             Upgrade::yes(format!(
                 "{new_name}, as on disk, from a preferred Tracker where the file is not"
             ))
+        } else if let Some(upgrade) = self.by_hdr(&held, measured.hdr_unread, candidate) {
+            upgrade
         } else {
             let Some(target) = self.levels.get(held.level).and_then(|l| l.target) else {
                 return Upgrade::no(format!("{new_name}, as on disk, and in range"));
@@ -425,6 +456,28 @@ impl CompiledProfile {
                     ),
                 }
             }
+        }
+    }
+
+    /// At a Level that prefers HDR, HDR betters a file without. A Release without never
+    /// betters a file with HDR, nor one whose HDR is not read yet: it may have it. `None`
+    /// leaves it to the size.
+    fn by_hdr(&self, held: &Fit, held_unread: bool, candidate: &Fit) -> Option<Upgrade> {
+        if !self.prefers_hdr(held.level) {
+            return None;
+        }
+        let new_name = self.level_name(candidate.level);
+        match (candidate.hdr_preferred, held.hdr_preferred, held_unread) {
+            (true, false, false) => Some(Upgrade::yes(format!(
+                "{new_name}, as on disk, with HDR where the file has none"
+            ))),
+            (false, true, _) => Some(Upgrade::no(format!(
+                "{new_name}, as on disk, without the HDR the file has"
+            ))),
+            (false, false, true) => Some(Upgrade::no(format!(
+                "{new_name}, as on disk, without HDR, and the file's HDR is not read yet"
+            ))),
+            _ => None,
         }
     }
 
@@ -648,6 +701,7 @@ mod tests {
         Measured {
             bytes: Some(gb * GB),
             running: Running::known(120),
+            hdr_unread: false,
         }
     }
 
@@ -725,6 +779,7 @@ mod tests {
         let three_hours = Measured {
             bytes: Some(90 * GB),
             running: Running::known(180),
+            hdr_unread: false,
         };
         assert_eq!(profile.fit(&uhd(), three_hours).map(|f| f.level), Ok(0));
         assert!(
@@ -971,6 +1026,7 @@ mod tests {
         let unsized_ = Measured {
             bytes: None,
             running: Running::known(120),
+            hdr_unread: false,
         };
         assert!(any.fit(&uhd(), unsized_).is_ok(), "no range, so any size");
         let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
@@ -1021,6 +1077,7 @@ mod tests {
         Measured {
             bytes: Some(bytes(gb_per_hour * 2.0)),
             running: Running::known(120),
+            hdr_unread: false,
         }
     }
 
@@ -1249,6 +1306,7 @@ mod tests {
         let assumed = Measured {
             bytes: Some(GB),
             running: Running::assumed_for(Kind::Show, 1),
+            hdr_unread: false,
         };
         let unmet = profile.fit(&hd(), assumed).unwrap_err();
         assert_eq!(

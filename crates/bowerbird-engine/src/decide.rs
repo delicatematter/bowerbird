@@ -227,6 +227,7 @@ fn own_measure(parsed: &ParsedRelease, wanted: &Wanted<'_>, bytes: Option<u64>) 
     Measured {
         bytes: bytes.filter(|_| !running.assumed),
         running,
+        hdr_unread: false,
     }
 }
 
@@ -335,6 +336,7 @@ pub(crate) fn collect<'a>(
                 on_target: fit.on_target,
                 distance: fit.distance,
                 bytes_per_hour: fit.bytes_per_hour,
+                hdr_preferred: fit.hdr_preferred,
                 quality: judged.quality,
             })
         })
@@ -593,6 +595,7 @@ fn judge(
     let measured = Measured {
         bytes: release.bytes,
         running: wanted.running_of(&held),
+        hdr_unread: false,
     };
     let refusal = held.iter().find_map(|part_id| {
         let refused = wanted.refused.get(part_id)?;
@@ -1232,6 +1235,7 @@ mod tests {
         let measured = Measured {
             bytes: Some(gb * GB),
             running: Running::known(120),
+            hdr_unread: false,
         };
         HashMap::from([(
             part_id(1),
@@ -1580,6 +1584,7 @@ mod tests {
             measured: Measured {
                 bytes: Some(GB),
                 running: Running::known(60),
+                hdr_unread: false,
             },
             picked: false,
             stated: Vec::new(),
@@ -1668,6 +1673,7 @@ mod tests {
             measured: Measured {
                 bytes: None,
                 running: Running::assumed_for(Kind::Show, 1),
+                hdr_unread: false,
             },
             picked: false,
             stated: Vec::new(),

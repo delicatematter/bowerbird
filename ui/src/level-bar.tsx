@@ -6,7 +6,7 @@ import { rowAdded, rowRemoved, rowSet } from "./draft";
 import { Help } from "./help";
 import { at, withAt } from "./tree";
 import type { LevelSummary } from "./types";
-import { choiceWords, perHour, rateBytes, rateLabel, sizeLabel } from "./words";
+import { choiceWords, perHour, PREFER_HDR_WORD, rateBytes, rateLabel, sizeLabel } from "./words";
 
 /** Bytes per hour; null for none. */
 export type Marks = { min: number | null; target: number | null; max: number | null };
@@ -138,7 +138,10 @@ export function LevelBar(props: { marks: Marks; scale: Scale; labels?: boolean; 
 export function LevelLine({ level, scale, minutes }: { level: LevelSummary; scale: Scale; minutes?: number | null }) {
   return (
     <div className="level-line">
-      <span className="level-name">{choiceWords(level.resolution)}</span>
+      <span className="level-name">
+        {choiceWords(level.resolution)}
+        {level.prefer_hdr && <span className="level-hdr">{PREFER_HDR_WORD}</span>}
+      </span>
       <LevelBar marks={marksOf(level)} scale={scale} minutes={minutes} />
     </div>
   );
@@ -160,6 +163,8 @@ const STEPS = 1000;
 /** An arrow key's direction: true is up. */
 const ARROWS = new Map([["ArrowRight", true], ["ArrowUp", true], ["ArrowLeft", false], ["ArrowDown", false]]);
 const ENDS = ["min", "target", "max"] as const;
+/** The editor's columns before the bar, in the order a Level is read out. */
+const COLUMNS = ["resolution", ...ENDS, "prefer_hdr"] as const;
 type End = (typeof ENDS)[number];
 
 /** As written: a Rate that does not parse reads as unset until it does. */
@@ -208,7 +213,7 @@ export function LevelsInput({ field, value, disabled, errors, onChange }: InputP
         {rows.length > 0 && (
           <thead>
             <tr>
-              {["resolution", ...ENDS].map((key) => (
+              {COLUMNS.map((key) => (
                 <th key={key}>
                   <code>{key}</code>
                   {columns[key] && <HelpMark field={columns[key]} name={key} />}
@@ -224,8 +229,7 @@ export function LevelsInput({ field, value, disabled, errors, onChange }: InputP
         <tbody>
           {rows.map((row, index) => (
             <tr key={index}>
-              {cell(row, index, "resolution")}
-              {ENDS.map((end) => cell(row, index, end))}
+              {COLUMNS.map((key) => cell(row, index, key))}
               <td className="level-bar-cell">
                 <Handles row={row} name={`${label} ${index + 1}`} scale={scale} disabled={disabled} onChange={(next) => onChange(rowSet(rows, index, next))} />
                 {rowError(row, index) && <FieldError>{rowError(row, index)}</FieldError>}

@@ -16,6 +16,7 @@ import {
   DECIDED_BY_WORDS,
   groupWords,
   headerLabels,
+  heldHdrLabel,
   inClientWords,
   isFrequency,
   trackerOn,
@@ -448,6 +449,13 @@ test("a file's header facts: runtime, picture and overall bitrate, each absent u
   assert.deepEqual(headerLabels(file({})), { runtime: undefined, picture: undefined, bitrate: undefined });
   assert.equal(containerLabel("National Treasure (2004)/National Treasure (2004).mkv"), "MKV");
   assert.equal(containerLabel("README"), undefined);
+});
+
+test("#2391: a held file's HDR has three readings, and not known is never SDR", () => {
+  const file = (hdr: string | null, hdr_unread: boolean) => ({ quality: { hdr }, hdr_unread }) as TitleFile;
+  assert.equal(heldHdrLabel(file("dolby_vision_hdr10", false)), "Dolby Vision + HDR10");
+  assert.equal(heldHdrLabel(file(null, false)), "SDR");
+  assert.equal(heldHdrLabel(file(null, true)), undefined);
 });
 
 test("Proper and Repack only for a redone release", () => {

@@ -613,6 +613,9 @@ pub(crate) struct Collected {
     /// From the Level's target, bytes per hour.
     pub distance: Option<u64>,
     pub bytes_per_hour: Option<u64>,
+    /// `Fit::hdr_preferred`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hdr_preferred: bool,
     /// Size per Part.
     pub quality: Quality,
 }
@@ -635,6 +638,7 @@ impl Ranking {
             on_target: kept.on_target,
             distance: kept.distance,
             bytes_per_hour: kept.bytes_per_hour,
+            hdr_preferred: kept.hdr_preferred,
         };
         Rank::collected(
             self.kind,
@@ -3199,6 +3203,7 @@ mod tests {
                         measured: bowerbird_rules::Measured {
                             bytes: None,
                             running: bowerbird_rules::Running::known(120),
+                            hdr_unread: false,
                         },
                     };
                     crate::engine::judged_step(&judged, &profile)
@@ -3246,6 +3251,7 @@ mod tests {
             on_target: level == 0,
             distance,
             bytes_per_hour: Some(4_000_000_000),
+            hdr_preferred: false,
             quality: Quality::default(),
         };
         let releases = vec![
@@ -3304,6 +3310,7 @@ mod tests {
             on_target: true,
             distance: None,
             bytes_per_hour: None,
+            hdr_preferred: false,
             quality: Quality::default(),
         };
         let collected = testing::store(&dir)

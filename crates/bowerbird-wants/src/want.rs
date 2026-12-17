@@ -1314,7 +1314,8 @@ pub fn with_choosing(
              max(json_extract(body, '$.release.info_hash')),
              min(json_extract(body, '$.distance')),
              max(json_extract(body, '$.release.seeders')), release_id,
-             max(json_extract(body, '$.release.category_language'))
+             max(json_extract(body, '$.release.category_language')),
+             max(json_extract(body, '$.hdr_preferred'))
          FROM collected_release
          WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = ?1)
          GROUP BY release_id",
@@ -1344,6 +1345,7 @@ pub fn with_choosing(
                         on_target,
                         distance: distance.and_then(|d| u64::try_from(d).ok()),
                         bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
+                        hdr_preferred: row.get::<_, Option<bool>>(12)?.unwrap_or(false),
                     };
                     let seeders: Option<i64> = row.get(9)?;
                     let category_language: Option<String> = row.get(11)?;

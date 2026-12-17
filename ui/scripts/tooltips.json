@@ -38,6 +38,7 @@
   "profile: levels": "The Releases to take, best first.",
   "profile: max": "The largest file, per hour of running time.",
   "profile: min": "The smallest file, per hour of running time.",
+  "profile: prefer_hdr": "Take a Release with HDR before one without.",
   "profile: resolution": "The resolution this Level takes.",
   "profile: target": "Size to aim for, per hour of running time.",
   "profile: tolerance": "How far off target a file may be.",

@@ -6175,6 +6175,7 @@ impl Engine {
                 let measured = Measured {
                     bytes,
                     running: file_running,
+                    hdr_unread: false,
                 };
                 (claimed, measured)
             };
@@ -7863,6 +7864,7 @@ fn held_file(
             bytes: Some(bytes),
             running: own_running(file)
                 .map_or_else(|| decide::running_of(kind, running, &parts), Running::known),
+            hdr_unread: file.hdr_unread(),
         },
     }
 }

@@ -240,6 +240,8 @@ fn explain(
             measured: Measured {
                 bytes,
                 running: Running::of(kind, [input.running.map(Running::minutes_of)]),
+                // A name that states no HDR proves nothing (#2252), as for an adopted file.
+                hdr_unread: parsed.quality.hdr.is_none(),
             },
         }
     });
@@ -336,6 +338,7 @@ pub fn judge(
         let measured = Measured {
             bytes: release.bytes,
             running: running(part_count),
+            hdr_unread: false,
         };
         let fit = profile.fit(&quality, measured);
         let spoken = languages.spoken_of(&parsed.languages, parsed.several_tracks);
@@ -448,6 +451,7 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
                 }
                 DecidedBy::Preferred => ", preferred".into(),
                 DecidedBy::Capture => ", not a capture".into(),
+                DecidedBy::Hdr => ", HDR".into(),
                 DecidedBy::Distance => ", closer to the target".into(),
                 DecidedBy::Size => ", as close to the target and larger".into(),
                 DecidedBy::Seeders => ", more seeders".into(),
@@ -759,6 +763,29 @@ mod tests {
         assert_eq!(extras.decision.verdict, Verdict::Reject, "{ranked:#?}");
         assert_eq!(extras.why, "turned down: extras, names no episode");
         assert!(!ranked[0].parsed.extras, "{ranked:#?}");
+    }
+
+    /// #2252: 4k-preferred's 2160p Level prefers HDR. HDR off target ranks first and says
+    /// so, and an SDR copy on target is not better than an HDR file off it.
+    ///
+    /// Mutation: `DecidedBy::Hdr` worded as nothing: the first `why` lacks `, HDR`.
+    #[test]
+    fn says_when_hdr_decided() {
+        let hdr = "Alien.1979.2160p.WEB-DL.HDR10.x265-A";
+        let sdr = "Alien.1979.2160p.WEB-DL.x265-B";
+        let ranked = run_over(
+            "4k-preferred",
+            &[(sdr, 18 * GB, 50), (hdr, 23 * GB, 50)],
+            None,
+        );
+        assert_eq!(names(&ranked), [hdr, sdr], "{ranked:#?}");
+        assert_eq!(ranked[0].why, "best: Level 1, 2160p, HDR");
+        let on_disk = Some(("Alien (1979) [WEBDL-2160p][HDR10].mkv", 30 * GB));
+        let ranked = run_over("4k-preferred", &[(sdr, 18 * GB, 50)], on_disk);
+        assert_eq!(
+            ranked[0].why,
+            "not better: Level 1, 2160p, as on disk, without the HDR the file has"
+        );
     }
 
     #[test]

@@ -56,6 +56,7 @@ import {
   dateLabel,
   partDateLabel,
   headerLabels,
+  heldHdrLabel,
   momentLabel,
   revisionWord,
   spanMinutes,
@@ -1115,6 +1116,7 @@ function Files({ files }: { files: TitleFile[] }) {
           <th className="num">Size</th>
           <th className="num">Runtime</th>
           <th className="num">Picture</th>
+          <th>HDR</th>
           <th className="num">Bitrate</th>
           <th>Container</th>
           <th>Added</th>
@@ -1122,7 +1124,7 @@ function Files({ files }: { files: TitleFile[] }) {
       </thead>
       {files.map((file) => {
         const { runtime, picture, bitrate } = headerLabels(file);
-        const quality = [qualityLabel({ ...file.quality, size: null }), revisionWord(file.revision)];
+        const quality = [qualityLabel({ ...file.quality, hdr: null, size: null }), revisionWord(file.revision)];
         return (
           <tbody key={file.id}>
             <tr>
@@ -1136,6 +1138,7 @@ function Files({ files }: { files: TitleFile[] }) {
               <td data-label="Picture" className="num">
                 {picture}
               </td>
+              <td data-label="HDR">{heldHdrLabel(file)}</td>
               <td data-label="Bitrate" className="num">
                 {bitrate}
               </td>
@@ -1144,7 +1147,7 @@ function Files({ files }: { files: TitleFile[] }) {
             </tr>
             {/* Its own row: in a column, a long path squeezes to one letter a line at 390 px. */}
             <tr className="file-path">
-              <td colSpan={7}>
+              <td colSpan={8}>
                 <code>{file.path}</code>
                 {file.not_found && <span className="muted"> {NOT_FOUND}</span>}
               </td>
@@ -1160,7 +1163,7 @@ function Files({ files }: { files: TitleFile[] }) {
 function fileHover(file: TitleFile): string {
   const { runtime, picture } = headerLabels(file);
   const upgrade = file.wants_better ? "Upgrade" : undefined;
-  return [file.path, runtime, picture, momentLabel(file.added_at, Date.now()), upgrade].filter(Boolean).join(" · ");
+  return [file.path, runtime, picture, heldHdrLabel(file), momentLabel(file.added_at, Date.now()), upgrade].filter(Boolean).join(" · ");
 }
 
 /** How the Title's Profile judges a held film; its Level, or why it meets none, behind a question mark. */

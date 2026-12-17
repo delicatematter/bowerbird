@@ -25,6 +25,8 @@ text_enum! {
         Preferred = "preferred",
         /// Not a broadcast capture where the other is.
         Capture = "capture",
+        /// HDR where the other has none, in a Level that prefers HDR.
+        Hdr = "hdr",
         /// On target where the other is not.
         OnTarget = "on_target",
         /// Closer to the Level's target.
@@ -135,6 +137,7 @@ impl Rank {
             ),
             (self.preferred.cmp(&other.preferred), DecidedBy::Preferred),
             (other.capture.cmp(&self.capture), DecidedBy::Capture),
+            (hdr(mine).cmp(&hdr(theirs)), DecidedBy::Hdr),
             (on_target(mine).cmp(&on_target(theirs)), DecidedBy::OnTarget),
             (
                 lower_first(mine.and_then(|f| f.distance))
@@ -181,6 +184,10 @@ pub fn capture(source: Option<Source>) -> bool {
 
 fn level(fit: Option<&Fit>) -> Reverse<usize> {
     Reverse(fit.map_or(usize::MAX, |fit| fit.level))
+}
+
+fn hdr(fit: Option<&Fit>) -> bool {
+    fit.is_some_and(|fit| fit.hdr_preferred)
 }
 
 fn on_target(fit: Option<&Fit>) -> bool {
@@ -233,6 +240,7 @@ mod tests {
                 on_target: false,
                 distance: Some(5 * GB),
                 bytes_per_hour: Some(15 * GB),
+                hdr_preferred: false,
             }),
             language: Spoken {
                 language: Language::Hungarian,
@@ -265,6 +273,7 @@ mod tests {
             (|r| r.language.alone = true, DecidedBy::Language),
             (|r| r.preferred = true, DecidedBy::Preferred),
             (|r| r.capture = false, DecidedBy::Capture),
+            (|r| fit(r).hdr_preferred = true, DecidedBy::Hdr),
             (|r| fit(r).on_target = true, DecidedBy::OnTarget),
             (|r| fit(r).distance = Some(GB), DecidedBy::Distance),
             (|r| fit(r).bytes_per_hour = Some(25 * GB), DecidedBy::Size),
@@ -295,6 +304,7 @@ mod tests {
                 on_target: false,
                 distance: None,
                 bytes_per_hour: Some(bytes),
+                hdr_preferred: false,
             }),
             ..rank("x")
         };
