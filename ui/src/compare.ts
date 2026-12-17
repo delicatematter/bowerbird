@@ -175,6 +175,7 @@ export function verdictCounts(counts: CompareVerdictCounts): { word: string; cou
     { word: COMPARE_VERDICT_WORDS.turned_down, count: counts.turned_down, help: by || undefined },
     { word: COMPARE_VERDICT_WORDS.other_title, count: counts.other_title },
     { word: COMPARE_VERDICT_WORDS.other_part, count: counts.other_part },
+    { word: COMPARE_VERDICT_WORDS.size_unknown, count: counts.size_unknown },
   ];
 }
 

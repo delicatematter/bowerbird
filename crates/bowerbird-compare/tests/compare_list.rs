@@ -31,6 +31,8 @@ struct World {
     bytes: Option<u64>,
     /// Their indexer's name on each record.
     indexer: &'static str,
+    /// Their download client's id on each record.
+    download_id: Option<&'static str>,
 }
 
 impl World {
@@ -71,6 +73,7 @@ impl World {
             now: date::now_seconds(),
             bytes: None,
             indexer: "Their Indexer",
+            download_id: None,
         }
     }
 
@@ -222,7 +225,7 @@ impl World {
             guid: guid.map(str::to_owned),
             download_url: None,
             info_url: None,
-            download_id: None,
+            download_id: self.download_id.map(str::to_owned),
             grabbed_from: None,
             score: None,
         };
@@ -952,8 +955,7 @@ async fn bowerbird_nothing_says_why_and_each_cause_is_counted() {
             &json!({"cause": "ruled_out", "by": {"kind": "job", "job_id": held},
                 "judged_at": "2026-12-10T08:00:00Z",
                 "reason": null, "beaten_by": "Amber.Coast.2024.1080p-BEST"}),
-            &json!({"cause": "not_seen", "verdict": {"verdict": "turned_down", "by": "level",
-                "level": null, "reason": "meets no Level: 1080p, of unknown size, and Level 1, 1080p has a size range"}}),
+            &json!({"cause": "not_seen", "verdict": {"verdict": "size_unknown"}}),
             &json!({"cause": "choosing", "job_id": choosing}),
             &json!({"cause": "ruled_out", "by": {"kind": "job", "job_id": beaten},
                 "judged_at": "2026-12-10T08:00:00Z",
@@ -970,8 +972,8 @@ async fn bowerbird_nothing_says_why_and_each_cause_is_counted() {
         list["counts"]["bowerbird_nothing_by"],
         json!({"not_wanted": 1, "not_matched": 1, "not_listed": 1, "refused": 1,
             "ruled_out": 3, "choosing": 1, "not_seen": 1, "not_seen_by": {"takes": 0,
-                "turned_down": 1, "other_title": 0, "other_part": 0, "turned_down_by": [
-                    {"by": "level", "words": "Outside the Profile", "count": 1}]}})
+                "turned_down": 0, "other_title": 0, "other_part": 0, "size_unknown": 1,
+                "turned_down_by": []}})
     );
     assert_eq!(
         list["items"][1]["theirs"]["lines"][0]["indexer"],
@@ -2038,7 +2040,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict_and_each_is_counted() {
     );
     assert_eq!(
         list["counts"]["bowerbird_nothing_by"]["not_seen_by"],
-        json!({"takes": 4, "turned_down": 3, "other_title": 1, "other_part": 1,
+        json!({"takes": 4, "turned_down": 3, "other_title": 1, "other_part": 1, "size_unknown": 0,
             "turned_down_by": [
                 {"by": "level", "words": "Outside the Profile", "count": 1},
                 {"by": "reject_hardcoded_subs", "words": "Hardcoded subs", "count": 1},
@@ -2281,6 +2283,77 @@ async fn a_not_seen_row_with_no_profile_has_a_null_verdict() {
     assert_eq!(
         list["items"][0]["bowerbird"]["nothing"],
         json!({"cause": "not_seen", "verdict": null}),
+        "{list}"
+    );
+}
+
+/// #2359: a season pack grabbed with no size is measured by the files it imported, summed
+/// over its episodes: 2 GB an episode fits Level 1, so it Takes.
+#[tokio::test]
+async fn a_pack_grab_of_unknown_size_is_measured_by_the_files_it_imported() {
+    let mut world = World::new(true);
+    world.show("Slate Harbour", 64, 6).await;
+    world.download_id = Some("DOWNLOAD0001");
+    for number in 1..=6 {
+        world
+            .grab(
+                3.0,
+                episode(64, number),
+                "Slate.Harbour.S02.1080p.WEB-DL.x264-GRP",
+            )
+            .await;
+    }
+    world.bytes = Some(2 * GB);
+    for number in 1..=6 {
+        world
+            .theirs(
+                ImportSource::Sonarr,
+                2.0,
+                RecordKind::Imported,
+                episode(64, number),
+                "Slate.Harbour.S02.1080p.WEB-DL.x264-GRP",
+                None,
+            )
+            .await;
+    }
+
+    let list = world.list(json!({"differs": "bowerbird_nothing"})).await;
+
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{list}");
+    assert_eq!(
+        items[0]["bowerbird"]["nothing"]["verdict"],
+        json!({"verdict": "takes", "level": "Level 1, 1080p, on target"}),
+        "{list}"
+    );
+    let by = &list["counts"]["bowerbird_nothing_by"]["not_seen_by"];
+    assert_eq!(
+        (&by["takes"], &by["turned_down"]),
+        (&json!(1), &json!(0)),
+        "{list}"
+    );
+}
+
+/// #2359: a grab with no size and no import reads Size unknown, not turned down by Level.
+#[tokio::test]
+async fn a_grab_of_unknown_size_with_no_import_reads_size_unknown() {
+    let world = World::new(true);
+    world.film("Dust Field", 65).await;
+    world
+        .grab(1.0, film(65), "Dust.Field.2024.1080p.WEB-DL.x264-GRP")
+        .await;
+
+    let list = world.list(json!({"differs": "bowerbird_nothing"})).await;
+
+    assert_eq!(
+        list["items"][0]["bowerbird"]["nothing"]["verdict"],
+        json!({"verdict": "size_unknown"}),
+        "{list}"
+    );
+    let by = &list["counts"]["bowerbird_nothing_by"]["not_seen_by"];
+    assert_eq!(
+        (&by["size_unknown"], &by["turned_down"]),
+        (&json!(1), &json!(0)),
         "{list}"
     );
 }

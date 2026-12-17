@@ -405,7 +405,7 @@ function BowerbirdsNothing({ nothing, on }: { nothing: BowerbirdNothing; on: boo
         <Help text={BOWERBIRD_NOTHING_HELP[nothing.cause]} about={word} />
         {verdict && <span className="compare-verdict">{verdict.word}</span>}
       </span>
-      {verdict && <span className="muted compare-reason">{verdict.help}</span>}
+      {verdict?.help && <span className="muted compare-reason">{verdict.help}</span>}
       {nothing.cause === "ruled_out" && (
         <>
           <span className="muted compare-detail">

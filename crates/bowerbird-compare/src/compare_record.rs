@@ -17,7 +17,7 @@ pub struct CompareRecord {
     pub release_name: String,
     /// Their Quality's name, e.g. `WEBDL-1080p`.
     pub quality: Option<String>,
-    /// Their `size`: a grab's Release, or the file deleted.
+    /// Their `size`: a grab's Release, or the file imported or deleted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes: Option<u64>,
     pub part: ComparedPart,

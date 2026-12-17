@@ -24,7 +24,7 @@ const list = (warnings: number, reads: CompareReads = { radarr: null, sonarr: nu
       ruled_out: 0,
       choosing: 0,
       not_seen: 0,
-      not_seen_by: { takes: 0, turned_down: 0, other_title: 0, other_part: 0, turned_down_by: [] },
+      not_seen_by: { takes: 0, turned_down: 0, other_title: 0, other_part: 0, size_unknown: 0, turned_down_by: [] },
     },
     their_nothing_by: { met: 0, not_met: 0, no_file: 0, not_read: 0, not_connected: 0 },
     choice_by: { missing: 0, higher_level: 0, same_level: 0, bytes: 0 },

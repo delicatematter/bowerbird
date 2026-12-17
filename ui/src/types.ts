@@ -536,11 +536,14 @@ export type CompareVerdict = {
 } | {
   named: string;
   verdict: "other_part";
+} | {
+  verdict: "size_unknown";
 };
 
 export type CompareVerdictCounts = {
   other_part: number;
   other_title: number;
+  size_unknown: number;
   takes: number;
   turned_down: number;
   /** `turned_down` by what turned it down, most first. */
@@ -3382,7 +3385,7 @@ export type TheirCell = {
 export type TheirLine = {
   /** RFC 3339. */
   at: string;
-  /** A grab's Release size, or the file deleted. */
+  /** A grab's Release size, or the file imported or deleted. */
   bytes: number | null;
   event: RecordKind;
   /** What found a grab's Release; absent when they did not say. */

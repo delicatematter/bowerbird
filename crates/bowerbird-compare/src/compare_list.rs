@@ -16,7 +16,7 @@ use bowerbird_import::ImportSource;
 use bowerbird_library::media_file;
 use bowerbird_rules::{
     CompiledProfile, OnDisk, Profiles, ReleaseExplain, ReleaseExplainInput, ReleaseInput,
-    TITLE_MATCH, WhenDone,
+    TITLE_MATCH, Unmet, WhenDone,
 };
 use bowerbird_settings::Live;
 use bowerbird_store::feed_reject::{self, FeedReject};
@@ -157,6 +157,8 @@ pub enum CompareVerdict {
     OtherTitle { reason: String },
     /// Its name's season and episode are none of the row's.
     OtherPart { named: String },
+    /// Its Levels have a size range and its size per hour is unknown (`Unmet::Unsized`).
+    SizeUnknown,
 }
 
 /// Where their Release was ruled out.
@@ -252,6 +254,7 @@ pub struct CompareVerdictCounts {
     pub turned_down: u32,
     pub other_title: u32,
     pub other_part: u32,
+    pub size_unknown: u32,
     /// `turned_down` by what turned it down, most first.
     pub turned_down_by: Vec<TurnedDownCount>,
 }
@@ -374,7 +377,7 @@ pub struct TheirLine {
     pub grabbed_from: Option<GrabbedFrom>,
     /// The custom format score their history gives a grab or an import.
     pub score: Option<i64>,
-    /// A grab's Release size, or the file deleted.
+    /// A grab's Release size, or the file imported or deleted.
     pub bytes: Option<u64>,
     /// RFC 3339.
     pub at: String,
@@ -384,6 +387,9 @@ pub struct TheirLine {
     /// The site's links (`guid`, info URL) a Feed reject is matched by.
     #[serde(skip)]
     links: Vec<String>,
+    /// Joins a grab to the files it imported.
+    #[serde(skip)]
+    download_id: Option<String>,
     #[serde(skip)]
     numbers: NamedNumbers,
     /// What its name reads to, by Bowerbird's Parser.
@@ -657,6 +663,7 @@ impl CompareCounts {
                 }
                 CompareVerdict::OtherTitle { .. } => &mut by.other_title,
                 CompareVerdict::OtherPart { .. } => &mut by.other_part,
+                CompareVerdict::SizeUnknown => &mut by.size_unknown,
             } += 1;
         }
     }
@@ -776,6 +783,18 @@ impl Joined {
         (self.theirs.iter())
             .filter(|(_, line)| line.event == RecordKind::Grabbed)
             .map(|(at, line)| (*at, line))
+    }
+
+    /// The size of the file `grab` imported for this key: their latest import of its
+    /// download.
+    fn imported(&self, grab: &TheirLine) -> Option<u64> {
+        let download_id = grab.download_id.as_ref()?;
+        (self.theirs.iter())
+            .filter(|(_, line)| {
+                line.event == RecordKind::Imported && line.download_id.as_ref() == Some(download_id)
+            })
+            .max_by_key(|(at, _)| *at)
+            .and_then(|(_, line)| line.bytes)
     }
 
     /// The outcome and what differs, from each side's latest choice; none when neither
@@ -1053,6 +1072,7 @@ fn compare(
                     .into_iter()
                     .flatten()
                     .collect(),
+                download_id: record.download_id,
                 numbers,
                 read,
             },
@@ -1117,6 +1137,11 @@ fn compare(
             && group.their_nothing == their_nothing
             && group.joined.bowerbird == entry.bowerbird
         {
+            if let (Some(WhyNothing::Unseen(into)), Some(WhyNothing::Unseen(unseen))) =
+                (&mut group.missed, &missed)
+            {
+                into.fold(unseen);
+            }
             group.last = key;
             group.joined.merge(entry);
             continue;
@@ -1196,8 +1221,8 @@ impl Group {
                         title: title.clone(),
                         running: self.running_minutes.map(Span::minutes),
                         release: ReleaseInput {
+                            bytes: unseen.size(),
                             name: unseen.name,
-                            bytes: unseen.bytes,
                             seeders: None,
                             part_count: Some(part_count),
                             preferred: false,
@@ -1524,11 +1549,26 @@ enum WhyNothing {
 struct Unseen {
     name: String,
     bytes: Option<u64>,
+    /// What the grab imported, summed over the episodes folded in; unknown when any
+    /// episode's is.
+    imported: Option<u64>,
     held: Option<OnDisk>,
 }
 
-/// A season pack's episodes each hold their own file, so `held` is left out: they fold on
-/// the grab, and the group keeps its first episode's file.
+impl Unseen {
+    /// The one size a Not seen grab is judged by: its own, else what it imported.
+    fn size(&self) -> Option<u64> {
+        self.bytes.or(self.imported)
+    }
+
+    fn fold(&mut self, other: &Self) {
+        self.imported = (self.imported.zip(other.imported)).map(|(a, b)| a.saturating_add(b));
+    }
+}
+
+/// A season pack's episodes each hold and import their own file, so `held` and `imported`
+/// are left out: they fold on the grab. The group keeps its first episode's `held`, and
+/// `fold` sums `imported`.
 impl PartialEq for Unseen {
     fn eq(&self, other: &Self) -> bool {
         self.name == other.name && self.bytes == other.bytes
@@ -1544,6 +1584,7 @@ struct LookedUp<'a> {
     name: String,
     grab: &'a TheirLine,
     at: i64,
+    imported: Option<u64>,
     held: Option<OnDisk>,
 }
 
@@ -1641,6 +1682,7 @@ fn why_nothing(
                 name: grab.release.to_lowercase(),
                 grab,
                 at,
+                imported: entry.imported(grab),
                 held,
             }),
             (None, _, _) => {
@@ -1681,6 +1723,7 @@ fn why_nothing(
                     WhyNothing::Unseen(Box::new(Unseen {
                         name: it.grab.release.clone(),
                         bytes: it.grab.bytes,
+                        imported: it.imported,
                         held: it.held,
                     })),
                     it.part.running_minutes,
@@ -1726,7 +1769,8 @@ fn judge_unseen(
 }
 
 /// The first that holds: their name numbers another episode, it reads to another Title,
-/// it meets no Level, a Rule turns it down, it is not better than the file held, else taken.
+/// it meets no Level for other than its size, a Rule turns it down, its size is unknown, it
+/// is not better than the file held, else taken.
 fn verdict(
     profile: &CompiledProfile,
     languages: &[Language],
@@ -1753,10 +1797,13 @@ fn verdict(
             reason: other.decision.reason.clone(),
         });
     }
-    let by = if release.level.is_none() {
+    let unmet = release.unmet();
+    let by = if unmet.is_some_and(|unmet| !matches!(unmet, Unmet::Unsized { .. })) {
         LEVEL
     } else if let Some(rejected) = rejections.first() {
         &rejected.rule
+    } else if unmet.is_some() {
+        return Some(CompareVerdict::SizeUnknown);
     } else if (release.upgrade.as_ref()).is_some_and(|upgrade| !upgrade.is_upgrade) {
         UPGRADE
     } else {

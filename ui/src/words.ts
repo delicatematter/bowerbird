@@ -1823,16 +1823,19 @@ export const COMPARE_VERDICT_WORDS: Record<CompareVerdict["verdict"], string> = 
   turned_down: "Turned down",
   other_title: "Other Title",
   other_part: "Other episode",
+  size_unknown: "Size unknown",
 };
 
 /** A verdict's word, and behind its question mark the Level, the reason or the episode named. */
-export function compareVerdictWords(verdict: CompareVerdict): { word: string; help: string } {
+export function compareVerdictWords(verdict: CompareVerdict): { word: string; help?: string } {
   const help =
     verdict.verdict === "takes"
       ? verdict.level
       : verdict.verdict === "other_part"
         ? `named ${verdict.named}`
-        : verdict.reason;
+        : verdict.verdict === "size_unknown"
+          ? undefined
+          : verdict.reason;
   return { word: COMPARE_VERDICT_WORDS[verdict.verdict], help };
 }
 

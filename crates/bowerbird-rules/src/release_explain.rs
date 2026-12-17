@@ -112,6 +112,8 @@ pub struct ExplainedRelease {
     #[serde(skip)]
     lacked: Option<String>,
     #[serde(skip)]
+    unmet: Option<Unmet>,
+    #[serde(skip)]
     level_name: String,
     #[serde(skip)]
     ranked: Rank,
@@ -382,6 +384,7 @@ pub fn judge(
             upgrade,
             parsed,
             lacked: fit.err().map(|unmet| profile.unmet_words(unmet, measured)),
+            unmet: fit.err(),
             level_name: fit
                 .ok()
                 .map(|fit| fit_words(profile, &fit))
@@ -406,6 +409,11 @@ impl ExplainedRelease {
     /// `Level 1, 2160p, on target`; empty when it meets no Level.
     pub fn level_name(&self) -> &str {
         &self.level_name
+    }
+
+    /// Why it meets no Level; absent when it meets one.
+    pub fn unmet(&self) -> Option<Unmet> {
+        self.unmet
     }
 
     fn takeable(&self) -> bool {

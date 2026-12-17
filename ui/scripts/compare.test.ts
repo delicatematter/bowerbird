@@ -214,6 +214,7 @@ test("a Not seen verdict is a word, with the Level, the reason or the episode na
     { verdict: "turned_down", by: "languages", level: "level 1, 1080p", reason: "turned down: Korean audio, not in languages" },
     { verdict: "other_title", reason: 'names "Copper Bridge", not "Iron Bridge"' },
     { verdict: "other_part", named: "S02E05" },
+    { verdict: "size_unknown" },
   ];
   assert.deepEqual(
     verdicts.map(compareVerdictWords),
@@ -222,6 +223,7 @@ test("a Not seen verdict is a word, with the Level, the reason or the episode na
       { word: "Turned down", help: "turned down: Korean audio, not in languages" },
       { word: "Other Title", help: 'names "Copper Bridge", not "Iron Bridge"' },
       { word: "Other episode", help: "named S02E05" },
+      { word: "Size unknown", help: undefined },
     ],
   );
 });
@@ -231,12 +233,13 @@ test("the Not seen counts name what turned each down", () => {
     { by: "level", words: "Outside the Profile", count: 2 },
     { by: "upgrade", words: "Not better", count: 1 },
   ];
-  const counts = { takes: 4, turned_down: 3, other_title: 1, other_part: 0, turned_down_by };
+  const counts = { takes: 4, turned_down: 3, other_title: 1, other_part: 0, size_unknown: 2, turned_down_by };
   assert.deepEqual(verdictCounts(counts), [
     { word: "Takes", count: 4 },
     { word: "Turned down", count: 3, help: "Outside the Profile 2 · Not better 1" },
     { word: "Other Title", count: 1 },
     { word: "Other episode", count: 0 },
+    { word: "Size unknown", count: 2 },
   ]);
   assert.equal(verdictCounts({ ...counts, turned_down: 0, turned_down_by: [] })[1].help, undefined);
 });
