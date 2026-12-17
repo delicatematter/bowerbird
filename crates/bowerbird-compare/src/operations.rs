@@ -5,7 +5,7 @@ use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, 
 use bowerbird_engine::EngineSettings;
 use bowerbird_http::HttpClient;
 use bowerbird_import::{ApiKey, Arr, ArrAccess, ImportSource};
-use bowerbird_rules::{Profiles, ReleaseExplain};
+use bowerbird_rules::{DecideOf, Profiles, ReleaseExplain};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;
 use schemars::JsonSchema;
@@ -22,7 +22,8 @@ pub fn register(
     http: &HttpClient,
     secrets: &Secrets,
     store: &Store,
-    profiles: &Profiles,
+    // What judges a Release: the Profiles, and Decide's reading of a stored Title.
+    (profiles, decide_of): (&Profiles, DecideOf),
     engine_settings: Live<EngineSettings>,
 ) -> Result<(), RegistryError> {
     registry.register(CompareList {
@@ -32,7 +33,7 @@ pub fn register(
             profiles.clone(),
             bowerbird_engine::languages_of(engine_settings.clone()),
             bowerbird_wants::want::title_of(store.clone()),
-            bowerbird_engine::held_of(store.clone(), engine_settings.clone()),
+            decide_of,
         ),
         engine_settings,
     })?;
@@ -157,13 +158,19 @@ mod tests {
         let store = bowerbird_wants::testing::store(&store_dir);
         let profiles = Profiles::builtin();
         let engine_settings = Live::fixed(EngineSettings::default());
+        let decide_of = bowerbird_engine::decide_of(
+            store.clone(),
+            engine_settings.clone(),
+            Arc::new(std::collections::BTreeMap::new),
+            profiles.clone(),
+        );
         register(
             &mut registry,
             settings,
             &http,
             secrets,
             &store,
-            &profiles,
+            (&profiles, decide_of),
             engine_settings,
         )
         .expect("registers");

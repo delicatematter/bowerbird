@@ -33,8 +33,7 @@ use bowerbird_library::{
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_rules::{
-    CompiledProfile, HeldFiles, HeldOf, Measured, OnDisk, Preferred, Profiles, Running,
-    TrackerOrder, WhenDone,
+    CompiledProfile, Measured, OnDisk, Profiles, Running, TrackerOrder, Trackers, WhenDone,
 };
 use bowerbird_settings::Live;
 use bowerbird_store::{Store, StoreError, event_log};
@@ -4046,16 +4045,17 @@ impl Engine {
             .find_map(|candidate| {
                 let fit = candidate.fit?;
                 let covers = (chosen.held.iter()).all(|part| candidate.held.contains(part));
-                let mut upgrade = profile.upgrade(
+                let (held, offered) = (&chosen.release.indexer_id, &candidate.release.indexer_id);
+                let upgrade = profile.upgrade(
                     (&chosen.quality, chosen.measured, chosen.spoken),
                     (&candidate.quality, &fit, candidate.spoken),
-                    Preferred {
-                        held: Some(order.preferred(&chosen.release.indexer_id)),
-                        offered: order.preferred(&candidate.release.indexer_id),
+                    &Trackers {
+                        held: Some(held.clone()),
+                        held_preferred: Some(order.preferred(held)),
+                        offered: Some(offered.clone()),
+                        offered_preferred: order.preferred(offered),
                     },
                 );
-                upgrade.held.tracker = Some(chosen.release.indexer_id.clone());
-                upgrade.release.tracker = Some(candidate.release.indexer_id.clone());
                 (covers && upgrade.better).then(|| {
                     let step = judged_step(&candidate, &profile);
                     let line = bowerbird_core::words::comparison_line(&upgrade);
@@ -7939,7 +7939,8 @@ fn falls_short(
             quality,
             fit: &fit,
             spoken: release_in,
-            indexer_id,
+            tracker: Some(indexer_id),
+            preferred: order.preferred(indexer_id),
             order,
         };
         let comparison = decide::betters(
@@ -8405,33 +8406,12 @@ pub fn held_facts(
     let running = want::running_minutes(connection, &title.id)?;
     let held = held_on_disk(connection, &part, file, title.kind, &running)?;
     let spoken = held.spoken(&Languages::new(order, &title));
-    let mut side = profile.facts((&held.quality, held.measured, spoken));
-    side.tracker = held.indexer_id;
+    // No Tracker order here: whether its Tracker is preferred is not served.
+    let side = profile.facts(
+        (&held.quality, held.measured, spoken),
+        (held.indexer_id, None),
+    );
     Ok(Some(side))
-}
-
-/// The Level `file`, a file the Part held, meets under its Title's Profile now: its number,
-/// 1 being best, and name. None when it meets none; `NotFound` when the Part is gone or its
-/// Title has no Profile to judge by. The store's thread only.
-pub fn held_level(
-    connection: &rusqlite::Connection,
-    profiles: &Profiles,
-    part_id: &PartId,
-    file: &media_file::MediaFile,
-) -> Result<Option<(usize, String)>, StoreError> {
-    let part = want::part(connection, part_id)?;
-    let title = want::title(connection, &part.title_id)?;
-    let Some(profile) = (title.profile_id.as_ref()).and_then(|id| profiles.compiled(id).ok())
-    else {
-        return Err(StoreError::NotFound(format!(
-            "Profile of Title {}",
-            title.id
-        )));
-    };
-    let running = want::running_minutes(connection, &title.id)?;
-    let held = held_on_disk(connection, &part, file, title.kind, &running)?;
-    Ok((profile.fit(&held.quality, held.measured).ok())
-        .map(|fit| (fit.level + 1, profile.level_name(fit.level))))
 }
 
 /// `file` held for `part_id` as `release_explain` judges one, measured as Decide measures
@@ -8445,53 +8425,6 @@ pub fn held_measured(
     let title = want::title(connection, &part.title_id)?;
     let running = want::running_minutes(connection, &title.id)?;
     Ok(held_on_disk(connection, &part, file, title.kind, &running)?.on_disk())
-}
-
-/// `release_explain`'s reader of a stored Title's held files: Decide's.
-pub fn held_of(store: Store, settings: Live<EngineSettings>) -> HeldOf {
-    Arc::new(move |title_id, names| {
-        let (store, when_done) = (store.clone(), settings.get().when_done());
-        Box::pin(async move {
-            let read = store.call(move |c| held_files(c, &title_id, &names, when_done));
-            Ok(read.await?)
-        })
-    })
-}
-
-/// The files each of `names` would replace, read as Decide reads the Title's files and
-/// the Parts a name holds. #2544: Decide's `picked`, `never_upgrade` and `file_shared`
-/// refusals go here.
-fn held_files(
-    connection: &rusqlite::Connection,
-    title_id: &TitleId,
-    names: &[String],
-    when_done: WhenDone,
-) -> Result<HeldFiles, StoreError> {
-    let parts = want::parts(connection, title_id)?;
-    let inputs = decide_inputs(connection, &parts)?;
-    let kind = want::title(connection, title_id)?.kind;
-    let orders = Orders::new(&inputs.orders, &parts);
-    let parser = bowerbird_parser::for_kind(kind);
-    let ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
-    let files = (names.iter())
-        .map(|name| {
-            // Mirrors `decide::held`: when no Part has a season (a film), all are held.
-            let named: Vec<&Part> = if parts.iter().all(|part| part.season.is_none()) {
-                parts.iter().collect()
-            } else {
-                let named = decide::named(&parser.parse(name), None, &parts, &orders, &[]);
-                decide::reads(&named, &ids, &inputs.uncounted).0
-            };
-            (named.iter())
-                .filter_map(|part| inputs.on_disk.get(&part.id))
-                .map(Held::on_disk)
-                .collect()
-        })
-        .collect();
-    Ok(HeldFiles {
-        files,
-        done: inputs.done.then_some(when_done),
-    })
 }
 
 /// What `title_set` changed besides the Profile: `never upgrade on`.

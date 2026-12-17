@@ -146,7 +146,7 @@ async fn every_reader_gives_one_verdict_and_reason() {
         &profiles,
         bowerbird_wants::testing::default_languages(),
         want::title_of(world.store.clone()),
-        world.held_of(),
+        engine.decide_of(),
     )
     .unwrap();
     let call = async |operation: &str, input: Value| {
@@ -467,7 +467,7 @@ async fn every_reader_gives_one_verdict_and_reason_for_the_band() {
         &profiles,
         bowerbird_wants::testing::default_languages(),
         want::title_of(world.store.clone()),
-        world.held_of(),
+        engine.decide_of(),
     )
     .unwrap();
     let call = async |operation: &str, input: Value| {
@@ -684,7 +684,7 @@ async fn release_explain_takes_a_release_by_an_alternative_title_as_decide_does(
         &profiles,
         bowerbird_wants::testing::default_languages(),
         want::title_of(world.store.clone()),
-        world.held_of(),
+        engine.decide_of(),
     )
     .unwrap();
 
@@ -774,7 +774,7 @@ async fn profile_check_given_a_title_judges_its_language_as_pick_release_does() 
         &profiles,
         bowerbird_wants::testing::default_languages(),
         want::title_of(world.store.clone()),
-        world.held_of(),
+        engine.decide_of(),
     )
     .unwrap();
     let call = async |operation: &str, input: Value| {

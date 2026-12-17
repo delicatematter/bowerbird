@@ -258,7 +258,15 @@ impl World {
             &self.http,
             &self.secrets,
             &self.store,
-            &bowerbird_rules::Profiles::builtin(),
+            (
+                &bowerbird_rules::Profiles::builtin(),
+                bowerbird_engine::decide_of(
+                    self.store.clone(),
+                    engine_settings.clone(),
+                    std::sync::Arc::new(std::collections::BTreeMap::new),
+                    bowerbird_rules::Profiles::builtin().clone(),
+                ),
+            ),
             engine_settings,
         )
         .unwrap();

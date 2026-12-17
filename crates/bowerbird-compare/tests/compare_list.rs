@@ -62,7 +62,15 @@ impl World {
             &http,
             &secrets,
             &store,
-            &profiles,
+            (
+                &profiles,
+                bowerbird_engine::decide_of(
+                    store.clone(),
+                    engine_settings.clone(),
+                    std::sync::Arc::new(std::collections::BTreeMap::new),
+                    profiles.clone(),
+                ),
+            ),
             engine_settings,
         )
         .unwrap();
@@ -1817,7 +1825,7 @@ async fn a_choice_judged_again_reads_its_latest_step_and_one_no_longer_taken_is_
 }
 
 /// #1772: a row only Bowerbird chose on says whether it fills a missing Part or replaces a
-/// held file, and with which Levels.
+/// held file, and with which Levels: the held one only in its Comparison (#2532).
 #[tokio::test]
 async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match_the_rows() {
     let world = World::new(true);
@@ -1889,7 +1897,7 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
     let since = date::timestamp(world.ago(24.0));
     let list = world.list(json!({"since": since})).await;
 
-    let rows: Vec<(&str, Option<&str>, &str, &Value, &Value)> = (list["items"].as_array())
+    let rows: Vec<(&str, Option<&str>, &str, &Value)> = (list["items"].as_array())
         .unwrap()
         .iter()
         .map(|row| {
@@ -1902,7 +1910,6 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
                 row["name"].as_str().unwrap(),
                 row["parts"].as_str(),
                 latest["kind"].as_str().unwrap_or("-"),
-                &latest["held_level"],
                 &latest["bytes"],
             )
         })
@@ -1910,43 +1917,23 @@ async fn a_bowerbird_choice_says_what_it_replaces_and_the_counts_and_bytes_match
     assert_eq!(
         rows,
         [
-            (
-                "Low Tide",
-                None,
-                "higher_level",
-                &json!("Level 2, 720p"),
-                &json!(9 * GB)
-            ),
-            (
-                "Even Keel",
-                None,
-                "same_level",
-                &json!("Level 1, 1080p"),
-                &json!(10 * GB)
-            ),
-            ("Open Field", None, "missing", &Value::Null, &json!(5 * GB)),
+            ("Low Tide", None, "higher_level", &json!(9 * GB)),
+            ("Even Keel", None, "same_level", &json!(10 * GB)),
+            ("Open Field", None, "missing", &json!(5 * GB)),
             (
                 "Harbor Lights",
                 Some("S02E01"),
                 "higher_level",
-                &json!("Level 2, 720p"),
                 &json!(12 * GB)
             ),
             (
                 "Harbor Lights",
                 Some("S02E02–E03"),
                 "missing",
-                &Value::Null,
                 &json!(12 * GB)
             ),
-            ("Old Mill", None, "missing", &Value::Null, &json!(2 * GB)),
-            (
-                "Still Water",
-                None,
-                "-",
-                &json!("Level 2, 720p"),
-                &Value::Null
-            ),
+            ("Old Mill", None, "missing", &json!(2 * GB)),
+            ("Still Water", None, "-", &Value::Null),
         ],
         "{list}"
     );

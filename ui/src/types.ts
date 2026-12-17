@@ -388,17 +388,12 @@ export type BowerbirdLine = {
   /** The Release's size; absent when the Tracker did not say. */
   bytes: number | null;
   /**
-   * Against each file held, from the Job's `rule chain` step; empty when none judged it or
-   * it replaces nothing.
+   * Against each file held, from the Job's `rule chain` step, the held Level among its
+   * facts; empty when none judged it or it replaces nothing.
    */
   compared: Comparison[];
   /** The HDR its name reads to; absent when it reads none. */
   hdr: Hdr | null;
-  /**
-   * The Level the file held at the choice meets under the Title's Profile today; absent
-   * when it held none or the file meets none.
-   */
-  held_level: string | null;
   /** Absent for a search's. */
   indexer_id: IndexerId | null;
   /** Absent for a search's. */
@@ -2934,12 +2929,18 @@ export type ReleaseInput = {
   /** The Release's name. */
   name: string;
   /**
-   * How many episodes it holds, whose running time its size is measured against. Absent:
-   * the episodes the name lists, or 1, so give it for a season pack.
+   * Without `title_id`, how many episodes it holds, whose running time its size is
+   * measured against. Absent: the episodes the name lists, or 1, so give it for a season
+   * pack. A Title's Parts are read as Decide reads them.
    */
   part_count?: number | null;
   /** From a Tracker preferred for this film or show (a Tracker's `searching.preferred_for`). */
   preferred?: boolean;
+  /**
+   * When its Tracker published it, RFC 3339: where a Title's Episode orders read the name
+   * differently, Decide reads it by this date.
+   */
+  published_at?: string | null;
   seeders?: number | null;
 };
 
@@ -5904,8 +5905,8 @@ export type ReleaseExplainInput = {
   /** The Releases to judge and rank. */
   releases: ReleaseInput[];
   /**
-   * The running time of the film, or of one episode, like `2h10m`. Absent: `2h` a film,
-   * `45m` an episode.
+   * Without `title_id`, the running time of the film, or of one episode, like `2h10m`.
+   * Absent: `2h` a film, `45m` an episode. A Title's are its stored ones.
    */
   running?: Span | null;
   /**

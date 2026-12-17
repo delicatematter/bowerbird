@@ -27,10 +27,7 @@ mod verify;
 
 pub use decide::tracker_order_of;
 pub use download_settings::DownloadSettings;
-pub use engine::{
-    Engine, MissingSearch, held_facts, held_level, held_measured, held_of, judged_of,
-    looks_for_better,
-};
+pub use engine::{Engine, MissingSearch, held_facts, held_measured, judged_of, looks_for_better};
 pub use engine_settings::{EngineSettings, languages_of};
 pub use feed::Feed;
 pub use follow::Polls;
@@ -41,7 +38,7 @@ pub use match_attempt::MatchAttempt;
 pub use moving::{MoveFile, MoveMethod, MoveRefusal, MoveRefused, TitleMoveOutput};
 pub use operations::register;
 pub use pacing::PastJob;
-pub use pick::{ListedRelease, ReleaseListInput, ReleaseListOutput};
+pub use pick::{ListedRelease, ReleaseListInput, ReleaseListOutput, decide_of};
 pub use plugins::{DownloadClientNow, Indexers, Plugins, SeedingRules, has_indexer};
 pub use refusal::Refusal;
 pub use tracker_settings::TrackerSettings;

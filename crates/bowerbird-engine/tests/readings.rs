@@ -552,6 +552,50 @@ async fn a_fresh_double_episode_places_each_file_by_its_reading() {
     );
 }
 
+/// #2544: `release_explain` given the Title reads a name by its `published_at` as Decide
+/// does. With aired S01E03 held, a single published on the drop day is aired S03E03, which
+/// holds nothing to compare; without the date it reads aired S01E03 and is held against its
+/// file. Decide then places it at S03E03.
+///
+/// Mutation: `release_of` dropping `published_at`: the dated one is compared with S01E03.
+#[tokio::test]
+async fn release_explain_reads_a_name_by_its_published_date_as_decide_does() {
+    let mut lib = Lib::new(estate_kings(), Vec::new()).await;
+    let held = "Estate.Kings.S01E03.720p.WEB-DL-OLD";
+    lib.publish(held, Some("2019-01-08T09:00:00Z")).await;
+    assert_eq!(lib.placed().await, [format!("S01E03 <- {held}")]);
+    let mut registry = lib.registry();
+    bowerbird_rules::register(
+        &mut registry,
+        &profiles(),
+        bowerbird_wants::testing::default_languages(),
+        want::title_of(lib.world.store.clone()),
+        lib.engine.decide_of(),
+    )
+    .unwrap();
+    let name = "Estate.Kings.S01E03.720p.WEB-DL-GRP";
+    let drop_day = "2025-03-01T09:00:00Z";
+    let mut upgrades = Vec::new();
+    for published_at in [Some(drop_day), None] {
+        let context = CallContext {
+            caller: Caller::User(UserId::generate()),
+        };
+        let input = json!({
+            "profile_id": "hd", "title_id": lib.title,
+            "releases": [{ "name": name, "published_at": published_at }],
+        });
+        let explained = registry.call(context, "release_explain", input).await;
+        upgrades.push(explained.unwrap()["releases"][0]["upgrade"]["parts"].clone());
+    }
+    assert_eq!(upgrades, [Value::Null, json!("S01E03")]);
+    lib.publish(name, Some(drop_day)).await;
+    assert!(
+        (lib.placed().await).contains(&format!("S03E03 <- {name}")),
+        "{:?}",
+        lib.placed().await
+    );
+}
+
 /// No aired S1E07; streaming numbering's S1E07 is aired S3E07 alone: Lone.
 #[tokio::test]
 async fn a_lone_number_is_taken_as_the_one_episode_it_reads_as() {

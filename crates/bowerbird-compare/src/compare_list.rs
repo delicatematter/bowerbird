@@ -352,11 +352,8 @@ pub struct BowerbirdLine {
     /// Absent when it cannot be judged: the Part is gone, its Title has no Profile, or no
     /// step gives the chosen Level, and for a search's.
     pub kind: Option<ChoiceKind>,
-    /// The Level the file held at the choice meets under the Title's Profile today; absent
-    /// when it held none or the file meets none.
-    pub held_level: Option<String>,
-    /// Against each file held, from the Job's `rule chain` step; empty when none judged it or
-    /// it replaces nothing.
+    /// Against each file held, from the Job's `rule chain` step, the held Level among its
+    /// facts; empty when none judged it or it replaces nothing.
     pub compared: Vec<Comparison>,
     /// The Release's size; absent when the Tracker did not say.
     pub bytes: Option<u64>,
@@ -705,8 +702,9 @@ fn choice_counts<'a>(rows: impl Iterator<Item = &'a CompareRow>, since: i64) -> 
 
 impl CompareList {
     /// Why today's Rules turn the Feed reject down. None when they would take it: Decide may
-    /// have turned it down for what this call does not weigh, such as the Tracker (#2544) or
-    /// whether it betters the held file, and a winner's words must not read as a loss.
+    /// have turned it down for what this call does not weigh, such as its Tracker's priority,
+    /// the Releases it lost to or the file held then, and a winner's words must not read as a
+    /// loss.
     async fn feed_reason(
         &self,
         context: &CallContext,
@@ -996,9 +994,10 @@ fn compare(
             .parse(&release_name)
             .quality;
         for part in parts {
-            let (kind, held_level) = replacing(
+            let kind = replacing(
                 connection,
                 profiles,
+                languages,
                 &part.id,
                 at,
                 step.and_then(|s| s.level),
@@ -1029,7 +1028,6 @@ fn compare(
                     at: date::timestamp(at),
                     job_id: Some(job_id.clone()),
                     kind,
-                    held_level,
                     compared: step.map(|step| step.compared.clone()).unwrap_or_default(),
                     bytes: size,
                     read,
@@ -1060,7 +1058,6 @@ fn compare(
                         at: date::timestamp(record.at),
                         job_id: None,
                         kind: None,
-                        held_level: None,
                         compared: Vec::new(),
                         bytes: None,
                         read: took_read,
@@ -1272,6 +1269,7 @@ impl Group {
                             preferred: false,
                             // Their history names no Category of ours.
                             category_language: None,
+                            published_at: None,
                         },
                         held: unseen.held,
                         other_part: latest
@@ -1307,15 +1305,16 @@ impl Group {
                         name: None,
                         year: None,
                         kind: None,
-                        running: self.running_minutes.map(Span::minutes),
+                        // The Title's stored running time and Parts, read as Decide reads them.
+                        running: None,
                         releases: vec![ReleaseInput {
                             name: reject.name.clone(),
                             bytes: reject.bytes,
                             seeders: reject.seeders,
-                            // A pack's name lists no episodes: count the ones it covers.
-                            part_count: Some(part_count),
+                            part_count: None,
                             preferred: false,
                             category_language: reject.category_language,
+                            published_at: None,
                         }],
                         on_disk_name: None,
                         on_disk: None,
@@ -1401,30 +1400,30 @@ fn episode_span(season: u32, first: u32, last: u32) -> String {
     }
 }
 
-/// What a Shadow choice made at `at` does for `part_id`, and the held file's Level, judged
-/// against `chosen`, the choice's Level from its step.
+/// What a Shadow choice made at `at` does for `part_id`, judged against `chosen`, the
+/// choice's Level from its step: the held file's Level is the one today's Profile gives it.
 fn replacing(
     connection: &Connection,
     profiles: &Profiles,
+    languages: &[Language],
     part_id: &PartId,
     at: i64,
     chosen: Option<usize>,
-) -> Result<(Option<ChoiceKind>, Option<String>), StoreError> {
+) -> Result<Option<ChoiceKind>, StoreError> {
     let Some(file) = media_file::on_disk_at(connection, part_id, &date::timestamp(at))? else {
-        return Ok((Some(ChoiceKind::Missing), None));
+        return Ok(Some(ChoiceKind::Missing));
     };
-    let held = match bowerbird_engine::held_level(connection, profiles, part_id, &file) {
-        // A Part removed since, or a Title with no Profile: nothing to judge by.
-        Err(StoreError::NotFound(_)) => return Ok((None, None)),
-        held => held?,
+    // A Part removed since, or a Title with no Profile: nothing to judge by.
+    let Some(held) = bowerbird_engine::held_facts(connection, profiles, languages, part_id, &file)?
+    else {
+        return Ok(None);
     };
-    let kind = match (&held, chosen) {
+    Ok(match (held.level, chosen) {
         (_, None) => None,
         (None, Some(_)) => Some(ChoiceKind::HigherLevel),
-        (Some((held, _)), Some(chosen)) if chosen < *held => Some(ChoiceKind::HigherLevel),
+        (Some(held), Some(chosen)) if chosen < held => Some(ChoiceKind::HigherLevel),
         (Some(_), Some(_)) => Some(ChoiceKind::SameLevel),
-    };
-    Ok((kind, held.map(|(_, name)| name)))
+    })
 }
 
 /// What a Job's latest accepted `rule chain` step says of a Release it chose.
@@ -1870,10 +1869,7 @@ fn verdict(
         (&judging.title, &judging.same_named),
         judging.running,
         std::slice::from_ref(&judging.release),
-        &HeldFiles {
-            files: vec![judging.held.iter().cloned().collect()],
-            done: None,
-        },
+        &HeldFiles::Named(judging.held.iter().cloned().collect()),
     );
     let release = judged.into_iter().next()?;
     let rejections: Vec<_> = release.decision.rejections().collect();

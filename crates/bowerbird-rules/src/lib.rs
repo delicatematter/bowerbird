@@ -16,7 +16,7 @@ mod running;
 pub use builtin::EXTRAS_REFUSED;
 pub use builtin_profiles::{builtin_profiles, default_profile};
 pub use compiled_profile::{
-    CompiledProfile, Fit, HeldFile, LevelCheck, OfferedFit, Preferred, Unmet, WhenDone, pre_release,
+    CompiledProfile, Fit, HeldFile, LevelCheck, OfferedFit, Trackers, Unmet, WhenDone, pre_release,
 };
 pub use operations::register;
 pub use profile_check::{ProfileCheck, ProfileCheckInput, ProfileCheckOutput};
@@ -24,8 +24,8 @@ pub use profile_summary::{LevelSummary, ProfileSummary, TwoHours};
 pub use profiles::Profiles;
 pub use rank::{DecidedBy, Rank, TrackerOrder, capture, hdr_base};
 pub use release_explain::{
-    ExplainedRelease, HeldFiles, HeldOf, LanguagesOf, OnDisk, ReleaseExplain, ReleaseExplainInput,
-    ReleaseExplainOutput, ReleaseInput, TitleOf, judge,
+    DecideOf, Decided, ExplainedRelease, HeldFiles, LanguagesOf, OnDisk, ReleaseExplain,
+    ReleaseExplainInput, ReleaseExplainOutput, ReleaseInput, TitleOf, judge,
 };
 pub use rule_chain::{
     ChainDecision, LANGUAGES, MIN_SEEDERS, NAME_RULES, REJECT_3D, REJECT_EXTRAS,

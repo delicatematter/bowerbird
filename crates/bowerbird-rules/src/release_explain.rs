@@ -11,11 +11,11 @@ use bowerbird_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::compiled_profile::{CompiledProfile, Fit, Preferred, Unmet, WhenDone};
+use crate::compiled_profile::{CompiledProfile, Fit, Trackers, Unmet};
 use crate::profile_check::invalid;
 use crate::profiles::Profiles;
 use crate::rank::{DecidedBy, Rank};
-use crate::rule_chain::ChainDecision;
+use crate::rule_chain::{ChainDecision, SAME_NAMED, TITLE_MATCH};
 use crate::running::{Measured, Running};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -36,8 +36,8 @@ pub struct ReleaseExplainInput {
     /// How to read the names, when no `title_id`; `film` when absent.
     #[serde(default)]
     pub kind: Option<Kind>,
-    /// The running time of the film, or of one episode, like `2h10m`. Absent: `2h` a film,
-    /// `45m` an episode.
+    /// Without `title_id`, the running time of the film, or of one episode, like `2h10m`.
+    /// Absent: `2h` a film, `45m` an episode. A Title's are its stored ones.
     #[serde(default)]
     pub running: Option<Span>,
     /// The Releases to judge and rank.
@@ -67,8 +67,9 @@ pub struct ReleaseInput {
     pub bytes: Option<u64>,
     #[serde(default)]
     pub seeders: Option<u32>,
-    /// How many episodes it holds, whose running time its size is measured against. Absent:
-    /// the episodes the name lists, or 1, so give it for a season pack.
+    /// Without `title_id`, how many episodes it holds, whose running time its size is
+    /// measured against. Absent: the episodes the name lists, or 1, so give it for a season
+    /// pack. A Title's Parts are read as Decide reads them.
     #[serde(default)]
     pub part_count: Option<u32>,
     /// From a Tracker preferred for this film or show (a Tracker's `searching.preferred_for`).
@@ -77,6 +78,10 @@ pub struct ReleaseInput {
     /// The audio language its Tracker's Category states, held beside those the name states.
     #[serde(default)]
     pub category_language: Option<Language>,
+    /// When its Tracker published it, RFC 3339: where a Title's Episode orders read the name
+    /// differently, Decide reads it by this date.
+    #[serde(default)]
+    pub published_at: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -131,25 +136,40 @@ pub type LanguagesOf = Arc<dyn Fn() -> Vec<Language> + Send + Sync>;
 pub type TitleOf = Arc<dyn Fn(TitleId) -> TitleRead + Send + Sync>;
 type TitleRead = Pin<Box<dyn Future<Output = Result<(Title, Vec<Title>), OperationError>> + Send>>;
 
-/// A stored Title's held files each Release name would replace, as Decide reads them; a
-/// closure because the engine depends on this crate.
-pub type HeldOf = Arc<dyn Fn(TitleId, Vec<String>) -> HeldRead + Send + Sync>;
-type HeldRead = Pin<Box<dyn Future<Output = Result<HeldFiles, OperationError>> + Send>>;
+/// What Decide makes of each Release, with whether its Tracker is preferred, for a stored
+/// Title under a Profile, each read as Pick Release reads it by name; a closure because the
+/// engine depends on this crate.
+pub type DecideOf =
+    Arc<dyn Fn(TitleId, ProfileId, Vec<(Release, bool)>) -> DecideRead + Send + Sync>;
+type DecideRead = Pin<Box<dyn Future<Output = Result<Vec<Decided>, OperationError>> + Send>>;
 
-/// The files Releases are held against.
-#[derive(Debug, Clone, Default)]
-pub struct HeldFiles {
-    /// The files each Release would replace, indexed like `releases`.
-    pub files: Vec<Vec<OnDisk>>,
-    /// Set when the Title's Want is done: the rule a done Want's files are bettered by.
-    pub done: Option<WhenDone>,
+/// What Decide makes of a Release for a stored Title.
+#[derive(Debug, Clone)]
+pub struct Decided {
+    /// Size per Part it is measured over.
+    pub quality: Quality,
+    pub measured: Measured,
+    /// The Parts it holds.
+    pub parts: usize,
+    /// Against a held file it would replace: the one it does not better when Decide refuses
+    /// it for that, else the first it betters; absent when Decide compared it with none.
+    pub upgrade: Option<Comparison>,
+}
+
+/// What Releases are held against.
+#[derive(Debug, Clone)]
+pub enum HeldFiles {
+    /// Without a Title: every Release against these files.
+    Named(Vec<OnDisk>),
+    /// A stored Title: Decide's reading of each Release, indexed like `releases`.
+    Decided(Vec<Decided>),
 }
 
 pub struct ReleaseExplain {
     profiles: Profiles,
     languages: LanguagesOf,
     title_of: TitleOf,
-    held_of: HeldOf,
+    decide_of: DecideOf,
 }
 
 impl ReleaseExplain {
@@ -157,13 +177,13 @@ impl ReleaseExplain {
         profiles: Profiles,
         languages: LanguagesOf,
         title_of: TitleOf,
-        held_of: HeldOf,
+        decide_of: DecideOf,
     ) -> Self {
         Self {
             profiles,
             languages,
             title_of,
-            held_of,
+            decide_of,
         }
     }
 
@@ -197,14 +217,17 @@ impl Operation for ReleaseExplain {
         let (title, same_named, held) = match &input.title_id {
             Some(_) if named(&input) => {
                 return Err(invalid(
-                    "give `title_id` without `name`, `year`, `kind`, `own_languages`, \
-                     `on_disk_name` or `on_disk`",
+                    "give `title_id` without `name`, `year`, `kind`, `running`, \
+                     `own_languages`, `on_disk_name`, `on_disk` or a Release's `part_count`",
                 ));
             }
             Some(id) => {
                 let (title, same_named) = (self.title_of)(id.clone()).await?;
-                let names = input.releases.iter().map(|r| r.name.clone()).collect();
-                (title, same_named, (self.held_of)(id.clone(), names).await?)
+                let offered = (input.releases.iter())
+                    .map(|given| (release_of(given), given.preferred))
+                    .collect();
+                let decided = (self.decide_of)(id.clone(), input.profile_id.clone(), offered);
+                (title, same_named, HeldFiles::Decided(decided.await?))
             }
             None => (named_title(&input)?, Vec::new(), on_disk(&input)),
         };
@@ -241,14 +264,37 @@ pub struct OnDisk {
     pub measured: Measured,
 }
 
-/// Whether `input` describes the film or show itself.
+/// Whether `input` describes the film or show itself, its running time or its Parts.
 fn named(input: &ReleaseExplainInput) -> bool {
     input.name.is_some()
         || input.year.is_some()
         || input.kind.is_some()
+        || input.running.is_some()
         || !input.own_languages.is_empty()
         || input.on_disk_name.is_some()
         || input.on_disk.is_some()
+        || input
+            .releases
+            .iter()
+            .any(|given| given.part_count.is_some())
+}
+
+/// The Release `given` describes, listed by no Tracker.
+fn release_of(given: &ReleaseInput) -> Release {
+    Release {
+        id: ReleaseId::of(&IndexerId::new("explain"), &given.name),
+        indexer_id: IndexerId::new("explain"),
+        name: given.name.clone(),
+        link: DownloadLink::marked("", &bowerbird_core::Access::default()),
+        bytes: given.bytes,
+        seeders: given.seeders,
+        peers: None,
+        published_at: given.published_at.clone(),
+        ids: ExternalIds::default(),
+        info_url: None,
+        info_hash: None,
+        category_language: given.category_language,
+    }
 }
 
 /// The Title `input` describes without `title_id`.
@@ -281,10 +327,7 @@ fn on_disk(input: &ReleaseExplainInput) -> HeldFiles {
             },
         }
     });
-    HeldFiles {
-        files: vec![on_disk.into_iter().collect(); input.releases.len()],
-        done: None,
-    }
+    HeldFiles::Named(on_disk.into_iter().collect())
 }
 
 /// A Title that exists only for an explanation, never stored.
@@ -318,7 +361,8 @@ pub(crate) fn explained_title(
 }
 
 /// Judges and ranks `releases` for `title`: its names, aliases, ids and Tags count, and
-/// the Titles of the same name. Each says whether it betters its `held` files.
+/// the Titles of the same name. Each says whether it betters the `held` files, or what
+/// Decide makes of it for a stored Title.
 /// `release_explain`'s one path, which Compare also judges a Release of theirs by.
 pub fn judge(
     profile: &CompiledProfile,
@@ -339,38 +383,33 @@ pub fn judge(
     let languages = Languages::new(languages, title);
     let mut explained = Vec::with_capacity(releases.len());
     for (index, given) in releases.iter().enumerate() {
-        let release = Release {
-            id: ReleaseId::of(&IndexerId::new("explain"), &given.name),
-            indexer_id: IndexerId::new("explain"),
-            name: given.name.clone(),
-            link: DownloadLink::marked("", &bowerbird_core::Access::default()),
-            bytes: given.bytes,
-            seeders: given.seeders,
-            peers: None,
-            published_at: None,
-            ids: ExternalIds::default(),
-            info_url: None,
-            info_hash: None,
-            category_language: given.category_language,
-        };
+        let release = release_of(given);
         let parsed = parser.parse_release(&release);
         let held_languages = ReleaseLanguage::of(
             &parser.parse(&release.name).languages,
             release.category_language,
         );
-        // Decide counts the Parts it holds; explain has no stored Parts, so it trusts the name.
-        let named = parsed.numbers.len().max(parsed.absolute_numbers.len());
-        let part_count = given
-            .part_count
-            .map_or(named, |count| count as usize)
-            .max(1);
-        let quality = parsed
-            .quality
-            .with_size(release.bytes.map(|bytes| bytes / part_count as u64));
-        let measured = Measured {
-            bytes: release.bytes,
-            running: running(part_count),
-            hdr_unread: false,
+        let (decided, files) = match held {
+            HeldFiles::Decided(decided) => (decided.get(index), &[][..]),
+            HeldFiles::Named(files) => (None, &files[..]),
+        };
+        let (part_count, quality, measured) = match decided {
+            Some(decided) => (decided.parts.max(1), decided.quality, decided.measured),
+            None => {
+                // Without stored Parts, the name says how many it holds.
+                let named = parsed.numbers.len().max(parsed.absolute_numbers.len());
+                let part_count = (given.part_count)
+                    .map_or(named, |count| count as usize)
+                    .max(1);
+                let quality = (parsed.quality)
+                    .with_size(release.bytes.map(|bytes| bytes / part_count as u64));
+                let measured = Measured {
+                    bytes: release.bytes,
+                    running: running(part_count),
+                    hdr_unread: false,
+                };
+                (part_count, quality, measured)
+            }
         };
         let fit = profile.fit(&quality, measured);
         let spoken = languages.spoken_of(&parsed.languages, parsed.several_tracks);
@@ -393,31 +432,27 @@ pub fn judge(
             same_named,
             languages: &languages,
         });
-        let files = held.files.get(index).map_or(&[][..], Vec::as_slice);
-        let upgrade = fit.ok().and_then(|fit| {
-            let offered = (&quality, &fit, spoken);
-            // #2544: the held file's Tracker goes here; until then the rung is skipped.
-            let preferred = Preferred {
-                held: None,
-                offered: given.preferred,
-            };
-            let compared: Vec<Comparison> = (files.iter())
-                .map(|file| {
-                    let spoken = languages.spoken_of(&file.stated, file.several_tracks);
-                    let file = (&file.quality, file.measured, spoken);
-                    match held.done {
-                        Some(when_done) => {
-                            profile.upgrade_when_done(file, offered, preferred, when_done)
-                        }
-                        None => profile.upgrade(file, offered, preferred),
-                    }
-                })
-                .collect();
-            // It must better every file it replaces, as Decide holds it.
-            (compared.iter().find(|c| !c.better))
-                .or(compared.first())
-                .cloned()
-        });
+        let upgrade = match decided {
+            Some(decided) => decided.upgrade.clone(),
+            None => fit.ok().and_then(|fit| {
+                let offered = (&quality, &fit, spoken);
+                // A file named by hand has no Tracker: the rung is skipped.
+                let trackers = Trackers {
+                    offered_preferred: given.preferred,
+                    ..Trackers::default()
+                };
+                let compared: Vec<Comparison> = (files.iter())
+                    .map(|file| {
+                        let spoken = languages.spoken_of(&file.stated, file.several_tracks);
+                        profile.upgrade((&file.quality, file.measured, spoken), offered, &trackers)
+                    })
+                    .collect();
+                // It must better every file it replaces, as Decide holds it.
+                (compared.iter().find(|c| !c.better))
+                    .or(compared.first())
+                    .cloned()
+            }),
+        };
         explained.push(ExplainedRelease {
             rank: 0,
             name: release.name,
@@ -522,7 +557,11 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
         let refusal = (release.upgrade.as_ref())
             .filter(|upgrade| !upgrade.better)
             .map(words::comparison_line);
-        release.why = if let Some(lacked) = &release.lacked {
+        // Decide reads another Title, or a name more than one Title fits, before the Level.
+        let title_first = [TITLE_MATCH, SAME_NAMED]
+            .iter()
+            .any(|rule| release.decision.rejects(rule));
+        release.why = if let (Some(lacked), false) = (&release.lacked, title_first) {
             format!("meets no Level: {}, {lacked}", release.quality)
         } else if release.decision.verdict == Verdict::Reject {
             let reasons: Vec<String> = release
@@ -594,6 +633,7 @@ mod tests {
                     part_count: None,
                     preferred: false,
                     category_language: None,
+                    published_at: None,
                 })
                 .collect(),
             on_disk_name: on_disk.map(|(name, _)| name.to_owned()),
@@ -642,6 +682,21 @@ mod tests {
         );
     }
 
+    /// Decide reads another Title before the Level, so the words do too.
+    #[test]
+    fn another_titles_release_with_no_level_reads_its_title_rule() {
+        let ranked = run_over(
+            "4k-preferred",
+            &[("Aliens.1986.720p.WEB-DL.x264-GRP", 4 * GB, 50)],
+            None,
+        );
+        assert!(
+            ranked[0].why.starts_with("turned down: names "),
+            "{}",
+            ranked[0].why
+        );
+    }
+
     #[test]
     fn closest_to_target_then_the_larger_then_a_proper() {
         // 4k-preferred's 2160p target is 9 GB/h: 18 GB for two hours, on target 16.2 to 19.8.
@@ -677,6 +732,7 @@ mod tests {
             part_count: None,
             preferred,
             category_language: None,
+            published_at: None,
         };
         let explained = |releases: Vec<ReleaseInput>| {
             let input = ReleaseExplainInput {
@@ -756,6 +812,7 @@ mod tests {
                     part_count: None,
                     preferred: false,
                     category_language: None,
+                    published_at: None,
                 }],
                 on_disk_name: Some(on_disk.to_owned()),
                 on_disk: Some(Size::from_bytes(10 * GB)),
@@ -796,6 +853,7 @@ mod tests {
             part_count: Some(10),
             preferred: false,
             category_language: None,
+            published_at: None,
         };
         let input = ReleaseExplainInput {
             profile_id: id,

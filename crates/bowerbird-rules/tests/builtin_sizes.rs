@@ -26,7 +26,7 @@ fn registry(stored: Value) -> Registry {
         Arc::new(|| vec![Language::Original]),
         // These tests give no `title_id`, so neither store read is called.
         Arc::new(|_| Box::pin(async { Err(OperationError::new(ErrorKind::NotFound, "no store")) })),
-        Arc::new(|_, _| {
+        Arc::new(|_, _, _| {
             Box::pin(async { Err(OperationError::new(ErrorKind::NotFound, "no store")) })
         }),
     )

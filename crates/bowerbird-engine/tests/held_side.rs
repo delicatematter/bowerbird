@@ -66,7 +66,7 @@ async fn served(
         profiles,
         bowerbird_wants::testing::default_languages(),
         want::title_of(world.store.clone()),
-        world.held_of(),
+        engine.decide_of(),
     )
     .unwrap();
     let context = || CallContext {
@@ -223,7 +223,7 @@ async fn a_held_episode_proven_sdr_by_its_headers_loses_to_hdr_in_every_reader()
         ),
         &offered,
         json!({
-            "profile_id": "uhd", "title_id": title_id, "running": "2h",
+            "profile_id": "uhd", "title_id": title_id,
             "releases": [{ "name": offered.name, "bytes": offered.bytes }],
         }),
     )

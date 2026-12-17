@@ -79,7 +79,6 @@ test("#1774: a searched line reads would take, and their grab its Trackers lack 
               hdr: null,
               indexer_id: null,
               kind: null,
-              held_level: null,
               compared: [],
               bytes: null,
               release: "Paper.Lanterns.2025.2160p.REMUX-OURS",
@@ -168,7 +167,6 @@ const alone: CompareRow = {
         indexer_id: "tracker",
         release: "Paper.Lanterns.S03.2160p.WEB-DL.HDR-GRP",
         kind: "higher_level",
-        held_level: "level 2, 1080p",
         compared: [
           {
             reason: "level_up",
@@ -252,8 +250,10 @@ test("#1778: each side says what it chose and why, and only what differs is mark
   const [first, second] = page.findAll((e) => e.classList.contains("compare-row") && !e.classList.contains("compare-heads"));
   // Their cell: nothing, and why; Bowerbird's: the Levels and Decide's own words, no click.
   assert.match(words(first), /Nothing · Cutoff not met/);
-  assert.match(words(first), /Higher Level · level 2, 1080p → level 1, 2160p · WEB-DL 2160p · HDR10 · tracker · 21.4GB/);
+  assert.match(words(first), /Higher Level · level 1, 2160p · WEB-DL 2160p · HDR10 · tracker · 21.4GB/);
   assert.match(words(first), /level_up · Level 2, 1080p → Level 1, 2160p · S03E01–E08/);
+  // #2532: the held Level comes from the comparison alone.
+  assert.doesNotMatch(words(first.querySelector(".compare-detail")!), /level 2/i);
   assert.deepEqual([...first.querySelectorAll(".differs")].map(words), ["Nothing"]);
   assert.match(words(second), /WEBDL-1080p · Tracker \(Prowlarr\) · Feed · score 35 · 2GB/);
   assert.deepEqual(

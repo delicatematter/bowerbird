@@ -8,7 +8,6 @@ import {
   LATE,
   addressOf,
   choiceCounts,
-  choiceLevels,
   comparedLines,
   diffCounts,
   filterOf,
@@ -35,7 +34,6 @@ const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): Bow
   indexer_id: "tracker",
   release,
   kind: "missing",
-  held_level: null,
   compared: [],
   bytes: null,
 });
@@ -272,13 +270,6 @@ test("Go Active lands on serve.mode, on the Settings page that holds it", () => 
   const page = url.pathname.replace("/settings/", "");
   const homes = JSON.parse(readFileSync(new URL("../src/settings-homes.json", import.meta.url), "utf8"));
   assert.ok(homes[page].settings.includes("serve"), page);
-});
-
-test("#1772: a choice over a held file names both Levels; one that fills a missing film names its own", () => {
-  const upgrade = { ...ours("2026-12-14T10:02:00Z"), kind: "higher_level" as const, held_level: "level 2, 1080p" };
-  assert.equal(choiceLevels(upgrade), "level 2, 1080p → level 1, 2160p");
-  assert.equal(choiceLevels(ours("2026-12-14T10:02:00Z")), "level 1, 2160p");
-  assert.equal(choiceLevels({ ...ours("2026-12-14T10:02:00Z"), level: null }), undefined);
 });
 
 test("#1772: the counts of Bowerbird's lone choices leave out each kind and word with none, and sum the bytes", () => {

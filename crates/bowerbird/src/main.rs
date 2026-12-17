@@ -213,26 +213,10 @@ fn app(
     });
     let wants = settings.section::<bowerbird_wants::WantSettings>()?;
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
-    bowerbird_rules::register(
-        &mut registry,
-        &profiles,
-        languages_of.clone(),
-        bowerbird_wants::want::title_of(store.clone()),
-        bowerbird_engine::held_of(store.clone(), engine_settings.clone()),
-    )?;
     let indexer_settings = settings.section::<bowerbird_engine::TrackerSettings>()?;
     let importer = bowerbird_import::Importer::new(&http, &store, &bus, &profiles, &library_config);
     bowerbird_import::register(&mut registry, &importer)?;
     let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
-    bowerbird_compare::register(
-        &mut registry,
-        compare.clone(),
-        &http,
-        &secrets,
-        &store,
-        &profiles,
-        engine_settings.clone(),
-    )?;
     let adapters = bowerbird_indexers::Adapters::new(
         config.kind_validated(bowerbird_indexers::validate_adapter(&scripts))?,
     );
@@ -277,6 +261,28 @@ fn app(
         })
     });
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
+    let decide_of = bowerbird_engine::decide_of(
+        store.clone(),
+        engine_settings.clone(),
+        Arc::clone(&indexers),
+        profiles.clone(),
+    );
+    bowerbird_rules::register(
+        &mut registry,
+        &profiles,
+        languages_of.clone(),
+        bowerbird_wants::want::title_of(store.clone()),
+        decide_of.clone(),
+    )?;
+    bowerbird_compare::register(
+        &mut registry,
+        compare.clone(),
+        &http,
+        &secrets,
+        &store,
+        (&profiles, decide_of),
+        engine_settings.clone(),
+    )?;
     let download_settings = settings.section::<bowerbird_engine::DownloadSettings>()?;
     let statting = bowerbird_library::gauges::Statting::default();
     // Before the store area's operations: a repeated want_add changes a Profile through it.

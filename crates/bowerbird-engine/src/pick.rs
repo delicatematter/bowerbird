@@ -11,21 +11,27 @@ use bowerbird_core::part;
 use bowerbird_core::plugin::{EpisodeOrder, PartMetadata, ReleaseDates};
 use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::{
-    Caller, Comparison, ErrorKind, ExternalIds, Kind, OperationError, Part, PartNumber, PartState,
-    Quality, Release, SearchTerms, Size, Tag, Title, date, languages_words,
+    Caller, Comparison, ErrorKind, ExternalIds, Kind, Languages, OperationError, Part, PartNumber,
+    PartState, Quality, Release, SearchTerms, Size, Tag, Title, date, languages_words,
 };
 use bowerbird_library::media_file;
-use bowerbird_rules::{CompiledProfile, TITLE_MATCH, Unmet};
+use bowerbird_rules::{
+    CompiledProfile, DecideOf, Decided, Profiles, TITLE_MATCH, TrackerOrder, Unmet, WhenDone,
+};
+use bowerbird_settings::Live;
+use bowerbird_store::Store;
 use bowerbird_store::StoreError;
 use bowerbird_wants::want;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
+use crate::EngineSettings;
 use crate::decide::Holder;
-use crate::decide::{self, Judged, Wanted};
+use crate::decide::{self, Judged, ListedBy, Wanted};
 use crate::engine::{DecideInputs, Engine, asked_terms, decide_inputs_at, judged_step};
 use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
+use crate::plugins::Indexers;
 
 /// How long a list's answers stay good. A pick in that time takes them with no second
 /// search; after it, a pick searches once more. Seeders move within the hour, and a
@@ -226,6 +232,35 @@ struct Subject {
 }
 
 impl Subject {
+    /// What Decide judges a pick for `job_parts` by, a season pack read for `asked`
+    /// (`Wanted::pack_for`).
+    fn wanted<'a>(
+        &'a self,
+        (languages, orders): (&'a Languages, &'a Orders<'a>),
+        asked: &'a [PartId],
+        job_parts: &'a [PartId],
+        when_done: WhenDone,
+    ) -> Wanted<'a> {
+        Wanted {
+            title: &self.title,
+            languages,
+            job_parts,
+            pack_for: asked,
+            parts: &self.parts,
+            orders,
+            on_disk: &self.inputs.on_disk,
+            sharing: &self.inputs.sharing,
+            refused: &self.inputs.refused,
+            running: &self.inputs.running,
+            holders: &self.inputs.holders,
+            uncounted: &self.inputs.uncounted,
+            left_out: &self.inputs.left_out,
+            done: self.inputs.done,
+            when_done,
+            same_named: &self.inputs.same_named,
+        }
+    }
+
     /// The Parts a pick may bring: those asked for and every one still missing, less the
     /// skipped and those a running Job holds against a pick. One a search holds is missing.
     fn job_parts(&self, asked: &[PartId]) -> Vec<PartId> {
@@ -462,24 +497,8 @@ fn judge(
 ) -> (Vec<Judged>, Option<usize>) {
     let order = decide::tracker_order(engine.inner.plugins.indexers.as_ref(), &subject.title);
     let languages = engine.languages(&subject.title);
-    let wanted = Wanted {
-        title: &subject.title,
-        languages: &languages,
-        job_parts,
-        pack_for: asked,
-        parts: &subject.parts,
-        orders: &Orders::new(&subject.inputs.orders, &subject.parts),
-        on_disk: &subject.inputs.on_disk,
-        sharing: &subject.inputs.sharing,
-        refused: &subject.inputs.refused,
-        running: &subject.inputs.running,
-        holders: &subject.inputs.holders,
-        uncounted: &subject.inputs.uncounted,
-        left_out: &subject.inputs.left_out,
-        done: subject.inputs.done,
-        when_done: engine.when_done(),
-        same_named: &subject.inputs.same_named,
-    };
+    let orders = Orders::new(&subject.inputs.orders, &subject.parts);
+    let wanted = subject.wanted((&languages, &orders), asked, job_parts, engine.when_done());
     let parser = bowerbird_parser::for_kind(subject.title.kind);
     let used = decide::used(engine.inner.plugins.indexers.as_ref(), &subject.title);
     let (judged, best) = decide::decide(parser, profile, &wanted, &order, &used, releases);
@@ -634,7 +653,118 @@ fn chosen(
     ))
 }
 
+/// What `release_explain` serves of Decide's `judged`: against a held file, the one it does
+/// not better when that refuses it, else the first it betters.
+fn decided(judged: Judged) -> Decided {
+    let refused = judged.ruled_out == Some(RuledOut::NotUpgrade);
+    let upgrade = (judged.compared.iter())
+        .find(|compared| compared.better != refused)
+        .or(judged.compared.first())
+        .cloned();
+    Decided {
+        quality: judged.quality,
+        measured: judged.measured,
+        parts: judged.held.len(),
+        upgrade,
+    }
+}
+
+/// A stored Title as a list or a pick judges against it, each file the one held at `held_at`,
+/// RFC 3339, when given.
+fn stored(
+    c: &rusqlite::Connection,
+    title_id: &TitleId,
+    held_at: Option<&str>,
+) -> Result<Subject, StoreError> {
+    let title = want::title(c, title_id)?;
+    let parts = want::parts(c, title_id)?;
+    let inputs = decide_inputs_at(c, &parts, held_at)?;
+    // A Job that has not chosen gives its Parts to a pick (`job::start_picked`).
+    let elsewhere = (inputs.holders.iter())
+        .filter(|(_, holder)| **holder == Holder::Chosen)
+        .map(|(part_id, _)| part_id.clone())
+        .collect();
+    let downloading = job::downloading(c, &title.id)?;
+    Ok(Subject {
+        title,
+        parts,
+        inputs,
+        elsewhere,
+        downloading,
+        saved: true,
+    })
+}
+
+/// `release_explain`'s reader of a stored Title: each Release judged by Decide as a pick by
+/// its name ([`chosen`]) judges it.
+pub fn decide_of(
+    store: Store,
+    settings: Live<EngineSettings>,
+    indexers: Arc<Indexers>,
+    profiles: Profiles,
+) -> DecideOf {
+    Arc::new(move |title_id, profile_id, offered| {
+        let (store, settings) = (store.clone(), settings.get());
+        let (indexers, profiles) = (Arc::clone(&indexers), profiles.clone());
+        Box::pin(async move {
+            let profile = profiles.compiled(&profile_id)?;
+            let subject = store.call(move |c| stored(c, &title_id, None)).await?;
+            let order = decide::tracker_order(indexers.as_ref(), &subject.title);
+            let at = (
+                Languages::new(&settings.languages, &subject.title),
+                settings.when_done(),
+            );
+            // Parses and judges every Release: CPU work.
+            let judging = move || explained(subject, &profile, &order, at, offered);
+            (tokio::task::spawn_blocking(judging).await)
+                .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
+        })
+    })
+}
+
+/// [`decide_of`]'s judging of `offered`, each with whether its Tracker is preferred.
+fn explained(
+    mut subject: Subject,
+    profile: &CompiledProfile,
+    order: &TrackerOrder,
+    (languages, when_done): (Languages, WhenDone),
+    offered: Vec<(Release, bool)>,
+) -> Vec<Decided> {
+    let parser = bowerbird_parser::for_kind(subject.title.kind);
+    // A running Download does not change what Decide makes of a Release: the Parts it holds
+    // are judged as the Job's own.
+    subject.elsewhere.clear();
+    let stored = subject.parts.clone();
+    let mut decided = Vec::with_capacity(offered.len());
+    for (release, preferred) in offered {
+        let orders = &subject.inputs.orders;
+        // #2571: an other-order season pack is read for the Parts the Want covers, not a Job's.
+        let asked = named(&subject.title, &stored, orders, &release.name)
+            .map(|(named, _)| named)
+            .unwrap_or_default();
+        subject.parts.clone_from(&stored);
+        subject.unskip_asked(&asked);
+        let job_parts = subject.job_parts(&asked);
+        let orders = Orders::new(&subject.inputs.orders, &subject.parts);
+        let wanted = subject.wanted((&languages, &orders), &asked, &job_parts, when_done);
+        let listed = ListedBy::Nobody { preferred };
+        let judged = decide::judge_offered(parser, profile, &wanted, order, release, listed);
+        decided.push(self::decided(judged));
+    }
+    decided
+}
+
 impl Engine {
+    /// [`decide_of`] over this Engine's store, settings, Trackers and Profiles.
+    pub fn decide_of(&self) -> DecideOf {
+        decide_of(
+            self.inner.store.clone(),
+            self.inner.settings.clone(),
+            Arc::clone(&self.inner.plugins.indexers),
+            self.inner.plugins.profiles.clone(),
+        )
+    }
+
     /// [`ReleaseListInput`]: searches every Tracker once and keeps the answers for a pick.
     pub(crate) async fn release_list(
         &self,
@@ -1138,29 +1268,8 @@ impl Engine {
         title_id: TitleId,
         held_at: Option<String>,
     ) -> Result<Subject, OperationError> {
-        Ok(self
-            .inner
-            .store
-            .call(move |c| {
-                let title = want::title(c, &title_id)?;
-                let parts = want::parts(c, &title_id)?;
-                let inputs = decide_inputs_at(c, &parts, held_at.as_deref())?;
-                // A Job that has not chosen gives its Parts to a pick (`job::start_picked`).
-                let elsewhere = (inputs.holders.iter())
-                    .filter(|(_, holder)| **holder == Holder::Chosen)
-                    .map(|(part_id, _)| part_id.clone())
-                    .collect();
-                let downloading = job::downloading(c, &title.id)?;
-                Ok(Subject {
-                    title,
-                    parts,
-                    inputs,
-                    elsewhere,
-                    downloading,
-                    saved: true,
-                })
-            })
-            .await?)
+        let read = move |c: &mut rusqlite::Connection| stored(c, &title_id, held_at.as_deref());
+        Ok(self.inner.store.call(read).await?)
     }
 
     /// A film or show not added yet, as the metadata source has it, never stored: the

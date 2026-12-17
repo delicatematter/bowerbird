@@ -14,8 +14,8 @@ use bowerbird_core::{
 };
 use bowerbird_core::{Comparison, ComparisonReason, Fact, words};
 use bowerbird_rules::{
-    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, OnDisk, Preferred, Rank, Running,
-    SAME_NAMED, TITLE_MATCH, TrackerOrder, Unmet, WhenDone,
+    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, OnDisk, Rank, Running, SAME_NAMED,
+    TITLE_MATCH, TrackerOrder, Trackers, Unmet, WhenDone,
 };
 use bowerbird_wants::want::TrackerOrderOf;
 
@@ -139,15 +139,21 @@ pub(crate) struct Offered<'a> {
     pub quality: &'a Quality,
     pub fit: &'a Fit,
     pub spoken: Spoken,
-    pub indexer_id: &'a IndexerId,
+    /// `None` for `release_explain`'s, which no Tracker listed.
+    pub tracker: Option<&'a IndexerId>,
+    /// From a Tracker preferred for the Title.
+    pub preferred: bool,
+    /// Whose order reads the held file's Tracker.
     pub order: &'a TrackerOrder,
 }
 
 impl Offered<'_> {
-    fn preferred(&self, held: &Held) -> Preferred {
-        Preferred {
-            held: (held.indexer_id.as_ref()).map(|id| self.order.preferred(id)),
-            offered: self.order.preferred(self.indexer_id),
+    fn trackers(&self, held: &Held) -> Trackers {
+        Trackers {
+            held: held.indexer_id.clone(),
+            held_preferred: (held.indexer_id.as_ref()).map(|id| self.order.preferred(id)),
+            offered: self.tracker.cloned(),
+            offered_preferred: self.preferred,
         }
     }
 }
@@ -528,6 +534,27 @@ fn judge(
     order: &TrackerOrder,
     release: Release,
 ) -> Judged {
+    judge_offered(parser, profile, wanted, order, release, ListedBy::Tracker)
+}
+
+/// Who listed a Release that Decide judges.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ListedBy {
+    /// Its own Tracker, preferred or not by the Title's [`TrackerOrder`].
+    Tracker,
+    /// Nobody (`release_explain`'s): its comparisons name no Tracker for it.
+    Nobody { preferred: bool },
+}
+
+/// [`judge`] of a Release `listed` by whom.
+pub(crate) fn judge_offered(
+    parser: &dyn Parser,
+    profile: &CompiledProfile,
+    wanted: &Wanted<'_>,
+    order: &TrackerOrder,
+    release: Release,
+    listed: ListedBy,
+) -> Judged {
     let parsed = parser.parse_release(&release);
     let spoken = wanted
         .languages
@@ -684,11 +711,19 @@ fn judge(
     if revision > 1 {
         reason.push_str(&format!(", revision {revision}"));
     }
+    let (tracker, preferred) = match listed {
+        ListedBy::Tracker => (
+            Some(&release.indexer_id),
+            order.preferred(&release.indexer_id),
+        ),
+        ListedBy::Nobody { preferred } => (None, preferred),
+    };
     let offered = Offered {
         quality: &quality,
         fit: &fit,
         spoken,
-        indexer_id: &release.indexer_id,
+        tracker,
+        preferred,
         order,
     };
     if parsed.is_season_pack() {
@@ -1012,16 +1047,13 @@ pub(crate) fn betters(
     (held, languages): (&Held, &Languages),
     offered: Offered<'_>,
 ) -> Comparison {
-    let preferred = offered.preferred(held);
+    let trackers = offered.trackers(held);
     let on_disk = (&held.quality, held.measured, held.spoken(languages));
     let candidate = (offered.quality, offered.fit, offered.spoken);
-    let mut comparison = match done {
-        Some(when_done) => profile.upgrade_when_done(on_disk, candidate, preferred, when_done),
-        None => profile.upgrade(on_disk, candidate, preferred),
-    };
-    comparison.held.tracker.clone_from(&held.indexer_id);
-    comparison.release.tracker = Some(offered.indexer_id.clone());
-    comparison
+    match done {
+        Some(when_done) => profile.upgrade_when_done(on_disk, candidate, &trackers, when_done),
+        None => profile.upgrade(on_disk, candidate, &trackers),
+    }
 }
 
 /// The Parts a Release holds, at least one of the Job's among them, or why it is

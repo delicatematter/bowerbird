@@ -187,12 +187,6 @@ export const namedWords = (line: TheirLine) =>
 export const hdrWords = (hdr: Hdr | null, differs: boolean) =>
   hdrLabel(hdr) ?? (differs ? SDR_WORD : undefined);
 
-/** A choice's Levels: "Level 2, 720p → Level 1, 1080p" over a held file, else its own. */
-export function choiceLevels(line: BowerbirdLine): string | undefined {
-  if (line.held_level && line.level) return `${line.held_level} → ${line.level}`;
-  return line.level ?? undefined;
-}
-
 /** Each thing that differs and its count, none left out: each is a filter. */
 export function diffCounts(counts: CompareCounts): { differs: CompareDiff; label: string; count: number }[] {
   return DIFFS.map((differs) => ({ differs, label: COMPARE_DIFF_WORDS[differs], count: counts.differed_by[differs] }));

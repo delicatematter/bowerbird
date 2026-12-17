@@ -126,6 +126,7 @@ impl ProfileCheck {
             part_count: input.part_count,
             preferred: false,
             category_language: input.category_language,
+            published_at: None,
         };
         let explained = judge(
             profile,
@@ -133,7 +134,7 @@ impl ProfileCheck {
             (title, same_named),
             None,
             std::slice::from_ref(&given),
-            &HeldFiles::default(),
+            &HeldFiles::Named(Vec::new()),
         );
         let Some(explained) = explained.first() else {
             return (None, false);

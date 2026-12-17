@@ -10,7 +10,6 @@ import {
   OUTCOMES,
   addressOf,
   choiceCounts,
-  choiceLevels,
   comparedLines,
   diffCounts,
   filterOf,
@@ -388,7 +387,7 @@ function Bowerbirds({ line, differs, now }: { line: BowerbirdLine; differs: Set<
         <Dots
           items={[
             line.kind && <span className="compare-kind">{CHOICE_KIND_WORDS[line.kind]}</span>,
-            choiceLevels(line),
+            line.level,
             <Part on={differs.has("quality")}>{line.quality}</Part>,
             hdrPart(line.hdr, differs),
             line.indexer_id && (
