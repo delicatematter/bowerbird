@@ -20,6 +20,7 @@ import {
   toOperationError,
   useChoices,
   useLoad,
+  useMediaPaths,
   Year,
 } from "./common";
 import { numberingBox } from "./numbering-tag";
@@ -27,7 +28,7 @@ import { mediaPathPick } from "./media-path-pick";
 import { ProfileSelect } from "./profile-select";
 import { addedWith, pickAtOf, pickWaits, scopeAt, type ReleaseChoice } from "./release-pick";
 import { ReleasePicker, headWords, useReleaseList } from "./release-picker";
-import { navigate, useLocation } from "./router";
+import { Link, navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, episodesOf, offersNewEpisodes } from "./scope";
 import { scopeSplit } from "./scope-adding";
 import { FOUND, PAUSE_MS, apart, knownPath, merge, parse, type Row } from "./search-results";
@@ -49,6 +50,7 @@ import type {
 import {
   GONE_LABEL,
   REMOVED_LABEL,
+  NO_MEDIA_PATH_LABEL,
   NUMBERING_TAGS,
   RELEASE_CHOICE_LABEL,
   PART_STATE_LABEL,
@@ -470,6 +472,9 @@ export function AddDialog(props: {
   const { kind } = pick;
   const show = isShow(kind);
   const choices = useChoices();
+  const mediaPaths = useMediaPaths();
+  // want_add refuses every Want then (BEHAVIORS 1.37).
+  const noMediaPath = mediaPaths.status === "ready" && mediaPaths.value.media_paths.length === 0;
   const lookup = useLoad<TitleLookupOutput | undefined>(
     `title_lookup:${kind}:${keyOf(pick)}`,
     async () => {
@@ -534,7 +539,7 @@ export function AddDialog(props: {
   const none = summary && wanted.length === 0 && !future;
   const setsProfile = !!props.holdsFiles && chosen !== undefined && chosen !== props.profileId;
   const waits = none ? "Nothing" : pickWaits(releaseChoice, pickAt, wanted.length, list.listed, releaseName);
-  const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable && waits === null;
+  const ready = !!chosen && lookup.status !== "loading" && !adding && !unwritable && !noMediaPath && waits === null;
   const nothing = notOut ? PART_STATE_LABEL.unreleased : asked === "pick" ? headWords(list) : null;
   // Drawn under every episode, so it scrolls into view.
   const drawn = asked === "pick" && (list.loaded.status === "failed" || (list.loaded.status === "ready" && !!list.loaded.value));
@@ -597,6 +602,14 @@ export function AddDialog(props: {
             />
           )}
         </dd>
+        {noMediaPath && (
+          <>
+            <dt>Media path</dt>
+            <dd>
+              <Link to="/settings/library">{NO_MEDIA_PATH_LABEL}</Link>
+            </dd>
+          </>
+        )}
         {offered && (
           <>
             <dt>{pickable ? <label htmlFor="add-media-path">Media path</label> : "Media path"}</dt>

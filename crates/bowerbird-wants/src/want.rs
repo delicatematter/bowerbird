@@ -130,7 +130,13 @@ impl Unplaceable {
 pub struct NoMediaPath {
     pub kind: Kind,
     pub tags: Vec<Tag>,
+    /// The Library has no Media path at all, so no rule or pick could take it (#2496).
+    pub none_at_all: bool,
 }
+
+/// The refusal of every way a Want is made while the Library has no Media path (#2496).
+pub const NO_MEDIA_PATH_AT_ALL: &str =
+    "the Library has no Media path: add one in Settings > Library";
 
 impl NoMediaPath {
     /// "films" or "shows": one `no_media_path` Warning each. Rules match a Kind first, and Tags
@@ -146,6 +152,9 @@ impl NoMediaPath {
     /// Names the Kind and Tags, so a person sees what rule would take it. A broad Tag only
     /// repeats the Kind.
     pub fn refusal(&self) -> String {
+        if self.none_at_all {
+            return NO_MEDIA_PATH_AT_ALL.to_owned();
+        }
         let broad = Tag::broad();
         let tags: Vec<&str> = (self.tags.iter())
             .filter(|tag| !broad.contains(tag))

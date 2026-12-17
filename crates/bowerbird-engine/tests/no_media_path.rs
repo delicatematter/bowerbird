@@ -108,6 +108,42 @@ async fn want_add_refuses_a_film_no_rule_takes_unless_a_media_path_is_picked() {
         .unwrap();
 }
 
+/// With no Library, then a Library of no Media path, want_add is refused (#2496).
+// Mutation: `unplaceable_of` answering None for no Library fails the first refusal; `none_at_all`
+// always false fails the second (its message names a placement rule).
+#[tokio::test(start_paused = true)]
+async fn want_add_is_refused_while_no_media_path_exists_and_taken_with_one() {
+    let mut world = World::new();
+    let (config, receiver) = watch::channel(Arc::new(BTreeMap::new()));
+    world.library_config = LibraryConfig::new(receiver);
+    let registry = world.registry(&hd());
+    let context = || CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let add = || {
+        registry.call(
+            context(),
+            "want_add",
+            json!({"kind": "show", "name": "Severance"}),
+        )
+    };
+
+    for library in [Arc::new(BTreeMap::new()), common::library(&[])] {
+        config.send_replace(library);
+        let refused = add().await.unwrap_err();
+        assert_eq!(
+            (refused.kind, refused.message.as_str()),
+            (
+                ErrorKind::Conflict,
+                "the Library has no Media path: add one in Settings > Library"
+            )
+        );
+    }
+
+    config.send_replace(common::library(&[("films", world.path("films"))]));
+    add().await.unwrap();
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_rule_is_back() {
     let (world, config) = world_taking(&[Kind::Film, Kind::Show]);

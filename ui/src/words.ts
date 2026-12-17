@@ -97,6 +97,9 @@ export const NONE_FITS_LABEL = "None fits";
 /** The metadata source answered and nothing fits the name and year. Never Not found, a media file's. */
 export const NO_MATCH_LABEL = "No match";
 
+/** The Library has no Media path. */
+export const NO_MEDIA_PATH_LABEL = "No Media path";
+
 export const isShow = (kind: Kind) => kind === "show";
 
 export const PART_STATE_LABEL: Record<PartState, string> = {

@@ -44,6 +44,7 @@ import {
   MOVED_LABEL,
   MOVE_METHOD_LABEL,
   MOVE_REFUSED_LABEL,
+  NO_MEDIA_PATH_LABEL,
   NUMBERING_TAGS,
   RELEASE_CHOICE_LABEL,
   REMOVED_LABEL,
@@ -596,7 +597,7 @@ export function MediaPathValue({ title }: { title: Title }) {
   );
   if (loaded.status === "loading") return null;
   if (loaded.status === "failed")
-    return loaded.error.kind === "not_found" ? <Link to="/settings/library">No Library</Link> : <ErrorBox error={loaded.error} />;
+    return loaded.error.kind === "not_found" ? <Link to="/settings/library">{NO_MEDIA_PATH_LABEL}</Link> : <ErrorBox error={loaded.error} />;
   if (!loaded.value.choice) return <Link to="/settings/library">None</Link>;
   const { media_path_id, path } = loaded.value.choice;
   return (

@@ -44,6 +44,15 @@ fn touch(media_path: &Path, path: &str) {
     std::fs::write(path, b"video").unwrap();
 }
 
+/// [`crate::app_in`] with one Media path, `media`: want_add is refused without one (#2496).
+pub(crate) async fn app_with_a_media_path(dir: &Path) -> crate::App {
+    let app = crate::app_in(dir);
+    let media = dir.join("media");
+    std::fs::create_dir_all(&media).unwrap();
+    save_media_paths(&app.registry, &[("media", &media)]).await;
+    app
+}
+
 /// `settings_save` of the Library with these Media paths, asserting it gives no errors.
 pub(crate) async fn save_media_paths(registry: &Registry, media_paths: &[(&str, &Path)]) {
     let media_paths: Vec<Value> = media_paths

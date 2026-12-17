@@ -79,12 +79,8 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         &bowerbird_wants::want::Served {
-            unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
-                bowerbird_library::LibraryConfig::new(
-                    tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-                ),
-                bowerbird_core::Mode::Active,
-            ),
+            // These tests place nothing, and want_add needs a Media path (#2496).
+            unplaceable_of: bowerbird_wants::want::all_placeable(),
             has_indexer: Arc::new(|_| true),
             judged_of: bowerbird_wants::testing::nothing_judged(),
         },

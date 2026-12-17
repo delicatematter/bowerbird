@@ -3,12 +3,12 @@ import { useLoad } from "./common";
 import type { LiveMessage } from "./live";
 import { Link } from "./router";
 import type { HardError, HardErrorKind, SystemInfoOutput } from "./types";
-import { CLIENT_STATE_WORDS, kindWord } from "./words";
+import { CLIENT_STATE_WORDS, NO_MEDIA_PATH_LABEL, kindWord } from "./words";
 
 /** `unset`: the words when nothing is set, so no Warning stands behind it. */
 const HARD_ERROR: Record<HardErrorKind, { broken: string; unset?: string; to: string; fix: string }> = {
   download_client: { broken: "Download client unavailable", to: "/settings/downloads", fix: "Downloads" },
-  media_paths: { broken: "No Media path usable", unset: "No Media path", to: "/settings/library", fix: "Media paths" },
+  media_paths: { broken: "No Media path usable", unset: NO_MEDIA_PATH_LABEL, to: "/settings/library", fix: "Media paths" },
   trackers: { broken: "No Tracker working", unset: "No Tracker on", to: "/settings/trackers", fix: "Trackers" },
   media_path_defaults: { broken: "No default", to: "/settings/library", fix: "Media paths" },
 };

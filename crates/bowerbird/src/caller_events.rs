@@ -7,8 +7,8 @@ use bowerbird_core::id::TokenId;
 use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 
-fn start(dir: &Path) -> crate::App {
-    crate::app_in(dir)
+async fn start(dir: &Path) -> crate::App {
+    crate::onboarding::app_with_a_media_path(dir).await
 }
 
 async fn call(app: &crate::App, caller: &Caller, name: &str, input: Value) -> Value {
@@ -106,7 +106,7 @@ async fn writes(app: &crate::App, caller: &Caller, show: &str) -> (Vec<(String, 
 #[tokio::test]
 async fn each_write_names_its_caller_by_session_and_by_token() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let app = start(dir.path());
+    let app = start(dir.path()).await;
     let session = signed_in(&app).await;
     let user = session.user_id().clone();
     let token = Caller::Token {

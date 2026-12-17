@@ -292,7 +292,8 @@ async fn want_of(
 async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes() {
     let stand_in = StandIn::default();
     let url = stand_in.serve().await;
-    let world = World::new();
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::with_media_path(Some(dir.path().join("films")));
     let mut poller = world.poller(Some(format!("{url}/sonarr")), Some(format!("{url}/radarr")));
     stand_in.set(1);
     poller.round(0).await;
@@ -363,7 +364,8 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
 async fn a_source_that_answers_late_is_imported_at_once() {
     let stand_in = StandIn::default();
     let url = stand_in.serve().await;
-    let world = World::new();
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::with_media_path(Some(dir.path().join("films")));
     let name = SecretName::try_new("compare.radarr.api_key").unwrap();
     let key = |key: &str| Plaintext::new(key.to_owned());
     world
@@ -394,7 +396,8 @@ async fn a_source_that_answers_late_is_imported_at_once() {
 async fn the_hourly_import_keeps_each_files_cutoff_and_a_whole_read_drops_a_file_gone() {
     let stand_in = StandIn::default();
     let url = stand_in.serve().await;
-    let world = World::new();
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::with_media_path(Some(dir.path().join("films")));
     let radarr = Some(format!("{url}/radarr"));
     for (name, tmdb_id) in [
         ("Lantern Bay", 910001),

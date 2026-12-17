@@ -7,8 +7,8 @@ use bowerbird_core::id::UserId;
 use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 
-fn start(dir: &Path) -> crate::App {
-    crate::app_in(dir)
+async fn start(dir: &Path) -> crate::App {
+    crate::onboarding::app_with_a_media_path(dir).await
 }
 
 async fn call(app: &crate::App, caller: &Caller, name: &str, input: Value) -> Value {
@@ -74,7 +74,7 @@ fn profile_of(want: &Value) -> &str {
 #[tokio::test]
 async fn each_user_starts_on_4k_and_only_make_default_moves_it() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let app = start(dir.path());
+    let app = start(dir.path()).await;
     let ada = first_user(&app).await;
     let bob = user(&app, &ada, "bob@example.com").await;
     assert_eq!(preferred(&app, &ada).await, "4k-preferred");
@@ -125,7 +125,7 @@ async fn each_user_starts_on_4k_and_only_make_default_moves_it() {
 #[tokio::test]
 async fn a_deleted_new_want_profile_falls_back_to_4k() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let app = start(dir.path());
+    let app = start(dir.path()).await;
     let ada = first_user(&app).await;
     let small = json!({"levels": [{"resolution": "720p"}]});
     let saved = call(
@@ -165,7 +165,7 @@ async fn a_deleted_new_want_profile_falls_back_to_4k() {
 #[tokio::test]
 async fn new_want_profile_set_moves_only_the_callers_default() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let app = start(dir.path());
+    let app = start(dir.path()).await;
     let ada = first_user(&app).await;
     let carol = user(&app, &ada, "carol@example.com").await;
     let set = json!({"profile_id": "4k-bluray"});
@@ -203,7 +203,7 @@ async fn new_want_profile_set_moves_only_the_callers_default() {
 #[tokio::test]
 async fn profile_list_counts_each_profiles_titles() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let app = start(dir.path());
+    let app = start(dir.path()).await;
     let ada = first_user(&app).await;
     let titles = async || call(&app, &ada, "profile_list", json!({})).await["titles"].clone();
     assert_eq!(titles().await, json!({}));
@@ -221,7 +221,7 @@ async fn profile_list_counts_each_profiles_titles() {
 #[tokio::test]
 async fn profile_list_lists_every_builtin_profile() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let app = start(dir.path());
+    let app = start(dir.path()).await;
     let ada = first_user(&app).await;
     let listed = call(&app, &ada, "profile_list", json!({})).await;
     let ids: Vec<&str> = (listed["profiles"].as_array().expect("profiles").iter())

@@ -144,6 +144,19 @@ fn read_only_media_paths(
     Ok(read_only)
 }
 
+fn no_media_path(title: &Title, none_at_all: bool) -> Unplaceable {
+    Unplaceable::NoMediaPath(NoMediaPath {
+        kind: title.kind,
+        tags: title.tags.clone(),
+        none_at_all,
+    })
+}
+
+/// Whether the Library has no Media path: every way a Want is made is refused then (#2496).
+pub fn no_media_path_at_all(library: Option<&Library>) -> bool {
+    library.is_none_or(|library| library.media_paths.is_empty())
+}
+
 /// Why `title`'s files have nowhere to go, if they have not: no Media path takes it, or the one
 /// that does is read-only.
 fn unplaceable_title(
@@ -154,10 +167,10 @@ fn unplaceable_title(
 ) -> Result<Option<Unplaceable>, StoreError> {
     let placed = want::media_paths_of_title(connection, &title.id)?;
     let Some(choice) = media_path_choice::choose(library, title, &placed) else {
-        return Ok(Some(Unplaceable::NoMediaPath(NoMediaPath {
-            kind: title.kind,
-            tags: title.tags.clone(),
-        })));
+        return Ok(Some(no_media_path(
+            title,
+            no_media_path_at_all(Some(library)),
+        )));
     };
     if !read_only.contains(&choice.media_path_id) {
         return Ok(None);
@@ -200,7 +213,7 @@ pub fn offers_with_state(
 pub fn unplaceable_of(library_config: LibraryConfig, mode: Mode) -> UnplaceableOf {
     Arc::new(move |connection, title| {
         let Some(library) = library_config.library() else {
-            return Ok(None);
+            return Ok(Some(no_media_path(title, true)));
         };
         let read_only = read_only_media_paths(connection, &library, mode)?;
         unplaceable_title(connection, &library, &read_only, title)

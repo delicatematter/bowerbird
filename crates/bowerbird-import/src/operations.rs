@@ -9,7 +9,7 @@ use bowerbird_core::{
     RegistryError, date,
 };
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_library::{LibraryConfig, media_file};
+use bowerbird_library::{LibraryConfig, media_file, media_path_storage};
 use bowerbird_rules::Profiles;
 use bowerbird_store::{Store, event_log};
 use futures::StreamExt;
@@ -91,6 +91,7 @@ impl Importer {
         input: ImportInput,
         since: i64,
     ) -> Result<Option<ImportState>, OperationError> {
+        self.0.refuse_with_no_media_path()?;
         let (arrs, profile_id) = self.0.arrs(input)?;
         let mut sources = Vec::new();
         for (arr, root_folders) in arrs {
@@ -248,9 +249,21 @@ impl Shared {
         &self,
         input: ImportInput,
     ) -> Result<(Vec<(Arr, RootFolders)>, ProfileId, ImportState), OperationError> {
+        self.refuse_with_no_media_path()?;
         let (arrs, profile_id) = self.arrs(input)?;
         let started = self.start().await?;
         Ok((arrs, profile_id, started))
+    }
+
+    /// An import makes Wants, so it is refused while the Library has no Media path (#2496).
+    fn refuse_with_no_media_path(&self) -> Result<(), OperationError> {
+        if media_path_storage::no_media_path_at_all(self.library_config.library().as_ref()) {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                bowerbird_wants::want::NO_MEDIA_PATH_AT_ALL,
+            ));
+        }
+        Ok(())
     }
 
     async fn start(&self) -> Result<ImportState, OperationError> {

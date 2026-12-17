@@ -44,10 +44,8 @@ async fn surface() -> Surface {
         &bowerbird_rules::Profiles::builtin(),
         &libraries,
         &bowerbird_wants::want::Served {
-            unplaceable_of: bowerbird_library::media_path_storage::unplaceable_of(
-                bowerbird_library::LibraryConfig::new(libraries.clone()),
-                bowerbird_core::Mode::Active,
-            ),
+            // These tests place nothing, and want_add needs a Media path (#2496).
+            unplaceable_of: bowerbird_wants::want::all_placeable(),
             has_indexer: Arc::new(|_| true),
             judged_of: bowerbird_wants::testing::nothing_judged(),
         },

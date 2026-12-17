@@ -147,6 +147,10 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Tests: `a_season_list_reads_each_size_per_hour_of_what_it_holds` (`crates/bowerbird-engine/tests/pick_one_episode.rs`); `ui/scripts/pick-at-row.test.ts`; `ui/scripts/pick-replace.test.ts`
   - Code: `ListedRelease::per_hour` (`bowerbird-engine/src/pick.rs`); `ReleasePicker`, `PickPanel` (`ui/src/release-picker.tsx`); `Season`, `Episodes` (`ui/src/pages/TitlePage.tsx`); `openingSeason` (`ui/src/release-pick.ts`)
   - Mutated: the season's panel drawn above the seasons; `picksHere` matching the season alone; no scroll into view; a ruled-out row reading Take; the per-hour size dropped; `openingSeason` answering the first season: each fails `ui/scripts/pick-at-row.test.ts`. A row's Take only marking the row: `ui/scripts/pick-replace.test.ts` fails. `per_hour` reading the whole size: `a_season_list_reads_each_size_per_hour_of_what_it_holds` fails
+- **1.37** Nothing can be asked for while the Library has no Media path. Every way of asking is refused: the search, a film or show's page, an agent and an import. The refusal says to add a Media path in Settings > Library. The add dialog reads No Media path, linked to Settings > Library, and offers no Add.
+  - Tests: `want_add_is_refused_while_no_media_path_exists_and_taken_with_one` (`crates/bowerbird-engine/tests/no_media_path.rs`); `an_import_is_refused_while_no_media_path_exists` (`crates/bowerbird-import/tests/no_media_path.rs`); `ui/scripts/add-dialog-no-media-path.test.ts`
+  - Code: `no_media_path_at_all`, `unplaceable_of` (`bowerbird-library/src/media_path_storage.rs`); `NoMediaPath::refusal` (`bowerbird-wants/src/want.rs`); `Shared::refuse_with_no_media_path` (`bowerbird-import/src/operations.rs`); `AddDialog` (`ui/src/search.tsx`)
+  - Mutated: `unplaceable_of` answering nothing for no Library: the want_add test fails at its first refusal. `none_at_all` always false: the refusal names a placement rule. The import's check dropped: the import runs. `noMediaPath` always false: the page test finds Add enabled and no state.
 
 ## 2. Quality and profiles
 
