@@ -12,6 +12,8 @@ import { DraftProvider, FieldEditor, FieldError, FieldKey, HelpMark, type InForc
 import { defaults, same } from "../draft";
 import { AddButton, DraftDialog, DraftPage } from "../form";
 import { ListHead } from "../page-head";
+import { ReachedState, askRow, useReachTest } from "../reach";
+import { TestButton } from "../test-button";
 import { at, withAt } from "../tree";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
@@ -20,6 +22,7 @@ import type {
   ConfigSchemaOutput,
   Field,
   Item,
+  JellyfinTestOutput,
   ItemOrigin,
   MediaPathStatus,
   PlacementRule,
@@ -311,6 +314,8 @@ function ItemFields(props: { kind: string; id: string; fields: Field[]; file?: I
 export function ConfigList({ kind }: { kind: string }) {
   const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
   const [open, setOpen] = useState<{ id?: string }>();
+  // Each save draws the Jellyfin rows anew, so they test once more.
+  const [saves, setSaves] = useState(0);
   const one = configKindOne(kind) ?? kind;
   const many = configKindMany(kind) ?? kind;
   const head = <ListHead title={many} add={<AddButton thing={one} onClick={() => setOpen({})} />} />;
@@ -328,6 +333,8 @@ export function ConfigList({ kind }: { kind: string }) {
       {head}
       {items.length === 0 ? (
         <Empty title={`No ${many}`} />
+      ) : kind === JELLYFIN ? (
+        <JellyfinRows key={saves} items={items} onEdit={(id) => setOpen({ id })} />
       ) : (
         <table className="list stack config-rows">
           <tbody>
@@ -337,12 +344,45 @@ export function ConfigList({ kind }: { kind: string }) {
           </tbody>
         </table>
       )}
-      {open && <ConfigItemForm kind={kind} id={open.id} onDone={() => setOpen(undefined)} />}
+      {open && (
+        <ConfigItemForm
+          kind={kind}
+          id={open.id}
+          onSaved={() => setSaves((count) => count + 1)}
+          onDone={() => setOpen(undefined)}
+        />
+      )}
     </>
   );
 }
 
-function ConfigRow(props: { kind: string; file: Item; onEdit: () => void }) {
+const JELLYFIN = "jellyfin_sink";
+
+/** Jellyfin servers, each with whether it answers: tested when drawn, and by its Test. */
+function JellyfinRows(props: { items: Item[]; onEdit: (id: string) => void }) {
+  const { answer, testing, failed, test } = useReachTest<JellyfinTestOutput>("jellyfin_test");
+  return (
+    <>
+      <table className="list stack config-rows">
+        <tbody>
+          {props.items.map((file) => (
+            <ConfigRow
+              key={file.id}
+              kind={JELLYFIN}
+              file={file}
+              onEdit={() => props.onEdit(file.id)}
+              state={<ReachedState reached={answer?.sinks[file.id]} testing={testing} />}
+              test={<TestButton name={file.id} label={`Test ${file.id}`} ask={askRow(test, (tested) => tested.sinks[file.id])} />}
+            />
+          ))}
+        </tbody>
+      </table>
+      {failed && <ErrorBox error={failed} />}
+    </>
+  );
+}
+
+function ConfigRow(props: { kind: string; file: Item; onEdit: () => void; state?: ReactNode; test?: ReactNode }) {
   const { kind, file } = props;
   const id = file.id;
   return (
@@ -351,7 +391,13 @@ function ConfigRow(props: { kind: string; file: Item; onEdit: () => void }) {
         {id}
         <ItemTrouble file={file} />
       </td>
+      {props.state !== undefined && (
+        <td className="nowrap" data-label="State">
+          {props.state}
+        </td>
+      )}
       <td className="row-actions">
+        {props.test}
         <button type="button" aria-label={`Edit ${id}`} onClick={props.onEdit}>
           Edit
         </button>
@@ -410,11 +456,19 @@ export function ConfigItemForm(props: {
   reserved?: string[];
   input?: Access["input"];
   onDone: () => void;
+  /** Follows a save nothing refused, before `onDone`. */
+  onSaved?: () => void;
   /** Drawn on the page only (`back`); a dialog has none. */
   after?: ReactNode;
 }) {
+  const { onSaved, onDone } = props;
   return (
-    <DraftProvider onSaved={props.onDone}>
+    <DraftProvider
+      onSaved={() => {
+        onSaved?.();
+        onDone();
+      }}
+    >
       <ItemForm {...props} />
     </DraftProvider>
   );

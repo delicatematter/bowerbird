@@ -12,7 +12,7 @@ mod sink_runner;
 
 pub use jellyfin_sink::{JellyfinSink, PathMapping};
 pub use live::LIVE_PATH;
-pub use operations::register;
+pub use operations::{JellyfinTestOutput, register};
 pub use outlets::Outlets;
 pub use sink::{SinkError, SinkName};
 pub use sink_runner::TABLES;

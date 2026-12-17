@@ -1,5 +1,5 @@
 //! A Jellyfin sink against a fake Jellyfin: path mapping, a full refresh past 100 folders,
-//! and a retry after a failure, as `sink_list` and the event log show them.
+//! a retry after a failure, as `sink_list` and the event log show them, and `jellyfin_test`.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::collections::BTreeMap;
@@ -9,12 +9,14 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::http::{StatusCode, Uri};
+use axum::response::IntoResponse as _;
 use axum::routing::post;
 use bowerbird_core::id::{JellyfinSinkId, JobId, TitleId};
 use bowerbird_core::title::{Kind, Title};
 use bowerbird_core::{CallContext, Caller, Event, EventBus, Registry};
 use bowerbird_events::{JellyfinSink, Outlets};
 use bowerbird_http::HttpClient;
+use bowerbird_http::testing::{Answer, Call, REFUSING, replay};
 use bowerbird_store::{Store, event_log};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -71,9 +73,9 @@ async fn start(sink: Value) -> Harness {
     let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_events::TABLES]).unwrap();
     let bus = EventBus::default();
     let http = HttpClient::new().unwrap();
-    let mut registry = Registry::default();
-    bowerbird_events::register(&mut registry, &store).unwrap();
     let outlets = Outlets::new(sinks, store.clone(), bus.clone(), http, secrets);
+    let mut registry = Registry::default();
+    bowerbird_events::register(&mut registry, &store, &outlets).unwrap();
     outlets.start_sinks().await.unwrap();
     Harness {
         store,
@@ -238,5 +240,90 @@ async fn a_failed_announce_is_retried_and_shows_as_failing_once() {
     assert_eq!(
         (&failures[0]["kind"], &failures[0]["id"]),
         (&json!("jellyfin_sink"), &json!("home"))
+    );
+}
+
+/// `jellyfin_test` against one stand-in that plays a server per path: Jellyfin, Emby, and one
+/// that answers an error; a wrong key is refused at every path.
+#[tokio::test]
+async fn a_test_reads_each_server_in_the_client_state_words() {
+    const KEY: &str = "made-up-key";
+    let paths: Arc<Mutex<Vec<String>>> = Arc::default();
+    let answer = {
+        let paths = Arc::clone(&paths);
+        move |call: &Call| {
+            paths.lock().unwrap().push(call.path.clone());
+            let token = call
+                .headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok());
+            if token != Some(&format!("MediaBrowser Token=\"{KEY}\"")) {
+                return Answer::Made(StatusCode::UNAUTHORIZED.into_response());
+            }
+            match call.path.strip_prefix('/') {
+                Some(path) if call.is_recorded(&format!("{path}.json")) => {
+                    Answer::Recorded(format!("{path}.json"), StatusCode::OK)
+                }
+                _ => Answer::Made(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+            }
+        }
+    };
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hand-written");
+    let base = replay(fixtures, answer).await.unwrap();
+
+    let (_secrets_dir, secrets) =
+        bowerbird_secrets::testing::secrets_with(&[("good", KEY), ("bad", "wrong-key")]);
+    let sink = |url: String, key: &str| json!({ "url": url, "api_key": key });
+    let sinks: BTreeMap<JellyfinSinkId, JellyfinSink> = serde_json::from_value(json!({
+        "ready": sink(format!("{base}/jellyfin"), "good"),
+        "refused": sink(format!("{base}/jellyfin"), "bad"),
+        "erring": sink(format!("{base}/broken"), "good"),
+        "closed": sink(format!("http://{REFUSING}"), "good"),
+        "emby": sink(format!("{base}/emby"), "good"),
+        "unset": sink(format!("{base}/jellyfin"), "never-set"),
+    }))
+    .unwrap();
+    let (_sinks, sinks) = watch::channel(Arc::new(sinks));
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_events::TABLES]).unwrap();
+    let outlets = Outlets::new(
+        sinks,
+        store.clone(),
+        EventBus::default(),
+        HttpClient::new().unwrap(),
+        secrets,
+    );
+    let mut registry = Registry::default();
+    bowerbird_events::register(&mut registry, &store, &outlets).unwrap();
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+
+    let tested = registry
+        .call(context, "jellyfin_test", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(
+        tested,
+        json!({"sinks": {
+            "ready": "ready",
+            "refused": "refused",
+            "erring": "down",
+            "closed": "down",
+            "emby": "wrong_app",
+            "unset": null,
+        }})
+    );
+    let mut paths = paths.lock().unwrap().clone();
+    paths.sort();
+    assert_eq!(
+        paths,
+        [
+            "/broken/System/Info",
+            "/emby/System/Info",
+            "/jellyfin/System/Info",
+            "/jellyfin/System/Info"
+        ],
+        "one call per server whose key is set, at its own address"
     );
 }

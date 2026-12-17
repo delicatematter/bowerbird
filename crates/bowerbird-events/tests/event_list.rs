@@ -3,16 +3,29 @@
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::path::Path;
+use std::sync::Arc;
 
 use bowerbird_core::id::UserId;
-use bowerbird_core::{CallContext, Caller, Event, Registry};
+use bowerbird_core::{CallContext, Caller, Event, EventBus, Registry};
+use bowerbird_events::Outlets;
+use bowerbird_http::HttpClient;
 use bowerbird_store::{Store, event_log};
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 fn open(path: &Path) -> (Store, Registry) {
     let store = Store::open(path.to_owned(), &[bowerbird_events::TABLES]).unwrap();
+    let (_, sinks) = watch::channel(Arc::default());
+    let (_, secrets) = bowerbird_secrets::testing::secrets_with(&[]);
+    let outlets = Outlets::new(
+        sinks,
+        store.clone(),
+        EventBus::default(),
+        HttpClient::new().unwrap(),
+        secrets,
+    );
     let mut registry = Registry::default();
-    bowerbird_events::register(&mut registry, &store).unwrap();
+    bowerbird_events::register(&mut registry, &store, &outlets).unwrap();
     (store, registry)
 }
 

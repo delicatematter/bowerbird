@@ -23,6 +23,7 @@ const UNPAGED: &[(&str, &str)] = &[
         "indexer_test",
         "one search's answer, or one per response given",
     ),
+    ("jellyfin_test", "Config, written by a person"),
     ("job_get", "one Job"),
     ("profile_check", "one Profile"),
     ("profile_list", "Config, written by a person"),

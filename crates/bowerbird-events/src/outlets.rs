@@ -19,8 +19,8 @@ use crate::sink_runner;
 
 /// What `serve` runs beside the registry: Sinks and the Live stream.
 pub struct Outlets {
-    jellyfin_sinks: KindReceiver<JellyfinSink>,
-    runner: Runner,
+    pub(crate) jellyfin_sinks: KindReceiver<JellyfinSink>,
+    pub(crate) runner: Runner,
     live: Live,
 }
 
@@ -92,11 +92,11 @@ struct Running<K> {
 }
 
 #[derive(Clone)]
-struct Runner {
+pub(crate) struct Runner {
     store: Store,
     bus: EventBus,
-    http: HttpClient,
-    secrets: Secrets,
+    pub(crate) http: HttpClient,
+    pub(crate) secrets: Secrets,
 }
 
 impl Runner {

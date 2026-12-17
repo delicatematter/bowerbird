@@ -514,7 +514,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Compare connection | `CompareSettings`, `Connection` | `compare` (the settings section), `compare.sonarr.url`, `compare.sonarr.api_key`, `compare.radarr.url`, `compare.radarr.api_key` | A stored Sonarr or Radarr: its address in settings, its key a Secret under `compare.`. On Settings > Connections; setup's Start in Shadow saves it with `serve.mode`. |
-| Compare test | `Arr::reach`, `Reached` | `compare_test`, `ready`, `down`, `refused`, `wrong_app` | One call to a stored connection's `/api/v3/system/status`, answered in the Client state's words; `wrong_app`: something else answered. |
+| Compare test | `Arr::reach`, `Reached` | `compare_test`, `ready`, `down`, `refused`, `wrong_app` | One call to a stored connection's `/api/v3/system/status`, answered in the Client state's words, as a `Reached` (bowerbird-core, shared with the Jellyfin test); `wrong_app`: something else answered. |
 | Compare poller | `Poller`, `POLL_EVERY`, `IMPORT_EVERY`, `Nudge::Compare`, `WarningKind::HistoryUnreadable`, `Importer::run_added` | `compare`, `history_unreadable` | Shadow's own loop: reads each stored connection's history at start and every 15 minutes, imports what they added since the last import, searches (Compare search), and runs the whole Import again every hour. Not a Schedule. Nudges `compare` after each poll. A read that fails raises `history_unreadable` for that source (at start, after the Start tries for no answer or an error answer); its next read closes it. |
 | Compare page | `Compare`, `pairLines`, `comparedLines`, `showsCompare` | `/compare` | The page over `compare_list`, in Activity's place in the header while in Shadow. Three columns: the Title and Parts, their cell, Bowerbird's cell. A Shadow choice and a grab within an hour share a line. A Differed row marks only the parts that differ. |
 | Compare record | `CompareRecord`, `RecordKind`, `ComparedPart` | `compare_record`, `grabbed`, `imported`, `failed`, `deleted` | One record of their history the comparison reads, keyed by source and their record id; `deleted`: their file replaced by an upgrade. |
@@ -625,6 +625,7 @@ Compare: in Shadow, Bowerbird's Shadow choices set against what Sonarr and Radar
 | Live stream | `LIVE_PATH`, `LiveMessage`, `Hub` (UI) | `/api/v1/live` | The server-sent events the UI reads: Logged events, Nudges and `reload`. |
 | Outlets | `Outlets` | | What `serve` runs beside the registry: the Sinks and the Live stream. |
 | Jellyfin sink | `JellyfinSink`, `JellyfinSinkId` | `jellyfin_sink` | A Sink that tells Jellyfin which folders changed. Pages call one a Jellyfin server. |
+| Jellyfin test | `Jellyfin::reach`, `Reached` | `jellyfin_test` | One call to each Jellyfin sink's `/System/Info` with its key, answered in the Client state's words; `wrong_app`: it answered, but not as Jellyfin. |
 | Script | `Script` | `script` | Rhai code behind an Indexer protocol. |
 | Script host | `ScriptHost`, `ScriptLimits` | `script_host`, `script_check` | Compiles Scripts and runs them under limits. |
 | Host function | `host_functions`, `HOST_FUNCTIONS` | | A Rust function the Script host hands to Scripts: their only way to reach outside. |

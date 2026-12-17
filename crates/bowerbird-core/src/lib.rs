@@ -23,6 +23,7 @@ pub mod part;
 pub mod path_mapping;
 pub mod plugin;
 pub mod profile;
+mod reached;
 pub mod reading;
 mod refusal_cause;
 pub mod release;
@@ -65,6 +66,7 @@ pub use parsed_release::{
 };
 pub use part::{AbsoluteNumbers, Part, PartState};
 pub use profile::{Level, LevelResolution, Profile};
+pub use reached::Reached;
 pub use refusal_cause::RefusalCause;
 pub use release::{DownloadLink, InfoHash, Release};
 pub use seeding_rule::{RemoveWhen, SeedingRule};

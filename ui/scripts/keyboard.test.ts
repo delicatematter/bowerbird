@@ -30,6 +30,7 @@ const connections = (): Answers => ({
   config_schema: { fields: { jellyfin_sink: [field("url", "text", { required: true })] }, kinds: {} },
   settings_get: { fields: [], values: {}, origins: {} },
   settings_save: SAVED,
+  jellyfin_test: { sinks: { den: "ready" } },
 });
 const Connections = () => createElement(SettingsSubpage, { page: "connections", user: USER, onChanged: () => {} });
 

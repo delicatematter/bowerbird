@@ -9,8 +9,10 @@ use std::time::Duration;
 
 use bowerbird_core::id::{EventId, JellyfinSinkId};
 use bowerbird_core::path_mapping;
-use bowerbird_core::{ConfigKind, Event, EventBus, LoggedEvent, ValidationError, url_field};
-use bowerbird_http::HttpClient;
+use bowerbird_core::{
+    ConfigKind, Event, EventBus, LoggedEvent, Reached, ValidationError, url_field,
+};
+use bowerbird_http::{HttpClient, MAX_BODY_BYTES, read_body, refuses_the_key};
 use bowerbird_secrets::{SecretName, Secrets};
 use bowerbird_store::{Store, event_log};
 use reqwest::Method;
@@ -230,6 +232,15 @@ struct MediaUpdate {
     update_type: Update,
 }
 
+/// What `/System/Info` names itself; Emby, which shares the API, names itself otherwise.
+const PRODUCT_NAME: &str = "Jellyfin Server";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct SystemInfo {
+    product_name: String,
+}
+
 impl Jellyfin {
     pub(crate) fn new(sink: JellyfinSink, http: HttpClient, secrets: Secrets) -> Self {
         Self {
@@ -261,13 +272,42 @@ impl Jellyfin {
         self.post("/Library/Media/Updated", Some(body)).await
     }
 
-    async fn post(&self, path: &str, body: Option<Vec<u8>>) -> Result<(), SinkError> {
+    /// One `GET /System/Info` with the key, for a Test; `None` while the key's Secret is unset.
+    pub(crate) async fn reach(&self) -> Option<Reached> {
+        // `request` fails only on an unset key.
+        let Ok(request) = self.request(Method::GET, "/System/Info") else {
+            return None;
+        };
+        let Ok(response) = self.http.send(request).await else {
+            return Some(Reached::Down);
+        };
+        let status = response.status();
+        if refuses_the_key(status) {
+            return Some(Reached::Refused);
+        }
+        if !status.is_success() {
+            return Some(Reached::Down);
+        }
+        let Ok(body) = read_body(response, MAX_BODY_BYTES).await else {
+            return Some(Reached::Down);
+        };
+        Some(match serde_json::from_slice::<SystemInfo>(&body) {
+            Ok(info) if info.product_name == PRODUCT_NAME => Reached::Ready,
+            _ => Reached::WrongApp,
+        })
+    }
+
+    fn request(&self, method: Method, path: &str) -> Result<reqwest::RequestBuilder, SinkError> {
         let url = format!("{}{path}", self.sink.url.trim_end_matches('/'));
         let api_key = secret(&self.secrets, &self.sink.api_key)?;
-        let mut request = self.http.request(Method::POST, &url).header(
+        Ok(self.http.request(method, &url).header(
             AUTHORIZATION,
             format!("MediaBrowser Token=\"{}\"", api_key.expose()),
-        );
+        ))
+    }
+
+    async fn post(&self, path: &str, body: Option<Vec<u8>>) -> Result<(), SinkError> {
+        let mut request = self.request(Method::POST, path)?;
         if let Some(body) = body {
             request = request
                 .header(reqwest::header::CONTENT_TYPE, "application/json")

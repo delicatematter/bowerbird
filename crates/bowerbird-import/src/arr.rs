@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::{
-    ErrorKind, ExternalIds, Kind, Numbering, OperationError, PartNumber, url_field,
+    ErrorKind, ExternalIds, Kind, Numbering, OperationError, PartNumber, Reached, url_field,
 };
 use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimitKey, read_body, refuses_the_key,
@@ -433,19 +433,6 @@ fn root_folder(path: Option<String>) -> Option<PathBuf> {
 /// They send `""` for none.
 fn imdb(id: Option<String>) -> Option<String> {
     id.filter(|id| id.starts_with("tt"))
-}
-
-bowerbird_core::text_enum! {
-    /// What a Test of a Radarr or Sonarr found, in `ClientState`'s words.
-    pub enum Reached ("reached") {
-        Ready = "ready",
-        /// No answer, or an error status.
-        Down = "down",
-        /// It refused the key.
-        Refused = "refused",
-        /// It answered, but as some other app, or with a status it cannot read.
-        WrongApp = "wrong_app",
-    }
 }
 
 #[derive(Deserialize)]

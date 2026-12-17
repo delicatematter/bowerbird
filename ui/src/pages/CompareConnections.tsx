@@ -1,5 +1,5 @@
 // Settings > Connections: the Sonarr and Radarr Compare reads, one row each (#1806).
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError } from "../common";
 import { ADDRESS_PLACEHOLDER, KEY_PLACEHOLDER, SOURCES, connectionSave, type Source } from "../compare-connection";
@@ -8,14 +8,11 @@ import { FieldError, FieldKey, HelpMark, OriginWord, useSecretList } from "../fi
 import { AddButton, Dialog } from "../form";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
+import { ReachedState, askRow, useReachTest } from "../reach";
 import { TestButton } from "../test-button";
 import { at } from "../tree";
 import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "../types";
-import { CLIENT_STATE_WORDS, ASKING_LABEL, REACHED_WORDS, TEST_FAILED, pillClass } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
-
-/** Null: no key is set. */
-const reachedWord = (reached: CompareTestOutput[Source]) => (reached === null ? CLIENT_STATE_WORDS.off : REACHED_WORDS[reached]);
 
 /** A stored connection as `settings_get` and `secret_list` give it. */
 type Stored = { source: Source; name: string; url: string; keyName: string | null; keySet: boolean; locked: string | null };
@@ -35,32 +32,8 @@ function storedOf(settings: SettingsGetOutput, secrets: SecretListOutput): Store
 export function CompareConnections() {
   const settings = useSettings();
   const secrets = useSecretList();
-  const [reached, setReached] = useState<CompareTestOutput>();
-  const [testing, setTesting] = useState(false);
-  const [failed, setFailed] = useState<OperationError>();
+  const { answer: reached, testing, failed, test } = useReachTest<CompareTestOutput>("compare_test");
   const [open, setOpen] = useState<{ source?: Source }>();
-  // Only the newest test's answer shows: one started before a save would show the old state.
-  const latest = useRef(0);
-  /** Undefined when the call failed. */
-  const test = (): Promise<CompareTestOutput | undefined> => {
-    const run = ++latest.current;
-    setTesting(true);
-    setFailed(undefined);
-    return call<CompareTestOutput>("compare_test")
-      .then(
-        (answer) => {
-          if (run === latest.current) setReached(answer);
-          return answer;
-        },
-        (error: unknown) => {
-          if (run === latest.current) setFailed(toOperationError(error));
-          return undefined;
-        },
-      )
-      .finally(() => run === latest.current && setTesting(false));
-  };
-  // A state shows without a click: the test only reads.
-  useEffect(() => void test(), []);
   const changed = () => {
     announceChange();
     void test();
@@ -149,14 +122,7 @@ function ConnectionRow(props: {
       setRemoving(false);
     }
   };
-  // The last answer stays while a Test asks again; its button reads Testing.
-  const state =
-    reached === undefined ? (
-      props.testing && <span className="pill pill-off">{ASKING_LABEL.Test}</span>
-    ) : (
-      <span className={pillClass(reached === null ? "off" : reached === "ready" ? undefined : "trouble")}>{reachedWord(reached)}</span>
-    );
-  const ask = () => props.onTest().then((answer) => (answer ? reachedWord(answer[source]) : TEST_FAILED));
+  const ask = askRow(props.onTest, (answer) => answer[source]);
   return (
     <tr data-connection={source}>
       <td className="row-name">{name}</td>
@@ -167,7 +133,7 @@ function ConnectionRow(props: {
         <code>api_key</code> <span className={connection.keySet ? "pill" : "pill pill-off"}>{connection.keySet ? "Set" : "Unset"}</span>
       </td>
       <td className="nowrap" data-label="State">
-        {state}
+        <ReachedState reached={reached} testing={props.testing} />
       </td>
       <td className="row-actions">
         {confirm.asking ? (

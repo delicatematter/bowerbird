@@ -1,23 +1,38 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
-use bowerbird_core::id::{ConfigItemId, EventId, TitleId};
+use bowerbird_config::KindReceiver;
+use bowerbird_core::id::{ConfigItemId, EventId, JellyfinSinkId, TitleId};
 use bowerbird_core::{
-    CallContext, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError, Page, Registry,
-    RegistryError, date,
+    CallContext, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError, Page, Reached,
+    Registry, RegistryError, date,
 };
+use bowerbird_http::HttpClient;
+use bowerbird_secrets::Secrets;
 use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::jellyfin_sink::{Jellyfin, JellyfinSink};
+use crate::outlets::Outlets;
 use crate::sink_runner;
 
-pub fn register(registry: &mut Registry, store: &Store) -> Result<(), RegistryError> {
+pub fn register(
+    registry: &mut Registry,
+    store: &Store,
+    outlets: &Outlets,
+) -> Result<(), RegistryError> {
     registry.register(EventList {
         store: store.clone(),
     })?;
     registry.register(SinkList {
         store: store.clone(),
+    })?;
+    registry.register(JellyfinTest {
+        sinks: outlets.jellyfin_sinks.clone(),
+        http: outlets.runner.http.clone(),
+        secrets: outlets.runner.secrets.clone(),
     })?;
     Ok(())
 }
@@ -146,5 +161,36 @@ impl Operation for SinkList {
             .call(|connection| sink_runner::all(connection))
             .await?;
         Ok(SinkListOutput { sinks })
+    }
+}
+
+/// Each Jellyfin sink's answer, by id; null while its key Secret is unset.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct JellyfinTestOutput {
+    pub sinks: BTreeMap<JellyfinSinkId, Option<Reached>>,
+}
+
+struct JellyfinTest {
+    sinks: KindReceiver<JellyfinSink>,
+    http: HttpClient,
+    secrets: Secrets,
+}
+
+impl Operation for JellyfinTest {
+    const NAME: &'static str = "jellyfin_test";
+    const DESCRIPTION: &'static str = "Tests each Jellyfin sink in Config, one call to its `url`: `ready`, `down`, `refused`, `wrong_app`, or null.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = JellyfinTestOutput;
+
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<JellyfinTestOutput, OperationError> {
+        let sinks = Arc::clone(&self.sinks.borrow());
+        let tests = sinks.iter().map(|(id, sink)| async move {
+            let jellyfin = Jellyfin::new(sink.clone(), self.http.clone(), self.secrets.clone());
+            (id.clone(), jellyfin.reach().await)
+        });
+        Ok(JellyfinTestOutput {
+            sinks: futures::future::join_all(tests).await.into_iter().collect(),
+        })
     }
 }

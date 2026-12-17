@@ -49,6 +49,7 @@ const connections = (): Answers => ({
   config_schema: { fields: { jellyfin_sink: [field("url", "text", { required: true })] }, kinds: {} },
   settings_get: NO_SETTINGS,
   settings_save: SAVED,
+  jellyfin_test: { sinks: { den: "ready" } },
 });
 
 test("editing a Jellyfin server opens its own form, and its edit is sent only by that form's Save", async () => {

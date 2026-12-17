@@ -150,7 +150,6 @@ fn app(
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
         store.clone(),
     )));
-    bowerbird_events::register(&mut registry, &store)?;
     let (metadata_source, relay, routing) = metadata_source(
         &mut settings,
         &http,
@@ -356,6 +355,7 @@ fn app(
     }
     bowerbird_schedules::register(&mut registry, &schedules)?;
     let outlets = Outlets::new(jellyfin_sinks, store.clone(), bus.clone(), http, secrets);
+    bowerbird_events::register(&mut registry, &store, &outlets)?;
     system::register(
         &mut registry,
         mode,

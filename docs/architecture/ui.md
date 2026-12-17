@@ -548,8 +548,8 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Revisit if:** a box inside the page scroll proves awkward on a phone.
 
 ### Compare connections are rows, tested when the page opens
-**Chose:** Settings > Connections draws the `compare` section as one row per stored Sonarr or Radarr, not as its Fields, and calls `compare_test` when it opens. Add and Edit open one dialog for the address and the key together.
-**Over:** the section's Fields under one page Save with a Test button in the page head, as before #1806; testing only on a click.
+**Chose:** Settings > Connections draws the `compare` section as one row per stored Sonarr or Radarr, not as its Fields, and calls `compare_test` when it opens. Add and Edit open one dialog for the address and the key together. Jellyfin server rows do the same with `jellyfin_test`, and again after each save (#2227); `ui/src/reach.tsx` holds the state and the test for both.
+**Over:** the section's Fields under one page Save with a Test button in the page head, as before #1806; testing only on a click; a Jellyfin row reading `sink_list`'s last send, which says nothing until a file is placed.
 **Because:** the project (#1806): the Fields read as broken. An address and its key only work together, and a state shown far from its connection, gone on reload, said nothing. A test only reads, one status call to each, so showing the state without a click costs little.
 **Revisit if:** Compare holds more than one Sonarr or Radarr; then the rows come from a list, not two fixed keys.
 

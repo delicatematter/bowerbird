@@ -64,6 +64,7 @@ test("a Config item's row shows no file path", async () => {
     config_list: { kinds: [{ kind: "jellyfin_sink", folder: "jellyfin_sinks", items: [{ id: "den", errors: [], item: { url: "http://jellyfin.example:8096/" } }] }] },
     config_schema: { fields: { jellyfin_sink: [field("url", "text", { required: true })] }, kinds: {} },
     settings_get: NO_SETTINGS,
+    jellyfin_test: { sinks: { den: "ready" } },
   });
   assert.match(page.text(), /den/);
   assert.doesNotMatch(page.text(), /\.yaml|jellyfin_sinks\//);

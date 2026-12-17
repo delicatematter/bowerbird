@@ -2,12 +2,10 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use bowerbird_core::start::{self, START_WAITS};
-use bowerbird_core::{ErrorKind, EventBus, Nudge, date};
+use bowerbird_core::{ErrorKind, EventBus, Nudge, Reached, date};
 use bowerbird_engine::Engine;
 use bowerbird_http::HttpClient;
-use bowerbird_import::{
-    ApiKey, Arr, ArrAccess, FileCutoff, ImportInput, ImportSource, Importer, Reached,
-};
+use bowerbird_import::{ApiKey, Arr, ArrAccess, FileCutoff, ImportInput, ImportSource, Importer};
 use bowerbird_rules::{LanguagesOf, Profiles};
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::Live;

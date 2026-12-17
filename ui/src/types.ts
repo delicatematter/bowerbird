@@ -2464,7 +2464,10 @@ export type RateLimit = {
   quota?: Frequency | null;
 };
 
-/** What a Test of a Radarr or Sonarr found, in `ClientState`'s words. */
+/**
+ * What a Test of a stored connection (a Radarr, a Sonarr, a Jellyfin server) found, in
+ * `ClientState`'s words.
+ */
 export type Reached = "ready" | "down" | "refused" | "wrong_app";
 
 /**
@@ -4176,6 +4179,10 @@ export type IndexerTestOutput = {
   responses?: TestedResponse[];
 };
 
+export type JellyfinTestOutput = {
+  sinks: Record<string, Reached | null>;
+};
+
 export type JobGetOutput = {
   job: Job;
   /** What a failed Job came to; null for any other. */
@@ -5349,6 +5356,8 @@ export type IndexerTestInput = {
   /** An unsaved `tracker` Config item for `indexer_id`, called live; not with `responses`. */
   tracker?: Tracker | null;
 };
+
+export type JellyfinTestInput = Record<string, never>;
 
 export type JobGetInput = {
   job_id: JobId;

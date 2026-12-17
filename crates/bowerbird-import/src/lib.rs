@@ -9,7 +9,7 @@ mod operations;
 mod root_folder;
 mod source_profile;
 
-pub use arr::{ApiKey, Arr, ArrAccess, Reached};
+pub use arr::{ApiKey, Arr, ArrAccess};
 pub use import_item::{
     Brought, FoundFile, ImportCounts, Mapped, MediaPaths, SkipReason, SkippedItem, Upgrades,
     import_item,
