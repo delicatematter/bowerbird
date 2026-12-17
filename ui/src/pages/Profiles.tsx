@@ -3,7 +3,7 @@ import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { Confirm, useConfirm } from "../confirm";
 import { ErrorBox, fieldOf, ItemTrouble, Loading, toOperationError, refusalWords, useAction, useChoices, useLoad } from "../common";
-import { FieldError, type InputProps } from "../fields";
+import { FieldError, namedChoice, type InputProps } from "../fields";
 import { AddButton } from "../form";
 import { LevelAxis, LevelLine, LevelsInput, marksOf, scaleOf, type Scale } from "../level-bar";
 import type { LiveMessage } from "../live";
@@ -225,13 +225,7 @@ function useTitlesNamed(typed: string) {
   return offered;
 }
 
-/** The Title `typed` names: an exact label or name, else the only one offered (as `AddBox` reads its text). */
-function titleNamed(typed: string, offered: Title[]): Title | undefined {
-  const text = typed.trim().toLowerCase();
-  if (!text) return undefined;
-  const exact = offered.find((title) => titleWords(title).toLowerCase() === text || title.name.toLowerCase() === text);
-  return exact ?? (offered.length === 1 ? offered[0] : undefined);
-}
+const titleNamed = (typed: string, offered: Title[]) => namedChoice(typed, offered, (title) => [titleWords(title), title.name]);
 
 function Check({ profile }: { profile: string }) {
   const [name, setName] = useState("");

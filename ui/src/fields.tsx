@@ -1094,6 +1094,14 @@ const choicesMatching = (typed: string, choices: string[]) => {
   return choices.filter((choice) => choice.toLowerCase().includes(said));
 };
 
+/** The one of `offered` that `typed` names: an exact label, any case, else the only one offered (#2029). */
+export function namedChoice<T>(typed: string, offered: T[], labels: (choice: T) => string[]): T | undefined {
+  const said = typed.trim().toLowerCase();
+  if (!said) return undefined;
+  const exact = offered.find((choice) => labels(choice).some((label) => label.toLowerCase() === said));
+  return exact ?? (offered.length === 1 ? offered[0] : undefined);
+}
+
 /**
  * A new id or key, added by Enter or its button; one empty or in `taken` is not. With `choices`,
  * only one of them, offered as the text narrows them; Enter takes the one left (#2029).
@@ -1114,9 +1122,7 @@ function AddBox(props: {
   const list = useId();
   const untaken = props.choices?.filter((choice) => !props.taken.includes(choice));
   const offered = untaken && choicesMatching(text, untaken);
-  const typed = text.trim();
-  const exact = offered?.find((choice) => choice.toLowerCase() === typed.toLowerCase());
-  const name = offered ? (exact ?? (typed !== "" && offered.length === 1 ? offered[0] : "")) : typed;
+  const name = offered ? (namedChoice(text, offered, (choice) => [choice]) ?? "") : text.trim();
   const ok = !props.disabled && name !== "" && !props.taken.includes(name);
   const add = () => {
     if (!ok) return;

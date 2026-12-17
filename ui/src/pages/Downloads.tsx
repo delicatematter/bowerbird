@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
 import { PageHead } from "../page-head";
 import { useCancelDownload } from "../cancel-download";
-import { ClientWord, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, When, toOperationError } from "../common";
+import { ClientWord, Empty, ErrorBox, Loading, ReleaseName, SeedingWords, sameRelease, When, toOperationError } from "../common";
 import { useDraft } from "../fields";
 import { Help } from "../help";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
@@ -177,7 +177,7 @@ function CancelableRow(props: RowProps & { jobId: string; titleId: string }) {
 /** Its Release's name, as the Want page names it (#2443); the client's own name behind the mark where it differs. */
 function DownloadName({ download, className }: { download: DownloadSummary; className?: "cell-note" }) {
   const name = download.release_name ?? download.name;
-  const mark = name !== download.name && <Help details text={download.name} about={name} />;
+  const mark = !sameRelease(name, download.name) && <Help details text={download.name} about={name} />;
   return <ReleaseName name={name} className={className} mark={mark} />;
 }
 
