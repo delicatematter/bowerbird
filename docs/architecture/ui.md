@@ -505,6 +505,12 @@ A list of things (Media paths, Profiles, Compare connections, Jellyfin servers, 
 **Because:** #2101: a failed `assert.equal` on two elements formatted happy-dom's whole window, 1000 levels deep and outside any custom inspect. It ran synchronously, so no timer fired. With no limits it passed 70 GB resident. Under a 512 MB heap limit it still passed 3 GB in 2 s, because the growth was not in the old space. The runner runs in-process and polls its own parent, so when `pnpm` or `timeout` dies it exits and orphans each test process, which then sees its parent change.
 **Revisit if:** the largest test process (0.35 GB today) or the slowest test (2.3 s) nears its limit.
 
+### A UI test process ends on its own, and the runner counts each file
+**Chose:** `run.ts` runs without `forceExit`. It fails the run and names a file whose process sent no summary, no result, or fewer results than tests it registered.
+**Over:** `forceExit`; trusting node's own result for each file.
+**Because:** #2357: `forceExit` ends a process with `process.exit`, which on macOS drops what it has not yet written to its pipe. Under load a file lost its last results, or all of them, and node passed it as one test with exit code 0. A file that holds a handle open now runs until the watchdog ends it, which fails it by name.
+**Revisit if:** node's runner flushes a test process's output before it exits.
+
 ### A Release name wraps between its pieces
 **Chose:** `ReleaseName` (`ui/src/common.tsx`) draws every Release name, a `<wbr>` after each `.`, `-` and `_`, with `overflow-wrap: break-word`. `ui/scripts/pick-groups.test.ts` fails on a page drawing `code.release` itself and on a style that breaks one inside a piece.
 **Over:** `word-break: break-all` or `overflow-wrap: anywhere`.
