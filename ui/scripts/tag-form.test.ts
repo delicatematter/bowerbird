@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { createElement, type ComponentType, useState } from "react";
+import { measureAll, noChrome } from "./chrome-frame.ts";
 import { calls, done, load, mount, words } from "./page.ts";
 
 after(done);
@@ -54,6 +55,21 @@ test("a Tag over the limit is marked and cannot be added", async () => {
   assert.equal(page.find<HTMLButtonElement>("Add", "button").disabled, true);
   await page.type(input, "x".repeat(TAG_MAX_CHARS));
   assert.equal(page.find<HTMLButtonElement>("Add", "button").disabled, false, "the longest allowed Tag is taken");
+});
+
+// #2461: the refusal moves no chip and not the box.
+// Mutation: the refusal `position: static`: at 1440 the chips drop 12 px.
+test("the refusal of a Tag over the limit moves nothing", { skip: noChrome }, async () => {
+  const page = await open();
+  const input = page.find<HTMLInputElement>("Add Tag", "input");
+  const empty = document.body.innerHTML;
+  await page.type(input, "x".repeat(TAG_MAX_CHARS + 1));
+  const refused = document.body.innerHTML;
+  const PLACES = `(() => [...document.querySelectorAll(".tag-editor li, .tag-editor input, .tag-editor button[type=submit]")]
+    .map((one) => Math.round(one.getBoundingClientRect().left) + "," + Math.round(one.getBoundingClientRect().top)))()`;
+  const widths = [1440, 390];
+  const seen = await measureAll<string[][]>(widths.flatMap((width) => [empty, refused].map((body) => ({ body, width, expression: PLACES }))));
+  widths.forEach((width, at) => assert.deepEqual(seen[2 * at + 1], seen[2 * at], `${width} px: chips, box and Add keep their places`));
 });
 
 // Mutation: suggestions from `title.tags` in place of the known Tags: fantasy is not offered.

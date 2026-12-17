@@ -176,4 +176,22 @@ test("a Want page's five head actions sit in one row from 901 px up, and its fac
       });
     });
   }
+
+  // #2465: a short name leaves the head shorter than the poster; the facts still follow the tags at the head's row gap.
+  // Mutation: the poster in the first row alone: at 1024 px the facts sit lower.
+  test("where the facts go under the name, they follow the tag row at the head's row gap", { skip: noChrome }, async () => {
+    const short = JSON.parse(JSON.stringify(answers).replaceAll(NAME, "Tern")) as Answers;
+    await mount(() => createElement(TitlePage, { titleId: TITLE_ID, onTab: () => {} }), `/titles/${TITLE_ID}`, short);
+    const body = document.body.innerHTML;
+    const GAP = `(() => {
+      const facts = document.querySelector(".title-head .facts");
+      return {
+        gap: Math.round(facts.getBoundingClientRect().top - document.querySelector(".tag-editor").getBoundingClientRect().bottom),
+        expected: Math.round(parseFloat(getComputedStyle(document.querySelector(".title-head")).rowGap) + parseFloat(getComputedStyle(facts).marginTop)),
+      };
+    })()`;
+    const widths = [1024, 1280, 1440];
+    const seen = await measureAll<{ gap: number; expected: number }[]>(widths.map((width) => ({ body, width, expression: GAP })));
+    widths.forEach((width, at) => assert.equal(seen[at].gap, seen[at].expected, `${width} px: tags to facts`));
+  });
 }

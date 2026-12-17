@@ -1944,7 +1944,17 @@ td .field-error {
 }
 
 .tag-editor .toolbar {
+  position: relative;
   margin: 0;
+}
+
+/* Over the gap under the row: in the flow, it wrapped the box to a line of its own and moved the chips (#2461). */
+.tag-editor .toolbar > .field-error {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  margin-top: 2px;
 }
 
 .tag-editor .toolbar input {
@@ -3774,6 +3784,13 @@ button.help-mark:focus-visible {
 @media (min-width: 901px) and (max-width: 1499px) {
   .title-head {
     grid-template-columns: 176px minmax(0, 1fr);
+    /* The poster spans two rows: the facts row takes its spare height, not the gap above it. */
+    grid-template-rows: auto 1fr;
+  }
+
+  /* In the first row alone, a poster taller than the name and tags left a band above the facts (#2465). */
+  .title-head > .gate {
+    grid-row: span 2;
   }
 
   .title-head .facts {
