@@ -52,26 +52,23 @@ pub(crate) fn joint_check(library: LibraryConfig) -> JointCheck {
                 .map(|media_path| media_path.path.as_path());
             let was = (current.as_ref()).and_then(|library| library.media_path(&id));
             let moved = was.map(|media_path| media_path.path.as_path()) != path;
-            let message = why(
-                &id,
-                path.filter(|_| !moved),
-                overlap,
-                (!folder_moved).then_some(folder.as_path()),
-            );
             if folder_moved {
+                let media_path = format!("Media path {id}{}", shown(path.filter(|_| !moved)));
                 errors.push(SaveFieldError {
                     kind: None,
                     id: None,
                     field: "qbittorrent.save_path".to_owned(),
-                    message: message.clone(),
+                    message: overlap.turned().takes(&media_path),
                 });
             }
             if let Some(change) = saved.filter(|_| moved) {
+                let folder = (!folder_moved).then_some(folder.as_path());
+                let save_path = format!("the save path{}", shown(folder));
                 errors.push(SaveFieldError {
                     kind: Some(change.kind.clone()),
                     id: Some(change.id.clone()),
                     field: format!("media_paths.{id}.path"),
-                    message,
+                    message: overlap.takes(&save_path),
                 });
             }
         }
@@ -79,16 +76,18 @@ pub(crate) fn joint_check(library: LibraryConfig) -> JointCheck {
     })
 }
 
-/// "Media path films (/films) holds the save path (/films/incoming)". A path this save
-/// typed is left out: a refusal never shows a typed value back, which may be a secret in the
-/// wrong field (invariant 6).
-fn why(id: &MediaPathId, path: Option<&Path>, overlap: Overlap, folder: Option<&Path>) -> String {
-    let shown = |path: Option<&Path>| path.map_or(String::new(), |p| format!(" ({})", p.display()));
+/// `None` for a path this save typed: a refusal never shows one back (invariant 6).
+fn shown(path: Option<&Path>) -> String {
+    path.map_or(String::new(), |p| format!(" ({})", p.display()))
+}
+
+/// The Warning's reason: "Media path films (/films) holds the save path (/films/incoming)".
+fn why(id: &MediaPathId, path: Option<&Path>, overlap: Overlap, folder: &Path) -> String {
     format!(
         "Media path {id}{} {} the save path{}",
         shown(path),
         overlap.words(),
-        shown(folder)
+        shown(Some(folder))
     )
 }
 
@@ -117,7 +116,7 @@ impl SavePathOverlap {
                     let path = library
                         .media_path(&id)
                         .map(|media_path| media_path.path.as_path());
-                    let why = why(&id, path, overlap, Some(&folder));
+                    let why = why(&id, path, overlap, &folder);
                     (id, why)
                 })
                 .collect()
@@ -247,7 +246,7 @@ mod tests {
 
         let answer = call(&app, "settings_save", library(&[("all", &library_folder)])).await;
         let why = format!(
-            "Media path all holds the save path ({})",
+            "A folder that does not hold the save path ({})",
             downloads.display()
         );
         assert_eq!(
@@ -258,10 +257,7 @@ mod tests {
 
         let inside = folder(&base, "library/downloads/films");
         let answer = call(&app, "settings_save", library(&[("films", &inside)])).await;
-        let why = format!(
-            "Media path films is inside the save path ({})",
-            downloads.display()
-        );
+        let why = format!("A folder outside the save path ({})", downloads.display());
         assert_eq!(
             refusals(&answer),
             [("media_paths.films.path".to_owned(), why)],
@@ -292,7 +288,7 @@ mod tests {
             }})
         };
         let answer = call(&app, "settings_save", save("/downloads")).await;
-        let why = format!("Media path films ({}) holds the save path", films.display());
+        let why = format!("A folder outside Media path films ({})", films.display());
         assert_eq!(
             refusals(&answer),
             [("qbittorrent.save_path".to_owned(), why)],
@@ -307,6 +303,65 @@ mod tests {
         )
         .await;
         assert_eq!(answer["errors"], json!([]), "{answer}");
+    }
+
+    /// #2435: a refusal says what its field takes and names the folder in the way, unless
+    /// that folder was typed in the same save.
+    #[tokio::test]
+    async fn a_refused_folder_says_what_it_takes_and_names_the_folder_in_the_way() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let base = std::fs::canonicalize(dir.path()).expect("resolved");
+        let downloads = folder(&base, "downloads");
+        let films = folder(&base, "downloads/films");
+        let app = crate::app_in(&base);
+        let answer = call(&app, "settings_save", library(&[("films", &films)])).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+
+        let values = json!({"values": {"qbittorrent.save_path": downloads}});
+        let answer = call(&app, "settings_save", values).await;
+        let why = format!(
+            "A folder that does not hold Media path films ({})",
+            films.display()
+        );
+        assert_eq!(
+            refusals(&answer),
+            [("qbittorrent.save_path".to_owned(), why)],
+            "{answer}"
+        );
+
+        let elsewhere = folder(&base, "elsewhere");
+        let values = json!({"values": {"qbittorrent.save_path": elsewhere}});
+        let answer = call(&app, "settings_save", values).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+        let answer = call(&app, "settings_save", library(&[("films", &elsewhere)])).await;
+        let why = format!(
+            "A folder apart from the save path ({})",
+            elsewhere.display()
+        );
+        assert_eq!(
+            refusals(&answer),
+            [("media_paths.films.path".to_owned(), why)],
+            "{answer}"
+        );
+
+        let other = folder(&base, "other");
+        let mut both = library(&[("films", &other)]);
+        both["values"] = json!({"qbittorrent.save_path": other});
+        let answer = call(&app, "settings_save", both).await;
+        assert_eq!(
+            refusals(&answer),
+            [
+                (
+                    "qbittorrent.save_path".to_owned(),
+                    "A folder apart from Media path films".to_owned()
+                ),
+                (
+                    "media_paths.films.path".to_owned(),
+                    "A folder apart from the save path".to_owned()
+                ),
+            ],
+            "{answer}"
+        );
     }
 
     /// #2206: files written by hand with the save path inside a Media path start, with one

@@ -82,8 +82,8 @@ test("a refusal on a Settings page and one in a dialog have one markup and one c
   assert.deepEqual(page, { tag: "SPAN", className: "field-error", parent: "field-value", row: "field invalid", last: true });
 });
 
-test("#2206: Add Media path shows a save path overlap under the path", async () => {
-  const overlap = "Media path all holds the save path (/library/downloads)";
+test("#2206, #2435: Add Media path shows what the path takes, naming the save path, under the path", async () => {
+  const overlap = "A folder that does not hold the save path (/library/downloads)";
   const library = await mount(() => createElement(SettingsSubpage, { page: "library", user: {} as User, onChanged: () => {} }), "/settings/library", {
     media_path_list: { held: { bytes: 0, files: 0, titles: 0 }, media_paths: [], tags: [] },
     config_list: { kinds: [{ kind: "library", folder: "library", items: [] }] },

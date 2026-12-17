@@ -128,6 +128,26 @@ impl Overlap {
             Self::Inside => "is inside",
         }
     }
+
+    /// The folder to the Media path.
+    pub fn turned(self) -> Self {
+        match self {
+            Self::Holds => Self::Inside,
+            Self::Inside => Self::Holds,
+            Self::Same => Self::Same,
+        }
+    }
+
+    /// What a refused folder's field takes (#2435), given `other` in the way:
+    /// "A folder that does not hold the save path (/films/incoming)".
+    pub fn takes(self, other: &str) -> String {
+        let apart = match self {
+            Self::Holds => "that does not hold",
+            Self::Inside => "outside",
+            Self::Same => "apart from",
+        };
+        format!("A folder {apart} {other}")
+    }
 }
 
 /// Each Media path that holds the download client's save path (`folder`, as Bowerbird sees
